@@ -27,15 +27,16 @@ import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 
 const description =
-  "Two live clients share one sequencing server. Take one offline, queue an edit and reconnect, or run a chaos test: both converge with no lost updates.";
+  "Two people edit the same sheet through one server. Take one offline, edit and reconnect, or run a stress test: both sheets end the same, with no edit lost.";
 const database_description =
-  "Edit a live ledger, watch its pending write land in IndexedDB, then reopen the same durable document. The journal shows each acknowledgement as it happens.";
+  "Edit a ledger and watch the change saved in the browser's IndexedDB. Reload, and the same document comes back. The journal shows each save as the server confirms it.";
 
 export const Route = createFileRoute("/showcases/collaboration")({
   head: () => ({
     meta: pageMeta(
-      "Live collaboration and durable storage — Sheetwrite showcases",
-      `${description} Or save to the browser's database: ${database_description}`,
+      "Live collaboration and storage — Sheetwrite showcases",
+      "Two live clients edit one workbook, offline and back, and converge with no lost updates; or save a ledger to the browser's database and reopen it.",
+      "/showcases/collaboration/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
@@ -86,21 +87,21 @@ const COLLABORATION_PAGE: ProofPageContent = {
     ["RemoteOperationSource", ["subscribe(…)"]],
   ],
   boundaryLede:
-    "Everything moving on this page is the real collaboration flow running in your browser tab. The server is deliberately illustrative: the responsibilities below never move into Sheetwrite.",
+    "Everything moving on this page is the real sync code, running in your browser tab. The server is a stand-in: the jobs listed below stay with your server, never Sheetwrite.",
   description,
   facts: [
     {
       label: "Clients",
       value: COLLABORATION_ACTORS.map((actor) => actor.displayName).join(" and "),
     },
-    { label: "Ordering", value: "Server-sequenced versions" },
-    { label: "Conflicts", value: "Reported, never guessed" },
+    { label: "Order", value: "Set by the server" },
+    { label: "Conflicts", value: "Shown, never guessed" },
   ],
   guideHref: "/docs/features/collaboration/",
   guideLabel: "Read the collaboration guide",
   slug: "collaboration",
   tabLabel: "Two clients",
-  title: "Two clients, one shared history, no lost updates.",
+  title: "Two people, one sheet, no lost edits.",
   verification: [
     {
       title: "Both clients end the same",
@@ -165,18 +166,18 @@ const DATABASE_PAGE: ProofPageContent = {
   ],
   boundaryInterfaces: [["PersistenceAdapter", ["load(documentId)", "commit(request)"]]],
   boundaryLede:
-    "This showcase runs the full save-and-reload flow against a real browser database so you can inspect it. The pieces a product must own stay explicitly yours.",
+    "This showcase saves to and reloads from a real browser database, so you can inspect every step. The parts your product must own stay yours.",
   description: database_description,
   facts: [
     { label: "Storage", value: "Browser IndexedDB" },
-    { label: "Commits", value: "Append-only operations" },
-    { label: "Durability", value: "Pending queue survives reload" },
+    { label: "Saves", value: "Each change added, none rewritten" },
+    { label: "On reload", value: "Unsent edits come back" },
   ],
   guideHref: "/docs/features/data/persistence/",
   guideLabel: "Read the persistence guide",
   slug: "database",
   tabLabel: "Durable storage",
-  title: "Edit once. Reload the same durable document.",
+  title: "Edit, reload, and nothing is lost.",
   verification: [
     {
       title: "No lost updates",

@@ -27,6 +27,10 @@ fn repository() -> PathBuf {
 }
 
 /// Every workbook fixture that a spreadsheet application or Sheetwrite wrote.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: an unreadable fixture folder fails the test"
+)]
 fn workbooks() -> Vec<PathBuf> {
     let folders = [
         "packages/xlsx/test/fixtures",
@@ -62,6 +66,10 @@ struct Contents {
     sheets: Vec<Vec<Read>>,
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a string index outside the table fails the test"
+)]
 fn owned(event: SheetEvent<'_>, strings: &SharedStrings) -> Read {
     let cell = match event {
         SheetEvent::Dimension(range) => return Read::Dimension(range),
@@ -82,6 +90,10 @@ fn owned(event: SheetEvent<'_>, strings: &SharedStrings) -> Read {
     }
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a read error fails the test"
+)]
 fn read_all(bytes: &[u8]) -> Contents {
     let mut reader = WorkbookReader::open(bytes, Limits::DEFAULT).unwrap();
     let strings = reader.shared_strings().unwrap();

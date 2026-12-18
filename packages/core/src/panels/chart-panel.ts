@@ -4,14 +4,20 @@
 // elsewhere (undo, a collaborator) in place, so a field the user is typing in
 // keeps its draft.
 
-import { chartPlots, chartSeriesKind, isComboChart } from "../chart-definition.js";
+import {
+  CHART_KIND_LABELS,
+  chartPlots,
+  chartSeriesKind,
+  isChartLiteral,
+  isComboChart,
+} from "../chart-definition.js";
 import { CHART_KINDS, isChartType, withChartType } from "../chart-kinds.js";
 import { resolveChartView } from "../charts-live.js";
 import { findMeasure } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
-import type { ChartDefinition, ChartRange, ChartRef, ChartSeries } from "../types/chart.js";
+import type { ChartDefinition, ChartRef, ChartSeries, ChartSource } from "../types/chart.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import { pivotValueCaptions, plotsPivotValue, withPivotValue } from "./chart-model.js";
 import {
@@ -171,8 +177,15 @@ function render_chart_panel(
   const read = (): ChartDefinition | null =>
     grid.getCharts(ref.sheet).find((chart) => chart.id === ref.id) ?? null;
   const sheets = () => grid.store.getWorkbook().sheets;
-  const range_text = (range: ChartRange): string =>
-    range === "#REF!" ? range : formatRangeText(range, sheets(), ref.sheet);
+  // Literal points read as Excel's Select Data shows them: an array constant.
+  const range_text = (range: ChartSource): string => {
+    if (range === "#REF!") return range;
+    if (!isChartLiteral(range)) return formatRangeText(range, sheets(), ref.sheet);
+    const points = range.map((point) =>
+      typeof point === "string" ? `"${point.replaceAll('"', '""')}"` : String(point ?? ""),
+    );
+    return `={${points.join(",")}}`;
+  };
 
   /** Commit one edit of the current chart; returns an error message or null. */
   const commit = (edit: (chart: ChartDefinition) => ChartDefinition | string): string | null => {
@@ -184,36 +197,53 @@ function render_chart_panel(
   };
 
   // Kind: a radio group of toggle buttons. Arrow keys move and select, as in
-  // any radio group, and each selection is one change.
+  // any radio group, and each selection is one change. As in Excel's Change
+  // Chart Type, each family (Column, Line, Pie with Doughnut, Combo…) is a
+  // row of its types' icons, each named by its tooltip and accessible name,
+  // and the checked type's whole name shows under the rows.
   const kind_section = panelSection("Chart type");
+  const kind_name = h("p", { class: "sheetwrite-panel-kind-name", "aria-hidden": "true" });
+  let row: HTMLElement | undefined;
+  let row_family = "";
   const kinds = h("div", {
     class: "sheetwrite-panel-kinds",
     role: "radiogroup",
     "aria-label": "Chart type",
   });
-  const kind_buttons = CHART_KINDS.map(({ kind, grouping, combo, label, icon }, index) => {
-    const button = h(
-      "button",
-      {
-        type: "button",
-        class: "sheetwrite-panel-kind",
-        role: "radio",
-        "data-kind": kind,
-        ...(grouping === undefined ? {} : { "data-grouping": grouping }),
-        ...(combo === undefined ? {} : { "data-combo": combo }),
-        "data-focus-key":
-          combo === undefined
-            ? `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}`
-            : `combo-${combo}`,
-      },
-      h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
-      h("span", null, label),
-    );
-    button.addEventListener("click", () => select_kind(index));
-    return button;
-  });
-  kinds.append(...kind_buttons);
-  kind_section.appendChild(kinds);
+  const kind_buttons = CHART_KINDS.map(
+    ({ kind, grouping, radarStyle: radar_style, combo, label, icon }, index) => {
+      const family =
+        combo !== undefined ? "Combo" : CHART_KIND_LABELS[kind === "doughnut" ? "pie" : kind];
+      if (row === undefined || family !== row_family) {
+        row_family = family;
+        row = h("div", "sheetwrite-panel-kind-row", h("span", "sheetwrite-panel-label", family));
+        kinds.append(row);
+      }
+      const button = h(
+        "button",
+        {
+          type: "button",
+          class: "sheetwrite-panel-kind",
+          role: "radio",
+          "aria-label": label,
+          title: label,
+          "data-kind": kind,
+          ...(grouping === undefined ? {} : { "data-grouping": grouping }),
+          ...(radar_style === undefined ? {} : { "data-radar-style": radar_style }),
+          ...(combo === undefined ? {} : { "data-combo": combo }),
+          "data-focus-key":
+            combo === undefined
+              ? `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}${radar_style === undefined ? "" : `-${radar_style}`}`
+              : `combo-${combo}`,
+        },
+        h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
+      );
+      button.addEventListener("click", () => select_kind(index));
+      row.append(button);
+      return button;
+    },
+  );
+  kind_section.append(kinds, kind_name);
 
   // Picking a type sets the kind and its Stacked or 100% Stacked type, or makes
   // a Combo; a plain type clears the stacking and the series' own types, as
@@ -229,6 +259,7 @@ function render_chart_panel(
     kind_buttons[index]?.focus();
   };
   const show_kind = (chart: ChartDefinition | null): void => {
+    kind_name.textContent = "";
     CHART_KINDS.forEach((entry, index) => {
       const button = kind_buttons[index];
       if (button === undefined) return;
@@ -236,6 +267,7 @@ function render_chart_panel(
       button.setAttribute("aria-checked", String(checked));
       // Roving tab stop: Tab reaches the group once, on the checked type.
       button.tabIndex = checked ? 0 : -1;
+      if (checked) kind_name.textContent = entry.label;
     });
   };
 
@@ -433,6 +465,7 @@ function render_chart_panel(
         ({ categories }) =>
           categories !== undefined &&
           categories !== "#REF!" &&
+          !isChartLiteral(categories) &&
           categories.start.row !== categories.end.row &&
           categories.start.col !== categories.end.col,
       );
@@ -528,7 +561,7 @@ function text_field(
 
 interface SeriesContext {
   readonly commit: (edit: (chart: ChartDefinition) => ChartDefinition | string) => string | null;
-  readonly rangeText: (range: ChartRange) => string;
+  readonly rangeText: (range: ChartSource) => string;
   readonly sheets: () => Parameters<typeof parseRangeText>[1];
   readonly sheet: ChartRef["sheet"];
 }

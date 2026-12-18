@@ -1,3 +1,10 @@
+// `ReadWindowController`: what each frame reads and paints. It plans the
+// window of rows and columns in view, asks the store and the datasource for
+// the cells it lacks, and schedules the frame that paints them. Its state is
+// the last window read and painted, so a frame that changes nothing is
+// skipped. Created by `GridImpl`; Format Cells and the format previews map
+// cells to the painted window with its `PaintedWindowTransform`.
+
 import type { AriaMirror } from "./aria-mirror.js";
 import { intersectingMerges, LOADING_VALUE, prepareMergeIndex } from "./canvas-paint.js";
 import type { DatasourceController } from "./datasource-controller.js";
@@ -10,7 +17,14 @@ import { storeEngine } from "./store/engine-registry.js";
 import { KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { FilterHeaderSpan, PanePaint, Renderer, Theme, Viewport } from "./types/render.js";
+import type {
+  FilterHeaderSpan,
+  PanePaint,
+  Renderer,
+  RowChecks,
+  Theme,
+  Viewport,
+} from "./types/render.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 
 interface CellCoordinate {
@@ -112,6 +126,8 @@ export interface ReadWindowControllerOptions {
   filteredRows: () => { start: number; end: number } | undefined;
   /** The header cells in view with a filter button, or undefined without one. */
   filterHeaders: () => readonly FilterHeaderSpan[] | undefined;
+  /** The row selection column's boxes for view rows `rows`, or undefined while it is off. */
+  rowChecks: (rows: { start: number; end: number }) => RowChecks | undefined;
   domOverlay: DomOverlay;
   overlayPainter: OverlayPainter;
   ariaMirror: AriaMirror;
@@ -527,6 +543,8 @@ export class ReadWindowController {
     if (filtered_rows) viewport.filteredRows = filtered_rows;
     const filter_headers = this.options.filterHeaders();
     if (filter_headers) viewport.filterHeaders = filter_headers;
+    const row_checks = this.options.rowChecks(rows);
+    if (row_checks) viewport.rowChecks = row_checks;
 
     this.options.renderer().setViewport(viewport);
 
@@ -694,6 +712,8 @@ export class ReadWindowController {
     const body_numbers = this.options.rowNumbers(body_rows);
     const filtered_rows = this.options.filteredRows();
     const filter_headers = this.options.filterHeaders();
+    const lead_checks = has_lead_rows ? this.options.rowChecks(lead_rows) : undefined;
+    const body_checks = this.options.rowChecks(body_rows);
 
     const pane_view = (
       rows: { start: number; end: number },
@@ -723,6 +743,7 @@ export class ReadWindowController {
         rowTops: lead_geometry?.rowTops,
         rowHeights: lead_geometry?.rowHeights,
         rowNumbers: lead_numbers,
+        rowChecks: lead_checks,
         filteredRows: filtered_rows,
         filterHeaders: filter_headers,
       });
@@ -737,6 +758,7 @@ export class ReadWindowController {
         rowTops: lead_geometry?.rowTops,
         rowHeights: lead_geometry?.rowHeights,
         rowNumbers: lead_numbers,
+        rowChecks: lead_checks,
         filteredRows: filtered_rows,
         filterHeaders: filter_headers,
       });
@@ -751,6 +773,7 @@ export class ReadWindowController {
         rowTops: body_geometry?.rowTops,
         rowHeights: body_geometry?.rowHeights,
         rowNumbers: body_numbers,
+        rowChecks: body_checks,
         filteredRows: filtered_rows,
         filterHeaders: filter_headers,
       });
@@ -765,6 +788,7 @@ export class ReadWindowController {
       rowTops: body_geometry?.rowTops,
       rowHeights: body_geometry?.rowHeights,
       rowNumbers: body_numbers,
+      rowChecks: body_checks,
       filteredRows: filtered_rows,
       filterHeaders: filter_headers,
     });

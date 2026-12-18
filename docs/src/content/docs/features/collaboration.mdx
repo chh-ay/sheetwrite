@@ -1,6 +1,7 @@
 ---
 title: Collaboration and offline work
-description: Let several people edit one workbook, online or offline, without losing changes.
+headTitle: Collaborative spreadsheet editing
+description: Let several people edit one workbook at the same time, online or offline, without losing anyone's changes.
 ---
 import CollaborationFlow from "../../../components/CollaborationFlow";
 
@@ -95,7 +96,7 @@ observe local grid transactions, as the Full setup does. Do not also save
 metadata operations.
 
 `SyncCoordinator` subscribes to `Grid` changes itself. Local rendering remains
-optimistic; the host controls when to call `sendNext`, `flush`, or `retry`.
+optimistic; your code decides when to call `sendNext`, `flush`, or `retry`.
 `applied` and `duplicate` responses acknowledge the matching operations and
 remove that mutation. A transport error leaves the immutable record pending.
 
@@ -139,8 +140,8 @@ const persistenceAdapter: PersistenceAdapter = {
 ```
 
 The server must authenticate the request, authorize every operation, validate
-the document schema/policy, and assign the version. Client protection metadata
-is not authorization.
+the document schema/policy, and assign the version. Protected ranges in the browser
+are not authorization.
 
 ## Database-neutral server model
 
@@ -184,7 +185,7 @@ every version, then append all of them or none. Store each version with its
 `batch: { index, count }` position, and acknowledge with the last version.
 
 Normalized cell tables are an alternative for products that need SQL queries
-over cell values. They do not replace the protocol: the host must still
+over cell values. They do not replace the protocol: your server must still
 reconstruct a complete schema-versioned `WorkbookSnapshot`, preserve formula
 source/style/metadata, and serialize structural operations under one document
 version. Mixing independent cell writes with the operation log breaks atomic
@@ -235,9 +236,9 @@ see [Editing and clipboard](/docs/features/grid/editing-and-clipboard/#undo-and-
 2. restores pending commits on startup and reapplies them locally as remote-source operations, so restoration does not echo into the outgoing queue;
 3. retries with the original `clientMutationId` after reconnect or reload;
 4. removes durable work only after an `applied` or `duplicate` acknowledgement; and
-5. retains conflicts and storage failures for explicit host recovery.
+5. keeps conflicts and storage failures for your app to resolve.
 
-Await `coordinator.ready()` before declaring startup synchronized. Use `initialConnection: "offline"` for offline-first startup, `setOnline(false)` on disconnect, and `setOnline(true)` to reconnect and drain pending work in order. `coordinator.state` distinguishes connection state from hydration, persistence, sending, conflict, and error activity.
+Await `coordinator.ready()` before declaring startup synchronized. Use `initialConnection: "offline"` for offline-first startup, `setOnline(false)` on disconnect, and `setOnline(true)` to reconnect and drain pending work in order. `coordinator.state` tells the connection state apart from loading, saving, sending, conflict, and error activity.
 
 The browser IndexedDB implementation is intentionally isolated from Node and SSR entrypoints:
 
@@ -261,7 +262,7 @@ window.addEventListener("online", () => sync.setOnline(true));
 window.addEventListener("offline", () => sync.setOnline(false));
 ```
 
-IndexedDB record migration is versioned. Unsupported future schemas, blocked upgrades, quota exhaustion, transaction failures, and aborts surface as typed `IndexedDbPendingCommitStorageError` codes. Core continues to work without IndexedDB when no durable adapter is supplied.
+Unsupported future record schemas, blocked upgrades, quota exhaustion, transaction failures, and aborts surface as typed `IndexedDbPendingCommitStorageError` codes. Core continues to work without IndexedDB when no durable adapter is supplied.
 
 ## Authors and version history
 
@@ -294,9 +295,9 @@ While a journal is attached, a commit without `authorId` is rejected with `commi
 
 A gap emits `reload-required`. Prefer fetching missing ordered operations through
 `recoverVersionGap`; the coordinator applies them in sequence. A returned
-snapshot is a host remount signal, not an automatic store replacement.
+snapshot tells your app to create the grid again; it does not replace the store itself.
 `resumeAfterReload(snapshot)` updates retained queue base versions only after the
-host has installed that snapshot and reapplied local work; it does not hydrate a
+app has loaded that snapshot and reapplied local work; it does not load a
 grid or attach the coordinator to a newly created grid.
 
 ### Conflict and snapshot reload
@@ -330,7 +331,7 @@ sync.on((event) => {
 
 Otherwise the result is `reload-required` with a reason and nothing changes.
 If the server returns both `operationsSinceBase` and a current snapshot, the
-host can then gate every pending transaction through the conservative rebaser,
+app can then pass every pending transaction through the conservative rebaser,
 clear the old durable IDs, remount, and submit the safe results as new
 mutations:
 
@@ -407,7 +408,7 @@ async function reloadAfterConflict(
 
 When the rebaser reports `conflict`—overlap, formulas across structural changes,
 concurrent moves, or sheet lifecycle ambiguity—keep the original queue and show
-product-specific conflict UI. If the server returns only a snapshot, the host
+your own conflict UI. If the server returns only a snapshot, your app
 cannot infer a safe transform; offer explicit discard/export/manual re-entry
 instead. Reloading a snapshot over pending edits without this decision loses
 intent.
@@ -426,7 +427,7 @@ Two ordering rules keep recovery from losing work:
 
 ## Presence
 
-`PresenceCoordinator` publishes actor metadata, active sheet, and bounded selection ranges through a host `PresenceTransport`. Presence:
+`PresenceCoordinator` publishes each user's details, active sheet, and selection ranges, up to a limit, through your `PresenceTransport`. Presence:
 
 - is never written to document operations, snapshots, dirty state, or history;
 - expires according to local heartbeat receipt time;
@@ -467,7 +468,7 @@ Sheetwrite uses deterministic server ordering plus conservative rebase. It is no
 
 This also applies to defined-name formulas. A concurrent structural
 edit and a `setNamedRange` operation that holds a formula report a conflict.
-The client must reload the document and keep the pending edit for host recovery.
+The client must reload the document and keep the pending edit for your app to resolve.
 The client does not rewrite that formula across the remote structural edit.
 
 This choice preserves stable sheet IDs and authoritative formula source without lossy adapters. Current scenarios do not need a CRDT or OT. Server ordering makes short offline and online sessions converge. Long offline sessions with concurrent structural edits need product-level conflict UI and spreadsheet rules for formulas and ranges, which generic sequence CRDTs do not give. Revisit this only if requirements demand automatic preservation of those ambiguous edits, and scenario tests define the intended result for every structural and formula case.

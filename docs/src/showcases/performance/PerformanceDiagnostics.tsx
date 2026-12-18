@@ -52,7 +52,7 @@ function PagingSection() {
       <p>
         Each request names the exact columns it needs, and the source returns only those, with
         explicit <code>null</code> blanks. The source setting is{" "}
-        <code>{`{ protocol: 2, columns: "windowed" }`}</code>.
+        <code>{`{ columns: "windowed" }`}</code>.
       </p>
 
       <details class="sw-sp-diagnostics">

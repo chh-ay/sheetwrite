@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { deflateSync } from "fflate";
 
 import {
-  CheckedSnapshot,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
   type DocumentValidationError,
@@ -24,6 +23,7 @@ import {
   encodeRestoreBlock,
   MAX_RESTORE_BLOCK_DECODED_BYTES,
 } from "../src/restore-block.js";
+import { CheckedSnapshot } from "../src/snapshot-check.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { DataValidationCondition, DocumentOp, WorkbookSnapshot } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
@@ -513,6 +513,45 @@ describe("workbook document protocol", () => {
     );
   });
 
+  it("accepts a kept XLSX part of many megabytes and checks its base64 to the last character", () => {
+    const with_part = (data: string): WorkbookSnapshot => {
+      const snapshot = rich_snapshot();
+      snapshot.workbook.xlsxSource = {
+        parts: [
+          {
+            name: "xl/model/item.data",
+            contentType: "application/vnd.openxmlformats-officedocument.model+data",
+            method: 0,
+            crc32: 0,
+            uncompressedSize: (data.length / 4) * 3,
+            data,
+          },
+        ],
+        graphs: [],
+      };
+      return snapshot;
+    };
+    // An Excel data model part is often tens of megabytes; ten megabytes of base64 here.
+    const large = "QUJD".repeat(2_500_000);
+    for (const data of [large, `${large}QQ==`, `${large}QUI=`, "", "AB+/"]) {
+      expect(validateWorkbookSnapshot(with_part(data)).ok).toBe(true);
+    }
+    for (const data of [
+      `${large}Q===`,
+      `${large}====`,
+      `${large}QU=I`,
+      `${large}QU-_`,
+      `${large}QU I`,
+      `QU\nI${large}`,
+      "AB=C",
+    ]) {
+      expect_invalid(with_part(data), {
+        path: "workbook.xlsxSource.parts[0].data",
+        code: "invalid-value",
+      });
+    }
+  });
+
   it("validates large disjoint merge sets in bounded work and keeps every merge", () => {
     for (const count of [1_000, 4_000, 16_000]) {
       const columns = 128;
@@ -652,8 +691,7 @@ describe("workbook document protocol", () => {
     );
 
     // Excel's rule: no cell reference within XFD1048576 and no R1C1 one, so a
-    // name past column XFD may end in digits. A name Sheetwrite 0.7 kept
-    // (`R`, `RC`, past 255 characters) still loads with its document.
+    // name past column XFD may end in digits.
     const accepts = (name: string): boolean => {
       const snapshot = rich_snapshot();
       const range = { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
@@ -661,9 +699,8 @@ describe("workbook document protocol", () => {
       return validateWorkbookSnapshot(snapshot).ok;
     };
     const valid = ["Sales2026", "Revenue2026", "XFE1", "\\Notes", "Q4.Total", "N".repeat(255)];
-    const from_0_7 = ["R", "c", "RC", "R1C1", "N".repeat(256)];
-    expect([...valid, ...from_0_7].filter((name) => !accepts(name))).toEqual([]);
-    const refused = ["XFD1", "xfd1048576", "A1", "TRUE"];
+    expect(valid.filter((name) => !accepts(name))).toEqual([]);
+    const refused = ["XFD1", "xfd1048576", "A1", "TRUE", "R", "c", "RC", "R1C1", "N".repeat(256)];
     expect(refused.filter(accepts)).toEqual([]);
 
     const missing_scope = rich_snapshot();
@@ -854,7 +891,7 @@ describe("workbook document protocol", () => {
     }
   });
 
-  it("validates typed validation comparisons without weakening legacy bounds", () => {
+  it("validates typed validation comparisons", () => {
     const comparisons: DataValidationCondition[] = [
       { kind: "number", comparison: { operator: "between", min: 1, max: 3 } },
       { kind: "number", comparison: { operator: "notBetween", min: 1, max: 3 } },
@@ -866,7 +903,6 @@ describe("workbook document protocol", () => {
       { kind: "number", comparison: { operator: "lessThanOrEqual", value: 2 } },
       { kind: "date", comparison: { operator: "notEqual", value: 45_000 } },
       { kind: "textLength", comparison: { operator: "lessThan", value: 8 } },
-      { kind: "number", min: 0, max: 10 },
     ];
     const accepted = rich_snapshot();
     accepted.sheets[1]!.validationRules = comparisons.map((condition, index) => ({
@@ -882,11 +918,6 @@ describe("workbook document protocol", () => {
     expect(validateWorkbookSnapshot(accepted)).toMatchObject({ ok: true });
 
     const invalid_conditions: unknown[] = [
-      {
-        kind: "number",
-        min: 0,
-        comparison: { operator: "greaterThan", value: 1 },
-      },
       { kind: "number", comparison: { operator: "notBetween", min: 1 } },
       { kind: "number", comparison: { operator: "equal", value: 1, min: 1 } },
       { kind: "number", comparison: { operator: "between", min: 3, max: 1 } },
@@ -909,6 +940,31 @@ describe("workbook document protocol", () => {
         },
       ];
       expect(validateWorkbookSnapshot(rejected).ok).toBe(false);
+    }
+
+    // Bounds outside a comparison fail rather than leave a rule that takes anything.
+    for (const [kind, key] of [
+      ["number", "min"],
+      ["date", "max"],
+      ["textLength", "min"],
+    ] as const) {
+      const rejected = rich_snapshot();
+      rejected.sheets[1]!.validationRules = [
+        {
+          id: "bare-bound",
+          range: { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+          condition: { kind, [key]: 1 } as unknown as DataValidationCondition,
+          policy: "reject",
+        },
+      ];
+      const result = validateWorkbookSnapshot(rejected);
+      if (result.ok) throw new Error(`${kind}.${key} unexpectedly accepted`);
+      expect(result.errors).toContainEqual(
+        expect.objectContaining({
+          code: "invalid-value",
+          path: `sheets[1].validationRules[0].condition.${key}`,
+        }),
+      );
     }
   });
 
@@ -936,7 +992,7 @@ describe("workbook document protocol", () => {
           start: { row: 0, col: 0 },
           end: { row: sheet.rowCount, col: 0 },
         },
-        condition: { kind: "number", min: 0 },
+        condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
         policy: "reject",
       },
     ];
@@ -996,7 +1052,7 @@ describe("workbook document protocol", () => {
               start: { row: 0, col: 1 },
               end: { row: 2, col: 1 },
             },
-            condition: { kind: "number", min: 0 },
+            condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
             policy: "reject",
           },
         },
@@ -1178,20 +1234,6 @@ describe("compressed restore operation admission", () => {
     }
   });
 
-  /** Runs `body` as a runtime without native base64 would. */
-  function without_native_base64(body: () => void): void {
-    const to_base64 = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "toBase64");
-    const from_base64 = Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64");
-    Reflect.deleteProperty(Uint8Array.prototype, "toBase64");
-    Reflect.deleteProperty(Uint8Array, "fromBase64");
-    try {
-      body();
-    } finally {
-      if (to_base64) Object.defineProperty(Uint8Array.prototype, "toBase64", to_base64);
-      if (from_base64) Object.defineProperty(Uint8Array, "fromBase64", from_base64);
-    }
-  }
-
   /** A valid restore whose base64 ends in padding, so it has unused bits to set. */
   function padded_restore(): Extract<DocumentOp, { op: "restoreBlock" }> {
     for (let length = 1; ; length++) {
@@ -1203,7 +1245,7 @@ describe("compressed restore operation admission", () => {
     }
   }
 
-  it("rejects a non-canonical base64 spelling of a valid stream with and without native base64", () => {
+  it("rejects a non-canonical base64 spelling of a valid stream", () => {
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const valid = padded_restore();
     const last = valid.data.length - (valid.data.endsWith("==") ? 3 : 2);
@@ -1214,19 +1256,12 @@ describe("compressed restore operation admission", () => {
 
     expect(validateDocumentOperationShape(valid)).toEqual([]);
     expect(validateDocumentOperationShape({ ...valid, data: spelled }).length).toBeGreaterThan(0);
-    without_native_base64(() => {
-      expect(validateDocumentOperationShape({ ...valid })).toEqual([]);
-      expect(validateDocumentOperationShape({ ...valid, data: spelled }).length).toBeGreaterThan(0);
-    });
   });
 
-  it("encodes the same restore with and without native base64", () => {
-    const native = encodeRestoreBlock(restore_range, restored_block);
-    without_native_base64(() => {
-      expect(encodeRestoreBlock(restore_range, restored_block)).toEqual(native);
-    });
-    expect(decodeRestoreBlock(JSON.parse(JSON.stringify(native)))).toEqual(restored_block);
-    expect(documentOpTarget(native)).toBe("s1");
+  it("decodes an encoded restore that went through JSON back to its block", () => {
+    const encoded = encodeRestoreBlock(restore_range, restored_block);
+    expect(decodeRestoreBlock(JSON.parse(JSON.stringify(encoded)))).toEqual(restored_block);
+    expect(documentOpTarget(encoded)).toBe("s1");
   });
 });
 

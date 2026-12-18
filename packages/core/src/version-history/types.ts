@@ -143,7 +143,7 @@ export interface HistoryPublishRequest extends HistoryStorageRequest {
   version?: HistoryVersion;
 }
 
-/** Acquire or release a five-minute renewable reader lease through the storage seam. */
+/** Acquire or release a five-minute renewable reader lease through the storage adapter. */
 export interface HistoryPinRequest extends HistoryStorageRequest {
   /** `pin` takes or renews the lease; `release` gives it up. */
   kind: "pin" | "release";
@@ -216,7 +216,7 @@ export interface HistoryPruneRequest extends HistoryStorageRequest {
   targetBytes?: number;
 }
 
-/** Atomic storage seam for local databases and host-owned history backends. */
+/** Atomic storage for version history, in a local database or your own backend. */
 export interface HistoryStorageAdapter {
   /** Publishes records atomically, or takes or releases a reader lease; returns the new manifest. */
   put(request: HistoryPutRequest): Promise<HistoryManifest>;
@@ -228,7 +228,7 @@ export interface HistoryStorageAdapter {
   prune(request: HistoryPruneRequest): Promise<HistoryManifest>;
 }
 
-/** Host-controlled archive configuration. No history is created until explicitly opened. */
+/** How your app configures the archive. No history is created until it is opened. */
 export interface HistoryArchiveOptions {
   /** ID of the document whose history the archive keeps. */
   documentId: string;

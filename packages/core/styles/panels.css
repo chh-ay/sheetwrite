@@ -29,13 +29,17 @@
 }
 
 /* Fields recolour their own frame on focus (primitives.css); the bare input
-   inside a field shows it on the field. */
+   inside a field shows it on the field. A list row's pick button and a menu
+   row ring inside themselves (primitives.css), so the list's frame and the
+   next row never cover the ring: this rule, more specific, would push it out. */
 .sheetwrite-panel
   :focus-visible:not(
     .sheetwrite-input,
     .sheetwrite-textarea,
     .sheetwrite-select,
-    .sheetwrite-field-input
+    .sheetwrite-field-input,
+    .sheetwrite-list-pick,
+    .sheetwrite-row
   ) {
   outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
   outline-offset: var(--sheetwrite-focus-offset);
@@ -143,8 +147,12 @@
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
+/* A panel's fields start at its edge, so its section headings do too; the
+   heading primitive's inline padding lines a menu's heading up with its
+   rows' text, which a panel does not have. */
 .sheetwrite-panel-heading {
   margin: 0;
+  padding-inline: 0;
   font-size: var(--sheetwrite-text-body);
   font-weight: var(--sheetwrite-weight-strong);
 }
@@ -215,6 +223,22 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
   align-items: center;
   gap: var(--sheetwrite-space-sm);
   min-width: 0;
+}
+
+/* A panel form's commit row (OK, Cancel) stays at the panel's foot while a
+   long form scrolls under it, as a task pane's does: a band across the
+   panel, over a divider, on the panel's surface, covering the body's padding
+   as it sticks. When nothing scrolls it sits right under the form, where it
+   is in the flow. */
+.sheetwrite-panel-body > .sheetwrite-panel-form > .sheetwrite-panel-actions:last-child {
+  position: sticky;
+  bottom: calc(-1 * var(--sheetwrite-space-lg));
+  z-index: var(--sheetwrite-z-overlay);
+  margin-inline: calc(-1 * var(--sheetwrite-space-lg));
+  margin-block-end: calc(-1 * var(--sheetwrite-space-lg));
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg) var(--sheetwrite-space-lg);
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  background-color: var(--sheetwrite-color-surface);
 }
 
 .sheetwrite-panel-note,
@@ -334,30 +358,42 @@ button.sheetwrite-panel-card {
   overflow: hidden;
 }
 
-/* Chart types: a grid of icon-over-label tiles. */
+/* Chart types, as Excel's Change Chart Type lists them: a row per family,
+   its name then its types' icons, every tile one touch target square. The
+   checked type's whole name shows under the rows. */
 .sheetwrite-panel-kinds {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(2 * var(--sheetwrite-size-control)), 1fr));
+  /* The family names take the widest one's width; Combo has the most types, four. */
+  grid-template-columns: max-content repeat(4, var(--sheetwrite-size-touch));
   gap: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-panel-kind-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
 }
 
 .sheetwrite-panel-kind {
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--sheetwrite-space-xs);
-  min-height: calc(var(--sheetwrite-size-control) + 1lh);
-  padding: var(--sheetwrite-space-xs);
+  display: grid;
+  place-items: center;
+  width: var(--sheetwrite-size-touch);
+  height: var(--sheetwrite-size-touch);
+  padding: 0;
   border: var(--sheetwrite-hairline) solid transparent;
   border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--sheetwrite-text-label);
-  /* Long type names, such as Custom Combination, break between syllables. */
-  hyphens: auto;
   cursor: pointer;
+}
+
+.sheetwrite-panel-kind-name {
+  margin: 0;
+  min-height: 1lh;
+  font-size: var(--sheetwrite-text-label);
 }
 
 .sheetwrite-panel-kind[aria-checked="true"] {
@@ -717,6 +753,9 @@ button.sheetwrite-panel-card {
   --sheetwrite-radius-control: var(--sheetwrite-pill);
   --sheetwrite-radius-mark: 50%;
   --sheetwrite-edge-label: calc(var(--sheetwrite-pill) * 0.2146);
+  /* The keys button's and the remove icon's target: the control height, and
+     at least the pointer's target (44 px on a touch screen). */
+  --sheetwrite-keys-hit: max(var(--sheetwrite-size-control), var(--sheetwrite-target, 0px));
   position: relative;
   margin: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm) var(--sheetwrite-space-xs) 0;
 }
@@ -734,7 +773,10 @@ button.sheetwrite-panel-card {
   content: "";
   position: absolute;
   inset-inline: calc(-1 * var(--sheetwrite-hairline));
-  inset-block: calc(var(--sheetwrite-pill) - var(--sheetwrite-size-control) / 2);
+  /* Placed against the chip's padding box, inside its hairline border. */
+  inset-block: calc(
+    var(--sheetwrite-pill) - var(--sheetwrite-hairline) - var(--sheetwrite-keys-hit) / 2
+  );
   border-radius: var(--sheetwrite-pill);
 }
 
@@ -755,14 +797,37 @@ button.sheetwrite-panel-card {
 .sheetwrite-keys-remove {
   position: relative;
   z-index: var(--sheetwrite-z-overlay);
-  color: var(--sheetwrite-color-text-tertiary);
+  /* Secondary, as a list row's lead glyph: tertiary misses 4.5:1 on the
+     chip's subtle surface. */
+  color: var(--sheetwrite-color-text-secondary);
   cursor: pointer;
 }
 
 .sheetwrite-keys-remove::before {
   content: "";
   position: absolute;
-  inset: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-size-control)) / 2);
+  inset: calc((var(--sheetwrite-icon-size) - var(--sheetwrite-keys-hit)) / 2);
+}
+
+/* On a touch screen the keys and the remove icon are each a whole 44 px
+   target side by side: the keys button is at least a target wide, and the
+   icon's target reaches past the chip's end into a gap that wide, so neither
+   covers the other or the next chip. */
+@media (pointer: coarse) {
+  /* The cell holds the whole target, so its edge does not cut the target's
+     top or bottom off: the chip's block margins make up the rest of it. */
+  .sheetwrite-keys-chip {
+    margin-block: calc(var(--sheetwrite-keys-hit) / 2 - var(--sheetwrite-pill));
+    margin-inline-end: calc(var(--sheetwrite-keys-hit) - var(--sheetwrite-icon-size));
+  }
+
+  .sheetwrite-keys-change {
+    min-width: var(--sheetwrite-keys-hit);
+  }
+
+  .sheetwrite-keys-remove::before {
+    inset-inline: 0 calc(var(--sheetwrite-icon-size) - var(--sheetwrite-keys-hit));
+  }
 }
 
 /* With a pointer that hovers, a row's Add keys and remove buttons show while
@@ -797,9 +862,10 @@ button.sheetwrite-panel-card {
 }
 
 /* Keys the browser keeps never reach the page: struck through, with the
-   reason under the keys. */
+   reason under the keys, in the secondary ink, which keeps 4.5:1 on the
+   chip's fill. */
 .sheetwrite-keys-chip[data-unavailable] .sheetwrite-label {
-  color: var(--sheetwrite-color-text-tertiary);
+  color: var(--sheetwrite-color-text-secondary);
   text-decoration: line-through;
 }
 

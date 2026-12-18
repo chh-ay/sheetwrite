@@ -3,10 +3,11 @@ import { type GridOptions, isSheetwriteReady } from "@sheetwrite/core";
 import {
   type AdapterGridInput,
   createAdapterGridController,
-  type GridAdapterEventHandlers,
+  forwardAdapterEvents,
   type GridPublicationAdapter,
   gridSizeStyle,
   gridSkeletonStyle,
+  withoutAdapterEventHandlers,
 } from "@sheetwrite/core/adapter";
 import { untrack } from "svelte";
 import type { SheetwriteGridProps as Props } from "./props.js";
@@ -17,6 +18,7 @@ let {
   datasource,
   datasourceStorage: datasource_storage,
   renderer = "canvas",
+  progress,
   workerUrl: worker_url,
   theme,
   presentation,
@@ -28,6 +30,8 @@ let {
   addons,
   renderers,
   editors,
+  rowSelection: row_selection,
+  datePicker: date_picker,
   overscan,
   minColumns: min_columns,
   config,
@@ -37,27 +41,12 @@ let {
   rowBridge: row_bridge,
   fallback,
   skeleton = true,
-  onGridChange: on_grid_change,
-  onRowDelta: on_row_delta,
-  onSelectionChange: on_selection_change,
-  onViewportChange: on_viewport_change,
-  onEditBegin: on_edit_begin,
-  onEditCommit: on_edit_commit,
-  onSearch: on_search,
-  onActiveSheetChange: on_active_sheet_change,
-  onCommandStateChange: on_command_state_change,
-  onMutationRejected: on_mutation_rejected,
-  onRendererFallback: on_renderer_fallback,
-  onDatasourceError: on_datasource_error,
-  onLoadingChange: on_loading_change,
-  onExportError: on_export_error,
-  onKeyBindingsChange: on_key_bindings_change,
-  onCustomListsChange: on_custom_lists_change,
-  onReady: on_ready,
-  onInitializationError: on_initialization_error,
   grid = $bindable(),
-  ...host_attributes
+  ...rest
 }: Props = $props();
+// The event handlers stay in `rest`, which Svelte keeps current, so the
+// controller reads each handler when its event fires.
+const host_attributes = $derived(withoutAdapterEventHandlers(rest));
 
 let host: HTMLDivElement;
 // On a page whose WASM is already initialized there is nothing to wait for:
@@ -66,51 +55,7 @@ let initialization_state = $state<"loading" | "ready" | "error">(
   isSheetwriteReady() ? "ready" : "loading",
 );
 
-function forward_command_state_change(
-  event: Parameters<NonNullable<typeof on_command_state_change>>[0],
-): void {
-  on_command_state_change?.(event);
-}
-
-const handlers: GridAdapterEventHandlers = {
-  onGridChange: (event: Parameters<NonNullable<typeof on_grid_change>>[0]) =>
-    on_grid_change?.(event),
-  onRowDelta: (event: Parameters<NonNullable<typeof on_row_delta>>[0]) => on_row_delta?.(event),
-  onSelectionChange: (event: Parameters<NonNullable<typeof on_selection_change>>[0]) =>
-    on_selection_change?.(event),
-  onViewportChange: (event: Parameters<NonNullable<typeof on_viewport_change>>[0]) =>
-    on_viewport_change?.(event),
-  onEditBegin: (event: Parameters<NonNullable<typeof on_edit_begin>>[0]) => on_edit_begin?.(event),
-  onEditCommit: (event: Parameters<NonNullable<typeof on_edit_commit>>[0]) =>
-    on_edit_commit?.(event),
-  onSearch: (event: Parameters<NonNullable<typeof on_search>>[0]) => on_search?.(event),
-  onActiveSheetChange: (event: Parameters<NonNullable<typeof on_active_sheet_change>>[0]) =>
-    on_active_sheet_change?.(event),
-  // The controller only subscribes to command state while this is defined, so
-  // absence must be visible instead of an always-present wrapper.
-  get onCommandStateChange() {
-    return on_command_state_change === undefined ? undefined : forward_command_state_change;
-  },
-  onMutationRejected: (event: Parameters<NonNullable<typeof on_mutation_rejected>>[0]) =>
-    on_mutation_rejected?.(event),
-  onRendererFallback: (event: Parameters<NonNullable<typeof on_renderer_fallback>>[0]) =>
-    on_renderer_fallback?.(event),
-  onDatasourceError: (event: Parameters<NonNullable<typeof on_datasource_error>>[0]) =>
-    on_datasource_error?.(event),
-  onLoadingChange: (event: Parameters<NonNullable<typeof on_loading_change>>[0]) =>
-    on_loading_change?.(event),
-  onExportError: (event: Parameters<NonNullable<typeof on_export_error>>[0]) =>
-    on_export_error?.(event),
-  onKeyBindingsChange: (event: Parameters<NonNullable<typeof on_key_bindings_change>>[0]) =>
-    on_key_bindings_change?.(event),
-  onCustomListsChange: (event: Parameters<NonNullable<typeof on_custom_lists_change>>[0]) =>
-    on_custom_lists_change?.(event),
-  onReady: (event: Parameters<NonNullable<typeof on_ready>>[0]) => on_ready?.(event),
-  onInitializationError: (error: Parameters<NonNullable<typeof on_initialization_error>>[0]) =>
-    on_initialization_error?.(error),
-};
-
-const lifetime = createAdapterGridController(handlers, {
+const lifetime = createAdapterGridController(forwardAdapterEvents(() => rest), {
   publish(next_grid) {
     grid = next_grid ?? undefined;
   },
@@ -128,10 +73,11 @@ $effect(() => {
   // `satisfies` fails the typecheck when a GridOptions key is missing.
   const input: AdapterGridInput = {
     options: {
-      workbook, data, datasource, datasourceStorage: datasource_storage, renderer,
+      workbook, data, datasource, datasourceStorage: datasource_storage, renderer, progress,
       workerUrl: worker_url, presentation, protectionResolver: protection_resolver,
       mutationPolicy: mutation_policy, transactionResourceLimits: transaction_resource_limits,
-      hyperlinkActivation: hyperlink_activation, addons, renderers, editors, theme,
+      hyperlinkActivation: hyperlink_activation, addons, renderers, editors,
+      rowSelection: row_selection, datePicker: date_picker, theme,
       readOnly: read_only, overscan, minColumns: min_columns, config,
     } satisfies Record<keyof GridOptions, unknown>,
     rowBridge: row_bridge,

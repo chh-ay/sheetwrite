@@ -1,6 +1,6 @@
 ---
 title: Volatile functions
-description: Recalculate random values and runtime references on edits, or supply a fixed UTC clock instant.
+description: Functions such as RAND, NOW and OFFSET recalculate after every edit. See which ones do, and how to calculate with a fixed time.
 ---
 
 A volatile function, such as `RAND` or `NOW`, recalculates after every edit, not only when its inputs change. This example shows the current time from a fixed clock:
@@ -62,13 +62,13 @@ grid.store.recalculateVolatile(new Date("2026-07-13T18:00:00.000Z"));
 
 ## Recalculation and clock
 
-`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile, and so is a [custom function](/docs/features/formulas/custom-functions/) with `volatile: true`. Each edit recalculates them and their dependents, as in Excel. A transaction without source changes recalculates nothing. `TODAY` and `NOW` read the clock once per recalculation, never during paint or a dependency read, so every formula in one recalculation sees the same time. To recalculate without an edit, or to use a fixed time, the host calls `store.recalculateVolatile(date)` with one fixed instant:
+`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile, and so is a [custom function](/docs/features/formulas/custom-functions/) with `volatile: true`. Each edit recalculates them and their dependents, as in Excel. A transaction without source changes recalculates nothing. `TODAY` and `NOW` read the clock once per recalculation, never during paint or a dependency read, so every formula in one recalculation sees the same time. To recalculate without an edit, or to use a fixed time, call `store.recalculateVolatile(date)` with that time:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 store.recalculateVolatile(new Date("2026-07-13T18:00:00.000Z"));
 ```
 
-The default uses `new Date()`. The instant is converted to a UTC serial, so a fixed `Date` produces identical results in every host timezone. The next edit reads the clock again. `TODAY` returns its whole-day component; `NOW` retains the fraction.
+The default uses `new Date()`. The instant is converted to a UTC serial, so a fixed `Date` gives the same results in every time zone. The next edit reads the clock again. `TODAY` returns its whole-day component; `NOW` retains the fraction.
 
 `RAND()` returns a number in `[0, 1)`. `RANDBETWEEN(bottom, top)` returns an integer in `[bottom, top]`. It rounds `bottom` up and `top` down; if the result is an empty interval, it returns `#NUM!`, and a non-numeric bound returns `#VALUE!`. Each engine instance seeds its own generator. The generator is not cryptographic.
 

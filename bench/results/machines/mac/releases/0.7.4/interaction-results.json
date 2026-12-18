@@ -1,0 +1,220 @@
+{
+  "protocolVersion": 2,
+  "matrixId": "interaction-current-v2",
+  "mode": "full",
+  "metadata": {
+    "commit": "b4e1bfec28d1a217b4ce6bae31cf0a337af0afee",
+    "dirty": false,
+    "timestamp": "2026-12-15T18:37:24.423Z",
+    "engineVersions": {
+      "sheetwrite": "0.7.4"
+    }
+  },
+  "runner": {
+    "runtime": "Bun 1.4.5 on darwin arm64",
+    "browser": "Chromium 160.0.8195.19",
+    "cpu": "Apple M5 Pro"
+  },
+  "method": {
+    "lookup": "Fresh packed view-index worker process per sample: 1,000,000 rows of one column, 128 batches of 4,096 deterministic lookups (524,288 lookups), nanoseconds per lookup measured over the batches. inverseIndexBytes is the inverse view-index backing store of that worker.",
+    "dirty": "Fresh paged dirty-100 probe process per sample: 1,000,000 rows, 100 distant edits, no clean page loaded. dirty100Bytes is allocated plus sparse dirty bytes retained.",
+    "coldRoute": "Current Vite development route /showcases/performance/, rendered once before sampling so the development server's transform cache is warm, then loaded in a fresh browser context per sample with no shared cache, code cache, or service worker state. Server-side rendering answers the route before the first sample, and a sample measures the browser, not the first server transform; this is a development-server measurement, not a production bundle. usableMs is the page clock when the first rectangular page of feed cells became resident in the public paged store, an upper bound that includes the readiness poll.",
+    "attribution": "Chrome DevTools protocol tracing (devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-v8.cpu_profiler) from before navigation until the page is usable, in the renderer process: 50 ms or longer RunTask events are long tasks, and the V8 CPU profile on the same clock says what ran inside them. A task is owned by Sheetwrite when frames served from packages account for at least half of the CPU profiled inside it, and its complete duration is then recorded as the owned long task. Tasks below that share, tasks running only other code, and tasks the profile does not cover are reported as unattributed, so a partly owned task is never counted as owned work. A zero sample means no owned long task was observed.",
+    "previous": "Same-schema comparison only. When the artifact already at this path is a capture of interaction-current-v2, previous records that capture's identity and its per-metric medians, so a reader can state the change without inventing a baseline. A first capture, or an unreadable predecessor, records null."
+  },
+  "rows": 1000000,
+  "lookupsPerRun": 524288,
+  "samples": {
+    "lookupMedianNs": [
+      10.070800781250382,
+      10.070800781249515,
+      9.826660156250083,
+      9.847045898437289,
+      10.518310546874833
+    ],
+    "lookupP95Ns": [
+      14.748205566406591,
+      15.592980957031155,
+      16.16213378906252,
+      14.442980957031457,
+      15.197192382812453
+    ],
+    "inverseIndexBytes": [
+      4000000,
+      4000000,
+      4000000,
+      4000000,
+      4000000
+    ],
+    "dirty100Bytes": [
+      8224,
+      8224,
+      8224,
+      8224,
+      8224
+    ],
+    "ownedColdLongTaskMs": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "unattributedColdLongTaskMs": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "usableMs": [
+      288.40000000596046,
+      288.19999998807907,
+      300,
+      251.90000000596046,
+      244.89999997615814
+    ]
+  },
+  "values": {
+    "lookupMedianNs": {
+      "median": 10.070800781249515,
+      "p95": 10.428808593749944,
+      "mean": 10.06672363281242,
+      "stddev": 0.24893885473768965,
+      "min": 9.826660156250083,
+      "max": 10.518310546874833,
+      "iters": 5
+    },
+    "lookupP95Ns": {
+      "median": 15.197192382812453,
+      "p95": 16.048303222656248,
+      "mean": 15.228698730468835,
+      "stddev": 0.6088056010500524,
+      "min": 14.442980957031457,
+      "max": 16.16213378906252,
+      "iters": 5
+    },
+    "inverseIndexBytes": {
+      "median": 4000000,
+      "p95": 4000000,
+      "mean": 4000000,
+      "stddev": 0,
+      "min": 4000000,
+      "max": 4000000,
+      "iters": 5
+    },
+    "dirty100Bytes": {
+      "median": 8224,
+      "p95": 8224,
+      "mean": 8224,
+      "stddev": 0,
+      "min": 8224,
+      "max": 8224,
+      "iters": 5
+    },
+    "ownedColdLongTaskMs": {
+      "median": 0,
+      "p95": 0,
+      "mean": 0,
+      "stddev": 0,
+      "min": 0,
+      "max": 0,
+      "iters": 5
+    },
+    "unattributedColdLongTaskMs": {
+      "median": 0,
+      "p95": 0,
+      "mean": 0,
+      "stddev": 0,
+      "min": 0,
+      "max": 0,
+      "iters": 5
+    },
+    "usableMs": {
+      "median": 288.19999998807907,
+      "p95": 297.68000000119207,
+      "mean": 274.67999999523164,
+      "stddev": 21.990488857638773,
+      "min": 244.89999997615814,
+      "max": 300,
+      "iters": 5
+    }
+  },
+  "previous": {
+    "matrixId": "interaction-current-v2",
+    "mode": "full",
+    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "timestamp": "2026-11-28T12:22:40.160Z",
+    "values": {
+      "lookupMedianNs": {
+        "median": 27.117431640626133,
+        "p95": 27.188647460936117,
+        "mean": 27.00490722656237,
+        "stddev": 0.19636683503228966,
+        "min": 26.66271972656328,
+        "max": 27.203979492186093,
+        "iters": 5
+      },
+      "lookupP95Ns": {
+        "median": 419.8998657226542,
+        "p95": 537.1283251953115,
+        "mean": 403.9054370117177,
+        "stddev": 102.3430332441221,
+        "min": 250.74322509765497,
+        "max": 564.0265991210924,
+        "iters": 5
+      },
+      "inverseIndexBytes": {
+        "median": 4000000,
+        "p95": 4000000,
+        "mean": 4000000,
+        "stddev": 0,
+        "min": 4000000,
+        "max": 4000000,
+        "iters": 5
+      },
+      "dirty100Bytes": {
+        "median": 8224,
+        "p95": 8224,
+        "mean": 8224,
+        "stddev": 0,
+        "min": 8224,
+        "max": 8224,
+        "iters": 5
+      },
+      "ownedColdLongTaskMs": {
+        "median": 0,
+        "p95": 0,
+        "mean": 0,
+        "stddev": 0,
+        "min": 0,
+        "max": 0,
+        "iters": 5
+      },
+      "unattributedColdLongTaskMs": {
+        "median": 168.511,
+        "p95": 174.7334,
+        "mean": 165.98739999999998,
+        "stddev": 8.446659590631084,
+        "min": 150.575,
+        "max": 176.161,
+        "iters": 5
+      },
+      "usableMs": {
+        "median": 1629.1000000238419,
+        "p95": 1683.3799999952316,
+        "mean": 1639.4200000047683,
+        "stddev": 36.75836773684413,
+        "min": 1584.7000000476837,
+        "max": 1685.5,
+        "iters": 5
+      }
+    }
+  },
+  "ceilings": {
+    "lookupP95Ns": 1000,
+    "inverseIndexBytes": 4000000,
+    "dirty100Bytes": 1048576,
+    "ownedColdLongTaskMs": 50
+  }
+}

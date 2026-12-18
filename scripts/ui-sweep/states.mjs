@@ -1,5 +1,8 @@
 // Captures the 0.8.0 surfaces in their interactive states, at each width and
 // theme in one engine. Usage: node states.mjs <engine> <width> [flow…]
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import {
   THEMES,
   image_path,
@@ -15,15 +18,20 @@ import {
 const [engine, width, ...only] = process.argv.slice(2);
 const touch = is_touch(width);
 
+/** A checks-only pass (`SWEEP_CHECKS_ONLY=1`, as CI runs it) records the checks without images. */
+const CHECKS_ONLY = process.env.SWEEP_CHECKS_ONLY === "1";
 const READY_TIMEOUT_MS = 40_000;
 const STEP_TIMEOUT_MS = 8_000;
 const SETTLE_MS = 350;
+/** How near the screen a showcase's grid host must come to start (near-viewport.ts). */
+const SHOWCASE_PRELOAD_MARGIN_PX = 200;
 /** Overlays a capture crops to and checks on their own, topmost first. */
 const OVERLAYS = [
   "[role=dialog]:not([hidden])",
   "[role=menu]:not([hidden])",
   "[role=listbox]:not([hidden])",
   ".sheetwrite-panel",
+  ".sheetwrite-notices:not([hidden])",
 ];
 
 const press = (locator) => (touch ? locator.tap() : locator.click());
@@ -56,6 +64,9 @@ async function show_in_grid(page, locator) {
     const box = object.getBoundingClientRect();
     const overhang = Math.min(box.bottom - view.bottom, box.top - view.top);
     if (overhang > 0) scroller.scrollTop += overhang;
+    // A grid narrower than the object's reach cuts it at the right edge.
+    const overhang_right = Math.min(box.right - view.right, box.left - view.left);
+    if (overhang_right > 0) scroller.scrollLeft += overhang_right;
   });
   await page.waitForTimeout(SETTLE_MS);
   await locator.scrollIntoViewIfNeeded();
@@ -63,7 +74,21 @@ async function show_in_grid(page, locator) {
 
 async function open_showcase(page, path, ready) {
   await page.goto(path);
-  await page.getByRole("button", { name: ready }).first().waitFor({ timeout: READY_TIMEOUT_MS });
+  // On a narrow screen the steps show one at a time, so the ready step may
+  // wait behind the pager: present is enough.
+  await page
+    .getByRole("button", { name: ready, includeHidden: true })
+    .first()
+    .waitFor({ state: "attached", timeout: READY_TIMEOUT_MS });
+  // A showcase starts its grid once the grid's host comes within 200 px of the
+  // screen (docs/src/showcases/lib/near-viewport.ts). On a short phone the
+  // host starts lower than that, so scroll it up to the screen's foot, as a
+  // reader would; a host already near the screen stays where it is.
+  await page.evaluate((margin) => {
+    const host = document.querySelector(".sw-showcase__grid");
+    const top = host?.getBoundingClientRect().top ?? 0;
+    if (top > innerHeight + margin) scrollBy(0, top - innerHeight);
+  }, SHOWCASE_PRELOAD_MARGIN_PX);
   await page.locator(".sheetwrite canvas").first().waitFor({ timeout: READY_TIMEOUT_MS });
   await page.waitForTimeout(SETTLE_MS);
 }
@@ -186,6 +211,12 @@ async function capture(context_info, page, surface, state, expect_visible) {
     } else entry.reached = true;
     entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
     entry.findings = await run_checks(page, { touch, theme });
+    if (CHECKS_ONLY) {
+      entry.status = "ok";
+      entry.errors = errors.take();
+      record("states", entry);
+      return;
+    }
     const image = image_path("states", surface, state, theme, width, engine, "png");
     await page.screenshot({ path: image });
     entry.image = image;
@@ -232,6 +263,7 @@ async function flow(context_info, page, surface, steps) {
         error: error.message.split("\n")[0],
         errors: context_info.errors.take(),
       });
+      if (CHECKS_ONLY) return;
       const image = image_path(
         "states",
         surface,
@@ -250,6 +282,75 @@ async function flow(context_info, page, surface, steps) {
   }
 }
 
+/** A 160 by 100 scene, a sun over hills, which the pictures flow inserts through the file picker. */
+const PICTURE_FILE = {
+  name: "scene.png",
+  mimeType: "image/png",
+  buffer: readFileSync(fileURLToPath(new URL("fixtures/scene.png", import.meta.url))),
+};
+const PICTURE_SIZE = { width: 160, height: 100 };
+/** Popups keep this far from the window's edges (POPUP_VIEWPORT_MARGIN in core). */
+const POPUP_MARGIN = 8;
+
+/**
+ * An inserted picture shows its image at its own aspect ratio: at its
+ * natural size, or scaled down whole to fit the visible cells, as Excel
+ * inserts one.
+ */
+async function picture_drawn(picture) {
+  const drawn = await picture.evaluate((frame) => {
+    const image = frame.querySelector("img");
+    const box = frame.getBoundingClientRect();
+    return {
+      loaded: image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+      width: box.width,
+      height: box.height,
+    };
+  });
+  if (!drawn.loaded) throw new Error("the picture shows no image");
+  const ratio = PICTURE_SIZE.width / PICTURE_SIZE.height;
+  // A pixel of rounding either way, on each side.
+  if (Math.abs(drawn.width - drawn.height * ratio) > 2 || drawn.width > PICTURE_SIZE.width + 1) {
+    throw new Error(`the picture is drawn ${drawn.width}×${drawn.height}, not at 16:10`);
+  }
+}
+
+/**
+ * The picture's menu keeps the window's margin and opens with no row
+ * focused; on touch it is the action bar, beside the picture, not over it.
+ */
+async function picture_menu_placed(page, picture, shown_menu) {
+  await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
+  await next_frames(page);
+  const box = await shown_menu.boundingBox();
+  const frame = await picture.boundingBox();
+  const viewport = page.viewportSize();
+  if (!box || !frame || !viewport) throw new Error("the picture's menu has no box");
+  const room = {
+    left: box.x,
+    top: box.y,
+    right: viewport.width - box.x - box.width,
+    bottom: viewport.height - box.y - box.height,
+  };
+  const tight = Object.entries(room).filter(([, gap]) => gap < POPUP_MARGIN - 0.5);
+  if (tight.length) {
+    throw new Error(`the picture's menu is within ${POPUP_MARGIN} px of the ${tight[0][0]} edge`);
+  }
+  const chosen = await page.evaluate(
+    () =>
+      document.activeElement?.matches(".sheetwrite-row:focus, .sheetwrite-row:focus-visible") ??
+      false,
+  );
+  if (chosen) throw new Error("the picture's menu opens with a row focused");
+  if (!touch) return;
+  const covers =
+    box.x < frame.x + frame.width &&
+    frame.x < box.x + box.width &&
+    box.y < frame.y + frame.height &&
+    frame.y < box.y + box.height;
+  if (covers) throw new Error("the picture's touch menu covers the picture");
+}
+
 const SPREADSHEET = ["/showcases/spreadsheet/", "Narrow"];
 const ANALYSIS = ["/showcases/analysis/", "Go to the order"];
 const dialog = (page, name) => () =>
@@ -257,7 +358,64 @@ const dialog = (page, name) => () =>
 const menu = (page) => () =>
   page.locator("[role=menu]").locator("visible=true").first().waitFor({ timeout: STEP_TIMEOUT_MS });
 
+/** Three outcome notices and a running task, as `grid.notify` and `grid.progress` show them. */
+const NOTICES_AND_PROGRESS = `
+  grid.notify({ message: "Pasted 120 cells.", kind: "success", action: { label: "Undo", run() {} }, duration: 0 });
+  grid.notify({
+    message: "3 cells were not pasted: they break the column's validation rule.",
+    kind: "warning",
+    action: { label: "Show them", run() {} },
+    duration: 0,
+  });
+  grid.notify({
+    message: "Export failed: the network connection was lost.",
+    kind: "error",
+    action: { label: "Try again", run() {} },
+    duration: 0,
+  });
+  grid.progress({ message: "Importing Sales.xlsx", value: 0.45, cancel() {} });
+`;
+
 const FLOWS = {
+  async notices(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "notices", [
+      [
+        "stack-and-status-bar",
+        async () => {
+          await spreadsheet_grid_eval(page, NOTICES_AND_PROGRESS);
+          // The status bar, where the task shows, is at the bottom of the spreadsheet.
+          await page.locator(".sheetwrite-progress").first().scrollIntoViewIfNeeded();
+        },
+        () => page.locator(".sheetwrite-progress").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+    // A grid without the shell shows its running task as a pill over the cells.
+    await page.goto("/showcases/formatting/");
+    // The grid starts when it nears the viewport, below the fold on a phone.
+    await page.waitForFunction(
+      () => {
+        if (window.__sheetwriteFormattingGrid !== undefined) return true;
+        window.scrollBy(0, window.innerHeight / 2);
+        return false;
+      },
+      null,
+      { timeout: READY_TIMEOUT_MS, polling: 250 },
+    );
+    await page.locator(".sheetwrite canvas").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(SETTLE_MS);
+    await flow(info, page, "notices", [
+      [
+        "stack-and-pill",
+        () =>
+          page.evaluate((source) => {
+            new Function("grid", source)(window.__sheetwriteFormattingGrid);
+          }, NOTICES_AND_PROGRESS),
+        () =>
+          page.locator(".sheetwrite-progress-pill").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
   async "conditional-formatting"(info, page) {
     await open_showcase(page, ...SPREADSHEET);
     await name_box(page, "E2:G40");
@@ -499,6 +657,72 @@ const FLOWS = {
     ]);
   },
 
+  async pictures(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    const picture = page.locator(".sheetwrite-object[data-picture-id]").first();
+    const shown_menu = page.locator(".sheetwrite-context-menu").locator("visible=true").first();
+    await flow(info, page, "pictures", [
+      [
+        "inserted",
+        async () => {
+          // A cell every width shows, so the picture lands in view.
+          await name_box(page, "B3");
+          await ribbon_tab(page, "Insert");
+          const chooser = page.waitForEvent("filechooser", { timeout: STEP_TIMEOUT_MS });
+          await ribbon_button(page, "Pictures", "Illustrations");
+          await (await chooser).setFiles(PICTURE_FILE);
+          await picture.waitFor({ timeout: STEP_TIMEOUT_MS });
+          await picture.scrollIntoViewIfNeeded();
+        },
+        () => picture_drawn(picture),
+      ],
+      [
+        "picture-menu",
+        async () => {
+          const box = await picture.boundingBox();
+          if (!box) throw new Error("the picture has no box");
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          // A tap on the selected picture opens its menu on touch, as a right-click does.
+          if (touch) await page.touchscreen.tap(x, y);
+          else await page.mouse.click(x, y, { button: "right" });
+        },
+        () => picture_menu_placed(page, picture, shown_menu),
+      ],
+      [
+        "alt-text",
+        async () => {
+          // The touch bar moves what the phone's width cannot hold into More.
+          const command = page.getByRole("menuitem", { name: "Edit Alt Text…" });
+          if (!(await command.locator("visible=true").count())) {
+            await press(shown_menu.getByRole("menuitem", { name: "More" }));
+          }
+          await menu_item(page, "Edit Alt Text…");
+        },
+        dialog(page, "Alt Text"),
+      ],
+      ...(touch
+        ? []
+        : [
+            [
+              "picture-menu-keyboard",
+              async () => {
+                await escape(page);
+                await picture.focus();
+                await page.keyboard.press("Shift+F10");
+              },
+              async () => {
+                await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
+                // The keyboard's menu starts on its first row, with the focus ring.
+                const row = await page.evaluate(
+                  () => document.activeElement?.matches(".sheetwrite-row:focus-visible") ?? false,
+                );
+                if (!row) throw new Error("the keyboard's menu has no focused first row");
+              },
+            ],
+          ]),
+    ]);
+  },
+
   async alignment(info, page) {
     await open_showcase(page, ...SPREADSHEET);
     await name_box(page, "B2:D6");
@@ -529,6 +753,83 @@ const FLOWS = {
         },
         dialog(page, "Format Cells"),
       ],
+      [
+        "format-cells-alignment-dropdown",
+        () =>
+          press(
+            page
+              .getByRole("dialog", { name: "Format Cells" })
+              .locator(".sheetwrite-select")
+              .locator("visible=true")
+              .first(),
+          ),
+        () =>
+          page
+            .locator(".sheetwrite-dropdown")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async "context-menu"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "context-menu", [
+      [
+        "cell",
+        async () => {
+          const scroller = page.locator(".sheetwrite-scroller").first();
+          await scroller.scrollIntoViewIfNeeded();
+          const box = await scroller.boundingBox();
+          if (!box) throw new Error("the grid has no box");
+          await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3, {
+            button: "right",
+          });
+        },
+        () =>
+          page
+            .locator(".sheetwrite-context-menu")
+            .locator("visible=true")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async "date-picker"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    // A date, a 24-hour date and time, and a 12-hour time, in the last
+    // column, which the name box scrolls to the screen's right edge on a phone.
+    await spreadsheet_grid_eval(
+      page,
+      `const sheet = grid.getActiveSheet();
+      const set = (row, value, numberFormat) => ({
+        op: "set",
+        addr: { sheet, row, col: 6 },
+        value: { kind: "literal", value },
+        style: { numberFormat },
+      });
+      grid.applyTransaction({ patches: [
+        set(1, 46349, "d mmm yyyy"),
+        set(2, 46349.375, "yyyy-mm-dd hh:mm"),
+        set(3, 0.4375, "h:mm:ss AM/PM"),
+      ] });`,
+    );
+    const picker = () =>
+      page
+        .getByRole("dialog", { name: /^Choose (date|time)$/ })
+        .waitFor({ timeout: STEP_TIMEOUT_MS });
+    const edit = async (reference) => {
+      await escape(page);
+      await name_box(page, reference);
+      await page.keyboard.press("F2");
+    };
+    await flow(info, page, "date-picker", [
+      ["date", () => edit("G2"), picker],
+      ["date-calendar-focused", () => page.keyboard.press("Alt+ArrowDown"), picker],
+      ["datetime-24-hour", () => edit("G3"), picker],
+      ["time-12-hour", () => edit("G4"), picker],
     ]);
   },
 

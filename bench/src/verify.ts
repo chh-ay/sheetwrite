@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { type DataBenchmarkResult, validateDataBenchmark } from "./data-bench.js";
+import { validateDataBenchmark } from "./data-bench.js";
 import {
   type PrefetchBenchmarkReport,
   validateDatasourcePrefetchReport,
@@ -10,11 +10,11 @@ import { type FormulaBenchmarkResult } from "./formula-artifact.js";
 import { validateFormulaBenchmark } from "./formula-bench.js";
 import { record } from "./harness.js";
 import { validateInteractionArtifact } from "./interaction-gate.js";
-import { type PagedBenchmarkResult, validatePagedBenchmark } from "./paged-bench.js";
-import { type RangeGateArtifact, validateRangeArtifact } from "./range-gate.js";
+import { validatePagedBenchmark } from "./paged-bench.js";
+import { validateRangeArtifact } from "./range-gate.js";
 import { validateRenderGateArtifact } from "./render-gate.js";
 import { renderBenchmarkMarkdown } from "./render-protocol.js";
-import { type ResourceBenchmarkArtifact, validateResourceBenchmark } from "./resource-protocol.js";
+import { validateResourceBenchmark } from "./resource-protocol.js";
 import { BENCH_SUITES } from "./suites.js";
 import { validateXlsxBenchmarkArtifact } from "./xlsx-bench.js";
 
@@ -109,19 +109,19 @@ function validate_view_index_artifact(value: unknown): void {
 function validate_family(family: string, value: unknown): void {
   switch (family) {
     case "data":
-      validateDataBenchmark(value as DataBenchmarkResult, "smoke");
+      validateDataBenchmark(value, "smoke", "data smoke output");
       break;
     case "paged":
-      validatePagedBenchmark(value as PagedBenchmarkResult, "smoke");
+      validatePagedBenchmark(value, "smoke", "paged smoke output");
       break;
     case "formula":
       validateFormulaBenchmark(value as FormulaBenchmarkResult, "smoke");
       break;
     case "range":
-      validateRangeArtifact(value as RangeGateArtifact, "smoke");
+      validateRangeArtifact(value, "smoke", "range smoke output");
       break;
     case "resource":
-      validateResourceBenchmark(value as ResourceBenchmarkArtifact, "smoke");
+      validateResourceBenchmark(value, "smoke", "resource smoke output");
       break;
     case "datasource-prefetch":
       validateDatasourcePrefetchReport(value as PrefetchBenchmarkReport);
@@ -130,13 +130,14 @@ function validate_family(family: string, value: unknown): void {
       validate_view_index_artifact(value);
       break;
     case "interaction":
-      validateInteractionArtifact(value);
+      validateInteractionArtifact(value, "interaction smoke output");
       break;
     case "xlsx":
-      validateXlsxBenchmarkArtifact(value);
+      validateXlsxBenchmarkArtifact(value, "xlsx smoke output");
       break;
     case "render":
       validateRenderGateArtifact(value, "smoke", {
+        file: "render smoke output",
         nowMs: Date.now(),
         maxAgeMs: 60 * 60 * 1_000,
       });
@@ -198,6 +199,7 @@ async function verify_render(): Promise<void> {
   }
   const raw = readFileSync(json_path, "utf8");
   const artifact = validateRenderGateArtifact(JSON.parse(raw) as unknown, "smoke", {
+    file: json_path,
     nowMs: Date.now(),
     maxAgeMs: 60 * 60 * 1_000,
   });

@@ -284,6 +284,39 @@ describe("XLSX pivot tables", () => {
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
   });
 
+  // Excel 16.0.20625's Design › Grand Totals: the attributes it writes for each choice.
+  it.each<[string, string, Pick<PivotDefinition, "rowTotals" | "columnTotals">]>([
+    ["On for Rows and Columns", "", {}],
+    ["On for Rows Only", 'rowGrandTotals="0"', { rowTotals: false }],
+    ["On for Columns Only", 'colGrandTotals="0"', { columnTotals: false }],
+    [
+      "Off for Rows and Columns",
+      'rowGrandTotals="0" colGrandTotals="0"',
+      { rowTotals: false, columnTotals: false },
+    ],
+  ])("reads and writes Excel's grand totals %s", async (_choice, attributes, totals) => {
+    const saved = await toXlsxWorkbook(authored([pivot_on({ columns: [1] })]));
+    const from_excel = withoutSidecar(
+      editParts(saved, {
+        [TABLE_ONE]: (xml) =>
+          xml.replace("<pivotTableDefinition ", `<pivotTableDefinition ${attributes} `),
+      }),
+    );
+    const [pivot] = sheetNamed(await fromXlsxWorkbook(from_excel), "Report").pivots ?? [];
+    expect({ rowTotals: pivot?.rowTotals, columnTotals: pivot?.columnTotals }).toEqual({
+      rowTotals: totals.rowTotals,
+      columnTotals: totals.columnTotals,
+    });
+    const written = partText(
+      await toXlsxWorkbook(authored([pivot_on({ columns: [1], ...totals })])),
+      TABLE_ONE,
+    );
+    const written_attributes = [...written.matchAll(/\w+GrandTotals="0"/gu)].map(
+      (match) => match[0],
+    );
+    expect(written_attributes).toEqual(attributes.split(" ").filter(Boolean));
+  });
+
   it("keeps pivots that OOXML cannot express in Sheetwrite metadata, with a warning", async () => {
     const distinct = pivot_on({
       id: "distinct",
@@ -488,6 +521,29 @@ describe("XLSX pivot tables", () => {
       );
     },
   );
+
+  it("names a kept PivotTable as lost when an edit makes the export drop it, so the save asks first", async () => {
+    const snapshot = await fromXlsxWorkbook(
+      await edited_sample(ROW_FIELD, ROW_FIELD_SHOWING_ALL, [TABLE_ONE]),
+    );
+    const owner = sheetNamed(snapshot, "Tabelle2");
+    const store = SheetwriteStore.fromSnapshot(snapshot);
+    const edit = store.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: owner.id, row: 0, col: 0 },
+          value: { kind: "literal", value: 1 },
+        },
+      ],
+    });
+    expect(edit.status).toBe("applied");
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    await toXlsxWorkbook(store, { onWarning: on_warning });
+    const lost = warnings.filter((warning) => warning.lost !== undefined);
+    expect(lost.map((warning) => warning.part)).toEqual([TABLE_ONE]);
+    store.dispose();
+  });
 
   it("keeps a saved pivot and its source blocker, and prefers output another application rendered", async () => {
     const pivot = pivot_on({

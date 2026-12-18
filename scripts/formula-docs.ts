@@ -7,8 +7,10 @@ import {
   UNSUPPORTED_FORMULA_GROUPS,
 } from "../docs/src/lib/formula-overview.js";
 import { SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "../docs/src/lib/inline-code.js";
+import type { ConformanceCase } from "./conformance/types.js";
 import { html } from "./evidence-format.js";
 import { validateFormulaContractRepository } from "./formula-contract.js";
+import { functionSlug, renderFunctionPage } from "./formula-function-pages.js";
 
 const DEFAULT_INVENTORY_PATH = "test/conformance/formula-contract.inventory.json";
 const REQUIRED_SUPPORTED_COUNT = 100;
@@ -154,7 +156,7 @@ function syntax_arguments(arguments_text: string): string[] {
  * inside one; optional arguments and the trailing ellipsis are marked so they
  * read quieter.
  */
-function excel_syntax_html(name: string, syntax: string): string {
+function excel_syntax_html(name: string, syntax: string, href?: string): string {
   const open = syntax.indexOf("(");
   const close = syntax.lastIndexOf(")");
   const arguments_text = open < 0 || close < open ? "" : syntax.slice(open + 1, close);
@@ -171,7 +173,9 @@ function excel_syntax_html(name: string, syntax: string): string {
   });
   // Search weighs the name like a page title: "XLOOKUP" finds the page that
   // defines it above pages that only mention it.
-  return `<code class="sw-formula-syntax"><span class="sw-code-function" data-pagefind-weight="10">${html(name)}</span>(${parts.join(", ")})</code>`;
+  const function_name = `<span class="sw-code-function" data-pagefind-weight="10">${html(name)}</span>`;
+  const linked_name = href === undefined ? function_name : `<a href="${href}">${function_name}</a>`;
+  return `<code class="sw-formula-syntax">${linked_name}(${parts.join(", ")})</code>`;
 }
 
 function parse_functions(value: unknown): FormulaRecord[] {
@@ -501,7 +505,7 @@ export function renderFormulaFunctionPages(
   });
   const family_route = (id: string): string => `${FORMULA_FUNCTIONS_ROUTE}${anchor(id)}/`;
   const entry_href = (formula: FormulaRecord): string =>
-    `${family_route(formula.family)}#${function_anchor(formula.canonical)}`;
+    function_page_href(formula.family, formula.canonical);
   const summary_of = (formula: FormulaRecord): string => entries[formula.canonical]?.summary ?? "";
 
   const overview = [
@@ -579,6 +583,7 @@ export function renderFormulaFunctionPages(
         const syntax = excel_syntax_html(
           formula.canonical,
           entries[formula.canonical]?.syntax ?? `${formula.canonical}()`,
+          entry_href(formula),
         );
         const badges = differing.has(formula.dialects)
           ? `<a class="sw-formula-differs" href="#${difference_anchor(formula.dialects)}">Differs from Excel</a>`
@@ -590,7 +595,8 @@ export function renderFormulaFunctionPages(
     const lines = [
       "---",
       `title: ${JSON.stringify(`${family.title} functions`)}`,
-      `description: ${JSON.stringify(`Every ${family.title.toLowerCase()} formula function: its syntax and what it does.`)}`,
+      `headTitle: ${JSON.stringify(`Excel ${family.title.toLowerCase()} functions`)}`,
+      `description: ${JSON.stringify(`Every Excel ${family.title.toLowerCase()} function Sheetwrite calculates, with its syntax and a one-line summary of what it does.`)}`,
       "---",
       "",
       `This page lists the ${family.functions.length} ${family.title.toLowerCase()} functions. The [formula functions overview](${FORMULA_FUNCTIONS_ROUTE}) has every category and an A to Z index.`,
@@ -631,6 +637,97 @@ export function renderFormulaFunctionPages(
     },
     ...family_pages,
   ];
+}
+
+/** A function's own page, under its family's page. */
+function function_page_href(family: string, name: string): string {
+  return `${FORMULA_FUNCTIONS_ROUTE}${anchor(family)}/${functionSlug(name)}/`;
+}
+
+/** How many related functions a function page links. */
+const RELATED_LIMIT = 6;
+
+/** What the function pages read besides the inventory and the reference text. */
+export interface FunctionPageEvidence {
+  /** The compatibility test set's checks of each function, by name. */
+  readonly checks: ReadonlyMap<string, readonly ConformanceCase[]>;
+  /** The engine family of each function a family module holds. */
+  readonly engineFamilies: ReadonlyMap<string, string>;
+  readonly volatileNames: ReadonlySet<string>;
+}
+
+/**
+ * One page per function, under its family page. Related functions share the
+ * function's family and, first, its semantics profile. Run after
+ * `renderFormulaFunctionPages`, which validates the inventory.
+ */
+export function renderFunctionReferencePages(
+  inventoryValue: unknown,
+  entries: Readonly<Record<string, FormulaReferenceEntry>>,
+  evidence: FunctionPageEvidence,
+): FormulaReferencePage[] {
+  const inventory = object(inventoryValue, "formula inventory");
+  const families = record_map(inventory.families, "families");
+  const signatures = parse_signature_profiles(inventory.signatureProfiles);
+  const dialects = record_map(inventory.dialectProfiles, "dialectProfiles");
+  const functions = parse_functions(inventory.functions);
+  const summary_uses = new Map<string, number>();
+  for (const formula of functions) {
+    const summary = entries[formula.canonical]?.summary ?? "";
+    summary_uses.set(summary, (summary_uses.get(summary) ?? 0) + 1);
+  }
+
+  return functions.map((formula): FormulaReferencePage => {
+    const entry = entries[formula.canonical];
+    const signature = signatures[formula.signature];
+    const dialect = dialects[formula.dialects];
+    if (entry === undefined || signature === undefined || dialect === undefined) {
+      throw new Error(`Missing reference data for ${formula.canonical}`);
+    }
+    const names = excel_argument_names(signature.arguments, entry.syntax);
+    const family_members = functions.filter(
+      (other) => other.family === formula.family && other !== formula,
+    );
+    const related = [
+      ...family_members.filter((other) => other.semantics === formula.semantics),
+      ...family_members.filter((other) => other.semantics !== formula.semantics),
+    ].slice(0, RELATED_LIMIT);
+    const { partial, notes } = excel_difference(formula, dialect);
+    const family_title = string(
+      families[formula.family]?.title,
+      `families.${formula.family}.title`,
+    );
+    return {
+      route: `reference/formula-functions/${anchor(formula.family)}/${functionSlug(formula.canonical)}.md`,
+      content: renderFunctionPage({
+        name: formula.canonical,
+        aliases: formula.aliases,
+        summary: entry.summary,
+        summaryShared: (summary_uses.get(entry.summary) ?? 0) > 1,
+        syntaxHtml: excel_syntax_html(formula.canonical, entry.syntax),
+        arguments: signature.arguments.map((argument, index) => ({
+          name: names[index] ?? argument.name,
+          required: argument.required,
+          accepts: argument.accepts,
+          repeat: argument.repeat,
+          refusesValues: argument.refusesValues,
+        })),
+        returns: signature.returns,
+        family: {
+          title: family_title,
+          href: `${FORMULA_FUNCTIONS_ROUTE}${anchor(formula.family)}/`,
+        },
+        excelDifferences: partial ? notes : [],
+        volatile: evidence.volatileNames.has(formula.canonical),
+        engineFamily: evidence.engineFamilies.get(formula.canonical),
+        checks: evidence.checks.get(formula.canonical) ?? [],
+        related: related.map((other) => ({
+          name: other.canonical,
+          href: function_page_href(other.family, other.canonical),
+        })),
+      }),
+    };
+  });
 }
 
 /** The table name of the overview's A to Z index (`<FormulaReference family>`). */
@@ -757,7 +854,6 @@ function excel_difference(
 } {
   const partial = dialect.excel === "divergent";
   const notes = string_array(dialect.divergences, `${formula.dialects}.divergences`)
-    .filter((note) => !note.startsWith("Google Sheets and OpenFormula"))
     .map((note) => note.replace(/^Available only[^.]*\.\s*/u, ""))
     .filter((note) => note.length > 0);
   if (partial && notes.length === 0) {

@@ -42,11 +42,14 @@ test("rejects drifted identity, provenance, values, ceilings and previous captur
       (artifact) => Reflect.set(artifact.metadata.engineVersions, "sheetwrite", "^0.4.0"),
       "engineVersions.sheetwrite",
     ],
-    [(artifact) => Reflect.set(artifact, "protocolVersion", 3), "stale protocol: expected 2"],
-    [(artifact) => Reflect.set(artifact, "matrixId", "interaction-full-v1"), "stale matrix"],
-    [(artifact) => Reflect.set(artifact, "mode", "rehearsal"), "must be full or smoke"],
-    [(artifact) => (artifact.mode = "smoke"), "lookupMedianNs requires 2 raw samples"],
-    [(artifact) => Reflect.set(artifact, "rows", 1_000), "workload changed"],
+    [(artifact) => Reflect.set(artifact, "protocolVersion", 3), "protocolVersion must be 2"],
+    [
+      (artifact) => Reflect.set(artifact, "matrixId", "interaction-full-v1"),
+      'matrixId must be "interaction-current-v2"',
+    ],
+    [(artifact) => Reflect.set(artifact, "mode", "rehearsal"), "mode must be one of: full, smoke"],
+    [(artifact) => (artifact.mode = "smoke"), "samples.lookupMedianNs must contain 2 raw samples"],
+    [(artifact) => Reflect.set(artifact, "rows", 1_000), "rows must be 1000000"],
     [(artifact) => (artifact.metadata.commit = ""), "metadata.commit must be a non-empty"],
     [
       (artifact) => Reflect.set(artifact.metadata, "dirty", "false"),
@@ -66,12 +69,12 @@ test("rejects drifted identity, provenance, values, ceilings and previous captur
     ]),
     ...INTERACTION_CEILING_KEYS.map((key): Rejection<Fixture> => [
       (artifact) => (artifact.ceilings[key] = INTERACTION_CEILINGS[key] * 2),
-      `ceilings.${key} is not the release ceiling`,
+      `ceilings.${key} must be ${INTERACTION_CEILINGS[key]}`,
     ]),
     [
       (artifact) =>
         Reflect.set(must(artifact.previous, "previous"), "matrixId", "interaction-full-v1"),
-      "previous must be a capture of the same schema",
+      'previous.matrixId must be "interaction-current-v2"',
     ],
   ];
   expectRejections(fixture, validateInteractionArtifact, rejections);

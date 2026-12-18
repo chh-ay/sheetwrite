@@ -190,7 +190,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
         <ShowcaseActions>
           <ShowcaseAction
             disabled={!ready()}
-            hint={`then Home › AutoSum writes G${last() + 1}.`}
+            hint={`then choose Home › AutoSum: the total appears in G${last() + 1}.`}
             icon="sheet"
             label="Select the revenue column"
             onClick={select_revenue}
@@ -235,15 +235,10 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
             hint={`Select A1:G${last()}, then Insert › Table (or Ctrl+L) and OK. Type Table1 in the name box to select its rows.`}
             label="Create a table"
           />
-          <ShowcaseAction label="Narrow the window">
-            <Choices
-              disabled={!ready()}
-              label="Window width"
-              onPick={(option) => set_width(option.id)}
-              options={WIDTHS}
-              value={width()}
-            />
-          </ShowcaseAction>
+          <ShowcaseAction
+            hint="Press Narrow in the window's bar: the ribbon folds its groups into dropdowns. Wide unfolds them."
+            label="Narrow the window"
+          />
         </ShowcaseActions>
       }
       controls={
@@ -255,7 +250,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
             <ShowcaseKeys keys={KEYS} />
           </ShowcaseControlGroup>
           <ShowcaseControlGroup
-            description="The accent is the grid's Theme.accent; density and corners are CSS tokens on the host."
+            description="The accent sets the grid's Theme.accent and its selection colors; density and corners are CSS tokens on the host."
             title="Theme"
           >
             <div class="sw-spreadsheet-theme">
@@ -285,7 +280,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
               />
               <pre class="sw-spreadsheet-theme__code" data-testid="spreadsheet-theme-code">
                 <code>
-                  {`theme: { accent: "${accent()}" }\n--sheetwrite-unit: ${density().unit};\n--sheetwrite-radius-scale: ${radius().scale};`}
+                  {`theme: { accent: "${accent()}", selectionBorder: "${accent()}" }\n--sheetwrite-unit: ${density().unit};\n--sheetwrite-radius-scale: ${radius().scale};`}
                 </code>
               </pre>
             </div>
@@ -305,8 +300,18 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
           <ActionError error={error()} />
         </>
       }
+      demoActions={
+        <Choices
+          disabled={!ready()}
+          label="Window width"
+          onPick={(option) => set_width(option.id)}
+          options={WIDTHS}
+          value={width()}
+        />
+      }
       demoLabel="Live spreadsheet"
       demoTitle="Northwind / 2026 sales.xlsx"
+      tryPlacement="below"
     />
   );
 }

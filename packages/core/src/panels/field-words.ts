@@ -39,6 +39,7 @@ export const SHEET_FIELD_WORDS: Readonly<Record<Exclude<keyof Sheet, "id"> | "or
   charts: "charts",
   pivots: "PivotTables",
   slicers: "slicers and timelines",
+  pictures: "pictures",
   order: "position",
 };
 
@@ -53,6 +54,7 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
   dataModel: "data model",
   queries: "queries",
   externalLinks: "links to other workbooks",
+  media: "pictures' images",
 };
 
 /** Cell format properties. */

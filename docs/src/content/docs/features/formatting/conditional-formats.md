@@ -1,6 +1,7 @@
 ---
 title: Conditional formats
-description: Conditional formatting as in Excel. Style cells by comparison, text, date, top, average, duplicate and formula rules, and draw colour scales, data bars and icon sets.
+headTitle: Conditional formatting
+description: "Conditional formatting as in Excel: comparison, text, date, top, average, duplicate and formula rules, colour scales, data bars and icon sets."
 ---
 
 A conditional format is an ordered rule on a sheet: when a cell in the rule's range matches the predicate, the rule's `CellStyle` paints over the cell's own style.
@@ -154,6 +155,10 @@ A formula, and a formula operand, is anchored at the top-left cell of the rule's
 
 When rows or columns are inserted or deleted, each area moves on its own, and an area that is deleted goes; a rule with no area left goes. When the first area goes, the formulas are rewritten for the new first area. Cutting cells moves the areas inside the cut, and pasting over part of a rule leaves the rest of its areas as one rule, as Excel's Applies to keeps them.
 
+When a sheet is renamed, the formulas that name it take the new name, in quotes when the name needs them, as in Excel: after `Data` becomes `Sales Data`, `=Data!$A$1>5` reads `='Sales Data'!$A$1>5`. Undoing the rename restores the formula as it was written.
+
+When a sheet is removed, a formula on another sheet that reads it keeps its text except for the references to that sheet, which become `#REF!`, as in Excel: `=Data!$A$1>5` becomes `=#REF!>5`. Undoing the removal restores the formula.
+
 ## Colour scales, data bars and icon sets
 
 Three kinds draw in the number cells of their range instead of applying `style` (give them `style: {}`). Each places its points with a `ConditionalThreshold`: `min` and `max` (the range's lowest and highest number), `autoMin` and `autoMax` (the same, or 0 when 0 is further out), `number`, `percent` (of the way from lowest to highest), `percentile` or `formula`. The value of `number`, `percent`, `percentile` and `formula` is a number or a formula.
@@ -278,7 +283,7 @@ Vertical alignment in a differential style maps as described in [Fonts and align
 - The store rejects a rule list in which a range is on another sheet or outside the sheet, a formula does not start with `=`, `stopIfTrue` is not a boolean, or a predicate's fields are out of range (a `top` rank past 1,000, a colour scale without two or three points, an icon set with another number of thresholds than icons).
 - XLSX import drops these rules, each with a `format-loss` warning: rules whose type or fields Sheetwrite cannot represent (the warning names the type), x14 rules other than data bars and icon sets, rules with an invalid priority or differential style, formulas longer than 8,192 characters, formulas with external references, and rules past the limit. Unrepresentable differential styles do not enter the live model or the renderer.
 - A rule whose `sqref` lists several areas imports as one rule over them all, in the order `sqref` lists them, and exports the same `sqref`.
-- A rule that export cannot encode stays in Sheetwrite metadata, with a `format-loss` warning.
+- A rule that Excel's format cannot hold is saved in Sheetwrite's own part of the file, with a `format-loss` warning.
 - LibreOffice does not write `stopIfTrue`. A file saved by LibreOffice loses it; this is a recorded LibreOffice difference.
 
 ## See also

@@ -1,0 +1,205 @@
+/* The job tables and Start here of the API reference (scripts/docs-api.ts):
+   the front page's "Which entry do I import?", and an entry point's Start
+   here and By task. A feature stylesheet (routes/__root.tsx): only the pages
+   that hold them load it. Its sibling api-lists.css draws the link lists.
+
+   Rows on thin rules, as the sidebar and Read next are: no boxes, no pills.
+   Names are code in the text's flow, separated by commas. */
+
+/* Open tables whose rows are jobs, in the reader's words: a strong rule
+   under the header, hairlines between rows, no outer frame. */
+.sw-prose table.api-choose {
+  display: table;
+  table-layout: fixed;
+  margin: var(--sw-space-4) 0 var(--sw-space-10);
+  border: 0;
+  border-radius: 0;
+}
+
+.sw-prose .api-choose :is(th, td) {
+  padding: var(--sw-space-3) var(--sw-space-4) var(--sw-space-3) 0;
+  background: transparent;
+}
+
+.sw-prose .api-choose thead th {
+  width: 28%;
+  padding-block: var(--sw-space-2);
+  border-bottom-color: var(--sw-border-strong);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-caption);
+  font-weight: var(--sw-weight-medium);
+}
+
+.sw-prose .api-choose--entries thead th:nth-child(2) {
+  width: 32%;
+}
+
+.sw-prose .api-choose--entries thead th:last-child {
+  width: 40%;
+}
+
+.sw-prose .api-choose--tasks thead th:nth-child(2) {
+  width: 52%;
+}
+
+.sw-prose .api-choose--tasks thead th:last-child {
+  width: 20%;
+}
+
+.sw-prose .api-choose tbody th {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1.6 var(--sw-font-body);
+}
+
+.sw-prose .api-choose tr:last-child :is(th, td) {
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+/* A name in a row is code in the text, not a chip; it stays whole, and the
+   row wraps between names. */
+.sw-prose .api-choose code {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.sw-prose .api-choose a {
+  color: var(--sw-accent-strong);
+}
+
+/* The guide opens the article: its first heading starts at the page head's
+   gap, as an article's own first heading does (site-shell.css). */
+.sw-docs .sw-prose > .api-guide:first-child > :first-child {
+  margin-top: 0;
+}
+
+/* While a filter query runs, the guide steps aside for the matches. */
+.sw-prose .api-guide[hidden] {
+  display: none;
+}
+
+/* Start here: one row per name, its kind, the name and why to open it. */
+.sw-prose .api-start {
+  margin: var(--sw-space-4) 0 var(--sw-space-10);
+  padding: 0;
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  list-style: none;
+}
+
+/* A row is the column's width, not a paragraph's measure. */
+.sw-docs .sw-prose .api-start > li {
+  max-width: none;
+  margin: 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-prose .api-start a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 2fr) minmax(0, 5fr);
+  gap: var(--sw-space-1) var(--sw-space-3);
+  align-items: baseline;
+  min-height: var(--sw-target-coarse);
+  box-sizing: border-box;
+  padding: var(--sw-space-3) 0;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+  text-decoration: none;
+}
+
+.sw-prose .api-start .api-symbol-badge {
+  align-self: center;
+}
+
+.sw-prose .api-start a code {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-mono);
+  overflow-wrap: anywhere;
+  transition: color var(--sw-motion-fast) var(--sw-motion-standard);
+}
+
+@media (hover: hover) {
+  .sw-prose .api-choose tbody tr:hover {
+    background: transparent;
+  }
+
+  .sw-prose .api-start a:hover code {
+    color: var(--sw-accent-strong);
+  }
+
+  .sw-prose .api-choose a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: var(--sw-hairline);
+    text-underline-offset: var(--sw-underline-offset);
+  }
+}
+
+@media (max-width: 48rem) {
+  .sw-prose .api-start a {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .sw-prose .api-start a > span:last-child {
+    grid-column: 2;
+  }
+}
+
+/* On a phone a job's row stacks: the job as the row's title, then each
+   cell as one line, with no labels. */
+@media (max-width: 36rem) {
+  .sw-prose table.api-choose,
+  .sw-prose .api-choose tbody,
+  .sw-prose .api-choose tr,
+  .sw-prose .api-choose :is(th, td) {
+    display: block;
+    width: auto;
+  }
+
+  .sw-prose .api-choose thead {
+    position: absolute;
+    width: var(--sw-hairline);
+    height: var(--sw-hairline);
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .sw-prose .api-choose tr {
+    padding-block: var(--sw-space-3);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
+  }
+
+  .sw-prose .api-choose tbody tr:first-child {
+    border-top: var(--sw-hairline) solid var(--sw-border);
+  }
+
+  .sw-prose .api-choose :is(th, td),
+  .sw-prose .api-choose tr:last-child :is(th, td) {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .sw-prose .api-choose td {
+    margin-top: var(--sw-space-1);
+  }
+}
+
+/* Phone touch targets: each name is a 44 px target, grown by padding on its
+   line rather than drawn as a button; the site's phone area for table links
+   (site-shell.css) is then not needed. */
+@media (max-width: 42rem) {
+  .sw-prose .api-choose td a {
+    display: inline-block;
+    min-width: var(--sw-target-coarse);
+    padding-block: calc((var(--sw-target-coarse) - 1lh) / 2);
+  }
+
+  .sw-prose .api-choose td a::after {
+    content: none;
+  }
+}

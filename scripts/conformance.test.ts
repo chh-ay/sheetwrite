@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { formulaEntry } from "../packages/core/src/formula-syntax.js";
-import { storeFunctions } from "../packages/core/src/functions/registry.js";
+import { storeFunctions } from "../packages/core/src/functions/function-list.js";
 import { initSheetwrite, SheetwriteStore } from "../packages/core/src/index.js";
 import { createCodecContext } from "../packages/xlsx/src/resources.js";
 import { writeZip } from "../packages/xlsx/src/zip.js";
@@ -33,8 +33,8 @@ import {
   verifyCaptureArtifacts,
   writeExcelWorkbook,
 } from "./conformance.js";
-import { excelWorkbookChecks } from "./conformance/excel-workbook.js";
-import { XlsxPackage } from "./excel-checks/ooxml.js";
+import { excelWorkbookChecks, writePositionWorkbooks } from "./conformance/excel-workbook.js";
+import { descendants, XlsxPackage } from "./excel-checks/ooxml.js";
 
 const [{ manifest: CHECKED_MANIFEST }, CHECKED_INVENTORY, CORPUS] = await Promise.all([
   generatedConformanceEvidence(),
@@ -214,7 +214,9 @@ describe("neutral conformance corpus", () => {
   });
 
   it("binds reviewed observations to exact immutable capture bytes", async () => {
+    // Without the committed captures' observations, which this directory does not hold.
     const corpus = clone(CORPUS);
+    corpus.cases = corpus.cases.map((entry) => ({ ...entry, observations: [] }));
     const captured_at = "2026-07-22T00:00:00.000Z";
     const artifact = {
       protocol: 1,
@@ -551,7 +553,13 @@ describe("captures and the offline run", () => {
     expect(result.checked).toBe(corpus.cases.length);
     expect(result.localCanaries).toBe(corpus.cases.filter((entry) => entry.localCanary).length);
     expect(result.unsupported).toEqual(unsupported.map((entry) => entry.id));
-    expect(result.deferred).toBe(corpus.cases.length - unsupported.length);
+    expect(result.deferred).toBe(
+      corpus.cases.filter(
+        (entry) =>
+          entry.unsupported !== true &&
+          !entry.observations.some((observation) => observation.status === "reviewed"),
+      ).length,
+    );
     expect(result.status).toBe("blocked");
     expect(() => compatibilityCheckSummary(result)).toThrow("Compatibility release check BLOCKED");
     expect(compatibilityCheckSummary(result, true)).toContain(
@@ -590,5 +598,30 @@ describe("the Excel workbook", () => {
       [],
     );
     expect(refused_at_entry.length).toBeGreaterThan(0);
+  });
+
+  it("gives each SHEET check a workbook with its sheet first, and records its result", async () => {
+    const corpus = clone(CORPUS);
+    corpus.cases = corpus.cases.filter((entry) => entry.id.startsWith("formula.function.sheet."));
+    const { positionDependent: position_dependent } = excelWorkbookChecks(corpus);
+    const written = await writePositionWorkbooks(corpus);
+    expect(written).toHaveLength(position_dependent.length);
+    const recorded = await Promise.all(
+      written.map(async (bytes, index) => {
+        const entry = position_dependent[index];
+        if (entry === undefined) throw new Error(`No position-dependent check ${index}`);
+        const sheets = descendants(new XlsxPackage(bytes).xml("xl/workbook.xml"), "sheet");
+        expect(sheets[0]?.attributes.name).toBe("Case0001");
+        const saved = await save_as_excel(
+          bytes,
+          corpus,
+          new Map([[entry.id, { type: "b", value: "1" }]]),
+        );
+        return readExcelWorkbook(corpus, saved).artifact.observations.map(
+          (observation) => observation.caseId,
+        );
+      }),
+    );
+    expect(recorded).toEqual(position_dependent.map((entry) => [entry.id]));
   });
 });

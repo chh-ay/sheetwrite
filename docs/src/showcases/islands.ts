@@ -15,10 +15,6 @@ function with_props<Props extends object>(component: Component<Props>): IslandRe
 
 /** Each showcase island's module and loader; islands/client.tsx and page-scripts.ts read these. */
 export const SHOWCASE_ISLANDS = {
-  "showcase-hub-filter": {
-    source: "src/showcases/hub/HubFilter.tsx",
-    load: () => import("./hub/HubFilter.js").then(({ HubFilter }) => with_props(HubFilter)),
-  },
   "showcase-excel-download": {
     source: "src/showcases/ui/ExcelDownload.tsx",
     load: () =>
@@ -160,6 +156,11 @@ export const SHOWCASE_ISLANDS = {
       import("./recalculation/FirstCalculationFact.js").then(({ FirstCalculationFact }) =>
         with_props(FirstCalculationFact),
       ),
+  },
+  "showcase-charts": {
+    source: "src/showcases/charts/ChartsStage.tsx",
+    load: () =>
+      import("./charts/ChartsStage.js").then(({ ChartsStage }) => with_props(ChartsStage)),
   },
   "showcase-data-model": {
     source: "src/showcases/data-model/DataModelStage.tsx",

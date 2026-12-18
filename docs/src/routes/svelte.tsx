@@ -18,7 +18,7 @@ import svelteWorkbenchStylesheet from "@docs/styles/svelte-workbench.css?url";
 import stageStylesheet from "@docs/styles/workbench-stage.css?url";
 
 const description =
-  "Edit dispatch tickets offline. IndexedDB stores each pending change. Reconnect to send the queue, or review a version conflict and merge the field update.";
+  "Edit dispatch tickets offline: each edit is saved in the browser's IndexedDB. Reconnect to send them, or resolve a conflict with an edit made elsewhere.";
 
 /** The workbench's panels, in the page's static HTML (the workbench renders in the browser). */
 const panels: readonly FrameworkPanel[] = [
@@ -60,8 +60,8 @@ const panels: readonly FrameworkPanel[] = [
   {
     title: "Recovery scenarios",
     detail:
-      "Prove concurrent HQ work, or remount the Svelte island while its outbox is offline: the queued edits survive.",
-    controls: ["HQ commits work", "Remount island"],
+      "Make HQ edit at the same time, or remount the Svelte component while edits wait offline: the waiting edits survive.",
+    controls: ["HQ edits too", "Remount component"],
   },
 ];
 
@@ -73,7 +73,7 @@ const code = {
 
 export const Route = createFileRoute("/svelte")({
   head: () => ({
-    meta: pageMeta("Svelte offline workbench — Sheetwrite", description),
+    meta: pageMeta("Svelte offline workbench — Sheetwrite", description, "/svelte/"),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
@@ -94,7 +94,7 @@ function SvelteRoute() {
         code={code}
         proofArt={FRAMEWORK_PROOF_ART}
         description={description}
-        eyebrow="SVELTE / OFFLINE FIELD WORK"
+        eyebrow="Svelte"
         framework="svelte"
         guide="/docs/frameworks/svelte/"
         packageName="@sheetwrite/svelte"
@@ -122,7 +122,7 @@ function SvelteRoute() {
           },
         ]}
         sourcePath="docs/src/showcases/SvelteShowcase.svelte"
-        title="Keep dispatch work safe offline."
+        title="Edit offline, lose nothing."
       >
         <Island component={SvelteWorkbenchIsland} name="workbench-svelte" props={{}} />
       </FrameworkPage>

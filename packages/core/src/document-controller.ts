@@ -1,3 +1,9 @@
+// `DocumentController`: the local document policy around a transaction, the
+// inverse operations it captures, and the undo and redo stacks those make. No
+// DOM: the grid repaints after the store announces the change. Its state is
+// the history and whether an undo or redo is being applied. `GridImpl` creates
+// one per grid; `SheetwriteStore` creates one for a rollback.
+
 import {
   atomicBatchLimits,
   isAtomicBatch,
@@ -39,11 +45,13 @@ import {
   UndoManager,
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
-import { formulaNameKey, sheetNameKey } from "./name-key.js";
+import { formulaNameKey } from "./name-key.js";
 import { movedCellBounds } from "./operation-facts.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
+import { removedSheetRestores } from "./removed-sheet.js";
+import { renamedSheetRestores } from "./renamed-sheet.js";
 import {
   encodeRestoreBlock,
   encodeMeasuredRestoreBlock,
@@ -842,31 +850,23 @@ export class DocumentController {
         const snapshot = this.snapshotSheet(patch.sheet);
         if (!snapshot) return [];
         // The snapshot carries the sheet's own charts; other sheets' charts need theirs back.
-        const restore: DocumentOp[] = [
+        return [
           { op: "addSheet", sheet: snapshot },
           ...this.snapshot_external_formula_and_refs(patch.sheet),
           ...this.chart_restores(patch.sheet, { includeOwned: false }),
+          // Removing the sheet turns references to it in names and rule formulas into #REF!.
+          ...removedSheetRestores(this.options.store.getWorkbook(), snapshot),
         ];
-        // Removing the sheet turns a formula name's references to it into #REF!. A name whose
-        // text holds the sheet name may refer to it; restoring one that does not is harmless.
-        const sheet_name = sheetNameKey(snapshot.name);
-        for (const named_range of this.options.store.getWorkbook().namedRanges ?? []) {
-          if (
-            named_range.scope === patch.sheet ||
-            (named_range.range === undefined
-              ? sheetNameKey(named_range.formula).replaceAll("''", "'").includes(sheet_name)
-              : named_range.range.sheet === patch.sheet)
-          ) {
-            restore.push({ op: "setNamedRange", namedRange: { ...named_range } });
-          }
-        }
-
-        return restore;
       }
 
       case "renameSheet": {
         const sheet = this.sheet_by_id(patch.sheet);
-        return sheet ? [{ op: "renameSheet", sheet: patch.sheet, name: sheet.name }] : [];
+        if (!sheet) return [];
+        const { sheets } = this.options.store.getWorkbook();
+        return [
+          { op: "renameSheet", sheet: patch.sheet, name: sheet.name },
+          ...renamedSheetRestores(sheets, sheet.name, patch.name),
+        ];
       }
 
       case "moveSheet": {
@@ -1023,6 +1023,29 @@ export class DocumentController {
           (chart) => ({ op: "setChart", sheet: patch.sheet, chart: cloneChartDefinition(chart) }),
           patch.op === "setChart" ? { op: "removeChart", sheet: patch.sheet, id } : null,
         );
+      }
+
+      // Media is never removed, so adding it needs no undo; a picture's undo
+      // adds its media back, for a document whose saved copy left it out.
+      case "addMedia":
+        return [];
+
+      case "setPicture":
+      case "removePicture": {
+        const id = patch.op === "setPicture" ? patch.picture.id : patch.id;
+        const pictures = this.sheet_by_id(patch.sheet)?.pictures ?? [];
+        const index = pictures.findIndex((entry) => entry.id === id);
+        const previous = pictures[index];
+        if (previous === undefined) {
+          return patch.op === "setPicture" ? [{ op: "removePicture", sheet: patch.sheet, id }] : [];
+        }
+        const media = this.options.store
+          .getWorkbook()
+          .media?.find((entry) => entry.id === previous.media);
+        return [
+          ...(media ? [{ op: "addMedia" as const, media: { ...media } }] : []),
+          { op: "setPicture", sheet: patch.sheet, picture: structuredClone(previous), index },
+        ];
       }
 
       case "setSlicer":
@@ -1573,6 +1596,10 @@ export class DocumentController {
       for (const slicer of owner.slicers ?? []) {
         restores.push({ op: "setSlicer", sheet, slicer: structuredClone(slicer) });
       }
+      // A deleted row or column collapses the corners it held; undo puts them back.
+      for (const [index, picture] of (owner.pictures ?? []).entries()) {
+        restores.push({ op: "setPicture", sheet, picture: structuredClone(picture), index });
+      }
     }
     return restores;
   }
@@ -1641,6 +1668,7 @@ export class DocumentController {
       charts: sheet.charts?.map(cloneChartDefinition),
       pivots: sheet.pivots?.map(clonePivot),
       slicers: structuredClone(sheet.slicers),
+      pictures: structuredClone(sheet.pictures),
       cells:
         cells.length === 0
           ? []

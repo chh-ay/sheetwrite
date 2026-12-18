@@ -3,6 +3,7 @@
 // commands use it; the store checks the result.
 
 import { boxesOverlap } from "../dashboard.js";
+import { takenSheetIds } from "../store/engine-registry.js";
 import type { DashboardBox, DashboardItem } from "../types/dashboard.js";
 import type { Grid } from "../types/grid.js";
 
@@ -60,6 +61,10 @@ export function newDashboard(grid: Grid): void {
   const names = new Set(grid.store.getWorkbook().sheets.map((sheet) => sheet.name.toLowerCase()));
   let number = 1;
   while (names.has(`dashboard${number}`)) number += 1;
-  const result = grid.addSheet({ id: "dashboard", name: `Dashboard${number}`, kind: "dashboard" });
+  // A new dashboard is a new sheet, so its ID is one no sheet has had.
+  const taken = takenSheetIds(grid.store);
+  let id = "dashboard";
+  for (let suffix = 2; taken.has(id); suffix++) id = `dashboard-${suffix}`;
+  const result = grid.addSheet({ id, name: `Dashboard${number}`, kind: "dashboard" });
   if (result.status === "applied") grid.setActiveSheet(result.sheet);
 }

@@ -4,8 +4,11 @@
 // sheet is active.
 
 import { isDashboard } from "../dashboard.js";
+import { lazyModule } from "../lazy-module.js";
 import type { Grid } from "../types/grid.js";
 import type { DashboardView } from "./dashboard-view.js";
+
+const dashboard_view_module = lazyModule(() => import("./dashboard-view.js"));
 
 /** Shows the dashboard view over the cells while a dashboard is the active sheet. */
 export interface DashboardViewHook {
@@ -30,8 +33,7 @@ export function attachDashboardView(
   readOnly: () => boolean,
 ): DashboardViewHook {
   let view: DashboardView | null = null;
-  let loading = false;
-  let disposed = false;
+  let is_disposed = false;
 
   const sync = (): void => {
     const active = activeSheetIsDashboard(grid);
@@ -39,23 +41,15 @@ export function attachDashboardView(
       view.show(active ? grid.getActiveSheet() : null, readOnly());
       return;
     }
-    if (!active || loading) return;
+    if (!active) return;
 
-    loading = true;
-    // A failed load stays a rejected promise for the host's unhandled-rejection path.
-    void import("./dashboard-view.js").then(
-      (module) => {
-        loading = false;
-        if (disposed) return;
-        view = module.mountDashboardView(grid, viewport);
-        sync();
-      },
-      (error: unknown) => {
-        // The next sync tries again.
-        loading = false;
-        throw error;
-      },
-    );
+    // A failed load stays a rejected promise for the host's unhandled-rejection
+    // path, and the next sync tries again.
+    void dashboard_view_module.load().then((module) => {
+      if (is_disposed || view !== null) return;
+      view = module.mountDashboardView(grid, viewport);
+      sync();
+    });
   };
 
   // A sheet keeps its kind, so only a change of the active sheet shows or hides the view.
@@ -64,7 +58,7 @@ export function attachDashboardView(
   return {
     sync,
     dispose() {
-      disposed = true;
+      is_disposed = true;
       stop_sheet();
       view?.dispose();
     },

@@ -10,6 +10,7 @@
  *   carry `noindex`;
  * - every docs page has a BreadcrumbList with Google's required fields, and
  *   each crumb links an indexable page that answers 200;
+ * - every docs page links its Markdown copy, which answers 200;
  * - internal links answer 200 without a redirect;
  * - the sitemap lists exactly the indexable pages, each answering 200;
  * - every URL of the published site (`docs/published-urls.txt`) still opens
@@ -71,7 +72,7 @@ const CONTENT_SAMPLE: readonly {
   },
   { path: "/docs/releases/0.7.0/", text: 7000, headings: 10, links: 50, code: true },
   { path: "/showcases/", text: 1500, headings: 2, links: 10, code: false },
-  { path: "/showcases/recalculation/", text: 1500, headings: 3, links: 30, code: false },
+  { path: "/showcases/performance/", text: 1500, headings: 3, links: 30, code: false },
   // The framework workbenches mount in the browser; their panels and code are static.
   { path: "/react/", text: 2400, headings: 6, links: 50, code: true },
   { path: "/vue/", text: 2400, headings: 7, links: 30, code: true },
@@ -120,6 +121,8 @@ interface Page {
   description: string;
   robots: string;
   canonical: string;
+  /** The `text/markdown` alternate: the page's Markdown copy. */
+  markdown: string;
   /** `og:*` and `twitter:*` meta tags by name. */
   social: Map<string, string>;
   lang: string;
@@ -141,6 +144,7 @@ async function read_page(path: string, html: string): Promise<Page> {
     description: "",
     robots: "",
     canonical: "",
+    markdown: "",
     social: new Map(),
     lang: "",
     h1: 0,
@@ -191,6 +195,9 @@ async function read_page(path: string, html: string): Promise<Page> {
     })
     .on('link[rel="canonical"]', {
       element: (element) => void (page.canonical = element.getAttribute("href") ?? ""),
+    })
+    .on('link[rel="alternate"][type="text/markdown"]', {
+      element: (element) => void (page.markdown = element.getAttribute("href") ?? ""),
     })
     .on('script[type="application/ld+json"]', {
       element(element) {
@@ -374,6 +381,11 @@ async function site_issues(
     }
     if (where.startsWith("/docs/") && breadcrumbs !== 1)
       issues.push(`${where}: ${breadcrumbs} BreadcrumbList items, not 1`);
+    if (where.startsWith("/docs/")) {
+      if (page.markdown === "") issues.push(`${where}: no Markdown copy linked`);
+      else if (answer(page.markdown).status !== 200)
+        issues.push(`${where}: Markdown copy ${page.markdown} does not answer 200`);
+    }
   }
   for (const [label, seen] of [
     ["title", titles],

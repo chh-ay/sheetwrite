@@ -12,6 +12,10 @@ declare global {
 
 /** A touch screen's target, the default of --sheetwrite-target-coarse. */
 const TOUCH_TARGET = 44;
+/** How far apart, in CSS pixels, two edges or centres may be and still line up. */
+const ALIGNMENT_TOLERANCE = 1;
+/** The most a showcase's step block is taller than its step and its extra controls: its padding. */
+const MAX_BLOCK_PADDING = 24;
 
 interface Target {
   readonly name: string;
@@ -331,6 +335,69 @@ test.describe("on a touch screen", () => {
     await expect(more).toBeHidden();
   });
 
+  test("Keyboard shortcuts' key chips and their remove buttons, and a panel's OK, are 44 px targets", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.openKeyboardSettings());
+    const shortcuts = page.getByRole("dialog", { name: /Keyboard shortcuts/ });
+    await expect(shortcuts).toBeVisible();
+    // The chip paints a compact pill; a tap half a target above or below
+    // its middle, or beside its remove icon, still reaches the button.
+    const reach = await shortcuts
+      .locator(".sheetwrite-keys-chip")
+      .first()
+      .evaluate((chip) => {
+        const half = 21;
+        const change = chip.querySelector(".sheetwrite-keys-change");
+        const remove = chip.querySelector(".sheetwrite-keys-remove");
+        if (!change || !remove) throw new Error("a key chip without its buttons");
+        const hits = (target: Element, x: number, y: number) =>
+          target.contains(document.elementFromPoint(x, y));
+        const box = chip.getBoundingClientRect();
+        const keys = change.getBoundingClientRect();
+        const icon = remove.getBoundingClientRect();
+        const middle_y = box.y + box.height / 2;
+        // Away from the chip's rounded ends, whose curve the target follows.
+        const keys_x = keys.x + keys.width / 2;
+        const icon_x = icon.x + icon.width / 2;
+        return {
+          change: hits(change, keys_x, middle_y - half) && hits(change, keys_x, middle_y + half),
+          remove:
+            hits(remove, icon_x, middle_y - half) &&
+            hits(remove, icon_x, middle_y + half) &&
+            hits(remove, icon_x + half, middle_y),
+        };
+      });
+    expect(reach).toEqual({ change: true, remove: true });
+    await page.keyboard.press("Escape");
+
+    // A panel button with a short label is a whole target wide too.
+    await page.goto("/showcases/analysis/");
+    await expect
+      .poll(() => page.evaluate(() => Boolean(window.__sheetwriteAnalysisGrid)), {
+        timeout: 30_000,
+      })
+      .toBe(true);
+    await page.getByRole("tab", { name: "Summary sheet", exact: true }).tap();
+    await page.evaluate(() => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      grid?.setSelection({ kind: "cell", addr: { sheet: "summary", row: 2, col: 1 } });
+      grid?.actions.showPivotFields();
+    });
+    const panel = page.locator(".sheetwrite-panel-host:not([hidden])");
+    await panel
+      .getByRole("button", { name: / in Rows actions$/ })
+      .first()
+      .tap();
+    await page.getByRole("menuitem", { name: "Field Settings…", exact: true }).tap();
+    await expect(panel.getByRole("button", { name: "OK", exact: true })).toBeVisible();
+    const ok = await hit_areas(page, ".sheetwrite-panel-host:not([hidden]) button[type=submit]");
+    expect(ok.length).toBeGreaterThan(0);
+    expect(too_small_for_touch(ok)).toEqual([]);
+  });
+
   test("the ribbon's More popup stays on the screen, and Font Color opens from it", async ({
     page,
   }) => {
@@ -357,6 +424,69 @@ test.describe("on a touch screen", () => {
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(screen.width);
       expect(box.y + box.height).toBeLessThanOrEqual(screen.height);
+    }
+  });
+
+  test("the ribbon's More popup lays each group's controls in rows that leave no room unused, with font name and size on one row", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    const ribbon = page.getByRole("region", { name: "Ribbon" });
+    const more = page.getByRole("group", { name: "More groups" });
+    for (const tab_name of ["Home", "Insert", "Data"]) {
+      const tab = ribbon.getByRole("tab", { name: tab_name, exact: true });
+      if (await tab.isVisible()) await tab.tap();
+      else {
+        await ribbon.getByRole("button", { name: "More tabs" }).tap();
+        await page.getByRole("menuitem", { name: tab_name, exact: true }).tap();
+      }
+      await ribbon.getByRole("button", { name: "More groups" }).tap();
+      await expect(more).toBeVisible();
+      const layout = await more.evaluate((popup, target) => {
+        const loose: string[] = [];
+        const small: string[] = [];
+        for (const section of popup.querySelectorAll(".sheetwrite-ribbon-more-section")) {
+          const body = section.querySelector(".sheetwrite-ribbon-group-body");
+          if (!body) throw new Error("a More section without its group's controls");
+          const body_right = body.getBoundingClientRect().right;
+          // A split button or a box counts once, as its whole.
+          const items = [
+            ...body.querySelectorAll(".sheetwrite-split, .sheetwrite-ribbon-combo, button"),
+          ].filter(
+            (control) =>
+              control.getBoundingClientRect().width > 0 &&
+              !control.parentElement?.closest(".sheetwrite-split, .sheetwrite-ribbon-combo"),
+          );
+          const rows: DOMRect[][] = [];
+          for (const control of items) {
+            const box = control.getBoundingClientRect();
+            const name = control.getAttribute("aria-label") ?? control.textContent?.trim();
+            if (box.width < target || box.height < target)
+              small.push(`${name} ${box.width}x${box.height}`);
+            const last = rows.at(-1);
+            if (last !== undefined && Math.abs((last[0]?.top ?? 0) - box.top) < 1) last.push(box);
+            else rows.push([box]);
+          }
+          // A row ends early only when the next row's first control would not fit after it.
+          for (const [index, row] of rows.entries()) {
+            const next = rows[index + 1]?.[0];
+            const row_right = Math.max(...row.map((box) => box.right));
+            if (next !== undefined && row_right + next.width <= body_right)
+              loose.push(`${section.getAttribute("aria-label")} row ${index + 1}`);
+          }
+        }
+        const font = popup.querySelector('[data-command="fontFamily"]')?.getBoundingClientRect();
+        const size = popup.querySelector('[data-command="fontSize"]')?.getBoundingClientRect();
+        return {
+          loose,
+          small,
+          font_and_size_share_a_row: font === undefined || font.top === size?.top,
+        };
+      }, TOUCH_TARGET);
+      expect(layout, tab_name).toEqual({ loose: [], small: [], font_and_size_share_a_row: true });
+      await page.keyboard.press("Escape");
+      await expect(more).toBeHidden();
     }
   });
 
@@ -690,6 +820,73 @@ test.describe("on a touch screen", () => {
     expect(covered).toBeLessThanOrEqual(0);
   });
 
+  test("a showcase's steps are one compact block under the app: the step that shows, under a row with its pager of 44 px buttons", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/collaboration/");
+    const bar = page.locator(".sw-showcase__try").first();
+    // Every step, shown or not: the block shows one of them.
+    const steps = bar.locator("li");
+    const previous = bar.getByRole("button", { name: "Previous step" });
+    const next = bar.getByRole("button", { name: "Next step" });
+    await expect(next).toBeEnabled({ timeout: 30_000 });
+    await bar.scrollIntoViewIfNeeded();
+
+    // The block's geometry on a phone: which steps show, how far the pager's
+    // centre is from the centre of the row it heads (with "Try it"), whether
+    // it covers any of the step, and the height the block has beyond its row
+    // and the step it shows (its padding, and no more).
+    const block = () =>
+      bar.evaluate((element) => {
+        const shown = [...element.querySelectorAll("li")].flatMap((step, index) =>
+          step.getClientRects().length > 0 ? [{ index, step }] : [],
+        );
+        const [only] = shown;
+        const pager = element.querySelector(".sw-showcase__try-pager")?.getBoundingClientRect();
+        const row = element.querySelector(".sw-showcase__try-title")?.getBoundingClientRect();
+        const app = element.parentElement?.querySelector("canvas")?.getBoundingClientRect();
+        if (!only || !pager || !row || !app) throw new Error("A block without its parts");
+        const box = element.getBoundingClientRect();
+        const step = only.step.getBoundingClientRect();
+        const extra = element.querySelector(".sw-showcase__try-extra")?.getBoundingClientRect();
+        return {
+          steps: shown.map((entry) => entry.index + 1),
+          pagerOffRow: Math.abs(pager.top + pager.height / 2 - (row.top + row.height / 2)),
+          pagerOverStep: pager.bottom > step.top + 1,
+          pagerPastEdge: Math.max(0, pager.right - box.right),
+          spare: box.height - row.height - step.height - (extra?.height ?? 0),
+          underApp: box.top >= app.bottom - 1,
+        };
+      });
+    const count = await steps.count();
+    expect(count).toBeGreaterThan(1);
+    await expect(bar.getByText(`1 of ${count}`)).toBeVisible();
+    await expect(previous).toBeDisabled();
+    for (const step of [1, 2]) {
+      if (step > 1) {
+        await next.tap();
+        await expect(bar.getByText(`${step} of ${count}`)).toBeVisible();
+      }
+      const measured = await block();
+      expect(measured.steps).toEqual([step]);
+      expect(measured.pagerOffRow).toBeLessThanOrEqual(ALIGNMENT_TOLERANCE);
+      expect(measured.pagerOverStep).toBe(false);
+      expect(measured.pagerPastEdge).toBe(0);
+      expect(measured.spare).toBeLessThanOrEqual(MAX_BLOCK_PADDING);
+      expect(measured.underApp).toBe(true);
+    }
+    await expect(previous).toBeEnabled();
+    for (const button of [previous, next]) {
+      const box = await button.boundingBox();
+      expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(TOUCH_TARGET);
+    }
+
+    // The pager reaches the last step and stops there.
+    for (let step = 3; step <= count; step++) await next.tap();
+    await expect(bar.getByText(`${count} of ${count}`)).toBeVisible();
+    await expect(next).toBeDisabled();
+  });
+
   test("New Note opens beside its cell, inside the screen, named for the cell", async ({
     page,
   }) => {
@@ -822,11 +1019,69 @@ test.describe("on a touch screen", () => {
     expect(overlapping(await reach_boxes(page, selector))).toEqual([]);
   });
 
+  test("an editor at the screen's right edge shows its whole text, and the date picker's controls are 44 px targets inside the screen down to 320 px", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    // A 12-hour date and time in the last column, whose editor text is wider
+    // than the cell; the name box scrolls the cell to the screen's right edge.
+    await page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
+      const addr = { sheet: grid.getActiveSheet(), row: 1, col: 6 };
+      grid.applyTransaction({
+        patches: [
+          {
+            op: "set",
+            addr,
+            value: { kind: "literal", value: 46_349.375 },
+            style: { numberFormat: "m/d/yyyy h:mm AM/PM" },
+          },
+        ],
+      });
+    });
+    const open = async (): Promise<void> => {
+      const name_box = page.getByRole("textbox", { name: "Cell reference" }).first();
+      await name_box.fill("G2");
+      await name_box.press("Enter");
+      await page.keyboard.press("F2");
+      await expect(page.locator(".sheetwrite-date-picker")).toBeVisible();
+      await nextFrames(page);
+    };
+
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await open();
+      const fit = await page.evaluate(() => {
+        const editor = document.querySelector<HTMLTextAreaElement>(".sheetwrite-editor");
+        const picker = document.querySelector(".sheetwrite-date-picker");
+        if (!editor || !picker) throw new Error("The editor or its date picker is missing");
+        const cell = editor.getBoundingClientRect();
+        const box = picker.getBoundingClientRect();
+        return {
+          editorInside: cell.left >= 0 && cell.right <= innerWidth,
+          textHidden: editor.scrollWidth - editor.clientWidth,
+          pickerInside: box.left >= 0 && box.right <= innerWidth,
+        };
+      });
+      expect(fit).toEqual({ editorInside: true, textHidden: 0, pickerInside: true });
+      const controls = await hit_areas(page, ".sheetwrite-date-picker :is(button, input)", {
+        scroll: false,
+      });
+      expect(too_small_for_touch(controls)).toEqual([]);
+      expect(overlapping(controls)).toEqual([]);
+      await page.keyboard.press("Escape");
+    }
+  });
+
   test("a name box and formula bar mounted outside the shell are 44 px targets", async ({
     page,
   }) => {
     await page.goto("/showcases/formatting/");
     const row = page.locator(".sw-showcase__formula-row");
+    // On a phone the demo starts below the try bar; it boots when it nears the screen.
+    await row.scrollIntoViewIfNeeded();
     await expect(row.getByRole("textbox", { name: "Formula bar" })).toBeVisible({
       timeout: 30_000,
     });
@@ -874,9 +1129,10 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/analysis/");
-    await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
-      timeout: 30_000,
-    });
+    // A phone shows one step at a time; this one waits behind the pager.
+    await expect(
+      page.getByRole("button", { name: "Go to the order", includeHidden: true }),
+    ).toBeEnabled({ timeout: 30_000 });
     await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
     // The name box scrolls the grid to a cell beside or under an object, so
     // the object lies whole in the grid's view.

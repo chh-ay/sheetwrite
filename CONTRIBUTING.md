@@ -1,8 +1,14 @@
 # Contributing
 
+Contributions are always welcome, and thank you for considering one. A bug report with a small workbook that shows it, a fix to a confusing sentence in the docs, a formula that gives a different result from Excel's, or a whole feature: each one makes Sheetwrite better. If you are not sure where to start, open an issue and ask; a question is a contribution too.
+
+Everyone who takes part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.md). Report security vulnerabilities privately, as [SECURITY.md](.github/SECURITY.md) describes, never in a public issue.
+
+[Architecture](docs/contributing/architecture.md) says what the engine, the store, the document controller and the grid each own, and how an edit and a frame travel through them.
+
 ## Prerequisites
 
-Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.14.0, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.15.0, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
 
 ```sh
 rustup toolchain install
@@ -28,9 +34,9 @@ Core unit tests also run with `NODE_ENV=development` in the existing Unit Tests 
 
 Memory-release tests must separate engine ownership from the runtime. Native allocation counters measure the engine's thread, not concurrent test-runner allocations. JavaScript lifetime checks run in a fresh process and collect from a fresh timer callback. Where the retired object is something JIT-compiled code handles, such as engine memory, run that process with `BUN_JSC_useConcurrentJIT=0`: a compilation in flight keeps the values it profiled alive, and in the shared `bun test` process other suites keep starting them. Keep exact release assertions, and check a negative control with release disabled before changing the measurement or its deadline.
 
-Browser changes also require `bun run test:browser`; Rust changes require `cargo test` from `packages/wasm` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count rises above `scripts/rust-lint-baseline.json`. A lower count only warns: pull requests leave the baseline alone and list the counts they lower in their description, and one pull request after each merge batch records them. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
+Browser changes also require `bun run test:browser`; Rust changes require `cargo test` from `crates/engine` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count rises above `scripts/rust-lint-baseline.json`. A lower count only warns: pull requests leave the baseline alone and list the counts they lower in their description, and one pull request after each merge batch records them. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
 
-A change to the engine (the Rust source in `packages/wasm`) or to its TypeScript callers must also pass two benchmark checks before it merges, not only at the release capture. For engine changes, run the paired formula gate against a checkout with a built base engine: `bun bench/src/formula-gate.ts --base <built-base-checkout>`, pinned to one idle core where the system allows it (for example `taskset -c <core>` on Linux). The gate loads only the engine packages from each checkout, so changes to TypeScript callers need the benchmark that covers their path. Use the quiet-machine release capture, `bun run src/formula-bench.ts` from `bench/`, only when updating release evidence. Run the engine memory probe described in [`bench/README.md`](bench/README.md#engine-memory-release-gate). Byte counters must not grow unless a reviewed `--accept-bytes` file names the exact candidate engine, row, maximum and measured reason (see [the formula gate](bench/README.md#formula-gate-for-changes-on-a-shared-machine)).
+A change to the engine (the Rust source in `crates/engine`) or to its TypeScript callers must also pass two benchmark checks before it merges, not only at the release capture. For engine changes, run the paired formula gate against a checkout with a built base engine: `bun bench/src/formula-gate.ts --base <built-base-checkout>`, pinned to one idle core where the system allows it (for example `taskset -c <core>` on Linux). The gate loads only the engine packages from each checkout, so changes to TypeScript callers need the benchmark that covers their path. Use the quiet-machine release capture, `bun run src/formula-bench.ts` from `bench/`, only when updating release evidence. Run the engine memory probe described in [`bench/README.md`](bench/README.md#engine-memory-release-gate). Byte counters must not grow unless a reviewed `--accept-bytes` file names the exact candidate engine, row, maximum and measured reason (see [the formula gate](bench/README.md#formula-gate-for-changes-on-a-shared-machine)).
 
 Every engine build, including CI's canonical artifacts, checks the optimized WASM function bodies in `scripts/wasm-factory.ts`. Each function must be at most **75,000 bytes**. This leaves 25,000 bytes below JavaScriptCore's **100,000-byte** `maximumOMGCandidateCost` ([WebKit source](https://github.com/WebKit/WebKit/blob/main/Source/JavaScriptCore/runtime/OptionsList.h)), above which its optimizing compiler does not compile a WASM function. The build prints the ten largest functions by name. Split large evaluator functions into `#[inline(never)]` `*_family` handlers; keep wasm-opt `--no-inline=*_family` before `-O3`, since LLVM's inline attribute does not control wasm-opt. Do not raise the budget to hide growth. Release builds retain names with `-g` only until this check; finalization removes the name section before packaging, so published WASM does not grow.
 
@@ -75,8 +81,19 @@ Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/co
 ## Code style
 
 `bun fmt` (configured by `.oxfmtrc.json`) and rustfmt own formatting. Run
-`bun run format` before you push; CI checks it with `bun run lint`. Four rules
-they cannot check:
+`bun run format` before you push; CI checks it with `bun run lint`.
+
+A TypeScript source file under `packages/*/src` has at most 1,500 lines, as a
+Rust one does. The files over it when the rule came in are listed under
+`ceilings` in `scripts/ts-file-size-ceilings.json`, and the list never gains a
+file (`bun scripts/check-ts-file-size.ts`, part of `bun run lint`). A listed
+file may grow only with an entry under `raises`: the file, its new ceiling and
+a one-line reason. The pull request states the raise and its reason, and the
+lead approves it; a growth without one fails. Pull requests never edit
+`ceilings`; one `bun scripts/check-ts-file-size.ts --update` after each merge
+batch sets each ceiling to the file's size then and clears the raises.
+
+Four rules the formatters cannot check:
 
 - **Keep explanations, not narration.** Keep comments that explain design, data
   layout, invariants, safety arguments, non-obvious trade-offs, or why an
@@ -116,7 +133,7 @@ Core's chrome builds its DOM with two helpers from `packages/core/src/dom.ts`:
 DOM. `bun run lint` fails on `document.createElement` or `createElementNS`
 anywhere else in `packages/core/src`. The exceptions are the paint modules the
 render worker shares (`canvas-paint.ts`, `cell-fill-paint.ts`), listed with
-their reason in `.oxlintrc.json`. The framework packages keep their framework's
+their reason in `oxlint.config.ts`. The framework packages keep their framework's
 rendering.
 
 ```ts
@@ -279,4 +296,4 @@ deployment and reads the deployed sitemap; local builds and PR checks do not
 send a notification. The IndexNow key file at the site root
 (`docs/public/<key>.txt`) is public by design, not a secret.
 
-See [SUPPORT.md](SUPPORT.md) for issue routing and [SECURITY.md](SECURITY.md) for private vulnerability reports.
+See [SUPPORT.md](.github/SUPPORT.md) for issue routing and [SECURITY.md](.github/SECURITY.md) for private vulnerability reports.

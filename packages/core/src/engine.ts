@@ -3,6 +3,7 @@ import { createEngine, families, FAMILY_NAMES } from "@sheetwrite/wasm";
 
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
+import { assertSupportedRuntime } from "./runtime-support.js";
 
 /**
  * A family of engine functions that loads when a formula first needs it:
@@ -11,6 +12,20 @@ import { SheetwriteError } from "./errors.js";
  * diagnostics and host functions.
  */
 export type EngineFamily = defaultEngine.EngineFamily;
+
+/**
+ * The whole engine compiled: the primary module and every family. With it
+ * the engine reads and fetches no `.wasm` file, so it runs where compiling
+ * WASM from bytes is not allowed, such as Cloudflare Workers.
+ * `@sheetwrite/wasm/modules` exports one, built with `import source`.
+ */
+export type EngineModules = defaultEngine.EngineModules;
+
+/**
+ * Where the engine's WASM comes from: the primary module's location or
+ * bytes, from which the families load next to it, or {@link EngineModules}.
+ */
+export type EngineSource = defaultEngine.EngineSource;
 
 /** How {@link initSheetwrite} loads the engine. */
 export interface EngineOptions {
@@ -25,7 +40,7 @@ export interface EngineOptions {
 
 let engine_instance: defaultEngine.EngineInstance | undefined;
 let initialization: Promise<void> | undefined;
-let selected_source: Parameters<typeof createEngine>[0];
+let selected_source: EngineSource | undefined;
 
 /**
  * Counts engine stops. A store or grid keeps the value from its construction;
@@ -154,9 +169,11 @@ export function onEngineFailure(listener: (failure: SheetwriteError) => void): (
 }
 
 export async function loadEngine(
-  source: Parameters<typeof createEngine>[0],
+  source: EngineSource | undefined,
   options: EngineOptions = {},
 ): Promise<void> {
+  assertSupportedRuntime();
+
   if (initialization) {
     if (source !== undefined && source !== selected_source) {
       throw new SheetwriteError(

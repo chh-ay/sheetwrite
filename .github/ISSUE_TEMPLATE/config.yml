@@ -3,6 +3,9 @@ contact_links:
   - name: Private vulnerability report
     url: https://github.com/chh-ay/sheetwrite/security/advisories/new
     about: Report suspected security vulnerabilities privately.
+  - name: Code of Conduct
+    url: https://github.com/chh-ay/sheetwrite/blob/develop/.github/CODE_OF_CONDUCT.md
+    about: How everyone takes part in Sheetwrite's issues, pull requests and discussions.
   - name: Documentation
     url: https://www.sheetwrite.dev/docs/
     about: Guides, API reference and compatibility limits.

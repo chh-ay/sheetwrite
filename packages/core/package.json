@@ -1,24 +1,41 @@
 {
   "name": "@sheetwrite/core",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
-  "description": "Framework-agnostic, canvas-rendered spreadsheet grid core.",
+  "description": "An Excel-compatible spreadsheet for web apps: a formula engine checked against Excel, pivot tables, a canvas grid for millions of rows, collaboration and version history. Runs in the browser or headless in Node, Deno, Bun and Cloudflare Workers.",
   "license": "MIT",
+  "engines": {
+    "bun": ">=1.4.5",
+    "node": ">=26"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chh-ay/sheetwrite.git",
     "directory": "packages/core"
   },
-  "homepage": "https://www.sheetwrite.dev/",
+  "homepage": "https://www.sheetwrite.dev/docs/start/",
   "bugs": {
     "url": "https://github.com/chh-ay/sheetwrite/issues"
   },
   "keywords": [
     "spreadsheet",
-    "data-grid",
-    "canvas",
-    "wasm",
     "excel",
+    "xlsx",
+    "workbook",
+    "data grid",
+    "datagrid",
+    "data-grid",
+    "formula engine",
+    "excel formulas",
+    "pivot table",
+    "charts",
+    "javascript spreadsheet",
+    "spreadsheet component",
+    "canvas",
+    "headless",
+    "collaboration",
+    "webassembly",
+    "wasm",
     "typescript"
   ],
   "sideEffects": [
@@ -26,7 +43,6 @@
     "./dist/worker.js"
   ],
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -113,7 +129,7 @@
       "node": "./dist/bundled/testing.js",
       "default": "./dist/testing.js"
     },
-    "./styles.css": "./styles.css",
+    "./styles.css": "./dist/styles.css",
     "./styles/tokens.css": "./styles/tokens.css",
     "./styles/primitives.css": "./styles/primitives.css",
     "./styles/grid.css": "./styles/grid.css",
@@ -135,6 +151,7 @@
   "files": [
     "dist/**/*.js",
     "dist/**/*.d.ts",
+    "dist/styles.css",
     "styles.css",
     "styles/*.css",
     "styles/icons.svg",
@@ -147,7 +164,7 @@
   },
   "scripts": {
     "generate": "bun ../../scripts/function-metadata.ts",
-    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/bundle-dist.ts . && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json",
+    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && tsc -p tsconfig.types.json && rm -f dist/types/*.js dist/types/*.js.map && bun ../../scripts/bundle-dist.ts . && bun ../../scripts/package-dist.ts . && cp src/icons/icons.json dist/icons.json && bun ../../scripts/flatten-styles.ts .",
     "prepublishOnly": "bun run build",
     "typecheck": "bun run generate && tsc --noEmit -p tsconfig.json"
   },

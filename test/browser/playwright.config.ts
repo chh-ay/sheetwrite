@@ -20,8 +20,8 @@ export function siteUrl(path = "/"): string {
  * On macOS 27, Firefox started from a terminal cannot read the real Firefox's
  * data folder, which the system protects, so Playwright's Firefox exits with
  * "Could not find profile folder" (microsoft/playwright#42768). A home folder
- * of its own sidesteps the lookup. Firefox 158 fixes it, so drop this when
- * Playwright moves past 1.64 (#1536).
+ * of its own sidesteps the lookup. Playwright 1.66's Firefox 162 still needs
+ * it on macOS 27.2.
  */
 function firefox_launch_options(): { env?: NodeJS.ProcessEnv } {
   if (process.platform !== "darwin") return {};

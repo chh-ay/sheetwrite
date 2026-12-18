@@ -112,8 +112,10 @@
     color var(--sw-motion-fast, 120ms) ease;
 }
 
-.machine-switch label:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .machine-switch label:hover {
+    color: var(--sw-fg-strong);
+  }
 }
 
 .machine-switch input:checked + label {
@@ -272,14 +274,18 @@
 }
 
 /* The row under the pointer lifts slightly, so its label, bars and values read as one line. */
-.perf-bars__row:hover {
-  border-radius: var(--sw-radius);
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .perf-bars__row:hover {
+    border-radius: var(--sw-radius);
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
-.perf-bars__row:hover + .perf-bars__row,
-.perf-bars__row:hover {
-  border-top-color: transparent;
+@media (hover: hover) {
+  .perf-bars__row:hover + .perf-bars__row,
+  .perf-bars__row:hover {
+    border-top-color: transparent;
+  }
 }
 
 .perf-bars__row-head {
@@ -506,14 +512,18 @@
   rotate: 90deg;
 }
 
-.perf-bars__table > summary:hover {
-  color: var(--sw-accent-strong);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .perf-bars__table > summary:hover {
+    color: var(--sw-accent-strong);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
 }
 
-.perf-bars__table tbody tr:hover :is(td, th[scope="row"]) {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .perf-bars__table tbody tr:hover :is(td, th[scope="row"]) {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 .perf-bars__table-frame {
@@ -635,9 +645,11 @@
   }
 }
 
+/* A phone gives the figure's content more room by a narrower padding, the
+   width it had when the frame hung past the column; the frame keeps the
+   column's edges, as the code blocks beside it do. */
 @media (max-width: 40rem) {
   .perf-bars {
-    margin-inline: calc(var(--sw-space-2) * -1);
-    padding: var(--sw-space-4);
+    padding: var(--sw-space-4) var(--sw-space-2);
   }
 }

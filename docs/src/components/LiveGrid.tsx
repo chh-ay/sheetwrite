@@ -67,6 +67,10 @@ export function LiveGrid(rawProps: LiveGridProps) {
 
   return (
     <figure class="sw-live-grid" data-state={state()}>
+      <p aria-hidden="true" class="sw-live-grid__bar">
+        <span class="sw-live-grid__live">Live</span>
+        <span class="sw-live-grid__name">{props.label}</span>
+      </p>
       <div
         aria-busy={state() === "loading"}
         aria-label={props.label}

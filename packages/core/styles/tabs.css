@@ -109,11 +109,20 @@
   }
 }
 
-/* Qualified so a hover keeps the selected look. */
+/* Qualified so a hover keeps the selected look. Its label takes the accent's
+   text colour, which keeps 4.5:1 on the accent's tint; the accent itself does
+   not (4.29:1 for the default blue). */
 .sheetwrite-tab.sheetwrite-tab-active {
   background-color: var(--sheetwrite-color-fill-selected);
-  color: var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text-accent);
   font-weight: var(--sheetwrite-weight-strong);
+}
+
+/* While the tabs overflow, the active tab is no wider than the room between
+   the arrows (sheet-tabs.ts sets it), so it shows whole with its ⋯ button and
+   a long name ends in an ellipsis. */
+.sheetwrite-tab-active {
+  max-width: var(--sheetwrite-tab-active-max-width, none);
 }
 
 /* The bar clips what overflows it, so its focus rings draw inside. */
@@ -173,6 +182,26 @@
   z-index: var(--sheetwrite-z-overlay);
 }
 
+/* The arrows and + stick inside the grid's bar's side padding, which the
+   tabs scroll through: they paint the bar's surface over it, so no tab shows
+   beside them. */
+.sheetwrite-tabbar > :is(.sheetwrite-tab-scroll-previous, .sheetwrite-tab-end)::after {
+  content: "";
+  position: absolute;
+  inset-block: -100%;
+  width: var(--sheetwrite-pad-inline);
+  background: var(--sheetwrite-color-surface);
+  pointer-events: none;
+}
+
+.sheetwrite-tabbar > .sheetwrite-tab-scroll-previous::after {
+  inset-inline-end: 100%;
+}
+
+.sheetwrite-tabbar > .sheetwrite-tab-end::after {
+  inset-inline-start: 100%;
+}
+
 /* The arrows and + are ghost buttons, but tabs scroll under them, so their
    rest state keeps the bar's opaque surface (qualified by the variant to
    outrank the ghost's transparent fill). */
@@ -221,8 +250,8 @@
 
 /* While an edge of the strip cuts tab text, the text fades out before that
    edge's arrow, then a gap of the bar's background (sheet-tabs.ts sets the
-   data attributes). At the leading edge that is only the active tab, when it
-   is wider than the strip. */
+   data attributes). At the leading edge that is only the active tab, when the
+   reader scrolls it under the arrow. */
 [data-tabs-cut-start] > .sheetwrite-tab-scroll-previous::before,
 [data-tabs-cover-start] > .sheetwrite-tab-scroll-previous::before,
 [data-tabs-cut-end] > .sheetwrite-tab-end::before {
@@ -260,6 +289,21 @@
   inset-inline-start: 100%;
   width: var(--sheetwrite-tab-cover-width);
   background: var(--sheetwrite-color-surface);
+}
+
+/* On a phone the strip is too short for a faded part of a label to read, so
+   the trailing end draws no fade, which would lie over a whole tab's end, and
+   covers what it leaves of an inactive tab it cuts, as the leading arrow does. */
+@media (max-width: 37.5em) {
+  [data-tabs-cut-end] > .sheetwrite-tab-end::before {
+    background: none;
+  }
+
+  [data-tabs-cover-end] > .sheetwrite-tab-end::before {
+    inset-block: -100%;
+    width: var(--sheetwrite-tab-cover-end-width);
+    background: var(--sheetwrite-color-surface);
+  }
 }
 
 /* The sheet menu and the panels that replace it (Tab Color, Move or Copy). */

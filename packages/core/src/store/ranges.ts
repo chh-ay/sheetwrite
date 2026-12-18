@@ -241,34 +241,14 @@ export function validValidationRules(sheet: Sheet, rules: readonly DataValidatio
     } else if (
       condition.kind === "number" ||
       condition.kind === "date" ||
-      condition.kind === "time"
+      condition.kind === "time" ||
+      condition.kind === "textLength"
     ) {
       if (
-        (condition.min !== undefined && !Number.isFinite(condition.min)) ||
-        (condition.max !== undefined && !Number.isFinite(condition.max)) ||
-        (condition.min !== undefined &&
-          condition.max !== undefined &&
-          condition.min > condition.max) ||
+        "min" in condition ||
+        "max" in condition ||
         (condition.comparison !== undefined &&
-          (condition.min !== undefined ||
-            condition.max !== undefined ||
-            !valid_validation_comparison(condition.comparison, false)))
-      ) {
-        return false;
-      }
-    } else if (condition.kind === "textLength") {
-      if (
-        (condition.min !== undefined &&
-          (!Number.isSafeInteger(condition.min) || condition.min < 0)) ||
-        (condition.max !== undefined &&
-          (!Number.isSafeInteger(condition.max) || condition.max < 0)) ||
-        (condition.min !== undefined &&
-          condition.max !== undefined &&
-          condition.min > condition.max) ||
-        (condition.comparison !== undefined &&
-          (condition.min !== undefined ||
-            condition.max !== undefined ||
-            !valid_validation_comparison(condition.comparison, true)))
+          !valid_validation_comparison(condition.comparison, condition.kind === "textLength"))
       ) {
         return false;
       }

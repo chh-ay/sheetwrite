@@ -20,6 +20,8 @@ import {
   checkName,
   checkSteps,
   type CompatibilityRecord,
+  EXCEL_UNRECORDABLE,
+  EXCEL_UNRECORDABLE_TOTAL,
   expectedText,
   NOT_APPLICABLE_REASONS,
   nf,
@@ -145,6 +147,18 @@ function VaultGaps() {
             {TEST_SET.excelDifferences === 0
               ? "Every one matches the expected value."
               : `${nf(TEST_SET.excelDifferences)} differ from the expected value; choose "${OUTCOME_LABELS.regression}" to list them.`}
+          </span>
+        </p>
+      </Show>
+      <Show when={EXCEL_UNRECORDABLE_TOTAL > 0}>
+        <p class="sw-vault-gap" data-gap="excel-unrecordable">
+          <Icon name="info" />
+          <span>
+            <b>{nf(EXCEL_UNRECORDABLE_TOTAL)} checks have no Excel result to record:</b>{" "}
+            {nf(EXCEL_UNRECORDABLE.sheetwriteFeatureChecks)} edit-sequence and workbook checks run
+            Sheetwrite's own operations and count its own feature checks, and{" "}
+            {nf(EXCEL_UNRECORDABLE.refusedAtEntry)} formulas are ones Excel refuses when they are
+            typed, so it never calculates them.
           </span>
         </p>
       </Show>
@@ -309,7 +323,7 @@ function CheckBrowser(props: Readonly<{ kind: KindFilter; onKind: (kind: KindFil
         </p>
       </header>
       <div class="sw-vault-toolbar">
-        <label class="sw-vault-search">
+        <label class="sheetwrite-scope sw-vault-search">
           <Icon name="search" />
           <span class="sw-visually-hidden">Search the checks</span>
           <input
@@ -432,7 +446,7 @@ function CheckBrowser(props: Readonly<{ kind: KindFilter; onKind: (kind: KindFil
           </table>
           <Show when={!expanded() && rows().length > PHONE_ROWS}>
             <div class="sw-vault-more">
-              <button class="sw-button" onClick={() => set_expanded(true)} type="button">
+              <button class="sheetwrite-button" onClick={() => set_expanded(true)} type="button">
                 Show {rows().length - PHONE_ROWS} more checks
               </button>
             </div>
@@ -679,7 +693,7 @@ export function VaultLab() {
           />
           . The {nf(TEST_SET.publishedExamples)} published checks download as JSON.
         </span>
-        <a class="sw-button" download="" href={compatibilityResultsUrl}>
+        <a class="sheetwrite-button" download="" href={compatibilityResultsUrl}>
           <Icon name="download" />
           Published checks
         </a>

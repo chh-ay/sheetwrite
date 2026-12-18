@@ -74,9 +74,9 @@ The editor keeps the cell's look, as Excel's in-cell editor does: its font (fami
 
 As in Excel, typing opens the editor in **Enter mode** and F2 or double-click opens it in **Edit mode**. F2 switches between the two.
 
-The editor and the formula bar open a date, a time or a percentage as Excel's formula bar shows it, in any column but a `text` one: a `date` column, and a cell of a `general`, `number` or `currency` column in a date, time or percent format. A percentage shows as `15%`. A time uses the clock of the column's `numberLocale`, whatever the cell's format: `9:30:00 PM` in `en-US` (the default) and `21:30:00` in `de-DE` or `en-GB`. A date uses the short date of the same locale, with a four-digit year: `1/15/2026` in `en-US`, `15.01.2026` in `de-DE` and `15/01/2026` in `en-GB`, and a date with a time shows both (`1/15/2026 9:30:00 AM`). Typing that text back reads the same value.
+The editor and the formula bar open a date, a time or a percentage as Excel's formula bar shows it, in any column but a `text` one: a `date` column, and a cell of a `general`, `number` or `currency` column in a date, time or percent format. A percentage shows as `15%`. A time uses the clock of the column's `numberLocale`, whatever the cell's format: `9:30:00 PM` in `en-US` (the default) and `21:30:00` in `de-DE` or `en-GB`. A date uses the short date of the same locale, with a four-digit year: `1/15/2026` in `en-US`, `15.01.2026` in `de-DE` and `15/01/2026` in `en-GB`, and a date with a time shows both, two spaces apart (`1/15/2026  9:30:00 AM`), as Excel's formula bar does. In `de-DE` Excel shows a whole date with its time too (`15.01.2026  00:00:00`), and so does Sheetwrite. A date Excel cannot show (before 1900 or past 9999), which fills its cell with `#`, opens as its stored number. Typing that text back reads the same value.
 
-The [status bar](/docs/features/grid/status-bar/) names the mode, as Excel's does: **Ready** with no edit open, **Enter**, **Edit**, and **Point** while an arrow key or a click has just picked a reference for a formula. Typing ends Point mode. Hosts read the mode with `grid.getCellMode()` (`"ready"`, `"enter"`, `"edit"` or `"point"`) and hear changes with the `cell-mode` event. A [custom editor](/docs/features/grid/custom-editors/) counts as Edit mode, and a list rule's list as Ready.
+The [status bar](/docs/features/grid/status-bar/) names the mode, as Excel's does: **Ready** with no edit open, **Enter**, **Edit**, and **Point** while an arrow key or a click has just picked a reference for a formula. Typing ends Point mode. Your code reads the mode with `grid.getCellMode()` (`"ready"`, `"enter"`, `"edit"` or `"point"`) and hears changes with the `cell-mode` event. A [custom editor](/docs/features/grid/custom-editors/) counts as Edit mode, and a list rule's list as Ready.
 
 Commit and navigation keys:
 
@@ -118,7 +118,7 @@ As in Excel, typing a text entry completes it from the entries in the same colum
 - During IME composition nothing is completed; the composed text is completed when the composition ends. Formula help, the function list after `=`, is separate: AutoComplete never acts on a formula.
 - The code loads with the first edit, so the grid's first load does not carry it; the edit a key opened is completed as soon as it arrives.
 
-Excel turns AutoComplete off with **Enable AutoComplete for cell values**. In Sheetwrite the host sets `config: { autoComplete: false }`; `setConfig` turns it on or off for the next edit.
+Excel turns AutoComplete off with **Enable AutoComplete for cell values**. In Sheetwrite, set `config: { autoComplete: false }`; `setConfig` turns it on or off for the next edit.
 
 #### The list of matching entries
 
@@ -128,6 +128,19 @@ Excel completes nothing while two or more entries begin the typed text: with `No
 
 As in Excel, **Alt+Down** on a cell, or **Pick From Drop-down List…** in its context menu, opens a list under the cell with AutoComplete's entries: the distinct text entries above and below it in the column, one per spelling that differs in more than letter case, sorted A to Z ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). Arrow keys, Page Up, Page Down, Home and End move in the list and typing jumps to the first entry that begins with the typed letters. Enter or a click puts the entry in the cell, which stays active; Escape or a click away closes the list. A column without text entries opens nothing. On an AutoFilter header Alt+Down opens the filter dropdown, and on a cell with a list rule the rule's list. `grid.actions.pickFromList()` opens it on the focus cell. The list works whether or not AutoComplete is on, as in Excel.
 
+### Date and time picker
+
+Excel's desktop app has no date picker: you type a date, and typing still works exactly that way here. A cell whose number format shows a date or a time, or a `date` column without a format, also gets a picker under the editor. It opens on **F2**, a double-click or a tap. When you start typing in a cell it stays closed, so fast entry down a column sees no popup, until you press **Alt+Down**. The picker writes the text Excel's formula bar shows for the day you pick (`11/23/2026 9:00:00 AM`), so Enter, Tab and a click away commit it as typed text, with the same checks. Typing in the editor moves the picked day as you type.
+
+- **Keyboard.** **Alt+Down** moves into the calendar. The arrow keys move a day or a week, **Page Up** and **Page Down** move a month (with **Shift**, a year) and **Home** and **End** go to the ends of the week. **Enter** commits, **Escape** cancels the edit and **Alt+Up** returns to the text. **Tab** goes round the picker's controls. The month title switches to a grid of the year's months.
+- **Formats.** A date with a time (`yyyy-mm-dd hh:mm`) adds hour and minute fields, and a seconds field when the format shows seconds. An `AM/PM` format adds the AM/PM choice; a 24-hour format shows none. A format that shows only a time has only the time row, with **Now**. Picking a day keeps the cell's time, and setting the time keeps its day. Month and weekday names and the first day of the week follow the column's `numberLocale`.
+- **Dates.** The picker reads and writes Excel's 1900 date serials, including Excel's fictional 29 February 1900 (serial 60). A workbook saved with the 1904 date system is moved to 1900 serials when it loads, so its dates pick the same way.
+- **Touch.** On a touch screen the days, arrows and time fields are 44 px targets and the keyboard stays down; **Type** brings it up for typed entry.
+
+`datePicker: false` turns the picker off. A [custom editor](/docs/features/grid/custom-editors/) passed as `datePicker` edits date and time cells in its place. A column's own `editor`, a formula and a list or checkbox rule keep their own edit.
+
+An editor whose text is wider than its cell grows over the cells beside it, as Excel's does: to the left for right-aligned text, both ways for centred text. It stops at the grid's edge, so text near the right edge stays in view.
+
 ### Event order
 
 `beginEdit` closes the previous editor. It selects the requested cell, or keeps the selection when the cell is inside it and makes the cell active. It emits `selection` when that changes the selection, then emits `edit-begin` before it opens the editor. A synchronous handler can replace or cancel the request without the old editor reopening.
@@ -136,7 +149,7 @@ Successful completion emits `change`, then `edit-commit`, then the navigation's 
 
 ### Formula bar
 
-During an edit the cell editor and the shell's formula bar ([`createFormulaBar`](/docs/api/core-shell/create-formula-bar/)) share one draft, as in Excel. Every keystroke, paste, IME step, undo or picked reference in the cell editor shows in the bar, and typing in the bar shows in the cell, which opens its editor without taking focus. Escape in either cancels the edit and both show the stored value again; Enter in either commits. Moving focus between the two keeps the edit open.
+During an edit the cell editor and the formula bar ([`createFormulaBar`](/docs/api/core-shell/create-formula-bar/)) share one draft, as in Excel. Every keystroke, paste, IME step, undo or picked reference in the cell editor shows in the bar, and typing in the bar shows in the cell, which opens its editor without taking focus. Escape in either cancels the edit and both show the stored value again; Enter in either commits. Moving focus between the two keeps the edit open.
 
 To supply your own editor, see [Custom editors](/docs/features/grid/custom-editors/).
 
@@ -199,6 +212,12 @@ await grid.actions.pasteSpecial({ ask: true }); // the dialog chooses, as Ctrl+A
 
 Cells copied from another application or another grid paste their values and formats: the dialog shows Comments and Notes, Validation, Column widths and Paste Link disabled, as their notes, rules and widths are unknown. The code of Paste Special and its dialog loads the first time it is used, while the clipboard is read. As in Excel, Paste Special is not available while a cut waits for its paste; it resolves `"empty"`. Each paste is one undo step and reaches collaborators as one change.
 
+### Pictures on the clipboard
+
+An image on the clipboard pastes as a picture at the active cell, as in Excel: a screenshot, an image copied in a browser or another application, or a picture copied in the grid. It keeps its own size, scaled down to fit the visible cells, moves with its cell, and is selected. When copied cells bring an image of themselves, as Excel's and Google Sheets' do, their table or tab-separated text pastes instead. Paste Special pastes an image as a picture too; Paste Values ignores it. The image is checked as a picked file is: PNG, JPEG, GIF, WebP, BMP or SVG, up to 5 MB and 16,384 pixels a side, read in full before it is placed. Anything else pastes nothing and says why.
+
+With a picture selected, Copy (Ctrl + C) writes its image to the clipboard as PNG, which other applications paste, and Cut (Ctrl + X) does the same and removes the picture. A paste in the same grid places the picture again with its alt text, its anchor mode and its size; where the browser keeps custom formats (Chromium), a token tells the grid its own copy, and elsewhere the image pastes as a new picture. Copying a picture ends a cell cut. Paste (Ctrl + V) with a picture selected pastes at the active cell.
+
 ### Cut and paste moves cells
 
 Cut and paste works as in Excel ([Move or copy cells and cell contents](https://support.microsoft.com/en-us/office/move-or-copy-cells-and-cell-contents-803d65eb-6a3e-4534-8c6f-ff12d1c4139e)):
@@ -230,7 +249,7 @@ if (outcome === "blocked") console.warn("Allow clipboard access to paste.");
 | `"unsupported"` | The Clipboard API, or the method it needs, is missing. Examples: a non-secure context, or Firefox `readText`. |
 | `"blocked"` | The browser rejected the request, usually because of a permissions policy or missing user activation. |
 | `"empty"` | There is nothing to act on: no focused selection, an empty clipboard, or paste on a read-only grid. |
-| `"rejected"` | The grid refused the paste, so nothing was pasted: a protected range, the host's admission, a document limit, or a clipboard with more rows, columns, cells or text than a paste may have. The grid tells the user why, for example "Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.", and fires `mutation-rejected` for a refused change. |
+| `"rejected"` | The grid refused the paste, so nothing was pasted: a protected range, your app's paste check, a document limit, or a clipboard with more rows, columns, cells or text than a paste may have. The grid tells the user why, for example "Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.", and fires `mutation-rejected` for a refused change. |
 
 Custom UI can show the outcome without tripping global error monitoring.
 
@@ -240,7 +259,7 @@ Custom UI can show the outcome without tripping global error monitoring.
 
 Each sheet keeps its selection and scroll position: going back to a sheet shows them again, and a sheet shown for the first time has A1 selected, as in Excel. Clicking a sheet tab gives the keyboard to the sheet, so Ctrl/Cmd + Z and the other keys act on it at once.
 
-After each undo or redo, the cells it changed flash for a moment, and the grid emits `history-step` with the step's direction, its name as Excel's undo list gives it ("Typing", "Paste", "Insert Rows") and the range it changed, in sheet rows. The shell's [status bar](/docs/features/grid/status-bar/) shows it as `Undo: Paste in B2:D9`. Excel changes the cells silently; the flash and the name show what changed and what the step was, even over many cells.
+After each undo or redo, the cells it changed flash for a moment, and the grid emits `history-step` with the step's direction, its name as Excel's undo list gives it ("Typing", "Paste", "Insert Rows") and the range it changed, in sheet rows. The [status bar](/docs/features/grid/status-bar/) shows it as `Undo: Paste in B2:D9`. Excel changes the cells silently; the flash and the name show what changed and what the step was, even over many cells.
 
 History keeps at most 200 entries and 256 MiB of retained range snapshots, about twenty million-cell clears. When it passes either limit, it drops its oldest entries. The newest entry always stays undoable. The 256 MiB limit counts the snapshot bytes that the engine reports. It is not a limit on total process memory: it leaves out the copies of parsed formulas and the undo/redo data kept in JavaScript, which only the 200-entry limit bounds.
 
@@ -267,6 +286,7 @@ grid.on("mutation-rejected", ({ issues }) => {
 | `readOnly: true` | Turns off every mutating interaction: editing, clearing, fill, paste, and restyling. Navigation and selection still work. |
 | `config.keyboard.bindings` | Rebinds `copy`, `cut`, `paste`, `pasteValues`, `pasteSpecial`, `undo` and `redo`. See [Rebind an action](/docs/features/grid/selection-and-keyboard/#rebind-an-action). |
 | `grid.beginEdit(row, col, initial?, selectAll?)` | Opens the editor at a view cell, optionally with seed text or with all text selected. |
+| `datePicker` | The [date and time picker](#date-and-time-picker): `true` (default), `false`, or a `CellEditor` that edits date and time cells instead. |
 | `grid.actions.paste()` / `pasteValues()` | Paste with formulas and styles, or values only. |
 | `grid.actions.pasteSpecial(options?)` | Excel's Paste Special: `paste`, `operation`, `skipBlanks`, `transpose`, `link`, or `ask` for the dialog. |
 | `grid.undo()` / `grid.redo()` | Step back or forward one transaction. |

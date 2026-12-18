@@ -6,7 +6,7 @@ import type { Theme } from "./types/render.js";
 import type { ChangeEvent } from "./types/transaction.js";
 
 /**
- * Event callbacks a host (a framework adapter, or any plain app) hangs off a
+ * Event callbacks that a framework component, or any plain app, attaches to a
  * grid's lifecycle.
  *
  * The controller reads these fields **live** on every event — see
@@ -58,6 +58,8 @@ export interface GridControllerHandlers<Id extends RowBridgeId = RowBridgeId> {
   onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;
   /** Forwarded after the user changes a list in the Custom Lists dialog. */
   onCustomListsChange?(event: GridEvents["custom-lists-change"]): void;
+  /** Forwarded after the row selection column's checked rows change. */
+  onRowSelectionChange?(event: GridEvents["row-selection-change"]): void;
 }
 
 /**
@@ -192,6 +194,7 @@ export function createGridController<Id extends RowBridgeId = RowBridgeId>(
     grid.on("export-error", (event) => handlers.onExportError?.(event)),
     grid.on("key-bindings-change", (event) => handlers.onKeyBindingsChange?.(event)),
     grid.on("custom-lists-change", (event) => handlers.onCustomListsChange?.(event)),
+    grid.on("row-selection-change", (event) => handlers.onRowSelectionChange?.(event)),
   ];
 
   sync_command_state_subscription();

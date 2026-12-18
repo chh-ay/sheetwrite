@@ -42,19 +42,6 @@ const OPERATOR_WORDS: Readonly<Record<DataValidationComparison["operator"], stri
   lessThanOrEqual: "less than or equal to",
 };
 
-/** A condition's bounds as one comparison; rules from older files keep a bare min and max. */
-function comparison_of(
-  min: DataValidationOperand | undefined,
-  max: DataValidationOperand | undefined,
-  comparison: DataValidationComparison | undefined,
-): DataValidationComparison | null {
-  if (comparison) return comparison;
-  if (min !== undefined && max !== undefined) return { operator: "between", min, max };
-  if (min !== undefined) return { operator: "greaterThanOrEqual", value: min };
-  if (max !== undefined) return { operator: "lessThanOrEqual", value: max };
-  return null;
-}
-
 /**
  * What `condition` allows, in words: "Allowed: a whole number between 1 and
  * 5,000." A decimal, date or time bound shows as the cell shows it; a whole
@@ -100,8 +87,8 @@ function rule_text(
     default:
       return null;
   }
-  const comparison = comparison_of(condition.min, condition.max, condition.comparison);
-  if (comparison === null) return null;
+  const comparison = condition.comparison;
+  if (!comparison) return null;
   const bounds =
     "value" in comparison
       ? shown(comparison.value, fallback)

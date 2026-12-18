@@ -112,7 +112,11 @@ export const BUSINESS_QTY_RULE: DataValidationRule = {
     start: { row: 0, col: BUSINESS_COLUMNS.qty },
     end: { row: BUSINESS_ROWS - 1, col: BUSINESS_COLUMNS.qty },
   },
-  condition: { kind: "number", min: 1, max: BUSINESS_MAX_QTY, integer: true },
+  condition: {
+    kind: "number",
+    comparison: { operator: "between", min: 1, max: BUSINESS_MAX_QTY },
+    integer: true,
+  },
   policy: "warn",
   helpText: `Quantity should be a whole number between 1 and ${BUSINESS_MAX_QTY}.`,
 };

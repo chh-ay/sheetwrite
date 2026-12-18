@@ -1,6 +1,6 @@
 ---
 title: Dynamic arrays and spills
-description: Return rectangular formula results and reference their derived spill cells.
+description: Formulas that return many values spill them into the cells beside them, as in Excel. See when a spill is blocked and how to refer to a spilled range.
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Create a sequence"
@@ -118,20 +118,20 @@ The functions in the engine's [families](/docs/start/engine-families/) apply the
 Errors inside a returned array stay at their corresponding spill children; a mixed result such
 as `{1;#N/A;2}` does not collapse to an anchor-only error.
 
-The formula cell is the **anchor** and owns the complete runtime rectangle. Spill children
-have no formula source or persisted document identity. `store.getSpillAnchor(address)` returns
+The formula cell is the **anchor**, and the whole spilled range belongs to it. The other cells
+of the range hold no formula and are not saved on their own. `store.getSpillAnchor(address)` returns
 the anchor for either the anchor or a child, and returns `null` for an ordinary cell.
 
-Spills publish atomically. Any nonempty destination, another spill, merge, validation or
-protected range, unloaded paged cell, or sheet boundary makes the anchor `#SPILL!`; no partial
-children remain. Styles, conditional formatting, and hidden rows/columns do not obstruct.
-Typing a value, filling, or pasting into a projected child keeps the new source value.
-That value blocks the array: the anchor shows `#SPILL!`, and the other projected children
-disappear. Clear or move the blocking value to let the formula spill again. This follows
+A spill appears all at once or not at all. If any cell it needs is not empty, or holds another
+spill, a merge, validation or a protected range, or has not loaded yet, or the range would go past
+the edge of the sheet, the anchor shows `#SPILL!` and none of the range appears. Styles, conditional formatting and hidden rows or columns do not block it.
+Typing a value into a cell of the range, or filling or pasting into one, keeps the new value.
+That value blocks the array: the anchor shows `#SPILL!`, and the rest of the range
+disappears. Clear or move the blocking value to let the formula spill again. This follows
 Microsoft's [nonblank spill range rule](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error).
-Structural and metadata changes invalidate ownership and recompute it.
+Inserting or deleting rows and columns, and changes to merges or validation, recalculate the spill.
 
-Snapshots serialize only the anchor formula. Children recompute after hydration. XLSX
+Snapshots save only the anchor's formula, and the range is calculated again when the snapshot opens. XLSX
 export marks the anchor as an Excel dynamic array, and a grid's export also writes the
 children's values, as Excel does; XLSX import reads Excel's dynamic arrays back as anchor
 formulas and drops those values. Internal rich copy preserves the anchor formula while treating children as
@@ -188,5 +188,5 @@ checks that cumulative budget atomically; clearing, shrinking, or removing a spi
 ownership. Oversized work returns stable `#NUM!` without partial children, while unstable or
 colliding shapes return an explicit error rather than truncating.
 
-The admission check happens before materialization when the shape is statically knowable and is repeated before spill ownership is installed. It accounts source/result copies and per-item auxiliary storage; a shape that could exceed a ceiling is rejected rather than optimistically allocated. A recompute either atomically replaces the complete previous spill or leaves no projected children.
+The limit is checked before the result is built, when its size is known in advance, and again before the spill appears. The check counts copies of the inputs and results and the extra memory each item needs, and refuses a result that could pass a limit instead of trying it. A recalculation either replaces the whole previous spill at once or leaves the range empty.
 

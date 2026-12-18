@@ -16,6 +16,7 @@ import { numberFormatDateKind } from "../number-format-kind.js";
 import { AGGREGATION_LABELS, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
+import { takenSheetIds } from "../store/engine-registry.js";
 import { checkStylePart } from "../style-parts.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
@@ -648,8 +649,8 @@ const LOCATION_ERROR = "Reference isn't valid.";
 /** An empty sheet for a moved pivot, with Excel's next free `SheetN` name and a free ID. */
 function new_pivot_sheet(
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
+  ids: ReadonlySet<SheetId>,
 ): SheetSnapshot {
-  const ids = new Set(sheets.map((sheet) => sheet.id));
   let suffix = sheets.length + 1;
   while (ids.has(`sheet-${suffix}`)) suffix += 1;
   return {
@@ -735,7 +736,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
   let patches: DocumentOp[];
   let destination: CellAddress;
   if (target === null) {
-    const added = new_pivot_sheet(grid.store.getWorkbook().sheets);
+    const added = new_pivot_sheet(grid.store.getWorkbook().sheets, takenSheetIds(grid.store));
     destination = { sheet: added.id, ...NEW_SHEET_ANCHOR };
     patches = [
       { op: "addSheet", sheet: added },

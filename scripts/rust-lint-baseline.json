@@ -1,30 +1,15 @@
 {
   "wasm": {
-    "clippy::allow_attributes": 16,
-    "clippy::as_conversions": 1695,
-    "clippy::cast_possible_truncation": 470,
-    "clippy::cast_possible_wrap": 50,
-    "clippy::cast_precision_loss": 299,
-    "clippy::cast_sign_loss": 90,
+    "clippy::as_conversions": 1422,
+    "clippy::cast_possible_truncation": 373,
+    "clippy::cast_possible_wrap": 46,
+    "clippy::cast_precision_loss": 296,
+    "clippy::cast_sign_loss": 89,
     "clippy::cognitive_complexity": 4,
-    "clippy::else_if_without_else": 11,
-    "clippy::excessive_nesting": 465,
-    "clippy::integer_division": 126,
-    "clippy::min_ident_chars": 134,
-    "clippy::modulo_arithmetic": 8,
-    "clippy::too_many_lines": 12,
-    "unused_qualifications": 3
+    "clippy::else_if_without_else": 10,
+    "clippy::integer_division": 3,
+    "clippy::too_many_lines": 12
   },
-  "history": {
-    "clippy::disallowed_names": 4,
-    "clippy::excessive_nesting": 14,
-    "clippy::integer_division": 1
-  },
-  "queries": {
-    "clippy::allow_attributes": 2,
-    "clippy::disallowed_names": 1,
-    "clippy::excessive_nesting": 20,
-    "clippy::integer_division": 2,
-    "clippy::min_ident_chars": 1
-  }
+  "history": {},
+  "queries": {}
 }

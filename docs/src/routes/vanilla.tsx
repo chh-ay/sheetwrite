@@ -16,11 +16,11 @@ import vanillaStylesheet from "@docs/styles/vanilla-workbench.css?url";
 import stageStylesheet from "@docs/styles/workbench-stage.css?url";
 
 const description =
-  "Edit a revenue pipeline with the core Grid API: switch the renderer, load rows from a paged source, and import or export a workbook.";
+  "Use the Grid API with no framework: draw in a worker, load rows page by page, and import or export a workbook.";
 
 export const Route = createFileRoute("/vanilla")({
   head: () => ({
-    meta: pageMeta("Vanilla engine workbench — Sheetwrite", description),
+    meta: pageMeta("Vanilla engine workbench — Sheetwrite", description, "/vanilla/"),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
@@ -38,7 +38,7 @@ function VanillaRoute() {
     <NoHydration>
       <FrameworkPage
         description={description}
-        eyebrow="VANILLA / ENGINE WORKBENCH"
+        eyebrow="Plain TypeScript"
         framework="vanilla"
         guide="/docs/frameworks/vanilla/"
         packageName="@sheetwrite/core"
@@ -67,7 +67,7 @@ function VanillaRoute() {
           },
         ]}
         sourcePath="docs/src/showcases/vanilla-workbench.ts"
-        title="Control the Grid lifecycle."
+        title="Create, change and remove a grid."
       >
         <Island
           component={VanillaWorkbench}

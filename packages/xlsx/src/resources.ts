@@ -6,6 +6,9 @@ import type {
   XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
+  type BuiltSnapshotCheck,
+  checkBuiltWorkbookSnapshot,
+  claimStoreBuiltSnapshot,
   DEFAULT_XLSX_RESOURCE_LIMITS,
   errorMessage,
   isSheetwriteError,
@@ -235,11 +238,36 @@ export function validateCodecSnapshot(input: unknown, context: XlsxCodecContext)
 }
 
 /**
+ * Validate the snapshot to export. The one core built from a store in this
+ * call, which no other code has reached, gets the checks of
+ * `validateReadSnapshot`; a snapshot a caller passed gets the full check of
+ * data from outside.
+ */
+export function validateExportSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
+  return claimStoreBuiltSnapshot(snapshot)
+    ? validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context))
+    : validateCodecSnapshot(snapshot, context);
+}
+
+/**
  * Validate the snapshot the reader assembled in this call from the package's
  * XML, which no other code has reached: the same checks, with direct reads.
  */
 export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
   return validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
+}
+
+/**
+ * `validateReadSnapshot` for the file the grid's File > Open reads: the
+ * accepted snapshot comes back as core's check of it, which the store that
+ * loads it takes in place of its own validation. Core calls this as the
+ * read's last step and admits the check in the same synchronous run.
+ */
+export function checkReadSnapshot(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): BuiltSnapshotCheck {
+  return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
 }
 
 /** Report a fidelity warning. Warnings after the first `MAX_WARNINGS` are not reported. */

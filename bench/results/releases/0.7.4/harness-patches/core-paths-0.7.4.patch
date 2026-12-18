@@ -1,0 +1,44 @@
+diff --git a/bench/src/core-paths-bench.ts b/bench/src/core-paths-bench.ts
+index 9fe0f54b4..67c9482d7 100644
+--- a/bench/src/core-paths-bench.ts
++++ b/bench/src/core-paths-bench.ts
+@@ -45,6 +45,9 @@ import {
+   type DataSourceRequest,
+   type DataSourceStorageOptions,
+   type DataValidationRule,
++  type DocumentRebaseResult,
++  rebaseDocumentOperations,
++  SyncCoordinator,
+   DEFAULT_THEME,
+   type DocumentOp,
+   type ExternalLink,
+@@ -65,11 +68,6 @@ import {
+   type WorkbookSnapshot,
+ } from "../../packages/core/src/index.js";
+ import { encodeRestoreBlock } from "../../packages/core/src/restore-block.js";
+-import {
+-  type DocumentRebaseResult,
+-  rebaseDocumentOperations,
+-  SyncCoordinator,
+-} from "../../packages/core/src/sync-entry.js";
+ import { installCanvasTestStubs } from "../../packages/core/src/testing.js";
+ import { optionValue } from "./cli-options.js";
+ import {
+@@ -1519,7 +1517,7 @@ async function revisit_evicted_band(
+   plan: SamplePlan,
+ ): Promise<CorePathScenarioResult> {
+   const datasource: DataSource = {
+-    capabilities: { columns: "windowed" },
++    capabilities: { protocol: 2, columns: "windowed" },
+     getRows: async (request: DataSourceRequest): Promise<DataSourcePage> => {
+       const rows: RowData[] = [];
+       for (let row = request.start; row < request.end; row += 1) {
+@@ -1532,7 +1530,7 @@ async function revisit_evicted_band(
+         }
+         rows.push(data);
+       }
+-      return { start: request.start, columns: request.columns, rows };
++      return { protocol: 2, start: request.start, columns: request.columns, rows };
+     },
+   };
+   const storage: DataSourceStorageOptions = {

@@ -18,7 +18,7 @@ import type {
   TransactionApplicationOptions,
 } from "./transaction.js";
 
-/** Creates a chart provider owned and disposed by one renderer or host. */
+/** Creates a chart provider owned and disposed by one renderer or app. */
 export type ChartViewProviderFactory = (store: Store) => ChartViewProvider;
 
 /**
@@ -165,7 +165,7 @@ export type QueryCapability =
   | { status: "complete" }
   | { status: "incomplete"; loadedCells: number; totalCells: number };
 
-/** Columnar workbook storage, query, transaction, and subscription contract. */
+/** The workbook's columnar storage: read cells, apply transactions and subscribe to changes. */
 export interface Store {
   /** The workbook model: its sheets, columns and metadata, without cell values. */
   getWorkbook(): Workbook;
@@ -194,7 +194,7 @@ export interface Store {
     cols: readonly number[],
   ): VisibleWindowView;
   /**
-   * Optional packed canonical data-row window used by file export. Unlike
+   * Optional packed window of rows in data order, used by file export. Unlike
    * `getVisibleWindow`, sort/filter state never remaps `rows`.
    */
   getDataWindow?(
@@ -223,7 +223,7 @@ export interface Store {
    * Apply a low-level storage transaction.
    *
    * This bypasses Grid read-only checks and Grid undo/redo history. Use
-   * `Grid.applyTransaction` for normal host-driven edits.
+   * `Grid.applyTransaction` for normal edits from your code.
    * Queued and flushed at a barrier — never reentrant.
    */
   applyTransaction(
@@ -231,7 +231,7 @@ export interface Store {
     options?: TransactionApplicationOptions,
   ): ApplyTransactionResult;
   /**
-   * Configure host-owned protected-range permissions. The resolver is synchronous
+   * Set your own rule for edits to protected ranges. The resolver is synchronous
    * so every local mutation ingress shares one atomic commit barrier.
    */
   setProtectionResolver?(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
@@ -241,11 +241,15 @@ export interface Store {
   setDetailedChangeCapture?(enabled: boolean): void;
   /** Explicit partial-data state for paged datasource stores. */
   queryCapability?(sheet: SheetId): QueryCapability;
-  /** Loaded/empty/local state; dense stores always return a loaded state. */
+  /**
+   * Loaded/empty/local state. A cell the grid shows loading is `"unloaded"`:
+   * on a dense sheet, an empty cell of the active sheet whose datasource page
+   * has not arrived; without a datasource, a dense store reports it loaded.
+   */
   getCellLoadState?(addr: CellAddress): CellLoadState;
   /** Release sparse paged edits after server acknowledgement. */
   acknowledgeOperations?(operations: readonly DocumentOp[], storageRevision?: bigint): void;
-  /** Deterministic, JSON-safe authoritative runtime document. */
+  /** The document as plain JSON, the same for the same workbook every time. */
   exportSnapshot?(): WorkbookSnapshot;
   /** Displayed row count after any active sort/filter view. */
   viewRowCount(sheet: SheetId): number;

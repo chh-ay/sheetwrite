@@ -1,6 +1,6 @@
 ---
 title: Analysis formulas
-description: "Summarize, forecast, and clean data with the analysis functions. Worked examples for every function family of the formula engine."
+description: "Summarize, forecast and clean data with Sheetwrite's analysis functions, from GROUPBY and LAMBDA to regression and finance, with a worked example for each."
 ---
 
 Use `MAP` with a `LAMBDA` to calculate one result for each input value.
@@ -63,17 +63,17 @@ grid.applyTransaction({
 The formula engine, `@sheetwrite/wasm`, has the analysis functions: grouping
 and pivot tables, `LAMBDA` helpers, statistics, regression, distributions,
 finance, dates, text and regex, reshaping, database functions, and matrices.
-This guide shows one task for each family. The
-[formula function contract](/docs/reference/formula-functions/) lists every
-function and its signature. The
+This guide shows one task for each group of functions. The
+[function reference](/docs/reference/formula-functions/) lists every
+function and its syntax. The
 [formulas guide](/docs/features/formulas/authoring-and-references/) explains syntax, references and errors,
 and [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/) explains spills. To see these functions recalculate live over 20,000 orders, open the
 [formula analysis showcase](/showcases/formulas/).
 
 ## When the functions load
 
-These functions are in the engine's [families](/docs/start/engine-families/),
-which load the first time a formula needs them. Until its family arrives, a
+These functions are in parts of the engine that [load on demand](/docs/start/engine-families/),
+called engine families, the first time a formula needs them. Until its family arrives, a
 formula shows `#GETTING_DATA`, then calculates. To have families ready before the
 first grid, preload them:
 
@@ -288,13 +288,18 @@ and errors and read by row or by column.
 Database functions take a table with a header row, a field, and a criteria table
 with the same headers. Criteria columns use AND, and criteria rows use OR.
 
+The example sheet has no header row, so these examples use a small table of the
+first three orders in `K1:L4` (`Region`, `Units` above North 4, South 10, North 6)
+and the criteria `Region` above `North` in `N1:N2`.
+
 | Formula | Result |
 | --- | --- |
-| `=DSUM({"Region","Units";"North",4;"South",10;"North",6}, "Units", {"Region";"North"})` | 10 |
-| `=DAVERAGE({"Region","Units";"North",4;"South",10;"North",6}, "Units", {"Region";"North"})` | 5 |
+| `=DSUM(K1:L4, "Units", N1:N2)` | 10 |
+| `=DAVERAGE(K1:L4, "Units", N1:N2)` | 5 |
 
-In a workbook, the table and the criteria are usually ranges, such as
-`=DSUM(A1:E200, "Revenue", H1:H2)`.
+The table must be a reference, as in Excel: a formula that gives it an array
+constant, an operator such as `K1:L4+0`, or a function such as `VSTACK` or
+`SEQUENCE` is refused when it is entered.
 
 ## Matrices
 
@@ -323,8 +328,8 @@ result.
 
 - All these functions use the normal spill, shape, memory, and work limits. A
   result that does not fit returns an error, not a partial result.
-- Each family's exact argument rules are in the
-  [formula function contract](/docs/reference/formula-functions/).
+- Each function's exact argument rules are in the
+  [function reference](/docs/reference/formula-functions/).
 
 ## Function families
 

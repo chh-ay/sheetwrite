@@ -45,6 +45,10 @@ fn read(xml: &str, step: usize, mut visit: impl FnMut(SheetEvent<'_>)) -> Result
 }
 
 /// Asserts that `xml` reads as exactly `expected` cells, however it is cut.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a read error fails the test"
+)]
 fn assert_cells(xml: &str, expected: &[Cell<'_>]) {
     for step in [1, 7, usize::MAX] {
         let mut next = 0;
@@ -59,7 +63,7 @@ fn assert_cells(xml: &str, expected: &[Cell<'_>]) {
     }
 }
 
-fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
+const fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
     Cell {
         address: CellAddress { row, column },
         style: None,
@@ -70,12 +74,20 @@ fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
     }
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a part that reads fails the test"
+)]
 fn failure(xml: &str) -> sheetwrite_xlsx::Error {
     read(xml, usize::MAX, |_| {}).unwrap_err()
 }
 
 /// How `xml` reads within `limits`: the limit it passes, if any. The answer
 /// must not depend on how the input is cut.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a failure that is not a limit fails the test"
+)]
 fn limit_passed(xml: &str, limits: &Limits) -> Option<Limit> {
     let passed = [1, 7, usize::MAX].map(|step| {
         let input = Drip {

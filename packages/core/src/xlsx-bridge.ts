@@ -5,6 +5,7 @@ import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
 import { withSheetViews } from "./saved-sheet-views.js";
+import { admitOpenedSnapshot, markStoreBuiltSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -115,7 +116,7 @@ export async function toXlsxTable(
 }
 
 /**
- * Stream table XLSX bytes without materializing the finished archive.
+ * Stream table XLSX bytes without holding the finished file in memory.
  *
  * @returns The `.xlsx` file's bytes, produced as the stream is read; cancelling
  *   the stream stops the export.
@@ -185,6 +186,11 @@ export function hasXlsxWorkbookBackend(): boolean {
  * export is tracked only when core itself builds the snapshot from one, through
  * the class method that a caller cannot replace per instance. Custom stores,
  * look-alike objects and plain snapshots take the backend's fingerprint check.
+ *
+ * That snapshot is also marked as built here (`markStoreBuiltSnapshot`): the
+ * store encodes every part as a fresh copy and the sheet views are copied
+ * values, so the backend checks it with direct reads. Any other snapshot gets
+ * the full check of data from outside.
  */
 function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">): {
   snapshot: WorkbookSnapshot;
@@ -208,16 +214,14 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     typeof active_sheet === "string" &&
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
-  return {
-    // And each sheet's active cell, zoom and split, which a grid keeps as view state.
-    snapshot: {
-      ...snapshot,
-      workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
-      sheets: withSheetViews(input, snapshot.sheets),
-    },
-    context: { sourceTracked: hasAdmittedXlsxSource(store) },
-    store,
+  // And each sheet's active cell, zoom and split, which a grid keeps as view state.
+  const viewed: WorkbookSnapshot = {
+    ...snapshot,
+    workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,
+    sheets: withSheetViews(input, snapshot.sheets),
   };
+  markStoreBuiltSnapshot(viewed);
+  return { snapshot: viewed, context: { sourceTracked: hasAdmittedXlsxSource(store) }, store };
 }
 
 /**
@@ -572,6 +576,36 @@ export async function fromXlsxWorkbookFile(
     const bytes = await file.arrayBuffer();
     options?.signal?.throwIfAborted();
     return await backend.fromXlsxWorkbook(bytes, options);
+  } catch (error) {
+    throw xlsx_call_failure(error, options?.signal, {
+      operation: "xlsx-import",
+      backend: backend.name,
+      functionName: "fromXlsxWorkbookFile",
+    });
+  }
+}
+
+/**
+ * `fromXlsxWorkbookFile` for the grid's own File > Open, and for nothing
+ * else: the snapshot goes from the backend to the store with no other code
+ * between them. A backend with `readCheckedFile` reads the file and returns
+ * its last step. That step validates the snapshot and wraps it as a check,
+ * and the check is admitted for the one store that loads the snapshot next,
+ * all in one synchronous run, so nothing else runs between the validation
+ * and the admission. Whatever else comes back is validated by that store as
+ * a snapshot from outside.
+ */
+export async function openXlsxWorkbookFile(
+  file: Blob,
+  options?: XlsxWorkbookOptions,
+): Promise<WorkbookSnapshot> {
+  const backend = xlsxWorkbookBackend();
+  if (!backend?.readCheckedFile) return fromXlsxWorkbookFile(file, options);
+  try {
+    options?.signal?.throwIfAborted();
+    const check = await backend.readCheckedFile(file, options);
+    options?.signal?.throwIfAborted();
+    return admitOpenedSnapshot(check());
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-import",

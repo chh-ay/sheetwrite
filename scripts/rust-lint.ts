@@ -24,9 +24,9 @@ const baseline_path = resolve(root, "scripts/rust-lint-baseline.json");
 const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json");
 
 const CRATES = {
-  wasm: "packages/wasm",
-  history: "packages/wasm/history",
-  queries: "packages/queries/engine",
+  wasm: "crates/engine",
+  history: "crates/history",
+  queries: "crates/queries",
   xlsx: "crates/xlsx",
 } as const;
 type CrateName = keyof typeof CRATES;
@@ -68,22 +68,19 @@ interface CompilerMessage {
   };
 }
 
-/** Fails unless every crate's Cargo.toml ends with the `[lints]` tables of the first crate's. */
-async function check_lint_tables_match(): Promise<void> {
-  const [source = "", ...copies] = await Promise.all(
-    Object.values(CRATES).map(async (dir) => {
-      const manifest = await readFile(resolve(root, dir, "Cargo.toml"), "utf8");
-      const start = manifest.search(/^\[lints[.\]]/m);
-      return start < 0 ? "" : manifest.slice(start).trim();
-    }),
-  );
-  const differing = Object.values(CRATES)
-    .slice(1)
-    .filter((_, index) => source === "" || copies[index] !== source);
-  if (differing.length > 0) {
+/** Fails unless every crate takes the workspace's lint set and sets none of its own. */
+async function check_workspace_lints(): Promise<void> {
+  const own: string[] = [];
+  for (const dir of Object.values(CRATES)) {
+    const manifest = await readFile(resolve(root, dir, "Cargo.toml"), "utf8");
+    if (!/^\[lints\]\nworkspace = true$/m.test(manifest) || /^\[lints\./m.test(manifest)) {
+      own.push(dir);
+    }
+  }
+  if (own.length > 0) {
     throw new Error(
-      `The [lints] tables of ${differing.join(", ")} differ from ${CRATES.wasm}; ` +
-        "every Cargo.toml must end with the same, non-empty lint set.",
+      `${own.join(", ")} must take the root Cargo.toml's lint set: ` +
+        "`[lints]` with `workspace = true` and no `[lints.*]` table.",
     );
   }
 }
@@ -96,7 +93,7 @@ async function check_lint_tables_match(): Promise<void> {
  * like the Clippy lints. A lint leaves this list when it reaches zero and is
  * set to "deny" in the tables.
  */
-const COUNTED_RUSTC_LINTS = ["unused_qualifications"] as const;
+const COUNTED_RUSTC_LINTS: readonly string[] = [];
 
 async function run_clippy(crate: CrateName, args: readonly string[]): Promise<Finding[]> {
   const manifest = resolve(root, CRATES[crate], "Cargo.toml");
@@ -214,7 +211,7 @@ function markdown_report(counts: Counts): string {
 }
 
 /**
- * Spelling in the crates (typos.toml) and the licenses, bans and sources of
+ * Spelling in the crates (.typos.toml) and the licenses, bans and sources of
  * their dependencies (deny.toml). `bun scripts/install-tools.ts rust-checks`
  * installs both tools at their reviewed versions.
  */
@@ -224,19 +221,20 @@ async function run_supply_checks(): Promise<void> {
     [
       "typos",
       "--config",
-      resolve(root, "typos.toml"),
+      resolve(root, ".typos.toml"),
       ...crate_dirs.map((dir) => resolve(dir, "src")),
     ],
-    ...crate_dirs.map((dir) => [
+    [
       "cargo",
       "deny",
       "--manifest-path",
-      resolve(dir, "Cargo.toml"),
+      resolve(root, "Cargo.toml"),
+      "--workspace",
       "check",
       "licenses",
       "bans",
       "sources",
-    ]),
+    ],
   ];
   for (const command of commands) {
     await runInherited(command, { cwd: root }).catch((error: unknown) => {
@@ -431,9 +429,32 @@ async function check_shape(update: boolean): Promise<void> {
   process.stdout.write(`Lowered ${relative(root, shape_exceptions_path)}\n`);
 }
 
+/**
+ * All Rust lives under `crates/`, beside the workspace's root `Cargo.toml` and `Cargo.lock`, and
+ * `crates/` holds no npm package: `packages/` ships what npm publishes, built from the crates.
+ */
+function check_layout(): void {
+  const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root, stdout: "pipe" });
+  if (listed.exitCode !== 0) throw new Error("git ls-files failed");
+  const misplaced = listed.stdout
+    .toString()
+    .split("\0")
+    .filter((path) =>
+      path.startsWith("crates/")
+        ? /(?:^|\/)package\.json$/.test(path)
+        : /\.rs$|\/Cargo\.(?:toml|lock)$/.test(path),
+    );
+  if (misplaced.length > 0) {
+    throw new Error(
+      `Rust files belong under crates/, npm packages under packages/:\n  ${misplaced.join("\n  ")}`,
+    );
+  }
+}
+
 async function main(): Promise<void> {
   const mode = process.argv[2];
-  await check_lint_tables_match();
+  check_layout();
+  await check_workspace_lints();
   await check_shape(mode === "--update");
   await run_supply_checks();
   const findings = await collect_findings();

@@ -74,8 +74,10 @@ a {
     background-clip: padding-box;
   }
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--sw-fg-muted) 78%, transparent);
+  @media (hover: hover) {
+    ::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, var(--sw-fg-muted) 78%, transparent);
+    }
   }
 
   ::-webkit-scrollbar-corner {
@@ -141,9 +143,11 @@ a {
   text-align: left;
 }
 
-.sw-search-button:hover {
-  border-color: var(--sw-border-strong);
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  .sw-search-button:hover {
+    border-color: var(--sw-border-strong);
+    background: var(--sw-surface-2);
+  }
 }
 
 /* The label shortens with an ellipsis before it can break into two lines. */
@@ -260,9 +264,14 @@ a {
 }
 
 /* The result Enter opens: the one the arrow keys or the pointer reached. */
-.sw-search-results a:hover,
 .sw-search-results a[aria-selected="true"] {
   background: var(--sw-surface-2);
+}
+
+@media (hover: hover) {
+  .sw-search-results a:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 .sw-search-results a span {
@@ -380,9 +389,11 @@ a {
     text-decoration-thickness var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose a:hover {
-  text-decoration-color: currentColor;
-  text-decoration-thickness: calc(2 * var(--sw-hairline));
+@media (hover: hover) {
+  .sw-prose a:hover {
+    text-decoration-color: currentColor;
+    text-decoration-thickness: calc(2 * var(--sw-hairline));
+  }
 }
 
 .sw-prose strong {
@@ -413,8 +424,10 @@ a {
   background: color-mix(in srgb, var(--sw-accent) 10%, transparent);
 }
 
-.sw-prose a:hover > code {
-  background: color-mix(in srgb, var(--sw-accent) 18%, transparent);
+@media (hover: hover) {
+  .sw-prose a:hover > code {
+    background: color-mix(in srgb, var(--sw-accent) 18%, transparent);
+  }
 }
 
 /* Markdown tables sit in a scroll frame (added at build time), so short cells
@@ -520,8 +533,10 @@ a {
   transition: background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose tbody tr:hover {
-  background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+@media (hover: hover) {
+  .sw-prose tbody tr:hover {
+    background: color-mix(in srgb, var(--sw-fg) 4%, transparent);
+  }
 }
 
 .sw-prose tr:last-child td {
@@ -545,31 +560,51 @@ a {
   margin-bottom: 0;
 }
 
-/* The copy control: an icon button, square at the control height. It
-   appears with the pointer or keyboard focus, so a page of examples does not
-   carry a column of icons. Touch screens always show it. */
+/* The copy control: an icon button, square at the control height. It shows
+   at rest, a little muted, so touch and keyboard readers find it, and in
+   full with keyboard focus or, where there is a pointer, on hover. */
 .sw-prose .expressive-code .copy button {
   width: var(--sw-control-height);
   height: var(--sw-control-height);
-  opacity: 0;
+  opacity: 0.8;
   transition:
     opacity var(--sw-motion-fast) var(--sw-motion-standard),
     background-color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose .expressive-code .frame:hover .copy button,
 .sw-prose .expressive-code .copy button:focus-visible {
-  opacity: 0.8;
-}
-
-.sw-prose .expressive-code .copy button:hover {
   opacity: 1;
-  background-color: var(--sw-surface-2);
 }
 
-@media (hover: none) {
-  .sw-prose .expressive-code .copy button {
-    opacity: 0.7;
+@media (hover: hover) {
+  .sw-prose .expressive-code .frame:hover .copy button {
+    opacity: 1;
+  }
+
+  .sw-prose .expressive-code .copy button:hover {
+    background-color: var(--sw-surface-2);
+  }
+}
+
+/* On a touch phone the Copy button, always shown, would lie over the first
+   line of code, where a linked name under it could not be tapped. It takes
+   the end of the title strip instead, or a strip of its own above untitled
+   code, on the code's surface. */
+@media (max-width: 48rem) and (hover: none) {
+  .sw-prose .expressive-code .frame.has-title .copy {
+    inset-block-start: 0;
+  }
+
+  .sw-prose .expressive-code .frame:not(.has-title) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sw-prose .expressive-code .frame:not(.has-title) .copy {
+    position: static;
+    order: -1;
+    justify-content: flex-end;
+    background: var(--sw-surface-0);
   }
 }
 

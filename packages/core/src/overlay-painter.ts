@@ -1,3 +1,10 @@
+// `OverlayPainter`: the DOM drawn over the canvas: the selection and its fill
+// handle, the cut marching ants, search matches, highlights, collaborators'
+// presence and names, notes' markers and the validation input message. It
+// keeps pools of elements and repaints only what changed since its last
+// frame. Created by `GridImpl`; the interaction and read-window controllers
+// ask it to repaint.
+
 import {
   filterButtonRect,
   labelGlyphs,
@@ -13,6 +20,18 @@ import type { EditRect } from "./editor.js";
 import type { FillTip } from "./fill-controller.js";
 import { trailingScroll, type PaneAxis } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
+import {
+  clearRect,
+  DASHED_OUTLINE,
+  NO_OUTLINE,
+  type RectOutline,
+  RING_OUTLINE,
+  SOLID_OUTLINE,
+  THIN_OUTLINE,
+  unwrittenRect,
+  writeRect,
+  type WrittenRect,
+} from "./overlay-rects.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import type { SearchMatchSet } from "./search-controller.js";
 import type { SelectionModel, SelRect } from "./selection.js";
@@ -49,8 +68,13 @@ const PRESENCE_FLAG_HEIGHT = 6;
 const PRESENCE_FLAG_GAP = 2;
 /** How long a collaborator's name shows after they arrive or move, in ms. */
 const PRESENCE_NAME_MS = 2_000;
-/** The most ranges of one collaborator that the overlay draws. */
+/** The most collaborators, and ranges of one collaborator, that the overlay draws. */
+const PRESENCE_MAX_ACTORS = 32;
 const PRESENCE_MAX_RANGES = 8;
+/** A reserved label box is four numbers: left, top, right and bottom. */
+const LABEL_BOX_FIELDS = 4;
+/** A collaborator's colour when theirs can't be read: slate. */
+const PRESENCE_FALLBACK_COLOR: PresenceColor = { css: "#475569", red: 71, green: 85, blue: 105 };
 /** How far apart the spots tried for a label are when its preferred one is taken. */
 const PRESENCE_LABEL_SCAN_STEP = 4;
 /** An average glyph's width in ems, for the label width where no canvas can measure it. */
@@ -300,7 +324,7 @@ function presence_color(value: string, resolver?: CanvasRenderingContext2D | nul
     }
   }
 
-  return { css: input || "#475569", red: 71, green: 85, blue: 105 };
+  return input ? { ...PRESENCE_FALLBACK_COLOR, css: input } : PRESENCE_FALLBACK_COLOR;
 }
 
 function readable_presence_foreground(color: PresenceColor): "#000000" | "#ffffff" {
@@ -393,12 +417,6 @@ const EXPAND_SIGN_INSET = 0.2;
 const CUT_DASHES_FROM = "0 0, 0 100%, 0 0, 100% 0";
 const CUT_DASHES_TO = "8px 0, -8px 100%, 0 -8px, 100% 8px";
 
-/** Stop the dashes of a pooled div that marked a cut, so it can serve another rect. */
-function end_cut_dashes(el: HTMLDivElement): void {
-  el.removeAttribute("data-sheetwrite-cut");
-  for (const animation of el.getAnimations?.() ?? []) animation.cancel();
-}
-
 /**
  * Owns Layer 2 DOM: selection rectangles, fill affordances, search matches, and
  * manual cell highlights painted over the renderer output.
@@ -423,9 +441,13 @@ export class OverlayPainter {
   // div only when the pool runs short. Surplus divs are hidden with
   // `display:none`, never removed, so subsequent passes can reclaim them.
   private readonly pool: HTMLDivElement[] = [];
+  /** What each pool div was last given, by the same index. */
+  private readonly pool_written: WrittenRect[] = [];
   private cursor = 0;
   private readonly presence_label_pool: HTMLDivElement[] = [];
-  private readonly presence_label_bounds = new Float64Array(32 * 8 * 4);
+  private readonly presence_label_bounds = new Float64Array(
+    PRESENCE_MAX_ACTORS * PRESENCE_MAX_RANGES * LABEL_BOX_FIELDS,
+  );
   private presence_label_cursor = 0;
   private presence_label_bounds_count = 0;
   private presence_color_context: CanvasRenderingContext2D | null | undefined;
@@ -566,7 +588,7 @@ export class OverlayPainter {
     if (!overlays) {
       this.presence_overlays = [];
     } else {
-      const count = Math.min(overlays.length, 32);
+      const count = Math.min(overlays.length, PRESENCE_MAX_ACTORS);
       const normalized = new Array<NormalizedPresenceOverlay>(count);
       const color_resolver = this.get_presence_color_context();
       const now = performance.now();
@@ -684,6 +706,7 @@ export class OverlayPainter {
   trimMemory(): void {
     for (let index = this.cursor; index < this.pool.length; index++) this.pool[index]?.remove();
     this.pool.length = this.cursor;
+    this.pool_written.length = this.cursor;
 
     for (let index = this.presence_label_cursor; index < this.presence_label_pool.length; index++) {
       this.presence_label_pool[index]?.remove();
@@ -1093,6 +1116,7 @@ export class OverlayPainter {
     scroll_left: number,
     client_w: number,
     client_h: number,
+    outline: RectOutline = SOLID_OUTLINE,
   ): void {
     this.append_pane_rects(
       {
@@ -1105,6 +1129,7 @@ export class OverlayPainter {
       border,
       theme,
       { contentTop: content_top, scrollLeft: scroll_left, clientW: client_w, clientH: client_h },
+      outline,
     );
   }
 
@@ -1115,6 +1140,7 @@ export class OverlayPainter {
     border: string,
     theme: Theme,
     frame: ButtonFrame,
+    outline: RectOutline = SOLID_OUTLINE,
   ): void {
     this.for_each_pane(box, theme, frame, (rect) => {
       const left = Math.max(rect.clipLeft, rect.left);
@@ -1126,6 +1152,7 @@ export class OverlayPainter {
         Math.min(rect.clipBottom, rect.bottom) - top,
         fill,
         border,
+        outline,
       );
     });
   }
@@ -1255,6 +1282,7 @@ export class OverlayPainter {
           scroll_left,
           client_w,
           client_h,
+          RING_OUTLINE,
         );
 
         for (let index = before; index < this.cursor; index++) {
@@ -1263,7 +1291,6 @@ export class OverlayPainter {
           rect.dataset.sheetwritePresence = presence.actorId;
           rect.dataset.sheetwritePresenceRange = "";
           rect.setAttribute("aria-hidden", "true");
-          rect.style.outlineWidth = "2px";
           this.add_presence_hit(
             presence.actorId,
             Number.parseFloat(rect.style.left),
@@ -1444,7 +1471,7 @@ export class OverlayPainter {
     const right = left + width;
     const bottom = top + height;
     for (let index = 0; index < this.presence_label_bounds_count; index++) {
-      const offset = index * 4;
+      const offset = index * LABEL_BOX_FIELDS;
       if (
         right > this.presence_label_bounds[offset]! &&
         left < this.presence_label_bounds[offset + 2]! &&
@@ -1454,7 +1481,7 @@ export class OverlayPainter {
         return false;
       }
     }
-    const offset = this.presence_label_bounds_count * 4;
+    const offset = this.presence_label_bounds_count * LABEL_BOX_FIELDS;
     this.presence_label_bounds[offset] = left;
     this.presence_label_bounds[offset + 1] = top;
     this.presence_label_bounds[offset + 2] = right;
@@ -1650,18 +1677,14 @@ export class OverlayPainter {
     const focus = this.deps.selection().focusCell;
     if (!focus || this.deps.isEditing()) return;
 
-    const before = this.cursor;
     this.append_pane_rects(
       this.deps.cellBox(focus.row, focus.col),
       "transparent",
       theme.selectionBorder,
       theme,
       { contentTop: content_top, scrollLeft: scroll_left, clientW: client_w, clientH: client_h },
+      RING_OUTLINE,
     );
-    for (let index = before; index < this.cursor; index++) {
-      const ring = this.pool[index];
-      if (ring) ring.style.outlineWidth = "2px";
-    }
   }
 
   private paint_fill_preview(
@@ -1673,7 +1696,6 @@ export class OverlayPainter {
     const fill_target = this.deps.fillTarget();
     if (!fill_target) return;
 
-    const before = this.cursor;
     this.append_clamped_range(
       fill_target.r0,
       fill_target.c0,
@@ -1687,11 +1709,8 @@ export class OverlayPainter {
       scroll_left,
       this.paint_client_w,
       this.paint_client_h,
+      DASHED_OUTLINE,
     );
-    for (let i = before; i < this.cursor; i++) {
-      const el = this.pool[i];
-      if (el) el.style.outlineStyle = "dashed";
-    }
   }
 
   private paint_fill_handle(theme: Theme, content_top: number, scroll_left: number): void {
@@ -1875,6 +1894,7 @@ export class OverlayPainter {
       scroll_left,
       client_w,
       client_h,
+      NO_OUTLINE,
     );
     const color = theme.selectionBorder;
     const across = `linear-gradient(90deg, ${color} 50%, transparent 50%)`;
@@ -1885,7 +1905,6 @@ export class OverlayPainter {
       const el = this.pool[index];
       if (!el) continue;
       el.setAttribute("data-sheetwrite-cut", "");
-      el.style.outlineStyle = "none";
       el.style.backgroundImage = `${across}, ${across}, ${down}, ${down}`;
       el.style.backgroundRepeat = "repeat-x, repeat-x, repeat-y, repeat-y";
       el.style.backgroundSize = "8px 2px, 8px 2px, 2px 8px, 2px 8px";
@@ -1939,14 +1958,12 @@ export class OverlayPainter {
     // A header row scrolled under the column headers shows no button.
     if (cell.x + cell.w <= 0 || cell.y < this.deps.theme().headerHeight) return;
     const button = filterButtonRect(cell, this.deps.zoom());
-    const el = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
+    const el = this.acquire_button(button);
     el.className = "sheetwrite-autofilter-button";
-    el.style.outlineStyle = "none";
     el.dataset.filtered = String(filtered);
     if (pivot) el.dataset.pivot = "true";
-    const glyph = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
+    const glyph = this.acquire_button(button);
     glyph.className = "sheetwrite-icon sheetwrite-autofilter-glyph";
-    glyph.style.outlineStyle = "none";
     glyph.style.setProperty("--sheetwrite-icon-size", `${button.w}px`);
     glyph.dataset.icon = filtered ? "filterActive" : "filterArrow";
     checkStylePart(glyph, "icons", "The filter buttons");
@@ -1983,9 +2000,8 @@ export class OverlayPainter {
       if (rect.w <= 0 || rect.x + rect.w > cell.x + cell.w) continue;
       // Drawn as a box whose lines grow with the zoom on whole device
       // pixels, so its edges and sign stay crisp, as Excel's do.
-      const box = this.acquire_rect(rect.x, rect.y, rect.w, rect.h, "", "transparent");
+      const box = this.acquire_button(rect);
       box.className = "sheetwrite-pivot-expand-button";
-      box.style.outlineStyle = "none";
       box.style.setProperty("--sheetwrite-expand-line", `${line}px`);
       // The sign keeps a fifth of the box clear at each end, as Excel's does,
       // and as many device pixels each side, so it stays centred.
@@ -2030,9 +2046,16 @@ export class OverlayPainter {
       if (start.x >= client_w || start.y >= client_h || start.x + width <= 0) continue;
       if (start.y + height <= theme.headerHeight) continue;
 
-      const box = this.acquire_rect(start.x, start.y, width, height, theme.bg, theme.gridLine);
+      const box = this.acquire_rect(
+        start.x,
+        start.y,
+        width,
+        height,
+        theme.bg,
+        theme.gridLine,
+        THIN_OUTLINE,
+      );
       box.className = "sheetwrite-pivot-placeholder";
-      box.style.outlineWidth = "1px";
       box.setAttribute("aria-hidden", "true");
       // The name on the second row, the hint below it, as in Excel's empty report.
       const lines: ReadonlyArray<readonly [number, number, string]> = [
@@ -2040,9 +2063,16 @@ export class OverlayPainter {
         [start.y + start.h * 2, height - start.h * 2, PIVOT_PLACEHOLDER_HINT],
       ];
       for (const [top, line_height, text] of lines) {
-        const line = this.acquire_rect(start.x, top, width, line_height, "", "transparent");
+        const line = this.acquire_rect(
+          start.x,
+          top,
+          width,
+          line_height,
+          "",
+          "transparent",
+          NO_OUTLINE,
+        );
         line.className = "sheetwrite-pivot-placeholder-text";
-        line.style.outlineStyle = "none";
         line.style.font = theme.font;
         line.style.color = theme.fg;
         line.style.paddingLeft = `${PIVOT_PLACEHOLDER_PADDING}px`;
@@ -2083,12 +2113,10 @@ export class OverlayPainter {
 
     if (hasListDropdown(rule)) {
       const button = listButtonRect(cell, this.deps.zoom());
-      const el = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
+      const el = this.acquire_button(button);
       el.className = "sheetwrite-list-button";
-      el.style.outlineStyle = "none";
-      const glyph = this.acquire_rect(button.x, button.y, button.w, button.h, "", "transparent");
+      const glyph = this.acquire_button(button);
       glyph.className = "sheetwrite-icon sheetwrite-list-glyph";
-      glyph.style.outlineStyle = "none";
       glyph.style.setProperty("--sheetwrite-icon-size", `${button.w}px`);
       glyph.dataset.icon = "filterArrow";
     }
@@ -2117,11 +2145,12 @@ export class OverlayPainter {
   }
 
   /**
-   * Hand out the next pooled rect div, applying the mutable style fields. Static
-   * setup (position, pointer-events, outline-offset, box-sizing) is written once
-   * at creation. Outline width/style are rewritten to their defaults each time
-   * so a div previously used as a focus ring (2px) or fill preview (dashed)
-   * comes back clean; a hidden div is re-shown and any leftover cursor cleared.
+   * Hand out the next pooled rect div with this geometry, fill and outline.
+   * Static setup (position, pointer-events, outline-offset, box-sizing) is
+   * written once at creation. A style is written only when it differs from
+   * what the div was last given (see `WrittenRect`), and what another use
+   * left on it (a class, text, an icon size) is cleared only when it is there,
+   * so painting an unchanged box writes nothing. A hidden div is re-shown.
    */
   private acquire_rect(
     left: number,
@@ -2130,6 +2159,7 @@ export class OverlayPainter {
     height: number,
     background: string,
     border: string,
+    outline: RectOutline = SOLID_OUTLINE,
   ): HTMLDivElement {
     let el = this.pool[this.cursor];
     if (!el) {
@@ -2142,60 +2172,32 @@ export class OverlayPainter {
         },
       });
       this.pool[this.cursor] = el;
+      this.pool_written[this.cursor] = unwrittenRect();
       this.overlay.appendChild(el);
     } else if (el.style.display === "none") {
       el.style.display = "";
     }
+    const written = this.pool_written[this.cursor]!;
     this.cursor++;
-    if (el.hasAttribute("data-sheetwrite-cut")) end_cut_dashes(el);
-
-    el.style.clipPath = "";
-    if (el.className) el.className = "";
-    el.removeAttribute("data-filtered");
-    el.removeAttribute("data-pivot");
-    el.removeAttribute("data-icon");
-    el.style.removeProperty("--sheetwrite-icon-size");
-    el.style.removeProperty("--sheetwrite-expand-line");
-    el.style.removeProperty("--sheetwrite-expand-arm");
-    el.textContent = "";
-    el.removeAttribute("data-sheetwrite-presence");
-    el.removeAttribute("data-sheetwrite-flash");
-    el.removeAttribute("data-sheetwrite-presence-range");
-    el.removeAttribute("aria-hidden");
-    el.removeAttribute("title");
-    el.style.color = "";
-    el.style.font = "";
-    el.style.lineHeight = "";
-    el.style.paddingLeft = "";
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    el.style.width = `${Math.max(0, width)}px`;
-    el.style.height = `${Math.max(0, height)}px`;
-    el.style.background = background;
-    el.style.outlineColor = border;
-    el.style.outlineWidth = "1.5px";
-    el.style.outlineStyle = "solid";
-    if (el.style.cursor) el.style.cursor = "";
+    clearRect(el, written);
+    writeRect(el, written, left, top, width, height, background, border, outline);
     return el;
+  }
+
+  /** A pooled div for a button or its glyph: no fill and no outline; its class draws it. */
+  private acquire_button(box: { x: number; y: number; w: number; h: number }): HTMLDivElement {
+    return this.acquire_rect(box.x, box.y, box.w, box.h, "", "transparent", NO_OUTLINE);
   }
 
   /** Hide pool divs left over past `cursor` from earlier, busier passes. */
   private hide_surplus(): void {
     for (let i = this.cursor; i < this.pool.length; i++) {
       const el = this.pool[i]!;
-      if (el.hasAttribute("data-sheetwrite-cut")) end_cut_dashes(el);
-      el.removeAttribute("data-sheetwrite-presence");
-      el.removeAttribute("data-sheetwrite-flash");
+      // Cleared when it was hidden, and untouched since.
+      if (el.style.display === "none") continue;
       // A hidden filter button must not stay one, for queries and styles alike.
-      if (el.className) el.className = "";
-      el.removeAttribute("data-filtered");
-      el.removeAttribute("data-pivot");
-      el.removeAttribute("data-icon");
-      el.removeAttribute("data-sheetwrite-presence-range");
-      el.removeAttribute("aria-hidden");
-      el.removeAttribute("title");
-      el.textContent = "";
-      if (el.style.display !== "none") el.style.display = "none";
+      clearRect(el, this.pool_written[i]!);
+      el.style.display = "none";
     }
   }
 

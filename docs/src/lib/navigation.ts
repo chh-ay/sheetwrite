@@ -3,12 +3,18 @@ import apiNav from "../generated/api-nav.json" with { type: "json" };
 import formulaNav from "../generated/formula-nav.json" with { type: "json" };
 import releaseFacts from "../generated/release-facts.json" with { type: "json" };
 import type { IconName } from "../icons/icon-names.js";
+import type { GlyphName } from "./glyphs.js";
 import { minorVersion } from "./releases.js";
 
 interface NavigationEntry {
   label: string;
-  /** The entry's sidebar icon, from the Sheetwrite sprite. */
+  /** The entry's icon, from the Sheetwrite sprite. */
   icon?: IconName;
+  /**
+   * The product glyph a group row shows in the sidebar, and a feature page
+   * beside its title (lib/glyphs.ts). Page rows show none.
+   */
+  glyph?: GlyphName;
   /** Release that added the page; it shows "New" for each patch of that minor release. */
   added?: string;
   /** Release that changed the page substantially; it shows "Updated" likewise. */
@@ -33,31 +39,42 @@ interface NavigationGroup extends NavigationEntry {
  */
 export type NavigationItem = NavigationPage | NavigationGroup;
 
-/** The parts of the documentation, one tab each in the top bar. */
-export type DocsTabId = "guides" | "api" | "formulas" | "changelog" | "showcases";
+/**
+ * The parts of the site a page belongs to. Each part of the documentation
+ * has its own sidebar. `releases` has no place among the header's sections:
+ * the header's version link leads to it.
+ */
+export type DocsTabId = "start" | "guides" | "api" | "compatibility" | "releases" | "showcases";
 
-/** One top-bar tab: its landing page and icon, and a shorter label for a phone's row. */
+/** One of the header's sections: its name and the page it opens. */
 export interface DocsTab {
   readonly id: DocsTabId;
   readonly label: string;
-  readonly shortLabel?: string;
   readonly href: string;
-  readonly icon: IconName;
 }
 
-/** The top-bar tabs, in order. Showcases leaves the documentation. */
+/**
+ * The header's sections, in order, the same on every page of the site: by
+ * what a visitor came to do. Showcases leaves the documentation.
+ */
 export const DOCS_TABS: readonly DocsTab[] = [
-  { id: "guides", label: "Guides", href: "/docs/", icon: "tab-guides" },
-  { id: "api", label: "API Reference", shortLabel: "API", href: "/docs/api/", icon: "tab-api" },
-  {
-    id: "formulas",
-    label: "Formulas",
-    href: "/docs/reference/formula-functions/",
-    icon: "tab-formulas",
-  },
-  { id: "changelog", label: "Releases", href: releaseFacts.releasesHref, icon: "tab-changelog" },
-  { id: "showcases", label: "Showcases", href: "/showcases/", icon: "tab-showcases" },
+  { id: "start", label: "Get started", href: "/docs/start/" },
+  { id: "guides", label: "Guides", href: "/docs/" },
+  { id: "api", label: "API", href: "/docs/api/" },
+  { id: "compatibility", label: "Compatibility", href: "/docs/reference/compatibility-limits/" },
+  { id: "showcases", label: "Showcases", href: "/showcases/" },
 ];
+
+/**
+ * Pages whose title names their part of the documentation, so they take no
+ * eyebrow above it.
+ */
+export const TAB_LANDING_PAGES: ReadonlySet<string> = new Set([
+  "/docs/",
+  "/docs/api/",
+  "/docs/reference/formula-functions/",
+  releaseFacts.releasesHref,
+]);
 
 export interface NavigationSection {
   label: string;
@@ -67,6 +84,8 @@ export interface NavigationSection {
   href?: string;
   /** The icon of the section's overview row, when it has an overview page. */
   icon?: IconName;
+  /** The product glyph beside the section's name in the sidebar (lib/glyphs.ts). */
+  glyph?: GlyphName;
   items: readonly NavigationItem[];
 }
 
@@ -142,40 +161,25 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   },
   {
     label: "Getting started",
-    tab: "guides",
+    tab: "start",
+    glyph: "site:start",
     href: "/docs/start/",
     icon: "play",
     items: [
       { label: "Installation", href: "/docs/start/installation/", icon: "package" },
       { label: "First grid", href: "/docs/start/first-grid/", icon: "table" },
       {
-        label: "Engine families",
+        label: "Formulas on demand",
         href: "/docs/start/engine-families/",
         icon: "bolt",
-        added: ENGINE_FAMILIES_RELEASE,
-      },
-      {
-        label: "Upgrade to 0.6.0",
-        href: "/docs/start/upgrade-to-0-6-0/",
-        icon: "arrow-up",
-        added: RELEASE,
-      },
-      {
-        label: "Upgrade to 0.7.0",
-        href: "/docs/start/upgrade-to-0-7-0/",
-        icon: "arrow-up",
-      },
-      {
-        label: "Upgrade to 0.8.0",
-        href: "/docs/start/upgrade-to-0-8-0/",
-        icon: "arrow-up",
         added: ENGINE_FAMILIES_RELEASE,
       },
     ],
   },
   {
     label: "Frameworks",
-    tab: "guides",
+    tab: "start",
+    glyph: "site:frameworks",
     href: "/docs/frameworks/",
     icon: "frameworks",
     items: [
@@ -183,12 +187,13 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "React", href: "/docs/frameworks/react/", icon: "framework-react" },
       { label: "Vue", href: "/docs/frameworks/vue/", icon: "framework-vue" },
       { label: "Svelte", href: "/docs/frameworks/svelte/", icon: "framework-svelte" },
-      { label: "Adapter lifecycle", href: "/docs/frameworks/lifecycle/", icon: "lifecycle" },
+      { label: "Grid lifecycle", href: "/docs/frameworks/lifecycle/", icon: "lifecycle" },
     ],
   },
   {
     label: "Concepts",
     tab: "guides",
+    glyph: "site:concepts",
     href: "/docs/concepts/",
     icon: "lightbulb",
     items: [
@@ -210,6 +215,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Features",
     tab: "guides",
+    glyph: "site:features",
     href: "/docs/features/",
     icon: "sparkle",
     items: [
@@ -217,6 +223,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Grid",
         href: "/docs/features/grid/",
         icon: "sheet",
+        glyph: "table",
         items: [
           {
             label: "Options and presentation",
@@ -238,29 +245,44 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             label: "Keyboard shortcuts panel",
             href: "/docs/features/grid/keyboard-shortcuts/",
             icon: "keyboard",
+            glyph: "keyboardShortcuts",
             added: RELEASE,
           },
           {
             label: "Editing and clipboard",
             href: "/docs/features/grid/editing-and-clipboard/",
             icon: "copy",
+            glyph: "paste",
             updated: RELEASE,
+          },
+          {
+            label: "Pictures",
+            href: "/docs/features/grid/pictures/",
+            icon: "layers",
+            added: RELEASE,
           },
           { label: "Custom editors", href: "/docs/features/grid/custom-editors/", icon: "edit" },
           {
             label: "Resize, merge and fill",
             href: "/docs/features/grid/resize-merge-and-fill/",
             icon: "merge",
+            glyph: "mergeAndCenter",
           },
           {
             label: "Context menu",
             href: "/docs/features/grid/context-menu/",
             icon: "context-menu",
           },
-          { label: "Search", href: "/docs/features/grid/search/", icon: "search" },
+          { label: "Search", href: "/docs/features/grid/search/", icon: "search", glyph: "find" },
           {
             label: "Status bar",
             href: "/docs/features/grid/status-bar/",
+            icon: "status-bar",
+            added: RELEASE,
+          },
+          {
+            label: "Notices and progress",
+            href: "/docs/features/grid/notices-and-progress/",
             icon: "status-bar",
             added: RELEASE,
           },
@@ -272,6 +294,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Formatting",
         href: "/docs/features/formatting/",
         icon: "brush",
+        glyph: "formatCells",
         items: [
           {
             label: "Styles and themes",
@@ -288,16 +311,19 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             label: "Number formats",
             href: "/docs/features/formatting/number-formats/",
             icon: "hash",
+            glyph: "currency",
           },
           {
             label: "Conditional formats",
             href: "/docs/features/formatting/conditional-formats/",
             icon: "conditional",
+            glyph: "conditionalFormatting",
           },
           {
             label: "Tables and table styles",
             href: "/docs/features/formatting/table-styles/",
             icon: "table",
+            glyph: "formatAsTable",
             added: RELEASE,
           },
         ],
@@ -306,15 +332,26 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Data",
         href: "/docs/features/data/",
         icon: "database",
+        glyph: "sortFilter",
         items: [
           { label: "Data operations", href: "/docs/features/data/data-operations/", icon: "sort" },
-          { label: "AutoFilter", href: "/docs/features/data/autofilter/", icon: "filter" },
+          {
+            label: "AutoFilter",
+            href: "/docs/features/data/autofilter/",
+            icon: "filter",
+            glyph: "filter",
+          },
           { label: "Datasources", href: "/docs/features/data/datasources/", icon: "server" },
-          { label: "Host-owned rows", href: "/docs/features/data/host-owned-rows/", icon: "link" },
+          {
+            label: "Rows in your store",
+            href: "/docs/features/data/host-owned-rows/",
+            icon: "link",
+          },
           {
             label: "Validation, protection and notes",
             href: "/docs/features/data/validation-protection-and-notes/",
             icon: "shield",
+            glyph: "dataValidation",
           },
           { label: "Persistence", href: "/docs/features/data/persistence/", icon: "save" },
         ],
@@ -323,6 +360,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Formulas",
         href: "/docs/features/formulas/",
         icon: "formula",
+        glyph: "insertFunction",
         items: [
           {
             label: "Authoring and references",
@@ -389,21 +427,34 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         label: "Analysis",
         href: "/docs/features/analysis/",
         icon: "analysis",
+        glyph: "pivotTable",
         items: [
           {
             label: "Pivot tables",
             href: "/docs/features/analysis/pivot-tables/",
             icon: "pivot",
+            glyph: "pivotTable",
             added: RELEASE,
           },
           {
             label: "Charts",
             href: "/docs/features/analysis/charts/",
             icon: "chart",
+            glyph: "chart",
             added: RELEASE,
           },
-          { label: "Dashboards", href: "/docs/features/analysis/dashboards/", icon: "dashboard" },
-          { label: "Data model", href: "/docs/features/analysis/data-model/", icon: "layers" },
+          {
+            label: "Dashboards",
+            href: "/docs/features/analysis/dashboards/",
+            icon: "dashboard",
+            glyph: "dashboard",
+          },
+          {
+            label: "Data model",
+            href: "/docs/features/analysis/data-model/",
+            icon: "layers",
+            glyph: "dataModel",
+          },
         ],
       },
       { label: "Collaboration", href: "/docs/features/collaboration/", icon: "users" },
@@ -414,6 +465,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Import and export",
     tab: "guides",
+    glyph: "importXlsx",
     href: "/docs/import-export/",
     icon: "import-export",
     items: [
@@ -421,28 +473,17 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "XLSX export", href: "/docs/import-export/xlsx-export/", icon: "download" },
       { label: "CSV and TSV", href: "/docs/import-export/csv-and-tsv/", icon: "file" },
       {
-        label: "Kept parts and round trips",
-        href: "/docs/import-export/kept-parts-and-round-trips/",
-        icon: "restore",
-        added: RELEASE,
-      },
-      {
         label: "Large files and streaming",
         href: "/docs/import-export/large-files-and-streaming/",
         icon: "live",
         updated: RELEASE,
       },
-      {
-        label: "LibreOffice compatibility",
-        href: "/docs/import-export/libreoffice-compatibility/",
-        icon: "compare",
-        added: RELEASE,
-      },
     ],
   },
   {
     label: "Tutorials",
-    tab: "guides",
+    tab: "start",
+    glyph: "site:tutorials",
     href: "/docs/tutorials/",
     icon: "graduation",
     items: [
@@ -487,6 +528,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Performance",
     tab: "guides",
+    glyph: "site:performance",
     href: "/docs/performance/",
     icon: "gauge",
     items: [
@@ -516,6 +558,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   {
     label: "Reference",
     tab: "api",
+    glyph: "site:reference",
     href: "/docs/reference/",
     icon: "book",
     items: [
@@ -523,16 +566,6 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "Document operations", href: "/docs/reference/document-operations/", icon: "file" },
       { label: "Events", href: "/docs/reference/events/", icon: "live" },
       { label: "Errors", href: "/docs/reference/errors/", icon: "warning" },
-      {
-        label: "Compatibility limits",
-        href: "/docs/reference/compatibility-limits/",
-        icon: "warning",
-      },
-      {
-        label: "Compatibility results",
-        href: "/docs/reference/compatibility-results/",
-        icon: "check",
-      },
       {
         label: "Package entry points",
         href: "/docs/reference/package-entry-points/",
@@ -545,6 +578,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
     // Generated from package exports; api-nav.json is emitted by docs:generate.
     label: API_PACKAGES_LABEL,
     tab: "api",
+    glyph: "site:packages",
     items: [
       { label: "All entry points", href: "/docs/api/", icon: "package" },
       ...apiNav.map((entry) => ({ ...entry, icon: api_package_icon(entry.label) })),
@@ -552,25 +586,82 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
   },
   {
     label: "Formula functions",
-    tab: "formulas",
+    tab: "api",
+    glyph: "autoSum",
     items: [
       { label: "Overview", href: "/docs/reference/formula-functions/", icon: "formula" },
       ...formulaNav.map((entry) => ({ ...entry, icon: formula_family_icon(entry.href) })),
+    ],
+  },
+  {
+    // What matches Excel, what differs and how it is checked, in one place.
+    label: "Compatibility with Excel",
+    tab: "compatibility",
+    glyph: "site:compatibility",
+    items: [
+      {
+        label: "Compatibility limits",
+        href: "/docs/reference/compatibility-limits/",
+        icon: "warning",
+      },
+      {
+        label: "Compatibility results",
+        href: "/docs/reference/compatibility-results/",
+        icon: "check",
+      },
       {
         label: "Excel function coverage",
         href: "/docs/reference/excel-function-coverage/",
         icon: "check",
       },
+      {
+        label: "Kept parts and round trips",
+        href: "/docs/import-export/kept-parts-and-round-trips/",
+        icon: "restore",
+        added: RELEASE,
+      },
+      {
+        label: "LibreOffice compatibility",
+        href: "/docs/import-export/libreoffice-compatibility/",
+        icon: "compare",
+        added: RELEASE,
+      },
     ],
   },
   {
     label: "Releases",
-    tab: "changelog",
+    tab: "releases",
+    glyph: "site:releases",
     // "All releases" leads; each release has the release glyph.
     items: releaseFacts.links.map((link, index) => ({
       ...link,
       icon: index === 0 ? ("history" as const) : ("release" as const),
     })),
+  },
+  {
+    // The upgrade guides sit with the releases they belong to, newest first.
+    label: "Upgrading",
+    tab: "releases",
+    glyph: "site:upgrading",
+    items: [
+      {
+        label: "Upgrade to 0.8.0",
+        href: "/docs/start/upgrade-to-0-8-0/",
+        icon: "arrow-up",
+        added: ENGINE_FAMILIES_RELEASE,
+      },
+      {
+        label: "Upgrade to 0.7.0",
+        href: "/docs/start/upgrade-to-0-7-0/",
+        icon: "arrow-up",
+      },
+      {
+        label: "Upgrade to 0.6.0",
+        href: "/docs/start/upgrade-to-0-6-0/",
+        icon: "arrow-up",
+        added: RELEASE,
+      },
+    ],
   },
 ];
 
@@ -589,8 +680,8 @@ export function tabForHref(activeHref: string | undefined): DocsTabId {
   const tab = DOCS_NAVIGATION.find((entry) => entry.label === section)?.tab;
   if (tab !== undefined) return tab;
   if (activeHref?.startsWith("/docs/api/")) return "api";
-  if (activeHref?.startsWith("/docs/reference/formula-functions/")) return "formulas";
-  if (activeHref?.startsWith(releaseFacts.releasesHref)) return "changelog";
+  if (activeHref?.startsWith("/docs/reference/formula-functions/")) return "api";
+  if (activeHref?.startsWith(releaseFacts.releasesHref)) return "releases";
   return "guides";
 }
 
@@ -686,6 +777,8 @@ export interface NavigationLocation {
   ancestors: readonly NavigationItem[];
   label: string;
   href: string;
+  /** The glyph beside the page's title: its own, or its nearest group's (a feature's). */
+  glyph?: GlyphName;
 }
 
 /**
@@ -714,6 +807,7 @@ export function nearestNavigationItem(
           ancestors: [...ancestors],
           label: item.label,
           href,
+          glyph: item.glyph ?? [...ancestors].reverse().find((group) => group.glyph)?.glyph,
         };
       }
     }

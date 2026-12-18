@@ -17,12 +17,17 @@
  * earlier runs already wrote for this release. The Linux release machine's
  * evidence in `results/` is never replaced, and the pages never compare one
  * machine with another.
+ *
+ * Before the release is tagged, `SHEETWRITE_BENCH_RELEASE=<release>` measures
+ * the checkout's head as that release: the tag check is skipped, and
+ * `capture.json` records the override with the commit and its core version.
  */
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { arch, cpus, platform, release as kernelRelease, totalmem } from "node:os";
 import { resolve } from "node:path";
 
 import { optionValue, requiredOption } from "./cli-options.js";
+import { captureRelease, RELEASE_OVERRIDE_VARIABLE } from "./gate-protocol.js";
 import { commandOutput } from "./harness.js";
 import { MACHINE_CAPTURE_SUITES, XLSX_BASELINE_ROOT_TOKEN } from "./suites.js";
 
@@ -89,11 +94,18 @@ async function main(): Promise<void> {
   const checkout = resolve(requiredOption(args, "--checkout"));
   const xlsx_baseline_root = resolve(requiredOption(args, "--xlsx-baseline-root"));
   const commit = commandOutput(["git", "rev-parse", "HEAD"], checkout);
-  const tag_commit = commandOutput(["git", "rev-parse", `v${version}^{commit}`], checkout);
-  if (commit !== tag_commit) {
-    throw new Error(
-      `${checkout} is at ${commit}, not the v${version} release commit ${tag_commit}`,
-    );
+  const { release: published_release, coreVersion: core_version } = captureRelease(checkout);
+  const overridden = process.env[RELEASE_OVERRIDE_VARIABLE] !== undefined;
+  if (published_release !== version) {
+    throw new Error(`${checkout} is release ${published_release}, not ${version}`);
+  }
+  if (!overridden) {
+    const tag_commit = commandOutput(["git", "rev-parse", `v${version}^{commit}`], checkout);
+    if (commit !== tag_commit) {
+      throw new Error(
+        `${checkout} is at ${commit}, not the v${version} release commit ${tag_commit}`,
+      );
+    }
   }
   // Results are outputs, not sources: a written artifact never dirties the measured tree.
   if (
@@ -131,6 +143,7 @@ async function main(): Promise<void> {
     process.stderr.write(`\n=== ${suite.name}: bun run ${command.join(" ")}\n`);
     const child = Bun.spawnSync(["bun", "run", ...command], {
       cwd: resolve(checkout, "bench"),
+      env: { ...process.env, ...suite.env },
       stdout: "inherit",
       stderr: "pipe",
     });
@@ -168,9 +181,12 @@ async function main(): Promise<void> {
     },
     release: version,
     commit,
+    ...(overridden ? { releaseOverride: { release: version, coreVersion: core_version } } : {}),
     startedAt: timestamps[0] ?? new Date().toISOString(),
     finishedAt: timestamps.at(-1) ?? new Date().toISOString(),
-    command: `cd bench && bun run bench:release:machine -- --machine ${machine} --release ${version} --checkout <clean checkout of v${version}, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>`,
+    command: overridden
+      ? `cd bench && ${RELEASE_OVERRIDE_VARIABLE}=${version} bun run bench:release:machine -- --machine ${machine} --release ${version} --checkout <clean checkout of commit ${commit}, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>`
+      : `cd bench && bun run bench:release:machine -- --machine ${machine} --release ${version} --checkout <clean checkout of v${version}, packages built> --xlsx-baseline-root <checkout of the XLSX baseline, packages built>`,
     artifacts: collected,
     failed: [...failed].map(([suite, error]) => ({ suite, error })),
   };

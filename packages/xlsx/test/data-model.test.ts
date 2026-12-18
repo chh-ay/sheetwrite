@@ -2,6 +2,7 @@ import { beforeAll, expect, it } from "bun:test";
 
 import {
   type CellStyle,
+  type DecodedStoredColumn,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -20,6 +21,7 @@ import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { readBackupFile } from "../src/model/backup-read.js";
 import { writeModelBackup } from "../src/model/container.js";
 import { cryptKeyBytes, decryptDataSourceText } from "../src/model/data-source-cipher.js";
+import { decodeStoredTables, readStoredTables } from "../src/model/stored-table-read.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -590,7 +592,12 @@ it("imports Excel's active relationships between worksheet tables and reports th
     // The model table "Clients" loads the worksheet table through its connection.
     expect(reopened.workbook.dataModel).toEqual(entry.expected);
     const reported = entry.deleted ? [] : [outside, double_join];
-    expect(warnings.map((warning) => warning.message)).toEqual(reported);
+    // Calendar has no column store in this part, which a separate warning reports.
+    expect(
+      warnings
+        .map((warning) => warning.message)
+        .filter((message) => message.startsWith("Excel data model relationship")),
+    ).toEqual(reported);
   }
 });
 
@@ -796,7 +803,9 @@ it("writes a date table as Excel's model keeps one, and reads the mark back from
 
 it("writes a calculated column as Excel's model keeps one, and reads it back from it", async () => {
   // Excel 16.0.20625 keeps a calculated column as an attribute whose key binds to its DAX
-  // expression, with its values stored as any column's, and a table column flagged 3073.
+  // expression and that names the type of its values, with its values stored as any column's,
+  // and a table column flagged 3073. Without the type, its model holds the column as needing a
+  // recalculation, and a measure over it fails until a refresh.
   const data_model = {
     relationships: [orders_to_customers],
     calculatedColumns: [{ id: "double", table: "orders", name: "Double", formula: "=[Amount]*2" }],
@@ -830,7 +839,7 @@ it("writes a calculated column as Excel's model keeps one, and reads it back fro
     readBackupFile(item_data, (path) => /\\Orders\.\d+\.dim\.xml$/u.test(path), 1 << 24),
   );
   expect(orders).toMatch(
-    /<Attribute><Name>Double<\/Name>[\s\S]*?<DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
+    /<Attribute><Name>Double<\/Name>[\s\S]*?<ddl200:InferredDatatype>BigInt<\/ddl200:InferredDatatype><KeyColumns><KeyColumn><DataType>Empty<\/DataType>[\s\S]*?<Source xsi:type="ddl200_200:ExpressionBinding"><Expression>\[Amount\]\*2<\/Expression><\/Source><\/KeyColumn>/u,
   );
   const table_store = new TextDecoder().decode(
     readBackupFile(item_data, (path) => path.endsWith("\\Orders.0.tbl.xml"), 1 << 24),
@@ -1079,3 +1088,176 @@ it("writes back Excel's model of the tables queries load while the workbook is a
     ),
   ).toEqual([["model-loss", true]]);
 });
+
+it("reads a table only Excel's model holds as a read-only table that model pivots and measures calculate over, before and after a model edit", async () => {
+  // Orders is loaded by its query into the model alone: no worksheet table holds its rows,
+  // so they come from the column store of the kept model part, Customer and Amount for
+  // customers 1 and 2. Excel's model relates it to the worksheet table Customers.
+  const snapshot = authored({ relationships: [orders_to_customers] });
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    { ...snapshot, workbook: { ...snapshot.workbook, queries: [orders_query] } },
+    { powerQuery: orders_codec },
+  );
+  const model_only = withoutSidecar(
+    editParts(saved, {
+      "xl/tables/table2.xml": null,
+      "xl/tables/_rels/table2.xml.rels": null,
+      "xl/queryTables/queryTable2.xml": null,
+      "[Content_Types].xml": (xml) =>
+        xml.replace(
+          /<Override PartName="\/xl\/(?:tables\/table2|queryTables\/queryTable2)\.xml"[^>]*\/>/gu,
+          "",
+        ),
+      "xl/worksheets/sheet1.xml": (xml) =>
+        xml.replace(
+          '<tableParts count="2"><tablePart r:id="rId3"/><tablePart r:id="rId4"/></tableParts>',
+          '<tableParts count="1"><tablePart r:id="rId3"/></tableParts>',
+        ),
+      "xl/worksheets/_rels/sheet1.xml.rels": (xml) =>
+        xml.replace(/<Relationship Id="rId4"[^>]*\/>/u, ""),
+    }),
+  );
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(model_only, {
+    onWarning: on_warning,
+    powerQuery: orders_codec,
+  });
+  expect(warnings).toEqual([]);
+  const model = reopened.workbook.dataModel;
+  const orders = model?.storedTables?.[0];
+  expect(model?.storedTables).toEqual([
+    {
+      id: expect.stringMatching(/^excel-model:/u),
+      name: "Orders",
+      rows: 2,
+      columns: [
+        { id: "Customer", name: "Customer", type: "whole" },
+        { id: "Amount", name: "Amount", type: "whole" },
+      ],
+      source: { table: expect.any(String) },
+    },
+  ]);
+  const customers = sheetAt(reopened).tables?.find((entry) => entry.name === "Customers");
+  if (orders === undefined || customers === undefined) throw new Error("a table is missing");
+  const [customer_id = "", region = ""] = customers.columns.map((column) => column.id);
+  expect(model?.relationships).toEqual([
+    {
+      id: expect.any(String),
+      from: { table: orders.id, column: "Customer" },
+      to: { table: customers.id, column: customer_id },
+    },
+  ]);
+
+  // A measure and a model pivot over the stored table change the model, which Excel's kept
+  // part then no longer describes; the store still reads the rows from it.
+  const edited: WorkbookSnapshot = {
+    ...reopened,
+    workbook: {
+      ...reopened.workbook,
+      dataModel: {
+        ...model,
+        relationships: model?.relationships ?? [],
+        measures: [
+          { id: "total", name: "Total", table: orders.id, formula: "=SUM(Orders[Amount])" },
+        ],
+        calculatedColumns: [
+          { id: "double", name: "Double", table: orders.id, formula: "=[Amount]*2" },
+        ],
+      },
+    },
+    sheets: reopened.sheets.map((entry, index) =>
+      index === 0
+        ? {
+            ...entry,
+            pivots: [
+              {
+                id: "orders-by-region",
+                name: "Orders by region",
+                source: {
+                  model: {
+                    table: orders.id,
+                    fields: [
+                      { table: customers.id, column: region },
+                      { table: orders.id, column: "Amount" },
+                    ],
+                  },
+                },
+                anchor: { row: 4, col: 0 },
+                rows: [0],
+                columns: [],
+                values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
+              },
+            ],
+          }
+        : entry,
+    ),
+  };
+  const store = SheetwriteStore.fromSnapshot(edited);
+  const loaded = Promise.withResolvers<void>();
+  const stop = store.on("change", () => {
+    if (store.getStoredTableStatus(orders.id)?.status !== "loading") loaded.resolve();
+  });
+  if (store.getStoredTableStatus(orders.id)?.status !== "loading") loaded.resolve();
+  await loaded.promise;
+  stop();
+  expect(store.getStoredTableStatus(orders.id)).toEqual({ status: "ok" });
+  const sheet_id = sheetAt(edited).id;
+  expect(store.getPivotResult(sheet_id, "orders-by-region")?.cells).toEqual([
+    "Row Labels",
+    "Sum of Amount",
+    "Total",
+    "East",
+    10,
+    10,
+    "West",
+    5,
+    5,
+    "Grand Total",
+    15,
+    15,
+  ]);
+
+  // A save writes the stored table back as its query loads it, with the rows the model stored,
+  // in their order, so it loses nothing.
+  const export_warnings = collectWarnings();
+  const written = await toXlsxWorkbook(store, { onWarning: export_warnings.onWarning });
+  store.dispose();
+  expect(export_warnings.warnings.filter((warning) => warning.lost !== undefined)).toEqual([]);
+  expect(packageProblems(written)).toEqual([]);
+  const connections = partText(written, "xl/connections.xml");
+  expect(connections).toContain('name="Query - Orders"');
+  // No worksheet table is filled from it.
+  expect(connections).not.toContain("ModelConnection_Orders");
+  const rows_of = (bytes: Uint8Array, id: string) => {
+    const part = unzipSync(bytes)["xl/model/item.data"];
+    if (!part) throw new Error("no data model part");
+    const [table] = readStoredTables(part, [{ id, name: "Orders" }], 1 << 24);
+    if (!table) throw new Error("no Orders table store");
+    const [decoded] = decodeStoredTables(part, [table], 1 << 24);
+    return table.columns.map((column, index) => {
+      const read = decoded?.columns[index];
+      return [column.name, Array.from(read?.ids ?? [], (data_id) => stored_value(read, data_id))];
+    });
+  };
+  expect(rows_of(written, "Orders")).toEqual(rows_of(model_only, orders.source.table));
+  const again = await sheetwriteWorkbookBackend.fromXlsxWorkbook(written, {
+    powerQuery: orders_codec,
+  });
+  expect(again.workbook.dataModel?.storedTables?.map((table) => [table.name, table.rows])).toEqual([
+    ["Orders", 2],
+  ]);
+  expect(again.workbook.dataModel?.measures?.map((entry) => entry.name)).toEqual(["Total"]);
+  // The calculated column comes back as one, not as a stored column.
+  expect(
+    again.workbook.dataModel?.calculatedColumns?.map((entry) => [entry.name, entry.formula]),
+  ).toEqual([["Double", "=[Amount]*2"]]);
+});
+
+/** The value of data identifier `id` of a stored column; `null` for the blank. */
+function stored_value(column: DecodedStoredColumn | undefined, id: number): string | number | null {
+  const values = column?.values;
+  if (values === undefined || id < 3) return null;
+  if (values.encoding === "arithmetic") return (id + values.base) / values.magnitude;
+  if (values.encoding === "numbers") return values.numbers[id - 3] ?? null;
+  return values.text.slice(values.ends[id - 4] ?? 0, values.ends[id - 3]);
+}

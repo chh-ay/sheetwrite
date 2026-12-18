@@ -1,3 +1,4 @@
+import { iconHref } from "@docs/icons/icon-href.js";
 import { type CodeToken, tokenizeCode } from "@docs/lib/code-tokens.js";
 import type { ExampleError } from "@docs/playground/example-error.js";
 import { EDITOR_HINT, expectedResultHeight } from "@docs/playground/layout.js";
@@ -8,12 +9,15 @@ import {
   runExample,
   watchFrameHeight,
 } from "@docs/playground/run-example.js";
+import type { TypeChecker, TypeCheckState } from "@docs/playground/type-check.js";
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
   Index,
+  on,
   onCleanup,
   onMount,
   Show,
@@ -46,6 +50,44 @@ type RunState =
   | { readonly kind: "done"; readonly milliseconds: number }
   | { readonly kind: "failed" };
 
+/** How long typing pauses before the code is checked again. */
+const TYPE_CHECK_DELAY_MS = 300;
+
+/** Where the reader's choice to check types is kept, so later visits check from the cache. */
+const TYPE_CHECK_KEY = "sheetwrite-playground-types";
+
+function type_check_remembered(): boolean {
+  try {
+    return localStorage.getItem(TYPE_CHECK_KEY) === "on";
+  } catch (error) {
+    // Storage the browser blocks (private modes, policies) leaves type checking off.
+    if (error instanceof DOMException) return false;
+    throw error;
+  }
+}
+
+function remember_type_check(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(TYPE_CHECK_KEY, "on");
+    else localStorage.removeItem(TYPE_CHECK_KEY);
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+  }
+}
+
+/** The live count of type errors. */
+function diagnostics_text(count: number): string {
+  if (count === 0) return "No type errors";
+  return count === 1 ? "1 type error" : `${count} type errors`;
+}
+
+/**
+ * The loading line. unpkg sends the 54 MB compiler gzipped, about 14 MB, with
+ * no size the browser can count against, so the line names the download and
+ * the bar is indeterminate.
+ */
+const LOADING_TEXT = "Loading TypeScript from unpkg.com, about 14 MB once…";
+
 /** The status line for a run. */
 function status_text(state: RunState, entries: number): string {
   if (state.kind === "running") return "Running…";
@@ -60,8 +102,59 @@ export function Playground(props: PlaygroundProps) {
   const [state, set_state] = createSignal<RunState>({ kind: "running" });
   const [error, set_error] = createSignal<ExampleError>();
   const [entries, set_entries] = createSignal<readonly ConsoleEntry[]>([]);
+  const [type_check, set_type_check] = createSignal<TypeCheckState>({ kind: "off" });
+  const [types_on, set_types_on] = createSignal(false);
+  // The compiler never loads before the example's first run has finished.
+  const [first_run_done, set_first_run_done] = createSignal(false);
+  const [type_line, set_type_line] = createSignal<number>();
+  // The checker and its worker load on first use, so a closed type check costs nothing.
+  let checker: Promise<TypeChecker> | undefined;
+  const type_checker = () =>
+    (checker ??= import("@docs/playground/type-check.js").then(
+      ({ TypeChecker: Checker }) => new Checker(set_type_check),
+    ));
+  onCleanup(() => void checker?.then((current) => current.stop()));
+  onMount(() => {
+    if (type_check_remembered()) {
+      set_types_on(true);
+      set_type_check({ kind: "waiting" });
+    }
+  });
+  createEffect(() => {
+    if (state().kind !== "running") set_first_run_done(true);
+  });
+  // Checks once on, after the first run, and again when typing pauses.
+  createEffect(
+    on([types_on, first_run_done, code], ([on_now, ready, source]) => {
+      if (!on_now || !ready) return;
+      set_type_line(undefined);
+      const pause = setTimeout(
+        () => void type_checker().then((current) => types_on() && current.check(source)),
+        type_check().kind === "checked" ? TYPE_CHECK_DELAY_MS : 0,
+      );
+      onCleanup(() => clearTimeout(pause));
+    }),
+  );
+  const toggle_types = () => {
+    const next = !types_on();
+    set_types_on(next);
+    remember_type_check(next);
+    if (next) {
+      set_type_check({ kind: "waiting" });
+      return;
+    }
+    void checker?.then((current) => current.stop());
+    set_type_line(undefined);
+    set_type_check({ kind: "off" });
+  };
+  const show_type_error = (line: number) => {
+    set_type_line(line);
+    show_line(line);
+  };
   let editor: HTMLTextAreaElement | undefined;
   const hint_id = createUniqueId();
+  const types_id = createUniqueId();
+  const cost_id = createUniqueId();
   const title = () => props.title;
 
   const start = (next: string) => {
@@ -95,20 +188,42 @@ export function Playground(props: PlaygroundProps) {
           type="button"
         >
           <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-            <use href="#sw-icon-play" />
+            <use href={iconHref("play")} />
           </svg>
           <span>Run</span>
         </button>
         <button class="sw-button" data-size="sm" onClick={reset} type="button">
           <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-            <use href="#sw-icon-refresh" />
+            <use href={iconHref("refresh")} />
           </svg>
           <span>Reset</span>
         </button>
+        <button
+          aria-controls={types_id}
+          aria-describedby={cost_id}
+          aria-pressed={types_on()}
+          class="sw-button sw-playground__types-toggle"
+          data-size="sm"
+          onClick={toggle_types}
+          type="button"
+        >
+          <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
+            <use href={iconHref("code")} />
+          </svg>
+          <span>Check types</span>
+          <Show when={!types_on()}>
+            <span class="sw-playground__types-cost">14 MB</span>
+          </Show>
+        </button>
+        <span class="sw-visually-hidden" id={cost_id}>
+          Downloads TypeScript from unpkg.com, about 14 MB, once; later visits check types from the
+          cache.
+        </span>
       </div>
       <CodeEditor
         describedBy={hint_id}
         errorLine={error()?.line}
+        typeLine={type_line()}
         label={`Code of ${title() ?? "the example"}`}
         onChange={set_code}
         onRun={() => start(code())}
@@ -120,11 +235,84 @@ export function Playground(props: PlaygroundProps) {
       <p class="sw-playground__hint" id={hint_id}>
         {EDITOR_HINT}
       </p>
+      <section
+        aria-label="Type check"
+        class="sw-playground__types"
+        hidden={type_check().kind === "off"}
+        id={types_id}
+      >
+        <Show when={type_check().kind === "loading"}>
+          <div class="sw-playground__types-loading">
+            <p role="status">{LOADING_TEXT}</p>
+            <progress aria-label="TypeScript download" />
+          </div>
+        </Show>
+        <Show when={type_check().kind === "waiting"}>
+          <p class="sw-playground__types-note" role="status">
+            Types are checked when the example has run.
+          </p>
+        </Show>
+        <Show when={type_check().kind === "unavailable"}>
+          <p class="sw-playground__types-note" role="status">
+            Couldn't load TypeScript from unpkg.com. Turn it off and on to try again.
+          </p>
+        </Show>
+        <Show
+          when={
+            type_check().kind === "failed"
+              ? (type_check() as Extract<TypeCheckState, { kind: "failed" }>)
+              : undefined
+          }
+        >
+          {(failed) => (
+            <p class="sw-playground__types-note" role="status">
+              Type checking stopped: {failed().message}. Turn it off and on to try again.
+            </p>
+          )}
+        </Show>
+        <Show
+          when={
+            type_check().kind === "checked"
+              ? (type_check() as Extract<TypeCheckState, { kind: "checked" }>)
+              : undefined
+          }
+        >
+          {(checked) => (
+            <>
+              <p class="sw-playground__types-count" role="status">
+                {diagnostics_text(checked().diagnostics.length)}
+              </p>
+              <Show when={checked().diagnostics.length > 0}>
+                <ol class="sw-playground__types-list">
+                  <For each={checked().diagnostics}>
+                    {(diagnostic) => (
+                      <li>
+                        <button
+                          class="sw-playground__types-item"
+                          aria-current={type_line() === diagnostic.line ? "true" : undefined}
+                          onClick={() => show_type_error(diagnostic.line)}
+                          type="button"
+                        >
+                          <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
+                            <use href={iconHref("danger")} />
+                          </svg>
+                          <span class="sw-playground__types-line">Line {diagnostic.line}</span>
+                          <span class="sw-playground__types-message">{diagnostic.message}</span>
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                </ol>
+              </Show>
+            </>
+          )}
+        </Show>
+      </section>
       <Show when={error()}>
         {(failure) => (
           <div class="sw-playground__error" role="alert">
             <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-              <use href="#sw-icon-warning" />
+              <use href={iconHref("warning")} />
             </svg>
             <p>
               <strong>{failure().name}</strong> {failure().message}
@@ -188,6 +376,8 @@ interface CodeEditorProps {
   readonly describedBy: string;
   /** The example line an error points at, marked in the editor. */
   readonly errorLine: number | undefined;
+  /** The line of the type error the reader picked from the list, marked the same way. */
+  readonly typeLine: number | undefined;
   /** Receives the text area, so the playground can select an error's line. */
   readonly textarea: (element: HTMLTextAreaElement) => void;
   onChange(value: string): void;
@@ -252,7 +442,9 @@ function CodeEditor(props: CodeEditorProps) {
             {(tokens, line) => (
               <span
                 class="sw-playground__line"
-                data-error={line + 1 === props.errorLine ? "" : undefined}
+                data-error={
+                  line + 1 === props.errorLine || line + 1 === props.typeLine ? "" : undefined
+                }
               >
                 <For each={tokens()}>
                   {(token) =>

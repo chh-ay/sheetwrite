@@ -1,10 +1,27 @@
 import type { Range, SheetId } from "./coordinates.js";
 
 /** Chart families that the document model supports. */
-export type ChartKind = "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter";
+export type ChartKind =
+  | "column"
+  | "bar"
+  | "line"
+  | "area"
+  | "pie"
+  | "doughnut"
+  | "scatter"
+  | "radar";
 
 /** The cells a chart reads, or `"#REF!"` once they are deleted, so the chart never silently reads other cells. */
 export type ChartRange = Range | "#REF!";
+
+/**
+ * Points a series holds itself, with no cells behind them, as Excel's Select
+ * Data holds the array constant `={1,2,3}`. A null point is a gap.
+ */
+export type ChartLiteral = readonly (number | string | null)[];
+
+/** Where a series's values or categories come from: cells, or points of its own. */
+export type ChartSource = ChartRange | ChartLiteral;
 
 /** Position in worksheet coordinates; dimensions and offsets use CSS pixels. */
 export interface ChartAnchor {
@@ -248,10 +265,13 @@ export interface ChartSeries extends ChartShape {
   name?: string;
   /** Cell that holds the name; only its top-left cell is read. */
   nameRange?: ChartRange;
-  /** Cells that hold the values to plot. */
-  values: ChartRange;
-  /** Cells that hold the category labels; several columns or rows give levels of labels. */
-  categories?: ChartRange;
+  /** Cells that hold the values to plot, or the values themselves. */
+  values: ChartSource;
+  /**
+   * Cells that hold the category labels, or the labels themselves; several
+   * columns or rows give levels of labels.
+   */
+  categories?: ChartSource;
   /** Markers of a line or scatter series. */
   marker?: ChartMarker;
   /**
@@ -383,6 +403,12 @@ export interface ChartDefinition {
    * chart, 1 to 90% of its radius. Absent is Excel's 75%.
    */
   holeSize?: number;
+  /**
+   * Insert › Radar's Filled Radar (XLSX `c:radarStyle val="filled"`): each
+   * series of a radar chart a filled shape instead of a line. Other kinds
+   * ignore it.
+   */
+  radarFilled?: boolean;
   /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
   dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */
@@ -505,15 +531,30 @@ export interface ChartViewProvider {
   dispose(): void;
 }
 
+/**
+ * Space at a chart's top and bottom edges, in CSS pixels, that core covers
+ * with its own controls (a PivotChart's field buttons). A renderer lays the
+ * chart out clear of it, as Excel lays a PivotChart out around its buttons.
+ */
+export interface ChartEdgeReserve {
+  readonly top: number;
+  readonly bottom: number;
+}
+
 /** Draws one chart into a box that core places and sizes. */
 export interface MountedChart {
   /** Core calls this after it changes the box size in CSS pixels. */
   resize(width: number, height: number): void;
+  /**
+   * Core calls this when it draws controls over the chart's edges, and again
+   * when they change; a renderer without it draws under them.
+   */
+  reserve?(edges: ChartEdgeReserve): void;
   /** Core calls this before it removes the chart's box; free what the chart holds. */
   dispose(): void;
 }
 
-/** Draws charts into host elements that the grid's object layer owns. */
+/** Draws charts into elements that the grid creates and places over the cells. */
 export interface ChartRenderer {
   /** `host` is an empty element that core owns, positions and clips. */
   mount(host: HTMLElement, chart: ChartRef, size: { width: number; height: number }): MountedChart;

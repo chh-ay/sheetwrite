@@ -1,9 +1,9 @@
 ---
 title: Your first grid
-description: Initialize Sheetwrite, create a workbook, and observe committed changes.
+description: Put a grid on a page, add a formula, then save the workbook and open it again, in a few lines of TypeScript.
 ---
 
-This example uses the imperative core in TypeScript. The framework adapters expose the same `Grid` once their client-only initialization completes.
+This example uses `@sheetwrite/core` directly, in TypeScript. The React, Vue and Svelte components give you the same `Grid` once they have started in the browser.
 
 <Steps>
 <Step title="Install the packages" titleSize="h2">
@@ -61,12 +61,12 @@ grid.on("change", ({ transaction }) => {
 });
 ```
 
-Call `initSheetwrite()` before `createGrid`. You can call it more than once: calls at the same time share one start, and a failed start can be tried again. Destroy the returned grid when its host is permanently removed.
+Call `initSheetwrite()` before `createGrid`. It is safe to call more than once: calls at the same time share one start, and a failed start can be tried again. Call `grid.destroy()` when you remove its element for good.
 
 </Step>
 <Step title="Add a formula" titleSize="h2">
 
-A formula is a cell value with `kind: "formula"`. The engine calculates it at once, and dependent cells follow every later edit. This step writes a total in row 4, below the three products:
+A formula is a cell value with `kind: "formula"`. Sheetwrite calculates it at once, and again whenever a cell it reads changes. This step writes a total in row 4, below the three products:
 
 ```ts prelude="core" partial="continues the complete example above" title="Add a total"
 grid.applyTransaction({
@@ -83,12 +83,12 @@ grid.applyTransaction({
 console.log(grid.store.getCell({ sheet: "sales", row: 3, col: 1 }).resolved); // 25
 ```
 
-Users can type the same formula in the cell. `GROUPBY`, `LAMBDA`, regression and the other analysis functions work the same way; each loads with its [engine family](/docs/start/engine-families/) the first time a formula calls it.
+Your users can type the same formula into the cell. `GROUPBY`, `LAMBDA`, regression and the other analysis functions work the same way. Each one [loads](/docs/start/engine-families/) the first time a formula uses it.
 
 </Step>
 <Step title="Save and open the document" titleSize="h2">
 
-`exportSnapshot()` returns the complete document: values, formulas, styles, and sheet settings. Store it as JSON, and open it later with `createGridFromSnapshot`. Selection, scroll position, and zoom are session state; they are not in the snapshot.
+`exportSnapshot()` returns the whole workbook: values, formulas, styles and sheet settings. Store it as JSON, and open it later with `createGridFromSnapshot`. The selection, scroll position and zoom are not saved in it.
 
 ```ts prelude="core" partial="continues the complete example above" title="Save and open"
 const saved = JSON.stringify(grid.exportSnapshot());
@@ -99,7 +99,7 @@ console.log(reopened.store.getCell({ sheet: "sales", row: 3, col: 1 }).resolved)
 // Call reopened.destroy() when the host is removed.
 ```
 
-For a server, save each change as an ordered operation instead of whole snapshots. The [persistence guide](/docs/features/data/persistence/) explains the adapter and the offline queue.
+To save to a server, send each change as it happens instead of whole snapshots. The [persistence guide](/docs/features/data/persistence/) shows how, including changes made offline.
 
 </Step>
 </Steps>
@@ -112,13 +112,13 @@ For a server, save each change as an ordered operation instead of whole snapshot
 
 <CardGroup cols={2}>
   <Card title="Vanilla example" icon="framework-vanilla" href="/vanilla/">
-    The same lifecycle in a production build.
+    A complete plain JavaScript example you can try.
   </Card>
   <Card title="Frameworks" icon="framework-react" href="/docs/frameworks/lifecycle/">
-    React, Vue and Svelte adapters, and when each creates and destroys the grid.
+    The React, Vue and Svelte components, and when each creates and destroys the grid.
   </Card>
   <Card title="Runtime ownership" icon="layers" href="/docs/concepts/runtime-ownership/">
-    When the `Grid` and the `Store` own state.
+    Which state the `Grid` keeps and which the `Store` keeps.
   </Card>
   <Card title="API reference" icon="tab-api" href="/docs/api/core/">
     Every export of `@sheetwrite/core`.

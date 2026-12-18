@@ -9,7 +9,7 @@
 import { gridAlert } from "../grid-dialogs.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
-import { storeEngine } from "../store/engine-registry.js";
+import { storeEngine, takenSheetIds } from "../store/engine-registry.js";
 import type { CellScalar, Column } from "../types/cell.js";
 import type { CellAddress, Range } from "../types/coordinates.js";
 import type { SheetSnapshot, SnapshotCell } from "../types/document.js";
@@ -182,7 +182,7 @@ export function showPivotDetails(grid: Grid, address: CellAddress): void {
     0,
     sheets.findIndex((sheet) => sheet.id === cell.sheet),
   );
-  const ids = new Set(sheets.map((sheet) => sheet.id));
+  const ids = takenSheetIds(grid.store);
   let suffix = sheets.length + 1;
   while (ids.has(`sheet-${suffix}`)) suffix += 1;
   const id = `sheet-${suffix}`;

@@ -1,6 +1,7 @@
 class DiffKernel
   class DiffKernel {
     constructor(limit: number);
+    [Symbol.dispose]: () => void;
     addSheet: (rows: number, columns: number, earlier: boolean) => number;
     cellAuthors: (slot: number, row: number, column: number) => Uint32Array;
     colSegments: (slot: number) => Uint32Array;

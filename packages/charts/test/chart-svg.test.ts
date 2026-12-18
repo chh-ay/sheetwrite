@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { ChartKind, ChartView } from "@sheetwrite/core";
+import type { ChartDefinition, ChartKind, ChartView } from "@sheetwrite/core";
 
 import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
@@ -665,6 +665,30 @@ describe("legend", () => {
     expect([square?.tagName, square?.getAttribute("width")]).toEqual(["rect", "7"]);
   });
 
+  it("shows a legend label that fits whole, in a bottom, a side and a wrapped legend", () => {
+    // A line key's width plus a label's estimated width, less the key, is a
+    // hair under the label's width in floating point: the label must not be
+    // cut for that.
+    const margin = seriesView("Margin", [3, 4]);
+    expect(
+      texts(
+        render(chartView("line", [margin], { legend: "bottom" })),
+        ".sheetwrite-chart-legend-item text",
+      ),
+    ).toEqual(["Margin"]);
+    expect(
+      texts(
+        render(chartView("line", [margin], { legend: "right" })),
+        ".sheetwrite-chart-legend-item text",
+      ),
+    ).toEqual(["Margin"]);
+    const many = ["Margin", "Contribution margin", "Gross margin", "Net operating margin"].map(
+      (name) => seriesView(name, [1, 2]),
+    );
+    const wrapped = render(chartView("line", many, { legend: "bottom" }));
+    expect(texts(wrapped, ".sheetwrite-chart-legend-item text")).toContain("Net operating margin");
+  });
+
   it("lists a bar chart's series bottom up and leaves out deleted entries", () => {
     expect(
       texts(render(chartView("bar", [NORTH, SOUTH])), ".sheetwrite-chart-legend-item text"),
@@ -686,6 +710,28 @@ describe("legend", () => {
     );
     expect(plot_right(overlaid)).toBeGreaterThan(plot_right(right));
     expect(overlaid.lastElementChild?.getAttribute("class")).toBe("sheetwrite-chart-legend");
+  });
+
+  /**
+   * Goal: a PivotChart's legend and title stay clear of the field buttons
+   * the grid draws over its edges, as Excel lays them out. Method: render a
+   * chart with a bottom legend and a title, with 40 px reserved at the
+   * bottom and 30 px at the top, and compare each entry's and the title's
+   * text box with those strips.
+   */
+  it("lays the legend and the title out clear of reserved edges", () => {
+    const reserve = { top: 30, bottom: 40 };
+    const view = chartView("column", [NORTH, SOUTH], { legend: "bottom", title: "Revenue" });
+    const svg = renderChartSvg(view, SIZE, { reserve });
+    const font_size = (node: Element) => number_attribute(node, "font-size");
+    for (const text of svg.querySelectorAll(".sheetwrite-chart-legend-item text")) {
+      expect(number_attribute(text, "y") + font_size(text) / 2).toBeLessThanOrEqual(
+        SIZE.height - reserve.bottom,
+      );
+    }
+    const title = svg.querySelector(".sheetwrite-chart-title");
+    expect(title).not.toBeNull();
+    if (title) expect(number_attribute(title, "y")).toBeGreaterThanOrEqual(reserve.top);
   });
 
   it("wraps a bottom legend that does not fit into equal columns", () => {
@@ -1155,6 +1201,110 @@ describe("combo charts", () => {
     for (const bar of bars) {
       expect(number_attribute(bar, "y") + number_attribute(bar, "height")).toBeCloseTo(zero);
     }
+  });
+});
+
+// Excel 16.0.20625's Radar, Radar with Markers and Filled Radar, from its pictures.
+describe("radar charts", () => {
+  const CATEGORIES = ["Speed", "Power", "Range", "Cost", "Comfort", "Safety"];
+  const NORTH = seriesView("North", [4, 6, 5, 8, 3, 7], { categories: CATEGORIES });
+  const SOUTH = seriesView("South", [3, 5, 7, 6, 4, 5], { categories: CATEGORIES });
+  // Insert › Chart's radar: a title, the legend at the top, 480×288 pt.
+  const INSERTED = { width: 640, height: 384 };
+  const radar = (fields: Partial<ChartDefinition> = {}, size = INSERTED) =>
+    renderChartSvg(
+      chartView("radar", [NORTH, SOUTH], { title: "Chart Title", legend: "top", ...fields }),
+      size,
+    );
+  const label = (svg: Element, text: string) =>
+    [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+      (node) => node.textContent === text,
+    );
+  const rings = (svg: Element) =>
+    (svg.querySelector(".sheetwrite-chart-radar-grid path")?.getAttribute("d") ?? "").split("Z")
+      .length - 1;
+
+  it("draws a polygon per tick, the categories clockwise from the top and the axis to the data", () => {
+    const svg = radar();
+    // The axis ends at the data's maximum of 8, without the headroom of other kinds.
+    expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+    ]);
+    expect(rings(svg)).toBe(8);
+    const [speed, power, safety] = ["Speed", "Power", "Safety"].map((name) => label(svg, name));
+    const center = number_attribute(speed, "x");
+    expect(number_attribute(power, "x")).toBeGreaterThan(center);
+    expect(number_attribute(safety, "x")).toBeLessThan(center);
+    expect(number_attribute(speed, "y")).toBeLessThan(number_attribute(power, "y"));
+    // Each series is a closed line through its six points; a plain radar draws no markers.
+    const line = path_points(svg.querySelector(".sheetwrite-chart-series path")?.getAttribute("d"));
+    expect(line).toHaveLength(7);
+    expect(line[6]).toEqual(line[0] as [number, number]);
+    expect(svg.querySelectorAll(".sheetwrite-chart-marker")).toHaveLength(0);
+    // Its legend keys are lines.
+    const keys = [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
+    expect(keys.map((key) => key.tagName.toLowerCase())).toEqual(["path", "path"]);
+  });
+
+  it("fills a Filled Radar's shapes in order, keyed by squares, under the value labels", () => {
+    const svg = radar({ radarFilled: true });
+    const shapes = [...svg.querySelectorAll(".sheetwrite-chart-area")];
+    expect(shapes).toHaveLength(2);
+    const keys = [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
+    expect(keys.map((key) => key.tagName.toLowerCase())).toEqual(["rect", "rect"]);
+    const axis = svg.querySelector(".sheetwrite-chart-value-axis");
+    // DOCUMENT_POSITION_FOLLOWING: the labels come after, so over, the last shape.
+    expect((shapes[1]?.compareDocumentPosition(axis as Node) ?? 0) & 4).toBe(4);
+  });
+
+  // Excel 16.0.20625's major unit for a maximum of 8 on Insert › Chart's
+  // radar at these sizes in points: by 5 on the smallest, by 2 on a radius
+  // up to about 110 px, else by 1, never by 0.5.
+  it.each([
+    [240, 144, ["0", "5", "10"]],
+    [420, 252, ["0", "2", "4", "6", "8"]],
+    [480, 288, ["0", "1", "2", "3", "4", "5", "6", "7", "8"]],
+    [960, 576, ["0", "1", "2", "3", "4", "5", "6", "7", "8"]],
+  ] as const)("steps a radar of %i×%i pt as Excel does", (width, height, expected) => {
+    const svg = radar({}, { width: (width * 4) / 3, height: (height * 4) / 3 });
+    expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([...expected]);
+  });
+
+  it("follows the axes' formats as Excel draws them on a radar", () => {
+    // Categories in reverse order run anticlockwise.
+    const reversed = radar({ axes: { x: { reverse: true } } });
+    expect(number_attribute(label(reversed, "Power"), "x")).toBeLessThan(
+      number_attribute(label(reversed, "Speed"), "x"),
+    );
+    // A major unit of 3 takes the axis to 9, the first multiple past the data.
+    expect(
+      texts(radar({ axes: { y: { majorUnit: 3 } } }), ".sheetwrite-chart-value-axis text"),
+    ).toEqual(["0", "3", "6", "9"]);
+    // A deleted value axis, or its labels at None, keeps the polygons.
+    for (const y of [{ hidden: true }, { labelPosition: "none" as const }]) {
+      const svg = radar({ axes: { y } });
+      expect(svg.querySelectorAll(".sheetwrite-chart-value-axis")).toHaveLength(0);
+      expect(rings(svg)).toBe(8);
+    }
+    // A deleted category axis keeps the web without its labels.
+    const unlabelled = radar({ axes: { x: { hidden: true } } });
+    expect(unlabelled.querySelectorAll(".sheetwrite-chart-category-axis")).toHaveLength(0);
+    expect(rings(unlabelled)).toBe(8);
+    // Without major gridlines there are no polygons; minor ones draw between the ticks.
+    expect(rings(radar({ axes: { y: { majorGridlines: false } } }))).toBe(0);
+    expect(
+      radar({ axes: { y: { minorGridlines: true } } }).querySelector(
+        ".sheetwrite-chart-minor-gridlines",
+      ),
+    ).not.toBeNull();
   });
 });
 

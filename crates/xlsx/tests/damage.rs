@@ -12,6 +12,10 @@ const STEP_INCREMENT: u64 = 1_442_695_040_888_963_407;
 const ALTERED_FILES: usize = 4_000;
 
 /// Reads everything the crate reads of `package`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a sheet index always fits in `u32` here"
+)]
 fn read_everything(package: &[u8]) -> Result<u64> {
     let mut reader = WorkbookReader::open(package, Limits::DEFAULT)?;
     let mut events = u64::from(reader.shared_strings()?.count());
@@ -26,6 +30,10 @@ fn read_everything(package: &[u8]) -> Result<u64> {
     Ok(events)
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a missing fixture fails the test"
+)]
 fn fixture(name: &str) -> Vec<u8> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/xlsx/test/fixtures");
     std::fs::read(folder.join(name)).unwrap()

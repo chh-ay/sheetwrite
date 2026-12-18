@@ -147,7 +147,7 @@ it("manages formula names through undo and remote changes", async () => {
   await Promise.resolve();
   const save = host.querySelector<HTMLButtonElement>('[data-focus-key="save-name"]');
   if (save === null) throw new Error("missing name save button");
-  // Excel refuses a cell reference as a new name, though the store keeps one from a 0.7 document.
+  // Excel refuses a cell reference as a name.
   field("Name").value = "R1C1";
   field("Refers to").value = "=0.2";
   press(save);
@@ -179,6 +179,42 @@ it("manages formula names through undo and remote changes", async () => {
   expect(grid.store.getWorkbook().namedRanges?.map((name) => name.name)).toEqual(["Rate"]);
   grid.undo();
   expect(grid.store.getWorkbook().namedRanges?.map((name) => name.name)).toEqual(["Rate", "Other"]);
+});
+
+it("lists names A to Z, so an undone sheet removal moves none", async () => {
+  const { grid, host, control, openTab: open_tab, press } = await setup();
+  expect(grid.addSheet({ id: "other", name: "Other", rowCount: 5 }).status).toBe("applied");
+  const other = { sheet: "other", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } };
+  expect(
+    grid.applyTransaction({
+      patches: [
+        { op: "setNamedRange", namedRange: { name: "rate", formula: "=0.2" } },
+        { op: "setNamedRange", namedRange: { name: "Area", range: other } },
+        { op: "setNamedRange", namedRange: { name: "Total", formula: "=1" } },
+        { op: "setNamedRange", namedRange: { name: "Total", scope: "s1", formula: "=2" } },
+      ],
+    }).status,
+  ).toBe("applied");
+  open_tab("Formulas");
+  press(control("Name Manager"));
+  await loadPanels(grid);
+  await Promise.resolve();
+  const listed = (): (string | null)[] =>
+    [...host.querySelectorAll('.sheetwrite-panel [aria-label^="Edit "]')].map((edit) =>
+      edit.getAttribute("aria-label"),
+    );
+  const sorted = [
+    "Edit Area (Workbook)",
+    "Edit rate (Workbook)",
+    "Edit Total (Workbook)",
+    "Edit Total (Sheet1)",
+  ];
+  expect(listed()).toEqual(sorted);
+
+  expect(grid.removeSheet("other").status).toBe("applied");
+  expect(listed()).toEqual(sorted.slice(1));
+  grid.undo();
+  expect(listed()).toEqual(sorted);
 });
 
 it("lists the chart types under Insert › Chart and inserts the picked type in one step", async () => {
@@ -215,6 +251,9 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
     "Pie",
     "Doughnut",
     "Scatter",
+    "Radar",
+    "Radar with Markers",
+    "Filled Radar",
     "Clustered Column - Line",
     "Clustered Column - Line on Secondary Axis",
     "Stacked Area - Clustered Column",
@@ -237,6 +276,9 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
       "chartPie",
       "chartDoughnut",
       "chartScatter",
+      "chartRadar",
+      "chartRadarMarkers",
+      "chartRadarFilled",
       "chartComboColumnLine",
       "chartComboColumnLineSecondary",
       "chartComboAreaColumn",
@@ -453,6 +495,58 @@ it("switches a chart to Stacked and 100% Stacked types and back", async () => {
   press(radio('[data-kind="area"]:not([data-grouping])'));
   expect(grid.getCharts("s1")[0]?.kind).toBe("area");
   expect(grid.getCharts("s1")[0]).not.toHaveProperty("grouping");
+});
+
+// Excel 16.0.20625's Insert › Radar puts the legend at the top; Radar with Markers gives each
+// series its automatic marker, Filled Radar fills the series and Radar draws lines alone.
+it("inserts a radar with its legend at the top and switches between the radar types", async () => {
+  const {
+    grid,
+    host,
+    control,
+    openTab: open_tab,
+    press,
+    selectRange: select_range,
+  } = await setup();
+  open_tab("Insert");
+  select_range(0, 0, 2, 2);
+  press(control("Chart options"));
+  const item = [
+    ...host.querySelectorAll<HTMLElement>('.sheetwrite-ribbon-popup [role="menuitem"]'),
+  ].find((entry) => entry.textContent === "Radar with Markers");
+  if (item === undefined) throw new Error("no Radar with Markers item");
+  press(item);
+  await loadPanels(grid);
+  await Promise.resolve();
+  const chart = () => grid.getCharts("s1")[0];
+  expect(chart()).toMatchObject({ kind: "radar", legend: "top" });
+  expect(chart()?.series.map((series) => series.marker)).toEqual([{}, {}]);
+
+  const radio = (style: string | null): HTMLElement => {
+    const selector =
+      style === null
+        ? '[data-kind="radar"]:not([data-radar-style])'
+        : `[data-kind="radar"][data-radar-style="${style}"]`;
+    const found = host.querySelector<HTMLElement>(`[role="radio"]${selector}`);
+    if (found === null) throw new Error(`no radar ${style} type`);
+    return found;
+  };
+  expect(radio("markers").getAttribute("aria-checked")).toBe("true");
+  // The panel opens on the checked type, the group's one tab stop, not on the first tile.
+  expect((document.activeElement as HTMLElement | null)?.dataset.focusKey).toBe(
+    "kind-radar-markers",
+  );
+  press(radio("filled"));
+  expect(chart()).toMatchObject({ kind: "radar", radarFilled: true });
+  expect(radio("filled").getAttribute("aria-checked")).toBe("true");
+  // Each type is an icon named as in Excel, and the checked type's name shows under them.
+  expect(radio("filled").getAttribute("aria-label")).toBe("Filled Radar");
+  expect(host.querySelector(".sheetwrite-panel-kind-name")?.textContent).toBe("Filled Radar");
+  press(radio(null));
+  expect(chart()).not.toHaveProperty("radarFilled");
+  for (const series of chart()?.series ?? []) expect(series).not.toHaveProperty("marker");
+  expect(radio(null).getAttribute("aria-checked")).toBe("true");
+  expect(radio("markers").getAttribute("aria-checked")).toBe("false");
 });
 
 // Excel 16.0.20625's Insert › Combo Chart presets give the second half of the series their
@@ -710,7 +804,7 @@ it.each([
   ],
 ])("%s", async (_description, path) => {
   // Isolate module loading mocks.
-  const probe = Bun.spawn([process.execPath, "--preload", "./test-setup.ts", path], {
+  const probe = Bun.spawn([process.execPath, "--preload", "./test/test-setup.ts", path], {
     cwd: new URL("../../..", import.meta.url).pathname,
     stdout: "pipe",
     stderr: "pipe",

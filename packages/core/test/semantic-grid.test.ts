@@ -156,7 +156,7 @@ function with_editors(workbook: Workbook): Workbook {
     {
       id: "positive",
       range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 1, col: 1 } },
-      condition: { kind: "number", min: 0 },
+      condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
       policy: "reject",
     },
   ];

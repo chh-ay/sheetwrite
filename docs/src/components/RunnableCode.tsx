@@ -1,3 +1,4 @@
+import { iconHref } from "@docs/icons/icon-href.js";
 import { EDITOR_HINT, expectedResultHeight } from "@docs/playground/layout.js";
 import { children, createSignal, type JSX, lazy, mergeProps, Show, Suspense } from "solid-js";
 
@@ -50,6 +51,16 @@ function PendingPlayground(props: Readonly<{ children?: JSX.Element; example: Ex
     <section aria-busy="true" aria-label={title() ?? "Runnable example"} class="sw-playground">
       <div class="sw-playground__bar">
         <span class="sw-playground__title">{title() ?? "Example"}</span>
+        {/* The playground's buttons, inert, so the bar wraps as the loaded one does on a phone. */}
+        <span aria-hidden="true" class="sw-button" data-size="sm" inert>
+          Run
+        </span>
+        <span aria-hidden="true" class="sw-button" data-size="sm" inert>
+          Reset
+        </span>
+        <span aria-hidden="true" class="sw-button" data-size="sm" inert>
+          Check types
+        </span>
       </div>
       <div class="sw-playground__pending">{props.children}</div>
       <p class="sw-playground__hint">{EDITOR_HINT}</p>
@@ -102,9 +113,9 @@ export function RunnableCode(rawProps: RunnableCodeProps) {
                 onPointerEnter={() => void load_playground()}
                 type="button"
               >
-                {/* The page's icon sprite; importing Icon here would split it out of the shared chunk. */}
+                {/* The sprite's symbol by reference; importing Icon here would split it out of the shared chunk. */}
                 <svg aria-hidden="true" class="sw-icon" data-size="sm" focusable="false">
-                  <use href="#sw-icon-play" />
+                  <use href={iconHref("play")} />
                 </svg>
                 <span>Try it</span>
               </button>

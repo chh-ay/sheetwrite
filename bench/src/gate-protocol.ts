@@ -1,10 +1,22 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { cpus, release } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { DEFAULT_SEED } from "./dataset.js";
+import {
+  checkEvidence,
+  dict,
+  evidenceError,
+  GIT_SHA,
+  NON_NEGATIVE,
+  number,
+  object,
+  refine,
+  SHA256,
+  text,
+} from "./evidence-schema.js";
+import { sha256 } from "./harness.js";
 import { RENDER_PROTOCOL_VERSION } from "./render-protocol.js";
 import type { Stat } from "./stats.js";
 import { summarize } from "./stats.js";
@@ -96,34 +108,23 @@ export function validateExactMatrix(
   };
 }
 
-export function assertGateIdentity(
-  family: keyof typeof MATRIX_IDS,
-  mode: BenchmarkMode,
-  value: GateIdentity<typeof PERFORMANCE_GATE_PROTOCOL_VERSION | typeof DATA_GATE_PROTOCOL_VERSION>,
-): void {
-  const protocol_version =
-    family === "data" ? DATA_GATE_PROTOCOL_VERSION : PERFORMANCE_GATE_PROTOCOL_VERSION;
-  if (value.protocolVersion !== protocol_version) {
-    throw new Error(
-      `${family} stale protocol: expected ${protocol_version}, observed ${String(value.protocolVersion)}`,
-    );
-  }
-  if (value.mode !== mode) {
-    throw new Error(`${family} mode mismatch: expected ${mode}, observed ${String(value.mode)}`);
-  }
-  const matrix_id = MATRIX_IDS[family][mode];
-  if (value.matrixId !== matrix_id) {
-    throw new Error(
-      `${family} stale matrix: expected ${matrix_id}, observed ${String(value.matrixId)}`,
-    );
-  }
-}
-
 export function assertFiniteNonNegative(value: number, path: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new Error(`${path} must be finite and non-negative`);
   }
 }
+
+/** The fields of a persisted `Stat` summary; `validateRawStat` proves it derives from its samples. */
+export const STAT_FIELDS = {
+  median: NON_NEGATIVE,
+  p95: NON_NEGATIVE,
+  mean: NON_NEGATIVE,
+  stddev: NON_NEGATIVE,
+  min: NON_NEGATIVE,
+  max: NON_NEGATIVE,
+  iters: number({ min: 1, integer: true }),
+};
+export const STAT_SHAPE = object(STAT_FIELDS);
 
 export function validateStat(stat: Stat, path: string): void {
   for (const field of ["median", "p95", "mean", "stddev", "min", "max"] as const) {
@@ -198,10 +199,6 @@ export const HARNESS_SOURCE_FILES = [
   "bench/src/stats.ts",
   "bun.lock",
 ] as const;
-
-function sha256(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
-}
 
 function dependency_fingerprint(value: unknown, field: string): Record<string, string> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -326,6 +323,75 @@ export type BenchmarkEnginePackage = "wasm" | typeof LEGACY_FULL_ENGINE_PACKAGE;
  */
 export const BASELINE_VERSION_VARIABLE = "SHEETWRITE_BENCH_BASELINE_VERSION";
 
+/**
+ * The release a capture of this checkout is published as, when its packages do
+ * not carry that version yet: a release measured on the branch head before its
+ * version commit, which bumps only package versions. Unset, a capture is
+ * published as the version of `packages/core`.
+ */
+export const RELEASE_OVERRIDE_VARIABLE = "SHEETWRITE_BENCH_RELEASE";
+
+/** The release a capture is published as, and the core version at the measured commit. */
+export interface CaptureRelease {
+  readonly release: string;
+  readonly coreVersion: string;
+}
+
+/** Reads `packages/core`'s version under `root` and applies {@link RELEASE_OVERRIDE_VARIABLE}. */
+export function captureRelease(root: string = REPOSITORY_ROOT): CaptureRelease {
+  const manifest: unknown = JSON.parse(
+    readFileSync(resolve(root, "packages/core/package.json"), "utf8"),
+  );
+  const core_version =
+    typeof manifest === "object" && manifest !== null && "version" in manifest
+      ? String(manifest.version)
+      : "";
+  if (!RELEASE_VERSION.test(core_version)) {
+    throw new Error(`Cannot read the core version under ${root}`);
+  }
+  const override = process.env[RELEASE_OVERRIDE_VARIABLE];
+  if (override !== undefined && !RELEASE_VERSION.test(override)) {
+    throw new Error(`${RELEASE_OVERRIDE_VARIABLE} must be a release version, not ${override}`);
+  }
+  return { release: override ?? core_version, coreVersion: core_version };
+}
+
+/**
+ * Checks the release that capture receipts name against the release their
+ * capture metadata publishes. A receipt whose core version differs from that
+ * release is accepted only when the metadata's `releaseOverride` states the same
+ * release and core version. Receipts written before receipts named a release
+ * carry neither field and are not checked. Returns the problem, if any.
+ */
+export function captureReleaseProblem(
+  published: string,
+  releaseOverride: unknown,
+  receipts: readonly unknown[],
+): string | undefined {
+  const override =
+    typeof releaseOverride === "object" && releaseOverride !== null
+      ? (releaseOverride as Record<string, unknown>)
+      : undefined;
+  if (releaseOverride !== undefined && override?.release !== published) {
+    return `releaseOverride must name the published release ${published}`;
+  }
+  for (const receipt of receipts) {
+    const metadata =
+      typeof receipt === "object" && receipt !== null && "metadata" in receipt
+        ? (receipt.metadata as Record<string, unknown> | undefined)
+        : undefined;
+    const { release, coreVersion: core_version } = metadata ?? {};
+    if (release === undefined && core_version === undefined) continue;
+    if (release !== published) {
+      return `a capture receipt names release ${String(release)}, not ${published}`;
+    }
+    if (core_version !== published && override?.coreVersion !== core_version) {
+      return `a capture receipt measured core ${String(core_version)} as ${published} without a releaseOverride`;
+    }
+  }
+  return undefined;
+}
+
 /** The frozen harness remains current; only these engine files come from the baseline release. */
 export interface EngineBaselineContext {
   /** `<release> engine (WASM) under <major.minor> core and harness`. */
@@ -359,44 +425,53 @@ export function parseEngineBaselineLabel(
   return { engineVersion: match[1], harnessVersion: match[2] };
 }
 
+export const ENGINE_BASELINE_CONTEXT_SHAPE = object({
+  label: refine(
+    text(),
+    (label) => parseEngineBaselineLabel(label as string) !== undefined,
+    "must read `<release> engine (WASM) under <major.minor> core and harness`",
+  ),
+  engineCommit: GIT_SHA,
+  harnessCommit: GIT_SHA,
+  engineFiles: dict(SHA256),
+  currentWasmFiles: dict(SHA256),
+});
+
+/** Checks a baseline engine context, read from `field` of `file` (empty when it is the file). */
 export function validateEngineBaselineContext(
-  context: EngineBaselineContext,
+  context: unknown,
   harnessCommit: string,
   packages: readonly BenchmarkEnginePackage[],
-): void {
-  validateExactMatrix(
-    "baseline context fields",
-    ["label", "engineCommit", "harnessCommit", "engineFiles", "currentWasmFiles"],
-    Object.keys(context),
-  );
-  if (
-    parseEngineBaselineLabel(context.label) === undefined ||
-    !/^[0-9a-f]{40}$/u.test(context.engineCommit) ||
-    context.harnessCommit !== harnessCommit ||
-    !/^[0-9a-f]{40}$/u.test(harnessCommit)
-  )
-    throw new Error("Invalid baseline engine provenance");
-
+  file = "baseline engine context",
+  field = "",
+): asserts context is EngineBaselineContext {
+  checkEvidence<EngineBaselineContext>(ENGINE_BASELINE_CONTEXT_SHAPE, context, file, field);
+  const at = (key: string): string => (field === "" ? key : `${field}.${key}`);
+  if (context.harnessCommit !== harnessCommit) {
+    throw evidenceError(file, at("harnessCommit"), `must be the harness commit ${harnessCommit}`);
+  }
   const split = packages.some((name) => `packages/${name}/families.mjs` in context.engineFiles);
   const runtime_paths = packages.flatMap((name) =>
     engine_runtime_files(split).map((path) => `packages/${name}/${path}`),
   );
   const wasm_paths = packages.map((name) => `packages/${name}/pkg/sheetwrite_wasm_bg.wasm`);
-  validateExactMatrix("baseline engine files", runtime_paths, Object.keys(context.engineFiles));
   validateExactMatrix(
-    "baseline current WASM files",
+    `${file}: ${at("engineFiles")}`,
+    runtime_paths,
+    Object.keys(context.engineFiles),
+  );
+  validateExactMatrix(
+    `${file}: ${at("currentWasmFiles")}`,
     wasm_paths,
     Object.keys(context.currentWasmFiles),
   );
-  for (const digest of [
-    ...Object.values(context.engineFiles),
-    ...Object.values(context.currentWasmFiles),
-  ]) {
-    if (!/^[0-9a-f]{64}$/u.test(digest)) throw new Error("Invalid baseline file digest");
-  }
   for (const path of wasm_paths) {
     if (context.engineFiles[path] === context.currentWasmFiles[path]) {
-      throw new Error(`Baseline loaded the current WASM: ${path}`);
+      throw evidenceError(
+        file,
+        at(`engineFiles.${path}`),
+        "is the current WASM, not the baseline's",
+      );
     }
   }
 }
@@ -426,7 +501,7 @@ export function captureEngineBaselineContext(
   if (packages.some((name) => version_of(root, name) !== baseline_version)) {
     throw new Error(`Baseline engine packages are not version ${baseline_version}`);
   }
-  const harness_release = RELEASE_VERSION.exec(String(version_of(REPOSITORY_ROOT, "core")));
+  const harness_release = RELEASE_VERSION.exec(captureRelease().release);
   if (harness_release === null) throw new Error("Cannot read the harness release version");
 
   const ref = process.env.SHEETWRITE_BENCH_ENGINE_REF ?? "HEAD";

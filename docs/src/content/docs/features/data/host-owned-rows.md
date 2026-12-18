@@ -1,6 +1,6 @@
 ---
 title: Keep app rows in your store
-description: Keep application row objects in your store while Sheetwrite projects edits through stable row IDs.
+description: Keep your app's row objects in your own store, and receive each grid edit as a change to the row with that ID.
 ---
 
 Use the row bridge when your app owns the row objects and Sheetwrite owns editing, history, sorting, and filtering. The bridge is optional. Without `getRowId`, `defaultRows` only seeds the grid once: later changes to your array do not reach the grid, as with an [uncontrolled component](https://react.dev/learn/sharing-state-between-components#controlled-and-uncontrolled-components) in React.
@@ -85,7 +85,7 @@ function applyProjection(projection: RowBridgeProjection<string>) {
 
 In a framework adapter, the `Sheetwrite` component makes the same bridge from `getRowId` and `createRowId`. Pass the same callback:
 
-```tsx prelude="react" partial="requires surrounding component state" title="React adapter"
+```tsx compile title="React adapter"
 import { Sheetwrite, type RowBridgeProjection, type SimpleColumn } from "@sheetwrite/react";
 
 type InvoiceRow = {
@@ -110,13 +110,13 @@ declare const applyProjection: (projection: RowBridgeProjection<string>) => void
 
 </details>
 
-Vue emits `row-delta`; Svelte and the imperative controller use `onRowDelta`. All adapters call the same core bridge. View sorts, filters and hidden rows change only the displayed order, so emitted row IDs still refer to data rows. An in-place sort (`sortBy`, `sortRange`) moves the cells between rows.
+Vue emits `row-delta`; Svelte and plain JavaScript use `onRowDelta`. All of them use the same bridge from `@sheetwrite/core`. View sorts, filters and hidden rows change only the displayed order, so emitted row IDs still refer to data rows. An in-place sort (`sortBy`, `sortRange`) moves the cells between rows.
 
-Remote changes should enter through `grid.applyRemoteOperations(...)`. Their projections have `status: "remote"` and `source: "remote"`. An echoed local transaction is returned as `duplicate` with no deltas. For a server rejection or transformed acceptance, call `bridge.reconcile(...)` with the server result and the canonical applied operations. The bridge does not update your store automatically; your callback remains the only place that changes host rows.
+Remote changes should enter through `grid.applyRemoteOperations(...)`. Their projections have `status: "remote"` and `source: "remote"`. An echoed local transaction is returned as `duplicate` with no deltas. For a server rejection or transformed acceptance, call `bridge.reconcile(...)` with the server result and the canonical applied operations. The bridge does not update your store automatically; your callback remains the only place that changes your rows.
 
-By default, the bridge retains at most 8,192 recent transaction IDs and 8,192 recent local operation fingerprints. If your host applies its own echoes directly through `applyRemoteOperations`, deliver each echo before its identity leaves this window. An echo outside this window is no longer recognized and projects as a remote change. `SyncCoordinator` removes acknowledged local echoes before they become Grid change events, so its separate 4,096 acknowledgement window does not set the bridge limit.
+By default, the bridge retains at most 8,192 recent transaction IDs and 8,192 recent local operation fingerprints. If your app applies its own echoes directly through `applyRemoteOperations`, deliver each echo before its identity leaves this window. An echo outside this window is no longer recognized and projects as a remote change. `SyncCoordinator` removes acknowledged local echoes before they become Grid change events, so its separate 4,096 acknowledgement window does not set the bridge limit.
 
-Set `maxRecentTransactions` in `createRowBridge` to change the limit for each identity window. The value must be a positive safe integer; other values throw a `SheetwriteError` with code `invalid-argument`. Raise the limit if your host can project more than 8,192 transactions before an echo arrives. A larger limit retains more identity strings and uses more memory.
+Set `maxRecentTransactions` in `createRowBridge` to change the limit for each identity window. The value must be a positive safe integer; other values throw a `SheetwriteError` with code `invalid-argument`. Raise the limit if your app can handle more than 8,192 transactions before an echo arrives. A larger limit retains more identity strings and uses more memory.
 
 ```ts compile prelude="core" title="Allow more delayed direct echoes"
 import { createRowBridge } from "@sheetwrite/core";

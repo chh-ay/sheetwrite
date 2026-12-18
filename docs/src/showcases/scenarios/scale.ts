@@ -1,5 +1,5 @@
 /**
- * Deterministic protocol-2 datasource and measured evidence for the interactive
+ * Deterministic windowed datasource and measured evidence for the interactive
  * scale showcase. Live values are collected from datasource, Grid, Store, and
  * runtime diagnostics; committed values retain their checked-artifact source.
  */
@@ -40,7 +40,7 @@ export const SCALE_SHEETS = {
 } as const;
 
 export const SCALE_THEME: Partial<Theme> = {
-  font: '500 13px "Instrument Sans Variable", system-ui, sans-serif',
+  font: '500 13px "Atkinson Hyperlegible Next", system-ui, sans-serif',
   rowHeight: 30,
   headerHeight: 34,
   rowHeaderWidth: 72,
@@ -276,13 +276,13 @@ export function createScaleDataSource(
   };
 
   return {
-    capabilities: { protocol: 2, columns: "windowed" },
+    capabilities: { columns: "windowed" },
     getRows(request) {
-      const { protocol, sheet, start, end, columns, signal, revision } = request;
+      const { sheet, start, end, columns, signal, revision } = request;
       const requested_columns = columns.reduce((count, band) => count + band.keys.length, 0);
       const cells = (end - start) * requested_columns;
       const request_bytes = encoder.encode(
-        JSON.stringify({ protocol, sheet, start, end, columns, revision }),
+        JSON.stringify({ sheet, start, end, columns, revision }),
       ).byteLength;
       const tile: DatasourceTile = {
         id: next_tile_id,
@@ -361,7 +361,7 @@ export function createScaleDataSource(
         telemetry.lastReturn = returned_tile;
         replace_tile(returned_tile);
         publish();
-        resolve({ protocol: 2, start, columns, rows, revision });
+        resolve({ start, columns, rows, revision });
       };
 
       signal.addEventListener("abort", abort, { once: true });

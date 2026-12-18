@@ -1,6 +1,6 @@
 ---
 title: Authoring and references
-description: Store formula sources, use references and local names, and handle scalar values and errors.
+description: How Sheetwrite stores formulas, how references and names work, how values convert between types, and which errors a formula can show.
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add a range"
@@ -63,7 +63,7 @@ Sheetwrite evaluates formulas in the Rust/WASM calculation engine. Formula sourc
 
 Sheetwrite intentionally implements a coherent spreadsheet subset. It does **not** claim full Google Sheets or Excel formula parity.
 
-See the generated [formula function contract](/docs/reference/formula-functions/) for the complete inventory-derived function table and the [detailed compatibility results](/docs/reference/compatibility-results/) for checked operator, spill, preservation, and unsupported boundaries.
+See the [function reference](/docs/reference/formula-functions/) for the complete list of functions and the [detailed compatibility results](/docs/reference/compatibility-results/) for checked operator, spill, preservation, and unsupported boundaries.
 
 ## Authoring formulas
 
@@ -81,17 +81,17 @@ grid.applyTransaction({
 });
 ```
 
-`store.getFormula(address)` returns the source. `store.getCell(address).resolved` returns the evaluated scalar or error sentinel. An unsupported function evaluates to `#NAME?`, but its source remains retrievable and persists through snapshots/XLSX round-trips so a later engine can evaluate it.
+`store.getFormula(address)` returns the source. `store.getCell(address).resolved` returns the calculated value or error. A function Sheetwrite does not have shows `#NAME?`, but the formula is kept: you can still read it, and it is saved in snapshots and XLSX files, so a later version can calculate it.
 
 ## Supported formulas
 
-The checked, versioned `sheetwrite.formula-capabilities` contract is the source of truth for function registration. Its generated reference lists every function, grouped by family, with aliases, exact signature and semantic profiles, implementation and evidence paths, source links, and behavior status. Do not infer support from an Excel, Google Sheets, or OpenFormula function with a similar name.
+The [function reference](/docs/reference/formula-functions/) lists every function Sheetwrite calculates, grouped by category, with its aliases, syntax and known differences from Excel, and each function has its own page with the checks recorded in Excel. It is generated from the list the engine itself is tested against. A function that exists in Excel, Google Sheets or OpenFormula is supported only if it is listed there.
 
-[Browse the generated formula function contract →](/docs/reference/formula-functions/)
+[Browse the function reference →](/docs/reference/formula-functions/)
 
 Function names are case-insensitive. Commas are the only documented argument separator. Interior omitted optional arguments are preserved (`XLOOKUP(key, keys, results,, 0)`). Locale-specific separators are not accepted.
 
-## Scalars, coercion, and errors
+## Values, type conversion and errors
 
 Persisted literals and evaluated formula results use `string | number | boolean | null`. Boolean literals entered as `TRUE`/`FALSE`, formula comparisons, XLSX boolean cells, snapshots, visible windows, clipboard output, and CSV/TSV output remain booleans end to end. Display and text export use uppercase `TRUE` and `FALSE`.
 
@@ -114,8 +114,8 @@ Errors are values for display and dependency propagation, not `NaN` or blank ren
 Coercion follows these documented rules:
 
 - Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads: a plain number (`1e3`, `.5`), a date (`2024-01-31`, `1/31/2024`), a time alone or after a date and a space or `T` (`13:30`, `1:30:15 PM`, `2024-01-31 13:30`, `2024-01-31T06:00`), or a number with `,` group separators and a trailing `%` (`1,234.5%`). A date with a time reads as the date's serial plus the fraction of a day, so `="2024-01-31 12:00"+0` is 45322.5. The date or number must be the whole text: spaces may surround it but not split it, and nothing but a time may follow a date, so `2024-01-31 notes` and `1 234` stay text. Date arguments read the same text, and `NUMBERVALUE` takes its own separators and ignores spaces.
-- Direct scalar boolean/text arguments may be coerced by numeric functions. Text/booleans reached through a range are ignored by numeric aggregates, matching common spreadsheet behavior.
-- Empty scalar arithmetic behaves as zero. Empty range cells are skipped.
+- A boolean or text typed directly as an argument may be converted by numeric functions. Text and booleans inside a range are ignored by functions such as `SUM`, as in other spreadsheets.
+- An empty single value counts as zero in arithmetic. Empty cells in a range are skipped.
 - Comparisons are case-insensitive for text and use spreadsheet type ordering.
 - A number that becomes text, as in `=(0.1+0.2)&""`, keeps 15 significant digits, as in Excel: the result is `0.3`. Exponents from -9 to 14 give plain digits, and other numbers use scientific notation, such as `1E+15`.
 - `AND`, `OR`, `NOT`, and `IF` accept booleans, numbers, and the text `TRUE`/`FALSE`.
@@ -183,14 +183,16 @@ grid.applyTransaction({
 });
 ```
 
-A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive and follow [Excel's rule](https://support.microsoft.com/office/4d0f13ac-53b7-422e-afd2-abd7ff379c64): a name starts with a letter, `_` or `\`, goes on with letters, digits, `_`, `.` and `\`, has at most 255 characters, and is not `TRUE`, `FALSE` or a cell reference. Only references within Excel's sheet count, so `Sales2026` and `XFE1` are names (columns end at `XFD`), while `XFD1`, `R1C1`, `R` and `C` are not. The name box and Name Manager define only such names; a document saved by an earlier version keeps the names it has, such as `R`, and they load, undo and sync as before. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
+A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive and follow [Excel's rule](https://support.microsoft.com/office/4d0f13ac-53b7-422e-afd2-abd7ff379c64): a name starts with a letter, `_` or `\`, goes on with letters, digits, `_`, `.` and `\`, has at most 255 characters, and is not `TRUE`, `FALSE` or a cell reference. Only references within Excel's sheet count, so `Sales2026` and `XFE1` are names (columns end at `XFD`), while `XFD1`, `R1C1`, `R` and `C` are not. Documents, operations, the name box and Name Manager accept only such names. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
 
 A formula on any sheet reads another sheet's name through that sheet, as in Excel: `=summary!Revenue` (or `='5 Day Roll'!RollLiquids` for a name that needs quotes) reads the name scoped to that sheet, and the workbook definition when the sheet has none of its own. A name the sheet does not have reads `#NAME?`. The formula follows a rename of the sheet and reads `#REF!` once the sheet is deleted. The shell's name box takes the same form, such as `summary!Revenue`.
 
 ### Defined-name formulas and Name Manager
 
 Open **Formulas › Defined Names › Name Manager** to list, add, edit, or delete
-workbook and sheet-scoped names. **Define Name** starts with the selected range.
+workbook and sheet-scoped names. The list is sorted by name, as Excel's is; the
+workbook's definition of a name comes before a sheet's. **Define Name** starts
+with the selected range.
 The full ribbon, compact ribbon, and toolbar share these commands. The panel
 loads on first use. Each save or delete is one undo step and uses the same
 document operations as collaboration.
@@ -199,8 +201,10 @@ The shell's name box works with names as Excel's does. Type a defined name and
 press Enter to select the range it refers to, on its sheet: a name scoped to the
 active sheet comes before a workbook name, and a table name selects the table's
 data rows. While the selection is exactly the range a defined name refers to,
-the name box shows that name, a sheet-scoped one first, in place of the cell's
-address. Type a new name to define it as a workbook name for the selection,
+the name box shows that name in place of the cell's address. When several
+names refer to that range, it shows the first from A to Z, as Excel does,
+whether each is a workbook name or scoped to the active sheet.
+Type a new name to define it as a workbook name for the selection,
 as one undo step that Name Manager lists. Type a union of references, such as
 `A1:A12,E1:E12,G1:G12`, to select each range as one multi-range selection; the
 first range's top-left cell is the active cell, and a part can also be the name

@@ -5,18 +5,18 @@ import { runEngineReleaseBuild } from "./engine-release-build.js";
 
 export const BUN_VERSION = "1.4.5";
 export const RUST_VERSION = "1.100.1";
-export const NODE_VERSION = "26.14.0";
+export const NODE_VERSION = "26.15.0";
 export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
 export const WASM_PACK_VERSION = "0.15.1";
-export const MBX_VERSION = "1.32.0";
+export const MBX_VERSION = "2.1.0";
 /**
  * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
  * instead of the one wasm-pack would download. `install-tools.ts` pins its digests.
  */
 export const BINARYEN_VERSION = "version_134.a";
 export const CARGO_AUDIT_VERSION = "0.23.0";
-export const CARGO_LLVM_COV_VERSION = "0.9.3";
+export const CARGO_LLVM_COV_VERSION = "0.9.4";
 
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
 export const PUBLISHABLE_PACKAGE_ORDER = [
@@ -74,9 +74,10 @@ const cargo_release_node = (id: string, cwd: string, ...extra: string[]): Comman
  * wasm-pack: with the analysis feature, and with wasm-ld writing the link map
  * the family split reads to `pkg-full/link.map`. The engine's build script
  * passes the map path to the linker, so a cargo build without the same path
- * would be linked again by wasm-pack.
+ * would be linked again by wasm-pack. It runs in `packages/wasm`, as that
+ * build does, so the map path is the same.
  */
-const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --lib --release --target ${WASM_TARGET} --features analysis`;
+const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --manifest-path ../../crates/engine/Cargo.toml --lib --release --target ${WASM_TARGET} --features analysis`;
 
 /**
  * The cargo builds inside the wasm-pack package builds. `build` runs them all
@@ -87,8 +88,8 @@ const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-f
  */
 export const RUST_BUILD_NODES: readonly CommandNode[] = [
   { id: "cargo:@sheetwrite/wasm", command: ["sh", "-c", ENGINE_CARGO_BUILD], cwd: "packages/wasm" },
-  cargo_release_node("cargo:@sheetwrite/wasm/history", "packages/wasm/history"),
-  cargo_release_node("cargo:@sheetwrite/queries", "packages/queries/engine"),
+  cargo_release_node("cargo:@sheetwrite/wasm/history", "crates/history"),
+  cargo_release_node("cargo:@sheetwrite/queries", "crates/queries"),
 ];
 
 const RUST_BUILD_NODE: CommandNode = {
@@ -264,20 +265,20 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
   {
     id: "test:rust",
     command: ["cargo", "test"],
-    cwd: "packages/wasm",
+    cwd: "crates/engine",
   },
   {
     id: "test:rust:analysis",
     command: ["cargo", "test", "--features", "analysis"],
-    cwd: "packages/wasm",
+    cwd: "crates/engine",
   },
   {
     id: "test:rust:history",
-    command: ["cargo", "test", "--manifest-path", "packages/wasm/history/Cargo.toml"],
+    command: ["cargo", "test", "--manifest-path", "crates/history/Cargo.toml"],
   },
   {
     id: "test:rust:queries",
-    command: ["cargo", "test", "--manifest-path", "packages/queries/engine/Cargo.toml"],
+    command: ["cargo", "test", "--manifest-path", "crates/queries/Cargo.toml"],
   },
   {
     id: "test:rust:xlsx",
@@ -290,22 +291,6 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
   {
     id: "audit:rust",
     command: ["cargo", "audit"],
-    cwd: "packages/wasm",
-  },
-  {
-    id: "audit:rust:history",
-    command: ["cargo", "audit"],
-    cwd: "packages/wasm/history",
-  },
-  {
-    id: "audit:rust:queries",
-    command: ["cargo", "audit"],
-    cwd: "packages/queries/engine",
-  },
-  {
-    id: "audit:rust:xlsx",
-    command: ["cargo", "audit"],
-    cwd: "crates/xlsx",
   },
 ];
 

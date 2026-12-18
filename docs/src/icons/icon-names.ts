@@ -125,6 +125,17 @@ export const ICON_NAMES = [
   "weight",
   "versions",
   "logic",
+  "glyph-start",
+  "glyph-frameworks",
+  "glyph-concepts",
+  "glyph-features",
+  "glyph-tutorials",
+  "glyph-performance",
+  "glyph-reference",
+  "glyph-packages",
+  "glyph-compatibility",
+  "glyph-releases",
+  "glyph-upgrading",
   "release",
 ] as const;
 

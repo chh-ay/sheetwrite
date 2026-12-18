@@ -1,110 +1,131 @@
 import { CAPABILITY_OWNERS } from "../../docs/src/showcases/capabilities.js";
 import { expect, test } from "./fixtures.js";
 
-/** The hub scenes' smallest text size: legible on a 390px phone (hub-scenes.css). */
-const MIN_SCENE_TEXT_PX = 11;
-
-test("hub links every showcase, filters accessibly, and never clips a card", async ({ page }) => {
+test("the hub lists every showcase as a row, runs the selected one beside the list, and loads nothing before the page has", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/showcases/");
-  await page.waitForLoadState("networkidle");
   await expect(
     page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Showcases" }),
   ).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("main h1")).toHaveText("Every claim, running live.");
 
-  // One launcher per showcase owner, and no Grid or renderer on the static hub.
-  // The cards are static markup: a filter hides the others.
-  const launchers = page.locator("main a[data-owner]");
-  const shown_launchers = launchers.filter({ visible: true });
-  const shown_owners = async () =>
-    (await shown_launchers.evaluateAll((links) => links.map((link) => link.dataset.owner))).sort();
-  const owners = CAPABILITY_OWNERS.map((owner) => owner.id).sort();
-  expect(await shown_owners()).toEqual(owners);
-  await expect(page.locator('main [role="grid"], main canvas')).toHaveCount(0);
-
-  // Each card leads with its own drawn scene, hidden from assistive technology
-  // because the card's title and summary describe the example.
-  const scenes = launchers.locator(".sw-hub-art[aria-hidden='true'] > .sw-hub-scene");
-  expect(await scenes.evaluateAll((art) => art.map((scene) => scene.dataset.scene).sort())).toEqual(
-    owners,
-  );
-  await expect(launchers.locator("img")).toHaveCount(0);
-
-  // At every common width, no card clips or spills its content, and no scene
-  // text is smaller than the scenes' smallest size (the theme changes colours,
-  // not layout).
-  for (const width of [1440, 1024, 768, 390]) {
-    await page.setViewportSize({ width, height: 900 });
-    const clipped = await launchers.evaluateAll((cards) =>
-      cards.flatMap((card) =>
-        [card, ...card.querySelectorAll("*")]
-          .filter(
-            (element) =>
-              element.getClientRects().length > 0 &&
-              (element.scrollWidth > element.clientWidth ||
-                element.scrollHeight > element.clientHeight),
-          )
-          .map((element) => element.textContent?.trim()),
-      ),
-    );
-    expect(clipped, `${width}px`).toEqual([]);
-
-    const small_text = await scenes.evaluateAll(
-      (art, min_px) =>
-        art.flatMap((scene) =>
-          [...scene.querySelectorAll("*")]
-            .filter(
-              (element) =>
-                [...element.childNodes].some(
-                  (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
-                ) && Number.parseFloat(getComputedStyle(element).fontSize) < min_px,
-            )
-            .map((element) => `${scene.dataset.scene}: ${element.textContent?.trim()}`),
-        ),
-      MIN_SCENE_TEXT_PX,
-    );
-    expect(small_text, `${width}px`).toEqual([]);
+  // Every showcase owns at least one row, and every row's address resolves.
+  const rows = page.locator("main a.sw-hub-row");
+  const listed = await rows.evaluateAll((links) => [
+    ...new Set(links.map((link) => link.dataset.owner)),
+  ]);
+  expect(listed.sort()).toEqual(CAPABILITY_OWNERS.map((owner) => owner.id).sort());
+  const addresses = await rows.evaluateAll((links) => [
+    ...new Set(
+      links.map((link) => new URL(link.getAttribute("href") ?? "", location.href).pathname),
+    ),
+  ]);
+  for (const address of addresses) {
+    expect((await page.request.get(address)).ok(), address).toBe(true);
   }
 
-  // A card reached from the keyboard shows its focus ring.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const first_card = launchers.first();
-  await page.getByRole("button", { name: "Framework integration", exact: true }).focus();
+  // The preview opens on the pivot showcase, and its frame is asked for only
+  // after the page has loaded. It is a view: it takes no focus and no pointer.
+  const preview = page.getByRole("complementary", { name: "Preview of the selected showcase" });
+  await expect(preview.locator("[data-preview-title]")).toHaveText("Pivot tables");
+  const frame = preview.locator("iframe");
+  await expect(preview).toHaveAttribute("data-state", "live", { timeout: 30_000 });
+  await expect(frame).toHaveAttribute("src", /\/showcases\/analysis\/\?embed=1$/);
+  await expect(frame).toHaveAttribute("inert", "");
+  const framed_before_load = await page.evaluate(() => {
+    const [navigation] = performance.getEntriesByType("navigation");
+    const loaded =
+      navigation instanceof PerformanceNavigationTiming ? navigation.loadEventStart : 0;
+    return performance
+      .getEntriesByType("resource")
+      .filter((entry) => entry.name.includes("embed") && entry.startTime < loaded)
+      .map((entry) => entry.name);
+  });
+  expect(framed_before_load).toEqual([]);
+  // The framed page is the demo alone: no site header, and the app has painted.
+  const framed = page.frameLocator("main iframe");
+  await expect(framed.locator(".sw-header")).toBeHidden();
+  await expect(framed.locator(".sw-showcase__demo canvas").first()).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // Resting the pointer on a row selects it; the preview names it and runs it.
+  const named = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
+  const formulas = named("Formulas");
+  await formulas.hover();
+  await expect(formulas).toHaveAttribute("aria-current", "true");
+  await expect(preview.locator("[data-preview-title]")).toHaveText("Formulas");
+  await expect(preview.getByRole("link", { name: "Open the showcase" })).toHaveAttribute(
+    "href",
+    "/showcases/formulas/",
+  );
+  await expect(frame).toHaveAttribute("src", /\/showcases\/formulas\/\?embed=1$/);
+
+  // A row reached from the keyboard is selected and shows its focus ring, and
+  // the frame is not a stop on the way to the next row.
+  await formulas.focus();
   await page.keyboard.press("Tab");
-  await expect(first_card).toBeFocused();
+  const next_row = named("Pivot tables");
+  await expect(next_row).toBeFocused();
+  await expect(next_row).toHaveAttribute("aria-current", "true");
   expect(
-    await first_card.evaluate((card) => {
-      const style = getComputedStyle(card);
+    await next_row.evaluate((row) => {
+      const style = getComputedStyle(row);
       return style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0;
     }),
   ).toBe(true);
 
-  // Filters are toggle buttons that work from the keyboard and show focus.
-  const all_filter = page.getByRole("button", { name: "All", exact: true });
-  const data_filter = page.getByRole("button", { name: "Data & scale", exact: true });
-  await all_filter.focus();
-  await page.keyboard.press("Tab");
-  await expect(data_filter).toBeFocused();
-  expect(await data_filter.evaluate((button) => getComputedStyle(button).outlineStyle)).not.toBe(
-    "none",
-  );
-  await data_filter.press("Enter");
-  await expect(data_filter).toHaveAttribute("aria-pressed", "true");
-  await expect(all_filter).toHaveAttribute("aria-pressed", "false");
-  // The filter shows exactly the cards its group labels, and some.
-  await expect
-    .poll(() =>
-      shown_launchers
-        .locator(".sw-hub-launch__meta")
-        .evaluateAll((labels) => [...new Set(labels.map((label) => label.textContent?.trim()))]),
-    )
-    .toEqual(["Data & scale"]);
-  const data_group = page.locator(".sw-hub-launch__meta", { hasText: /^\s*Data & scale\s*$/ });
-  await expect(shown_launchers).toHaveCount(await launchers.filter({ has: data_group }).count());
-  await all_filter.click();
-  await expect(shown_launchers).toHaveCount(owners.length);
-  // Every owning showcase URL resolves.
-  for (const owner of CAPABILITY_OWNERS) {
-    expect((await page.request.get(owner.href)).ok(), owner.href).toBe(true);
+  // A framework workbench is its own page: its row is listed, no frame runs
+  // it, and the preview shows its picture, in the site's theme.
+  const react = named("React");
+  await react.focus();
+  await expect(preview.locator("[data-preview-title]")).toHaveText("React");
+  await expect(frame).toHaveCount(0);
+  const still = preview.locator("img[data-preview-still]");
+  await expect(still).toBeVisible();
+  await expect(still).toHaveAttribute("alt", /React showcase/);
+  const theme = await page.locator("html").getAttribute("data-theme");
+  const other_theme = theme === "light" ? "dark" : "light";
+  await expect(still).toHaveAttribute("src", new RegExp(`/react-${theme}\\.avif$`));
+  await page.locator("[data-theme-toggle]").first().click();
+  await expect(still).toHaveAttribute("src", new RegExp(`/react-${other_theme}\\.avif$`));
+  await expect(still).toBeVisible();
+  await formulas.focus();
+  await expect(still).toBeHidden();
+
+  // Following a row opens its page.
+  await formulas.click();
+  await expect(page).toHaveURL(/\/showcases\/formulas\/$/);
+});
+
+test("on a phone the hub is the list alone: each row says what to do, is a touch target, and nothing clips", async ({
+  page,
+}) => {
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/showcases/");
+    await page.waitForLoadState("load");
+    const rows = page.locator("main a.sw-hub-row");
+    await expect(page.locator(".sw-hub-preview")).toBeHidden();
+    await expect(page.locator("main iframe")).toHaveCount(0);
+    const faults = await rows.evaluateAll((links) =>
+      links.flatMap((link) => {
+        const box = link.getBoundingClientRect();
+        const proof = link.querySelector(".sw-hub-row__proof");
+        const clipped = [link, ...link.querySelectorAll("*")].some(
+          (element) => element.scrollWidth > element.clientWidth + 1,
+        );
+        const name = link.querySelector("strong")?.textContent ?? "";
+        return [
+          box.height < 44 ? `${name}: ${box.height}px tall` : "",
+          proof === null || proof.getClientRects().length === 0 ? `${name}: no proof line` : "",
+          clipped ? `${name}: clipped` : "",
+          box.right > innerWidth + 0.5 ? `${name}: past the screen` : "",
+        ].filter((fault) => fault !== "");
+      }),
+    );
+    expect(faults, `${width}px`).toEqual([]);
   }
 });

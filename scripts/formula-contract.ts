@@ -7,7 +7,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY_ROOT = resolve(HERE, "..");
 const INVENTORY_PATH = "test/conformance/formula-contract.inventory.json";
 const SCHEMA_PATH = "test/conformance/formula-contract.schema.json";
-const ANALYSIS_PATH = "packages/wasm/src/eval/analysis";
+const ANALYSIS_PATH = "crates/engine/src/eval/analysis";
 const REQUIRED_TARGET_HASH = "3efef696839478b92b59a004537f9ede7fa803f9749042bb830b664086495e80";
 const UNSUPPORTED_CATEGORY_HASH =
   "aeed224539d371f2678a516d91eb4fd400957baeaef0e2b9a50f700ab0ed9094";
@@ -228,37 +228,22 @@ function compare_name_sets(
 
 function extract_parser_spellings(source: string): string[] {
   const registry = source.match(
-    /define_function_registry!\s*\{\s*canonical\s*\{([\s\S]*?)\n\s*\}\s*aliases\s*\{([\s\S]*?)\n\s*\}\s*\}/,
+    /define_function_registry!\s*\{\s*canonical\s*\{([\s\S]*?)\n\s*\}\s*\}/,
   );
-  if (!registry?.[1] || registry[2] === undefined) {
+  if (!registry?.[1]) {
     throw new Error("formula parser registry not found");
   }
 
   const spellings: string[] = [];
-  const parse_block = (block: string, arm: RegExp, label: string): void => {
-    let arm_count = 0;
-    for (const line of block.split("\n")) {
-      if (line.trim().length === 0) continue;
-      const match = line.match(arm);
-      if (!match?.[1]) throw new Error(`unrecognized formula parser ${label}: ${line.trim()}`);
-      spellings.push(match[1]);
-      arm_count += 1;
-    }
-    if (label === "canonical arm" && arm_count === 0) {
-      throw new Error("formula parser registry has no canonical arms");
-    }
-  };
-
-  parse_block(
-    registry[1],
-    /^\s*[A-Za-z][A-Za-z0-9_]*\s*=>\s*"([A-Z][A-Z0-9.]*)";\s*$/,
-    "canonical arm",
-  );
-  parse_block(
-    registry[2],
-    /^\s*"([A-Z][A-Z0-9.]*)"\s*=>\s*[A-Za-z][A-Za-z0-9_]*;\s*$/,
-    "alias arm",
-  );
+  for (const line of registry[1].split("\n")) {
+    if (line.trim().length === 0) continue;
+    const match = line.match(/^\s*[A-Za-z][A-Za-z0-9_]*\s*=>\s*"([A-Z][A-Z0-9.]*)";\s*$/);
+    if (!match?.[1]) throw new Error(`unrecognized formula parser canonical arm: ${line.trim()}`);
+    spellings.push(match[1]);
+  }
+  if (spellings.length === 0) {
+    throw new Error("formula parser registry has no canonical arms");
+  }
   return spellings;
 }
 
@@ -548,7 +533,7 @@ export async function validateFormulaContractRepository(
   const [schema_source, inventory_source, parser_source, analysis_sources] = await Promise.all([
     readFile(resolve(root, SCHEMA_PATH), "utf8"),
     inventoryOverride === undefined ? readFile(resolve(root, INVENTORY_PATH), "utf8") : undefined,
-    readFile(resolve(root, "packages/wasm/src/calc/functions.rs"), "utf8"),
+    readFile(resolve(root, "crates/engine/src/calc/functions.rs"), "utf8"),
     read_analysis_sources(root),
   ]);
   let schema: unknown;

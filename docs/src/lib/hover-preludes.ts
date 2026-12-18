@@ -12,7 +12,7 @@ import { lineStartOffsets } from "./source-offsets.js";
  */
 
 const CORE_TYPES =
-  'import type { AddSheetInput, AggregateOp, ApplyTransactionResult, AutoFilter, CellAddress, CellBorders, CellEditor, CellErrorCode, CellHyperlink, CellInputSnapshot, CellMode, CellPaintContext, CellRenderer, CellScalar, CellStyle, ChangeEvent, ChartDefinition, ChartRef, Column, ColumnarData, ColumnFilter, ConditionalFormatRule, DataSource, DataValidationRule, DocumentOp, Grid, GridActions, GridCommandName, GridCommandState, GridConfig, GridEvents, GridOptions, GridPanel, GridTransaction, HighlightRange, KeyBindings, KeyboardAction, MutationPolicyMode, PersistenceAdapter, PivotDefinition, PivotResultView, PivotSourceField, PresenceOverlay, ProtectedRange, ProtectionResolver, Range, RemoteOperationOptions, ReplacePreview, ReplaceResult, ResolvedCell, RowGroup, RuntimeMemoryObservation, RuntimeResourceOperation, RuntimeResourcePhase, RuntimeResourceSnapshot, SearchOptions, SearchResult, Selection, SelectionSummary, SheetId, SheetLifecycleResult, SheetSlicer, SheetVisibility, SortKey, Store, Theme, Transaction, VisibleWindowView, Workbook, WorkbookSnapshot, XlsxWorkbookWarning } from "@sheetwrite/core";\nimport type { SyncCoordinator } from "@sheetwrite/core/sync";';
+  'import type { AddSheetInput, AggregateOp, ApplyTransactionResult, AutoFilter, CellAddress, CellBorders, CellEditor, CellErrorCode, CellHyperlink, CellInputSnapshot, CellMode, CellPaintContext, CellRenderer, CellScalar, CellStyle, ChangeEvent, ChartDefinition, ChartRef, Column, ColumnarData, ColumnFilter, ConditionalFormatRule, DataSource, DataValidationRule, DocumentOp, Grid, GridActions, GridCommandName, GridCommandState, GridConfig, GridEvents, GridOptions, GridPanel, GridTransaction, GridViewState, HighlightRange, InsertPictureOptions, InsertPictureResult, KeyBindings, KeyboardAction, MutationPolicyMode, Notice, NoticeOptions, PersistenceAdapter, PictureRef, PivotDefinition, PivotResultView, PivotSourceField, PresenceOverlay, ProgressOptions, ProgressTask, ProtectedRange, ProtectionResolver, Range, RemoteOperationOptions, ReplacePreview, ReplaceResult, ResolvedCell, RowGroup, RuntimeMemoryObservation, RuntimeResourceOperation, RuntimeResourcePhase, RuntimeResourceSnapshot, ScrollPosition, SearchOptions, SearchResult, Selection, SelectionSummary, SheetId, SheetLifecycleResult, SheetPicture, SheetSlicer, SheetVisibility, SortKey, Store, Theme, Transaction, VisibleWindowView, Workbook, WorkbookSnapshot, XlsxWorkbookWarning } from "@sheetwrite/core";\nimport type { SyncCoordinator } from "@sheetwrite/core/sync";';
 const CORE_VALUES =
   'import { createGrid, createGridFromSnapshot, initSheetwrite, validateWorkbookSnapshot } from "@sheetwrite/core";';
 const CORE_PRELUDE = [
@@ -124,7 +124,8 @@ const HOVER_PRELUDES: ReadonlyMap<string, string> = new Map([
     "wasm",
     [
       CORE_PRELUDE,
-      "declare const source: BufferSource | URL | string | Request | WebAssembly.Module;",
+      'import type { EngineSource } from "@sheetwrite/core";',
+      "declare const source: EngineSource;",
     ].join("\n"),
   ],
 ]);
@@ -137,6 +138,30 @@ export function resolveHoverPrelude(name: string): string {
     );
   }
   return prelude;
+}
+
+/** A prelude line that declares host state: `declare const grid: Grid;`. */
+const DECLARATION_LINE = /^declare (?:const|let|function) ([A-Za-z_$][\w$]*)/;
+
+/**
+ * `prelude` without the host state a sample declares itself; `declared` holds
+ * the names the sample binds. Two declarations of one name are an error to the
+ * compiler, and where the sample then uses the name, the hover shows the
+ * first, the prelude's: a sample's `const host = document.querySelector("#grid")`
+ * hovered as the prelude's `HTMLElement`.
+ *
+ * The prelude's imports stay. A sample that imports a name again gets the same
+ * symbol, and a sample that lists an API type (`interface Theme { … }`) keeps
+ * the hover of the type itself on that name, with its documentation.
+ */
+export function preludeWithout(prelude: string, declared: ReadonlySet<string>): string {
+  return prelude
+    .split("\n")
+    .filter((line) => {
+      const name = DECLARATION_LINE.exec(line)?.[1];
+      return name === undefined || !declared.has(name);
+    })
+    .join("\n");
 }
 
 export interface OriginalPosition {

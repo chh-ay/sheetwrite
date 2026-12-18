@@ -14,9 +14,6 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
-    "@fontsource-variable/instrument-sans": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
     "@sheetwrite/charts": "workspace:*",
     "@sheetwrite/core": "workspace:*",
     "@sheetwrite/formula-assist": "workspace:*",
@@ -28,6 +25,7 @@
     "@sheetwrite/xlsx": "workspace:*",
     "@tanstack/solid-router": "1.170.43",
     "@tanstack/solid-start": "1.170.0",
+    "@typescript/typescript-wasip1-wasm": "7.1.1-rc",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.1",
     "react": "^19.3.1",
@@ -35,12 +33,11 @@
     "solid-js": "1.9.18",
     "sucrase": "^3.35.1",
     "svelte": "5.60.2",
+    "typescript": "7.1.1-rc",
     "vue": "^3.5.47"
   },
   "devDependencies": {
     "@expressive-code/core": "0.44.4",
-    "@fontsource/bricolage-grotesque": "^5.3.0",
-    "@fontsource/instrument-sans": "^5.3.0",
     "@jridgewell/trace-mapping": "^0.3.31",
     "@mdx-js/mdx": "3.1.1",
     "@mdx-js/rollup": "3.1.1",

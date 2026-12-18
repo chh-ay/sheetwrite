@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "protocol": "sheetwrite-pivot-v1",
+  "mode": "full",
+  "meta": {
+    "commit": "8862ef21174155a7c26b4c0cfd6d423cfb37601d",
+    "dirty": false,
+    "timestamp": "2026-12-15T18:35:14.153Z",
+    "machine": "mac-m5-pro",
+    "cpu": "Apple M5 Pro",
+    "memoryMax": "6G"
+  },
+  "sourceRows": 100000,
+  "rowFields": 3,
+  "columnFields": 1,
+  "valueFields": 2,
+  "buildMs": {
+    "median": 13.347624999999994,
+    "p95": 13.729875100000049,
+    "mean": 13.413658266666665,
+    "stddev": 0.19506122847130622,
+    "min": 13.173208999999929,
+    "max": 13.78266700000006,
+    "iters": 15
+  },
+  "editMs": {
+    "median": 0.000867919999999458,
+    "p95": 0.0011198330000000282,
+    "mean": 0.0009003333333332649,
+    "stddev": 0.0001391660871844692,
+    "min": 0.0007583299999998871,
+    "max": 0.0012370899999996255,
+    "iters": 15
+  },
+  "speedup": 15378.865563656016,
+  "donorKeyEditMs": {
+    "median": 0.001602500000000191,
+    "p95": 0.0018677949999999438,
+    "mean": 0.001644999999999868,
+    "stddev": 0.0001425338257866412,
+    "min": 0.0014904200000000855,
+    "max": 0.0019754199999999856,
+    "iters": 15
+  },
+  "donorKeyEditSpeedup": 8329.251170045805,
+  "maxBuildMs": {
+    "median": 37.51687500000003,
+    "p95": 38.9632793,
+    "mean": 37.71695546666667,
+    "stddev": 0.7683131903000571,
+    "min": 36.736999999999966,
+    "max": 40.06895800000001,
+    "iters": 15
+  },
+  "maxExtremeEditMs": {
+    "median": 0.0013650000000006912,
+    "p95": 0.0015677500000003306,
+    "mean": 0.0014133600000002767,
+    "stddev": 0.00009283885551508971,
+    "min": 0.001297909999999547,
+    "max": 0.001588750000000232,
+    "iters": 15
+  },
+  "maxExtremeEditSpeedup": 27484.890109876214,
+  "targetSpeedup": 100,
+  "meetsTarget": true,
+  "retainedBytesBeforePivot": 9465385,
+  "retainedBytesWithPivot": 13747421,
+  "retainedBytesPerPivot": 4282036,
+  "status": [
+    0,
+    0,
+    0,
+    1113,
+    23,
+    2,
+    1
+  ]
+}

@@ -19,7 +19,9 @@ import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSplatRouteImport } from './routes/docs.$'
 import { Route as ShowcasesIndexRouteImport } from './routes/showcases.index'
 import { Route as ShowcasesAnalysisRouteImport } from './routes/showcases.analysis'
+import { Route as ShowcasesChartsRouteImport } from './routes/showcases.charts'
 import { Route as ShowcasesCollaborationRouteImport } from './routes/showcases.collaboration'
+import { Route as ShowcasesDataModelRouteImport } from './routes/showcases.data-model'
 import { Route as ShowcasesDataToolsRouteImport } from './routes/showcases.data-tools'
 import { Route as ShowcasesFormattingRouteImport } from './routes/showcases.formatting'
 import { Route as ShowcasesFormulaAssistRouteImport } from './routes/showcases.formula-assist'
@@ -28,7 +30,6 @@ import { Route as ShowcasesHostRowsRouteImport } from './routes/showcases.host-r
 import { Route as ShowcasesInteroperabilityRouteImport } from './routes/showcases.interoperability'
 import { Route as ShowcasesPerformanceRouteImport } from './routes/showcases.performance'
 import { Route as ShowcasesQueriesRouteImport } from './routes/showcases.queries'
-import { Route as ShowcasesRecalculationRouteImport } from './routes/showcases.recalculation'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
 import { Route as TestCalculatedColumnsRouteImport } from './routes/test.calculated-columns'
@@ -41,6 +42,7 @@ import { Route as TestHierarchiesRouteImport } from './routes/test.hierarchies'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
 import { Route as TestModelAxisRouteImport } from './routes/test.model-axis'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
+import { Route as TestStoredTablesRouteImport } from './routes/test.stored-tables'
 import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
 import { Route as TestXlsxLossRouteImport } from './routes/test.xlsx-loss'
@@ -96,9 +98,19 @@ const ShowcasesAnalysisRoute = ShowcasesAnalysisRouteImport.update({
   path: '/showcases/analysis',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShowcasesChartsRoute = ShowcasesChartsRouteImport.update({
+  id: '/showcases/charts',
+  path: '/showcases/charts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShowcasesCollaborationRoute = ShowcasesCollaborationRouteImport.update({
   id: '/showcases/collaboration',
   path: '/showcases/collaboration',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShowcasesDataModelRoute = ShowcasesDataModelRouteImport.update({
+  id: '/showcases/data-model',
+  path: '/showcases/data-model',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShowcasesDataToolsRoute = ShowcasesDataToolsRouteImport.update({
@@ -140,11 +152,6 @@ const ShowcasesPerformanceRoute = ShowcasesPerformanceRouteImport.update({
 const ShowcasesQueriesRoute = ShowcasesQueriesRouteImport.update({
   id: '/showcases/queries',
   path: '/showcases/queries',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShowcasesRecalculationRoute = ShowcasesRecalculationRouteImport.update({
-  id: '/showcases/recalculation',
-  path: '/showcases/recalculation',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShowcasesSpreadsheetRoute = ShowcasesSpreadsheetRouteImport.update({
@@ -207,6 +214,11 @@ const TestPrefetchRoute = TestPrefetchRouteImport.update({
   path: '/test/prefetch',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestStoredTablesRoute = TestStoredTablesRouteImport.update({
+  id: '/test/stored-tables',
+  path: '/test/stored-tables',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestTimeIntelligenceRoute = TestTimeIntelligenceRouteImport.update({
   id: '/test/time-intelligence',
   path: '/test/time-intelligence',
@@ -238,7 +250,9 @@ export interface FileRoutesByFullPath {
   '/vue': typeof VueRoute
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
+  '/showcases/charts': typeof ShowcasesChartsRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
+  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
@@ -247,7 +261,6 @@ export interface FileRoutesByFullPath {
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
-  '/showcases/recalculation': typeof ShowcasesRecalculationRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
@@ -260,6 +273,7 @@ export interface FileRoutesByFullPath {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/stored-tables': typeof TestStoredTablesRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/test/xlsx-loss': typeof TestXlsxLossRoute
@@ -276,7 +290,9 @@ export interface FileRoutesByTo {
   '/vue': typeof VueRoute
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
+  '/showcases/charts': typeof ShowcasesChartsRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
+  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
@@ -285,7 +301,6 @@ export interface FileRoutesByTo {
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
-  '/showcases/recalculation': typeof ShowcasesRecalculationRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
@@ -298,6 +313,7 @@ export interface FileRoutesByTo {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/stored-tables': typeof TestStoredTablesRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/test/xlsx-loss': typeof TestXlsxLossRoute
@@ -315,7 +331,9 @@ export interface FileRoutesById {
   '/vue': typeof VueRoute
   '/docs/$': typeof DocsSplatRoute
   '/showcases/analysis': typeof ShowcasesAnalysisRoute
+  '/showcases/charts': typeof ShowcasesChartsRoute
   '/showcases/collaboration': typeof ShowcasesCollaborationRoute
+  '/showcases/data-model': typeof ShowcasesDataModelRoute
   '/showcases/data-tools': typeof ShowcasesDataToolsRoute
   '/showcases/formatting': typeof ShowcasesFormattingRoute
   '/showcases/formula-assist': typeof ShowcasesFormulaAssistRoute
@@ -324,7 +342,6 @@ export interface FileRoutesById {
   '/showcases/interoperability': typeof ShowcasesInteroperabilityRoute
   '/showcases/performance': typeof ShowcasesPerformanceRoute
   '/showcases/queries': typeof ShowcasesQueriesRoute
-  '/showcases/recalculation': typeof ShowcasesRecalculationRoute
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/calculated-columns': typeof TestCalculatedColumnsRoute
@@ -337,6 +354,7 @@ export interface FileRoutesById {
   '/test/islands': typeof TestIslandsRoute
   '/test/model-axis': typeof TestModelAxisRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/stored-tables': typeof TestStoredTablesRoute
   '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/test/xlsx-loss': typeof TestXlsxLossRoute
@@ -355,7 +373,9 @@ export interface FileRouteTypes {
     | '/vue'
     | '/docs/$'
     | '/showcases/analysis'
+    | '/showcases/charts'
     | '/showcases/collaboration'
+    | '/showcases/data-model'
     | '/showcases/data-tools'
     | '/showcases/formatting'
     | '/showcases/formula-assist'
@@ -364,7 +384,6 @@ export interface FileRouteTypes {
     | '/showcases/interoperability'
     | '/showcases/performance'
     | '/showcases/queries'
-    | '/showcases/recalculation'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/calculated-columns'
@@ -377,6 +396,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/stored-tables'
     | '/test/time-intelligence'
     | '/test/xlsx'
     | '/test/xlsx-loss'
@@ -393,7 +413,9 @@ export interface FileRouteTypes {
     | '/vue'
     | '/docs/$'
     | '/showcases/analysis'
+    | '/showcases/charts'
     | '/showcases/collaboration'
+    | '/showcases/data-model'
     | '/showcases/data-tools'
     | '/showcases/formatting'
     | '/showcases/formula-assist'
@@ -402,7 +424,6 @@ export interface FileRouteTypes {
     | '/showcases/interoperability'
     | '/showcases/performance'
     | '/showcases/queries'
-    | '/showcases/recalculation'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/calculated-columns'
@@ -415,6 +436,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/stored-tables'
     | '/test/time-intelligence'
     | '/test/xlsx'
     | '/test/xlsx-loss'
@@ -431,7 +453,9 @@ export interface FileRouteTypes {
     | '/vue'
     | '/docs/$'
     | '/showcases/analysis'
+    | '/showcases/charts'
     | '/showcases/collaboration'
+    | '/showcases/data-model'
     | '/showcases/data-tools'
     | '/showcases/formatting'
     | '/showcases/formula-assist'
@@ -440,7 +464,6 @@ export interface FileRouteTypes {
     | '/showcases/interoperability'
     | '/showcases/performance'
     | '/showcases/queries'
-    | '/showcases/recalculation'
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/calculated-columns'
@@ -453,6 +476,7 @@ export interface FileRouteTypes {
     | '/test/islands'
     | '/test/model-axis'
     | '/test/prefetch'
+    | '/test/stored-tables'
     | '/test/time-intelligence'
     | '/test/xlsx'
     | '/test/xlsx-loss'
@@ -470,7 +494,9 @@ export interface RootRouteChildren {
   VueRoute: typeof VueRoute
   DocsSplatRoute: typeof DocsSplatRoute
   ShowcasesAnalysisRoute: typeof ShowcasesAnalysisRoute
+  ShowcasesChartsRoute: typeof ShowcasesChartsRoute
   ShowcasesCollaborationRoute: typeof ShowcasesCollaborationRoute
+  ShowcasesDataModelRoute: typeof ShowcasesDataModelRoute
   ShowcasesDataToolsRoute: typeof ShowcasesDataToolsRoute
   ShowcasesFormattingRoute: typeof ShowcasesFormattingRoute
   ShowcasesFormulaAssistRoute: typeof ShowcasesFormulaAssistRoute
@@ -479,7 +505,6 @@ export interface RootRouteChildren {
   ShowcasesInteroperabilityRoute: typeof ShowcasesInteroperabilityRoute
   ShowcasesPerformanceRoute: typeof ShowcasesPerformanceRoute
   ShowcasesQueriesRoute: typeof ShowcasesQueriesRoute
-  ShowcasesRecalculationRoute: typeof ShowcasesRecalculationRoute
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
   TestCalculatedColumnsRoute: typeof TestCalculatedColumnsRoute
@@ -492,6 +517,7 @@ export interface RootRouteChildren {
   TestIslandsRoute: typeof TestIslandsRoute
   TestModelAxisRoute: typeof TestModelAxisRoute
   TestPrefetchRoute: typeof TestPrefetchRoute
+  TestStoredTablesRoute: typeof TestStoredTablesRoute
   TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
   TestXlsxLossRoute: typeof TestXlsxLossRoute
@@ -572,11 +598,25 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ShowcasesAnalysisRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/showcases/charts': {
+      id: '/showcases/charts'
+      path: '/showcases/charts'
+      fullPath: '/showcases/charts'
+      preLoaderRoute: typeof ShowcasesChartsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/showcases/collaboration': {
       id: '/showcases/collaboration'
       path: '/showcases/collaboration'
       fullPath: '/showcases/collaboration'
       preLoaderRoute: typeof ShowcasesCollaborationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/showcases/data-model': {
+      id: '/showcases/data-model'
+      path: '/showcases/data-model'
+      fullPath: '/showcases/data-model'
+      preLoaderRoute: typeof ShowcasesDataModelRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/showcases/data-tools': {
@@ -633,13 +673,6 @@ declare module '@tanstack/solid-router' {
       path: '/showcases/queries'
       fullPath: '/showcases/queries'
       preLoaderRoute: typeof ShowcasesQueriesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/showcases/recalculation': {
-      id: '/showcases/recalculation'
-      path: '/showcases/recalculation'
-      fullPath: '/showcases/recalculation'
-      preLoaderRoute: typeof ShowcasesRecalculationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/showcases/spreadsheet': {
@@ -726,6 +759,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestPrefetchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/stored-tables': {
+      id: '/test/stored-tables'
+      path: '/test/stored-tables'
+      fullPath: '/test/stored-tables'
+      preLoaderRoute: typeof TestStoredTablesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/time-intelligence': {
       id: '/test/time-intelligence'
       path: '/test/time-intelligence'
@@ -766,7 +806,9 @@ const rootRouteChildren: RootRouteChildren = {
   VueRoute: VueRoute,
   DocsSplatRoute: DocsSplatRoute,
   ShowcasesAnalysisRoute: ShowcasesAnalysisRoute,
+  ShowcasesChartsRoute: ShowcasesChartsRoute,
   ShowcasesCollaborationRoute: ShowcasesCollaborationRoute,
+  ShowcasesDataModelRoute: ShowcasesDataModelRoute,
   ShowcasesDataToolsRoute: ShowcasesDataToolsRoute,
   ShowcasesFormattingRoute: ShowcasesFormattingRoute,
   ShowcasesFormulaAssistRoute: ShowcasesFormulaAssistRoute,
@@ -775,7 +817,6 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesInteroperabilityRoute: ShowcasesInteroperabilityRoute,
   ShowcasesPerformanceRoute: ShowcasesPerformanceRoute,
   ShowcasesQueriesRoute: ShowcasesQueriesRoute,
-  ShowcasesRecalculationRoute: ShowcasesRecalculationRoute,
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
   TestCalculatedColumnsRoute: TestCalculatedColumnsRoute,
@@ -788,6 +829,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestIslandsRoute: TestIslandsRoute,
   TestModelAxisRoute: TestModelAxisRoute,
   TestPrefetchRoute: TestPrefetchRoute,
+  TestStoredTablesRoute: TestStoredTablesRoute,
   TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,
   TestXlsxLossRoute: TestXlsxLossRoute,

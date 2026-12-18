@@ -73,9 +73,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/concepts/runtime-ownership/": [
     { after: "virtualization--scaled-scroll", picture: "virtual-scroll" },
   ],
-  "/docs/frameworks/lifecycle/": [
-    { after: "readiness-is-generation-scoped", picture: "generations" },
-  ],
+  "/docs/frameworks/lifecycle/": [{ after: "when-the-grid-is-ready", picture: "generations" }],
   "/docs/import-export/": [{ after: AFTER_LEAD, picture: "xlsx" }],
   "/docs/import-export/csv-and-tsv/": [
     { after: "output-and-injection-safety", picture: "csv-injection" },
@@ -87,7 +85,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     { after: "parts-sheetwrite-does-not-model", picture: "kept-parts" },
   ],
   "/docs/import-export/xlsx-import/": [
-    { after: "choose-an-import-contract", picture: "import-contracts" },
+    { after: "choose-how-to-import", picture: "import-contracts" },
   ],
   "/docs/features/worker-rendering/": [{ after: "how-it-works", picture: "worker-rendering" }],
   "/docs/features/accessibility/": [{ after: "the-sr-only-mirror", picture: "aria-mirror" }],
@@ -465,6 +463,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/analysis/pivot-tables/": [
+    { after: "define-a-pivot", picture: "pivot-flow" },
     {
       after: AFTER_LEAD,
       shot: {

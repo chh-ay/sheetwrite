@@ -1,12 +1,14 @@
 // XLSX backend contracts shared by core's XLSX bridge and the XLSX add-on.
 // No runtime values live here.
 
+import type { CheckedSnapshot } from "../snapshot-check.js";
 import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
 import type { DashboardExport } from "./dashboard.js";
+import type { DecodedStoredTable, StoredTable } from "./data-model.js";
 import type { ColumnarData } from "./data.js";
-import type { Workbook, WorkbookSnapshot } from "./document.js";
+import type { Workbook, WorkbookSnapshot, XlsxSourcePart } from "./document.js";
 import type { PowerQueryCodec } from "./query.js";
 import type { Store } from "./store.js";
 
@@ -22,7 +24,7 @@ export interface XlsxResourceLimits {
   maxEntryUncompressedBytes: number;
   /** Aggregate uncompressed ZIP entry bytes; defaults to 512 MiB. */
   maxTotalUncompressedBytes: number;
-  /** Retained opaque compressed payload bytes; defaults to 64 MiB. */
+  /** Compressed bytes of parts kept as they are; defaults to 64 MiB. */
   maxPreservedBytes: number;
   /** Uncompressed-to-compressed ratio for one ZIP entry; defaults to 100. */
   maxCompressionRatio: number;
@@ -69,7 +71,7 @@ export interface XlsxTableExportBackend {
 
 /**
  * Pluggable table import backend. Parses raw `.xlsx` bytes into the same
- * `ColumnarData` shape `fromCsv` returns, so host ingestion code can stay
+ * `ColumnarData` shape `fromCsv` returns, so your import code can stay
  * format-agnostic.
  */
 export interface XlsxTableImportBackend {
@@ -143,8 +145,8 @@ export interface XlsxWorkbookOptions {
   onWarning?: (warning: XlsxWorkbookWarning) => void;
   /**
    * Power Query translation for saved queries, such as `loadPowerQueryCodec()`
-   * from `@sheetwrite/queries`. Without it, import keeps query parts as opaque
-   * parts, and export writes them back only while `workbook.queries` is
+   * from `@sheetwrite/queries`. Without it, import keeps query parts as they
+   * are, and export writes them back only while `workbook.queries` is
    * unchanged since import.
    */
   powerQuery?: PowerQueryCodec;
@@ -246,7 +248,7 @@ export interface XlsxWorkbookExportContext {
   readonly calculatedColumns?: ReadonlyMap<string, readonly CellScalar[]>;
 }
 
-/** Optional backend contract for complete workbook XLSX interchange. */
+/** Optional backend for complete workbook XLSX import and export. */
 export interface XlsxWorkbookBackend {
   /** Short backend name; failures carry it in their `context.backend`. */
   name: string;
@@ -276,4 +278,34 @@ export interface XlsxWorkbookBackend {
    * @internal
    */
   verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
+  /**
+   * `fromXlsxWorkbookFile` for the grid's own File > Open, up to its last
+   * step. It resolves once the file is read; calling the result validates
+   * the snapshot the reader built (`checkBuiltWorkbookSnapshot`) and returns
+   * the check, so the store that loads the snapshot next does not validate
+   * every cell a second time. File > Open calls it and admits the check in
+   * one synchronous step. Sheetwrite calls this method; implementing it in
+   * your own backend is not supported.
+   *
+   * @internal
+   */
+  readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
+}
+
+/**
+ * Reads the rows of stored tables, the tables only Excel's data model holds,
+ * from the workbook's kept data model part. A store calls it each time it
+ * loads such a workbook.
+ */
+export interface XlsxModelStoreReader {
+  /**
+   * Reads the rows of `tables` from `part`, the kept `xl/model/item.data`:
+   * one entry per table, in the order of `tables`. Rejects with an error
+   * that says what could not be read.
+   */
+  decodeStoredTables(
+    part: XlsxSourcePart,
+    tables: readonly StoredTable[],
+    signal?: AbortSignal,
+  ): Promise<DecodedStoredTable[]>;
 }

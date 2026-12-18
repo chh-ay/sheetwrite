@@ -1,18 +1,18 @@
-import {
-  CELL_ERROR_CODES,
-  type CellValue,
-  type ChartView,
-  type DataValidationOperand,
-  type DataValidationRule,
-  type Range,
-  type SheetSnapshot,
-  type WorkbookSnapshot,
+import type {
+  CellValue,
+  ChartView,
+  DataValidationOperand,
+  DataValidationRule,
+  Range,
+  SheetSnapshot,
+  WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, rangeA1 } from "@sheetwrite/core/codec";
+import { CELL_ERROR_CODES, cellA1, rangeA1 } from "@sheetwrite/core/codec";
 
 import { areaA1 } from "./cell-reference.js";
 import {
-  chartDrawingParts,
+  type DrawingObject,
+  drawingParts,
   freePartName,
   type PivotChartData,
   writeCharts,
@@ -153,28 +153,12 @@ function validation_xml(
     formulas = [`"${list}"`];
   } else {
     type = condition.kind === "number" ? (condition.integer ? "whole" : "decimal") : condition.kind;
-    if (condition.comparison) {
-      operator = condition.comparison.operator;
-      formulas = (
-        "value" in condition.comparison
-          ? [condition.comparison.value]
-          : [condition.comparison.min, condition.comparison.max]
-      ).map(operand_text);
-    } else {
-      const bounds = [condition.min, condition.max].filter(
-        (value): value is number => value !== undefined,
-      );
-      if (bounds.length === 0) return null;
-      operator =
-        condition.min !== undefined && condition.max !== undefined
-          ? condition.min === condition.max
-            ? "equal"
-            : "between"
-          : condition.min !== undefined
-            ? "greaterThanOrEqual"
-            : "lessThanOrEqual";
-      formulas = (operator === "equal" ? bounds.slice(0, 1) : bounds).map(String);
-    }
+    const comparison = condition.comparison;
+    if (!comparison) return null;
+    operator = comparison.operator;
+    formulas = ("value" in comparison ? [comparison.value] : [comparison.min, comparison.max]).map(
+      operand_text,
+    );
   }
   const texts = [
     ["error", rule.helpText, 255],
@@ -543,6 +527,7 @@ function append_sheet_relationships(
   pivot_charts: ReadonlyMap<string, PivotChartData> | undefined,
   cell_charts: ReadonlyMap<string, ChartView> | undefined,
   slicers: SheetSlicerWrite | undefined,
+  pictures: readonly DrawingObject[],
 ): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
   let comments: Uint8Array | undefined;
   let vml: Uint8Array | undefined;
@@ -636,11 +621,12 @@ function append_sheet_relationships(
   });
   const chart_parts: ZipPart[] = charts?.parts ?? [];
   const chart_overrides: ContentTypeOverride[] = charts?.overrides ?? [];
-  // Slicer and timeline shapes share the drawing with the charts.
-  const drawn = [...(charts?.charts ?? []), ...(slicers?.shapes ?? [])];
-  if (drawn.length > 0 && !hook?.appendCharts?.(sheet, drawn)) {
+  // Pictures, charts and slicer and timeline shapes share one drawing, in
+  // the order Sheetwrite draws them: pictures under charts under slicers.
+  const drawn = [...pictures, ...(charts?.charts ?? []), ...(slicers?.shapes ?? [])];
+  if (drawn.length > 0 && !hook?.appendDrawingObjects?.(sheet, drawn)) {
     const drawing_part = freePartName(`xl/drawings/sheetwrite-drawing${sheet_number}`, kept_parts);
-    const drawing = chartDrawingParts(drawing_part, drawn, context);
+    const drawing = drawingParts(drawing_part, drawn, context);
     chart_parts.push(...drawing.parts);
     chart_overrides.push(drawing.override);
     const id = `rId${next_relationship_id++}`;
@@ -730,6 +716,8 @@ export function* writeSheet(
   slicers?: SheetSlicerWrite,
   /** The resolved view of each chart over cells, whose points the chart part caches. */
   cellCharts?: ReadonlyMap<string, ChartView>,
+  /** The sheet's pictures, in drawing order, drawn under its charts. */
+  pictures: readonly DrawingObject[] = [],
 ): Generator<Uint8Array, SheetWriteResult> {
   const by_row = index_sheet_rows(sheet);
   const spilled_errors = add_spill_values(sheet, by_row, spills, context);
@@ -783,6 +771,7 @@ export function* writeSheet(
     pivotCharts,
     cellCharts,
     slicers,
+    pictures,
   );
   // CT_Worksheet ends with `<extLst>`, after `<tableParts>`. Excel writes the
   // conditional formats' extension before slicers and timelines.

@@ -6,6 +6,7 @@ import {
   fitsViewport,
   focusAt,
   nextFrames,
+  resizeViewport,
   screenshotPixels,
   tabKey,
   test,
@@ -457,7 +458,7 @@ test("the Data tab creates a list rule from another sheet and runs the query com
   const refresh_all = ribbon.getByRole("button", { name: "Refresh All", exact: true });
   await refresh_all.focus();
   await refresh_all.press("Enter");
-  const status = page.locator(".sheetwrite-action-status");
+  const status = page.locator(".sheetwrite-notice-message").last();
   await expect(status).toHaveText("Queries refreshed.");
   const queries = ribbon.getByRole("button", { name: "Queries & Connections", exact: true });
   await queries.focus();
@@ -740,14 +741,15 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
 
   // A long line scrolls with the caret, as in Excel: the cell editor shows no
   // horizontal scrollbar, so it stays one cell high and is sized without
-  // reading its layout.
+  // reading its layout. The editor grows over the cells beside it up to the
+  // grid's edge, so the line is wider than the whole grid.
   await select(page, "G3");
   await page.keyboard.press("F2");
   await cell_editor.fill("Short");
   const one_line_height = await cell_editor.evaluate(
     (field) => field.getBoundingClientRect().height,
   );
-  await cell_editor.fill("A line far wider than its cell ".repeat(8));
+  await cell_editor.fill("A line far wider than its cell ".repeat(16));
   await cell_editor.press("End");
   // Typing reveals the caret in every engine; WebKit does not scroll for End alone.
   await page.keyboard.type(".");
@@ -760,9 +762,9 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
   await cell_editor.press("Escape");
   expect(await formula_in_g3()).toBe(source);
 
-  // F2 on a cell holding a line wider than the cell opens with the caret at
+  // F2 on a cell holding a line wider than the grid opens with the caret at
   // the end in view, in every engine. G4 is this test's scratch cell.
-  const long_entry = "A stored line far wider than its cell ".repeat(6).trim();
+  const long_entry = "A stored line far wider than its cell ".repeat(12).trim();
   await select(page, "G4");
   await page.keyboard.press("F2");
   await cell_editor.fill(long_entry);
@@ -1149,7 +1151,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     await dialog.getByRole("button", { name: "OK", exact: true }).click();
     await expect(dialog).toHaveCount(0);
   }
-  await page.setViewportSize({ width: 1_600, height: 900 });
+  // Its resize event must arrive before Find's Within list opens, or it closes the list.
+  await resizeViewport(page, { width: 1_600, height: 900 });
 
   // Find's Options and Find All search the workbook from Excel's Alt access
   // keys (Option on a Mac), and a result goes to its sheet.
@@ -1278,6 +1281,35 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   await expect
     .poll(() => page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getFocusCellStyle().bold))
     .toBe(true);
+});
+
+test("a warning whose list scrolls keeps the list as a Tab stop, so the keyboard can scroll it @portability", async ({
+  page,
+  browserName: browser_name,
+}) => {
+  await open(page);
+  // More lines than the list's eight show.
+  const lost = 14;
+  await page.evaluate((count) => {
+    void window.__sheetwriteSpreadsheetGrid?.confirmXlsxExport(
+      Array.from({ length: count }, (_, index) => ({
+        code: "unsupported-feature" as const,
+        message: `Feature ${index}`,
+        lost: `Feature ${index}`,
+      })),
+    );
+  }, lost);
+  const warning = page.getByRole("alertdialog", { name: "Export XLSX" });
+  const lines = warning.getByRole("list");
+  await expect(lines.getByRole("listitem")).toHaveCount(lost);
+  await warning.getByRole("button", { name: "Close Export XLSX" }).focus();
+  const tab = tabKey(browser_name);
+  await page.keyboard.press(tab);
+  await expect(lines).toBeFocused();
+  await page.keyboard.press(tab);
+  await expect(warning.getByRole("button", { name: "Export", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
 });
 
 test("Format Cells keeps each tab's rows at the top: the tallest tab's height leaves its space below them @portability", async ({
@@ -1641,11 +1673,14 @@ async function walk_name_and_chart_steps(page: Page, how: SalesSelection): Promi
     window.__sheetwriteSpreadsheetGrid?.getCharts().map((chart) => ({
       kind: chart.kind,
       series: chart.series.map((series) => ({
-        values: series.values === "#REF!" ? null : series.values.start.col,
+        values:
+          series.values !== "#REF!" && "start" in series.values ? series.values.start.col : null,
         categories:
-          series.categories === undefined || series.categories === "#REF!"
-            ? null
-            : series.categories.start.col,
+          series.categories !== undefined &&
+          series.categories !== "#REF!" &&
+          "start" in series.categories
+            ? series.categories.start.col
+            : null,
       })),
     })),
   );
@@ -1653,14 +1688,19 @@ async function walk_name_and_chart_steps(page: Page, how: SalesSelection): Promi
 }
 
 /**
- * The Theme control: Blue sets Theme.accent and the code shows it; Compact and
- * Square set the density and radius tokens the shell reads.
+ * The Theme control: Blue sets Theme.accent and the selection outline, and the
+ * code shows both; Compact and Square set the density and radius tokens the
+ * shell reads.
  */
 async function walk_theme_control(page: Page, touch: boolean): Promise<void> {
   const press = (locator: Locator) => (touch ? locator.tap() : locator.click());
   const code = page.getByTestId("spreadsheet-theme-code");
   await press(page.getByRole("group", { name: "Accent" }).getByRole("button", { name: "Blue" }));
   await expect(code).toContainText(/accent: "#(0f6cbd|62abf5)"/);
+  await expect(code).toContainText(/selectionBorder: "#(0f6cbd|62abf5)"/);
+  await expect
+    .poll(() => page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getTheme().selectionBorder))
+    .toMatch(/^#(0f6cbd|62abf5)$/);
   await press(
     page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" }),
   );
@@ -1844,9 +1884,10 @@ test("Format Legend moves the legend to Top Right and deletes an entry", async (
   await open(page, 1_440, 900);
   await insert_sales_chart(page);
   const chart = page.locator("[data-chart-id]").first();
+  // The chart is selected before its SVG renderer arrives and draws it, so
+  // wait for the legend: one entry per series, Units and Revenue.
   const items = chart.locator(".sheetwrite-chart-legend-item");
-  const count = await items.count();
-  expect(count).toBeGreaterThan(0);
+  await expect(items).toHaveText(["Units", "Revenue"]);
 
   await chart.getByRole("button", { name: "Chart Elements" }).click();
   await page
@@ -1873,7 +1914,7 @@ test("Format Legend moves the legend to Top Right and deletes an entry", async (
     .locator(".sheetwrite-panel-check input")
     .last()
     .uncheck();
-  await expect(items).toHaveCount(count - 1);
+  await expect(items).toHaveText(["Units"]);
 });
 
 test("the try steps: a named range, a Date and Revenue line chart, dates through Format Cells, Row Above, and the theme control", async ({

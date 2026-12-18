@@ -15,6 +15,50 @@ export const MOVED_HEADINGS: Readonly<Record<string, Readonly<Record<string, str
       "/docs/concepts/documents-and-operations/#document-protocol-and-storage-transactions",
     "cell-values": "/docs/concepts/documents-and-operations/#cell-values",
   },
+  "/docs/import-export/xlsx-import/": {
+    "choose-an-import-contract": "/docs/import-export/xlsx-import/#choose-how-to-import",
+  },
+  "/docs/frameworks/lifecycle/": {
+    "pick-the-ownership-model": "/docs/frameworks/lifecycle/#choose-a-component",
+    "readiness-is-generation-scoped": "/docs/frameworks/lifecycle/#when-the-grid-is-ready",
+    "controlled-values-do-not-reset-the-document":
+      "/docs/frameworks/lifecycle/#which-props-replace-the-grid",
+    "transactions-and-persistence": "/docs/frameworks/lifecycle/#saving-changes",
+    "initialization-failures": "/docs/frameworks/lifecycle/#when-sheetwrite-fails-to-start",
+  },
+  "/docs/frameworks/react/": { "mount-a-grid": "/docs/frameworks/react/#show-a-grid" },
+  "/docs/frameworks/vue/": { "mount-a-grid": "/docs/frameworks/vue/#show-a-grid" },
+  "/docs/frameworks/svelte/": { "mount-a-grid": "/docs/frameworks/svelte/#show-a-grid" },
+  "/docs/frameworks/vanilla/": { "mount-a-grid": "/docs/frameworks/vanilla/#show-a-grid" },
+  "/docs/start/engine-families/": {
+    "the-families": "/docs/start/engine-families/#what-each-family-holds",
+    "preload-families": "/docs/start/engine-families/#load-families-up-front",
+  },
+  "/docs/start/installation/": {
+    "server-rendered-host-boundaries": "/docs/start/installation/#server-rendered-apps",
+    "engine-families": "/docs/start/installation/#formulas-that-load-on-demand",
+    "failure-ui-and-retries": "/docs/start/installation/#when-sheetwrite-fails-to-start",
+    "optional-feature-assets": "/docs/start/installation/#optional-features",
+  },
+  "/docs/features/grid/context-menu/": {
+    "host-owned-menu": "/docs/features/grid/context-menu/#your-own-menu",
+  },
+  "/docs/features/grid/toolbar-and-ribbon/": {
+    "host-owned-command-state":
+      "/docs/features/grid/toolbar-and-ribbon/#command-state-for-your-own-controls",
+  },
+  "/docs/concepts/calculation-engine/": {
+    "one-engine-loaded-by-family": "/docs/concepts/calculation-engine/#one-engine-loaded-in-parts",
+  },
+  "/docs/features/data/persistence/": {
+    "what-your-host-implements": "/docs/features/data/persistence/#what-your-app-implements",
+    "document-state-and-session-state":
+      "/docs/features/data/persistence/#what-a-snapshot-saves-and-what-it-does-not",
+  },
+  "/docs/features/formulas/authoring-and-references/": {
+    "scalars-coercion-and-errors":
+      "/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors",
+  },
   "/docs/performance/benchmark-protocol/": {
     "release-comparison": "/docs/performance/release-comparison/",
   },

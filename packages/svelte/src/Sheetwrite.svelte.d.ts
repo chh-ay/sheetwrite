@@ -22,6 +22,6 @@ interface SheetwriteComponent {
   z_$$bindings?: "grid";
 }
 
-/** Owns a sheet derived from `columns` and `defaultRows`. Bind `grid` for imperative access; it clears on reset or unmount. */
+/** Owns a sheet derived from `columns` and `defaultRows`. Bind `grid` to call its methods; it clears on reset or unmount. */
 declare const Sheetwrite: SheetwriteComponent;
 export default Sheetwrite;

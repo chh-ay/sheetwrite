@@ -1,5 +1,6 @@
 ---
 title: Dashboards
+headTitle: Spreadsheet dashboards with slicers
 description: "Arrange pivots, slicers, PivotCharts and KPI cards on a dashboard sheet with a grid layout that is saved, undone and synchronized."
 ---
 
@@ -49,7 +50,7 @@ Without it, a dashboard sheet is still document data: snapshots, undo, sync, XLS
 
 ## Add a dashboard
 
-**Insert › Dashboard › New Dashboard** adds a dashboard sheet named `Dashboard1`, `Dashboard2`, and so on, and shows it. Hosts can do the same with `grid.actions.newDashboard()`, or choose the name:
+**Insert › Dashboard › New Dashboard** adds a dashboard sheet named `Dashboard1`, `Dashboard2`, and so on, and shows it. Your code can do the same with `grid.actions.newDashboard()`, or choose the name:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 grid.addSheet({ name: "Report", kind: "dashboard" });
@@ -117,7 +118,7 @@ const snapshot: WorkbookSnapshot = {
   ],
 };
 
-const store = SheetwriteStore.fromSnapshot(snapshot);
+using store = SheetwriteStore.fromSnapshot(snapshot); // freed at the end of the scope
 
 store.setDashboardItem("dash", {
   id: "sales",
@@ -133,8 +134,6 @@ store.setDashboardItem("dash", {
   field: { table: "orders", column: "region" },
   selected: ["East"],
 });
-
-store.dispose();
 ```
 
 | Field | Meaning |
@@ -207,7 +206,7 @@ The dashboard itself, with its items, pivots and charts, is saved in the Sheetwr
 
 ## Undo and collaboration
 
-`setDashboardItem` (insert or replace by ID) and `removeDashboardItem` are document operations. Each change is one undo step, and it is saved and synchronized like other sheet metadata. A slicer selection is a change of its item, so it is saved too, as Excel saves slicer state. Two concurrent changes to the same item conflict, and so do two concurrent items whose boxes overlap. A version-history restore brings the items and pivots of a dashboard back in place.
+`setDashboardItem` (insert or replace by ID) and `removeDashboardItem` are document operations. Each change is one undo step, and it is saved and synchronized like other sheet settings. A slicer selection is a change of its item, so it is saved too, as Excel saves slicer state. Two concurrent changes to the same item conflict, and so do two concurrent items whose boxes overlap. A version-history restore brings the items and pivots of a dashboard back in place.
 
 | Store method | Result |
 | --- | --- |

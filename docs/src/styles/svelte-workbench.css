@@ -33,19 +33,6 @@
   overflow: visible;
 }
 
-/* Connection switch. The shared stage paints the online primary action; the
-   page adds the offline variant and the busy state. */
-.sw-svw-chrome .sw-svw-toggle[aria-checked="false"] {
-  border-color: var(--sw-warning);
-  background: var(--sw-warning);
-  color: var(--sw-accent-ink);
-}
-
-.sw-svw-chrome .sw-svw-toggle[aria-checked="false"]:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--sw-warning) 78%, var(--sw-fg-strong));
-  background: color-mix(in srgb, var(--sw-warning) 78%, var(--sw-fg-strong));
-}
-
 /* Queue depth reads as one line: the count is the fact, the label explains it.
    Alignment stays with the shared rule, which drops to the start on narrow
    screens. */
@@ -284,63 +271,14 @@
 
 /* ---- Rail actions ------------------------------------------------------- */
 
-.sw-svw-mission > button,
-.sw-svw-actions button,
-.sw-svw-conflict button {
-  display: inline-flex;
-  min-height: 2.125rem;
-  gap: var(--sw-space-1);
-  align-items: center;
-  justify-content: center;
-  padding-inline: var(--sw-space-3);
-  border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius);
-  background: var(--sw-surface-2);
-  color: var(--sw-fg);
-  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    border-color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    background var(--sw-motion-fast) var(--sw-motion-decelerate),
-    color var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-/* The mission action is the rail's one clear next step: full width, accent
-   outline, never competing with the connection switch for the filled accent. */
 .sw-svw-mission > button {
   width: 100%;
   margin-top: var(--sw-space-1);
-  border-color: color-mix(in srgb, var(--sw-accent) 52%, var(--sw-border-strong));
-  background: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-1));
-  color: var(--sw-accent-strong);
 }
 
-.sw-svw-mission > button:hover:not(:disabled) {
-  border-color: var(--sw-accent);
-  background: color-mix(in srgb, var(--sw-accent) 20%, var(--sw-surface-1));
-}
-
-.sw-svw-actions button:hover:not(:disabled) {
-  border-color: var(--sw-accent);
-  background: color-mix(in srgb, var(--sw-accent) 10%, var(--sw-surface-1));
-  color: var(--sw-accent-strong);
-}
-
-.sw-svw
-  :is(
-    .sw-svw-mission > button,
-    .sw-svw-actions button,
-    .sw-svw-conflict button,
-    .sw-svw-tools summary
-  ):focus-visible {
+.sw-svw .sw-svw-tools summary:focus-visible {
   outline: 2px solid var(--sw-accent);
   outline-offset: 2px;
-}
-
-.sw-svw :is(.sw-svw-mission button, .sw-svw-actions button, .sw-svw-conflict button):disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 /* ---- Durable outbox ----------------------------------------------------- */
@@ -504,17 +442,6 @@
   font: var(--sw-text-caption) / 1.5 var(--sw-font-body);
 }
 
-.sw-svw-conflict button {
-  border-color: var(--sw-warning);
-  background: var(--sw-warning);
-  color: var(--sw-accent-ink);
-}
-
-.sw-svw-conflict button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--sw-warning) 78%, var(--sw-fg-strong));
-  background: color-mix(in srgb, var(--sw-warning) 78%, var(--sw-fg-strong));
-}
-
 /* ---- Recovery scenarios ------------------------------------------------- */
 
 .sw-svw-tools summary {
@@ -558,18 +485,6 @@
   flex: 1 1 9rem;
 }
 
-.sw-svw-actions button[data-variant="quiet"] {
-  border-color: transparent;
-  background: transparent;
-  color: var(--sw-fg-muted);
-}
-
-.sw-svw-actions button[data-variant="quiet"]:hover:not(:disabled) {
-  border-color: var(--sw-border);
-  background: var(--sw-surface-2);
-  color: var(--sw-fg);
-}
-
 /* ---- Narrow screens ----------------------------------------------------- */
 
 @media (max-width: 48rem) {
@@ -606,13 +521,5 @@
     flex-wrap: wrap;
     overflow-x: visible;
     row-gap: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sw-svw-mission > button,
-  .sw-svw-actions button,
-  .sw-svw-conflict button {
-    transition: none;
   }
 }

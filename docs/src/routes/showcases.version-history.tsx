@@ -27,6 +27,7 @@ export const Route = createFileRoute("/showcases/version-history")({
     meta: pageMeta(
       "Version history — Sheetwrite showcases",
       "Edit a shared budget with a teammate, save named versions, compare a version with the current document by author, and restore a range or a sheet.",
+      "/showcases/version-history/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
@@ -69,11 +70,11 @@ function VersionHistoryShowcase() {
           Snippet: VersionHistorySnippet,
           source: VersionHistorySnippetSource,
         }}
-        eyebrow="Collaboration"
+        eyebrow="Versions"
         facts={[
           { label: "Authors", value: `${authorName(YOU)}, ${authorName(SAM)}` },
           { label: "Starts from", value: BASELINE_NAME },
-          { label: "Entry point", value: "@sheetwrite/core/history", code: true },
+          { label: "Import from", value: "@sheetwrite/core/history", code: true },
         ]}
         guide={{
           href: "/docs/features/data/persistence/#opt-in-version-archives",

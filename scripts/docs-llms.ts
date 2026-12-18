@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 
 import { formatTokens } from "../docs/src/lib/grid-result.js";
 import {
@@ -9,7 +9,7 @@ import {
   navigationPages,
 } from "../docs/src/lib/navigation.js";
 import { sectionCardsMarkdown } from "../docs/src/lib/section-cards.js";
-import { SITE_URL } from "../docs/src/lib/seo.js";
+import { markdownTwinPath, SITE_URL } from "../docs/src/lib/seo.js";
 import { entryLabel, entrySlug, routeForContentPath } from "./docs-paths.js";
 import { fenceBlocks } from "./markdown-fences.js";
 import type { ApiEntryPoint, ApiExport, ApiPackage, PublicApiManifest } from "./public-api.js";
@@ -20,20 +20,25 @@ import type { ApiEntryPoint, ApiExport, ApiPackage, PublicApiManifest } from "./
  * - `llms.txt` is the curated, task-based index an agent reads first.
  * - `llms-full.txt` is the readable text of every authored guide plus every
  *   public API declaration, so an agent can answer without parsing site HTML.
+ * - Every docs page has a Markdown copy beside its HTML (`markdownTwinPath`),
+ *   the same readable text for that one page; the index links these copies.
  *
  * Both files come from the authored Markdown/MDX under
  * `docs/src/content/docs` and from the compiler-verified public API manifest.
  * Presentation markup, copy controls, and page metadata are never copied
  * through: API declarations come from the manifest, and the generator-owned
  * pages (API reference pages, formula/compatibility tables, the performance
- * evidence page) are linked as HTML from the index instead of being dumped as
- * prose. The caller passes its in-memory generated file list, which is the
+ * evidence page) are linked from the index, through their Markdown copies,
+ * instead of being repeated in the full text. The caller passes its in-memory generated file list, which is the
  * authoritative set of generator-owned pages, so this module never guesses
  * which page the generator owns and never reads a stale generated page.
  */
 const LLMS_SITE_BASE = SITE_URL;
 const LLMS_INDEX_PATH = "docs/public/llms.txt";
 export const LLMS_FULL_PATH = "docs/public/llms-full.txt";
+/** The Markdown copies go under the site's public folder, at each page's address. */
+export const MARKDOWN_TWIN_ROOT = "docs/public";
+const FORMULA_TABLE_ROOT = "docs/src/generated/formula-tables";
 
 const content_root = "docs/src/content/docs";
 
@@ -50,17 +55,24 @@ export interface LlmsGeneratedFile {
 }
 
 const SITE_SUMMARY =
-  "Sheetwrite is a framework-agnostic, high-performance spreadsheet grid: a canvas grid backed by a Rust/WASM columnar engine, with an imperative core and React, Vue, and Svelte adapters.";
+  "Sheetwrite is an Excel-compatible spreadsheet for web apps, not a data grid with formulas added on: a formula engine checked against Excel, a deep XLSX round trip, pivot tables, the data model with DAX measures, charts and dashboards, a canvas grid for millions of rows, collaboration and version history. It runs headless in Node, Deno, Bun and Cloudflare Workers, has React, Vue and Svelte adapters, and is MIT licensed.";
 
 /** What an agent needs before it can pick an entry point without inventing one. */
 const AGENT_WORKFLOW: readonly string[] = [
   "Choose one base package for your framework: `@sheetwrite/core` for vanilla, or `@sheetwrite/react`, `@sheetwrite/vue`, or `@sheetwrite/svelte`. Adapters bring core and the WebAssembly engine transitively and expose a package-local `styles.css`. Add optional feature packages, such as `@sheetwrite/xlsx`, only when the relevant guide requires them.",
   "Initialize the runtime before mounting a grid. The imperative core awaits `initSheetwrite()` once per document; framework components initialize WebAssembly automatically after client mount, so server-rendered hosts need a client-only boundary.",
-  'Every function, pivot table and data model computes with the one engine, `@sheetwrite/wasm`. Its function families load on demand: a formula whose family has not arrived shows `#GETTING_DATA` and recalculates when it does. To load families up front, use `await initSheetwrite({ engine: { preload: "all" } })` or `await loadEngineFamilies(["finance"])`. Read Engine families and Formula functions before you use a function.',
+  'Check the runtime floor (Installation › Supported browsers): Chrome and Edge 140, Firefox 133, Safari 18.2, Node 26, Bun 1.4.5. On an older runtime `initSheetwrite()` rejects, before it downloads the engine, with a `SheetwriteError` whose `code` is `"unsupported-runtime"`; retrying does not help, so show the supported versions instead.',
+  'On Cloudflare Workers, and in Node 26, Deno 2 and Bun when every family should be compiled up front, start the engine with `import { engineModules } from "@sheetwrite/wasm/modules"` and `await initSheetwrite({ source: engineModules })`; no `.wasm` file is fetched. `bun build --compile` embeds every `.wasm` file, so the executable runs without Bun or `node_modules`. Browsers and bundlers use the default start.',
+  "The `.wasm` files have their own subpaths: `@sheetwrite/wasm/engine.wasm`, `@sheetwrite/wasm/families/<name>.wasm`, `@sheetwrite/wasm/history.wasm` and `@sheetwrite/queries/wasm`. The 0.7 paths `@sheetwrite/wasm/wasm` and `@sheetwrite/wasm/history/wasm` are gone (Upgrade to 0.8.0).",
+  'Every function, pivot table and data model computes with the one engine, `@sheetwrite/wasm`. Its function families load on demand: a formula whose family has not arrived shows `#GETTING_DATA` and recalculates when it does. To load families up front, use `await initSheetwrite({ engine: { preload: "all" } })` or `await loadEngineFamilies(["finance"])`. Read Formulas that load on demand and Formula functions before you use a function.',
   "Formulas follow the documented Excel rules, not assumptions: `OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY` and `NOW` are volatile and recalculate after each edit; space is the intersection operator, a parenthesized comma list is a union, and `Jan:Mar!B2` is a 3-D reference; a circular reference shows `#CYCLE!` unless the workbook turns on iterative calculation, a document setting that snapshots and XLSX files keep.",
-  "Built-in chrome is opt-in: `config` shows the toolbar and `config: { ribbon: true }` shows the Excel-style ribbon. XLSX import and export need `@sheetwrite/xlsx` and `initSheetwrite({ addons: [xlsxAddon()] })`; workbook import keeps parts Sheetwrite does not model and writes them back on save.",
-  "The host owns the document. Sheetwrite never mutates host rows, so read Runtime ownership and Adapter lifecycle before choosing `defaultRows` seeding or explicit `workbook` plus `data`/`datasource` ownership.",
-  "Readiness is generation-scoped: adapters publish `{ grid, generation, reason }` with reason `initial`, `input-reset`, or `renderer-reset`, and replacing reset-bound inputs replaces the grid. Destroy the grid when its host element's lifetime ends.",
+  "The built-in toolbar and ribbon are opt-in: `config` shows the toolbar and `config: { ribbon: true }` shows the Excel-style ribbon. XLSX import and export need `@sheetwrite/xlsx` and `initSheetwrite({ addons: [xlsxAddon()] })`; workbook import keeps parts Sheetwrite does not model and writes them back on save.",
+  'Links open as in Excel: the default `hyperlinkActivation: "open"` opens an `https:` or `mailto:` link in a new tab with `noopener,noreferrer` and goes to a link into the workbook; no other scheme is ever opened. `preventDefault()` on the `hyperlink-activate` event stops it, and `"event-only"`, `"internal-navigation"` or `"disabled"` change it.',
+  "Your app owns the document. Sheetwrite never changes your own row objects, so read Runtime ownership and Grid lifecycle before choosing between `defaultRows` and an explicit `workbook` plus `data` or `datasource`.",
+  "The framework components report each new grid as `{ grid, generation, reason }`, with reason `initial`, `input-reset` or `renderer-reset`; changing a prop that resets the grid creates a new one. Destroy the grid when its element leaves the page.",
+  "`Grid` and `SheetwriteStore` are `Disposable`: in a scope that owns one, declare it with `using` (`using store = new SheetwriteStore(workbook, options)`) and it is freed at the end of the scope, also when the scope throws.",
+  "To read resolved values without loading a whole range into arrays, iterate `store.cellValues(range)`: it yields `{ row, col, value }` row by row, reads 4,096 rows at a time, and stops reading once `.filter()`, `.map()` or `.take()` have enough. For a full read into arrays, `getDataWindow` is faster.",
+  'A grid in a shadow root needs the stylesheet adopted by that root: `import sheetwrite from "@sheetwrite/core/styles.css" with { type: "css" }` gives a `CSSStyleSheet` for `root.adoptedStyleSheets` (Styles and themes). Where CSS module scripts are not supported, add a `<link rel="stylesheet">` inside the root.',
   "Verify every symbol, option, event, and error code against the public API declarations in `llms-full.txt` or the generated API pages before using it. Anything absent from those declarations is not public API.",
   "Recover through typed errors with stable codes (Error handling), and read Compatibility and limits before claiming Excel, Google Sheets, LibreOffice, or OpenFormula parity.",
 ];
@@ -83,7 +95,7 @@ interface GeneratedInventory {
   readonly pages: readonly GeneratedPage[];
 }
 
-/** Both endpoints, exactly as the docs pipeline must write them. */
+/** Both endpoints and every page's Markdown copy, exactly as the docs pipeline must write them. */
 export async function expectedLlmsFiles(
   manifest: PublicApiManifest,
   repositoryRoot: string,
@@ -101,7 +113,110 @@ export async function expectedLlmsFiles(
       path: join(repositoryRoot, LLMS_FULL_PATH),
       content: render_full_text(manifest, documents, version),
     },
+    ...(await markdown_twins(repositoryRoot, documents, generatedFiles)),
   ];
+}
+
+function twin_url(route: string): string {
+  return site_url(markdownTwinPath(route));
+}
+
+/** The Markdown copy of every docs page, authored and generated. */
+async function markdown_twins(
+  repository_root: string,
+  documents: readonly AuthoredDocument[],
+  generated_files: readonly LlmsGeneratedFile[],
+): Promise<LlmsFile[]> {
+  const document_root = join(repository_root, content_root);
+  const table_root = join(repository_root, FORMULA_TABLE_ROOT);
+  const tables = new Map(
+    generated_files.flatMap((file) =>
+      file.path.startsWith(`${table_root}${sep}`) && file.content !== undefined
+        ? [[basename(file.path, ".html"), file.content] as const]
+        : [],
+    ),
+  );
+  const generated_pages = await Promise.all(
+    generated_files
+      .filter((file) => file.path.startsWith(`${document_root}${sep}`) && /\.mdx?$/.test(file.path))
+      .map(async (file): Promise<AuthoredDocument> => {
+        const { data, body } = parse_frontmatter(
+          file.content ?? (await readFile(file.path, "utf8")),
+        );
+        const route = routeForContentPath(document_root, file.path);
+        return {
+          route,
+          title: data.get("title") ?? route,
+          description: data.get("description") ?? "",
+          body,
+        };
+      }),
+  );
+  const pages = [...documents, ...generated_pages];
+  const descriptions = new Map(pages.map((page) => [page.route, page.description]));
+  return pages.map((page) => ({
+    path: join(repository_root, MARKDOWN_TWIN_ROOT, markdownTwinPath(page.route)),
+    content: render_twin(page, descriptions, tables),
+  }));
+}
+
+/** One page's Markdown copy: its title, description, web address and readable text. */
+function render_twin(
+  page: AuthoredDocument,
+  descriptions: ReadonlyMap<string, string>,
+  tables: ReadonlyMap<string, string>,
+): string {
+  const body = page.body
+    .replace(/<div class="sw-section-cards"><\/div>/g, () =>
+      sectionCardsMarkdown(page.route, (href) => descriptions.get(href), site_url),
+    )
+    .replace(
+      /<FormulaReference family="([^"]+)">\s*<\/FormulaReference>/g,
+      (match, family: string) => {
+        const table = tables.get(family);
+        return table === undefined ? match : formula_table_markdown(table);
+      },
+    );
+  return [
+    `# ${page.title}`,
+    "",
+    ...(page.description.length === 0 ? [] : [`> ${page.description}`, ""]),
+    `Web page: ${site_url(page.route)}`,
+    "",
+    convert_document_body(body),
+    "",
+  ].join("\n");
+}
+
+const TABLE_ROW = /<tr\b[^>]*>([\s\S]*?)<\/tr>/g;
+const TABLE_CELL = /<td\b[^>]*>([\s\S]*?)<\/td>/g;
+const INDEX_ITEM =
+  /<li data-formula-name="[^"]*"><a href="([^"]+)">([^<]+)<\/a><span>([\s\S]*?)<\/span><\/li>/g;
+
+/** Markup as text, without the spaces `strip_tags` puts where tags were. */
+function tag_free(markup: string): string {
+  return plain_text(markup.replace(/<[^>]*>/g, ""));
+}
+
+/**
+ * A formula table (a family's functions, or the A to Z index) as a Markdown
+ * list: each function's syntax or name, linked to its page, and what it does.
+ */
+function formula_table_markdown(table_html: string): string {
+  const items: string[] = [];
+  for (const [, row = ""] of table_html.matchAll(TABLE_ROW)) {
+    const [syntax_cell = "", summary_cell = ""] = [...row.matchAll(TABLE_CELL)].map(
+      ([, cell = ""]) => cell,
+    );
+    const syntax = /<code\b[^>]*>([\s\S]*?)<\/code>/.exec(syntax_cell)?.[1];
+    const href = /<a href="([^"]+)"/.exec(syntax_cell)?.[1];
+    if (syntax === undefined || href === undefined) continue;
+    items.push(`- [\`${tag_free(syntax)}\`](${absolute_url(href)}): ${tag_free(summary_cell)}`);
+  }
+  for (const [, href = "", name = "", summary = ""] of table_html.matchAll(INDEX_ITEM)) {
+    items.push(`- [${tag_free(name)}](${absolute_url(href)}): ${tag_free(summary)}`);
+  }
+  return items.join("\n");
 }
 
 function site_url(route: string): string {
@@ -135,6 +250,7 @@ function parse_frontmatter(source: string): { data: ReadonlyMap<string, string>;
  * Split the generator's expected files into the pages the index links as HTML
  * (generated reference material) and the API index page. Entry and symbol pages
  * are skipped: their declarations are reproduced from the manifest instead.
+ * Function pages are skipped too: each family page lists its functions.
  */
 async function generated_inventory(
   repository_root: string,
@@ -143,11 +259,14 @@ async function generated_inventory(
   const document_root = join(repository_root, content_root);
   const api_root = join(document_root, "api");
   const api_index_path = join(api_root, "index.md");
+  // A function's page sits in its family's folder; the family page, listed, links each one.
+  const function_page_roots = join(document_root, "reference", "formula-functions");
   const pages: GeneratedPage[] = [];
   let index_page: GeneratedPage | undefined;
   for (const file of generated_files) {
     if (!file.path.startsWith(`${document_root}${sep}`) || !/\.mdx?$/.test(file.path)) continue;
     if (file.path !== api_index_path && file.path.startsWith(`${api_root}${sep}`)) continue;
+    if (dirname(file.path).startsWith(`${function_page_roots}${sep}`)) continue;
     const page = await generated_page(repository_root, file);
     if (file.path === api_index_path) index_page = page;
     else pages.push(page);
@@ -268,6 +387,7 @@ function render_index(
     "## Full text",
     "",
     `- [llms-full.txt](${site_url("/llms-full.txt")}): every authored guide plus every public API declaration in one plain-text file. Fetch this when you need to answer a question or write code.`,
+    `- Every docs page also has a Markdown copy at its address with \`.md\` in place of the trailing slash, such as ${twin_url("/docs/start/installation/")}. The links below open these copies; fetch one when you need a single page.`,
     "",
     "## Agent workflow",
     "",
@@ -315,7 +435,7 @@ function render_index(
   if (inventory.indexPage !== undefined) {
     lines.push("", "## Public API", "");
     lines.push(
-      `- [${inventory.indexPage.title}](${site_url(inventory.indexPage.route)})${
+      `- [${inventory.indexPage.title}](${twin_url(inventory.indexPage.route)})${
         inventory.indexPage.description.length === 0 ? "" : `: ${inventory.indexPage.description}`
       }`,
     );
@@ -324,7 +444,7 @@ function render_index(
       if (entry === undefined) continue;
       const route = `/docs/api/${entrySlug(pkg.name, entry.subpath)}/`;
       lines.push(
-        `- [\`${pkg.name}\`](${site_url(route)}): ${entry.exports.length} exports across ${pkg.entryPoints.length} entry points (primary entry point: ${entry.classification}).`,
+        `- [\`${pkg.name}\`](${twin_url(route)}): ${entry.exports.length} exports across ${pkg.entryPoints.length} entry points (primary entry point: ${entry.classification}).`,
       );
     }
     lines.push(
@@ -335,14 +455,14 @@ function render_index(
   if (inventory.pages.length > 0) {
     lines.push(
       "",
-      "## Generated reference pages (HTML)",
+      "## Generated reference pages",
       "",
-      "These pages are generated from checked inventories and evidence. Their tables are published as HTML, not reproduced as plain text, so fetch these links directly.",
+      "These pages are generated from checked inventories and evidence, so llms-full.txt does not repeat them; fetch their Markdown copies below.",
       "",
     );
     for (const page of inventory.pages) {
       const suffix = page.description.length === 0 ? "" : `: ${page.description}`;
-      lines.push(`- [${page.title}](${site_url(page.route)})${suffix}`);
+      lines.push(`- [${page.title}](${twin_url(page.route)})${suffix}`);
     }
   }
   return `${lines.join("\n").trimEnd()}\n`;
@@ -350,7 +470,7 @@ function render_index(
 
 function index_entry(document: AuthoredDocument): string {
   const suffix = document.description.length === 0 ? "" : `: ${document.description}`;
-  return `- [${document.title}](${site_url(document.route)})${suffix}`;
+  return `- [${document.title}](${twin_url(document.route)})${suffix}`;
 }
 
 function render_full_text(

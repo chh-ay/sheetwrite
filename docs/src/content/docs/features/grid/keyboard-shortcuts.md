@@ -56,7 +56,7 @@ window.addEventListener("pagehide", () => {
 
 </details>
 
-`bindings` holds only the commands whose keys differ from Excel's defaults, so it is `{}` after Reset all. Its shape is the one `config.keyboard.bindings` takes, and the grid checks it for conflicts as it does any host binding.
+`bindings` holds only the commands whose keys differ from Excel's defaults, so it is `{}` after Reset all. Its shape is the one `config.keyboard.bindings` takes, and the grid checks it for conflicts as it does any binding you pass.
 
 ## What the user can do
 

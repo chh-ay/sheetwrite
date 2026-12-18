@@ -16,6 +16,7 @@ interface CellBlock
 
 class CellOut
   class CellOut {
+    [Symbol.dispose]: () => void;
     free: () => void;
     kind: number;
     num: number;
@@ -25,6 +26,7 @@ class CellOut
 
 class CellSnapshot
   class CellSnapshot {
+    [Symbol.dispose]: () => void;
     free: () => void;
     kinds: Uint8Array<ArrayBufferLike>;
     numbers: Float64Array<ArrayBufferLike>;
@@ -35,6 +37,7 @@ class CellSnapshot
 
 class CellStore
   class CellStore {
+    [Symbol.dispose]: () => void;
     acknowledgeRevision: (revision: bigint) => void;
     addExternalSheet: (book: string, sheet: string, n_cols: number, row_count: number) => number;
     addPagedSheet: (n_cols: number, row_count: number, chunk_rows: number, byte_budget: number, max_dirty_cells: number) => number;
@@ -54,6 +57,7 @@ class CellStore
     captureSourcesForRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => SourceSnapshot | undefined;
     cellSnapshots: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => CellSnapshot | undefined;
     cellState: (sheet: number, row: number, column: number) => number;
+    cellStyleId: (sheet: number, row: number, column: number) => number;
     clearCell: (sheet: number, row: number, column: number, style: number) => void;
     clearRange: (sheet: number, r0: number, c0: number, r1: number, c1: number, contents: boolean, style: boolean) => boolean;
     colCount: (sheet: number) => number;
@@ -68,6 +72,10 @@ class CellStore
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
+    findTextsBuild: (cells: number) => boolean;
+    findTextsEnd: () => void;
+    findTextsFormats: (sheet: number, locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[], formulas: boolean) => boolean;
+    findTextsStart: (sheet: number) => void;
     formulaMatrixResourceStats: () => Float64Array;
     formulaReadBands: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[], max_cells: number) => Uint32Array;
     formulaSource: (sheet: number, row: number, column: number) => string | undefined;
@@ -110,6 +118,7 @@ class CellStore
     rangeStyleIds: (sheet: number, r0: number, c0: number, r1: number, c1: number) => Uint32Array;
     readsRowVisibility: () => boolean;
     recalculateFamilies: (mask: number) => void;
+    recalculateHostCallers: (names: string) => void;
     recalculatedRectCount: () => number;
     recalculatedRects: () => Uint32Array;
     recompute: (sheet: number) => void;
@@ -129,6 +138,7 @@ class CellStore
     resetFormulaMatrixResourceStats: () => void;
     resetQueryResourceStats: () => void;
     restoreRange: (sheet: number, r0: number, c0: number, snapshot: RangeSnapshot) => boolean;
+    reviveSheet: (retired: number) => void;
     rowCount: (sheet: number) => number;
     rowOrderTargets: (order: Uint32Array | number[]) => Uint32Array;
     search: (sheet: number, columns: Uint32Array | number[], query: string, case_insensitive: boolean, whole_cell: boolean, formulas: boolean) => Uint32Array;
@@ -152,6 +162,10 @@ class CellStore
     setSparseBlock: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, offsets: Uint32Array | number[], kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
     setSpillBlockers: (sheet: number, bounds: Uint32Array | number[]) => boolean;
     setStorageLimits: (dense_cells: number, local_paged_cells: number) => void;
+    setStoredArithmeticColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], base: number, magnitude: number) => boolean;
+    setStoredNumberColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], numbers: Float64Array | number[]) => boolean;
+    setStoredTable: (id: string, name: string, rows: number, column_ids: string[]) => boolean;
+    setStoredTextColumn: (table: string, column: number, ids: Int32Array | number[], text: string, ends: Uint32Array | number[]) => boolean;
     setString: (sheet: number, row: number, column: number, value: string, style: number) => void;
     setTable: (id: string, name: string, sheet: number, row_start: number, col_start: number, row_end: number, col_end: number, header_row: boolean, totals_row: boolean, column_ids: string[], column_names: string[]) => boolean;
     sheetSpanFormulaCells: (sheet: number) => Uint32Array;
@@ -169,6 +183,7 @@ class CellStore
 
 class DistinctColumn
   class DistinctColumn {
+    [Symbol.dispose]: () => void;
     free: () => void;
     takeCounts: () => Uint32Array;
     takeKinds: () => Uint8Array;
@@ -204,6 +219,19 @@ type EngineInstance
     retire(): void;
   };
 
+interface EngineModules
+  export interface EngineModules {
+    readonly engine: WebAssembly.Module;
+    readonly families: Readonly<Record<EngineFamily, WebAssembly.Module>>;
+  }
+
+type EngineSource
+  export type EngineSource = BufferSource
+    | URL
+    | string
+    | Request
+    | EngineModules;
+
 variable FAMILY_BITS
   Readonly<Record<EngineFamily, number>>
 
@@ -212,6 +240,7 @@ variable FAMILY_NAMES
 
 class FormulaSyntaxError
   class FormulaSyntaxError {
+    [Symbol.dispose]: () => void;
     free: () => void;
     from: number;
     incomplete: boolean;
@@ -275,6 +304,7 @@ interface InitOutput
     readonly cellstore_captureSourcesForRows: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_cellSnapshots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_cellState: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_cellStyleId: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_clearCell: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly cellstore_clearRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_colCount: (a: number, b: number) => number;
@@ -293,6 +323,10 @@ interface InitOutput
       number];
     readonly cellstore_filterRowsMulti: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number,
       number];
+    readonly cellstore_findTextsBuild: (a: number, b: number) => number;
+    readonly cellstore_findTextsEnd: (a: number) => void;
+    readonly cellstore_findTextsFormats: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
+    readonly cellstore_findTextsStart: (a: number, b: number) => void;
     readonly cellstore_formulaMatrixResourceStats: (a: number) => [number,
       number];
     readonly cellstore_formulaReadBands: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
@@ -356,6 +390,7 @@ interface InitOutput
       number];
     readonly cellstore_readsRowVisibility: (a: number) => number;
     readonly cellstore_recalculateFamilies: (a: number, b: number) => void;
+    readonly cellstore_recalculateHostCallers: (a: number, b: number, c: number) => void;
     readonly cellstore_recalculatedRectCount: (a: number) => number;
     readonly cellstore_recalculatedRects: (a: number) => [number,
       number];
@@ -380,6 +415,7 @@ interface InitOutput
     readonly cellstore_resetFormulaMatrixResourceStats: (a: number) => void;
     readonly cellstore_resetQueryResourceStats: (a: number) => void;
     readonly cellstore_restoreRange: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly cellstore_reviveSheet: (a: number, b: number) => void;
     readonly cellstore_rowCount: (a: number, b: number) => number;
     readonly cellstore_rowOrderTargets: (a: number, b: number, c: number) => [number,
       number];
@@ -405,6 +441,10 @@ interface InitOutput
     readonly cellstore_setSparseBlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number, y: number, z: number) => number;
     readonly cellstore_setSpillBlockers: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_setStorageLimits: (a: number, b: number, c: number) => void;
+    readonly cellstore_setStoredArithmeticColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly cellstore_setStoredNumberColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly cellstore_setStoredTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
+    readonly cellstore_setStoredTextColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_setString: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly cellstore_setTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => number;
     readonly cellstore_sheetSpanFormulaCells: (a: number, b: number) => [number,
@@ -489,6 +529,8 @@ interface InitOutput
       number];
     readonly rangesnapshot_styleIds: (a: number) => [number,
       number];
+    readonly removeFormulaSheet: (a: number, b: number, c: number, d: number) => [number,
+      number];
     readonly renameDaxReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
       number];
     readonly renameStructuredReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
@@ -534,6 +576,7 @@ interface InitOutput
 
 class PivotFields
   class PivotFields {
+    [Symbol.dispose]: () => void;
     free: () => void;
     takeDateGroups: () => Uint8Array;
     takeNames: () => string[];
@@ -542,6 +585,7 @@ class PivotFields
 
 class PivotOutput
   class PivotOutput {
+    [Symbol.dispose]: () => void;
     free: () => void;
     layout: () => Uint32Array;
     takeKinds: () => Uint8Array;
@@ -551,6 +595,7 @@ class PivotOutput
 
 class RangeSnapshot
   class RangeSnapshot {
+    [Symbol.dispose]: () => void;
     byteLength: () => number;
     exportMemoryState: (sheet: number) => Uint8Array;
     formulaOffsets: () => Uint32Array;
@@ -564,6 +609,7 @@ class RangeSnapshot
 
 class SourceSnapshot
   class SourceSnapshot {
+    [Symbol.dispose]: () => void;
     formulaOffsets: () => Uint32Array;
     formulaSources: () => string[];
     free: () => void;
@@ -585,6 +631,7 @@ type SyncInitInput
 
 class WindowView
   class WindowView {
+    [Symbol.dispose]: () => void;
     free: () => void;
     nCols: number;
     nRows: number;
@@ -609,7 +656,7 @@ function convertXlsxFormulas
   (joined: string, ends: Uint32Array | number[], exporting: boolean, legacy: boolean, changed_indices: Uint32Array): string[]
 
 function createEngine
-  (source?: Parameters<typeof load>[0]): Promise<EngineInstance>
+  (source?: EngineSource | WebAssembly.Module): Promise<EngineInstance>
 
 function exportXlsxFormulas
   (joined: string, ends: Uint32Array | number[], changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
@@ -649,7 +696,7 @@ function isLoaded
   (): boolean
 
 function load
-  (source?: BufferSource | URL | string | Request | WebAssembly.Module): Promise<void>
+  (source?: EngineSource): Promise<void>
 
 function moveFormulaAxis
   (source: string, columns: boolean, from: number, count: number, to: number): string
@@ -662,6 +709,9 @@ function packTexts
     textBuf: Uint8Array;
     textOffsets: Uint32Array;
   }
+
+function removeFormulaSheet
+  (source: string, sheet: string): string
 
 function renameDaxReference
   (source: string, table: string, column: string, to: string): string

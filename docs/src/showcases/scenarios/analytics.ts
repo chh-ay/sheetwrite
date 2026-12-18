@@ -145,7 +145,7 @@ const MARKET_RANGE_REF = `${ANALYTICS_SHEET_NAME}!C1:C${ANALYTICS_ROWS}`;
 /** KPI rows the workbench seeds into the Summary sheet — real engine formulas. */
 export const ANALYTICS_KPIS: ReadonlyArray<{ label: string; formula: string }> = [
   { label: "Total ARR", formula: `=SUM(${ANALYTICS_ARR_NAME})` },
-  { label: "Average deal", formula: `=AVG(${ARR_RANGE_REF})` },
+  { label: "Average deal", formula: `=AVERAGE(${ARR_RANGE_REF})` },
   { label: "Largest deal", formula: `=MAX(${ARR_RANGE_REF})` },
   { label: "Smallest deal", formula: `=MIN(${ARR_RANGE_REF})` },
   { label: "Seats under contract", formula: `=SUM(${SEATS_RANGE_REF})` },

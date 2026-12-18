@@ -15,13 +15,13 @@ permissions:
 
 env:
   BUN_VERSION: "1.4.5"
-  NODE_VERSION: "26.14.0"
+  NODE_VERSION: "26.15.0"
   NPM_VERSION: "12.2.3"
   RUST_VERSION: "1.100.1"
   WASM_TARGET: "wasm32-unknown-unknown"
   WASM_PACK_VERSION: "0.15.1"
   CARGO_AUDIT_VERSION: "0.23.0"
-  CARGO_LLVM_COV_VERSION: "0.9.3"
+  CARGO_LLVM_COV_VERSION: "0.9.4"
   # Pull requests restore caches but never save them: a pull request's cache can only be
   # restored by that same pull request, so saving there fills the 10 GB budget and evicts
   # the develop caches every branch shares.
@@ -88,7 +88,7 @@ jobs:
       - name: Install checksum-pinned wasm-pack, typos, cargo-deny and mbx
         run: bun scripts/install-tools.ts wasm-pack rust-checks mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true
@@ -116,16 +116,6 @@ jobs:
       - name: Install cargo-audit
         run: command -v cargo-audit >/dev/null || cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
       - name: Rust dependency audit
-        working-directory: packages/wasm
-        run: cargo audit
-      - name: History kernel dependency audit
-        working-directory: packages/wasm/history
-        run: cargo audit
-      - name: Query dependency audit
-        working-directory: packages/queries/engine
-        run: cargo audit
-      - name: XLSX dependency audit
-        working-directory: crates/xlsx
         run: cargo audit
       - name: Rust lint
         run: bun run lint:rust
@@ -277,7 +267,7 @@ jobs:
       - name: Install checksum-pinned mbx
         run: bun scripts/install-tools.ts mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true
@@ -291,7 +281,7 @@ jobs:
       - name: Default-feature engine tests
         env:
           RUSTFLAGS: "-D warnings"
-        run: cargo test --manifest-path packages/wasm/Cargo.toml
+        run: cargo test --manifest-path crates/engine/Cargo.toml
       - name: Rust tests under coverage
         env:
           RUSTFLAGS: "-D warnings"
@@ -467,7 +457,7 @@ jobs:
           bun install --frozen-lockfile
           bun scripts/install-tools.ts wasm-pack mbx
       - name: Cache Rust compilations
-        uses: jdx/mr-boxington-action@00e19edad7cad5629639829cac4076ef979148eb # v1.7.5
+        uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           github-cache-mode: objects
           isolate-objects-cache: true
@@ -483,7 +473,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sheetwrite/wasm-opt
-          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'packages/wasm/**/Cargo.toml', 'packages/wasm/**/Cargo.lock', 'packages/wasm/**/*.rs', 'packages/queries/engine/**/Cargo.*', 'packages/queries/engine/**/*.rs', 'scripts/workspace-tooling.ts') }}
+          key: wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**/Cargo.toml', 'crates/**/*.rs', 'scripts/workspace-tooling.ts') }}
           restore-keys: |
             wasm-opt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate compatibility test set
@@ -797,7 +787,7 @@ jobs:
     # with apt on every run took up to the whole timeout on slow mirrors.
     # Keep the tag equal to the locked @playwright/test version.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       options: --user 1001
     timeout-minutes: 20
     strategy:
@@ -842,7 +832,9 @@ jobs:
       - name: Exercise production site
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
-        run: bun run test:browser --workers=2 --shard=${{ matrix.shard }}/3
+        # The github reporter annotates each failure with its spec as it
+        # happens, so a job cancelled at its time limit still names them.
+        run: bun run test:browser --workers=2 --shard=${{ matrix.shard }}/3 --reporter=dot,github
       - name: Upload browser evidence on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -859,7 +851,77 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
 
-
+  ui-sweep:
+    # The geometry gate for the chrome (scripts/ui-sweep/README.md): the
+    # sweep's states and the checks of the showcases and workbench pages, in
+    # Chromium at 390 and 1440, light and dark, and the states at 390 in
+    # WebKit too, for Safari's phone layout. A finding that
+    # scripts/ui-sweep/known-findings.json does not list fails the job.
+    name: UI Sweep (${{ matrix.part }})
+    needs: [artifact-build, docs-build]
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      options: --user 1001
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: states 390
+            phase: states
+            engine: chromium
+            widths: "390"
+          - part: states 1440
+            phase: states
+            engine: chromium
+            widths: "1440"
+          - part: page checks
+            phase: checks
+            engine: chromium
+            widths: "390,1440"
+          - part: states 390 webkit
+            phase: states
+            engine: webkit
+            widths: "390"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Bun
+        run: |
+          npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
+          echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
+          test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
+      - name: Cache Bun downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Download production docs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: production-docs
+          path: .vercel/output
+      - name: Sweep
+        env:
+          DOCS_OUTPUT_DIR: .vercel/output/static
+          SWEEP_CHECKS_ONLY: "1"
+        run: >-
+          node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines ${{ matrix.engine }}
+          --widths ${{ matrix.widths }} --workers 2 --pages scripts/ui-sweep/ci-pages.txt
+      - name: Gate on known findings
+        run: node scripts/ui-sweep/gate.mjs ${{ matrix.phase }}
+      # The logs list every finding by place, check and element, as
+      # known-findings.json names them.
+      - name: Upload the sweep's logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-sweep-${{ matrix.phase }}-${{ strategy.job-index }}
+          path: test-results/ui-sweep/
+          if-no-files-found: warn
 
   required:
     name: Required CI
@@ -877,6 +939,7 @@ jobs:
       - delivery-size
       - docs-build
       - browser-smoke
+      - ui-sweep
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -894,6 +957,7 @@ jobs:
           SIZE: ${{ needs.delivery-size.result }}
           DOCS: ${{ needs.docs-build.result }}
           BROWSER: ${{ needs.browser-smoke.result }}
+          SWEEP: ${{ needs.ui-sweep.result }}
           DOCS_REQUIRED: ${{ needs.preflight.outputs.docs_required }}
         run: |
           test "$PREFLIGHT" = success
@@ -909,8 +973,10 @@ jobs:
           if [ "$DOCS_REQUIRED" = "true" ]; then
             test "$DOCS" = success
             test "$BROWSER" = success
+            test "$SWEEP" = success
           else
             test "$DOCS_REQUIRED" = "false"
             test "$DOCS" = skipped
             test "$BROWSER" = skipped
+            test "$SWEEP" = skipped
           fi

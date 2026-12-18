@@ -1,3 +1,11 @@
+// The store's data engine: the workbook object and the WASM `CellStore` behind
+// `SheetwriteStore`. It applies document operations to both, recalculates,
+// reads cells and windows, loads datasource pages, and keeps pivots, range
+// history and chart recalculation state; each call returns typed effects for
+// the facade to publish. Its states: live, and disposed (its WASM memory
+// released). Only `SheetwriteStore` (store.ts) creates it; modules
+// that need the engine of a store reach it through store/engine-registry.ts.
+
 import {
   type CellSnapshot,
   type CellStore,
@@ -43,6 +51,7 @@ import {
   findCalculatedColumn,
   findHierarchy,
   findDateTable,
+  findModelTable,
   findTable,
   findMeasure,
   findRelationship,
@@ -91,6 +100,7 @@ import {
   removeExternalLinks,
   replaceExternalLinks,
 } from "../external-link.js";
+import { type FindLookIn, type FindScanOptions, sendFindFormats } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
 import {
@@ -103,6 +113,16 @@ import { numberFormatDateKind } from "../number-format-kind.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import {
+  MAX_PICTURES_PER_SHEET,
+  MAX_WORKBOOK_MEDIA,
+  MAX_WORKBOOK_MEDIA_BYTES,
+  mediaByteLength,
+  pictureFitsSheet,
+  rebasePictures,
+  sanitizeMedia,
+  sanitizePicture,
+} from "../picture.js";
+import {
   type PivotExpandButton,
   type PivotFieldButton,
   pivotFieldButtons,
@@ -110,6 +130,7 @@ import {
 } from "../pivot-buttons.js";
 import { automaticDateGroups } from "../pivot-calculations.js";
 import type { PivotAxisFormats, PivotLabelLayout } from "../pivot-labels.js";
+import { sheetPivotScope, validatePivotReferences } from "../pivot-references.js";
 import {
   applyPivotRewrites,
   clonePivot,
@@ -120,9 +141,7 @@ import {
   pivotOwner,
   pivotRewrites,
   planPivotEdit,
-  sheetPivotScope,
   uncomputedPivotResult,
-  validatePivotReferences,
 } from "../pivot.js";
 import { cloneColumnFilter, cloneJsonValue } from "../plain-data.js";
 import {
@@ -130,6 +149,8 @@ import {
   type RangeSourceProjection,
   referenceTargetFromPacked,
 } from "../reference.js";
+import { forgetRemovedSheet } from "../removed-sheet.js";
+import { renameSheetInRules } from "../renamed-sheet.js";
 import {
   BoundaryResourceAccounting,
   createRuntimeResourceSnapshot,
@@ -210,6 +231,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "../types/document.js";
+import type { SheetPicture } from "../types/picture.js";
 import type {
   PivotDefinition,
   PivotFieldType,
@@ -238,6 +260,7 @@ import {
 } from "../workbook-table.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
+import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
 import {
   cellBlockMove,
   type CellBlockMove,
@@ -334,6 +357,7 @@ const QUERY_CELL_PATH = 0;
 const QUERY_DETAIL_ROWS = 1;
 const QUERY_EXPAND_BUTTONS = 2;
 const QUERY_CALCULATED_COLUMN = 3;
+const QUERY_FIELD_ITEMS = 4;
 /** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
 const CELL_PATH_HEADER = 7;
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
@@ -350,35 +374,6 @@ function write_error_wire(
   numbers[offset] = ERROR_SENTINELS.indexOf(error);
 }
 
-/** Values in a `relationshipStatus` record: code, firstRow, secondRow, unmatched. */
-const RELATIONSHIP_STATUS_STRIDE = 4;
-/** Codes of `relationshipStatus`; twins of the `STATUS_*` codes in `store/relationships.rs`. */
-const RELATIONSHIP_STATUS = {
-  ok: 0,
-  missingTable: 1,
-  missingColumn: 2,
-  oneSideType: 3,
-  manySideType: 4,
-  duplicateKey: 5,
-} as const;
-
-/**
- * The one-side table of a date column's record in `setRelationships`; twin
- * of `DATE_COLUMN` in `store/relationships.rs`.
- */
-const DATE_COLUMN_RECORD = "\u0001";
-
-/**
- * The one-side table of a calculated column's record in `setRelationships`;
- * twin of `CALCULATED_COLUMN` in `store/relationships.rs`.
- */
-const CALCULATED_COLUMN_RECORD = "\u0000";
-
-/** `columns` as one `table\u0000column` line each, to compare two lists. */
-function date_key_lines(columns: readonly TableColumnRef[]): string {
-  return columns.map((column) => `${column.table}\u0000${column.column}`).join("\n");
-}
-
 /**
  * Whether a table column can be a date table's date column, as Excel's Mark
  * as Date Table checks: `ok`; `notDates` when a value is not a number shown
@@ -387,26 +382,6 @@ function date_key_lines(columns: readonly TableColumnRef[]): string {
  * sheet has loaded.
  */
 export type DateColumnStatus = "ok" | "notDates" | "blanks" | "repeats" | "unavailable";
-
-function relationship_status_of(record: Uint32Array): RelationshipStatus {
-  const [code, first = 0, second = 0, unmatched = 0] = record;
-  switch (code) {
-    case RELATIONSHIP_STATUS.ok:
-      return { status: "ok", unmatched };
-    case RELATIONSHIP_STATUS.missingTable:
-      return { status: "missingTable" };
-    case RELATIONSHIP_STATUS.missingColumn:
-      return { status: "missingColumn" };
-    case RELATIONSHIP_STATUS.oneSideType:
-      return { status: "typeMismatch", side: "to", row: first };
-    case RELATIONSHIP_STATUS.manySideType:
-      return { status: "typeMismatch", side: "from", row: first };
-    case RELATIONSHIP_STATUS.duplicateKey:
-      return { status: "duplicateKey", rows: [first, second] };
-    default:
-      throw new Error(`Sheetwrite: unknown relationship status code ${code}`);
-  }
-}
 
 /** Rows per allocation-lazy chunk; this matches the store engine's native default. */
 const DEFAULT_PAGED_CHUNK_ROWS = 4_096;
@@ -539,6 +514,7 @@ interface MovedItems {
   readonly tables: readonly WorkbookTable[];
   readonly charts: ReadonlyMap<Sheet, readonly ChartDefinition[]> | null;
   readonly slicers: SheetSlicer[] | undefined;
+  readonly pictures: SheetPicture[] | undefined;
 }
 
 /**
@@ -777,6 +753,8 @@ export interface HostFunctionHooks {
   adopt(wasm: CellStore): void;
   /** The registered functions, for chrome that lists them (Formulas › Insert Function). */
   metadata(): readonly FormulaFunctionMetadata[];
+  /** Aborts the async calls still running; the store is going away. */
+  dispose(): void;
 }
 
 /**
@@ -790,7 +768,6 @@ export class StoreDataEngine {
   /** Sheets and engine handles, shared with the store parts and the public store. */
   readonly sheets: SheetRegistry;
   private readonly styles = new StyleDictionary();
-  private readonly sheet_ids_by_handle: SheetId[] = [];
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
@@ -810,6 +787,10 @@ export class StoreDataEngine {
    * when it changes them.
    */
   private sent_date_keys = "";
+  /** Rows of stored tables that wait for the pivot family. */
+  private send_stored_rows: ((wasm: CellStore) => void) | undefined;
+  /** Called when a memory release replaced the engine, which then has no stored rows. */
+  storedRowsLost?: () => void;
   /**
    * The definitions the engine computes for a sheet's pivots, when they
    * differ from the saved ones. The dashboard chunk sets it to add slicer
@@ -923,14 +904,14 @@ export class StoreDataEngine {
       this.snapshot_codec = new StoreSnapshotCodec(
         workbook,
         this.window_reader,
-        this.sheet_ids_by_handle,
+        this.sheets.idsByHandle,
       );
       this.paged_dirty_preflight =
         options.storage === "paged"
           ? new PagedDirtyPreflight(
               this.wasm,
               this.sheets,
-              this.sheet_ids_by_handle,
+              this.sheets.idsByHandle,
               this.range_mutation_stats,
               this.boundary_accounting,
               options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
@@ -939,7 +920,7 @@ export class StoreDataEngine {
           : null;
 
       for (const sheet of workbook.sheets) {
-        const handle = this.allocate_sheet(sheet.columns.length, sheet.rowCount);
+        const handle = this.allocate_sheet(sheet.id, sheet.columns.length, sheet.rowCount);
         this.boundary_accounting.record(
           this.resource_operation ?? "startup",
           "js-to-wasm",
@@ -956,8 +937,7 @@ export class StoreDataEngine {
           );
         }
 
-        this.sheets.handles.set(sheet.id, handle);
-        this.sheet_ids_by_handle[handle] = sheet.id;
+        this.sheets.bind(sheet.id, handle);
         if (
           (sheet.merges?.length ?? 0) > 0 ||
           (sheet.protectedRanges?.length ?? 0) > 0 ||
@@ -1238,7 +1218,7 @@ export class StoreDataEngine {
     validatePivotReferences(
       pivot,
       { rows: owner.rowCount, cols: owner.columns.length },
-      sheetPivotScope(sheets),
+      sheetPivotScope(sheets, this.workbook.dataModel),
       "pivot",
       issues,
     );
@@ -1349,7 +1329,7 @@ export class StoreDataEngine {
       rows,
       cols,
     );
-    return snapshot ? consumeSourceSnapshot(snapshot, this.sheet_ids_by_handle) : null;
+    return snapshot ? consumeSourceSnapshot(snapshot, this.sheets.idsByHandle) : null;
   }
 
   private named_range_scope(scope: SheetId | undefined): number {
@@ -1358,12 +1338,8 @@ export class StoreDataEngine {
 
   /**
    * Sends every relationship, measure, calculated column and date column of
-   * `model` to the engine. A measure travels as a relationship record with
-   * an empty one-side table: `[id, homeTable, formula, "", name]`, and a
-   * calculated column as `[id, table, formula, "\u0000", name]`. A date
-   * column, of a marked date table or a relationship key of dates (see
-   * `date_key_columns`), travels as `[table, table, column, "\u0001", ""]`.
-   * The indices of the inactive relationships travel beside the records.
+   * `model` to the engine, as `modelRecords` lays them out; the relationship
+   * keys of dates are found by `date_key_columns`.
    * Returns false when the engine refuses them. Until the pivot family
    * loads, the model waits in the workbook and its arrival sends it
    * (`send_waiting_pivots`). Measures and calculated columns also need the
@@ -1376,29 +1352,10 @@ export class StoreDataEngine {
       if (dataModelHasMembers(model)) requestEngineFamily("pivot");
       return true;
     }
-    const relationships = model?.relationships ?? [];
-    const strings = relationships.flatMap((relationship) => [
-      relationship.id,
-      relationship.from.table,
-      relationship.from.column,
-      relationship.to.table,
-      relationship.to.column,
-    ]);
-    const inactive = relationships.flatMap((relationship, index) =>
-      relationship.active === false ? [index] : [],
-    );
-    for (const measure of model?.measures ?? []) {
-      strings.push(measure.id, measure.table, measure.formula, "", measure.name);
-    }
-    for (const column of model?.calculatedColumns ?? []) {
-      strings.push(column.id, column.table, column.formula, CALCULATED_COLUMN_RECORD, column.name);
-    }
-    const date_keys = this.date_key_columns(relationships);
-    for (const column of [...(model?.dateTables ?? []), ...date_keys]) {
-      strings.push(column.table, column.table, column.column, DATE_COLUMN_RECORD, "");
-    }
-    if (!wasm.setRelationships(strings, new Uint32Array(inactive))) return false;
-    this.sent_date_keys = date_key_lines(date_keys);
+    const date_keys = this.date_key_columns(model?.relationships ?? []);
+    const records = modelRecords(model, date_keys);
+    if (!wasm.setRelationships(records.strings, records.inactive)) return false;
+    this.sent_date_keys = dateKeyLines(date_keys);
     return true;
   }
 
@@ -1427,7 +1384,24 @@ export class StoreDataEngine {
     const position =
       this.workbook.dataModel?.calculatedColumns?.findIndex((column) => column.id === id) ?? -1;
     if (position < 0) return undefined;
-    const output = this.wasm.pivotQuery(0, 0, QUERY_CALCULATED_COLUMN, Uint32Array.of(position, 0));
+    return this.query_scalars(0, 0, QUERY_CALCULATED_COLUMN, position, 0);
+  }
+
+  /**
+   * At most `limit` distinct values of source field `field` of the model
+   * pivot with `id` on `sheet`, read down the field's own table, workbook or
+   * stored, or calculated column: the items a filter on it lists. Undefined
+   * before the pivot family loads, or for a field the engine cannot read.
+   */
+  modelFieldItems(sheet: SheetId, id: string, field: number, limit: number) {
+    const index = this.sheets.find(sheet)?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    if (index < 0 || !isEngineFamilyLoaded("pivot")) return undefined;
+    return this.query_scalars(this.sheets.handleOf(sheet), index, QUERY_FIELD_ITEMS, field, limit);
+  }
+
+  /** The cells `pivotQuery` answers as scalars; undefined when it answers none. */
+  private query_scalars(handle: number, index: number, query: number, ...at: [number, number]) {
+    const output = this.wasm.pivotQuery(handle, index, query, Uint32Array.of(...at));
     try {
       const kinds = output.takeKinds();
       if (kinds.length === 0) return undefined;
@@ -1436,9 +1410,9 @@ export class StoreDataEngine {
       let text = 0;
       return Array.from(kinds, (kind, index): CellScalar => {
         const number = numbers[index] ?? 0;
-        if (kind === 1) return number;
-        if (kind === 2) return texts[text++] ?? "";
-        if (kind === 3) return number !== 0;
+        if (kind === KIND_NUMBER) return number;
+        if (kind === KIND_STRING) return texts[text++] ?? "";
+        if (kind === KIND_BOOL) return number !== 0;
         if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
         return null;
       });
@@ -1454,9 +1428,16 @@ export class StoreDataEngine {
    * column's), the way the XLSX export types a model column; otherwise
    * `blanks` or `repeats` when a row is blank or a date repeats.
    * `unavailable` for a missing table or column, or a sheet that has not
-   * loaded every cell.
+   * loaded every cell. A stored table's column is typed by Excel's model:
+   * `notDates` unless it is a date column, whose rows are not checked
+   * (`unavailable`).
    */
   dateColumnStatus(ref: TableColumnRef): DateColumnStatus {
+    const stored = this.workbook.dataModel?.storedTables?.find((entry) => entry.id === ref.table);
+    if (stored) {
+      const type = stored.columns.find((column) => column.id === ref.column)?.type;
+      return type === "date" || type === undefined ? "unavailable" : "notDates";
+    }
     const table = findTable(this.workbook.sheets, ref.table);
     const index = table?.columns.findIndex((column) => column.id === ref.column);
     if (!table || index === undefined || index < 0) return "unavailable";
@@ -1499,7 +1480,7 @@ export class StoreDataEngine {
       return table !== undefined && rangesIntersect(table.range, range);
     });
     if (!touched) return;
-    if (date_key_lines(this.date_key_columns(relationships)) === this.sent_date_keys) return;
+    if (dateKeyLines(this.date_key_columns(relationships)) === this.sent_date_keys) return;
     this.sync_relationships(this.workbook.dataModel);
   }
 
@@ -1748,8 +1729,8 @@ export class StoreDataEngine {
     return formulaNameKey(named_range.name) === formulaNameKey(name) && named_range.scope === scope;
   }
 
-  private allocate_sheet(columns: number, rows: number): number {
-    const handle =
+  private allocate_sheet(sheet: SheetId, columns: number, rows: number): number {
+    const added =
       this.storage_options.storage === "paged"
         ? this.wasm.addPagedSheet(
             columns,
@@ -1760,7 +1741,11 @@ export class StoreDataEngine {
           )
         : this.wasm.addSheet(columns, rows);
     this.boundary_accounting.record(this.resource_operation ?? "edit", "js-to-wasm", 0, "scalar");
-    return handle;
+    // A sheet that comes back takes the handle it had before it was removed.
+    const retired = this.sheets.retiredHandle(sheet);
+    if (retired === undefined) return added;
+    this.wasm.reviveSheet(retired);
+    return retired;
   }
 
   isPaged(sheet: SheetId): boolean {
@@ -1978,7 +1963,7 @@ export class StoreDataEngine {
     for (let index = 0; index < refs.length; index++) {
       const coordinate = index * 2;
       const packed_target = reference_targets.subarray(index * 3, index * 3 + 3);
-      const target = referenceTargetFromPacked(packed_target, this.sheet_ids_by_handle);
+      const target = referenceTargetFromPacked(packed_target, this.sheets.idsByHandle);
       if (!target) {
         resource.free();
         throw new Error("history snapshot contains an unknown reference target");
@@ -2264,7 +2249,8 @@ export class StoreDataEngine {
   }
 
   private relationship_status(record: Uint32Array): RelationshipStatus {
-    if (record.length >= RELATIONSHIP_STATUS_STRIDE) return relationship_status_of(record);
+    const status = relationshipStatusOf(record);
+    if (status) return status;
     // A panel asks before any commit would; its arrival sends a change event.
     if (!isEngineFamilyLoaded("pivot")) requestEngineFamily("pivot");
     return { status: "unavailable" };
@@ -2385,9 +2371,9 @@ export class StoreDataEngine {
       const keys = Array.from(kinds.subarray(words), (kind, offset): CellScalar => {
         const at = words + offset;
         const number = numbers[at] ?? 0;
-        if (kind === 1) return number;
-        if (kind === 2) return texts[text++] ?? "";
-        if (kind === 3) return number !== 0;
+        if (kind === KIND_NUMBER) return number;
+        if (kind === KIND_STRING) return texts[text++] ?? "";
+        if (kind === KIND_BOOL) return number !== 0;
         if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
         return null;
       });
@@ -2570,15 +2556,18 @@ export class StoreDataEngine {
   pivotSourceFieldNames(pivot: PivotDefinition): string[] {
     const { source } = pivot;
     if (source.invalid) return [];
-    const columns_of = (id: string): readonly WorkbookTableColumn[] =>
-      this.workbook.sheets.flatMap((sheet) => sheet.tables ?? []).find((table) => table.id === id)
-        ?.columns ?? [];
-    if ("table" in source) return columns_of(source.table).map((column) => column.name);
+    const sheets = this.workbook.sheets;
+    if ("table" in source)
+      return (findTable(sheets, source.table)?.columns ?? []).map((entry) => entry.name);
+    // A model field may be a stored table's column or a calculated column.
     if ("model" in source) {
-      return source.model.fields.map(
-        ({ table, column }) =>
-          columns_of(table).find((candidate) => candidate.id === column)?.name ?? "",
-      );
+      const model = this.workbook.dataModel;
+      return source.model.fields.map(({ table, column }) => {
+        const named = (entry: { id: string }) => entry.id === column;
+        const calculated = model?.calculatedColumns?.filter((entry) => entry.table === table);
+        const columns = findModelTable(sheets, model, table)?.columns;
+        return (columns?.find(named) ?? calculated?.find(named))?.name ?? "";
+      });
     }
     const { sheet, start, end } = source.range;
     if (this.sheets.find(sheet) === undefined) return [];
@@ -2674,7 +2663,7 @@ export class StoreDataEngine {
   getRefTarget(addr: CellAddress): CellAddress | null {
     return referenceTargetFromPacked(
       this.wasm.referenceTarget(this.sheets.handleOf(addr.sheet), addr.row, addr.col),
-      this.sheet_ids_by_handle,
+      this.sheets.idsByHandle,
     );
   }
 
@@ -2691,6 +2680,19 @@ export class StoreDataEngine {
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
   }
 
+  /**
+   * Puts the rows of the model's stored tables in the engine with `send`,
+   * or keeps it until the pivot family arrives (`send_waiting_pivots`).
+   */
+  setStoredRows(send: (wasm: CellStore) => void): void {
+    this.send_stored_rows = send;
+    if (!isEngineFamilyLoaded("pivot")) {
+      requestEngineFamily("pivot");
+      return;
+    }
+    this.send_waiting_pivots();
+  }
+
   private send_waiting_pivots(): void {
     const model = this.workbook.dataModel;
     const has_model = dataModelHasMembers(model);
@@ -2698,6 +2700,9 @@ export class StoreDataEngine {
 
     this.wasm.beginMutation();
     try {
+      // Stored rows go once; the engine keeps them through model edits.
+      this.send_stored_rows?.(this.wasm);
+      this.send_stored_rows = undefined;
       // The store accepted this model when it arrived; a model the engine
       // refuses leaves its pivots showing their errors.
       if (has_model) this.sync_relationships(model);
@@ -2720,6 +2725,18 @@ export class StoreDataEngine {
     // A list source may hold a volatile formula.
     this.validation_reads_cache?.invalidate();
     this.wasm.recomputeVolatile(dateToSerial(now));
+    if (this.chart_recalculation_tracked)
+      this.recalculated_rect_count = this.wasm.recalculatedRectCount();
+  }
+
+  /**
+   * Recalculates the formulas that call the host functions `names`, and their
+   * dependents, once `@sheetwrite/core/functions` holds results of async calls.
+   */
+  recalculateHostCallers(names: readonly string[]): void {
+    this.validation_reads_cache?.invalidate();
+    // A function name has no line break (see FUNCTION_NAME in functions/registry.ts).
+    this.wasm.recalculateHostCallers(names.join("\n"));
     if (this.chart_recalculation_tracked)
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
   }
@@ -2794,7 +2811,7 @@ export class StoreDataEngine {
     const source_snapshot = this.window_reader.captureSourcesForRows(sheet, data_rows, cols);
     const spill_derived = source_snapshot?.spillDerived() ?? new Uint8Array();
     if (source_snapshot) {
-      const sources = consumeSourceSnapshot(source_snapshot, this.sheet_ids_by_handle);
+      const sources = consumeSourceSnapshot(source_snapshot, this.sheets.idsByHandle);
       for (let index = 0; index < sources.formulaOffsets.length; index++) {
         formulas.push({
           offset: sources.formulaOffsets[index]!,
@@ -2892,7 +2909,7 @@ export class StoreDataEngine {
 
   /** The sheet an engine handle names, or undefined for a removed sheet. */
   sheetIdOfHandle(handle: number): SheetId | undefined {
-    return this.sheet_ids_by_handle[handle];
+    return this.sheets.idsByHandle[handle];
   }
 
   aggregate(sheet: SheetId, col: number, op: AggregateOp): number {
@@ -2979,38 +2996,17 @@ export class StoreDataEngine {
   }
 
   /** Cells that Find's `query` matches, scanned in WASM and returned row-major. */
-  searchCells(
-    sheet: SheetId,
-    query: string,
-    opts: {
-      matchCase?: boolean;
-      wholeCell?: boolean;
-      columns?: number[];
-      lookIn?: "formulas" | "values";
-    } = {},
-  ): CellAddress[] {
+  searchCells(sheet: SheetId, query: string, opts: FindScanOptions = {}): CellAddress[] {
     const flat = this.searchCellsFlat(sheet, query, opts);
-
     const out: CellAddress[] = [];
-
     for (let i = 0; i + 1 < flat.length; i += 2) {
       out.push({ sheet, row: flat[i]!, col: flat[i + 1]! });
     }
-
     return out;
   }
 
   /** Flat row-major `[row, col, ...]` pairs for internal consumers that must not allocate cells. */
-  searchCellsFlat(
-    sheet: SheetId,
-    query: string,
-    opts: {
-      matchCase?: boolean;
-      wholeCell?: boolean;
-      columns?: number[];
-      lookIn?: "formulas" | "values";
-    } = {},
-  ): Uint32Array {
+  searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
     const handle = this.sheets.handleOf(sheet);
     const columns = opts.columns ?? this.sheets.sheetMeta(sheet).columns.map((_, i) => i);
@@ -3023,6 +3019,30 @@ export class StoreDataEngine {
       opts.wholeCell ?? false,
       opts.lookIn !== "values",
     );
+  }
+
+  /**
+   * Find's number texts, written ahead: start for `sheet`, write `cells` more (true once done), drop.
+   */
+  findTextsStart(sheet: SheetId): void {
+    this.wasm.findTextsStart(this.sheets.handleOf(sheet));
+  }
+  findTextsBuild(cells: number): boolean {
+    return this.wasm.findTextsBuild(cells);
+  }
+  findTextsEnd(): void {
+    this.wasm.findTextsEnd();
+  }
+
+  /** {@link sendFindFormats} for `sheet`; on false it asks for the engine's text family. */
+  findTextsFormats(sheet: SheetId, lookIn: FindLookIn): boolean {
+    const sheet_formats = {
+      styles: this.styles.table,
+      columns: this.sheets.sheetMeta(sheet).columns,
+    };
+    const sent = sendFindFormats(this.wasm, this.sheets.handleOf(sheet), sheet_formats, lookIn);
+    if (!sent) requestEngineFamily("text");
+    return sent;
   }
 
   viewRowCount(sheet: SheetId): number {
@@ -3061,7 +3081,7 @@ export class StoreDataEngine {
     for (const [index, offset] of captured.referenceOffsets.entries()) {
       const target = referenceTargetFromPacked(
         captured.referenceTargets.subarray(index * 3, index * 3 + 3),
-        this.sheet_ids_by_handle,
+        this.sheets.idsByHandle,
       );
       if (!target) throw new Error("Missing persisted reference target");
 
@@ -3171,7 +3191,7 @@ export class StoreDataEngine {
     );
     const losses: CellAddress[] = [];
     for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheet_ids_by_handle[records[index] ?? -1];
+      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
       const row = records[index + 1];
       const col = records[index + 2];
       if (sheet !== undefined && row !== undefined && col !== undefined) {
@@ -3206,7 +3226,7 @@ export class StoreDataEngine {
     );
     const losses: CellAddress[] = [];
     for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheet_ids_by_handle[records[index] ?? -1];
+      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
       const row = records[index + 1];
       const col = records[index + 2];
       if (sheet !== undefined && row !== undefined && col !== undefined) {
@@ -3427,7 +3447,7 @@ export class StoreDataEngine {
       if (!snapshot) continue;
 
       const spill_derived = snapshot.spillDerived();
-      const sources = consumeSourceSnapshot(snapshot, this.sheet_ids_by_handle);
+      const sources = consumeSourceSnapshot(snapshot, this.sheets.idsByHandle);
       for (const [row_index, row] of rows.entries()) {
         const columns = by_row.get(row);
         if (!columns) throw new Error("Missing row in cell capture");
@@ -3647,7 +3667,7 @@ export class StoreDataEngine {
 
   private write_sparse_block(
     bounds: Range,
-    cells: readonly { offset: number; value: CellValue; style?: CellStyle }[],
+    cells: readonly { offset: number; value: CellValue; style?: CellStyle; styleId?: number }[],
   ): boolean {
     const offsets = new Uint32Array(cells.length);
     const kinds = new Uint8Array(cells.length);
@@ -3662,7 +3682,7 @@ export class StoreDataEngine {
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]!;
       offsets[index] = cell.offset;
-      styles[index] = this.styles.intern(cell.style);
+      styles[index] = cell.styleId ?? this.styles.intern(cell.style);
 
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);
@@ -3870,15 +3890,15 @@ export class StoreDataEngine {
     switch (patch.op) {
       case "set": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
-        const before = changes || patch.style === undefined ? this.getCell(patch.addr) : null;
+        const before = changes ? this.getCell(patch.addr) : null;
         // A write without a style keeps the cell's own, as entering a value or
-        // formula does in Excel; `{}` removes it.
-        const style = patch.style ?? before?.style;
-        const bounds: Range = cellRange(patch.addr);
-
-        if (!this.write_sparse_block(bounds, [{ offset: 0, value: patch.value, style }])) {
-          return false;
-        }
+        // formula does in Excel, by its id; `{}` removes it.
+        const { sheet, row, col } = patch.addr;
+        const style_id = patch.style
+          ? this.styles.intern(patch.style)
+          : this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col);
+        const cell = { offset: 0, value: patch.value, styleId: style_id };
+        if (!this.write_sparse_block(cellRange(patch.addr), [cell])) return false;
 
         if (changes && before) {
           changes.push({
@@ -3886,7 +3906,7 @@ export class StoreDataEngine {
             oldValue: literal_of(before.resolved),
             newValue: patch.value,
             oldStyle: before.style,
-            newStyle: style,
+            newStyle: patch.style ?? before.style,
           });
         }
 
@@ -4358,6 +4378,49 @@ export class StoreDataEngine {
         return true;
       }
 
+      case "addMedia": {
+        const media = this.workbook.media ?? [];
+        if (media.some((entry) => entry.id === patch.media.id)) return true;
+        const entry = sanitizeMedia(patch.media);
+        if (
+          !entry ||
+          media.length >= MAX_WORKBOOK_MEDIA ||
+          mediaByteLength(media) + mediaByteLength([entry]) > MAX_WORKBOOK_MEDIA_BYTES
+        ) {
+          return false;
+        }
+        // The list is replaced, never mutated, so a snapshot taken before stays exact.
+        this.workbook.media = [...media, entry];
+        return true;
+      }
+
+      case "setPicture": {
+        const sheet = this.sheets.find(patch.sheet);
+        const picture = sanitizePicture(patch.picture);
+        if (!sheet || !picture || !pictureFitsSheet(picture, sheet, this.workbook.media)) {
+          return false;
+        }
+        const pictures = upsertById(sheet.pictures ?? [], picture, MAX_PICTURES_PER_SHEET);
+        if (!pictures) return false;
+        if (patch.index !== undefined) {
+          // Bring to Front, Send to Back and undo place it in the drawing order.
+          const at = pictures.findIndex((entry) => entry.id === picture.id);
+          pictures.splice(at, 1);
+          pictures.splice(Math.min(patch.index, pictures.length), 0, picture);
+        }
+        sheet.pictures = pictures;
+        this.view.metadataChanged(patch.sheet);
+        return true;
+      }
+
+      case "removePicture": {
+        const sheet = this.sheets.find(patch.sheet);
+        if (!sheet?.pictures?.some((picture) => picture.id === patch.id)) return false;
+        sheet.pictures = sheet.pictures.filter((picture) => picture.id !== patch.id);
+        this.view.metadataChanged(patch.sheet);
+        return true;
+      }
+
       case "setValidationRule": {
         const sheet = this.sheets.sheetMeta(patch.sheet);
         const rule = {
@@ -4486,6 +4549,7 @@ export class StoreDataEngine {
           !this.renameSheetFormulaIdentity(patch.sheet, name.name)
         )
           return false;
+        renameSheetInRules(this.workbook.sheets, sheet.name, name.name, this.window_reader);
         sheet.name = name.name;
         this.refresh_named_formulas();
         return true;
@@ -4844,7 +4908,12 @@ export class StoreDataEngine {
 
       case "setDateTable": {
         const issues: DocumentValidationError[] = [];
-        validateDateTableAdmission(patch.dateTable, this.workbook.sheets, issues);
+        validateDateTableAdmission(
+          patch.dateTable,
+          this.workbook.dataModel,
+          this.workbook.sheets,
+          issues,
+        );
         if (issues.length > 0) return false;
         const model = withDateTable(this.workbook.dataModel, patch.dateTable);
         if (!this.sync_relationships(model)) return false;
@@ -5078,6 +5147,7 @@ export class StoreDataEngine {
       tables: axis === "column" ? cloneJsonValue(sheet.tables ?? []) : [],
       charts: this.capture_charts(),
       slicers: sheet.slicers,
+      pictures: sheet.pictures,
     };
   }
 
@@ -5118,6 +5188,9 @@ export class StoreDataEngine {
 
     if (axis === "column") this.restore_moved_tables(sheet, moved.tables, move_at);
     this.restore_moved_charts(moved.charts, { ...formula_edit, sheet: sheet.id, axis });
+    if (moved.pictures) {
+      sheet.pictures = rebasePictures(moved.pictures, { ...formula_edit, sheet: sheet.id, axis });
+    }
     if (moved.slicers) {
       sheet.slicers = rebaseSlicers(moved.slicers, { ...formula_edit, sheet: sheet.id, axis });
     }
@@ -5460,6 +5533,7 @@ export class StoreDataEngine {
     this.rewrite_charts((chart, owner_id) => rebaseChartAxis(chart, owner_id, edit));
     const owner = this.sheets.find(edit.sheet);
     if (owner?.slicers) owner.slicers = rebaseSlicers(owner.slicers, edit);
+    if (owner?.pictures) owner.pictures = rebasePictures(owner.pictures, edit);
   }
 
   /**
@@ -5592,14 +5666,30 @@ export class StoreDataEngine {
       this.pivot_sheets_dirty.add(sheet.id);
     }
 
-    const handle = this.allocate_sheet(snapshot.columns.length, snapshot.rowCount);
+    if (snapshot.pictures?.length) {
+      if (snapshot.pictures.length > MAX_PICTURES_PER_SHEET) return false;
+      const pictures: SheetPicture[] = [];
+      for (const source of snapshot.pictures) {
+        const picture = sanitizePicture(source);
+        if (
+          !picture ||
+          pictures.some((other) => other.id === picture.id) ||
+          !pictureFitsSheet(picture, sheet, this.workbook.media)
+        ) {
+          return false;
+        }
+        pictures.push(picture);
+      }
+      sheet.pictures = pictures;
+    }
+
+    const handle = this.allocate_sheet(snapshot.id, snapshot.columns.length, snapshot.rowCount);
     if (!this.wasm.setSheetName(handle, snapshot.id, name.name)) {
       this.wasm.removeSheet(handle);
       return false;
     }
 
-    this.sheets.handles.set(snapshot.id, handle);
-    this.sheet_ids_by_handle[handle] = snapshot.id;
+    this.sheets.bind(snapshot.id, handle);
     for (const [row, meta] of snapshot.rowMeta ?? []) {
       if (meta.height !== undefined) sheet.rowHeights!.set(row, meta.height);
       if (meta.hidden) sheet.hiddenRows!.add(row);
@@ -5658,7 +5748,7 @@ export class StoreDataEngine {
         : null;
     if (this.workbook.activeSheet === sheet_id && !fallback) return false;
     if (!this.removeSheetFormulaIdentity(sheet_id)) return false;
-    this.sheets.handles.delete(sheet_id);
+    this.sheets.retire(sheet_id);
     this.authoritative_snapshot_sheets.delete(sheet_id);
     this.view.removeSheet(sheet_id);
     this.window_reader.removeSheet(sheet_id);
@@ -5669,10 +5759,7 @@ export class StoreDataEngine {
     );
     this.refresh_named_formulas();
     for (const owner of this.workbook.sheets) {
-      owner.hyperlinks = owner.hyperlinks?.filter(
-        (hyperlink) =>
-          hyperlink.target.kind !== "internal" || hyperlink.target.range.sheet !== sheet_id,
-      );
+      if (forgetRemovedSheet(owner, removed)) this.window_reader.conditionalRulesChanged(owner.id);
     }
 
     // A chart keeps a source on a removed sheet as an explicit `#REF!`.
@@ -6248,6 +6335,8 @@ export class StoreDataEngine {
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 
         previous.free();
+        // The replacement engine has no stored rows; the store reads them again.
+        if (this.workbook.dataModel?.storedTables?.length) this.storedRowsLost?.();
       },
     };
   }
@@ -6255,6 +6344,7 @@ export class StoreDataEngine {
   /** Release the WASM-side cell store immediately; the store is unusable afterwards. */
   dispose(): void {
     if (this.disposed) return;
+    this.hostFunctions?.dispose();
     const committed = this.wasm.wasmCommittedBytes();
     this.committed_bytes_after_dispose = committed > 0 ? committed : null;
     this.boundary_accounting.record("teardown", "js-to-wasm", 0, "scalar");

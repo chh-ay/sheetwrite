@@ -3,7 +3,7 @@ import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { packageTargets } from "./package-targets.js";
+import { packageTargetExists, packageTargets } from "./package-targets.js";
 import { captureProcess, runInherited } from "./script-io.js";
 import { publishableIndex, validateWorkspaceGraph } from "./workspace-tooling.js";
 
@@ -19,14 +19,11 @@ interface PackageManifest {
 
 const GENERATED_OUTPUTS = [
   "packages/wasm/pkg",
-  "packages/wasm/target",
+  "target",
   "packages/wasm/pkg-full",
   "packages/wasm/pkg-split",
   "packages/wasm/pkg-history",
-  "packages/wasm/history/target",
   "packages/queries/pkg",
-  "packages/queries/engine/target",
-  "crates/xlsx/target",
   "packages/queries/dist",
   "packages/core/dist",
   "packages/xlsx/dist",
@@ -87,7 +84,7 @@ export function validateExportTargets(root: string): readonly string[] {
     if (!manifest.name || publishableIndex(manifest.name) === -1) continue;
     for (const target of packageTargets(manifest)) {
       checked.push(`${manifest.name}:./${target}`);
-      if (!existsSync(resolve(package_root, target))) missing.push(`${manifest.name}:./${target}`);
+      if (!packageTargetExists(package_root, target)) missing.push(`${manifest.name}:./${target}`);
     }
   }
   if (missing.length > 0) {

@@ -8,6 +8,7 @@ import { globSync } from "tinyglobby";
 import { defineConfig, type Plugin, type PluginOption } from "vite";
 import solid from "vite-plugin-solid";
 
+import { ICON_SPRITE_PATH } from "./src/icons/icon-href.ts";
 import { formulaTables } from "./src/lib/formula-tables.ts";
 import { DOCS_MDX_OPTIONS, expressiveCodeAssets } from "./src/lib/mdx-pipeline.ts";
 import { perfFigureMarkup } from "./src/lib/perf-figure-markup.ts";
@@ -44,7 +45,6 @@ const SHOWCASE_PAGES = [
     "performance",
     "collaboration",
     "interoperability",
-    "recalculation",
     "queries",
     "version-history",
   ].map((id) => `/showcases/${id}/`),
@@ -95,6 +95,36 @@ export const CSS_OPTIONS = {
   transformer: "lightningcss",
   lightningcss: { targets: CSS_TARGETS },
 } as const;
+
+const ICON_SPRITE = new URL("./src/icons/sprite.svg", import.meta.url);
+
+/**
+ * The icon sprite as one file of the site, at the address every icon's
+ * `<use>` names (src/icons/icon-href.ts): built into the client output under
+ * /assets/, which the deployment caches for a year, and served from the
+ * source file by the dev server.
+ */
+function iconSprite(): Plugin {
+  return {
+    name: "sheetwrite:icon-sprite",
+    configureServer(server) {
+      server.middlewares.use(ICON_SPRITE_PATH, (_request, response, next) => {
+        readFile(ICON_SPRITE).then((sprite) => {
+          response.setHeader("Content-Type", "image/svg+xml");
+          response.end(sprite);
+        }, next);
+      });
+    },
+    async generateBundle() {
+      if (this.environment.name !== "client") return;
+      this.emitFile({
+        type: "asset",
+        fileName: ICON_SPRITE_PATH.slice(1),
+        source: await readFile(ICON_SPRITE),
+      });
+    },
+  };
+}
 
 type PageOutput = { code: string; map?: unknown } | undefined;
 
@@ -207,6 +237,7 @@ export default defineConfig({
     snippetSources(),
     docsPages(),
     expressiveCodeAssets(),
+    iconSprite(),
     formulaTables(),
     perfFigureMarkup(),
     tanstackStart({

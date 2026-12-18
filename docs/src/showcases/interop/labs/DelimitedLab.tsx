@@ -76,7 +76,7 @@ function InjectionProbe() {
       </p>
       <div class="sw-lab-actions">
         <button
-          class="sw-button"
+          class="sheetwrite-button"
           data-size="sm"
           data-testid="interop-injection-load"
           disabled={actionPending() || !gridReady()}
@@ -87,7 +87,7 @@ function InjectionProbe() {
           Load the probe
         </button>
         <button
-          class="sw-button"
+          class="sheetwrite-button"
           data-size="sm"
           data-testid="interop-injection-export"
           {...pendingProps(actionPending())}
@@ -181,7 +181,7 @@ export function DelimitedLab() {
           </h4>
           <div aria-label="Export the grid as text" class="sw-lab-actions" role="toolbar">
             <button
-              class="sw-button"
+              class="sheetwrite-button"
               data-size="sm"
               data-testid="interop-csv-export"
               data-variant="primary"
@@ -192,7 +192,7 @@ export function DelimitedLab() {
               Export the sheet as CSV
             </button>
             <button
-              class="sw-button"
+              class="sheetwrite-button"
               data-size="sm"
               data-testid="interop-tsv-export"
               {...pendingProps(actionPending())}
@@ -202,10 +202,10 @@ export function DelimitedLab() {
               Selection as TSV
             </button>
             <button
-              class="sw-button"
+              class="sheetwrite-button"
               data-size="sm"
               data-testid="interop-csv-download"
-              data-variant="quiet"
+              data-variant="ghost"
               {...pendingProps(actionPending())}
               onClick={() => run((current) => current.handleCsvDownload())}
               type="button"
@@ -250,7 +250,7 @@ export function DelimitedLab() {
           </label>
           <div class="sw-lab-actions">
             <button
-              class="sw-button"
+              class="sheetwrite-button"
               data-size="sm"
               data-testid="interop-csv-import"
               data-variant="primary"

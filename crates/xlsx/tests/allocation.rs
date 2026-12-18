@@ -44,6 +44,10 @@ const SMALL_ROWS: u32 = 200;
 const LARGE_ROWS: u32 = 20_000;
 
 /// A worksheet of `rows` rows with the five kinds of cell a data sheet has.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: writing to a `String` cannot fail"
+)]
 fn worksheet(rows: u32) -> String {
     let mut xml = format!("<worksheet xmlns=\"{MAIN}\"><sheetData>");
     for row in 1..=rows {
@@ -69,6 +73,10 @@ fn allocations(work: impl FnOnce()) -> u64 {
     ALLOCATIONS.load(Ordering::Relaxed) - before
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a read error fails the test"
+)]
 fn read(xml: &str) -> u64 {
     let mut reader = SheetReader::new(xml.as_bytes(), "sheet1.xml", &Limits::DEFAULT);
     let mut cells = 0;
@@ -80,6 +88,10 @@ fn read(xml: &str) -> u64 {
 
 /// Streams the worksheet `xml` from a reader into a workbook writer whose
 /// output buffer is large enough from the start.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a read or write error fails the test"
+)]
 fn copy(xml: &str) {
     let mut output = Vec::with_capacity(xml.len());
     let mut reader = SheetReader::new(xml.as_bytes(), "sheet1.xml", &Limits::DEFAULT);

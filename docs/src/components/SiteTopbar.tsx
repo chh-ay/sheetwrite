@@ -1,36 +1,30 @@
-import releaseFacts from "@docs/generated/release-facts.json" with { type: "json" };
+import type { DocsTabId } from "@docs/lib/navigation.js";
 
+import { Island } from "../islands/Island.js";
 import { BrandMark } from "./BrandMark.js";
-import { Icon } from "./Icon.js";
+import { DocsSearch } from "./DocsSearch.js";
+import { REPOSITORY_URL, SectionLinks, SiteMenu, VersionLink } from "./SiteMenu.js";
 import { ThemeToggle } from "./ThemeToggle.js";
 
-const REPOSITORY_URL = "https://github.com/chh-ay/sheetwrite";
-
-type Section = "docs" | "showcases" | "releases" | undefined;
-
-function current_section(pathname: string): Section {
-  if (pathname.startsWith(releaseFacts.releasesHref)) return "releases";
-  if (pathname.startsWith("/docs/")) return "docs";
-  if (pathname.startsWith("/showcases/")) return "showcases";
-  return undefined;
+/** The section of the site a page outside the documentation belongs to. */
+function current_section(pathname: string): DocsTabId | undefined {
+  return pathname.startsWith("/showcases/") ? "showcases" : undefined;
 }
 
 /**
- * The site header outside the documentation: brand, Docs, Showcases, Releases,
- * GitHub and the theme toggle. On phones the site links open from the menu
- * button as a native popover (open, close, Escape, light dismiss and focus
- * come from the browser, without script). The theme toggle's behaviour is in
- * lib/shell.ts. Its first stop is the skip link: every page with this header
- * has its main region at `#main-content`, as the docs shell does.
+ * The site header outside the documentation: the brand, the same sections,
+ * search, version, GitHub and theme as the documentation's bar, and the
+ * same menu. It is one row at every width: as the row narrows, GitHub
+ * leaves first, then the search field becomes its button, then the sections,
+ * the version and the theme move into the menu, which leaves the brand,
+ * search and the menu button. The theme toggle's and the menu's behaviour are
+ * in lib/shell.ts. Its first stop is the skip link: every page with this
+ * header has its main region at `#main-content`, as the docs shell does.
  */
 export function SiteTopbar(props: { readonly pathname: string }) {
   const section = () => current_section(props.pathname);
-  // A section's own page is the destination; deeper pages are inside the section.
-  const marker = (name: Exclude<Section, undefined>, href: string) =>
-    section() !== name ? undefined : props.pathname === href ? "page" : "true";
-
   return (
-    <header class="sw-header" data-has-search="false">
+    <header class="sw-header">
       <a class="sw-skip-link" href="#main-content">
         Skip to content
       </a>
@@ -38,37 +32,17 @@ export function SiteTopbar(props: { readonly pathname: string }) {
         <BrandMark />
         <span>Sheetwrite</span>
       </a>
-      <nav aria-label="Site" class="sw-header__nav" id="site-nav" popover="auto">
-        <a aria-current={marker("docs", "/docs/")} href="/docs/">
-          Docs
-        </a>
-        <a aria-current={marker("showcases", "/showcases/")} href="/showcases/">
-          Showcases
-        </a>
-        <a
-          aria-current={marker("releases", releaseFacts.releasesHref)}
-          href={releaseFacts.releasesHref}
-        >
-          Releases
-          <span class="sw-header__version">v{releaseFacts.latest.version}</span>
-        </a>
-        <a class="sw-header__nav-github" href={REPOSITORY_URL}>
-          GitHub
-        </a>
+      <nav aria-label="Site" class="sw-header__nav sw-site-sections">
+        <SectionLinks activeHref={props.pathname} section={section()} />
       </nav>
       <div class="sw-header__actions">
-        <a class="sw-header__link" href={REPOSITORY_URL}>
+        <Island component={DocsSearch} hydrate="use" name="search" props={{}} />
+        <VersionLink class="sw-header__link sw-site-version" section={section()} />
+        <a class="sw-header__link sw-site-source" href={REPOSITORY_URL}>
           GitHub
         </a>
         <ThemeToggle />
-        <button
-          aria-label="Site menu"
-          class="sw-icon-button sw-header__menu"
-          popovertarget="site-nav"
-          type="button"
-        >
-          <Icon name="menu" />
-        </button>
+        <SiteMenu section={section()} />
       </div>
     </header>
   );

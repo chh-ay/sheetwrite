@@ -159,7 +159,7 @@ function paste_refused(name: string, size: ShotSize): Shot {
       await select(page, { kind: "cell", addr: { sheet: "orders", row: 2, col: 1 } });
       await page.evaluate(() => navigator.clipboard.writeText(`${"1\t".repeat(16_384)}1`));
       await page.evaluate(() => window.__sheetwriteFigureGrid?.actions.paste());
-      await page.locator(".sheetwrite-action-status", { hasText: "Nothing was pasted" }).waitFor();
+      await page.locator(".sheetwrite-notice", { hasText: "Nothing was pasted" }).waitFor();
       await settle(page);
     },
   };
@@ -462,6 +462,48 @@ const PAGE_SHOTS: readonly Shot[] = [
     query: { sheet: "formulas", ribbon: "compact" },
     steps: (page) => select(page, { kind: "cell", addr: { sheet: "formulas", row: 0, col: 0 } }),
   },
+  // The 0.8.0 highlights. Each opens the view its card crops.
+  // Data bars on Revenue and a colour scale on Units, Excel's defaults for each.
+  {
+    name: "conditional-formats",
+    size: "panel",
+    query: { sheet: "orders", ribbon: "compact" },
+    steps: async (page) => {
+      await page.evaluate(() => {
+        const column = (col: number) => ({
+          sheet: "orders",
+          start: { row: 1, col },
+          end: { row: 12, col },
+        });
+        window.__sheetwriteFigureGrid?.setConditionalFormats([
+          {
+            range: column(4),
+            when: {
+              kind: "dataBar",
+              min: { type: "autoMin" },
+              max: { type: "autoMax" },
+              color: "#638EC6",
+            },
+            style: {},
+          },
+          {
+            range: column(3),
+            when: {
+              kind: "colorScale",
+              points: [
+                { type: "min", color: "#F8696B" },
+                { type: "percentile", value: 50, color: "#FFEB84" },
+                { type: "max", color: "#63BE7B" },
+              ],
+            },
+            style: {},
+          },
+        ]);
+      });
+      await select(page, { kind: "cell", addr: { sheet: "orders", row: 0, col: 0 } });
+      await settle(page);
+    },
+  },
   // The 0.7.0 Excel editing highlights. Each opens the view its card crops.
   {
     name: "autofilter",
@@ -680,6 +722,12 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
     ],
     across: PANEL,
   },
+  // The orders' Units and Revenue with their colour scale and data bars.
+  "conditional-formats": { parts: [], cells: { top: 0, left: 3, bottom: 6, right: 4 } },
+  // The pivot of revenue and units by region, with its grand total.
+  pivot: { parts: [], area: { x: 0, y: 108, width: 372, height: 200 } },
+  // The chart, selected.
+  chart: { parts: [".sheetwrite-object >> nth=0"] },
   // The panel's title, the range and its header row choice.
   sort: {
     parts: [PANEL_HEADER, ".sheetwrite-panel-body .sheetwrite-panel-check >> nth=0"],

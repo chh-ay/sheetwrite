@@ -3,7 +3,7 @@ title: Styles and themes
 description: Style the canvas with a theme, CSS custom properties, cell styles, and borders.
 ---
 
-Sheetwrite paints cells on a canvas, so it has two style layers: the **`Theme`** (colors, fonts, and geometry for the renderer) and **`CellStyle`** (formatting for one cell or one column). A small stylesheet styles the host container and declares CSS custom properties.
+Sheetwrite paints cells on a canvas, so it has two style layers: the **`Theme`** (colors, fonts, and geometry for the renderer) and **`CellStyle`** (formatting for one cell or one column). A small stylesheet styles the grid's element and declares CSS custom properties.
 
 ```ts prelude="theming" partial="requires the initialized grid from Full setup" title="Theme and cell style"
 grid.setTheme({ headerBg: "#e8eef7", headerFg: "#1f3a5f" });
@@ -130,7 +130,7 @@ interface Theme {
 | `searchActiveMatch` | `"#f59e0b"` |
 | `highlight` | `"#a7f3d080"` |
 
-The shipped `styles.css` declares different values for the search and highlight CSS custom properties (`#fff47580`, `#fbbc04`, `#e8f0fe99`). On a host that imports the stylesheet, those values win over `DEFAULT_THEME`, because of the [resolution order](#resolution-order).
+The shipped `styles.css` declares different values for the search and highlight CSS custom properties (`#fff47580`, `#fbbc04`, `#e8f0fe99`). On a page that imports the stylesheet, those values win over `DEFAULT_THEME`, because of the [resolution order](#resolution-order).
 
 Override the search-match colors at runtime with `setTheme`:
 
@@ -146,16 +146,16 @@ Sheetwrite computes the effective theme once at construction, and again on `setT
 2. The `--sheetwrite-*` CSS custom properties, read by `resolveThemeFromCss`
 3. `opts.theme` and `setTheme`
 
-`resolveThemeFromCss(host)` reads CSS custom properties from the host's computed style into a partial theme. `opts.theme` wins last.
+`resolveThemeFromCss(host)` reads the CSS custom properties of the grid's element into a partial theme. `opts.theme` wins last.
 
 | Method | Semantics |
 | --- | --- |
-| `grid.setTheme(partial)` | **Imperative patch.** Merges into the accumulated base theme and repaints. Use it for incremental changes. |
+| `grid.setTheme(partial)` | **Change part of the theme.** Merges into the current base theme and repaints. Use it for incremental changes. |
 | `grid.replaceTheme(partial \| undefined)` | **Option-level replacement.** Runs the construction-time resolution again with the new value. `undefined` restores the CSS-variable and default resolution. The framework adapters call it for their `theme` prop, so **the prop is authoritative**: when you remove the prop (or drop a field), the defaults come back; no stale merged values stay. |
 | `grid.getEffectiveTheme()` | Returns the effective (post-zoom) theme that paints now. |
 | `grid.getTheme()` | Returns a copy of the base theme, before zoom scaling. |
 
-After `setTheme` or `replaceTheme` changes the base theme, the Grid emits `theme-change` with a copy of the new theme. Use it to keep host controls in step with the canvas. The built-in toolbar uses it: its text and fill color swatches show the theme's `fg` and `bg` until the user picks a color.
+After `setTheme` or `replaceTheme` changes the base theme, the Grid emits `theme-change` with a copy of the new theme. Use it to keep your own controls in step with the canvas. The built-in toolbar uses it: its text and fill color swatches show the theme's `fg` and `bg` until the user picks a color.
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Follow theme changes"
 const swatch = document.querySelector<HTMLElement>("#fill-swatch")!;
@@ -165,7 +165,7 @@ grid.on("theme-change", ({ theme }) => {
 });
 ```
 
-Tailwind uses the same seam. Set `--sheetwrite-*` custom properties on the host with arbitrary-property utilities (for example `class="[--sheetwrite-bg:#0b0b0c] [--sheetwrite-fg:#e7e7e7]"`) or with a `@layer` rule. Construction and `replaceTheme(undefined)` both read them from the computed style.
+Tailwind works the same way. Set `--sheetwrite-*` custom properties on the grid's element with arbitrary-property utilities (for example `class="[--sheetwrite-bg:#0b0b0c] [--sheetwrite-fg:#e7e7e7]"`) or with a `@layer` rule. Construction and `replaceTheme(undefined)` both read them from the computed style.
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Dark theme"
 const DARK: Partial<Theme> = {
@@ -196,11 +196,11 @@ The workbook font comes first, then families with close metrics for a browser th
 | 等线 or DengXian | The other name, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC |
 | 宋体 or SimSun | The other name, Songti SC, STSong, Noto Serif CJK SC, Source Han Serif SC |
 
-There is no option to draw a workbook that has a default font in the theme font instead: the font is part of the document, and XLSX export writes it back. A host that wants its own font for an imported workbook can delete `defaultFont` from the snapshot before it creates the grid; that workbook then exports in Calibri 11, like one created in Sheetwrite.
+There is no option to draw a workbook that has a default font in the theme font instead: the font is part of the document, and XLSX export writes it back. An app that wants its own font for an imported workbook can delete `defaultFont` from the snapshot before it creates the grid; that workbook then exports in Calibri 11, like one created in Sheetwrite.
 
 ## CSS custom properties and the stylesheet
 
-Import the stylesheet once. It styles the host container (the grid adds the `.sheetwrite` class to your host element) and declares the `--sheetwrite-*` defaults. It also ships a dark variant under `[data-theme="dark"]` or a `.dark` ancestor class (the Tailwind convention).
+Import the stylesheet once. It styles the grid's element (the grid adds the `.sheetwrite` class to it) and declares the `--sheetwrite-*` defaults. It also ships a dark variant under `[data-theme="dark"]` or a `.dark` ancestor class (the Tailwind convention).
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Import the stylesheet"
 import "@sheetwrite/core/styles.css";
@@ -208,7 +208,7 @@ import "@sheetwrite/core/styles.css";
 
 ### Stylesheet parts
 
-`styles.css` imports every part of the stylesheet. To ship less CSS, import only the parts your grid uses from `@sheetwrite/core/styles/`. Import `grid.css` first and the other parts in the order of this table, the order `styles.css` uses. The framework adapters have the same parts: `@sheetwrite/react/styles/grid.css`, `@sheetwrite/vue/styles/grid.css` and `@sheetwrite/svelte/styles/grid.css`.
+`styles.css` holds every part of the stylesheet in one file. To ship less CSS, import only the parts your grid uses from `@sheetwrite/core/styles/`. Import `grid.css` first and the other parts in the order of this table, the order `styles.css` uses. The framework adapters have the same parts: `@sheetwrite/react/styles/grid.css`, `@sheetwrite/vue/styles/grid.css` and `@sheetwrite/svelte/styles/grid.css`.
 
 | Part | What it styles | Needed when |
 | --- | --- | --- |
@@ -218,7 +218,7 @@ import "@sheetwrite/core/styles.css";
 | `ribbon.css` | The ribbon, the toolbar, and their menus and forms | `toolbar` or `ribbon` is set, or you call `createToolbar` or `createRibbon` |
 | `panels.css` | Side panels: chart, pivot field list, names, sort, queries, links, version history, Explain Formula, and the Keyboard shortcuts dialog | A command or `grid.openPanel` opens a panel |
 | `context-menu.css` | The right-click menu | `contextMenu` is not `false` |
-| `tabs.css` | The sheet tab bar | `tabs` is not `false`, or the shell shows sheet tabs |
+| `tabs.css` | The sheet tab bar | `tabs` is not `false`, or `createSpreadsheetShell` shows sheet tabs |
 | `charts.css` | Charts over the cells | The grid shows charts from `@sheetwrite/charts`, also on a dashboard |
 | `icons.css` | Command icons | The ribbon, the toolbar, the context menu, the sheet tab menu, the chart panel or an AutoFilter's header buttons show built-in icons |
 | `dashboard.css` | The dashboard view | The workbook has a dashboard |
@@ -264,16 +264,82 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 
 `--sheetwrite-skeleton` is not a theme field. The stylesheet derives it as the foreground at 12 % over the background, and the canvas paints its [loading placeholder](/docs/frameworks/lifecycle/#cells-that-have-not-loaded) in the same mix, from the theme's colors. Use it for host skeletons shown before the grid mounts.
 
+### Shadow DOM
+
+The page's stylesheets do not reach into a shadow root, so a grid mounted in one needs the stylesheet adopted by that root. `styles.css` is a single file with no `@import`, so the browser loads it as a CSS module script: the import gives a `CSSStyleSheet` for the root's `adoptedStyleSheets`. Every root that adopts it shares the one sheet, so ten grids parse the CSS once. This web component mounts a grid in its own shadow root:
+
+```ts prelude="theming" partial="defines a custom element for a page to use" title="Mount a grid in a shadow root"
+import { createGrid, initSheetwrite, type Grid } from "@sheetwrite/core";
+import sheetwrite from "@sheetwrite/core/styles.css" with { type: "css" };
+
+class SalesGrid extends HTMLElement {
+  #grid: Grid | undefined;
+
+  async connectedCallback(): Promise<void> {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    root.adoptedStyleSheets = [sheetwrite];
+    const host = document.createElement("div");
+    host.style.height = "100%";
+    root.replaceChildren(host);
+
+    await initSheetwrite();
+    if (!this.isConnected) return; // removed while the engine loaded
+    this.#grid = createGrid(host, {
+      workbook: {
+        activeSheet: "sales",
+        sheets: [
+          {
+            id: "sales",
+            name: "Sales",
+            rowCount: 3,
+            columns: [
+              { key: "product", header: "Product", width: 180, type: "text" },
+              { key: "amount", header: "Amount", width: 100, type: "number" },
+            ],
+          },
+        ],
+      },
+      data: {
+        rowCount: 3,
+        columns: { product: ["Notebook", "Pen", "Folder"], amount: [12, 4, 9] },
+      },
+    });
+  }
+
+  disconnectedCallback(): void {
+    this.#grid?.destroy();
+    this.#grid = undefined;
+  }
+}
+
+customElements.define("sales-grid", SalesGrid);
+```
+
+The menus, lists and dialogs the grid opens stay in the same shadow tree, so the one sheet styles them too, and the icon sheet loads from beside the stylesheet as it does on a page. Selectors do not cross the shadow boundary, so for the dark variant put `data-theme="dark"` or the `dark` class on an element inside the shadow root, around the grid's host, not on the page's `<html>`.
+
+Chromium and Firefox load CSS module scripts natively; Safari's WebKit rejects `type: "css"`, and bundlers each handle the attribute their own way. Where it is not supported, add `<link rel="stylesheet" href="…/styles.css">` inside the shadow root instead, with the URL your bundler gives the file (`@sheetwrite/core/styles.css?url` in Vite); a constructed sheet filled with `replaceSync` would resolve the icon sheet against the page, not the stylesheet.
+
+TypeScript does not type CSS module scripts on its own. Declare them once in your project, in a `.d.ts` file with no imports or exports; Sheetwrite does not ship this declaration, so it cannot clash with your bundler's. TypeScript 7.1 matches the import attribute, so an import that leaves out `with { type: "css" }` is an error:
+
+```ts partial="an ambient declaration file" prelude="theming" title="css-modules.d.ts"
+declare module "*" with { type: "css" } {
+  const sheet: CSSStyleSheet;
+  export default sheet;
+}
+```
+
+Before TypeScript 7.1, declare `module "*.css"` with the same body.
+
 ### Widget and context-menu styling
 
-The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read widget variables. The grid sets the theme ones on its host element from the resolved theme; when unset, the others derive in the stylesheet from those, so the widgets follow the light and dark themes:
+The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read widget variables. The grid sets the theme ones on its element from the resolved theme; when unset, the others derive in the stylesheet from those, so the widgets follow the light and dark themes:
 
 | CSS custom property | Widget use | Default |
 | --- | --- | --- |
 | `--sheetwrite-widget-font` | Widget text | theme `font` |
 | `--sheetwrite-widget-bg` | Widget and dashboard card background | theme `bg` |
 | `--sheetwrite-widget-fg` | Widget text color | theme `fg` |
-| `--sheetwrite-widget-border` | Borders and separators for toolbar, find and menu chrome | theme `gridLine` |
+| `--sheetwrite-widget-border` | Borders and separators in the toolbar, find bar and menus | theme `gridLine` |
 | `--sheetwrite-widget-accent` | Accents: primary buttons, checked boxes, pressed toggles, focus rings, the active ribbon tab | theme `accent` |
 | `--sheetwrite-widget-on-accent` | Text and marks on the accent: primary buttons, checked boxes | theme `bg` or `fg`, whichever contrasts more with `accent` |
 | `--sheetwrite-widget-selection` | Selected rows and values | theme `selection` |
@@ -297,7 +363,7 @@ The bundled menu uses these public classes:
 | `.sheetwrite-context-menu-shortcut` | Shortcut hint |
 | `.sheetwrite-context-menu-sep` | Separator |
 
-The values on the host element are inline, so set an override on the widget element below the host, where it wins without `!important`. Do not replace positioning, visibility, or disabled behavior:
+The values on the grid's element are inline, so set an override on the widget element inside it, where it wins without `!important`. Do not replace positioning, visibility, or disabled behavior:
 
 ```css partial="host-scoped visual override" title="Context menu theme hooks"
 .sheetwrite .sheetwrite-context-menu {
@@ -311,7 +377,7 @@ The values on the host element are inline, so set an override on the widget elem
 }
 ```
 
-The recommended runtime-theming pattern changes both layers together. Toggle `data-theme` on a wrapper so the CSS-variable chrome around the grid changes, and call `setTheme` so the canvas repaints.
+The recommended runtime-theming pattern changes both layers together. Toggle `data-theme` on a wrapper so the toolbar, menus and other CSS-styled parts change, and call `setTheme` so the canvas repaints.
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Toggle dark mode"
 darkBtn.addEventListener("click", () => {
@@ -333,16 +399,16 @@ Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/c
 | `--sheetwrite-radius-mark`, `--sheetwrite-radius-control`, `--sheetwrite-radius-frame`, `--sheetwrite-radius-overlay` | 2, 4, 6 and 8 px | One corner role: marks are checks, chips and rows inside a framed list; controls are buttons, fields and menu rows; frames are lists, cards and group boxes; overlays are dialogs, menus, popovers and tooltips |
 | `--sheetwrite-target-fine` | `32px` | A control's height with a mouse |
 | `--sheetwrite-target-dense` | `24px` | A compact control's height, and the smallest chip |
-| `--sheetwrite-target-coarse` | `44px` | The target on a touch screen, also for a name box or formula bar you mount outside the shell. A dialog's buttons, a phone's color swatches and a slicer's values paint a box 8 px smaller inside it |
+| `--sheetwrite-target-coarse` | `44px` | The target on a touch screen, also for a name box or formula bar you place yourself. A dialog's buttons, a phone's color swatches and a slicer's values paint a box 8 px smaller inside it |
 | `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
 | `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and secondary text |
-| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, on and focus color. It is the `accent` field of `Theme`: set `--sheetwrite-accent` on the grid host, as you set `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
+| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, on and focus color. It is the `accent` field of `Theme`: set `--sheetwrite-accent` on the grid's element, as you set `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
 | `--sheetwrite-line` | the theme's `gridLine` | Dividers and surface borders |
 | `--sheetwrite-danger`, `--sheetwrite-warning`, `--sheetwrite-success` | red, amber, green | Errors, warnings and confirmations |
 
-Hover, pressed, selected, secondary text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes; the dark theme mixes them stronger, so a state still shows on a near-black surface. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colors, so cells and chrome stay in step when you change the theme.
+Hover, pressed, selected, secondary text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes; the dark theme mixes them stronger, so a state still shows on a near-black surface. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colors, so cells and controls stay in step when you change the theme.
 
-This makes every control roomier and squarer, and gives the chrome a blue accent on a warm surface:
+This makes every control roomier and squarer, and gives the toolbar and menus a blue accent on a warm surface:
 
 ```css partial="host-scoped visual override" title="Change the density and the base colors"
 .my-app .sheetwrite {
@@ -353,7 +419,7 @@ This makes every control roomier and squarer, and gives the chrome a blue accent
 }
 ```
 
-An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-size-*`, `--sheetwrite-text-*`, `--sheetwrite-color-*`, `--sheetwrite-elevation-*` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
+An input set on one widget applies inside it only. You set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-size-*`, `--sheetwrite-text-*`, `--sheetwrite-color-*`, `--sheetwrite-elevation-*` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
 
 One component can be restyled without the others through its hooks. Each is an input the component reads before the color role or scale step it uses by default, so it costs nothing until you set it:
 
@@ -470,7 +536,7 @@ const style: CellStyle = {
 
 ## Edge cases and limits
 
-- On a host that imports `styles.css`, the stylesheet's search and highlight colors win over `DEFAULT_THEME`.
+- On a page that imports `styles.css`, the stylesheet's search and highlight colors win over `DEFAULT_THEME`.
 - `headerHeight` and `rowHeaderWidth` have no CSS variable.
 - A `set` patch replaces the value and the style. Pass the current value back to change only the style.
 

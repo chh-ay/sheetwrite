@@ -203,7 +203,7 @@ export interface CellHyperlink {
   range: Range;
   /** Where the link goes: a URL, or a range in this workbook. */
   target: HyperlinkTarget;
-  /** Optional accessible/OOXML display label; cell values remain authoritative. */
+  /** Optional accessible/OOXML display label; the cell value is still what counts. */
   display?: string;
   /** Optional override merged over the deterministic blue/underline link style. */
   style?: CellStyle;
@@ -450,7 +450,7 @@ export interface ConditionalFormatRule {
  */
 export type CellFormat = "general" | "text" | "number" | "date" | "currency";
 
-/** A scalar that can be displayed directly. */
+/** A single value that can be displayed directly. */
 export type CellScalar = string | number | boolean | null;
 
 /**

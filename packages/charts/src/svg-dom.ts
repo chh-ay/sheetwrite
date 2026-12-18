@@ -3,7 +3,7 @@ const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 /** Attribute values that an SVG builder writes as strings. */
 export type SvgAttributes = Readonly<Record<string, string | number>>;
 
-/** Creates SVG elements in one document, so a chart can draw into an iframe's host. */
+/** Creates SVG elements in one document, so a chart can draw into an element inside an iframe. */
 export class SvgBuilder {
   constructor(private readonly document: Document) {}
 

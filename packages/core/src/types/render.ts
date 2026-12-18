@@ -6,7 +6,7 @@ import type { VisibleWindowView } from "./store.js";
 
 /**
  * Resolved colors, typography and geometry for painting the canvas and colouring
- * the built-in chrome. `accent` defaults to `#00744f` (`#3edc9b` in the dark
+ * the built-in controls. `accent` defaults to `#00744f` (`#3edc9b` in the dark
  * theme); CSS can set it with `--sheetwrite-accent`.
  */
 export interface Theme {
@@ -28,7 +28,7 @@ export interface Theme {
   /** CSS color used for column letters and row numbers. */
   headerFg: string;
   /**
-   * CSS color for accents in the built-in chrome: primary buttons, checked
+   * CSS color for accents in the built-in controls: primary buttons, checked
    * boxes, pressed toggles, focus rings and the active ribbon tab. Header
    * text keeps `headerFg`.
    */
@@ -135,6 +135,26 @@ export interface Viewport {
    * the filter button, as in Excel.
    */
   filterHeaders?: readonly FilterHeaderSpan[];
+  /** The row selection column's checkboxes, while `GridOptions.rowSelection` is on. */
+  rowChecks?: RowChecks;
+}
+
+/**
+ * The row selection column (`GridOptions.rowSelection`): the checkboxes at
+ * the start of the row header, each row's state window-aligned like
+ * `Viewport.rowNumbers`, and the select-all box in the corner above them.
+ */
+export interface RowChecks {
+  /** The column's width in CSS pixels, at the start of `Theme.rowHeaderWidth`. */
+  readonly width: number;
+  /** Per painted row: 0 unchecked, 1 checked, 2 no checkbox (an AutoFilter's header row). */
+  readonly states: Uint8Array;
+  /** The select-all box: 0 none checked, 1 every row it covers checked, 2 some (mixed). */
+  readonly all: 0 | 1 | 2;
+  /** The window index of the row whose checkbox has the keyboard focus, or -1. */
+  readonly focus: number;
+  /** The select-all box has the keyboard focus. */
+  readonly allFocused: boolean;
 }
 
 /** A run of header cells with filter buttons: one view row, from `start` to `end` columns. */
@@ -162,6 +182,8 @@ export interface PanePaint {
   filteredRows?: { start: number; end: number };
   /** The filter button header cells, like `Viewport.filterHeaders`. */
   filterHeaders?: readonly FilterHeaderSpan[];
+  /** The row selection column, like `Viewport.rowChecks`. */
+  rowChecks?: RowChecks;
 }
 
 export interface Renderer {

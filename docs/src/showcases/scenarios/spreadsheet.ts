@@ -14,7 +14,7 @@ import type { QuerySession } from "@sheetwrite/queries";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
 import { fitColumnsToHost } from "../lib/grid-view.js";
-import { siteColorScheme, siteGridTheme } from "../site-grid-theme.js";
+import { accentGridTheme, siteColorScheme, siteGridTheme } from "../site-grid-theme.js";
 
 // A three-sheet sales workbook for the ribbon showcase: a ledger of orders, a
 // summary that reads it through cross-sheet SUMIF formulas, and targets from a
@@ -260,9 +260,10 @@ export interface SpreadsheetScenario {
   selectRevenue(): void;
   totals(): SpreadsheetTotals;
   /**
-   * Paint the grid and its chrome with `accent` (`Theme.accent`) in the
-   * site's light or dark scheme, or with the site's accent for `null`. It
-   * follows the site's light and dark switch.
+   * Paint the grid's controls and selection with `accent` (`Theme.accent`,
+   * `selectionBorder`, `selection` and `highlight`) in the site's light or
+   * dark scheme, or with the site's accent for `null`. It follows the site's
+   * light and dark switch.
    */
   setAccent(accent: SchemeColor | null): void;
   /** The `Theme.accent` the grid paints with now, as a CSS color. */
@@ -289,7 +290,7 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
     const theme = siteGridTheme();
     return accent_override === null
       ? theme
-      : { ...theme, accent: accent_override[siteColorScheme()] };
+      : { ...theme, ...accentGridTheme(accent_override[siteColorScheme()]) };
   };
 
   const ready = (async () => {

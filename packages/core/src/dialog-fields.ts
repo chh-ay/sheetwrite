@@ -9,6 +9,7 @@
 
 import { h } from "./dom.js";
 import { listStep } from "./list-step.js";
+import { markScrollEnds } from "./scroll-ends.js";
 
 /** A label over its control. */
 export function dialogField(label: string, control: HTMLElement): HTMLLabelElement {
@@ -195,12 +196,14 @@ export interface DialogTabs {
  */
 export function dialogTabs(id: string, label: string): DialogTabs {
   const list = h("div", {
-    class: "sheetwrite-dialog-tabs",
+    class: "sheetwrite-dialog-tabs sheetwrite-scroll-fade",
     role: "tablist",
     "aria-label": label,
   });
   const tabs: HTMLButtonElement[] = [];
   const panels: HTMLElement[] = [];
+  // A strip that scrolls fades the ends that hide tabs.
+  markScrollEnds(list);
 
   const show = (index: number, focus = false): void => {
     for (const [at, tab] of tabs.entries()) {

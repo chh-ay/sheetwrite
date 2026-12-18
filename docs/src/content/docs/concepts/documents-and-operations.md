@@ -1,6 +1,6 @@
 ---
 title: Documents and operations
-description: Understand authoritative workbook snapshots, document operations, storage transactions, and cell inputs.
+description: What a workbook snapshot holds, how document operations change it, how a transaction is applied, and the shapes a cell value can take.
 ---
 
 A Sheetwrite workbook is plain data: a snapshot you can save, and operations
@@ -9,15 +9,16 @@ operations, and how they reach your server.
 
 ## Document protocol and storage transactions
 
-`WorkbookSnapshot` is the versioned, JSON-safe authoritative document. Schema 1
-contains sheet order and identity, stable column keys, literal/formula/reference
-cell inputs, sparse styles and row metadata, merges, frozen panes, conditional
+`WorkbookSnapshot` is the document: plain JSON with a schema version. Schema 1
+holds the sheets, their order and IDs, stable column keys, what each cell holds
+(a value, a formula or a reference), the styles of cells that have one, row
+heights, merges, frozen panes, conditional
 formats, validation rules, protected ranges, notes, hyperlinks, row groups,
-hidden document metadata, filters, sort keys, tables, charts, PivotTables and
+hidden sheets and rows, filters, sort keys, tables, charts, PivotTables and
 named ranges. Workbook calculation settings, the data model, saved queries,
-external links and retained opaque XLSX source data also travel with the
-snapshot when present. Formula source is authoritative; resolved values are
-derived caches and are not serialized.
+external links and the parts of an XLSX file Sheetwrite keeps without reading also travel with the
+snapshot when present. The formula is what counts: calculated values are
+worked out again on load and are not saved.
 
 `DocumentOp` is the exhaustive plain-data mutation vocabulary for that document.
 Cells, ranges, rows/columns, merges, row metadata, frozen panes, conditional
@@ -47,12 +48,12 @@ const outcome = grid.applyTransaction({
 });
 ```
 
-Snapshot hydration is a separate, validated path: it creates every sheet handle,
-bulk-loads literal runs, installs formula/reference/style exceptions, then
-recomputes after the complete graph exists. It emits no user event, dirty patch,
-or undo entry. Export uses one bulk data-order read per sheet, ignores local
-sort/filter views and conditional render styles, and emits deterministic sparse
-blocks.
+Loading a snapshot works differently, and checks the snapshot first. It creates every sheet,
+loads runs of plain values in bulk, adds formulas, references and styles, then
+calculates once the whole workbook is in place. It emits no change event, marks nothing unsaved,
+and adds no undo entry. Export reads each sheet once, in data order, ignores local
+sorts, filters and conditional formatting, and returns the non-empty cells in blocks,
+the same blocks for the same workbook every time.
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
 const saved = await adapter.load(documentId, signal);
@@ -79,17 +80,17 @@ presence, comments, version history, and the conservative rebase gate.
 
 Remote operations must arrive at exactly `serverVersion + 1`. Older versions and
 known mutation echoes are idempotently ignored; a gap emits `reload-required`
-instead of guessing. Canonical server operations apply with source `remote`, so
-they repaint/recompute without entering the outgoing queue.
+instead of guessing. Operations from the server apply with source `remote`, so
+they repaint and recalculate without entering the outgoing queue.
 
-Document state does **not** include selection, scroll position, editor/caret
-state, search results, temporary highlights, renderer choice, read-only policy,
-or local zoom. Those are session state. `Workbook.activeSheet` remains document
-metadata in schema 1.
+The document does **not** include the selection, scroll position, the open editor
+and its text cursor, search results, temporary highlights, renderer choice, the read-only setting
+or the local zoom. Those belong to one user's view of the grid. `Workbook.activeSheet` is still
+part of the document in schema 1.
 
-Validation and protection run at the shared local transaction boundary, not only
-inside the inline editor. Validation policies can reject atomically, apply with a
-warning, or allow input. Protected ranges deny local writes unless the host's
+Validation and protection check every local transaction, not only
+what the user types in the cell editor. Validation policies can reject atomically, apply with a
+warning, or allow input. Protected ranges refuse local edits unless your
 `ProtectionResolver` allows them; the default is deny. `atomic` mode rejects a
 transaction containing any denied operation, while `partial` mode filters denied
 operations and reports them in `rejections`. Protection is client UX policy, not

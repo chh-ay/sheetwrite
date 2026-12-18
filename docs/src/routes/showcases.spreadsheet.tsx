@@ -24,7 +24,8 @@ export const Route = createFileRoute("/showcases/spreadsheet")({
   head: () => ({
     meta: pageMeta(
       "Spreadsheet app — Sheetwrite showcases",
-      "A full spreadsheet app in the browser: an Excel-style ribbon, name box, formula bar, sheet tabs and a three-sheet sales workbook (Sales, Summary, Targets) with cross-sheet formulas.",
+      "A full spreadsheet app in the browser: an Excel-style ribbon, name box, formula bar and sheet tabs over a sales workbook with cross-sheet formulas.",
+      "/showcases/spreadsheet/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
@@ -50,12 +51,12 @@ function SpreadsheetShowcase() {
           <ShowcaseSection
             id="spreadsheet-commands"
             figure={<CommandModelDiagram />}
-            title="One command model"
+            title="Your own toolbar calls the same commands"
           >
             <p>
               Every ribbon command calls <code>grid.actions</code>, so your own toolbar can call the
               same methods. The <a href="/showcases/queries/">queries showcase</a> shows saved
-              queries, like the one behind the Targets sheet, in depth.
+              queries, like the one behind the Targets sheet, in more depth.
             </p>
           </ShowcaseSection>
         }
@@ -64,7 +65,7 @@ function SpreadsheetShowcase() {
           Snippet: SpreadsheetSetupSnippet,
           source: SpreadsheetSetupSnippetSource,
         }}
-        eyebrow="Spreadsheet app"
+        eyebrow="Spreadsheet"
         facts={[
           { label: "Sheets", value: SHEET_COUNT.toLocaleString("en") },
           { label: "Orders", value: SALES_ROWS.toLocaleString("en") },
@@ -82,8 +83,8 @@ function SpreadsheetShowcase() {
             props={{ salesLastRow: SALES_ROWS + 1 }}
           />
         }
-        task="The composable shell puts an Excel-style ribbon, name box, formula bar and sheet tabs around one grid. Name a range, chart two columns and open Format Cells on a sales workbook, then narrow the window and pick a theme."
-        title="A spreadsheet app, not just a grid"
+        task="Add the ribbon, name box, formula bar and sheet tabs your users know from Excel, or show just the grid. On this sales workbook, name a range, chart two columns and format the dates."
+        title="A spreadsheet, not just a grid"
       ></ShowcasePage>
     </NoHydration>
   );

@@ -53,6 +53,10 @@ impl Blocks {
     }
 
     /// The text of the next block, when the block is called `name`.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a test helper: a damaged oracle file fails the test"
+    )]
     fn block(&mut self, name: &str) -> Option<&'static str> {
         let unread = self.rest;
         let (written, length) = self.line()?.split_once(' ')?;
@@ -67,6 +71,11 @@ impl Blocks {
 }
 
 /// The limits a fixture name stands for: `depth-4` is the defaults with a depth of four.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a fixture name the oracle does not know fails the test"
+)]
 fn limits_named(name: &str) -> Limits {
     let mut limits = Limits::DEFAULT;
     let Some((limit, written)) = name.split_once('-') else {
@@ -83,6 +92,10 @@ fn limits_named(name: &str) -> Limits {
     limits
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: writing to a `String` cannot fail"
+)]
 fn hex(text: &str) -> String {
     if text.is_empty() {
         return "-".to_owned();
@@ -119,6 +132,10 @@ fn row_line(row: &Row) -> String {
 }
 
 /// The line of a cell, whose style is its own, else the one its row gives every cell, else 0.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: writing to a `String` cannot fail"
+)]
 fn cell_line(cell: &Cell<'_>, row: &Row) -> String {
     let row_style = row.style.filter(|_| row.custom_format);
     let style = cell.style.or(row_style).unwrap_or(0);
@@ -172,6 +189,10 @@ fn cell_line(cell: &Cell<'_>, row: &Row) -> String {
 }
 
 /// What this crate makes of `xml` under `limits`, in the fixture's form.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: writing to a `String` cannot fail"
+)]
 fn outcome(xml: &str, limits: &Limits) -> String {
     let mut reader = SheetReader::new(xml.as_bytes(), PART, limits);
     let mut lines = Vec::new();

@@ -82,15 +82,15 @@ type CreateGrid = (host: HTMLElement, opts: GridOptions) => Grid;
 | `renderer` | `"canvas" \| "worker"` | `"canvas"` | `"worker"` paints off-thread via OffscreenCanvas, falling back to canvas. See [Worker rendering](/docs/features/worker-rendering/). |
 | `workerUrl` | `string \| URL` | `undefined` | Usually not needed: bundlers such as Vite build the default worker. Without a bundler, pass a browser-fetchable module URL, for example `"/sheetwrite/worker.js"` after you copy the package `dist/`. See [Worker rendering](/docs/features/worker-rendering/). |
 | `theme` | `Partial<Theme>` | `undefined` | Overrides merged over `DEFAULT_THEME` and any `--sheetwrite-*` CSS vars. See [Styling](/docs/features/formatting/styles/). |
-| `readOnly` | `boolean` | `false` | When `true`, all mutating interactions (edit, clear, fill, paste, restyle) are disabled and the host gets `aria-readonly="true"`. |
-| `hyperlinkActivation` | `"event-only" \| "internal-navigation" \| "disabled"` | `"event-only"` | Activation never opens a browser URL. `event-only` emits a safe resolved target; `internal-navigation` also moves to stable internal destinations; `disabled` rejects every activation. |
-| `protectionResolver` | `ProtectionResolver` | `undefined` | Host callback for protected local mutations; no resolver means deny. Client-side UX policy only, never server authorization. |
+| `readOnly` | `boolean` | `false` | When `true`, users cannot edit, clear, fill, paste or format cells, and the grid's element gets `aria-readonly="true"`. |
+| `hyperlinkActivation` | `"open" \| "event-only" \| "internal-navigation" \| "disabled"` | `"open"` | What following a link does, after `hyperlink-activate`, whose `preventDefault()` stops it. `open` opens an `http:`, `https:` or `mailto:` link in a new tab with `noopener,noreferrer` and goes to a link into the workbook, as Excel does; `internal-navigation` only goes to links into the workbook; `event-only` only emits the event; `disabled` rejects every activation. |
+| `protectionResolver` | `ProtectionResolver` | `undefined` | Your callback that decides whether a local edit to a protected range is allowed; without one, it is refused. It runs in the browser only and is never server authorization. |
 | `mutationPolicy` | `"atomic" \| "partial"` | `"atomic"` | Reject the whole local transaction on a denied protected operation, or apply allowed operations and report denied ones. |
 | `transactionResourceLimits` | `Partial<TransactionResourceLimits>` | `undefined` | Overrides the inclusive operation-count and encoded-byte ceilings for every atomic mutation. |
 | `renderers` | `Record<string, CellRenderer>` | `{}` | Custom cell renderers registered up front; reference one by name via `Column.renderer`. See [Custom cell renderers](#custom-cell-renderers). |
-| `editors` | `Record<string, CellEditor>` | `{}` | Host-owned cell editors registered up front; reference one by name via `Column.editor`. See [Custom editors](/docs/features/grid/custom-editors/). |
+| `editors` | `Record<string, CellEditor>` | `{}` | Your own cell editors, registered up front; reference one by name via `Column.editor`. See [Custom editors](/docs/features/grid/custom-editors/). |
 | `overscan` | `number` | `6` | Row and visible-column positions painted on each viewport edge; `0` disables the buffer. |
-| `minColumns` | `number` | workbook width | Minimum rendered/store column count. A spreadsheet also adds empty columns to fill the host width; a `data-grid` shows only its own columns unless you set `minColumns`. |
+| `minColumns` | `number` | workbook width | Minimum rendered/store column count. A spreadsheet also adds empty columns to fill the element's width; a `data-grid` shows only its own columns unless you set `minColumns`. |
 | `config` | `GridConfig` | `undefined` | Presence opts into the built-in toolbar. Omit it for no toolbar. See [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/). |
 | `addons` | `SheetwriteAddonSettings` | `undefined` | Settings for this grid's add-ons, keyed by add-on name. Install the add-ons first with `initSheetwrite({ addons })`; a name that is not installed rejects. |
 
@@ -129,7 +129,7 @@ Table exports use `Column.header` in both presentation modes. The data-first `Sh
 
 ## Right-to-left sheets
 
-**Page Layout › Sheet Right-to-Left** shows the active sheet right to left, as Excel's command does, and turns it back. Hosts run it with `grid.actions.sheetRightToLeft()`; its command state is `sheetRightToLeft`, active on a right-to-left sheet. It sets `Sheet.rightToLeft`, which XLSX import reads from `<sheetView rightToLeft="1">` and export writes back. Like the sheet's zoom it is view state: it takes no undo step, and other sheets keep their own direction.
+**Page Layout › Sheet Right-to-Left** shows the active sheet right to left, as Excel's command does, and turns it back. Your code runs it with `grid.actions.sheetRightToLeft()`; its command state is `sheetRightToLeft`, active on a right-to-left sheet. It sets `Sheet.rightToLeft`, which XLSX import reads from `<sheetView rightToLeft="1">` and export writes back. Like the sheet's zoom it is view state: it takes no undo step, and other sheets keep their own direction.
 
 On a right-to-left sheet, as Microsoft's [Advanced options](https://support.microsoft.com/en-us/excel/advanced-options) describe:
 
@@ -204,4 +204,4 @@ Framework adapters also accept `wasmSource`. Initialization happens once per pag
 - [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/)
 - [Grid methods](/docs/features/grid/grid-methods/)
 - [Framework lifecycle](/docs/frameworks/lifecycle/)
-- Generated [`GridOptions`](/docs/api/core/grid-options/) and [`CellRenderer`](/docs/api/core/cell-renderer/) contracts
+- API reference: [`GridOptions`](/docs/api/core/grid-options/) and [`CellRenderer`](/docs/api/core/cell-renderer/)

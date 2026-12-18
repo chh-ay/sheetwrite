@@ -14,8 +14,8 @@
     "bench"
   ],
   "engines": {
-    "bun": ">=1.4.4",
-    "node": "24.23.0"
+    "bun": ">=1.4.5",
+    "node": ">=26"
   },
   "scripts": {
     "api:check": "bun scripts/public-api.ts check && bun run api:unused:internal",
@@ -70,18 +70,18 @@
     "test:coverage:ts": "bun scripts/coverage.ts ts",
     "test:coverage:rust": "bun scripts/coverage.ts rust",
     "test:coverage": "bun run test:coverage:ts && bun run test:coverage:rust",
-    "lint": "oxlint && bun fmt --check && bun scripts/check-local-paths.ts && bun scripts/check-path-case.ts && bun scripts/check-fixture-specs.ts && bun scripts/check-css-tokens.ts && bun scripts/icon-sheet.ts --check && bun scripts/formula-signatures.ts --check",
+    "lint": "oxlint && bun fmt --check && bun scripts/check-local-paths.ts && bun scripts/check-path-case.ts && bun scripts/check-fixture-specs.ts && bun scripts/check-css-tokens.ts && bun scripts/check-ts-file-size.ts && bun scripts/icon-sheet.ts --check && bun scripts/formula-signatures.ts --check && bun scripts/typescript-wasm-pin.ts --check",
     "icons:generate": "bun scripts/icon-sheet.ts",
     "lint:rust": "bun run format:rust:check && bun scripts/rust-lint.ts",
     "format": "bun fmt",
-    "format:rust:check": "cargo fmt --manifest-path packages/wasm/Cargo.toml --check && cargo fmt --manifest-path packages/wasm/history/Cargo.toml --check && cargo fmt --manifest-path packages/queries/engine/Cargo.toml --check && cargo fmt --manifest-path crates/xlsx/Cargo.toml --check",
+    "format:rust:check": "cargo fmt --manifest-path crates/engine/Cargo.toml --check && cargo fmt --manifest-path crates/history/Cargo.toml --check && cargo fmt --manifest-path crates/queries/Cargo.toml --check && cargo fmt --manifest-path crates/xlsx/Cargo.toml --check",
     "test": "bun test"
   },
   "devDependencies": {
     "@changesets/changelog-github": "2.0.1",
     "@changesets/cli": "3.1.0",
     "@happy-dom/global-registrator": "^21.0.4",
-    "@playwright/test": "~1.64.1",
+    "@playwright/test": "~1.66.0",
     "@sheetwrite/wasm": "workspace:*",
     "@types/bun": "^1.4.5",
     "@types/node": "^26.6.11",
@@ -94,7 +94,7 @@
     "react-dom": "^19.3.1",
     "rolldown": "1.1.5",
     "svelte": "5.60.2",
-    "typescript": "^7.0.2",
+    "typescript": "7.1.1-rc",
     "vue": "^3.5.47"
   },
   "overrides": {

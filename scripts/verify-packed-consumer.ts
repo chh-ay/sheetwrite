@@ -8,7 +8,7 @@ import { chromium } from "@playwright/test";
 
 import { optionValue } from "../bench/src/cli-options.js";
 import { assertPublishedDeclarations } from "./package-dist.js";
-import { packageTargets } from "./package-targets.js";
+import { packageTargetExists, packageTargets } from "./package-targets.js";
 import {
   assertPublishedFilePolicy,
   packBuiltPackages,
@@ -224,7 +224,9 @@ async function assert_tarball(
   }
 
   for (const target of packageTargets(packed_manifest)) {
-    await access(join(package_root, target));
+    if (!packageTargetExists(package_root, target)) {
+      throw new Error(`${manifest.name} tarball lacks its export target ./${target}`);
+    }
   }
   await assertPublishedDeclarations(package_root, [...packed_files]);
 
@@ -570,6 +572,16 @@ try {
   await verify_mounted_framework_consumers(consumer_root);
   await run(["npm", "run", "runtime"], consumer_root);
   await run(["npm", "run", "runtime:families"], consumer_root);
+  // `bun build --compile` embeds the engine's files, so the executable runs
+  // from a folder with no installed packages.
+  const executable_root = join(temporary_root, "executable");
+  const executable = join(executable_root, "runtime-families");
+  await mkdir(executable_root);
+  await run(
+    ["bun", "build", "--compile", "./src/runtime-families.mjs", "--outfile", executable],
+    consumer_root,
+  );
+  await run([executable], executable_root);
   await run(["npm", "run", "runtime:queries"], consumer_root);
   await run(["npm", "run", "runtime:entries"], consumer_root);
 

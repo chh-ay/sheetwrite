@@ -272,7 +272,7 @@ async function datasource_revision_workload(
     const grid = createGrid(document.createElement("div"), {
       workbook: workbook(rows),
       datasource: {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows: (next_request) => {
           request = next_request;
           return pending.promise;
@@ -327,7 +327,7 @@ async function datasource_revision_workload(
     store.applyTransaction({ patches: operations });
     const before = grid.getMutationRevisionStats();
     const store_stats = store.getRangeMutationAllocationStats();
-    pending.resolve({ protocol: 2, start: request.start, columns: request.columns, rows: [] });
+    pending.resolve({ start: request.start, columns: request.columns, rows: [] });
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();

@@ -11,6 +11,7 @@ import { hierarchyColumns } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isEngineFamilyLoaded } from "../engine.js";
+import { iconNode } from "../icons/resolve.js";
 import { patchSheetId } from "../operation-facts.js";
 import { pivotValueCaption } from "../pivot-calculations.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
@@ -28,7 +29,7 @@ import type {
   PivotSource,
   PivotSourceField,
 } from "../types/pivot.js";
-import type { WorkbookTable } from "../types/table.js";
+import { modelTableDetail, modelTableEntries, type ModelTableEntry } from "./model-tables.js";
 import {
   panelActions,
   panelButton,
@@ -36,6 +37,8 @@ import {
   panelControl,
   panelField,
   panelNote,
+  panelRow,
+  panelRows,
   panelSection,
   panelStatus,
   panelSubmit,
@@ -121,8 +124,23 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
   let deferred: PivotDefinition | null = null;
   const read = (): PivotDefinition | null =>
     deferred ?? grid.getPivots(sheet).find((pivot) => pivot.id === id) ?? null;
-  const workbook_tables = (): WorkbookTable[] =>
-    grid.store.getWorkbook().sheets.flatMap((candidate) => candidate.tables ?? []);
+  const workbook_tables = (): ModelTableEntry[] => modelTableEntries(grid.store.getWorkbook());
+  /**
+   * A stored table's row over its fields, with its read-only mark and row
+   * count; nothing for a workbook table.
+   */
+  const stored_table_mark = (table: ModelTableEntry | undefined): HTMLElement[] => {
+    if (!table?.stored) return [];
+    const list = panelRows(`${table.name} table`);
+    list.append(
+      panelRow({
+        lead: iconNode("dataModel"),
+        name: table.name,
+        detail: modelTableDetail(grid.store, table).join(" · "),
+      }),
+    );
+    return [list];
+  };
   // The panel's lifetime: its grid listener and the document listener of an open menu.
   const lifetime = new Scope();
   // Announces each change, so a screen reader hears what a tick or a menu did.
@@ -421,6 +439,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     ];
     for (const { title, table, columns } of sections) {
       const section = panelSection(title);
+      section.append(...stored_table_mark(table));
       const list = field_list(`${table.name} fields`);
       const entries = [...columns, ...calculated.filter((column) => column.table === table.id)];
       for (const column of entries) {
@@ -569,7 +588,11 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       event.preventDefault();
       commit(removeField(pivot, source.from), undefined, `${header(source.field)} removed`);
     });
-    field_section.appendChild(search);
+    const base = baseTable(pivot.source);
+    field_section.append(
+      ...stored_table_mark(tables.find((candidate) => candidate.id === base)),
+      search,
+    );
     // The fields scroll on their own between the search and the areas, so
     // the four areas stay in view, as in Excel's pane.
     const fields_pane = h("div", "sheetwrite-pivot-fields-pane", list);
@@ -652,7 +675,11 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
   const refresh = (force = false): void => {
     const pivot = read();
     const fields = pivot === null ? [] : grid.getPivotFields(sheet, id);
-    const structure = JSON.stringify([pivot, grid.store.getWorkbook().dataModel, message]);
+    // A stored table's rows arrive without a patch; its status line follows them.
+    const stored = workbook_tables().flatMap((table) =>
+      table.stored ? [modelTableDetail(grid.store, table)] : [],
+    );
+    const structure = JSON.stringify([pivot, grid.store.getWorkbook().dataModel, message, stored]);
     source_sheets = pivot === null ? new Set() : pivot_source_sheets(grid, pivot.source);
     sources_are_literal = undefined;
     if (!force && structure === rendered_structure && same_fields(fields, rendered_fields)) return;

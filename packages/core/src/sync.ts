@@ -1,9 +1,20 @@
+// `SyncCoordinator`: one grid's document kept in step with a server through a
+// host's `PersistenceAdapter`. It queues local edits as pending commits (stored
+// through `PendingCommitStorage` when given), sends them when the host asks,
+// applies the server's operations in version order, rebases pending work over
+// them (rebase.ts) and reports conflicts for recovery. Its connection states:
+// offline, connecting, online, error and destroyed; its activity: hydrating,
+// idle, persisting, pending, sending, conflict, error and destroyed
+// (`SyncStateSnapshot`). Hosts create it through
+// `@sheetwrite/core/sync`; IndexedDB storage and the version history use it.
+
 import {
   markAtomicBatch,
   measureOperationBytes,
   operationArrayBytes,
   partitionVersionOperations,
 } from "./atomic-batch.js";
+import { DISPOSE } from "./dispose.js";
 import { errorMessage } from "./error-text.js";
 import {
   normalizeSheetwriteError,
@@ -66,7 +77,7 @@ export interface PendingCommitLoadOptions {
   maxBytes: number;
 }
 
-/** Host-owned durable queue. Browser storage lives in the optional `./browser` entrypoint. */
+/** Where your app keeps unsent edits. Browser storage lives in the optional `./browser` entrypoint. */
 export interface PendingCommitStorage {
   /** Returns the document's saved pending commits, oldest first, within the given bounds. */
   load(documentId: string, options: PendingCommitLoadOptions): Promise<readonly PendingCommit[]>;
@@ -86,7 +97,7 @@ export interface PendingCommitStorage {
   ): Promise<void>;
 }
 
-/** Host-controlled online state reported by synchronization. */
+/** Whether your app has set the connection online or offline, as sync reports it. */
 export type SyncConnectionState = "offline" | "connecting" | "online" | "error" | "destroyed";
 /** Current persistence activity reported by a sync coordinator. */
 export type SyncActivityState =
@@ -214,7 +225,7 @@ export type SyncCoordinatorEvent =
   | { type: "storage-error"; error: SheetwriteError; clientMutationId?: string }
   | { type: "error"; error: SheetwriteError; clientMutationId?: string };
 
-/** Why a conflict cannot be recovered in place; the host reloads the document instead. */
+/** Why a conflict cannot be recovered in place; your app reloads the document instead. */
 export type SyncConflictReloadReason =
   /** The conflict response carried no `operationsSinceBase` tail. */
   | "missing-operations"
@@ -249,27 +260,16 @@ function sync_storage_failure(error: unknown, context?: SheetwriteErrorContext):
 }
 
 const MUTATION_ID_RANDOM_BYTES = 16;
-const BYTE_VALUES = 256;
-
-/** Two lowercase hex digits per byte value, made at the first default mutation ID. */
-let hex_byte_digits: readonly string[] | undefined;
 
 /**
  * Random default mutation ID. Servers deduplicate by this ID, so two clients
  * must never produce the same one; a clock and a per-page counter can collide.
- * `getRandomValues` also works on pages without a secure context. Every commit
- * makes one, so the digits come from a table instead of formatting each byte.
+ * `getRandomValues` also works on pages without a secure context.
  */
 function create_default_mutation_id(): string {
   const bytes = new Uint8Array(MUTATION_ID_RANDOM_BYTES);
   globalThis.crypto.getRandomValues(bytes);
-  hex_byte_digits ??= Array.from({ length: BYTE_VALUES }, (_, byte) =>
-    byte.toString(16).padStart(2, "0"),
-  );
-
-  let id = "sheetwrite-";
-  for (const byte of bytes) id += hex_byte_digits[byte] ?? "";
-  return id;
+  return `sheetwrite-${bytes.toHex()}`;
 }
 
 /**
@@ -1059,6 +1059,12 @@ export class SyncCoordinator {
       record.baseVersion = replacements[index]!.baseVersion;
       this.queue.setStatus(record, "pending");
     }
+  }
+
+  /** Calls `destroy()`, so a `using` declaration stops syncing when its scope ends. */
+  [Symbol.dispose](): void;
+  [DISPOSE](): void {
+    this.destroy();
   }
 
   /** Stops syncing: aborts requests in flight, stops the remote source and drops the in-memory queue. */

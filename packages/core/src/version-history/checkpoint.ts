@@ -1,5 +1,6 @@
-import { CheckedSnapshot, validateWorkbookSnapshot } from "../document-protocol.js";
+import { validateWorkbookSnapshot } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
+import { CheckedSnapshot } from "../snapshot-check.js";
 import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "../types/document.js";
 import {
   decodeRecord,
@@ -54,6 +55,7 @@ const WORKBOOK_FIELDS = {
   dataModel: true,
   queries: true,
   externalLinks: true,
+  media: true,
 } as const satisfies Record<keyof WorkbookSnapshot["workbook"], true>;
 
 function is_workbook_field(field: string): field is keyof typeof WORKBOOK_FIELDS {

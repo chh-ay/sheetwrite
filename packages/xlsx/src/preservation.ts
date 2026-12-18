@@ -13,8 +13,8 @@ import type {
 import { XlsxResourceError } from "@sheetwrite/core/codec";
 import { inflateSync } from "fflate";
 
-import type { DrawingChart } from "./chart-write.js";
-import { CHART_REL, elementXml } from "./chart-xml.js";
+import type { DrawingObject } from "./chart-write.js";
+import { elementXml } from "./chart-xml.js";
 import { DATA_MODEL_EXTENSION } from "./data-model.js";
 import { PACKAGE_RELATIONSHIPS_NS } from "./format.js";
 import {
@@ -29,6 +29,7 @@ import { externalLinkDigest, modelDigest, queriesDigest, queryWarning } from "./
 import { keptQueryTable, type QueryTableBinding, queryTableLinks } from "./query-table.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import { captureSlicers, keepSlicers, type SlicerWrite } from "./slicers.js";
+import { sourcePartBytes } from "./source-part.js";
 import type { WorkbookWriteHook } from "./writer.js";
 import {
   decodeXstring,
@@ -115,8 +116,6 @@ const RELATIONSHIPS_CONTENT = "application/vnd.openxmlformats-package.relationsh
 const REWRITTEN_PART =
   /^(?:\[content_types\]\.xml|_rels\/\.rels|xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/styles\.xml|xl\/sharedstrings\.xml|xl\/metadata\.xml|xl\/worksheets\/|xl\/tables\/table\d+\.xml|xl\/comments\d*\.xml|xl\/drawings\/vmldrawing\d*\.vml|xl\/drawings\/_rels\/vmldrawing)/i;
 const CHART_CONTENT = /drawingml\.chart/i;
-/** Below the engine's argument-count limit for `String.fromCharCode(...chunk)`. */
-const BASE64_CHUNK_BYTES = 24 * 1024;
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 const SECOND_LANE_SEED = 0x9e3779b9;
@@ -130,21 +129,6 @@ const parsed_parts = new WeakMap<XlsxSourcePart, XmlElement | undefined>();
 
 function relationship_kind(type: string): string {
   return type.slice(type.lastIndexOf("/") + 1);
-}
-
-export function encodeBase64(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
-    chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))));
-  }
-  return chunks.join("");
-}
-
-function decode_base64(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 /** Reused per digest so hashing a number allocates nothing. */
@@ -229,7 +213,8 @@ const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /**
  * Whether the kept data model `model` still fits `snapshot`: its data model,
- * queries and the sheets of the model's worksheet tables are as imported.
+ * queries and the sheets of the model's worksheet tables are as imported,
+ * and no model pivot needs the model Sheetwrite writes with it.
  */
 function kept_model_fresh(
   model: XlsxSourceDataModel,
@@ -238,6 +223,7 @@ function kept_model_fresh(
 ): boolean {
   return (
     model.digest === modelDigest(snapshot) &&
+    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)) &&
     model.sheets.every((dependency) => {
       const sheet = sheets.get(dependency.sheetId);
       return (
@@ -249,9 +235,31 @@ function kept_model_fresh(
   );
 }
 
-/** Report the tables a stale kept data model held that only Excel's model has. */
-function model_loss(context: XlsxCodecContext, graph: XlsxSourceGraph): void {
-  const model_only = graph.dataModel?.tables.filter((table) => table.modelOnly) ?? [];
+/**
+ * Whether `snapshot` keeps Excel's model part and it still fits: the export
+ * then writes it back as it is.
+ */
+export function keptDataModelFresh(snapshot: WorkbookSnapshot): boolean {
+  const model = snapshot.workbook.xlsxSource?.graphs.find((graph) => graph.dataModel)?.dataModel;
+  const sheets = new Map(snapshot.sheets.map((sheet) => [sheet.id, sheet]));
+  return model !== undefined && kept_model_fresh(model, snapshot, sheets);
+}
+
+/**
+ * Report the tables a stale kept data model held that only Excel's model
+ * has. The workbook's stored tables are left to the model writer, which
+ * writes them back or reports each one it cannot.
+ */
+function model_loss(
+  context: XlsxCodecContext,
+  graph: XlsxSourceGraph,
+  snapshot: WorkbookSnapshot,
+): void {
+  const stored = new Set(
+    (snapshot.workbook.dataModel?.storedTables ?? []).map((table) => table.source.table),
+  );
+  const model_only =
+    graph.dataModel?.tables.filter((table) => table.modelOnly && !stored.has(table.id)) ?? [];
   for (const table of model_only) {
     emitWarning(context, {
       code: "model-loss",
@@ -260,7 +268,8 @@ function model_loss(context: XlsxCodecContext, graph: XlsxSourceGraph): void {
       part: graph.target,
     });
   }
-  if (model_only.length === 0) {
+  // With stored tables, the model writer writes the part again, or reports what it loses.
+  if (model_only.length === 0 && stored.size === 0) {
     drop_warning(context, graph.target, "the data model, its queries or a table it loads changed");
   }
 }
@@ -285,11 +294,22 @@ function model_extension(model: XlsxSourceDataModel): string {
   );
 }
 
+/** A kept PivotTable part: a pivot Sheetwrite cannot represent, such as one over Excel's data model. */
+const PIVOT_TABLE_PART = /^xl\/pivotTables\/pivotTable\d+\.xml$/u;
+
+/**
+ * Report a kept graph the export drops. Dropping a kept PivotTable loses a
+ * live pivot of the opened file, so the warning names it for the confirm
+ * before the file is written; its last values stay as cells.
+ */
 function drop_warning(context: XlsxCodecContext, part: string, reason: string): void {
   emitWarning(context, {
     code: "unsupported-feature",
     message: `Preserved XLSX part graph ${part} was dropped: ${reason}`,
     part,
+    ...(PIVOT_TABLE_PART.test(part)
+      ? { lost: "PivotTable from Excel (its last values stay as cells)" }
+      : {}),
   });
 }
 
@@ -543,7 +563,7 @@ export async function capturePreserved(
           method: entry.method,
           crc32: entry.crc32,
           uncompressedSize: entry.uncompressedSize,
-          data: encodeBase64(entry.data),
+          data: entry.data.toBase64(),
         }),
       );
     }
@@ -607,7 +627,7 @@ function shared_part_units(graphs: readonly XlsxSourceGraph[]): XlsxSourceGraph[
 }
 
 function stored_entry(part: XlsxSourcePart): StoredZipEntry {
-  const data = decode_base64(part.data);
+  const data = Uint8Array.fromBase64(part.data);
   return {
     method: part.method,
     crc32: part.crc32,
@@ -633,14 +653,14 @@ function max_object_id(element: XmlElement): number {
 }
 
 /**
- * Rewrite a kept drawing and its relationships so they also hold `charts`.
+ * Rewrite a kept drawing and its relationships so they also hold `objects`.
  * The kept anchors stay as parsed; new relationship ids skip the kept ones.
  */
-function append_charts_to_drawing(
+function append_objects_to_drawing(
   name: string,
   drawing: Uint8Array,
   relationships: Uint8Array | undefined,
-  charts: readonly DrawingChart[],
+  objects: readonly DrawingObject[],
   context: XlsxCodecContext,
 ): Map<string, Uint8Array> {
   const relationships_name = relationshipsPart(name);
@@ -656,14 +676,14 @@ function append_charts_to_drawing(
   let next_id = 1;
   let anchors = "";
   let added = "";
-  for (const chart of charts) {
-    while (used_ids.has(`rId${next_id}`)) next_id += 1;
-    const id = `rId${next_id++}`;
-    anchors += chart.anchorXml(++object_id, id);
-    // Slicer and timeline shapes name their view, not a part.
-    if (chart.target !== undefined) {
-      added += `<Relationship Id="${id}" Type="${CHART_REL}" Target="${escapeXml(chart.target)}"/>`;
-    }
+  for (const object of objects) {
+    const ids = object.targets.map(({ type, target }) => {
+      while (used_ids.has(`rId${next_id}`)) next_id += 1;
+      const id = `rId${next_id++}`;
+      added += `<Relationship Id="${id}" Type="${escapeXml(type)}" Target="${escapeXml(target)}"/>`;
+      return id;
+    });
+    anchors += object.anchorXml(++object_id, ids);
   }
 
   const relationships_xml = relationships_root
@@ -785,11 +805,15 @@ interface PreservedSelection {
  * `tracked` is true only when core built the snapshot from a live Store for this
  * call: the Store already dropped graphs on each commit, so no cell is read.
  * Other snapshots are compared with the import fingerprints, O(cells).
+ * `loading` is true when a store loads the snapshot rather than a save
+ * writing it: a changed Excel data model part that holds the rows of tables
+ * only Excel's model has stays then, as the store reads those rows from it.
  */
 function select_preserved(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   tracked: boolean,
+  loading = false,
 ): PreservedSelection | undefined {
   const source: XlsxSourceSnapshot | undefined = snapshot.workbook.xlsxSource;
   if (!source) return undefined;
@@ -822,8 +846,12 @@ function select_preserved(
       continue;
     }
     // Excel's data model changed since import, so the export writes Sheetwrite's.
-    if (graph.dataModel !== undefined && !kept_model_fresh(graph.dataModel, snapshot, sheets)) {
-      model_loss(context, graph);
+    if (
+      graph.dataModel !== undefined &&
+      !kept_model_fresh(graph.dataModel, snapshot, sheets) &&
+      !(loading && graph.dataModel.tables.some((table) => table.modelOnly))
+    ) {
+      model_loss(context, graph, snapshot);
       continue;
     }
 
@@ -962,6 +990,7 @@ export function preparePreserved(
           ),
         }
       : {}),
+    keptPartNames: new Set(parts.map((part) => part.name.toLowerCase())),
     rootRelationships: graphs.filter((graph) => graph.owner === "root").map(absolute),
     workbookRelationships: workbook_graphs.map(absolute),
     externalBooks: workbook_graphs.flatMap((graph) =>
@@ -987,7 +1016,7 @@ export function preparePreserved(
         slicerLists: slicers?.workbookLists(workbook_graphs, ids) ?? {},
       };
     },
-    appendCharts(sheet, charts) {
+    appendDrawingObjects(sheet, objects) {
       const graph = graphs.find(
         (entry) => entry.sheetId === sheet.id && relationshipTypeMatches(entry.type, "drawing"),
       );
@@ -998,11 +1027,11 @@ export function preparePreserved(
       const relationships_bytes =
         rewritten.get(relationshipsPart(drawing.name)) ??
         (drawing_relationships && part_bytes(drawing_relationships));
-      for (const [name, bytes] of append_charts_to_drawing(
+      for (const [name, bytes] of append_objects_to_drawing(
         drawing.name,
         rewritten.get(drawing.name) ?? part_bytes(drawing),
         relationships_bytes,
-        charts,
+        objects,
         context,
       )) {
         rewritten.set(name, bytes);
@@ -1069,7 +1098,7 @@ export function admitPreserved(
 ): XlsxSourceSnapshot | undefined {
   const source = snapshot.workbook.xlsxSource;
   if (!source) return undefined;
-  const kept = new Set(select_preserved(snapshot, context, tracked)?.graphs);
+  const kept = new Set(select_preserved(snapshot, context, tracked, true)?.graphs);
   const graphs = source.graphs.filter((graph) => kept.has(graph));
   const members = new Set(graphs.flatMap((graph) => graph.parts));
   const dropped = new Set(source.dropped);
@@ -1087,9 +1116,5 @@ export function retainedPartBytes(
   name: string,
 ): Uint8Array | undefined {
   const part = source.parts.find((candidate) => candidate.name === name);
-  if (!part) return undefined;
-  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
-  return part.method === 0
-    ? compressed
-    : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });
+  return part === undefined ? undefined : sourcePartBytes(part);
 }

@@ -10,7 +10,7 @@ import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp, SheetSnapshot } from "./types/document.js";
 import type { CellChange, ChangeEvent, OperationSource, Transaction } from "./types/transaction.js";
 
-/** A stable host identity for one data-space row. */
+/** Your stable ID for one data row. */
 export type RowBridgeId = string | number;
 
 /** Semantic column key accepted by the row bridge. */
@@ -19,7 +19,7 @@ export interface RowBridgeColumn<Row extends Record<string, CellScalar>> {
   readonly key: keyof Row & string;
 }
 
-/** Context supplied when a canonical row insertion needs a host identity. */
+/** What you get when an inserted row needs an ID from your app. */
 export interface RowBridgeInsertContext {
   /** Stable ID of the sheet the rows are inserted into. */
   readonly sheet: SheetId;
@@ -50,7 +50,7 @@ export interface RowBridgeOptions<
   readonly maxRecentTransactions?: number;
 }
 
-/** A cell effect with semantic column and host row identity. */
+/** A changed cell, named by its column key and your row ID. */
 export interface RowBridgeCell<Id extends RowBridgeId = RowBridgeId> {
   /** Stable ID of the cell's sheet. */
   readonly sheet: SheetId;
@@ -68,7 +68,7 @@ export interface RowBridgeCell<Id extends RowBridgeId = RowBridgeId> {
   readonly next: CellValue | undefined;
 }
 
-/** The canonical transaction identity carried by each projected delta. */
+/** The transaction each row change came from, with its stable ID. */
 export interface RowBridgeTransaction {
   /** Deterministic ID of the transaction, the same for the same patches and epoch. */
   readonly id: string;
@@ -205,10 +205,11 @@ export interface RowBridgeMetadataDelta<
     | "chart"
     | "pivot"
     | "slicer"
+    | "picture"
     | "dashboard";
 }
 
-/** A document operation that needs a host-side action rather than row mutation. */
+/** A document operation your app must handle itself, because it is not a row change. */
 export interface RowBridgeHostActionDelta<
   Id extends RowBridgeId = RowBridgeId,
 > extends RowBridgeDeltaBase<Id> {
@@ -223,7 +224,7 @@ export interface RowBridgeHostActionDelta<
     | "set-sheet-visibility";
 }
 
-/** An explicit projection record for an operation with no row-space meaning. */
+/** A record for an operation that has no meaning for your rows; `reason` says why. */
 export interface RowBridgeUnprojectableDelta<
   Id extends RowBridgeId = RowBridgeId,
 > extends RowBridgeDeltaBase<Id> {
@@ -233,7 +234,7 @@ export interface RowBridgeUnprojectableDelta<
   readonly reason: string;
 }
 
-/** Every possible projection produced by a row bridge. */
+/** Every kind of change a row bridge can report. */
 export type RowBridgeDelta<Id extends RowBridgeId = RowBridgeId> =
   | RowBridgeCellDelta<Id>
   | RowBridgeRangeDelta<Id>
@@ -245,7 +246,7 @@ export type RowBridgeDelta<Id extends RowBridgeId = RowBridgeId> =
   | RowBridgeHostActionDelta<Id>
   | RowBridgeUnprojectableDelta<Id>;
 
-/** Reconciliation status for a canonical transaction response. */
+/** What your server's answer to a transaction means for the row changes. */
 export type RowBridgeReconciliationStatus =
   | "accepted"
   | "transformed"
@@ -276,7 +277,7 @@ export interface RowBridgeReconciliationInput<Id extends RowBridgeId = RowBridge
   readonly _type?: Id;
 }
 
-/** Result of projection or reconciliation. */
+/** What the row bridge reports for a transaction, or for your server's answer to one. */
 export interface RowBridgeProjection<Id extends RowBridgeId = RowBridgeId> {
   /** How the transaction was settled, such as `"accepted"` or `"remote"`. */
   readonly status: RowBridgeReconciliationStatus;
@@ -286,7 +287,7 @@ export interface RowBridgeProjection<Id extends RowBridgeId = RowBridgeId> {
   readonly deltas: readonly RowBridgeDelta<Id>[];
 }
 
-/** Callback accepted by imperative and framework adapters. */
+/** The callback that receives row changes, in plain JavaScript and the framework components. */
 export type RowBridgeHandler<Id extends RowBridgeId = RowBridgeId> = (
   projection: RowBridgeProjection<Id>,
 ) => void;
@@ -454,7 +455,7 @@ class RecentIdentities {
 }
 
 /**
- * Projects canonical document transactions into host-owned row changes.
+ * Turns grid transactions into changes to the rows in your own store.
  *
  * The bridge only owns compact data-space identity arrays. It never writes to
  * `defaultRows`, never renders, and never creates a second document store.
@@ -1007,6 +1008,11 @@ export class RowBridge<
       case "removeSlicer":
         return this.metadata(transaction, operation, "slicer");
 
+      case "addMedia":
+      case "setPicture":
+      case "removePicture":
+        return this.metadata(transaction, operation, "picture");
+
       default:
         return assert_never(operation);
     }
@@ -1240,7 +1246,7 @@ export function createRowBridge<
 }
 
 /**
- * Compute a deterministic identity for a canonical transaction.
+ * Compute a stable ID for a transaction, the same for the same transaction.
  *
  * @param transaction - The transaction's patches and epoch.
  * @returns The ID, the same for the same patches and epoch.

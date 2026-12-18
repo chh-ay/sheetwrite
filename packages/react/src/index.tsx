@@ -7,8 +7,9 @@ import {
   createSimpleGridInput,
   createSimpleRowBridge,
   extractGridOptions,
+  forwardAdapterEvents,
+  type GridAdapterEventHandlerName,
   type GridAdapterEventHandlers,
-  type GridControllerHandlers,
   type GridPublicationAdapter,
   type GridSizeProps,
   gridSizeStyle,
@@ -18,6 +19,7 @@ import {
   type RowBridgeId,
   type SheetwriteInitializationProps,
   type SimpleColumn,
+  withoutAdapterEventHandlers,
 } from "@sheetwrite/core/adapter";
 import {
   type CSSProperties,
@@ -46,33 +48,9 @@ function subscribe_to_readiness(): () => void {
   return () => undefined;
 }
 
-type GridAdapterEventHandlerName =
-  | "onGridChange"
-  | "onRowDelta"
-  | "onSelectionChange"
-  | "onViewportChange"
-  | "onEditBegin"
-  | "onEditCommit"
-  | "onSearch"
-  | "onCommandStateChange"
-  | "onActiveSheetChange"
-  | "onMutationRejected"
-  | "onRendererFallback"
-  | "onDatasourceError"
-  | "onLoadingChange"
-  | "onExportError"
-  | "onKeyBindingsChange"
-  | "onCustomListsChange"
-  | "onReady"
-  | "onInitializationError";
-type AssertNever<Value extends never> = Value;
-type GridAdapterEventHandlerParity = AssertNever<
-  | Exclude<keyof GridAdapterEventHandlers, GridAdapterEventHandlerName>
-  | Exclude<GridAdapterEventHandlerName, keyof GridAdapterEventHandlers>
->;
 type SheetwriteGridHostAttributes = Omit<
   HTMLAttributes<HTMLDivElement>,
-  GridAdapterEventHandlerName | GridAdapterEventHandlerParity | "children"
+  GridAdapterEventHandlerName | "children"
 >;
 
 /** Props for `SheetwriteGrid`: a workbook or datasource you own, plus grid options and event handlers. */
@@ -82,7 +60,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
     GridAdapterEventHandlers<Id>,
     SheetwriteInitializationProps,
     SheetwriteGridHostAttributes {
-  /** Projects canonical changes to host-owned row identities. */
+  /** Turns grid edits into changes to the rows in your own store, by row ID. */
   rowBridge?: RowBridge<Id>;
   /** Receives one accepted or reconciled row projection. */
   onRowDelta?: RowBridgeHandler<Id>;
@@ -100,21 +78,23 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onKeyBindingsChange?: GridAdapterEventHandlers["onKeyBindingsChange"];
   /** Receives the user's custom lists after each change in the Custom Lists dialog. */
   onCustomListsChange?: GridAdapterEventHandlers["onCustomListsChange"];
-  /** Fires after the adapter publishes a ready Grid generation. */
+  /** Receives the row selection column's checked rows after each change. */
+  onRowSelectionChange?: GridAdapterEventHandlers["onRowSelectionChange"];
+  /** Fires when the grid is ready, and again each time the component replaces it. */
   onReady?: GridAdapterEventHandlers["onReady"];
-  /** Additional class appended to the required `sheetwrite` host class. */
+  /** Additional class appended to the element's required `sheetwrite` class. */
   className?: string;
-  /** Host styles merged before adapter sizing styles. */
+  /** Element styles, merged before the component's sizing styles. */
   style?: CSSProperties;
   /**
-   * Content that covers the host while WASM loads and until the grid's first
+   * Content that covers the grid while WASM loads and until the grid's first
    * frame is painted, then fades out; also shown when initialization fails.
    * Without it the adapter shows the built-in skeleton.
    */
   fallback?: ReactNode;
   /** `false` shows nothing instead of the built-in skeleton while the grid loads. */
   skeleton?: boolean;
-  /** Host height in CSS pixels for numbers or any CSS length string. */
+  /** The grid's height: CSS pixels for a number, or any CSS length string. */
   height?: number | string;
   /** Fills the parent's available width and height, taking precedence over `height`. */
   fill?: true;
@@ -128,30 +108,13 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       fallback,
       skeleton,
       wasmSource: wasm_source,
-      onInitializationError: on_initialization_error,
-      onGridChange: on_grid_change,
-      onRowDelta: on_row_delta,
-      onSelectionChange: on_selection_change,
-      onViewportChange: on_viewport_change,
-      onEditBegin: on_edit_begin,
-      onEditCommit: on_edit_commit,
-      onSearch: on_search,
-      onCommandStateChange: on_command_state_change,
-      onActiveSheetChange: on_active_sheet_change,
-      onMutationRejected: on_mutation_rejected,
-      onRendererFallback: on_renderer_fallback,
-      onDatasourceError: on_datasource_error,
-      onLoadingChange: on_loading_change,
-      onExportError: on_export_error,
-      onKeyBindingsChange: on_key_bindings_change,
-      onCustomListsChange: on_custom_lists_change,
-      onReady: on_ready,
       rowBridge: row_bridge,
       workbook,
       data,
       datasource,
       datasourceStorage: datasource_storage,
       renderer,
+      progress,
       workerUrl: worker_url,
       presentation,
       theme,
@@ -163,13 +126,16 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       addons,
       renderers,
       editors,
+      rowSelection: row_selection,
+      datePicker: date_picker,
       overscan,
       minColumns: min_columns,
       config,
       height,
       fill,
-      ...host_attributes
+      ...rest
     } = props;
+    const host_attributes = withoutAdapterEventHandlers(rest);
 
     const host_ref = useRef<HTMLDivElement | null>(null);
     const controller_ref = useRef<AdapterGridController | null>(null);
@@ -190,52 +156,14 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
     const [is_ready_at_mount] = useState(isSheetwriteReady);
     const covered = initialization_state !== "ready" && !(is_ready_at_mount && is_ready_now);
 
+    // The committed props hold the committed event handlers.
     const handlers = useRef<GridAdapterEventHandlers | null>(null);
     use_commit_layout_effect(() => {
-      const committed_handlers: GridAdapterEventHandlers = {
-        onGridChange: on_grid_change,
-        onRowDelta: on_row_delta,
-        onSelectionChange: on_selection_change,
-        onViewportChange: on_viewport_change,
-        onEditBegin: on_edit_begin,
-        onEditCommit: on_edit_commit,
-        onSearch: on_search,
-        onCommandStateChange: on_command_state_change,
-        onActiveSheetChange: on_active_sheet_change,
-        onMutationRejected: on_mutation_rejected,
-        onRendererFallback: on_renderer_fallback,
-        onDatasourceError: on_datasource_error,
-        onLoadingChange: on_loading_change,
-        onExportError: on_export_error,
-        onKeyBindingsChange: on_key_bindings_change,
-        onCustomListsChange: on_custom_lists_change,
-        onReady: on_ready,
-        onInitializationError: on_initialization_error,
-      };
-      handlers.current = committed_handlers;
+      handlers.current = props;
       return () => {
-        if (handlers.current === committed_handlers) handlers.current = null;
+        if (handlers.current === props) handlers.current = null;
       };
-    }, [
-      on_grid_change,
-      on_row_delta,
-      on_selection_change,
-      on_viewport_change,
-      on_edit_begin,
-      on_edit_commit,
-      on_search,
-      on_command_state_change,
-      on_active_sheet_change,
-      on_mutation_rejected,
-      on_renderer_fallback,
-      on_datasource_error,
-      on_loading_change,
-      on_export_error,
-      on_key_bindings_change,
-      on_custom_lists_change,
-      on_ready,
-      on_initialization_error,
-    ]);
+    });
 
     use_commit_layout_effect(() => {
       const previous = published_ref.current;
@@ -250,34 +178,8 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
     }, [ref]);
 
     if (!controller_ref.current) {
-      const forward_command_state_change: NonNullable<
-        GridControllerHandlers["onCommandStateChange"]
-      > = (event) => handlers.current?.onCommandStateChange?.(event);
       controller_ref.current = createAdapterGridController(
-        {
-          onGridChange: (event) => handlers.current?.onGridChange?.(event),
-          onRowDelta: (event) => handlers.current?.onRowDelta?.(event),
-          onSelectionChange: (event) => handlers.current?.onSelectionChange?.(event),
-          onViewportChange: (event) => handlers.current?.onViewportChange?.(event),
-          onEditBegin: (event) => handlers.current?.onEditBegin?.(event),
-          onEditCommit: (event) => handlers.current?.onEditCommit?.(event),
-          onSearch: (event) => handlers.current?.onSearch?.(event),
-          get onCommandStateChange() {
-            return handlers.current?.onCommandStateChange
-              ? forward_command_state_change
-              : undefined;
-          },
-          onActiveSheetChange: (event) => handlers.current?.onActiveSheetChange?.(event),
-          onMutationRejected: (event) => handlers.current?.onMutationRejected?.(event),
-          onRendererFallback: (event) => handlers.current?.onRendererFallback?.(event),
-          onDatasourceError: (event) => handlers.current?.onDatasourceError?.(event),
-          onLoadingChange: (event) => handlers.current?.onLoadingChange?.(event),
-          onExportError: (event) => handlers.current?.onExportError?.(event),
-          onKeyBindingsChange: (event) => handlers.current?.onKeyBindingsChange?.(event),
-          onCustomListsChange: (event) => handlers.current?.onCustomListsChange?.(event),
-          onReady: (event) => handlers.current?.onReady?.(event),
-          onInitializationError: (error) => handlers.current?.onInitializationError?.(error),
-        },
+        forwardAdapterEvents(() => handlers.current),
         {
           publish(grid) {
             current_grid.current = grid;
@@ -371,7 +273,7 @@ export type SheetwriteProps<
     defaultRows: readonly Row[];
     /** Name of the generated sheet; defaults to `Sheet 1`. */
     sheetName?: string;
-    /** Opt-in stable identity for each host row. */
+    /** Opt-in stable ID for each of your rows. */
     getRowId?: (row: Row, index: number) => Id;
     /** Creates stable identities for Grid-inserted rows. */
     createRowId?: Parameters<typeof createSimpleRowBridge<Row, Id>>[0]["createRowId"];
@@ -413,7 +315,7 @@ const SheetwriteComponent = forwardRef<
  * Convenience component for local object rows. It derives a single-sheet workbook from
  * `columns`, `defaultRows`, and `sheetName`, initializes Sheetwrite, and owns the `Grid`
  * through prop-driven resets and unmount cleanup. Pass a `ref` to access the live `Grid`;
- * use `SheetwriteGrid` when the host already owns a workbook or datasource.
+ * use `SheetwriteGrid` when your app already owns a workbook or datasource.
  *
  * @example
  * ```tsx
@@ -436,7 +338,7 @@ export const Sheetwrite = SheetwriteComponent as <
   Id extends RowBridgeId = RowBridgeId,
 >(
   props: SheetwriteProps<Row, Id> & {
-    /** Receives the live Grid after readiness and `null` on reset or unmount. */
+    /** Receives the Grid once it is ready, and `null` on reset or unmount. */
     ref?: ForwardedRef<Grid>;
   },
 ) => ReactElement;

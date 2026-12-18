@@ -201,7 +201,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
     it("shares fallback, current-error, retry, stale-generation and pending-option semantics", async () => {
       // WASM initialization is process-wide, so the probe needs a fresh process.
       const root = new URL("../", import.meta.url).pathname;
-      const preloads = ["../test-setup.ts", "../test-setup-svelte.ts"].flatMap((path) => [
+      const preloads = ["./test-setup.ts", "./test-setup-svelte.ts"].flatMap((path) => [
         "--preload",
         new URL(path, import.meta.url).pathname,
       ]);
@@ -353,7 +353,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
       let requests = 0;
       // A synchronous throw from the first request must still reach the mounted adapter.
       const datasource: DataSource = {
-        capabilities: { protocol: 2, columns: "windowed" },
+        capabilities: { columns: "windowed" },
         getRows() {
           requests += 1;
           if (requests === 1) throw new Error("datasource failure");
@@ -405,7 +405,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
         const request = Promise.withResolvers<DataSourcePage>();
         const state = { requests: 0 };
         const datasource: DataSource = {
-          capabilities: { protocol: 2, columns: "windowed" },
+          capabilities: { columns: "windowed" },
           getRows() {
             state.requests += 1;
             return request.promise;
@@ -471,6 +471,9 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
 
       expect(mounted.host.querySelector('[role="columnheader"]')?.textContent).toBe("Name");
       grid.beginEdit(0, 0);
+      // The custom-editor host loads on first use, once per process: the edit
+      // opens when its code arrives, at once only if an earlier test loaded it.
+      await waitFor(() => lifecycle.length > 0);
       expect([lifecycle, signal?.aborted]).toEqual([["mount"], false]);
 
       await mounted.unmount();

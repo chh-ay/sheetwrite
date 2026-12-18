@@ -10,14 +10,26 @@ import {
   type Workbook,
 } from "../../packages/core/src/index.js";
 import { optionValue } from "./cli-options.js";
-import { validateEngineVersions } from "./engine-versions.js";
+import { SEMVER_VERSION } from "./engine-versions.js";
 import {
-  assertFiniteNonNegative,
-  assertGateIdentity,
+  boolean,
+  checkEvidence,
+  COUNT,
+  ISO_TIMESTAMP,
+  list,
+  literal,
+  NON_NEGATIVE,
+  object,
+  oneOf,
+  type Shape,
+  text,
+} from "./evidence-schema.js";
+import {
   type BenchmarkMode,
   type GateIdentity,
   MATRIX_IDS,
   PERFORMANCE_GATE_PROTOCOL_VERSION,
+  STAT_SHAPE,
   validateExactMatrix,
   validateRawStat,
 } from "./gate-protocol.js";
@@ -155,39 +167,59 @@ export function expectedPagedMatrixKeys(mode: BenchmarkMode): string[] {
   ];
 }
 
-export function validatePagedBenchmark(
-  result: PagedBenchmarkResult,
-  expectedMode: BenchmarkMode = result.mode,
-): void {
-  assertGateIdentity("paged", expectedMode, result);
-  validateEngineVersions(result.meta.engineVersions, ["sheetwrite"]);
-  const expected_rows = expectedMode === "smoke" ? PAGED_SMOKE_ROWS : PAGED_FULL_ROWS;
-  const expected_runs = expectedMode === "smoke" ? SMOKE_RUNS : FULL_RUNS;
-  if (
-    result.rows !== expected_rows ||
-    result.columns !== COLUMNS ||
-    result.runs !== expected_runs ||
-    result.pageRows !== PAGE_ROWS ||
-    result.cacheBudgetBytes !== CACHE_BYTES ||
-    result.chunkRows !== CHUNK_ROWS ||
-    result.denseLogicalBytes !== expected_rows * COLUMNS * (1 + 8 + 4) ||
-    result.widePageColumns !== WIDE_PAGE_COLUMNS ||
-    result.cacheChurnPages !== CACHE_CHURN_PAGES ||
-    result.cacheChurnBudgetBytes !== CACHE_CHURN_BUDGET_BYTES ||
-    result.cacheChurnRetainedChunks !== CACHE_CHURN_RETAINED_CHUNKS
-  ) {
-    throw new Error(`paged ${expectedMode} configuration does not match its declared protocol`);
-  }
-  if (
-    result.meta.commit.length === 0 ||
-    typeof result.meta.dirty !== "boolean" ||
-    !Number.isFinite(Date.parse(result.meta.timestamp))
-  ) {
-    throw new Error(
-      "paged capture provenance is incomplete: commit, dirty, and timestamp required",
-    );
-  }
+/** The capture each mode declares: its protocol, workload configuration and counters. */
+function paged_shape(mode: BenchmarkMode): Shape {
+  const rows = mode === "smoke" ? PAGED_SMOKE_ROWS : PAGED_FULL_ROWS;
+  const runs = mode === "smoke" ? SMOKE_RUNS : FULL_RUNS;
+  const timing = object({ samplesMs: list(NON_NEGATIVE, { length: runs }), stat: STAT_SHAPE });
+  return object({
+    protocolVersion: literal(PERFORMANCE_GATE_PROTOCOL_VERSION),
+    mode: literal(mode),
+    matrixId: literal(MATRIX_IDS.paged[mode]),
+    meta: object({
+      commit: text(),
+      dirty: boolean(),
+      timestamp: ISO_TIMESTAMP,
+      engineVersions: object({ sheetwrite: SEMVER_VERSION }),
+    }),
+    rows: literal(rows),
+    columns: literal(COLUMNS),
+    runs: literal(runs),
+    pageRows: literal(PAGE_ROWS),
+    cacheBudgetBytes: literal(CACHE_BYTES),
+    chunkRows: literal(CHUNK_ROWS),
+    denseLogicalBytes: literal(rows * COLUMNS * (1 + 8 + 4)),
+    widePageColumns: literal(WIDE_PAGE_COLUMNS),
+    cacheChurnPages: literal(CACHE_CHURN_PAGES),
+    cacheChurnBudgetBytes: literal(CACHE_CHURN_BUDGET_BYTES),
+    cacheChurnRetainedChunks: literal(CACHE_CHURN_RETAINED_CHUNKS),
+    timings: object(Object.fromEntries(PAGED_WORKLOADS.map((workload) => [workload, timing]))),
+    peakAllocatedBytes: COUNT,
+    peakChunks: COUNT,
+    probes: list(
+      object({
+        scenario: oneOf(PAGED_SCENARIOS),
+        wasmDeltaBytes: COUNT,
+        chunks: COUNT,
+        loadedCells: COUNT,
+        dirtyCells: COUNT,
+        allocatedBytes: COUNT,
+        dirtyAllocatedBytes: COUNT,
+        retainedBytes: COUNT,
+        fullyLoaded: boolean(),
+      }),
+    ),
+  });
+}
+const PAGED_SHAPES = { smoke: paged_shape("smoke"), full: paged_shape("full") };
 
+export function validatePagedBenchmark(
+  value: unknown,
+  expectedMode: BenchmarkMode,
+  file = "bench/results/paged-results.json",
+): asserts value is PagedBenchmarkResult {
+  checkEvidence<PagedBenchmarkResult>(PAGED_SHAPES[expectedMode], value, file);
+  const result = value;
   const observed = [
     ...Object.keys(result.timings).map((workload) =>
       pagedMatrixKey(result.rows, "workload", workload as PagedWorkload),
@@ -200,21 +232,12 @@ export function validatePagedBenchmark(
     const key = pagedMatrixKey(result.rows, "workload", workload);
     const timing = result.timings[workload];
     validateRawStat(timing.samplesMs, timing.stat, key);
-    if (timing.samplesMs.length !== expected_runs) {
-      throw new Error(`${key} must contain ${expected_runs} raw samples`);
-    }
     if (timing.stat.p95 >= 30_000) {
       throw new Error(`${key} exceeded the 30 second absolute safety ceiling`);
     }
   }
 
-  assertFiniteNonNegative(result.peakAllocatedBytes, "paged.peakAllocatedBytes");
-  assertFiniteNonNegative(result.peakChunks, "paged.peakChunks");
-  if (
-    !Number.isInteger(result.peakAllocatedBytes) ||
-    !Number.isInteger(result.peakChunks) ||
-    result.peakAllocatedBytes > result.cacheBudgetBytes
-  ) {
+  if (result.peakAllocatedBytes > result.cacheBudgetBytes) {
     throw new Error("paged peak resource counters violate the declared cache budget");
   }
   if (result.peakAllocatedBytes !== result.peakChunks * chunk_bytes(result.chunkRows)) {
@@ -223,28 +246,6 @@ export function validatePagedBenchmark(
   const logical_cells = result.rows * result.columns;
   for (const probe of result.probes) {
     const key = pagedMatrixKey(result.rows, "probe", probe.scenario);
-    for (const field of [
-      "wasmDeltaBytes",
-      "chunks",
-      "loadedCells",
-      "dirtyCells",
-      "allocatedBytes",
-      "dirtyAllocatedBytes",
-      "retainedBytes",
-    ] as const) {
-      assertFiniteNonNegative(probe[field], `${key}.${field}`);
-    }
-    if (
-      !Number.isInteger(probe.wasmDeltaBytes) ||
-      !Number.isInteger(probe.chunks) ||
-      !Number.isInteger(probe.loadedCells) ||
-      !Number.isInteger(probe.dirtyCells) ||
-      !Number.isInteger(probe.allocatedBytes) ||
-      !Number.isInteger(probe.dirtyAllocatedBytes) ||
-      !Number.isInteger(probe.retainedBytes)
-    ) {
-      throw new Error(`${key} resource counters must be integers`);
-    }
     if (
       probe.loadedCells > logical_cells ||
       probe.dirtyCells > probe.loadedCells ||

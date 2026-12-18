@@ -8,7 +8,7 @@ import { h } from "../dom.js";
 import { analyzeFormula, argumentOf, type FormulaAnalysis } from "../formula-analysis.js";
 import { referenceColor } from "../formula-colors.js";
 import type { FormulaReference } from "../formula-references.js";
-import { storeFunctions } from "../functions/registry.js";
+import { storeFunctions } from "../functions/function-list.js";
 import { signature } from "../functions/signature.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { selectionCell } from "../selection.js";
@@ -167,14 +167,14 @@ export function explainPanel(grid: Grid): GridPanel {
     title: "Explain Formula",
     render: (body) => {
       let functions: readonly FormulaFunctionMetadata[] = [];
-      let disposed = false;
+      let is_disposed = false;
       const draw = (): void =>
         rebuildPanel(body, (target) => build_explanation(target, grid, functions));
 
       draw();
       storeFunctions(grid.store).then(
         (loaded) => {
-          if (disposed) return;
+          if (is_disposed) return;
           functions = loaded;
           draw();
         },
@@ -190,7 +190,7 @@ export function explainPanel(grid: Grid): GridPanel {
         grid.on("active-sheet", draw),
       ];
       return () => {
-        disposed = true;
+        is_disposed = true;
         for (const unsubscribe of unsubscribes) unsubscribe();
       };
     },

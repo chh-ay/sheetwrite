@@ -530,6 +530,7 @@ interface ChartDefinition
     grouping?: "stacked"
       | "percentStacked";
     holeSize?: number;
+    radarFilled?: boolean;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
@@ -537,14 +538,22 @@ interface ChartDefinition
     pivotValues?: number[];
   }
 
+interface ChartEdgeReserve
+  export interface ChartEdgeReserve {
+    readonly top: number;
+    readonly bottom: number;
+  }
+
 type ChartKind
-  export type ChartKind = "column"
+  export type ChartKind =
+    | "column"
     | "bar"
     | "line"
     | "area"
     | "pie"
     | "doughnut"
-    | "scatter";
+    | "scatter"
+    | "radar";
 
 type ChartLabelPosition
   export type ChartLabelPosition =
@@ -585,6 +594,9 @@ type ChartLineJoin
   export type ChartLineJoin = "round"
     | "bevel"
     | "miter";
+
+type ChartLiteral
+  export type ChartLiteral = readonly (number | string | null)[];
 
 interface ChartMarker
   export interface ChartMarker {
@@ -634,8 +646,8 @@ interface ChartSeries
   export interface ChartSeries {
     name?: string;
     nameRange?: ChartRange;
-    values: ChartRange;
-    categories?: ChartRange;
+    values: ChartSource;
+    categories?: ChartSource;
     marker?: ChartMarker;
     smooth?: boolean;
     dataLabels?: ChartDataLabels;
@@ -669,6 +681,10 @@ interface ChartShape
       | "none";
     line?: ChartLine;
   }
+
+type ChartSource
+  export type ChartSource = ChartRange
+    | ChartLiteral;
 
 interface ChartText
   export interface ChartText {
@@ -1233,6 +1249,7 @@ interface DataModel
     calculatedColumns?: CalculatedColumn[];
     dateTables?: TableColumnRef[];
     hierarchies?: ModelHierarchy[];
+    storedTables?: StoredTable[];
   }
 
 interface DataSource
@@ -1243,7 +1260,6 @@ interface DataSource
 
 interface DataSourceCapabilities
   export interface DataSourceCapabilities {
-    protocol: 2;
     columns: "windowed"
       | "full-width";
   }
@@ -1257,7 +1273,6 @@ interface DataSourceColumnBand
 
 interface DataSourcePage
   export interface DataSourcePage {
-    protocol: 2;
     start: number;
     columns: readonly DataSourceColumnBand[];
     rows: RowData[];
@@ -1266,7 +1281,6 @@ interface DataSourcePage
 
 interface DataSourceRequest
   export interface DataSourceRequest {
-    protocol: 2;
     sheet: SheetId;
     start: number;
     end: number;
@@ -1320,27 +1334,19 @@ type DataValidationCondition
   }
     | {
     kind: "number";
-    min?: number;
-    max?: number;
     integer?: boolean;
-    comparison?: DataValidationComparison;
+    comparison?: DataValidationComparison
   }
     | {
     kind: "date";
-    min?: number;
-    max?: number;
     comparison?: DataValidationComparison
   }
     | {
     kind: "time";
-    min?: number;
-    max?: number;
     comparison?: DataValidationComparison
   }
     | {
     kind: "textLength";
-    min?: number;
-    max?: number;
     comparison?: DataValidationComparison
   }
     | {
@@ -1371,6 +1377,20 @@ interface DataValidationRule
     showInputMessage?: boolean;
     inputTitle?: string;
     inputMessage?: string;
+  }
+
+interface DecodedStoredColumn
+  export interface DecodedStoredColumn {
+    readonly id: string;
+    readonly ids: Int32Array;
+    readonly values: StoredColumnValues;
+  }
+
+interface DecodedStoredTable
+  export interface DecodedStoredTable {
+    readonly id: StoredTableId;
+    readonly rows: number;
+    readonly columns: readonly DecodedStoredColumn[];
   }
 
 type DelimitedTextOperation
@@ -1708,6 +1728,21 @@ type DocumentOp
     id: string
   }
     | {
+    op: "addMedia";
+    media: WorkbookMedia
+  }
+    | {
+    op: "setPicture";
+    sheet: SheetId;
+    picture: SheetPicture;
+    index?: number
+  }
+    | {
+    op: "removePicture";
+    sheet: SheetId;
+    id: string
+  }
+    | {
     op: "setDashboardItem";
     sheet: SheetId;
     item: DashboardItem
@@ -1790,10 +1825,16 @@ interface EngineMemoryReleaseReport
     readonly pauseMs: number;
   }
 
+type EngineModules
+  export type EngineModules = defaultEngine.EngineModules;
+
 interface EngineOptions
   export interface EngineOptions {
     preload?: "all" | readonly EngineFamily[];
   }
+
+type EngineSource
+  export type EngineSource = defaultEngine.EngineSource;
 
 interface ExternalLink
   export interface ExternalLink {
@@ -1889,7 +1930,7 @@ interface FormulaSuggestionSession
   }
 
 interface Grid
-  export interface Grid {
+  export interface Grid extends Disposable {
     readonly store: Store;
     readonly actions: GridActions;
     getRuntimeResourceSnapshot( operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation, ): Promise<RuntimeResourceSnapshot>;
@@ -1908,6 +1949,8 @@ interface Grid
     getSelection(): Selection | null;
     getCellMode(): CellMode;
     setSelection(sel: Selection | null): void;
+    notify(options: NoticeOptions): Notice;
+    progress(options: ProgressOptions): ProgressTask;
     getTheme(): Theme;
     getShortcutLabel(action: KeyboardAction): string;
     openKeyboardSettings(): void;
@@ -1936,6 +1979,12 @@ interface Grid
     hideRows(rows: readonly number[]): void;
     showRows(rows?: readonly number[]): void;
     hiddenRows(): readonly number[];
+    getSelectedRows(sheet?: SheetId): number[];
+    setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+    selectAllRows(options?: {
+      visibleOnly?: boolean
+    }): void;
+    clearRowSelection(): void;
     canPasteVisibleRows(): boolean;
     sheetRowOf(viewRow: number): number | null;
     viewRowOf(sheetRow: number): number | null;
@@ -1996,6 +2045,14 @@ interface Grid
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
     getSelectedChart(): ChartRef | null;
+    getPictures(sheet?: SheetId): readonly SheetPicture[];
+    setPicture(picture: SheetPicture, sheet?: SheetId): ApplyTransactionResult;
+    arrangePicture(id: string, to: "front" | "back", sheet?: SheetId): ApplyTransactionResult;
+    editPictureAltText(id?: string): void;
+    removePicture(id: string, sheet?: SheetId): ApplyTransactionResult;
+    insertPicture( source: Blob | ArrayBuffer | Uint8Array, options?: InsertPictureOptions, ): Promise<InsertPictureResult>;
+    selectPicture(id: string | null, sheet?: SheetId): void;
+    getSelectedPicture(): PictureRef | null;
     getSlicers(sheet?: SheetId): readonly SheetSlicer[];
     setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
     removeSlicer(id: string): ApplyTransactionResult;
@@ -2021,6 +2078,10 @@ interface Grid
     setFrozen(rows: number, cols?: number): void;
     setZoom(zoom: number): void;
     getZoom(): number;
+    getScrollPosition(): ScrollPosition;
+    setScrollPosition(position: ScrollPosition): void;
+    getViewState(): GridViewState;
+    restoreViewState(state: GridViewState): void;
     rendererKind(): "canvas"
       | "worker";
     on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
@@ -2111,6 +2172,7 @@ interface GridActions
     copy(): Promise<ClipboardOutcome>;
     cut(): Promise<ClipboardOutcome>;
     paste(): Promise<ClipboardOutcome>;
+    insertPictures(): void;
     pasteValues(): Promise<ClipboardOutcome>;
     pasteSpecial(options?: PasteSpecialOptions): Promise<ClipboardOutcome>;
     pasteVisibleRows(): void;
@@ -2240,6 +2302,7 @@ interface GridEvents
     };
     "chart-select": ChartRef | null;
     "chart-activate": ChartRef;
+    "picture-select": PictureRef | null;
     "engine-failed": {
       error: SheetwriteError
     };
@@ -2249,6 +2312,7 @@ interface GridEvents
     "custom-lists-change": {
       lists: string[][]
     };
+    "row-selection-change": RowSelectionChange;
   }
 
 interface GridOptions
@@ -2259,11 +2323,13 @@ interface GridOptions
     datasourceStorage?: DataSourceStorageOptions;
     renderer?: "canvas"
       | "worker";
+    progress?: ProgressPresentation;
     workerUrl?: string | URL;
     presentation?: GridPresentation;
     theme?: Partial<Theme>;
     readOnly?: boolean;
-    hyperlinkActivation?: "event-only"
+    hyperlinkActivation?: "open"
+      | "event-only"
       | "internal-navigation"
       | "disabled";
     protectionResolver?: ProtectionResolver;
@@ -2271,6 +2337,8 @@ interface GridOptions
     transactionResourceLimits?: Partial<TransactionResourceLimits>;
     renderers?: Record<string, CellRenderer>;
     editors?: Record<string, CellEditor>;
+    rowSelection?: boolean | RowSelectionOptions;
+    datePicker?: boolean | CellEditor;
     overscan?: number;
     minColumns?: number;
     config?: GridConfig;
@@ -2295,6 +2363,13 @@ type GridSkeletonOptions
 interface GridTransaction
   export interface GridTransaction {
     patches: DocumentOp[];
+  }
+
+interface GridViewState
+  export interface GridViewState {
+    readonly version: 1;
+    readonly activeSheet: SheetId;
+    readonly sheets: readonly SheetViewState[];
   }
 
 interface HighlightRange
@@ -2516,6 +2591,10 @@ variable ICON_NAMES
     "deleteSheet",
     "moveUp",
     "moveDown",
+    "altText",
+    "bringToFront",
+    "sendToBack",
+    "deletePicture",
     "pasteVisibleRows",
     "pivotTableOptions",
     "clearPivot",
@@ -2537,6 +2616,17 @@ variable ICON_NAMES
     "findAll",
     "replace",
     "close",
+    "chartRadar",
+    "chartRadarMarkers",
+    "chartRadarFilled",
+    "noticeInfo",
+    "noticeSuccess",
+    "noticeWarning",
+    "noticeError",
+    "selectAllRows",
+    "selectVisibleRows",
+    "clearRowSelection",
+    "picture",
     "autoFitRowHeight",
     "autoFitColumnWidth",
     "freezeTopRow",
@@ -2576,9 +2666,23 @@ class IncompleteDataError
 interface InitSheetwriteOptions
   export interface InitSheetwriteOptions {
     engine?: EngineOptions;
-    source?: BufferSource | URL | string | Request | WebAssembly.Module;
+    source?: EngineSource;
     addons?: readonly SheetwriteAddon[];
   }
+
+interface InsertPictureOptions
+  export interface InsertPictureOptions {
+    at?: CellAddress;
+    offsetX?: number;
+    offsetY?: number;
+    altText?: string;
+    name?: string;
+  }
+
+type InsertPictureResult
+  export type InsertPictureResult = ApplyTransactionResult & {
+    readonly picture: PictureRef
+  };
 
 type KeyBindings
   export type KeyBindings = NonNullable<KeyboardOptions["bindings"]>;
@@ -2645,16 +2749,6 @@ interface KeyboardOptions
 interface KeyboardSettingsOptions
   export interface KeyboardSettingsOptions {
     locked?: readonly KeyboardAction[];
-  }
-
-type LegacyRowLoader
-  export type LegacyRowLoader = ( request: DataSourceRequest, ) => Promise<LegacyRowPage>
-    | LegacyRowPage;
-
-interface LegacyRowPage
-  export interface LegacyRowPage {
-    readonly start: number;
-    readonly rows: readonly RowData[];
   }
 
 variable MAX_CHART_POINTS
@@ -2734,6 +2828,7 @@ interface ModelHierarchy
 interface MountedChart
   export interface MountedChart {
     resize(width: number, height: number): void;
+    reserve?(edges: ChartEdgeReserve): void;
     dispose(): void;
   }
 
@@ -2929,6 +3024,49 @@ type PersistenceErrorCode
     | "resource-limit"
     | "not-found"
     | "commit-rejected";
+
+type PictureAnchor
+  export type PictureAnchor =
+    | {
+    kind: "twoCell";
+    from: PictureCell;
+    to: PictureCell
+  }
+    | {
+    kind: "oneCell";
+    from: PictureCell;
+    width: number;
+    height: number
+  }
+    | {
+    kind: "absolute";
+    x: number;
+    y: number;
+    width: number;
+    height: number
+  };
+
+interface PictureCell
+  export interface PictureCell {
+    row: number;
+    col: number;
+    offsetX: number;
+    offsetY: number;
+  }
+
+type PictureMediaType
+  export type PictureMediaType =
+    | "image/png"
+    | "image/jpeg"
+    | "image/gif"
+    | "image/webp"
+    | "image/svg+xml";
+
+interface PictureRef
+  export interface PictureRef {
+    readonly sheet: SheetId;
+    readonly id: string;
+  }
 
 type PivotAggregation
   export type PivotAggregation =
@@ -3717,6 +3855,7 @@ interface RowBridgeMetadataDelta
       | "chart"
       | "pivot"
       | "slicer"
+      | "picture"
       | "dashboard";
     readonly next: unknown;
     readonly operation: DocumentOp;
@@ -3838,6 +3977,15 @@ interface RowBridgeUnprojectableDelta
     readonly transactionId: string;
   }
 
+interface RowChecks
+  export interface RowChecks {
+    readonly width: number;
+    readonly states: Uint8Array;
+    readonly all: 0 | 1 | 2;
+    readonly focus: number;
+    readonly allFocused: boolean;
+  }
+
 type RowData
   export type RowData = Record<string, DataCell>;
 
@@ -3852,6 +4000,20 @@ interface RowMetadata
   export interface RowMetadata {
     height?: number;
     hidden?: boolean;
+  }
+
+interface RowSelectionChange
+  export interface RowSelectionChange {
+    readonly sheet: SheetId;
+    readonly rows: readonly number[];
+    readonly added: readonly number[];
+    readonly removed: readonly number[];
+  }
+
+interface RowSelectionOptions
+  export interface RowSelectionOptions {
+    selectAll?: "visible"
+      | "all";
   }
 
 interface RuntimeMemoryObservation
@@ -3918,6 +4080,7 @@ variable SHEETWRITE_CLIPBOARD_MIME
 variable SHEETWRITE_ERROR_CODES
   readonly ["initialization-failed",
     "initialization-required",
+    "unsupported-runtime",
     "engine-failed",
     "datasource-request-failed",
     "renderer-fallback",
@@ -3970,6 +4133,7 @@ variable SHEETWRITE_ERROR_CODES
     "incomplete-data",
     "xlsx-invalid-options",
     "unsafe-hyperlink",
+    "invalid-picture",
     "invalid-shortcut",
     "shortcut-conflict",
     "invalid-function"]
@@ -4002,10 +4166,12 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "row-bridge",
     "resource-diagnostics",
     "hyperlink-activate",
+    "picture-insert",
     "keyboard-configure",
     "chart-view",
     "host-function",
-    "external-link"]
+    "external-link",
+    "view-state"]
 
 variable STORE_MEMORY_HASH_ESTIMATE_VERSION
   1
@@ -4052,6 +4218,14 @@ type SavedQuerySource
     readonly sourceId: string;
     readonly columns: readonly QueryColumnSpec[];
   };
+
+interface ScrollPosition
+  export interface ScrollPosition {
+    readonly row: number;
+    readonly col: number;
+    readonly rowOffset: number;
+    readonly colOffset: number;
+  }
 
 interface SearchOptions
   export interface SearchOptions {
@@ -4152,6 +4326,7 @@ interface Sheet
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
     slicers?: SheetSlicer[];
+    pictures?: SheetPicture[];
   }
 
 type SheetId
@@ -4198,6 +4373,17 @@ type SheetNameValidationResult
     readonly key: string;
   };
 
+interface SheetPicture
+  export interface SheetPicture {
+    id: string;
+    media: string;
+    anchor: PictureAnchor;
+    name?: string;
+    altText?: string;
+    decorative?: boolean;
+    lockAspectRatio?: boolean;
+  }
+
 type SheetSlicer
   export type SheetSlicer = Slicer
     | Timeline;
@@ -4240,6 +4426,7 @@ interface SheetSnapshot
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
     slicers?: SheetSlicer[];
+    pictures?: SheetPicture[];
     cells: CellBlock[];
   }
 
@@ -4251,6 +4438,14 @@ interface SheetSplit
       row: number;
       col: number
     };
+  }
+
+interface SheetViewState
+  export interface SheetViewState {
+    readonly sheet: SheetId;
+    readonly selection: Selection | null;
+    readonly scroll: ScrollPosition;
+    readonly zoom: number;
   }
 
 type SheetVisibility
@@ -4320,6 +4515,7 @@ class SheetwriteError
       | "invalid-id"
       | "invalid-limits"
       | "invalid-operations"
+      | "invalid-picture"
       | "invalid-scope"
       | "invalid-shortcut"
       | "invalid-snapshot"
@@ -4346,6 +4542,7 @@ class SheetwriteError
       | "transaction"
       | "unavailable"
       | "unsafe-hyperlink"
+      | "unsupported-runtime"
       | "unsupported-schema"
       | "xlsx-import-failed"
       | "xlsx-invalid-options"
@@ -4371,6 +4568,7 @@ class SheetwriteError
       | "keyboard-configure"
       | "pending-storage"
       | "persistence"
+      | "picture-insert"
       | "presence"
       | "query"
       | "render"
@@ -4382,6 +4580,7 @@ class SheetwriteError
       | "store"
       | "synchronize"
       | "transaction"
+      | "view-state"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;
@@ -4434,12 +4633,18 @@ interface SheetwriteErrorOptions
 class SheetwriteStore
   class SheetwriteStore implements Store {
     constructor(workbook: Workbook, data?: ColumnarData, options?: SheetwriteStoreOptions);
+    [Symbol.dispose]: () => void;
     acknowledgeOperations: (operations: readonly DocumentOp[], storageRevision?: bigint) => void;
     aggregate: (sheet: SheetId, col: number, op: AggregateOp) => number;
     applyTransaction: (tx: Transaction, reasonOrOptions?: CommitReason | TransactionApplicationOptions) => ApplyTransactionResult;
     areColumnsFullyLoaded: (sheet: SheetId, startRow: number, endRow: number, columns: readonly number[]) => boolean;
     canApplyLocally: (patch: DocumentOp) => boolean;
     captureRangeHistory: (input: Range) => CompactRangeHistory | null;
+    cellValues: (range: Range) => IteratorObject<{
+      readonly row: number;
+      readonly col: number;
+      readonly value: CellScalar;
+    }, undefined>;
     clearView: (sheet: SheetId) => ApplyTransactionResult;
     columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
     dataEdge: (sheet: SheetId, row: number, col: number, dRow: number, dCol: number) => number;
@@ -4478,6 +4683,7 @@ class SheetwriteStore
     getRelationships: () => TableRelationship[];
     getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => Promise<RuntimeResourceSnapshot>;
     getSpillAnchor: (addr: CellAddress) => CellAddress | null;
+    getStoredTableStatus: (id: string) => StoredTableStatus | undefined;
     getVisibleWindow: (sheet: SheetId, rows: {
       start: number;
       end: number;
@@ -4563,6 +4769,7 @@ interface SheetwriteXlsxParts
     readonly workbook?: XlsxWorkbookBackend;
     readonly tableImport?: XlsxTableImportBackend;
     readonly tableExport?: XlsxTableExportBackend;
+    readonly modelStore?: XlsxModelStoreReader;
   }
 
 interface Slicer
@@ -4693,6 +4900,66 @@ interface StoreMemoryBreakdown
     readonly allocatorMarginBytes: number | null;
     readonly unaccountedBytes: number;
   }
+
+type StoredColumnType
+  export type StoredColumnType = "text"
+    | "whole"
+    | "decimal"
+    | "currency"
+    | "date"
+    | "boolean";
+
+type StoredColumnValues
+  export type StoredColumnValues =
+    | {
+    readonly encoding: "text";
+    readonly text: string;
+    readonly ends: Uint32Array
+  }
+    | {
+    readonly encoding: "numbers";
+    readonly numbers: Float64Array
+  }
+    | {
+    readonly encoding: "arithmetic";
+    readonly base: number;
+    readonly magnitude: number
+  };
+
+interface StoredTable
+  export interface StoredTable {
+    id: StoredTableId;
+    name: string;
+    rows: number;
+    columns: StoredTableColumn[];
+    source: {
+      table: string
+    };
+  }
+
+interface StoredTableColumn
+  export interface StoredTableColumn {
+    id: string;
+    name: string;
+    type: StoredColumnType;
+    numberFormat?: string;
+  }
+
+type StoredTableId
+  export type StoredTableId = string;
+
+type StoredTableStatus
+  export type StoredTableStatus =
+    | {
+    status: "loading"
+  }
+    | {
+    status: "ok"
+  }
+    | {
+    status: "unavailable";
+    reason: string
+  };
 
 interface SyncMutationRecord
   export interface SyncMutationRecord {
@@ -4954,12 +5221,23 @@ interface Workbook
     dataModel?: DataModel;
     queries?: SavedQuery[];
     externalLinks?: ExternalLink[];
+    media?: WorkbookMedia[];
   }
 
 interface WorkbookFont
   export interface WorkbookFont {
     fontFamily: string;
     fontSize: number;
+  }
+
+interface WorkbookMedia
+  export interface WorkbookMedia {
+    id: string;
+    type: PictureMediaType;
+    data: string;
+    width: number;
+    height: number;
+    fallback?: string;
   }
 
 interface WorkbookSnapshot
@@ -4977,6 +5255,7 @@ interface WorkbookSnapshot
       dataModel?: DataModel;
       queries?: SavedQuery[];
       externalLinks?: ExternalLink[];
+      media?: WorkbookMedia[];
     };
     sheets: SheetSnapshot[];
   }
@@ -5122,6 +5401,11 @@ interface XlsxFormulaEngine
     refusedFormulas(formulas: readonly string[]): Map<number, string>;
   }
 
+interface XlsxModelStoreReader
+  export interface XlsxModelStoreReader {
+    decodeStoredTables( part: XlsxSourcePart, tables: readonly StoredTable[], signal?: AbortSignal, ): Promise<DecodedStoredTable[]>;
+  }
+
 class XlsxResourceError
   class XlsxResourceError extends SheetwriteError {
     constructor(resource: keyof XlsxResourceLimits, limit: number, actual: number, operation: "import" | "export");
@@ -5263,6 +5547,7 @@ interface XlsxWorkbookBackend
     toXlsxWorkbookStream?( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): AsyncIterable<Uint8Array>;
     fromXlsxWorkbookFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<WorkbookSnapshot>;
     verifySource?(snapshot: WorkbookSnapshot): WorkbookSnapshot["workbook"]["xlsxSource"];
+    readCheckedFile?(file: Blob, options?: XlsxWorkbookOptions): Promise<() => CheckedSnapshot>;
   }
 
 interface XlsxWorkbookExportContext
@@ -5410,9 +5695,6 @@ function isValidHyperlinkId
 
 function labelToCol
   (label: string): number
-
-function legacyFullWidthDataSource
-  (loadRows: LegacyRowLoader): DataSource
 
 function loadEngineFamilies
   (names: readonly EngineFamily[]): Promise<void>

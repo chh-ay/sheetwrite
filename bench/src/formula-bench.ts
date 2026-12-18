@@ -9,7 +9,6 @@ import {
   currentFormulaSourceProvenance,
   currentRunnerProvenance,
   DEFAULT_SAMPLES,
-  exactInteger,
   type FormulaAllocationSample,
   type FormulaAllocationStat,
   type FormulaBenchmarkResult,
@@ -24,7 +23,6 @@ import {
   OUTPUT_CAPTURE_BLOCKER,
   outputsEqual,
   PRELIMINARY_BLOCKER,
-  sha256,
   SMOKE_SAMPLES,
   TIMING_METHOD,
   validateCurrentCaptureProvenance,
@@ -61,6 +59,7 @@ import {
   MATRIX_IDS,
   PERFORMANCE_GATE_PROTOCOL_VERSION,
 } from "./gate-protocol.js";
+import { sha256 } from "./harness.js";
 import { protocolCaptureMeta } from "./protocol-meta.js";
 import { forceGc, mib, ms, now, summarize } from "./stats.js";
 
@@ -420,9 +419,6 @@ function allocation_at(store: CellStore): FormulaAllocationSample {
     peakTransientBytes: transient[1]!,
     transientAllocations: transient[2]!,
   };
-  exactInteger(sample.retainedBytes, "allocation.retainedBytes");
-  exactInteger(sample.peakTransientBytes, "allocation.peakTransientBytes");
-  exactInteger(sample.transientAllocations, "allocation.transientAllocations");
   return sample;
 }
 

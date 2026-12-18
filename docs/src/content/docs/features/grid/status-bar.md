@@ -27,7 +27,7 @@ shell.grid.setSelection({
   <output aria-label="Selection summary">Ready Average: 8 · Count: 3 · Sum: 24 · 3 × 1 cells</output>
 </div>
 
-<figcaption>Result: selecting the amounts in B1:B3 shows the selection totals and size in the shell's bottom status bar.</figcaption>
+<figcaption>Result: selecting the amounts in B1:B3 shows the selection totals and size in the status bar at the bottom.</figcaption>
 
 </div>
 
@@ -76,7 +76,7 @@ shell.grid.setSelection({
 });
 ```
 
-The status line at the bottom of the shell reads `Ready`, then `Average: 8 · Count: 3 · Sum: 24 · 3 × 1 cells`.
+The status bar at the bottom reads `Ready`, then `Average: 8 · Count: 3 · Sum: 24 · 3 × 1 cells`.
 
 </details>
 
@@ -103,7 +103,7 @@ status.destroy();
 
 | Part | When it shows |
 | --- | --- |
-| Cell mode | Always, as in [Excel](https://support.microsoft.com/en-us/office/excel-status-bar-options-6055ecd9-e20f-4a7a-a611-4481bd488c55): **Ready** with no edit open, **Enter** after typing opened the editor, **Edit** after F2 or a double-click, and **Point** while an arrow key or a click has just picked a reference for a formula. See [Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing). |
+| Cell mode | Always, as in [Excel](https://support.microsoft.com/en-us/office/excel-status-bar-options-6055ecd9-e20f-4a7a-a611-4481bd488c55), except an idle **Ready** on a phone (see below): **Ready** with no edit open, **Enter** after typing opened the editor, **Edit** after F2 or a double-click, and **Point** while an arrow key or a click has just picked a reference for a formula. See [Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing). |
 | Undo or redo step | Right after Ctrl/Cmd + Z or Ctrl/Cmd + Y, until the selection changes: the step and the cells it changed, such as `Undo: Paste in B2:D9` or `Redo: Insert Rows`. Steps are named as in Excel's undo list: Typing, Paste, Clear, Auto Fill, Replace, Sort, Format Cells, Insert Rows and so on. |
 | Records found | After a change to the filters of an AutoFilter, the worksheet's or a table's, until the next other change or sheet switch: how many data rows the filters keep, such as `12 of 48 records found`, as in Excel. |
 | Average | Two or more selected cells hold values, at least one of them is a number, and none holds an error value. |
@@ -117,7 +117,9 @@ As in Excel, Average and Sum show in the number format of the active cell, so a 
 
 As in Excel, a selection with an error value in it, such as `#DIV/0!` from a formula or a typed `#N/A`, shows only Count: Excel can't total cells that hold an error, so it shows no Sum or Average.
 
-When the row is too narrow for the whole line, the status bar drops whole parts: the selection size first, then the records found and the undo step, then Count, then Average. Sum, the total people read most, stays longest, and the cell mode always stays. In the shell, the sheet tabs give way first: the tab strip narrows and scrolls, down to half the row (or its own width, if less), and only then does the status drop parts. Screen readers still hear every part.
+When the row is too narrow for the whole line, the status bar drops whole parts: the selection size first, then the records found and the undo step, then Count, then Average. Sum, the total people read most, stays longest, and the cell mode always stays. In the full spreadsheet layout, the sheet tabs give way first: the tab strip narrows and scrolls, down to half the row (or its own width, if less), and only then does the status drop parts. Screen readers still hear every part.
+
+On a row narrower than 600 px, such as a phone's, the status keeps only a small space at its sides. A line that would say only **Ready** takes no room at all, so the sheet tabs get the row's width. Enter, Edit and Point, the totals and the other parts show again as soon as there is something to say. Screen readers still have the line, and F6 shows it.
 
 The status bar updates on each `selection`, `change`, `history-step` and `cell-mode` event. It is a polite live region, so screen readers announce changes without interrupting the user.
 

@@ -6,7 +6,9 @@ canvas-rendered grid over a Rust→WASM columnar store) and **Handsontable**
 a grid feels at scale: load, read, edit, sort, filter, aggregate, scroll, and
 navigate.
 
-Release captures always measure the latest released version of each comparison engine; artifacts record the exact installed versions (and the XLSX baseline commit) measured.
+Artifacts record the exact installed versions (and the XLSX baseline commit) measured.
+
+**Handsontable version.** The comparison runs against Handsontable 18.1.2, pinned in `package.json`. Handsontable 19.0 is not compared: it no longer accepts the `non-commercial-and-evaluation` licence key (every 19.0 release candidate shows a licence-lock dialog over the grid with it), and evaluating it needs a licence key. Its release notes say that 19.0 sorts text about twice as fast and undoes a large row removal much faster, and that it adds a built-in XLSX import and export, a formula bar with coloured references, and multiple sheets in one grid. None of that is in these results.
 
 Two benchmarks, run independently:
 
@@ -21,7 +23,9 @@ virtualize without a browser layout engine**. Headless (happy-dom) it renders
 `<tr>`s — so the at-scale, apples-to-apples comparison must happen in a real
 browser. The data-layer bench therefore runs Handsontable only where it
 completes headlessly (1k/10k) and pushes Sheetwrite to 1M to show its scaling;
-the browser bench carries the at-scale head-to-head.
+the browser bench carries the head-to-head. The headless Handsontable times come
+from a setup no page uses, so the ratios between the two engines in the data
+report are not a grid comparison; quote the browser render results instead.
 
 The formula benchmark also exposes `bun run bench:formula --grid-constant-edit`.
 It loads 100,000 formulas and measures single-cell `SheetwriteStore.applyTransaction`
@@ -176,18 +180,28 @@ loaded, `packages/wasm/pkg/*` or `packages/formulas/pkg/*`, and still
 validate; the oldest filed both engines under `packages/wasm/pkg/*`.
 
 Build the packages first. Run one capture at a time from `bench/` on an
-otherwise idle machine. Release formula captures use the full available CPU
-mask, not a one-core or two-core restriction: background WASM compilation can
-otherwise contend with the timed main thread. Hold both benchmark slots and
-the quiet lock exclusively so no build or second benchmark runs concurrently.
-On the 20-logical-CPU release machine, the effective mask is `0-19`; slot 4
-is only the reserved entry slot. `<bench-runner>` is the machine's benchmark
-runner and `<lock-dir>` the folder that holds its slot and quiet locks:
+otherwise idle machine, under the benchmark runner's exclusive mode, so no
+build or second benchmark runs concurrently. Release formula captures use one
+thread of each performance core, and no efficiency core: on the 20-logical-CPU
+release machine (i9-12900H, six P-cores at CPUs 0–11 with SMT pairs 0/1 …
+10/11, eight E-cores at 12–19) the mask is `0,2,4,8,10`. It leaves out the
+P-core of CPUs 6 and 7: CPU 7 is reserved for another workload on that
+machine, and CPU 6, its SMT sibling, timed samples about 20% slower than
+CPU 4. Check a new machine's pairs with `lscpu -e` or
+`/sys/devices/system/cpu/cpu<N>/topology/thread_siblings_list`. The timed
+work is single-threaded, so the main thread only needs one fast core, and the
+other P-cores take JavaScriptCore's background WASM compilation, which would
+otherwise contend with it on a one-core mask. A wider mask is wrong: the
+0.8.0 capture first ran on `0-6,8-19`, and its main thread moved onto E-cores
+and onto the second thread of busy cores, which time the same code 1.5–2×
+slower. That made rows such as `wide-fan-out-edit` and `linear-chain` look
+up to 3.5× slower when one core showed them flat. Set `taskset` before
+`src/capture-scope.ts`, so its receipt records the mask as
+`effectiveCpuAffinity`; its `cpuResidency` shows where the work actually ran.
+`<bench-runner>` is the machine's benchmark runner:
 
 ```sh
-BENCH_MEMORY_MAX=8G <bench-runner> --slot 4 \
-  flock -x <lock-dir>/bench-slots/8.lock \
-  flock -x <lock-dir>/quiet.lock taskset -c 0-19 \
+BENCH_MEMORY_MAX=8G <bench-runner> --exclusive taskset -c 0,2,4,8,10 \
   bun src/capture-scope.ts --label formula \
   --output results/capture-runs/formula.json \
   -- bun run src/formula-bench.ts
@@ -886,6 +900,8 @@ Other entries in `bench/package.json`, run from `bench/` with `bun run <entry>`:
 | `bench:prefetch` | Data-source prefetch bands and their memory (`src/datasource-prefetch-bench.ts`) |
 | `bench:billion-cell` | Billion-cell workbook startup metadata (`src/billion-cell-bench.ts`) |
 | `bench:view-index` | Packed view-row index against a map baseline (`src/view-index-bench.ts`) |
+| `bench:find` | Find as you type: the engine's search per keystroke at 1M × 10, with no, half or all number texts built, and the build's chunks and bytes (`src/find-bench.ts`) |
+| `bench:find-session` | Find as you type through the grid's search: the find session's prefill, its steps and the JavaScript memory it keeps, and each keystroke before, during and after it, with and without two formatted number columns, for `--look-in formulas` or `values` (`src/find-session-bench.ts`) |
 | `bench:resource`, `bench:resource:smoke` | Ingest memory and string-pool resources at 1M rows (`src/resource-bench.ts`) |
 | `bench:data:smoke`, `bench:core-paths:smoke`, `bench:xlsx:smoke` | Smoke matrices of `bench:data`, `bench:core-paths` and `bench:xlsx` |
 | `test:gates` | The bench package tests (`bun test test`) |
@@ -893,16 +909,32 @@ Other entries in `bench/package.json`, run from `bench/` with `bun run <entry>`:
 The Performance pages in `docs/src/content/docs/performance/` publish every
 artifact above. `bench:release` captures render-scale, the interaction
 evidence, paged storage, data, core paths, chart tracking, pivot, formula,
-formula engines, matched engines, and XLSX, then records the render regression
-baseline last. Every capture stamps its artifact with the commit, tree state,
-and timestamp. For release comparison evidence, run every benchmark through the
-machine's benchmark runner, one capture at a time in its own memory scope.
-Non-formula suites use CPU 4. Formula, formula-engines and formula-matched
-use the full available mask `0-19` under exclusive quiet-machine isolation,
-with matching effective affinity on both versions. Builds and tests use the
-machine's build runner. Capture the previous release and the candidate afresh
-with the same pinned toolchain and `BENCH_MEMORY_MAX=8G`. Old committed results
-are history only, never comparison inputs.
+formula-primary, and XLSX, then records the render regression baseline last.
+`formula` measures every row with every engine family resident
+(`results/formula-results.json`); `formula-primary` measures the rows of the
+0.7 default engine on the primary module alone, with
+`SHEETWRITE_BENCH_ENGINE=primary` (`results/formula-primary-results.json`).
+Every capture stamps its artifact with the commit, tree state, and timestamp.
+For release comparison evidence, run every benchmark through the machine's
+benchmark runner, one capture at a time in its own memory scope. Non-formula
+suites use CPU 4. Formula and formula-primary use one thread of each P-core
+but the one CPU 7 shares, `0,2,4,8,10`, under exclusive quiet-machine
+isolation, with the same mask on
+both versions (see the formula-engine protocol above); check each receipt's
+`cpuResidency` for samples off those CPUs. Builds and tests use the machine's
+build runner.
+Capture the previous release and the candidate afresh with the same pinned
+toolchain and `BENCH_MEMORY_MAX=8G`. Old committed results are history only,
+never comparison inputs.
+
+A capture is published as the version of `packages/core` at the measured
+commit. To capture a release on the branch head before its version commit, set
+`SHEETWRITE_BENCH_RELEASE=<release>` on every capture, including the baseline's
+engine captures, and state `releaseOverride` (the release and the core version
+at `captureCommit`) in `results/release-capture-metadata.json`. Each scope
+receipt records its `release` and `coreVersion`; the comparison and
+`bun run docs:generate` reject a receipt whose core version differs from the
+captured release unless the metadata states that override.
 
 ```sh
 # Build first: every capture needs the built packages and WASM binaries.
@@ -942,6 +974,11 @@ toolchain, command and observed effective CPU affinity. `cpuSlot` is the
 reservation, not an override of that effective mask. Legacy records without
 an explicit override can use their recorded slot mask. The comparison rejects
 a same-suite affinity mismatch; different suites need not share one mask.
+`cpuResidency` counts, by CPU, the scope's processes found running there,
+sampled every 50 ms from `/proc/<pid>/stat`. A mask only bounds where the
+work may run; the counts show where it ran. On the release machine an
+E-core or the second thread of a busy core times the same code 1.5–2× slower,
+so check that a suite's counts fall on the CPUs its mask intends.
 
 The machine in a record, and in the chart-tracking and pivot
 artifacts, is a label such as `linux-i9-12900h` or `mac-m5-pro`,
@@ -1018,6 +1055,10 @@ baseline. Artifacts that stamp the release commit are copied to
 `results/machines/mac/`, beside `capture.json`, which records the release,
 commit, command, machine and each artifact's capture time, and names any suite
 that did not complete. `--suites core-paths,formula` reruns only those suites.
+Before the release is tagged, `SHEETWRITE_BENCH_RELEASE=<release>` captures a
+clean checkout of the branch head as that release instead of the tag;
+`capture.json` then records `releaseOverride` with the core version beside the
+commit.
 The pages give each machine its own group and axis and never compare them.
 
 ### The next engine against the last release
@@ -1058,7 +1099,8 @@ mkdir v0.5.4 && (cd v0.5.4 && echo '{"type":"module"}' > package.json && \
 # From 0.8.0 the default engine is the primary module (the script runs it with
 # SHEETWRITE_ENGINE_FAMILIES=lazy) and the full engine is every family.
 
-# On an otherwise idle machine (Linux: `<bench-run> --exclusive taskset -c 0-19`;
+# On an otherwise idle machine (Linux: `<bench-run> --exclusive taskset -c 0,2,4,8,10`,
+# the formula captures' P-core mask;
 # Mac: `<mac-quiet> <name>`, the Mac timing lock):
 bun run bench:version-comparison -- run --machine Linux --rounds 8 \
   --version 0.5.4=v0.5.4 --version 0.6.1=v0.6.1 --version 0.7.0=v0.7.0 \
@@ -1277,10 +1319,10 @@ the full runner fingerprint remain in the candidate for review.
 
 ## Results — data layer (fresh generated capture)
 
-Captured by `bun run bench:data` on 2026-07-13 at 22:47 UTC+07, core commit
-`844da4e`, Bun 1.3.14, linux/x64, 12th Gen Intel Core i9-12900H (14 cores /
-20 logical CPUs). The run uses the seeded dataset and warmed median/p95 protocol
-above. Absolute times and ratios are runner-specific.
+The published capture is the 0.7.0 release capture (commit `6935909`, Bun 1.4.4,
+linux/x64, 12th Gen Intel Core i9-12900H, CPU 4), which the Performance pages
+show. The run uses the seeded dataset and warmed median/p95 protocol above.
+Absolute times and ratios are runner-specific.
 
 The command generates both authoritative views from the same in-memory result:
 
@@ -1290,11 +1332,41 @@ The command generates both authoritative views from the same in-memory result:
   iteration counts, memory bytes, environment, and workload metadata.
 
 Do not copy the generated tables back into this file: one generated report avoids
-stale ratios after a rerun. In this capture, Sheetwrite's 1M-row medians were
-283 ms ingest, 0.011 ms for a 50×5 window, 23.45 ms sort, 3.38 ms filter, and
-1.80 ms aggregate. Exact isolated WASM growth was 207.13 MiB (217 bytes/row)
-for the five-column dataset. See the generated report for p95 values,
-Handsontable comparisons, asymmetry notes, and smaller sizes.
+stale ratios after a rerun. See the generated report for p95 values, asymmetry
+notes, and every size.
+
+#### Develop capture against the 0.7.0 capture
+
+[`results/develop/`](./results/develop/) holds the same capture on develop
+(commit `f7f41bb`, Bun 1.4.5, same machine and CPU 4), with its capture record.
+It is evidence beside the published capture: the Performance pages stay on one
+release capture until the 0.8.0 release capture replaces every suite on both
+machines, the browser render comparison included. Medians in milliseconds, both
+against Handsontable 18.1.2:
+
+| 10,000 rows | Sheetwrite 0.7.0 | Sheetwrite develop | Handsontable, 0.7.0 capture | Handsontable, develop capture |
+| --- | ---: | ---: | ---: | ---: |
+| ingest | 5.72 | 3.03 | 6,402 | 4,190 |
+| windowRead | 0.017 | 0.010 | 0.401 | 0.229 |
+| edit | 12.45 | 7.75 | 620 | 402 |
+| sort | 0.492 | 0.268 | 2,272 | 1,670 |
+| filter | 0.194 | 0.128 | 934 | 646 |
+| aggregate | 0.037 | 0.018 | 2.62 | 1.34 |
+
+| 1,000,000 rows | Sheetwrite 0.7.0 | Sheetwrite develop |
+| --- | ---: | ---: |
+| ingest | 628 | 338 |
+| windowRead | 0.026 | 0.016 |
+| edit | 11.05 | 5.86 |
+| sort | 38.39 | 22.60 |
+| filter | 4.74 | 2.34 |
+| aggregate | 3.71 | 1.88 |
+
+Handsontable's code is the same 18.1.2 in both captures, yet its times dropped
+by 25–50% too: the runtime (Bun 1.4.4 to 1.4.5) and the machine's state moved
+between the captures. Compare engines only within one capture, and read
+Sheetwrite's change across captures with that in mind. The headless Handsontable
+times are not a grid comparison (see the top of this file).
 
 ### Memory — 1M-row paged datasource store (exact, isolated processes)
 
@@ -1346,7 +1418,11 @@ sample and operation count, validation observations, memory deltas, launch
 attempts, structured failures, and the complete expected/observed matrix.
 
 [`results/render-results.md`](./results/render-results.md) is generated from that
-JSON and visibly marks failed or incomplete cells. Never edit it by hand. Run
+JSON and visibly marks failed or incomplete cells. The committed copy is an early
+capture (Sheetwrite 0.1.0 against Handsontable 18.0.0) kept as history; the
+Performance pages and the landing page read `results/render-scale.json`, the
+0.7.0 release capture against Handsontable 18.1.2, and the 0.8.0 release capture
+re-captures both. Never edit it by hand. Run
 `bun run bench:render:validate` to prove the JSON schema, matrix completeness,
 run IDs, finite samples, summaries, and byte-stable derived Markdown.
 

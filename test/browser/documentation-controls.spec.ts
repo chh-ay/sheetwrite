@@ -277,6 +277,8 @@ for (const { scrolled, ...viewport } of [
       `[id="${await trigger.getAttribute("data-sw-code-popover-trigger")}"]`,
     );
     if (scrolled) {
+      // The hit test below needs the symbol on screen, wherever the page puts it.
+      await trigger.scrollIntoViewIfNeeded();
       const scroll = await trigger.evaluate((symbol, inset) => {
         const code = symbol.closest("pre");
         if (code === null) throw new Error("The symbol is not in a code panel.");
@@ -348,4 +350,23 @@ test.describe("on a touch screen", () => {
       (await trigger.getAttribute("href")) ?? "",
     );
   });
+});
+
+test("the render comparison shows one chart, the one its rows, measure and machine choices name @portability", async ({
+  page,
+}) => {
+  await page.goto(siteUrl("/docs/performance/render/"));
+  const sheet = page.locator(".cmp-sheet");
+  const shown_panels = sheet.locator(".cmp-sheet__panel:visible");
+  await expect(shown_panels).toHaveCount(1);
+  await expect(shown_panels.getByText("Median time at 100k rows", { exact: true })).toBeVisible();
+  await sheet.getByRole("radiogroup", { name: "Rows" }).getByText("1k", { exact: true }).click();
+  await sheet.getByRole("radiogroup", { name: "Measure" }).getByText("Memory").click();
+  await expect(shown_panels).toHaveCount(1);
+  await expect(
+    shown_panels.getByText("Median heap after the step at 1k rows", { exact: true }),
+  ).toBeVisible();
+  await sheet.getByRole("radiogroup", { name: "Machine" }).getByText("Mac").click();
+  await expect(shown_panels).toHaveCount(1);
+  await expect(shown_panels).toHaveAttribute("data-machine", "mac");
 });

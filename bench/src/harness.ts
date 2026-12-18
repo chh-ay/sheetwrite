@@ -17,14 +17,6 @@ export function finite(value: unknown, path: string, minimum = Number.NEGATIVE_I
   return value;
 }
 
-/** `value` as a non-empty string; anything else throws, naming `path`. */
-export function text(value: unknown, path: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new TypeError(`${path} must be a non-empty string`);
-  }
-  return value;
-}
-
 export function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
 }

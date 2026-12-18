@@ -4,6 +4,7 @@ import type {
   Measure,
   ModelHierarchy,
   SheetSnapshot,
+  StoredTable,
   TableColumnRef,
   TableRelationship,
   WorkbookTable,
@@ -17,7 +18,14 @@ import type {
   ExcelRelationshipNames,
 } from "./model/relationship-import.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
-import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
+import {
+  decodeXstring,
+  type XmlElement,
+  xmlAttribute,
+  xmlChild,
+  xmlChildren,
+  xmlDescendants,
+} from "./xml.js";
 
 /*
  * Excel's data model ([MS-XLSX] 2.1.6, 2.4.62, 2.6.128-2.6.132):
@@ -158,7 +166,38 @@ export interface ExcelModelTables {
   readonly loaded: readonly string[];
   /** Of `loaded`, the tables no worksheet table holds: only Excel's model has their rows. */
   readonly modelOnly: readonly string[];
+  /** Excel's ID of each table of `modelOnly`, by model table name. */
+  readonly modelOnlyIds: ReadonlyMap<string, string>;
+  /** The IDs of the connections to the model itself, which its OLAP pivot caches read. */
+  readonly modelConnections: ReadonlySet<string>;
 }
+
+/**
+ * The connections to the model itself, as Excel writes `ThisWorkbookDataModel`:
+ * an x15 model connection whose command is the whole model (command type 1).
+ */
+function model_connections(connections: XmlElement | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const connection of connections === undefined
+    ? []
+    : xmlChildren(connections, "connection")) {
+    const id = xmlAttribute(connection, "id");
+    const database = xmlChild(connection, "dbPr");
+    const whole_model =
+      database !== undefined &&
+      xmlAttribute(database, "commandType") === "1" &&
+      [...xmlDescendants(connection, "connection")].some(
+        (extension) => xmlAttribute(extension, "model") === "1",
+      );
+    if (id !== undefined && whole_model) ids.add(id);
+  }
+  return ids;
+}
+
+/** What the merge reads of a model table: a worksheet table, or a stored table. */
+type ModelTableShape = Pick<WorkbookTable, "id" | "name"> & {
+  readonly columns: readonly { readonly id: string; readonly name: string }[];
+};
 
 /**
  * The tables of the data model in `workbookRoot`, or undefined without one. A
@@ -185,6 +224,7 @@ export function readExcelModelTables(
   const worksheet = new Map<string, WorkbookTable>();
   const loaded: string[] = [];
   const model_only: string[] = [];
+  const model_only_ids = new Map<string, string>();
   for (const element of xmlChildren(xmlChild(model, "modelTables") ?? model, "modelTable")) {
     const encoded = xmlAttribute(element, "name");
     if (encoded === undefined) continue;
@@ -197,9 +237,18 @@ export function readExcelModelTables(
     if (table !== undefined) worksheet.set(name, table);
     if (range !== undefined) continue;
     loaded.push(name);
-    if (table === undefined) model_only.push(name);
+    if (table !== undefined) continue;
+    model_only.push(name);
+    const id = xmlAttribute(element, "id");
+    model_only_ids.set(name, id === undefined || id === "" ? name : decodeXstring(id));
   }
-  return { worksheet, loaded, modelOnly: model_only };
+  return {
+    worksheet,
+    loaded,
+    modelOnly: model_only,
+    modelOnlyIds: model_only_ids,
+    modelConnections: model_connections(connections),
+  };
 }
 
 /**
@@ -213,8 +262,10 @@ export function readExcelModelTables(
  * same name keeps its ID and takes Excel's formula. Calculated columns join
  * the same way, by table and name. Date table marks and hierarchies follow
  * the rule of relationships, by table; a saved hierarchy of Excel's table
- * and name keeps its ID. Undefined when neither has relationships, measures,
- * calculated columns, date tables or hierarchies.
+ * and name keeps its ID. `stored`, the tables only Excel's model holds, take
+ * part in the merge as model tables and become the model's stored tables.
+ * Undefined when neither has relationships, measures, calculated columns,
+ * date tables, hierarchies or stored tables.
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
@@ -222,11 +273,13 @@ export function readExcelDataModel(
   saved: DataModel | undefined,
   context: XlsxCodecContext,
   excelPart?: ExcelModelPart,
+  stored: readonly StoredTable[] = [],
 ): DataModel | undefined {
   const model = dataModelElement(workbookRoot);
   if (model === undefined || tables === undefined) return saved;
   const listed = xmlChild(model, "modelRelationships");
-  const model_tables = tables.worksheet;
+  const model_tables = new Map<string, ModelTableShape>(tables.worksheet);
+  for (const table of stored) model_tables.set(table.name, table);
 
   const excel = excel_relationships(listedRelationships(listed), model_tables, context);
   const inactive = excel_relationships(
@@ -312,12 +365,16 @@ export function readExcelDataModel(
   );
   if (hierarchies.length > 0) merged.hierarchies = hierarchies;
   else delete merged.hierarchies;
+  // The stored tables are the ones Excel's model has now.
+  if (stored.length > 0) merged.storedTables = [...stored];
+  else delete merged.storedTables;
   const empty =
     relationships.length === 0 &&
     measures.length === 0 &&
     date_tables.length === 0 &&
     calculated_columns.length === 0 &&
-    hierarchies.length === 0;
+    hierarchies.length === 0 &&
+    stored.length === 0;
   return empty ? undefined : merged;
 }
 
@@ -331,7 +388,7 @@ export function readExcelDataModel(
  */
 function merged_calculated_columns(
   saved: readonly CalculatedColumn[],
-  model_tables: ReadonlyMap<string, WorkbookTable>,
+  model_tables: ReadonlyMap<string, ModelTableShape>,
   measures: readonly Measure[],
   excel: ExcelModelPart | undefined,
   context: XlsxCodecContext,
@@ -389,7 +446,7 @@ function merged_calculated_columns(
  */
 function merged_date_tables(
   saved: readonly TableColumnRef[],
-  model_tables: ReadonlyMap<string, WorkbookTable>,
+  model_tables: ReadonlyMap<string, ModelTableShape>,
   in_model: ReadonlySet<string>,
   excel: ExcelModelPart | undefined,
 ): TableColumnRef[] {
@@ -416,7 +473,7 @@ function merged_date_tables(
  */
 function merged_hierarchies(
   saved: readonly ModelHierarchy[],
-  model_tables: ReadonlyMap<string, WorkbookTable>,
+  model_tables: ReadonlyMap<string, ModelTableShape>,
   in_model: ReadonlySet<string>,
   calculated_columns: readonly CalculatedColumn[],
   excel: ExcelModelPart | undefined,
@@ -483,7 +540,7 @@ function unused_id(entries: readonly { readonly id: string }[], prefix: string):
  */
 function merged_measures(
   saved: readonly Measure[],
-  model_tables: ReadonlyMap<string, WorkbookTable>,
+  model_tables: ReadonlyMap<string, ModelTableShape>,
   excel: ExcelModelPart | undefined,
   context: XlsxCodecContext,
 ): Measure[] {
@@ -545,7 +602,7 @@ export function listedRelationships(listed: XmlElement | undefined): ExcelRelati
  */
 function excel_relationships(
   names: readonly ExcelRelationshipNames[],
-  model_tables: ReadonlyMap<string, WorkbookTable>,
+  model_tables: ReadonlyMap<string, ModelTableShape>,
   context: XlsxCodecContext,
 ): ExcelRelationship[] {
   const relationships: ExcelRelationship[] = [];

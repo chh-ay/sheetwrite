@@ -1,6 +1,6 @@
 ---
 title: Custom editors
-description: Replace the stock cell editor with your own editor for a column.
+description: Replace the stock cell editor with your own editor for a column, such as a lookup that searches your API, and keep it in step with the grid.
 ---
 
 Set `Column.editor` to a key in `GridOptions.editors`, and Sheetwrite mounts your editor over the active cell.
@@ -22,9 +22,9 @@ const grid = createGrid(host, {
 </div>
 
 <details>
-<summary>Editor example (requires host, workbook and data)</summary>
+<summary>Editor example (requires an element, a workbook and data)</summary>
 
-This editor example needs an initialized host, a workbook and data. For the result above, use a text column for the name and a text column with `editor: "status"` for the status, with one row containing `"Ada"` and `"Prospect"`.
+This editor example needs an element set up as in Your first grid, a workbook and data. For the result above, use a text column for the name and a text column with `editor: "status"` for the status, with one row containing `"Ada"` and `"Prospect"`.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Synchronous select editor"
 const statusEditor: CellEditor = {
@@ -76,16 +76,16 @@ Each edit gets one editor instance (`CellEditorInstance`) inside one wrapper ele
 
 | Hook / value | Guarantee |
 | --- | --- |
-| `mount(host, context)` | Runs once. The host is positioned over the active cell. |
+| `mount(host, context)` | Runs once. `host` is an element placed over the active cell. |
 | `context.address` / `viewAddress` | The cell's address in the data (`address`) and where it shows now, after any sort or filter (`viewAddress`). Both are read-only copies; changing them does not move the edit. |
-| `context.value` / `text` / `initialInput` | Resolved scalar, formatted text, and optional typed character. |
+| `context.value` / `text` / `initialInput` | The cell's value, its formatted text, and the character the user typed to start the edit, if any. |
 | `context.label` | Accessible name derived from the semantic or positional header plus the row number. |
 | `context.signal` | Aborted before the editor's `cancel()` or `destroy()` hook on cancel, commit, reset, or unmount. |
 | `context.commit()` / `cancel()` | Let the editor finish the edit itself, the same way Enter or Escape does. A commit with a value that is not a string, from untyped JavaScript, cancels instead. |
 | `update(context)` | Something outside the editor changed: the value, theme, zoom, sort or filter order, or the cell's size. The same editor instance stays. |
 | `reposition(rect)` | The active cell moved or resized. |
 | `commit()` | May return input synchronously or asynchronously; duplicate completion is ignored. |
-| `cancel()` | Notification before a host-requested cancellation; the signal is already aborted. |
+| `cancel()` | Called when the grid cancels the edit; the signal is already aborted. |
 | `destroy()` | Runs exactly once; late async work must observe the aborted signal. A thrown hook error is reported without interrupting Sheetwrite's DOM, listener, or store cleanup. |
 
 The returned value is parsed with the column's normal type. It commits through the same document transaction as stock editing. That preserves protection, validation, mutation policy, undo/redo, change events, and edit-commit events.
@@ -207,4 +207,4 @@ An asynchronous commit stays bound to the data row captured at `mount`. This hol
 
 - [Grid options and presentation](/docs/features/grid/options-and-presentation/)
 - [Editing and clipboard → Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing)
-- Generated [`CellEditor`](/docs/api/core/cell-editor/), [`CellEditorContext`](/docs/api/core/cell-editor-context/) and [`CellEditorInstance`](/docs/api/core/cell-editor-instance/) contracts
+- API reference: [`CellEditor`](/docs/api/core/cell-editor/), [`CellEditorContext`](/docs/api/core/cell-editor-context/) and [`CellEditorInstance`](/docs/api/core/cell-editor-instance/)

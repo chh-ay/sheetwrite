@@ -295,7 +295,6 @@ function columns_subset(columns: readonly number[], superset: readonly number[])
 
 function request_without_signal(request: ActiveRequest): Omit<DataSourceRequest, "signal"> {
   return {
-    protocol: 2,
     sheet: request.sheet,
     start: request.start,
     end: request.end,
@@ -783,6 +782,14 @@ export class DatasourceController {
     else visit(start, end);
   }
 
+  /** Whether no page has loaded `row` of `column`; see {@link forEachUnloaded}. */
+  isUnloaded(column: number, row: number): boolean {
+    if (!this.options.datasource || !this.options.loadable || this.destroyed) return false;
+    if (column >= this.schema().keys.length) return false;
+
+    return this.loaded.rows(column)?.intersects(row, row + 1) !== true;
+  }
+
   private request_columns(indices: readonly number[]): readonly number[] {
     const schema = this.schema();
     const normalized = [...indices].sort((a, b) => a - b);
@@ -803,16 +810,8 @@ export class DatasourceController {
 
     const datasource = this.options.datasource;
     if (datasource) {
-      if (datasource.capabilities?.protocol !== 2) {
-        throw datasourceFailure(
-          errorMessage(
-            "datasource-protocol-2-required",
-            "Datasource must declare protocol 2 capabilities",
-          ),
-        );
-      }
-      if (datasource.capabilities.columns === "full-width") return this.all_columns(schema);
-      if (datasource.capabilities.columns !== "windowed") {
+      if (datasource.capabilities?.columns === "full-width") return this.all_columns(schema);
+      if (datasource.capabilities?.columns !== "windowed") {
         throw datasourceFailure(
           errorMessage(
             "datasource-column-capability-invalid",
@@ -1162,7 +1161,6 @@ export class DatasourceController {
     }
 
     const request: DataSourceRequest = {
-      protocol: 2,
       sheet: schema.sheet,
       start,
       end,
@@ -1243,11 +1241,11 @@ export class DatasourceController {
   }
 
   private validate_page(page: DataSourcePage, request: ActiveRequest): readonly number[] {
-    if (page?.protocol !== 2 || !Array.isArray(page.rows) || !Array.isArray(page.columns)) {
+    if (!page || !Array.isArray(page.rows) || !Array.isArray(page.columns)) {
       throw datasourceFailure(
         errorMessage(
-          "datasource-page-not-protocol-2",
-          "Datasource page must use protocol 2 arrays",
+          "datasource-page-shape-invalid",
+          "Datasource page must have rows and columns arrays",
         ),
       );
     }

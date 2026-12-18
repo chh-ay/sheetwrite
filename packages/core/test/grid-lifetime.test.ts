@@ -7,7 +7,7 @@ it("frees destroyed grids and the old document of a live grid after import", asy
     [
       process.execPath,
       "--preload",
-      "./test-setup.ts",
+      "./test/test-setup.ts",
       "./packages/core/test/grid-lifetime-probe.ts",
     ],
     { cwd: new URL("../../..", import.meta.url).pathname, stdout: "pipe", stderr: "pipe" },

@@ -79,7 +79,7 @@ const REVIEWED_ACTION_PINS: Readonly<Record<string, string>> = {
   "actions/cache/save": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
   "peter-evans/create-pull-request": "5f6978faf089d4d20b00c7766989d076bb2fc7f1",
   // Restores mbx's develop entry on every run and saves only from develop.
-  "jdx/mr-boxington-action": "00e19edad7cad5629639829cac4076ef979148eb",
+  "jdx/mr-boxington-action": "3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6",
 };
 
 const SHA_40 = /^[0-9a-f]{40}$/;

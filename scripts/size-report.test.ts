@@ -137,7 +137,7 @@ describe("manifest ownership", () => {
 
   it.each([
     ["a missing required asset", [core], "missing required worker-async"],
-    ["a duplicate asset", [core, worker, ribbon, wasm, core], "duplicate asset"],
+    ["a duplicate asset", [core, worker, ribbon, wasm, core], "has a duplicate entry"],
     [
       "a worker leaked into an initial entry",
       [core, { ...worker, roles: ["core-initial", "worker-async"] }, ribbon, wasm, FAMILY_ASSET],
@@ -146,7 +146,7 @@ describe("manifest ownership", () => {
     [
       "an unclassified asset",
       [{ ...core, owner: "unclassified" }, worker, ribbon, wasm, FAMILY_ASSET],
-      "missing path, kind, owner, or roles",
+      "owner must not be unclassified",
     ],
     [
       "a lazy chunk leaked into an initial entry",

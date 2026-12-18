@@ -1,0 +1,243 @@
+{
+  "protocolVersion": 1,
+  "mode": "full",
+  "matrixId": "paged-full-v1",
+  "meta": {
+    "commit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
+    "dirty": false,
+    "timestamp": "2026-12-15T17:16:31.286Z",
+    "engineVersions": {
+      "sheetwrite": "0.7.4"
+    }
+  },
+  "rows": 1000000,
+  "columns": 5,
+  "runs": 12,
+  "pageRows": 120,
+  "cacheBudgetBytes": 33554432,
+  "chunkRows": 4096,
+  "denseLogicalBytes": 65000000,
+  "widePageColumns": 256,
+  "cacheChurnPages": 2048,
+  "cacheChurnBudgetBytes": 30720,
+  "cacheChurnRetainedChunks": 512,
+  "timings": {
+    "startup": {
+      "samplesMs": [
+        4.896618000000004,
+        0.097754000000009,
+        0.07191100000000006,
+        0.07527399999997897,
+        0.06137899999998808,
+        0.06626700000003893,
+        0.045050000000003365,
+        0.056090999999980795,
+        0.092708000000016,
+        0.06888099999997621,
+        0.07751799999999776,
+        0.16951300000005176
+      ],
+      "stat": {
+        "median": 0.07359249999998951,
+        "p95": 2.296710250000027,
+        "mean": 0.48158033333333705,
+        "stddev": 1.3315292931633371,
+        "min": 0.045050000000003365,
+        "max": 4.896618000000004,
+        "iters": 12
+      }
+    },
+    "first-page": {
+      "samplesMs": [
+        4.291646,
+        0.10642899999999145,
+        0.10529999999999973,
+        0.06299600000005512,
+        0.07956699999999728,
+        0.12138800000002448,
+        0.05400100000002794,
+        0.05869999999998754,
+        0.053747999999984586,
+        0.046175000000005184,
+        0.053367999999977656,
+        0.053312000000005355
+      ],
+      "stat": {
+        "median": 0.06084800000002133,
+        "p95": 1.9980041000000106,
+        "mean": 0.423885833333338,
+        "stddev": 1.1664260854527542,
+        "min": 0.046175000000005184,
+        "max": 4.291646,
+        "iters": 12
+      }
+    },
+    "distant-page": {
+      "samplesMs": [
+        1.9225120000000118,
+        0.06871000000001004,
+        0.07863000000000397,
+        0.0549750000000131,
+        0.07236299999999574,
+        0.042594000000008236,
+        0.044234000000017204,
+        0.04394999999999527,
+        0.04177900000001955,
+        0.04371800000001258,
+        0.041946999999993295,
+        0.04439199999995935
+      ],
+      "stat": {
+        "median": 0.04431299999998828,
+        "p95": 0.9083769000000061,
+        "mean": 0.20831700000000333,
+        "stddev": 0.5170068151227176,
+        "min": 0.04177900000001955,
+        "max": 1.9225120000000118,
+        "iters": 12
+      }
+    },
+    "wide-page": {
+      "samplesMs": [
+        35.850685,
+        17.139145000000013,
+        15.124746000000016,
+        12.30289300000004,
+        5.927231000000006,
+        4.60594900000001,
+        9.43790899999999,
+        7.762935000000027,
+        4.626870999999994,
+        4.516418000000044,
+        4.6440319999999815,
+        4.816867000000002
+      ],
+      "stat": {
+        "median": 6.845083000000017,
+        "p95": 25.559337999999993,
+        "mean": 10.562973416666678,
+        "stddev": 8.720108287545711,
+        "min": 4.516418000000044,
+        "max": 35.850685,
+        "iters": 12
+      }
+    },
+    "cache-churn": {
+      "samplesMs": [
+        39.390908000000024,
+        27.468747000000008,
+        16.700073000000003,
+        17.832490000000007,
+        12.954580999999962,
+        8.665576000000044,
+        10.719521999999984,
+        5.562562000000014,
+        5.722478999999964,
+        7.131200000000035,
+        5.642270999999994,
+        5.5571239999999875
+      ],
+      "stat": {
+        "median": 9.692549000000014,
+        "p95": 32.833719450000004,
+        "mean": 13.61229441666667,
+        "stddev": 10.060700662858313,
+        "min": 5.5571239999999875,
+        "max": 39.390908000000024,
+        "iters": 12
+      }
+    }
+  },
+  "peakAllocatedBytes": 537600,
+  "peakChunks": 10,
+  "probes": [
+    {
+      "scenario": "empty",
+      "wasmDeltaBytes": 65536,
+      "chunks": 0,
+      "loadedCells": 0,
+      "dirtyCells": 0,
+      "allocatedBytes": 0,
+      "dirtyAllocatedBytes": 0,
+      "retainedBytes": 0,
+      "fullyLoaded": false
+    },
+    {
+      "scenario": "padding",
+      "wasmDeltaBytes": 65536,
+      "chunks": 0,
+      "loadedCells": 0,
+      "dirtyCells": 0,
+      "allocatedBytes": 0,
+      "dirtyAllocatedBytes": 0,
+      "retainedBytes": 0,
+      "fullyLoaded": false
+    },
+    {
+      "scenario": "viewport",
+      "wasmDeltaBytes": 327680,
+      "chunks": 5,
+      "loadedCells": 150,
+      "dirtyCells": 0,
+      "allocatedBytes": 268800,
+      "dirtyAllocatedBytes": 0,
+      "retainedBytes": 268800,
+      "fullyLoaded": false
+    },
+    {
+      "scenario": "scroll-1",
+      "wasmDeltaBytes": 1048576,
+      "chunks": 15,
+      "loadedCells": 50000,
+      "dirtyCells": 0,
+      "allocatedBytes": 806400,
+      "dirtyAllocatedBytes": 0,
+      "retainedBytes": 806400,
+      "fullyLoaded": false
+    },
+    {
+      "scenario": "scroll-10",
+      "wasmDeltaBytes": 6946816,
+      "chunks": 125,
+      "loadedCells": 500000,
+      "dirtyCells": 0,
+      "allocatedBytes": 6720000,
+      "dirtyAllocatedBytes": 0,
+      "retainedBytes": 6720000,
+      "fullyLoaded": false
+    },
+    {
+      "scenario": "scroll-100",
+      "wasmDeltaBytes": 34144256,
+      "chunks": 624,
+      "loadedCells": 2538304,
+      "dirtyCells": 0,
+      "allocatedBytes": 33546240,
+      "dirtyAllocatedBytes": 0,
+      "retainedBytes": 33546240,
+      "fullyLoaded": false
+    },
+    {
+      "scenario": "dirty-100",
+      "wasmDeltaBytes": 393216,
+      "chunks": 0,
+      "loadedCells": 100,
+      "dirtyCells": 100,
+      "allocatedBytes": 0,
+      "dirtyAllocatedBytes": 8224,
+      "retainedBytes": 8224,
+      "fullyLoaded": false
+    },
+    {
+      "scenario": "dirty-10000",
+      "wasmDeltaBytes": 17891328,
+      "chunks": 0,
+      "loadedCells": 10000,
+      "dirtyCells": 10000,
+      "allocatedBytes": 0,
+      "dirtyAllocatedBytes": 469024,
+      "retainedBytes": 469024,
+      "fullyLoaded": false
+    }
+  ]
+}

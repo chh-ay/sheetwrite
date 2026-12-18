@@ -1,0 +1,43 @@
+diff --git a/bench/src/render-scenarios.ts b/bench/src/render-scenarios.ts
+index aee6d2177..c81c53eec 100644
+--- a/bench/src/render-scenarios.ts
++++ b/bench/src/render-scenarios.ts
+@@ -1098,12 +1098,6 @@ function scenario_actions(
+               2,
+               resources.compiledFormats,
+             );
+-            checkpoint(
+-              observations,
+-              "formatted-paint fills digit placeholders without an Intl number formatter",
+-              0,
+-              resources.numberFormatters,
+-            );
+           }
+         } finally {
+           cleanup();
+diff --git a/bench/src/render-gate.ts b/bench/src/render-gate.ts
+index 70eb7123a..c83dcacdf 100644
+--- a/bench/src/render-gate.ts
++++ b/bench/src/render-gate.ts
+@@ -171,15 +171,19 @@ export function validateRenderGateArtifact(
+         result.engine === "sheetwrite"
+           ? {
+               compiledFormats: 2,
+-              numberFormatters: 0,
++              numberFormatters: 1,
++              dateTimeFormatters: 1,
+               formatCacheEntries: 2,
+-              numberFormatterCacheEntries: 0,
++              numberFormatterCacheEntries: 1,
++              dateTimeFormatterCacheEntries: 1,
+             }
+           : {
+               compiledFormats: 0,
+               numberFormatters: 0,
++              dateTimeFormatters: 0,
+               formatCacheEntries: 0,
+               numberFormatterCacheEntries: 0,
++              dateTimeFormatterCacheEntries: 0,
+             };
+       if (JSON.stringify(result.resources) !== JSON.stringify(expected)) {
+         throw new Error(`${key}.resources does not match bounded formatter construction`);

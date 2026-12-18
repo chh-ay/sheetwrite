@@ -50,6 +50,8 @@ export interface ModelPivotValue {
   readonly captions: readonly string[];
   /** Whether the measure is one Excel made for the pivot (Sum of …), hidden in the field list. */
   readonly implicit: boolean;
+  /** The data field's `subtotal`, which Excel writes for an implicit measure other than a sum. */
+  readonly subtotal?: string;
 }
 
 /** One model pivot: its definition with fields and values resolved against the model. */
@@ -58,8 +60,10 @@ export interface ModelPivot {
   /** The model column of each source field of the definition. */
   readonly fields: readonly ModelPivotField[];
   readonly values: readonly ModelPivotValue[];
-  /** For each report filter field, the one item it shows, or undefined for all items. */
-  readonly pages: ReadonlyMap<number, string | number | undefined>;
+  /** For each report filter field, the items it shows, or undefined for all items. */
+  readonly pages: ReadonlyMap<number, readonly (string | number)[] | undefined>;
+  /** For each row or column field with a manual filter, the items it keeps. */
+  readonly kept: ReadonlyMap<number, readonly (string | number)[]>;
 }
 
 /** A hierarchy of the cache: a model column or a measure. */
@@ -256,6 +260,7 @@ export function modelPivotParts(
 ): ModelPivotParts {
   const list = hierarchies(model);
   const fields = cache_fields(model, pivot, list);
+  const items = fields.map((field, index) => field_items(pivot, field, index, rowLabels));
   const dimensions = [...model.tables.map((table) => table.name), "Measures"].sort(by_name);
   const groups = model.tables.map((table) => table.name).sort(by_name);
   const field_name = (field: CacheField): string => {
@@ -272,11 +277,12 @@ export function modelPivotParts(
       if (field.axis === undefined) {
         return `<cacheField name="${name}" caption="${caption}" numFmtId="0" hierarchy="${field.hierarchy}" level="${MEASURE_LEVEL}"/>`;
       }
-      const items =
-        rowLabels !== undefined && index === 0
-          ? `<sharedItems count="${rowLabels.length}">${rowLabels.map((label) => `<s v="${attribute(label)}"/>`).join("")}</sharedItems>`
-          : '<sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsString="0"/>';
-      return `<cacheField name="${name}" caption="${caption}" numFmtId="0" hierarchy="${field.hierarchy}" level="1">${items}</cacheField>`;
+      const listed = items[index];
+      const shared =
+        listed === undefined
+          ? '<sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsString="0"/>'
+          : `<sharedItems count="${listed.labels.length}">${listed.labels.map((label) => `<s v="${attribute(label)}"/>`).join("")}</sharedItems>`;
+      return `<cacheField name="${name}" caption="${caption}" numFmtId="0" hierarchy="${field.hierarchy}" level="1">${shared}</cacheField>`;
     });
     const dimension_xml = dimensions.map((name) =>
       name === "Measures"
@@ -302,8 +308,44 @@ export function modelPivotParts(
     );
   };
   const table = (cache_id: number, location: string): string =>
-    table_xml(pivot, list, fields, cache_id, location, rowLabels);
+    table_xml(pivot, list, { fields, items, cache_id, location, row_labels: rowLabels });
   return { cache, table };
+}
+
+/** The items a cache field lists, and of a field with a manual filter, the ones it keeps. */
+interface FieldItems {
+  readonly labels: readonly string[];
+  /** The labels a manual filter keeps, lower-case; Excel marks them selected (`s`). */
+  readonly selected?: ReadonlySet<string>;
+}
+
+/**
+ * The items of one cache field: for the first row field, the labels its
+ * current output shows, which Excel lays the table out from; for a field
+ * with a manual filter, also the items it keeps, which an OLAP pivot marks
+ * selected and shows alone, as Excel writes them.
+ */
+function field_items(
+  pivot: ModelPivot,
+  field: CacheField,
+  index: number,
+  row_labels: readonly string[] | undefined,
+): FieldItems | undefined {
+  const shows_labels = row_labels !== undefined && index === 0;
+  const kept =
+    field.source === undefined || field.axis === "axisPage"
+      ? undefined
+      : pivot.kept.get(field.source);
+  if (kept === undefined) return shows_labels ? { labels: row_labels } : undefined;
+  const labels = shows_labels ? [...row_labels] : [];
+  const listed = new Set(labels.map((label) => label.toLowerCase()));
+  for (const value of kept) {
+    const text = String(value);
+    if (listed.has(text.toLowerCase())) continue;
+    listed.add(text.toLowerCase());
+    labels.push(text);
+  }
+  return { labels, selected: new Set(kept.map((value) => String(value).toLowerCase())) };
 }
 
 /** The member unique name of one item of a column hierarchy (`[T].[C].&[key]`). */
@@ -311,13 +353,21 @@ function member_name(hierarchy: Hierarchy, item: string | number): string {
   return `${hierarchy.uniqueName}.&${bracket(String(item))}`;
 }
 
+/** What a model pivot's table part writes besides the pivot and its hierarchies. */
+interface TableParts {
+  readonly fields: readonly CacheField[];
+  /** The items of each cache field, as the cache lists them. */
+  readonly items: readonly (FieldItems | undefined)[];
+  readonly cache_id: number;
+  /** The `<location>` attributes. */
+  readonly location: string;
+  readonly row_labels: readonly string[] | undefined;
+}
+
 function table_xml(
   pivot: ModelPivot,
   list: readonly Hierarchy[],
-  fields: readonly CacheField[],
-  cache_id: number,
-  location: string,
-  row_labels: readonly string[] | undefined,
+  { fields, items, cache_id, location, row_labels }: TableParts,
 ): string {
   const definition = pivot.pivot;
   const pivot_fields = fields.map((field, index) => {
@@ -325,9 +375,13 @@ function table_xml(
       return '<pivotField dataField="1" subtotalTop="0" showAll="0" defaultSubtotal="0"/>';
     }
     const open = `<pivotField axis="${field.axis}" allDrilled="1" subtotalTop="0" showAll="0" dataSourceSort="1" defaultSubtotal="0" defaultAttributeDrillState="1"`;
-    return row_labels !== undefined && index === 0
-      ? `${open}><items count="${row_labels.length}">${row_labels.map((_, item) => `<item x="${item}"/>`).join("")}</items></pivotField>`
-      : `${open}/>`;
+    const listed = items[index];
+    if (listed === undefined) return `${open}/>`;
+    const item_xml = listed.labels.map((label, item) => {
+      const selected = listed.selected?.has(label.toLowerCase()) ? ' s="1"' : "";
+      return `<item${selected} x="${item}"/>`;
+    });
+    return `${open}><items count="${item_xml.length}">${item_xml.join("")}</items></pivotField>`;
   });
   const index_of = (axis: CacheField["axis"]) =>
     fields.flatMap((field, index) => (field.axis === axis ? [index] : []));
@@ -346,7 +400,9 @@ function table_xml(
   const page_xml = pages.map((field_index) => {
     const field = fields[field_index];
     const hierarchy = field === undefined ? undefined : list[field.hierarchy];
-    const item = field?.source === undefined ? undefined : pivot.pages.get(field.source);
+    const shown = field?.source === undefined ? undefined : pivot.pages.get(field.source);
+    // Several items show as (All) in the page field; the hierarchy lists them.
+    const item = shown?.length === 1 ? shown[0] : undefined;
     const name =
       hierarchy === undefined
         ? ""
@@ -355,16 +411,32 @@ function table_xml(
           : member_name(hierarchy, item);
     return `<pageField fld="${field_index}" hier="${field?.hierarchy ?? 0}" name="${attribute(name)}" cap="${attribute(item === undefined ? "All" : String(item))}"/>`;
   });
+  // The hierarchy of each report filter that shows several items, with them.
+  const multiple = new Map<number, readonly (string | number)[]>();
+  for (const field of fields) {
+    const shown = field.source === undefined ? undefined : pivot.pages.get(field.source);
+    if (field.axis === "axisPage" && shown !== undefined && shown.length > 1) {
+      multiple.set(field.hierarchy, shown);
+    }
+  }
   const data_xml = values.map((field_index, value_index) => {
     const value = pivot.values[value_index];
     const caption = value?.caption;
-    return `<dataField${caption === undefined ? "" : ` name="${attribute(caption)}"`} fld="${field_index}"${value?.implicit ? "" : ' subtotal="count"'} baseField="0" baseItem="0"/>`;
+    const subtotal = value?.implicit ? value.subtotal : "count";
+    return `<dataField${caption === undefined ? "" : ` name="${attribute(caption)}"`} fld="${field_index}"${subtotal === undefined ? "" : ` subtotal="${subtotal}"`} baseField="0" baseItem="0"/>`;
   });
-  const hierarchies_xml = list.map((entry) =>
-    entry.kind === "column" || entry.kind === "implicit"
+  const hierarchies_xml = list.map((entry, index) => {
+    const shown = multiple.get(index);
+    if (shown !== undefined) {
+      const members = shown.map(
+        (item) => `<member name="${attribute(member_name(entry, item))}"/>`,
+      );
+      return `<pivotHierarchy multipleItemSelectionAllowed="1" dragToData="1"><members count="${members.length}" level="1">${members.join("")}</members></pivotHierarchy>`;
+    }
+    return entry.kind === "column" || entry.kind === "implicit"
       ? '<pivotHierarchy dragToData="1"/>'
-      : '<pivotHierarchy dragToRow="0" dragToCol="0" dragToPage="0" dragToData="1"/>',
-  );
+      : '<pivotHierarchy dragToRow="0" dragToCol="0" dragToPage="0" dragToData="1"/>';
+  });
   const usage = (tag: string, entry: string, list_of: readonly number[]) =>
     list_of.length === 0
       ? ""
@@ -372,11 +444,11 @@ function table_xml(
   const style = definition.style?.name ?? "PivotStyleLight16";
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${attribute(definition.name)}" cacheId="${cache_id}" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="8" minRefreshableVersion="3" useAutoFormatting="1" itemPrintTitles="1" createdVersion="6" indent="0"${definition.columnTotals === false ? ' rowGrandTotals="0"' : ""}${definition.rowTotals === false ? ' colGrandTotals="0"' : ""}${values_on_rows && many_values ? ' dataOnRows="1"' : ""} outline="1" outlineData="1" multipleFieldFilters="0">` +
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${attribute(definition.name)}" cacheId="${cache_id}" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="8" minRefreshableVersion="3" useAutoFormatting="1" itemPrintTitles="1" createdVersion="6" indent="0"${definition.rowTotals === false ? ' rowGrandTotals="0"' : ""}${definition.columnTotals === false ? ' colGrandTotals="0"' : ""}${values_on_rows && many_values ? ' dataOnRows="1"' : ""} outline="1" outlineData="1" multipleFieldFilters="0">` +
     `<location ${location}${pages.length > 0 ? ` rowPageCount="${pages.length}" colPageCount="1"` : ""}/>` +
     `<pivotFields count="${pivot_fields.length}">${pivot_fields.join("")}</pivotFields>` +
     fields_xml("rowFields", row_fields) +
-    (row_labels === undefined ? "" : row_items_xml(row_labels, definition.columnTotals !== false)) +
+    (row_labels === undefined ? "" : row_items_xml(row_labels, definition.rowTotals !== false)) +
     fields_xml("colFields", column_fields) +
     (row_labels === undefined ? "" : column_items_xml(values.length)) +
     (page_xml.length > 0

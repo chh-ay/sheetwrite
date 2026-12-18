@@ -1,8 +1,24 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 
 import { optionValue } from "./cli-options.js";
+import {
+  checkEvidence,
+  COUNT,
+  evidenceError,
+  GIT_SHA,
+  list,
+  literal,
+  nullable,
+  number,
+  object,
+  oneOf,
+  refine,
+  SHA256,
+  type Shape,
+  text,
+} from "./evidence-schema.js";
 import { quantile } from "./stats.js";
 
 const MATCHED_FORMULA_EVIDENCE_VERSION = 1 as const;
@@ -10,6 +26,11 @@ const MATCHED_FORMULA_PROTOCOL = "formula-corrected-baseline-matched-v1" as cons
 const MATCHED_BOOTSTRAP_RESAMPLES = 100_000 as const;
 const MATCHED_BOOTSTRAP_SEED = 0x5eed as const;
 const MATCHED_CONFIDENCE = 0.95 as const;
+const MATCHED_ROUNDS = 20;
+const MATCHED_STATISTIC = "candidate percentile / baseline percentile - 1, expressed as percent";
+const MATCHED_PAIRING =
+  "paired alternating rounds; bootstrap resamples whole rounds with replacement";
+const REPOSITORY_ROOT = new URL("../..", import.meta.url).pathname;
 
 const WORKLOADS = [
   "independent-parse-load/1000",
@@ -28,7 +49,8 @@ const ALLOCATION_FIELDS = [
   "transientAllocations",
 ] as const;
 type Workload = (typeof WORKLOADS)[number];
-type Side = "baseline" | "post94";
+const SIDES = ["baseline", "post94"] as const;
+type Side = (typeof SIDES)[number];
 type RawSample = {
   ms: number;
   allocationAvailable: boolean;
@@ -87,10 +109,94 @@ type BuildOptions = {
   rawArtifactSha256: string;
 };
 
-function finite(value: unknown, label: string): asserts value is number {
-  if (typeof value !== "number" || !Number.isFinite(value))
-    throw new Error(`${label} must be finite`);
+function per_workload(shape: Shape): Shape {
+  return object(Object.fromEntries(WORKLOADS.map((workload) => [workload, shape])));
 }
+const RAW_SAMPLE = object({
+  ms: number(),
+  allocationAvailable: literal(true),
+  retainedBytes: nullable(number()),
+  retainedDeltaBytes: nullable(number()),
+  peakTransientBytes: nullable(number()),
+  transientAllocations: nullable(number()),
+});
+const ROUNDS = list(
+  object({
+    round: COUNT,
+    order: list(oneOf(SIDES), { length: SIDES.length }),
+    samples: per_workload(object({ baseline: RAW_SAMPLE, post94: RAW_SAMPLE })),
+  }),
+  { length: MATCHED_ROUNDS },
+);
+const RELEASE_BUILD = object({
+  rust: literal("opt-level=3,lto=fat,codegen-units=1"),
+  wasmOpt: literal("-O3"),
+  bun: text(),
+});
+const CONTROLS = object({
+  cpuAffinity: literal([12]),
+  concurrency: literal(1),
+  warmupsPerSidePerWorkload: literal(1),
+  alternatingPairs: literal(MATCHED_ROUNDS),
+  platformProfile: literal("performance"),
+  governor: literal("powersave"),
+  energyPerformancePreference: literal("performance"),
+});
+const RAW_SIDE = object({
+  commit: GIT_SHA,
+  pkg: refine(
+    text(),
+    (value) => !isAbsolute(value as string),
+    "must be relative to the checkout root",
+  ),
+});
+const RAW_ARTIFACT = object({
+  protocol: literal(MATCHED_FORMULA_PROTOCOL),
+  harnessSha256: SHA256,
+  sides: object({ baseline: RAW_SIDE, post94: RAW_SIDE }),
+  releaseBuild: RELEASE_BUILD,
+  controls: CONTROLS,
+  workloadBoundaries: per_workload(text()),
+  rounds: ROUNDS,
+});
+const PERCENTILE = object({ value: number(), ciPct: list(number(), { length: 2 }) });
+const MATCHED_EVIDENCE = object({
+  evidenceVersion: literal(MATCHED_FORMULA_EVIDENCE_VERSION),
+  protocol: literal(MATCHED_FORMULA_PROTOCOL),
+  candidateCommit: GIT_SHA,
+  baselineCommit: GIT_SHA,
+  harnessSha256: SHA256,
+  rawArtifactSha256: SHA256,
+  wasmSha256: object({ baseline: SHA256, candidate: SHA256 }),
+  releaseBuild: RELEASE_BUILD,
+  controls: CONTROLS,
+  workloadBoundaries: per_workload(text()),
+  bootstrap: object({
+    resamples: literal(MATCHED_BOOTSTRAP_RESAMPLES),
+    seed: literal(MATCHED_BOOTSTRAP_SEED),
+    confidence: literal(MATCHED_CONFIDENCE),
+    statistic: literal(MATCHED_STATISTIC),
+    pairing: literal(MATCHED_PAIRING),
+  }),
+  rounds: ROUNDS,
+  workloads: per_workload(
+    object({
+      raw: object({
+        baselineMs: list(number(), { length: MATCHED_ROUNDS }),
+        candidateMs: list(number(), { length: MATCHED_ROUNDS }),
+      }),
+      median: PERCENTILE,
+      p95: PERCENTILE,
+      allocation: object({ exact: literal(true) }),
+    }),
+  ),
+  gates: object({
+    passed: literal(true),
+    failures: list(text(), { length: 0 }),
+    allocationEquality: literal(true),
+  }),
+});
+
 function delta(before: readonly number[], after: readonly number[], p: number): number {
   return (quantile(after, p) / quantile(before, p) - 1) * 100;
 }
@@ -130,86 +236,50 @@ function sha256(path: string): string {
 function exact_allocation(before: RawSample, after: RawSample): boolean {
   return ALLOCATION_FIELDS.every((field) => before[field] === after[field]);
 }
-function assert_raw(raw: MatchedRawArtifact): void {
-  if (raw.protocol !== MATCHED_FORMULA_PROTOCOL)
-    throw new Error("unexpected matched formula protocol");
-  if (!/^[0-9a-f]{64}$/u.test(raw.harnessSha256)) throw new Error("malformed harness hash");
-  if (
-    !/^[0-9a-f]{40}$/u.test(raw.sides.baseline.commit) ||
-    !/^[0-9a-f]{40}$/u.test(raw.sides.post94.commit) ||
-    raw.sides.baseline.commit === raw.sides.post94.commit
-  )
-    throw new Error("malformed raw commit provenance");
-  if (isAbsolute(raw.sides.baseline.pkg) || isAbsolute(raw.sides.post94.pkg))
-    throw new Error("raw package paths must be relative to the checkout root");
-  if (
-    JSON.stringify(raw.controls.cpuAffinity) !== JSON.stringify([12]) ||
-    raw.controls.concurrency !== 1 ||
-    raw.controls.warmupsPerSidePerWorkload !== 1 ||
-    raw.controls.alternatingPairs !== 20 ||
-    raw.controls.platformProfile !== "performance" ||
-    raw.controls.governor !== "powersave" ||
-    raw.controls.energyPerformancePreference !== "performance"
-  )
-    throw new Error("matched formula controls drift");
-  if (
-    raw.releaseBuild.rust !== "opt-level=3,lto=fat,codegen-units=1" ||
-    raw.releaseBuild.wasmOpt !== "-O3" ||
-    typeof raw.releaseBuild.bun !== "string"
-  )
-    throw new Error("matched formula release build drift");
-  if (Object.keys(raw.workloadBoundaries).sort().join("|") !== [...WORKLOADS].sort().join("|"))
-    throw new Error("workload boundary matrix drift");
-  if (!Array.isArray(raw.rounds) || raw.rounds.length !== 20)
-    throw new Error("expected exactly 20 rounds");
-  for (const [round_index, round] of raw.rounds.entries()) {
-    if (round.round !== round_index + 1) throw new Error("round numbering is not contiguous");
-    const expected_order: Side[] =
-      round_index % 2 === 0 ? ["baseline", "post94"] : ["post94", "baseline"];
-    if (JSON.stringify(round.order) !== JSON.stringify(expected_order))
-      throw new Error("round order is not alternating");
-    if (Object.keys(round.samples).sort().join("|") !== [...WORKLOADS].sort().join("|"))
-      throw new Error("workload matrix drift");
+/** The rules across rounds that the shapes cannot state; the raw artifact and the evidence share them. */
+function check_rounds(file: string, commits: Record<Side, string>, rounds: RawRound[]): void {
+  if (commits.baseline === commits.post94) {
+    throw evidenceError(file, "commits", "must name two different commits");
+  }
+  for (const [round_index, round] of rounds.entries()) {
+    const field = `rounds[${round_index}]`;
+    if (round.round !== round_index + 1) {
+      throw evidenceError(file, `${field}.round`, `must be ${round_index + 1}`);
+    }
+    const expected_order: Side[] = round_index % 2 === 0 ? [...SIDES] : [...SIDES].reverse();
+    if (JSON.stringify(round.order) !== JSON.stringify(expected_order)) {
+      throw evidenceError(file, `${field}.order`, `must alternate: ${expected_order.join(", ")}`);
+    }
     for (const workload of WORKLOADS) {
-      for (const side of ["baseline", "post94"] as const) {
-        const sample = round.samples[workload]?.[side];
-        if (!sample) throw new Error(`${workload} missing ${side} sample`);
-        finite(sample.ms, `${workload}/${side}.ms`);
-        if (sample.allocationAvailable !== true)
-          throw new Error(`${workload} lacks allocation evidence`);
-        for (const field of ALLOCATION_FIELDS.slice(1))
-          if (sample[field] !== null) finite(sample[field], `${workload}/${side}.${field}`);
+      if (!exact_allocation(round.samples[workload].baseline, round.samples[workload].post94)) {
+        throw evidenceError(
+          file,
+          `${field}.samples.${workload}`,
+          "allocation differs between the sides",
+        );
       }
-      if (!exact_allocation(round.samples[workload].baseline, round.samples[workload].post94))
-        throw new Error(`${workload} allocation mismatch`);
     }
   }
 }
-function validate_hashes(evidence: MatchedFormulaEvidence): void {
-  for (const [label, hash] of Object.entries(evidence.wasmSha256))
-    if (!/^[0-9a-f]{64}$/u.test(hash)) throw new Error(`malformed ${label} WASM hash`);
-  if (!/^[0-9a-f]{64}$/u.test(evidence.harnessSha256))
-    throw new Error("malformed evidence harness hash");
-  if (!/^[0-9a-f]{64}$/u.test(evidence.rawArtifactSha256))
-    throw new Error("malformed raw artifact hash");
-  if (
-    !/^[0-9a-f]{40}$/u.test(evidence.candidateCommit) ||
-    !/^[0-9a-f]{40}$/u.test(evidence.baselineCommit)
-  )
-    throw new Error("malformed commit provenance");
+function check_raw(raw: unknown, file: string): asserts raw is MatchedRawArtifact {
+  checkEvidence<MatchedRawArtifact>(RAW_ARTIFACT, raw, file);
+  check_rounds(
+    file,
+    { baseline: raw.sides.baseline.commit, post94: raw.sides.post94.commit },
+    raw.rounds,
+  );
 }
 export function buildMatchedEvidence(
   raw: MatchedRawArtifact,
   options: BuildOptions,
+  rawFile = "bench/results/formula-regression-raw.json",
 ): MatchedFormulaEvidence {
-  assert_raw(raw);
+  check_raw(raw, rawFile);
   const resamples = MATCHED_BOOTSTRAP_RESAMPLES;
   const seed = MATCHED_BOOTSTRAP_SEED;
-  if (
-    raw.harnessSha256 !== options.harnessSha256 ||
-    !/^[0-9a-f]{64}$/u.test(options.rawArtifactSha256)
-  )
-    throw new Error("raw artifact hash provenance mismatch");
+  if (raw.harnessSha256 !== options.harnessSha256) {
+    throw evidenceError(rawFile, "harnessSha256", "does not match the harness source");
+  }
   const workloads = {} as Record<Workload, WorkloadEvidence>;
   const failures: string[] = [];
   for (const workload of WORKLOADS) {
@@ -241,8 +311,8 @@ export function buildMatchedEvidence(
       resamples,
       seed,
       confidence: MATCHED_CONFIDENCE,
-      statistic: "candidate percentile / baseline percentile - 1, expressed as percent",
-      pairing: "paired alternating rounds; bootstrap resamples whole rounds with replacement",
+      statistic: MATCHED_STATISTIC,
+      pairing: MATCHED_PAIRING,
     },
     rounds: raw.rounds,
     workloads,
@@ -252,57 +322,33 @@ export function buildMatchedEvidence(
   return evidence;
 }
 export function validateMatchedEvidence(
-  evidence: MatchedFormulaEvidence,
+  evidence: unknown,
   expectedProvenance?: { rawArtifactSha256?: string; harnessSha256?: string },
-): void {
-  if (
-    evidence.evidenceVersion !== MATCHED_FORMULA_EVIDENCE_VERSION ||
-    evidence.protocol !== MATCHED_FORMULA_PROTOCOL
-  )
-    throw new Error("matched formula evidence version/protocol mismatch");
-  validate_hashes(evidence);
-  if (
-    (expectedProvenance?.rawArtifactSha256 !== undefined &&
-      evidence.rawArtifactSha256 !== expectedProvenance.rawArtifactSha256) ||
-    (expectedProvenance?.harnessSha256 !== undefined &&
-      evidence.harnessSha256 !== expectedProvenance.harnessSha256)
-  )
-    throw new Error("evidence provenance hash mismatch");
-  assert_raw({
-    protocol: evidence.protocol,
-    harnessSha256: evidence.harnessSha256,
-    sides: {
-      baseline: { commit: evidence.baselineCommit, pkg: "evidence" },
-      post94: { commit: evidence.candidateCommit, pkg: "evidence" },
-    },
-    releaseBuild: evidence.releaseBuild,
-    controls: evidence.controls,
-    workloadBoundaries: evidence.workloadBoundaries,
-    rounds: evidence.rounds,
-  });
-  if (
-    evidence.bootstrap.resamples !== MATCHED_BOOTSTRAP_RESAMPLES ||
-    evidence.bootstrap.seed !== MATCHED_BOOTSTRAP_SEED ||
-    evidence.bootstrap.confidence !== MATCHED_CONFIDENCE ||
-    evidence.bootstrap.statistic !==
-      "candidate percentile / baseline percentile - 1, expressed as percent" ||
-    evidence.bootstrap.pairing !==
-      "paired alternating rounds; bootstrap resamples whole rounds with replacement"
-  )
-    throw new Error("invalid bootstrap contract");
-  if (evidence.gates.allocationEquality !== true)
-    throw new Error("allocation equality is not established");
+  file = "bench/results/formula-regression-results.json",
+): asserts evidence is MatchedFormulaEvidence {
+  checkEvidence<MatchedFormulaEvidence>(MATCHED_EVIDENCE, evidence, file);
+  for (const field of ["rawArtifactSha256", "harnessSha256"] as const) {
+    const expected = expectedProvenance?.[field];
+    if (expected !== undefined && evidence[field] !== expected) {
+      throw evidenceError(file, field, `must be ${expected}`);
+    }
+  }
+  check_rounds(
+    file,
+    { baseline: evidence.baselineCommit, post94: evidence.candidateCommit },
+    evidence.rounds,
+  );
   for (const workload of WORKLOADS) {
     const observed = evidence.workloads[workload];
-    if (observed?.raw.baselineMs.length !== 20 || observed.raw.candidateMs.length !== 20)
-      throw new Error(`${workload} raw matrix drift`);
+    const field = `workloads.${workload}`;
     const expected_baseline = evidence.rounds.map((round) => round.samples[workload].baseline.ms);
     const expected_candidate = evidence.rounds.map((round) => round.samples[workload].post94.ms);
     if (
       JSON.stringify(observed.raw.baselineMs) !== JSON.stringify(expected_baseline) ||
       JSON.stringify(observed.raw.candidateMs) !== JSON.stringify(expected_candidate)
-    )
-      throw new Error(`${workload} derived raw samples drift`);
+    ) {
+      throw evidenceError(file, `${field}.raw`, "does not match the rounds");
+    }
     const expected_median = bootstrap(
       expected_baseline,
       expected_candidate,
@@ -320,15 +366,13 @@ export function validateMatchedEvidence(
     if (
       JSON.stringify(observed.median) !== JSON.stringify(expected_median) ||
       JSON.stringify(observed.p95) !== JSON.stringify(expected_p95)
-    )
-      throw new Error(`${workload} derived bootstrap statistics drift`);
-    if (observed.allocation.exact !== true)
-      throw new Error(`${workload} allocation equality missing`);
-    if (observed.median.ciPct[0] > 0 || observed.p95.ciPct[0] > 0)
-      throw new Error(`${workload} contains an unsupported positive regression CI`);
+    ) {
+      throw evidenceError(file, field, "bootstrap statistics do not match the rounds");
+    }
+    if (observed.median.ciPct[0] > 0 || observed.p95.ciPct[0] > 0) {
+      throw evidenceError(file, field, "has a confidence interval above zero: a regression");
+    }
   }
-  if (evidence.gates.passed !== true || evidence.gates.failures.length !== 0)
-    throw new Error("matched formula regression gate did not pass");
 }
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
@@ -347,15 +391,19 @@ async function main(): Promise<void> {
   // The raw artifact names each side's engine package relative to the
   // checkout that ran the harness; `--root` names that checkout here.
   const root = resolve(optionValue(args, "--root") ?? new URL("../..", import.meta.url).pathname);
-  const raw = JSON.parse(readFileSync(input, "utf8")) as MatchedRawArtifact;
-  if (raw.harnessSha256 !== sha256(harness))
-    throw new Error("raw harness hash does not match harness source");
-  const evidence = buildMatchedEvidence(raw, {
-    baselineWasmSha256: sha256(resolve(root, raw.sides.baseline.pkg, "sheetwrite_wasm_bg.wasm")),
-    candidateWasmSha256: sha256(resolve(root, raw.sides.post94.pkg, "sheetwrite_wasm_bg.wasm")),
-    harnessSha256: sha256(harness),
-    rawArtifactSha256: sha256(input),
-  });
+  const raw_file = relative(REPOSITORY_ROOT, input);
+  const raw: unknown = JSON.parse(readFileSync(input, "utf8"));
+  check_raw(raw, raw_file);
+  const evidence = buildMatchedEvidence(
+    raw,
+    {
+      baselineWasmSha256: sha256(resolve(root, raw.sides.baseline.pkg, "sheetwrite_wasm_bg.wasm")),
+      candidateWasmSha256: sha256(resolve(root, raw.sides.post94.pkg, "sheetwrite_wasm_bg.wasm")),
+      harnessSha256: sha256(harness),
+      rawArtifactSha256: sha256(input),
+    },
+    raw_file,
+  );
   await Bun.write(output, `${JSON.stringify(evidence, null, 2)}\n`);
   console.log(
     JSON.stringify({ output, candidate: evidence.candidateCommit, passed: evidence.gates.passed }),

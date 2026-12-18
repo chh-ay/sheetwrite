@@ -12,9 +12,9 @@ import type {
 } from "@sheetwrite/core";
 import { serialToDate } from "@sheetwrite/core/codec";
 
-import { readDrawingAnchor } from "./chart-read.js";
-import type { DrawingChart } from "./chart-write.js";
+import type { DrawingObject } from "./chart-write.js";
 import { EMU_PER_PIXEL, SPREADSHEET_DRAWING_NS } from "./chart-xml.js";
+import { readDrawingAnchor } from "./drawing-anchor.js";
 import { DRAWINGML_NS, MAIN_NS } from "./format.js";
 import type { ContentTypeOverride, OpcPackage } from "./opc.js";
 import { relationshipTypeMatches } from "./opc.js";
@@ -54,9 +54,11 @@ const MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const SLICER_SHAPE_NS = "http://schemas.microsoft.com/office/drawing/2010/slicer";
 const TIMELINE_SHAPE_NS = "http://schemas.microsoft.com/office/drawing/2012/timeslicer";
 const A14_NS = "http://schemas.microsoft.com/office/drawing/2010/main";
-const SLICER_CACHE_REL = "http://schemas.microsoft.com/office/2007/relationships/slicerCache";
+export const SLICER_CACHE_REL =
+  "http://schemas.microsoft.com/office/2007/relationships/slicerCache";
 const SLICER_REL = "http://schemas.microsoft.com/office/2007/relationships/slicer";
-const TIMELINE_CACHE_REL = "http://schemas.microsoft.com/office/2011/relationships/timelineCache";
+export const TIMELINE_CACHE_REL =
+  "http://schemas.microsoft.com/office/2011/relationships/timelineCache";
 const TIMELINE_REL = "http://schemas.microsoft.com/office/2011/relationships/timeline";
 const SLICER_CACHE_CONTENT = "application/vnd.ms-excel.slicerCache+xml";
 const SLICER_CONTENT = "application/vnd.ms-excel.slicer+xml";
@@ -354,7 +356,7 @@ export interface SheetSlicerWrite {
   /** The ids the writer gave `relationships`, by the worksheet list that names them. */
   lists(ids: readonly string[]): SlicerLists;
   /** The shapes to place in the sheet's drawing; they have no relationship. */
-  readonly shapes: readonly DrawingChart[];
+  readonly shapes: readonly DrawingObject[];
 }
 
 /** The parts of a save's slicers and timelines, and the places that reference them. */
@@ -552,7 +554,7 @@ export function prepareSlicers(
     if (sheet.kind === "dashboard" || !sheet.slicers?.length) continue;
     const slicer_views: string[] = [];
     const timeline_views: string[] = [];
-    const shapes: DrawingChart[] = [];
+    const shapes: DrawingObject[] = [];
     for (const slicer of sheet.slicers) {
       const connected = slicer.pivots.flatMap((id) => {
         const owner = owners.get(id);
@@ -604,7 +606,7 @@ export function prepareSlicers(
       }
       if (is_slicer) slicer_views.push(slicer_view_xml(slicer, name, source_name));
       else timeline_views.push(timeline_view_xml(slicer, name, source_name));
-      shapes.push({ anchorXml: (object_id) => anchor_xml(slicer, object_id) });
+      shapes.push({ targets: [], anchorXml: (object_id) => anchor_xml(slicer, object_id) });
     }
     if (shapes.length === 0) continue;
     const relationships: Relationship[] = [];

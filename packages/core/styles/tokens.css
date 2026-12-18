@@ -41,6 +41,8 @@
   --sheetwrite-focus-width: 2px;
   --sheetwrite-focus-offset: var(--sheetwrite-hairline);
   --sheetwrite-tone-width: 3px;
+  /* The bar of a grip that drags a line: the freeze bars'. */
+  --sheetwrite-grip-width: 6px;
   --sheetwrite-color-scrim: rgb(0 0 0 / 55%);
 
   /* Layers, lowest first. */
@@ -313,9 +315,11 @@
     var(--sheetwrite-color-accent) var(--sheetwrite-mix-accent-text, 82%),
     var(--sheetwrite-color-text)
   );
+  /* Danger text: the red toward the ink, enough to keep 4.5:1 on the dark
+     surface too. */
   --sheetwrite-color-text-danger: var(
     --sheetwrite-widget-error,
-    color-mix(in srgb, var(--sheetwrite-color-danger) 80%, var(--sheetwrite-color-text))
+    color-mix(in srgb, var(--sheetwrite-color-danger) 75%, var(--sheetwrite-color-text))
   );
 
   /* The accent and danger fills, darkened toward the ink when pressed. */
@@ -418,8 +422,10 @@
    colours take in a workbook without its own theme; a chart over a workbook
    theme sets these on its own element. Hosts recolour charts with
    --sheetwrite-chart-1 to -6, which are never declared here. In the dark
-   theme they are Excel's Lighter 40% tints of the same accents, so each keeps
-   3:1 against the surface (WCAG 1.4.11). The shell holds them too: its
+   theme they are Excel's lighter tints of the same accents, so each keeps
+   3:1 against the surface (WCAG 1.4.11): Lighter 40%, except Lighter 20% for
+   accents 1 and 3, which at 40% come too close to accents 4 and 6 to tell
+   the series apart. The shell holds them too: its
    ribbon galleries (Change Colors, Chart Styles, Slicer Styles) draw them
    outside the grid. */
 .sheetwrite,
@@ -436,9 +442,9 @@
 [data-theme="dark"] .sheetwrite-shell,
 .dark .sheetwrite,
 .dark .sheetwrite-shell {
-  --sheetwrite-chart-default-1: #46b1e1;
+  --sheetwrite-chart-default-1: #44809b;
   --sheetwrite-chart-default-2: #f2aa84;
-  --sheetwrite-chart-default-3: #47d45a;
+  --sheetwrite-chart-default-3: #478950;
   --sheetwrite-chart-default-4: #61cbf4;
   --sheetwrite-chart-default-5: #d86ecc;
   --sheetwrite-chart-default-6: #8ed973;

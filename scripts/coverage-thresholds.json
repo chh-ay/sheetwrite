@@ -37,6 +37,10 @@
       "reason": "Type-only module is verified by package and consumer typechecks"
     },
     {
+      "path": "packages/charts/src/chart-svg-options.ts",
+      "reason": "Type-only module is verified by package and consumer typechecks"
+    },
+    {
       "path": "packages/core/src/functions/types.ts",
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
@@ -89,6 +93,14 @@
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
     {
+      "path": "packages/core/src/types/notice.ts",
+      "reason": "Type-only modules are verified by package and consumer typechecks"
+    },
+    {
+      "path": "packages/core/src/types/picture.ts",
+      "reason": "Type-only modules are verified by package and consumer typechecks"
+    },
+    {
       "path": "packages/core/src/types/pivot.ts",
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
@@ -117,6 +129,10 @@
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
     {
+      "path": "packages/core/src/types/view-state.ts",
+      "reason": "Type-only modules are verified by package and consumer typechecks"
+    },
+    {
       "path": "packages/core/src/types/xlsx.ts",
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
@@ -141,7 +157,7 @@
       "reason": "Real pointer drags, wheel input and pane presses over a laid-out split are covered by test/browser/split-panes.spec.ts"
     },
     {
-      "path": "packages/queries/engine/src/lib.rs",
+      "path": "crates/queries/src/lib.rs",
       "reason": "Module wiring only; query behavior is covered through crate contract tests"
     },
     {
@@ -177,19 +193,19 @@
       "reason": "Conditional export selection is verified by Node and browser consumer contracts"
     },
     {
-      "path": "packages/wasm/src/calc.rs",
+      "path": "crates/engine/src/calc.rs",
       "reason": "Module wiring and sheet limits only; the formula code lives in calc/ and is covered there"
     },
     {
-      "path": "packages/wasm/src/calc/refs.rs",
+      "path": "crates/engine/src/calc/refs.rs",
       "reason": "Type definitions only, with no code to run; the parser that builds them is covered in calc/"
     },
     {
-      "path": "packages/wasm/src/calc/signature_table.rs",
+      "path": "crates/engine/src/calc/signature_table.rs",
       "reason": "Generated constant data included by calc/signatures.rs, whose refusals the parser tests cover; lint fails when it is stale"
     },
     {
-      "path": "packages/wasm/src/lib.rs",
+      "path": "crates/engine/src/lib.rs",
       "reason": "Module wiring only; behavior is covered through crate contract tests"
     }
   ]

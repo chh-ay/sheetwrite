@@ -1,3 +1,12 @@
+// The document's limits and shapes, checked before anything is applied: the
+// workbook schema version and calculation settings, the resource limits of one
+// transaction (`validateTransactionResources`, `admitTransactionResources`),
+// the limits of a snapshot (`validateWorkbookSnapshot`), and the shape of each
+// document operation (`validateDocumentOperationShape`). Pure functions with no
+// state. Callers: the store and its data engine, the document controller, the
+// codec, persistence and the history archive.
+
+import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
   isCellAlign,
@@ -35,7 +44,7 @@ import {
   validateHierarchyShape,
   validateRelationshipShape,
 } from "./data-model.js";
-import { isStoredName } from "./defined-name.js";
+import { isExcelName } from "./defined-name.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
@@ -51,11 +60,16 @@ import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-
 import { formulaNameKey } from "./name-key.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
-  clonePivot,
-  MAX_PIVOTS_PER_WORKBOOK,
-  validatePivotReferences,
-  validatePivotShape,
-} from "./pivot.js";
+  MAX_PICTURES_PER_SHEET,
+  MAX_WORKBOOK_MEDIA,
+  MAX_WORKBOOK_MEDIA_BYTES,
+  mediaByteLength,
+  pictureFitsSheet,
+  sanitizeMedia,
+  sanitizePicture,
+} from "./picture.js";
+import { validateSnapshotPivots } from "./pivot-references.js";
+import { clonePivot, validatePivotShape } from "./pivot.js";
 import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
@@ -610,6 +624,12 @@ const SNAPSHOT_RESOURCE_KEYS = [
 /** Why a slicer or timeline is refused; see `Slicer` and `Timeline`. */
 const SLICER_SHAPE =
   "Slicer must have a valid kind, ID, name, anchor, PivotTable IDs, field and bounded options";
+/** Why a picture is refused; see `SheetPicture`. */
+const PICTURE_SHAPE =
+  "Picture must have a valid ID, media ID, anchor and bounded name, alt text and options";
+/** Why an image is refused; see `WorkbookMedia`. */
+const MEDIA_SHAPE =
+  "Media must be a PNG, JPEG, GIF, WebP or SVG image whose ID, type and size match its base64 bytes, within the size limits";
 
 const SHEET_METADATA_ARRAY_KEYS = [
   "rowMeta",
@@ -626,6 +646,7 @@ const SHEET_METADATA_ARRAY_KEYS = [
   "charts",
   "pivots",
   "slicers",
+  "pictures",
   "cells",
 ] as const;
 
@@ -646,14 +667,17 @@ function json_path(segments: readonly (string | number)[]): string {
   return path;
 }
 
-/** The first value of `input` that JSON cannot carry, or the point where it passes `max_bytes`. */
-function find_json_safety_issue(
+/**
+ * The JSON size of `input` in bytes; or the first value of it that JSON
+ * cannot carry, or the point where it passes `max_bytes`.
+ */
+function measure_json_safe(
   input: unknown,
   max_bytes: number,
   built_by_caller: boolean,
-): DocumentValidationError | undefined {
-  const { issue } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
-  if (issue === undefined) return undefined;
+): number | DocumentValidationError {
+  const { issue, bytes } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
+  if (issue === undefined) return bytes;
 
   const path = json_path(issue.segments);
   return issue.kind === "limit"
@@ -1018,6 +1042,7 @@ export function assertWorkbookAllocationLimits(
       (sheet.charts?.length ?? 0) +
       (sheet.pivots?.length ?? 0) +
       (sheet.slicers?.length ?? 0) +
+      (sheet.pictures?.length ?? 0) +
       (sheet.pivots?.reduce((count, pivot) => count + (pivot.savedOutput?.cells.length ?? 0), 0) ??
         0);
     if (metadata_entries > limits.maxMetadataEntries) {
@@ -1471,7 +1496,7 @@ function validate_hyperlink_shape(
       invalid(
         errors,
         `${target_path}.url`,
-        "Hyperlink external target must be an absolute HTTPS or mailto URL",
+        "Hyperlink external target must be an absolute HTTP, HTTPS or mailto URL",
         "invalid-value",
       );
     }
@@ -1608,58 +1633,23 @@ function validate_validation_condition(
     return;
   }
 
-  if (kind === "number" || kind === "date" || kind === "time") {
-    const min = ownValue(condition, "min");
-    const max = ownValue(condition, "max");
+  if (kind === "number" || kind === "date" || kind === "time" || kind === "textLength") {
+    for (const key of ["min", "max"]) {
+      if (ownValue(condition, key) !== undefined) {
+        invalid(errors, `${path}.${key}`, "Validation bounds take a comparison, not min or max");
+      }
+    }
     const comparison = ownValue(condition, "comparison");
-    if (comparison !== undefined && (min !== undefined || max !== undefined)) {
-      invalid(errors, path, "Validation comparison may not be combined with legacy min or max");
-    }
-
     if (comparison !== undefined) {
-      validate_validation_comparison(comparison, `${path}.comparison`, errors, false);
-    }
-
-    if (min !== undefined && !finiteNumber(min)) {
-      invalid(errors, `${path}.min`, "Validation minimum must be finite");
-    }
-
-    if (max !== undefined && !finiteNumber(max)) {
-      invalid(errors, `${path}.max`, "Validation maximum must be finite");
-    }
-
-    if (finiteNumber(min) && finiteNumber(max) && min > max) {
-      invalid(errors, path, "Validation minimum may not exceed maximum");
+      validate_validation_comparison(
+        comparison,
+        `${path}.comparison`,
+        errors,
+        kind === "textLength",
+      );
     }
 
     if (kind === "number") checkField(condition, path, errors, "integer", "boolean?");
-    return;
-  }
-
-  if (kind === "textLength") {
-    const min = ownValue(condition, "min");
-    const max = ownValue(condition, "max");
-    const comparison = ownValue(condition, "comparison");
-    if (comparison !== undefined && (min !== undefined || max !== undefined)) {
-      invalid(errors, path, "Text length comparison may not be combined with legacy min or max");
-    }
-
-    if (comparison !== undefined) {
-      validate_validation_comparison(comparison, `${path}.comparison`, errors, true);
-    }
-
-    if (min !== undefined && !nonNegativeInteger(min)) {
-      invalid(errors, `${path}.min`, "Text length minimum must be a non-negative integer");
-    }
-
-    if (max !== undefined && !nonNegativeInteger(max)) {
-      invalid(errors, `${path}.max`, "Text length maximum must be a non-negative integer");
-    }
-
-    if (nonNegativeInteger(min) && nonNegativeInteger(max) && min > max) {
-      invalid(errors, path, "Text length minimum may not exceed maximum");
-    }
-
     return;
   }
 
@@ -2082,6 +2072,19 @@ function validate_sheet_shape(
       if (!sanitizeSlicer(slicer)) invalid(errors, `${path}.slicers[${index}]`, SLICER_SHAPE);
     });
   }
+  const pictures = optionalArray(sheet, "pictures", path, errors);
+  if (pictures && pictures.length > MAX_PICTURES_PER_SHEET) {
+    invalid(
+      errors,
+      `${path}.pictures`,
+      `Picture limit ${MAX_PICTURES_PER_SHEET} exceeded`,
+      "resource-limit",
+    );
+  } else {
+    pictures?.forEach((picture, index) => {
+      if (!sanitizePicture(picture)) invalid(errors, `${path}.pictures[${index}]`, PICTURE_SHAPE);
+    });
+  }
 
   const blocks = arrayAt(ownValue(sheet, "cells"), `${path}.cells`, errors);
   // Cells can share a style object; each one is checked once per sheet.
@@ -2363,6 +2366,47 @@ const THEME_COLOR_KEYS = [
   "followedHyperlink",
 ] as const;
 
+/**
+ * `workbook.media`: images checked against their own bytes, with unique IDs,
+ * within the workbook's count and byte ceilings.
+ */
+function validate_media_shape(workbook: PlainRecord, errors: DocumentValidationError[]): void {
+  const entries = optionalArray(workbook, "media", "workbook", errors);
+  if (!entries) return;
+  if (entries.length > MAX_WORKBOOK_MEDIA) {
+    invalid(
+      errors,
+      "workbook.media",
+      `Media limit ${MAX_WORKBOOK_MEDIA} exceeded`,
+      "resource-limit",
+    );
+    return;
+  }
+
+  const media = [];
+  const ids = new Set<string>();
+  for (const [index, entry] of entries.entries()) {
+    const sanitized = sanitizeMedia(entry);
+    if (!sanitized) {
+      invalid(errors, `workbook.media[${index}]`, MEDIA_SHAPE);
+      continue;
+    }
+    if (ids.has(sanitized.id)) {
+      invalid(errors, `workbook.media[${index}].id`, "Media IDs must be unique", "duplicate-id");
+    }
+    ids.add(sanitized.id);
+    media.push(sanitized);
+  }
+  if (mediaByteLength(media) > MAX_WORKBOOK_MEDIA_BYTES) {
+    invalid(
+      errors,
+      "workbook.media",
+      `Media byte limit ${MAX_WORKBOOK_MEDIA_BYTES} exceeded`,
+      "resource-limit",
+    );
+  }
+}
+
 /** Workbook theme colors name all twelve theme slots, each `#rrggbb`. */
 function validate_theme_colors_shape(
   value: unknown,
@@ -2389,12 +2433,11 @@ function validate_named_range_shape(
   if (!named_range) return;
   const name = ownValue(named_range, "name");
   checkValue(name, path, errors, "name", "id");
-  // Excel's rule, or 0.7's, so saved documents load (`isStoredName`), in NFC
-  // as names are compared.
+  // Excel's rule, in NFC as names are compared.
   if (
     typeof name === "string" &&
     name !== "" &&
-    (name !== name.normalize("NFC") || !isStoredName(name))
+    (name !== name.normalize("NFC") || !isExcelName(name))
   ) {
     invalid(errors, `${path}.name`, "Named range name must be a valid Excel name");
   }
@@ -2520,6 +2563,24 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
     if (!sanitizeSlicer(value)) invalid(errors, path, SLICER_SHAPE);
   }),
   removeSlicer: SHEET_ITEM_ID,
+  addMedia: {
+    payload: [
+      "media",
+      (value, path, errors) => {
+        if (!sanitizeMedia(value)) invalid(errors, path, MEDIA_SHAPE);
+      },
+    ],
+  },
+  setPicture: {
+    fields: fieldRules({ sheet: "id", index: "index?" }),
+    payload: [
+      "picture",
+      (value, path, errors) => {
+        if (!sanitizePicture(value)) invalid(errors, path, PICTURE_SHAPE);
+      },
+    ],
+  },
+  removePicture: SHEET_ITEM_ID,
   setDashboardItem: on_sheet("item", validateDashboardItemShape),
   removeDashboardItem: SHEET_ITEM_ID,
 };
@@ -3071,6 +3132,7 @@ const OPTIONAL_SHEET_FIELDS = [
   "charts",
   "pivots",
   "slicers",
+  "pictures",
   "dashboard",
 ] as const satisfies readonly (keyof SheetSnapshot)[];
 
@@ -3101,7 +3163,6 @@ const QUERY_MEMBER_LIMITS = [
 ] as const;
 const MAX_XLSX_CONTENT_TYPE_LENGTH = 256;
 const TAB_COLOR = /^#[\dA-Fa-f]{6}$/u;
-const BASE64_PATTERN = /^(?:[A-Za-z\d+/]{4})*(?:[A-Za-z\d+/]{2}==|[A-Za-z\d+/]{3}=)?$/;
 
 /** A sheet's tab color, when present, is `#RRGGBB`. */
 function validate_tab_color(value: unknown, path: string, errors: DocumentValidationError[]): void {
@@ -3201,7 +3262,7 @@ function validate_xlsx_source(value: unknown, errors: DocumentValidationError[])
       return;
     }
 
-    if (!BASE64_PATTERN.test(data)) invalid(errors, `${part_path}.data`, "data must be base64");
+    if (!isBase64Text(data)) invalid(errors, `${part_path}.data`, "data must be base64");
   }
 
   for (let index = 0; index < graphs.length; index++) {
@@ -3471,54 +3532,6 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
   return false;
 }
 
-/**
- * Pivot references may point at any sheet or table, including ones listed
- * later, so they are checked after every sheet and table is known.
- */
-function validate_snapshot_pivots(
-  sheets: readonly SheetSnapshot[],
-  tables: readonly WorkbookTable[],
-  errors: DocumentValidationError[],
-): void {
-  const sheet_sizes = new Map(
-    sheets.map((sheet) => [sheet.id, { rows: sheet.rowCount, cols: sheet.columns.length }]),
-  );
-  const table_widths = new Map(tables.map((table) => [table.id, table.columns.length]));
-  const scope = {
-    sheetSize: (id: string) => sheet_sizes.get(id),
-    tableWidth: (id: string) => table_widths.get(id),
-  };
-  const ids = new Set<string>();
-
-  for (let sheet_index = 0; sheet_index < sheets.length; sheet_index++) {
-    const sheet = sheets[sheet_index];
-    if (!sheet?.pivots) continue;
-    const owner_size = { rows: sheet.rowCount, cols: sheet.columns.length };
-    for (let index = 0; index < sheet.pivots.length; index++) {
-      const pivot = sheet.pivots[index];
-      if (!pivot) continue;
-      const path = `sheets[${sheet_index}].pivots[${index}]`;
-      if (ids.has(pivot.id)) {
-        errors.push({
-          path: `${path}.id`,
-          code: "duplicate-id",
-          message: "Pivot IDs must be unique in the workbook",
-        });
-      }
-      ids.add(pivot.id);
-      if (ids.size > MAX_PIVOTS_PER_WORKBOOK) {
-        errors.push({
-          path,
-          code: "resource-limit",
-          message: `Workbook pivot limit ${MAX_PIVOTS_PER_WORKBOOK} exceeded`,
-        });
-        return;
-      }
-      validatePivotReferences(pivot, owner_size, scope, path, errors);
-    }
-  }
-}
-
 function validate_json_safe_snapshot(
   input: unknown,
   built_by_caller: boolean,
@@ -3585,6 +3598,8 @@ function validate_json_safe_snapshot(
     if (external_links !== undefined) {
       validateExternalLinksShape(external_links, "workbook.externalLinks", errors);
     }
+
+    validate_media_shape(workbook, errors);
   }
 
   const sheets = arrayAt(ownValue(candidate, "sheets"), "sheets", errors);
@@ -3837,6 +3852,7 @@ function validate_json_safe_snapshot(
         ? [...sheet.pivots].sort((a, b) => compareCodeUnits(a.id, b.id)).map(clonePivot)
         : undefined,
       slicers: sheet.slicers?.map((slicer) => structuredClone(slicer)),
+      pictures: sheet.pictures?.map((picture) => structuredClone(picture)),
       cells: sheet.cells.map((block) => ({
         ...block,
         cells: [...block.cells].sort(
@@ -3913,6 +3929,24 @@ function validate_json_safe_snapshot(
       }
       sheet_ids.add(slicer.id);
     }
+
+    // A picture shows an image of the workbook, from cells of its own sheet.
+    const picture_ids = new Set<string>();
+    for (const picture of sheet.pictures ?? []) {
+      if (
+        picture_ids.has(picture.id) ||
+        !pictureFitsSheet(picture, sheet, validated.workbook.media)
+      ) {
+        invalid(
+          errors,
+          `sheets[${sheet_index}].pictures`,
+          "Pictures must have unique IDs, media in workbook.media and corners inside their sheet",
+          "out-of-bounds",
+        );
+        break;
+      }
+      picture_ids.add(picture.id);
+    }
   }
 
   const named_range_ids = new Set<string>();
@@ -3961,7 +3995,12 @@ function validate_json_safe_snapshot(
     }
   }
 
-  validate_snapshot_pivots(validated.sheets, accepted_tables, errors);
+  validateSnapshotPivots(
+    validated.sheets,
+    accepted_tables,
+    validated.workbook.dataModel?.storedTables ?? [],
+    errors,
+  );
 
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -3975,26 +4014,14 @@ function validate_json_safe_snapshot(
 }
 
 /**
- * A snapshot that `validateWorkbookSnapshot` accepted, with its JSON size as
- * measured before that check. Only Sheetwrite builds one, around a snapshot
- * nothing else holds, so a store built from it repeats only the checks that
- * depend on its own options instead of walking every cell again.
- */
-export class CheckedSnapshot {
-  constructor(
-    readonly snapshot: WorkbookSnapshot,
-    readonly serializedBytes: number,
-  ) {}
-}
-
-/**
  * The checks of `validateWorkbookSnapshot` that depend on `options`, for a
  * snapshot it accepted with other options: the resource preflight and the
  * byte limit. Validation keeps known fields only, so the snapshot is no larger
  * than the measured input; an input over the limit gets the full validation.
+ * `checked` is a `CheckedSnapshot` of `snapshot-check.ts`.
  */
 export function recheckSnapshotResources(
-  checked: CheckedSnapshot,
+  checked: { readonly snapshot: WorkbookSnapshot; readonly serializedBytes: number },
   options: SnapshotValidationOptions = {},
 ): DocumentValidationResult {
   const resolved = resolve_snapshot_validation_options(options);
@@ -4010,7 +4037,7 @@ export function recheckSnapshotResources(
 }
 
 /**
- * Validate and canonically order a schema-1 snapshot without hydrating runtime state.
+ * Check a schema-1 snapshot and put it in its standard order, without loading it.
  *
  * @param input - A snapshot from outside your code, such as parsed JSON.
  * @param options - The storage model to check capacity against, and resource
@@ -4043,22 +4070,34 @@ export function validateBuiltWorkbookSnapshot(
   return validate_snapshot(input, options, true);
 }
 
+/**
+ * `validateBuiltWorkbookSnapshot`, with the JSON size it measured on the
+ * way, which a `CheckedSnapshot` records: zero when it stopped before that.
+ */
+export function measureBuiltWorkbookSnapshot(
+  input: unknown,
+  options: SnapshotValidationOptions,
+): { result: DocumentValidationResult; serializedBytes: number } {
+  const size = { bytes: 0 };
+  const result = validate_snapshot(input, options, true, size);
+  return { result, serializedBytes: size.bytes };
+}
+
+/** Validates `input`, writing the JSON size it measures to `size`. */
 function validate_snapshot(
   input: unknown,
   options: SnapshotValidationOptions,
   built_by_caller: boolean,
+  size?: { bytes: number },
 ): DocumentValidationResult {
   try {
     const resolved = resolve_snapshot_validation_options(options);
     if ("code" in resolved) return { ok: false, errors: [resolved] };
     const resource_issue = preflight_snapshot_resources(input, resolved);
     if (resource_issue) return { ok: false, errors: [resource_issue] };
-    const issue = find_json_safety_issue(
-      input,
-      resolved.limits.maxSerializedBytes,
-      built_by_caller,
-    );
-    if (issue) return { ok: false, errors: [issue] };
+    const bytes = measure_json_safe(input, resolved.limits.maxSerializedBytes, built_by_caller);
+    if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
+    if (size) size.bytes = bytes;
 
     return validate_json_safe_snapshot(input, built_by_caller);
   } catch (error) {
@@ -4134,6 +4173,9 @@ export function documentOpTarget(operation: DocumentOp): string {
 
     case "removeQuery":
       return `query:${operation.id}`;
+
+    case "addMedia":
+      return `media:${operation.media.id}`;
 
     default:
       return patchSheetId(operation);

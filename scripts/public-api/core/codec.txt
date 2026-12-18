@@ -1,3 +1,17 @@
+type BuiltSnapshotCheck
+  export type BuiltSnapshotCheck =
+    | {
+    ok: true;
+    checked: CheckedSnapshot
+  }
+    | {
+    ok: false;
+    errors: DocumentValidationError[]
+  };
+
+variable CELL_ERROR_CODES
+  readonly CellErrorCode[]
+
 variable CHART_AUTOMATIC_AXIS_TITLE_POINTS
   10
 
@@ -54,6 +68,13 @@ interface ChartPlot
     readonly members: readonly number[];
   }
 
+class CheckedSnapshot
+  class CheckedSnapshot {
+    constructor(snapshot: WorkbookSnapshot, serializedBytes: number);
+    serializedBytes: number;
+    snapshot: WorkbookSnapshot
+  }
+
 variable DEFAULT_MAX_CHANGE
   0.001
 
@@ -65,6 +86,12 @@ variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
 
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
+
+variable MAX_ALT_TEXT
+  4096
+
+variable MAX_CHART_POINTS
+  10000
 
 variable MAX_CONDITIONAL_FORMAT_AREAS
   1024
@@ -87,11 +114,20 @@ variable MAX_HYPERLINK_DISPLAY_LENGTH
 variable MAX_ITERATIONS
   32767
 
+variable MAX_PICTURES_PER_SHEET
+  1000
+
 variable MAX_VALIDATION_FORMULA_LENGTH
   255
 
 variable MAX_VALIDATION_RULES
   1000
+
+variable MAX_WORKBOOK_MEDIA
+  1000
+
+variable MAX_WORKBOOK_MEDIA_BYTES
+  number
 
 variable PIVOT_CALCULATED_FIELD_BASE
   32768
@@ -129,6 +165,7 @@ class SheetwriteError
       | "invalid-id"
       | "invalid-limits"
       | "invalid-operations"
+      | "invalid-picture"
       | "invalid-scope"
       | "invalid-shortcut"
       | "invalid-snapshot"
@@ -155,6 +192,7 @@ class SheetwriteError
       | "transaction"
       | "unavailable"
       | "unsafe-hyperlink"
+      | "unsupported-runtime"
       | "unsupported-schema"
       | "xlsx-import-failed"
       | "xlsx-invalid-options"
@@ -180,6 +218,7 @@ class SheetwriteError
       | "keyboard-configure"
       | "pending-storage"
       | "persistence"
+      | "picture-insert"
       | "presence"
       | "query"
       | "render"
@@ -191,6 +230,7 @@ class SheetwriteError
       | "store"
       | "synchronize"
       | "transaction"
+      | "view-state"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;
@@ -240,6 +280,12 @@ function chartSeriesKind
     readonly series: readonly Pick<ChartSeries, "kind">[];
   }, index: number): ChartKind
 
+function checkBuiltWorkbookSnapshot
+  (input: unknown, options?: SnapshotValidationOptions): BuiltSnapshotCheck
+
+function claimStoreBuiltSnapshot
+  (snapshot: unknown): boolean
+
 function colToA1
   (col: number): string
 
@@ -269,6 +315,9 @@ function isCellIndent
 function isCellPatternStyle
   (value: unknown): value is CellPatternStyle
 
+function isChartLiteral
+  (source: ChartSource | undefined): source is ChartLiteral
+
 function isComboChart
   (chart: Parameters<typeof chartPlots>[0]): boolean
 
@@ -294,6 +343,12 @@ function labelToCol
 function mapPredicateFormulas
   (when: ConditionalFormatPredicate, map: (source: string) => string): ConditionalFormatPredicate
 
+function mediaByteLength
+  (media: readonly WorkbookMedia[]): number
+
+function mediaId
+  (bytes: Bytes): Promise<string>
+
 function numberFormatDateKind
   (format: string | undefined): "date"
     | "time"
@@ -313,11 +368,19 @@ function predicateFormula
 function rangeA1
   (a: CellRef, b: CellRef): string
 
+function readImageHeader
+  (bytes: Uint8Array): ImageHeader
+    | null
+
 function ruleAreas
   (rule: ConditionalFormatRule): Range[]
 
 function sanitizeGradientFill
   (value: unknown): CellGradientFill
+    | null
+
+function sanitizePicture
+  (value: unknown): SheetPicture
     | null
 
 function serialToDate

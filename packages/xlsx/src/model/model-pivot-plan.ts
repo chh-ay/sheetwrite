@@ -7,7 +7,12 @@
 
 import type { CellScalar, PivotDefinition, WorkbookSnapshot } from "@sheetwrite/core";
 
-import type { Model, ModelAggregation, ModelImplicitMeasure } from "./item-data.js";
+import {
+  heldValues,
+  type Model,
+  type ModelAggregation,
+  type ModelImplicitMeasure,
+} from "./item-data.js";
 import type { ModelPivot, ModelPivotField, ModelPivotValue } from "./model-pivot.js";
 
 /** Definition properties an OLAP model pivot writes; any other one keeps the pivot in metadata. */
@@ -25,18 +30,23 @@ const WRITTEN_PROPERTIES = new Set([
   "columnTotals",
   "valuesOnRows",
   "savedOutput",
+  // Only as false: an OLAP pivot written without items shows no subtotals.
+  "subtotals",
 ]);
 
-/** The implicit measure each pivot summary makes, with Excel's caption prefix. */
-const IMPLICIT: Readonly<
-  Partial<Record<string, { aggregation: ModelAggregation; prefix: string }>>
+/**
+ * The implicit measure each pivot summary makes, with Excel's caption prefix
+ * and the `subtotal` Excel writes on its data field (none for a sum).
+ */
+export const IMPLICIT_MEASURES: Readonly<
+  Partial<Record<string, { aggregation: ModelAggregation; prefix: string; subtotal?: string }>>
 > = {
   SUM: { aggregation: "Sum", prefix: "Sum of" },
-  AVERAGE: { aggregation: "Average", prefix: "Average of" },
-  MIN: { aggregation: "Min", prefix: "Min of" },
-  MAX: { aggregation: "Max", prefix: "Max of" },
+  AVERAGE: { aggregation: "Average", prefix: "Average of", subtotal: "average" },
+  MIN: { aggregation: "Min", prefix: "Min of", subtotal: "min" },
+  MAX: { aggregation: "Max", prefix: "Max of", subtotal: "max" },
   // A pivot's Count counts the cells that are not blank, which DAX's COUNTA does.
-  COUNTA: { aggregation: "Count", prefix: "Count of" },
+  COUNTA: { aggregation: "Count", prefix: "Count of", subtotal: "count" },
 };
 
 /** The model pivots of a workbook and the implicit measures they add to the model. */
@@ -82,7 +92,7 @@ class PivotResolver {
 
   /** The implicit measure for a summary of `field`, made once per column and summary. */
   private implicit_measure(field: ModelPivotField, aggregation: string): string | undefined {
-    const kind = IMPLICIT[aggregation];
+    const kind = IMPLICIT_MEASURES[aggregation];
     const column = this.model.tables[field.table]?.columns[field.column];
     if (kind === undefined || column === undefined) return undefined;
     const numeric = column.type === "wholeNumber" || column.type === "decimalNumber";
@@ -117,6 +127,9 @@ class PivotResolver {
       if (!WRITTEN_PROPERTIES.has(key))
         return `an Excel data model pivot does not carry its ${key}`;
     }
+    if (pivot.subtotals !== undefined && pivot.subtotals !== false) {
+      return "an Excel data model pivot does not carry its subtotals";
+    }
     const fields: ModelPivotField[] = [];
     for (const reference of pivot.source.model.fields) {
       const field = this.field(reference);
@@ -146,45 +159,55 @@ class PivotResolver {
       }
       // Sheetwrite and Excel caption a summary alike: Sum of Amount. Sheetwrite's
       // GETPIVOTDATA also takes the column's name.
-      const caption = value.name || `${IMPLICIT[value.aggregation]?.prefix ?? ""} ${column.name}`;
-      values.push({ measure, implicit: true, caption, captions: [caption, column.name] });
+      const kind = IMPLICIT_MEASURES[value.aggregation];
+      const caption = value.name || `${kind?.prefix ?? ""} ${column.name}`;
+      values.push({
+        measure,
+        implicit: true,
+        caption,
+        captions: [caption, column.name],
+        ...(kind?.subtotal === undefined ? {} : { subtotal: kind.subtotal }),
+      });
     }
-    const pages = this.pages(pivot, fields);
-    if (typeof pages === "string") return pages;
-    return { pivot, fields, values, pages };
+    const filters = this.filters(pivot, fields);
+    if (typeof filters === "string") return filters;
+    return { pivot, fields, values, ...filters };
   }
 
   /**
-   * Report filters: a field outside the rows and columns that keeps every
-   * item shows all, one that keeps one text or number item shows it. A
-   * filter on a row or column field hides items, which needs the field's
-   * items in the cache.
+   * The filters as an OLAP pivot names them. A report filter (a field
+   * outside the rows and columns) that keeps every item shows all, else the
+   * items it keeps; a row or column field keeps its items by a manual
+   * filter. Excel names an item as a member by its text or number.
    */
-  private pages(
+  private filters(
     pivot: PivotDefinition,
     fields: readonly ModelPivotField[],
-  ): Map<number, string | number | undefined> | string {
-    const pages = new Map<number, string | number | undefined>();
+  ): Pick<ModelPivot, "pages" | "kept"> | string {
+    const pages = new Map<number, readonly (string | number)[] | undefined>();
+    const kept = new Map<number, readonly (string | number)[]>();
     for (const filter of pivot.filters ?? []) {
-      if (pivot.rows.includes(filter.field) || pivot.columns.includes(filter.field)) {
-        return "it filters the items of a row or column field";
-      }
       const field = fields[filter.field];
       const column = field && this.model.tables[field.table]?.columns[field.column];
-      if (!column) return "a report filter names a column outside the data model";
-      const all = new Set(column.values.map(key_of));
-      const kept = new Set(filter.values.map(key_of));
-      if (kept.size === all.size && [...all].every((key) => kept.has(key))) {
-        pages.set(filter.field, undefined);
+      if (!column) return "a filter names a column outside the data model";
+      const on_axis = pivot.rows.includes(filter.field) || pivot.columns.includes(filter.field);
+      const all = new Set(heldValues(column).map(key_of));
+      const keys = new Set(filter.values.map(key_of));
+      if (keys.size === all.size && [...all].every((key) => keys.has(key))) {
+        if (!on_axis) pages.set(filter.field, undefined);
         continue;
       }
-      const [only] = filter.values;
-      if (filter.values.length !== 1 || (typeof only !== "string" && typeof only !== "number")) {
-        return "a report filter keeps several items";
+      const items: (string | number)[] = [];
+      for (const value of filter.values) {
+        if (column.type === "date" || (typeof value !== "string" && typeof value !== "number")) {
+          return "a filter keeps an item Excel's data model pivot cannot name";
+        }
+        items.push(value);
       }
-      pages.set(filter.field, only);
+      if (on_axis) kept.set(filter.field, items);
+      else pages.set(filter.field, items);
     }
-    return pages;
+    return { pages, kept };
   }
 }
 

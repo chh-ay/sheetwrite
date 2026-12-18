@@ -1,3 +1,9 @@
+// The grid's pointer and keyboard input: selection, the cell editor and its
+// formula point mode, fill drag, moving cells by their border, Excel's End mode,
+// the context menu and touch gestures. One input session is active at a time;
+// its state (an open editor, a drag, a point-mode range) lives here, and every
+// change it makes goes back through the grid. Only `GridImpl` creates it.
+
 import { rangeA1, shiftA1Refs } from "./a1.js";
 import {
   cellAlign,
@@ -14,6 +20,7 @@ import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
+import { datePickerChoice } from "./date-entry.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
 import type { EditDraftSink } from "./edit-draft.js";
@@ -26,17 +33,18 @@ import {
 } from "./editor.js";
 import { type AutoFillChoice, FillController, type FillTip } from "./fill-controller.js";
 import { focusOutside } from "./focus-exit.js";
-import { storeFunctions } from "./functions/registry.js";
+import { storeFunctions } from "./functions/function-list.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
-import type { Keymap } from "./keymap.js";
-import type { LazyModule } from "./lazy-module.js";
+import { isMac, type Keymap } from "./keymap.js";
+import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
+import type { RowSelection } from "./row-selection.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
 import type { SheetwriteStore } from "./store.js";
@@ -77,6 +85,8 @@ const SHORT_DATE_FORMAT = "m/d/yyyy";
 const SHORT_TIME_FORMAT = "h:mm AM/PM";
 /** Finger travel, in CSS pixels, that still makes a tap rather than a scroll. */
 const TAP_SLOP = 10;
+/** AutoComplete's code, loaded by the first edit or list; a failed load is retried by the next. */
+const autocomplete_module = lazyModule(() => import("./autocomplete.js"));
 const MODIFIER_KEYS: Readonly<Record<string, true>> = {
   Shift: true,
   Control: true,
@@ -115,7 +125,7 @@ interface CellEntry {
   readonly navigate: EditNavigate;
 }
 
-interface InteractionDependencies {
+export interface InteractionDependencies {
   host: HTMLElement;
   scroller: HTMLDivElement;
   viewportEl: HTMLDivElement;
@@ -123,6 +133,10 @@ interface InteractionDependencies {
   geometry: GeometryLayoutController;
   grid: Grid;
   customEditors: ReadonlyMap<string, CellEditor>;
+  /** The row selection column, while `GridOptions.rowSelection` is on. */
+  rowSelection: () => RowSelection | null;
+  /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
+  datePicker: boolean | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;
@@ -241,8 +255,10 @@ interface InteractionDependencies {
   clearSelection: () => void;
   emitSelection: () => void;
   scrollToCell: (addr: CellAddress) => void;
-  /** Ctrl/Meta-click host-safe hyperlink activation. */
+  /** Follows the link at a sheet address, from Ctrl/Meta-click or a tap; false when none. */
   activateHyperlink: (addr: CellAddress) => boolean;
+  /** Whether a link covers a sheet address. */
+  hasHyperlink: (addr: CellAddress) => boolean;
   /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
   canActivateHyperlinks: boolean;
   scheduleRender: () => void;
@@ -317,10 +333,6 @@ export class InteractionSessions {
    */
   private tab_run: { readonly row: number; readonly col: number; readonly start: number } | null =
     null;
-  /** AutoComplete's code, once the first edit has loaded it. */
-  private autocomplete: typeof import("./autocomplete.js") | null = null;
-  /** The load of AutoComplete's code, started by the first edit or list. */
-  private autocomplete_load: Promise<typeof import("./autocomplete.js")> | null = null;
   private drag_move: ((ev: PointerEvent) => void) | null = null;
   private drag_up: ((ev: PointerEvent) => void) | null = null;
   private drag_cancel: ((ev: PointerEvent) => void) | null = null;
@@ -394,21 +406,42 @@ export class InteractionSessions {
 
   /**
    * Open the context menu with `items` at a point, for a menu that belongs to
-   * an object, not a cell. Returns false when the host turned menus off.
+   * an object, not a cell. `opening.keyboard` focuses its first row; with
+   * `opening.bar`, the object's box, a finger's menu opens as the touch
+   * action bar by it. Returns false when the host turned menus off.
    */
-  openMenu(items: readonly ContextMenuItem[], clientX: number, clientY: number): boolean {
+  openMenu(
+    items: readonly ContextMenuItem[],
+    clientX: number,
+    clientY: number,
+    opening: { readonly keyboard?: boolean; readonly bar?: ClientBox } = {},
+  ): boolean {
     if (!this.menu_settings) return false;
 
-    this.show_menu((menu) => menu.open({ cell: null, clientX, clientY }, items));
+    const context = { cell: null, clientX, clientY };
+    const { bar } = opening;
+    this.show_menu((menu) => {
+      if (bar) menu.openBar(context, bar, items);
+      else menu.open(context, items, opening.keyboard === true);
+    });
     return true;
   }
 
   private readonly on_context_menu = (e: MouseEvent): void => {
     if (!this.menu_settings) return;
+    if (this.deps.rowSelection()?.contextMenu(e)) return;
     e.preventDefault();
     // A long press, where the browser makes one a menu (Chrome on Android), opens the touch bar.
     const is_touch = e instanceof PointerEvent && e.pointerType === "touch";
-    this.open_cell_menu(this.cellAtPointer(e.clientX, e.clientY), e.clientX, e.clientY, is_touch);
+    // The Menu key and Shift+F10 send the event with no pointer, and no right button.
+    const keyboard = e instanceof PointerEvent ? e.pointerType === "" : e.button !== 2;
+    this.open_cell_menu(
+      this.cellAtPointer(e.clientX, e.clientY),
+      e.clientX,
+      e.clientY,
+      is_touch,
+      keyboard,
+    );
   };
 
   /**
@@ -420,6 +453,7 @@ export class InteractionSessions {
     client_x: number,
     client_y: number,
     as_bar: boolean,
+    keyboard = false,
   ): void {
     if (!this.menu_settings) return;
     const address = cell ? { sheet: this.deps.activeSheet(), ...cell } : null;
@@ -432,7 +466,7 @@ export class InteractionSessions {
     const context = { cell: address, clientX: client_x, clientY: client_y };
     this.show_menu((menu) => {
       if (as_bar) menu.openBar(context, this.selection_box(client_x, client_y));
-      else menu.open(context);
+      else menu.open(context, undefined, keyboard);
     });
   }
 
@@ -583,17 +617,18 @@ export class InteractionSessions {
    */
   private completion(row: number, col: number, typed: boolean): EditCompletion | undefined {
     if (!this.deps.autoComplete()) return undefined;
-    if (this.autocomplete === null) {
+    if (autocomplete_module.loaded === null) {
       const generation = this.generation;
-      void this.load_autocomplete().then(() => {
+      void autocomplete_module.load().then(() => {
         if (typed && this.generation === generation) this.editor.completeNow();
       });
     }
     // Made on first use once the code is here; null for a store without an engine.
     let made: EditCompletion | null | undefined;
     const current = (): EditCompletion | null => {
-      if (made === undefined && this.autocomplete !== null) {
-        made = this.autocomplete.editCompletion(
+      const autocomplete = autocomplete_module.loaded;
+      if (made === undefined && autocomplete !== null) {
+        made = autocomplete.editCompletion(
           this.deps,
           row,
           col,
@@ -612,14 +647,6 @@ export class InteractionSessions {
     };
   }
 
-  private load_autocomplete(): Promise<typeof import("./autocomplete.js")> {
-    this.autocomplete_load ??= import("./autocomplete.js").then((module) => {
-      this.autocomplete = module;
-      return module;
-    });
-    return this.autocomplete_load;
-  }
-
   /**
    * Excel's Pick From Drop-down List (Alt+Down on a cell): the text entries
    * that AutoComplete reads around the cell, sorted, in a list under it. Its
@@ -630,7 +657,7 @@ export class InteractionSessions {
     if (this.deps.readOnly()) return;
     const cell = this.deps.anchorCell(row, col);
     const generation = this.generation;
-    void this.load_autocomplete().then((module) => {
+    void autocomplete_module.load().then((module) => {
       // An edit, a move or read-only since the key wins.
       const focus = this.deps.selection().focusCell;
       if (
@@ -1014,16 +1041,12 @@ export class InteractionSessions {
     const formula = this.deps.store.getFormula(data_addr);
     const cell = this.deps.store.getCell(data_addr);
     const current = cell.resolved;
+    const number_format = this.number_format_of(cell.style, column);
     const text =
       initial ??
       formula ??
       cell.error ??
-      cellEditText(
-        current,
-        column.type,
-        this.number_format_of(cell.style, column),
-        column.numberLocale,
-      );
+      cellEditText(current, column.type, number_format, column.numberLocale);
     const origin = this.deps.viewOrigin();
 
     const validation_rule = sheet.validationRules?.find(
@@ -1031,7 +1054,9 @@ export class InteractionSessions {
         rangeContains(rule.range, data_addr) &&
         (rule.condition.kind === "list" || rule.condition.kind === "checkbox"),
     );
-    const custom = column.editor ? this.deps.customEditors.get(column.editor) : undefined;
+    const plain = formula === null && validation_rule === undefined;
+    const date = datePickerChoice(this.deps.datePicker, column, number_format, plain);
+    const custom = column.editor ? this.deps.customEditors.get(column.editor) : date?.editor;
     // A list opens only on request (its arrow, Alt+Down or typing); F2 and a
     // double-click edit the text, as in Excel. A checkbox opens on any edit.
     const condition = validation_rule?.condition;
@@ -1173,6 +1198,8 @@ export class InteractionSessions {
       onMode: () => this.report_cell_mode(),
       onRefuse: (message) => this.refuse_formula(message),
       functions: this.call_functions(),
+      date: date?.entry,
+      rightToLeft: this.deps.geometry.rightToLeft,
     });
     // A formula bar showing the draft starts from the opened text, completed or not.
     this.deps.editDraft.text(this.editor.value);
@@ -1588,6 +1615,7 @@ export class InteractionSessions {
     // Column letters select columns and row numbers select rows; Shift
     // extends, Ctrl/Cmd adds, and a drag across the headers extends, as in Excel.
     const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
+    if (this.deps.rowSelection()?.pointerDown(e, px, py, is_touch)) return;
     const column_header = py < theme.headerHeight;
     const row_header = !column_header && px < theme.rowHeaderWidth;
     if (column_header || row_header) {
@@ -1665,9 +1693,11 @@ export class InteractionSessions {
         return;
       }
     }
+    // Ctrl+click follows a link, Cmd+click on macOS, where Ctrl+click is a
+    // right click that opens the cell menu.
     if (
       !is_touch &&
-      additive &&
+      (isMac() ? e.metaKey : e.ctrlKey) &&
       !e.shiftKey &&
       this.deps.activateHyperlink({
         sheet: this.deps.activeSheet(),
@@ -1731,7 +1761,19 @@ export class InteractionSessions {
     const is_tap_again =
       !additive && this.menu_settings !== null && focus?.row === cell.row && focus.col === cell.col;
     if (!is_tap_again) {
-      this.tap_menu.press(e, TAP_SLOP, null);
+      // As in Excel for iPad, a tap on a link follows it. A tap on the active
+      // cell opens its menu instead, which offers Open Hyperlink, so a linked
+      // cell can still be edited.
+      const address = {
+        sheet: this.deps.activeSheet(),
+        row: this.deps.toDataRow(cell.row),
+        col: cell.col,
+      };
+      if (this.deps.canActivateHyperlinks && this.deps.hasHyperlink(address)) {
+        this.tap_menu.tap(e, TAP_SLOP, () => this.deps.activateHyperlink(address));
+      } else {
+        this.tap_menu.press(e, TAP_SLOP, null);
+      }
       return false;
     }
     const { clientX: x, clientY: y } = e;
@@ -2065,6 +2107,7 @@ export class InteractionSessions {
       e.preventDefault();
       return;
     }
+    if (this.deps.rowSelection()?.keyDown(e)) return;
     if (this.leave_grid_key(e)) return;
 
     // Headless hosts own the keymap: a handler intercepts first and consumes

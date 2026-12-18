@@ -1,5 +1,5 @@
 import {
-  DOCS_TABS,
+  TAB_LANDING_PAGES,
   type DocumentNeighbours,
   documentNeighbours,
   nearestNavigationItem,
@@ -18,6 +18,7 @@ import { ApiSymbolFilter, MINIMUM_FILTERABLE_CARDS } from "./ApiSymbolFilter.js"
 import { BrandMark } from "./BrandMark.js";
 import { NavigationSections } from "./DocsNavigation.js";
 import { DocsTopbar } from "./DocsTopbar.js";
+import { Glyph } from "./Glyph.js";
 import { Icon } from "./Icon.js";
 import { InlineTableOfContents, TableOfContents } from "./TableOfContents.js";
 
@@ -114,7 +115,7 @@ function eyebrow_for(
     const pkg = location?.ancestors.find((item) => item.label === title_package);
     return { label: title_package, icon: pkg?.icon };
   }
-  if (DOCS_TABS.some((tab) => tab.href === active_href)) return undefined;
+  if (active_href !== undefined && TAB_LANDING_PAGES.has(active_href)) return undefined;
   if (location === undefined) return { label: "Documentation" };
   const group = location.ancestors.at(-1);
   // A group's own page is the group: the section names its place.
@@ -161,6 +162,8 @@ export function DocsShell(props: DocsShellProps) {
   // better as the eyebrow than as part of a display-size heading.
   const [title_main = props.title, title_package] = props.title.split(" | ", 2);
   const tab = tabForHref(props.activeHref);
+  // A feature's page shows the feature's product glyph beside its title.
+  const glyph = nearestNavigationItem(props.activeHref)?.glyph;
   const outline = props.outline ?? [];
   const symbol_count = props.symbolCount ?? 0;
 
@@ -191,13 +194,17 @@ export function DocsShell(props: DocsShellProps) {
           <Show when={eyebrow_for(props.activeHref, title_main, title_package)}>
             {(eyebrow) => (
               <p class="sw-document__eyebrow" data-pagefind-ignore>
-                <Show when={eyebrow().icon}>{(icon) => <Icon name={icon()} />}</Show>
+                {/* One mark per head: a feature's glyph by its title replaces the eyebrow's icon. */}
+                <Show when={glyph === undefined && eyebrow().icon}>
+                  {(icon) => <Icon name={icon()} />}
+                </Show>
                 {eyebrow().label}
               </p>
             )}
           </Show>
           <SectionArt href={props.activeHref} />
           <h1>
+            <Show when={glyph}>{(name) => <Glyph class="sw-document__glyph" name={name()} />}</Show>
             <span data-pagefind-meta="title">
               <WrappableTitle title={title_main} />
             </span>
@@ -212,28 +219,6 @@ export function DocsShell(props: DocsShellProps) {
           {/* Symbol pages repeat this sentence as the body's opening summary. */}
           <Show when={title_package === undefined}>
             <p class="sw-document__lead">{props.description}</p>
-          </Show>
-          <Show when={props.activeHref}>
-            {(active_href) => (
-              <p class="sw-page-actions" data-pagefind-ignore>
-                <Show when={props.sourcePath}>
-                  {(source_path) => (
-                    <a class="sw-button" data-size="sm" href={editUrl(source_path())}>
-                      <Icon name="edit" />
-                      Edit on GitHub
-                    </a>
-                  )}
-                </Show>
-                <a
-                  class="sw-button"
-                  data-size="sm"
-                  href={reportProblemUrl(props.title, active_href())}
-                >
-                  <Icon name="flag" />
-                  Report a problem
-                </a>
-              </p>
-            )}
           </Show>
         </header>
         <Show when={symbol_count >= MINIMUM_FILTERABLE_CARDS}>
@@ -257,10 +242,32 @@ export function DocsShell(props: DocsShellProps) {
         </Show>
         <footer class="sw-document__footer" data-pagefind-ignore>
           <DocumentPager {...documentNeighbours(props.activeHref)} />
+          {/* The page's upkeep: after the reading, not before it. */}
+          <Show when={props.activeHref}>
+            {(active_href) => (
+              <p class="sw-page-actions">
+                <Show when={props.sourcePath}>
+                  {(source_path) => (
+                    <a class="sw-button" data-size="sm" href={editUrl(source_path())}>
+                      <Icon name="edit" />
+                      Edit on GitHub
+                    </a>
+                  )}
+                </Show>
+                <a
+                  class="sw-button"
+                  data-size="sm"
+                  href={reportProblemUrl(props.title, active_href())}
+                >
+                  <Icon name="flag" />
+                  Report a problem
+                </a>
+              </p>
+            )}
+          </Show>
           <div class="sw-document__colophon">
             <span>Sheetwrite is MIT licensed.</span>
             <a href="/llms.txt">llms.txt</a>
-            <a href="https://github.com/chh-ay/sheetwrite/issues">Report a documentation issue</a>
           </div>
         </footer>
       </main>

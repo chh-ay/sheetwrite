@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { createGridFromSnapshot } from "../src/persistence.js";
 import { rebaseDocumentOperations } from "../src/rebase.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { SheetLifecycleResult, Workbook } from "../src/types.js";
+import type { DocumentOp, SheetLifecycleResult, Workbook } from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
 const column = { key: "value", header: "Value", width: 100, type: "text" as const };
@@ -106,6 +107,278 @@ describe("Grid worksheet lifecycle", () => {
 
     grid.actions.redo();
     expect(model.sheets.map((sheet) => sheet.id)).toEqual(["two"]);
+    grid.destroy();
+  });
+
+  // The undo of a range edit keeps its reference cells' targets in the
+  // engine, by sheet handle. A sheet that is removed and comes back has to
+  // keep its handle, or that undo finds no target and does nothing.
+  it.each([
+    {
+      by: "the undo of its removal",
+      remove: (grid: GridImpl) => grid.removeSheet("two").status,
+      restore: (grid: GridImpl, _back: DocumentOp[]) => grid.actions.undo(),
+    },
+    {
+      by: "another client's restore",
+      remove: (grid: GridImpl) =>
+        grid.store.applyTransaction(
+          { patches: [{ op: "removeSheet", sheet: "two" }] },
+          { source: "remote" },
+        ).status,
+      restore: (grid: GridImpl, back: DocumentOp[]) =>
+        grid.store.applyTransaction({ patches: back }, { source: "remote" }),
+    },
+  ])("undoes a range edit made before a sheet was removed and brought back by $by", (row) => {
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "two", name: "Two" },
+    ]);
+    for (const sheet of model.sheets) sheet.rowCount = 4;
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    const target = { sheet: "two", row: 0, col: 0 };
+    const across = { sheet: "one", row: 0, col: 0 };
+    const within = { sheet: "two", row: 1, col: 0 };
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: target, value: { kind: "literal", value: 7 } },
+        { op: "set", addr: across, value: { kind: "ref", target } },
+        { op: "set", addr: within, value: { kind: "ref", target } },
+      ],
+    });
+    for (const addr of [across, within]) {
+      grid.applyTransaction({
+        patches: [
+          {
+            op: "setRangeStyle",
+            range: { sheet: addr.sheet, start: addr, end: addr },
+            style: { bold: true },
+          },
+        ],
+      });
+    }
+    const sheet_two = grid.store.exportSnapshot?.().sheets.find((sheet) => sheet.id === "two");
+    if (!sheet_two) throw new Error("the snapshot has no sheet two");
+    const back: DocumentOp[] = [{ op: "addSheet", sheet: sheet_two }];
+
+    expect(row.remove(grid)).toBe("applied");
+    row.restore(grid, back);
+    grid.actions.undo();
+    grid.actions.undo();
+
+    for (const addr of [across, within]) {
+      expect(grid.store.getCell(addr).style?.bold).toBeUndefined();
+      expect(grid.store.getRefTarget(addr)).toEqual(target);
+    }
+    grid.destroy();
+  });
+
+  // A rule on another sheet keeps the removed sheet's engine handle in its
+  // formula. The sheet itself gets that handle back; a new sheet never does,
+  // so its ID is not the removed sheet's, though that ID is the default one.
+  it.each([
+    {
+      outcome: "applies again once the removal is undone",
+      // Returns the sheet whose A1 the rule's formula names.
+      back(grid: GridImpl) {
+        grid.actions.undo();
+        return "sheet";
+      },
+      background: "#00FF00",
+    },
+    {
+      outcome: "reads nothing from a new sheet added after the removal",
+      back: (grid: GridImpl) => grid.addSheet({ name: "Other", rowCount: 4 }).sheet,
+      background: undefined,
+    },
+  ])("a conditional format reading a removed sheet $outcome", async (row) => {
+    await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "sheet", name: "Two" },
+    ]);
+    const cell = { sheet: "one", row: 0, col: 0 };
+    model.sheets[0]!.conditionalFormats = [
+      {
+        range: { sheet: "one", start: cell, end: cell },
+        when: { kind: "formula", source: "=Two!$A$1>5" },
+        style: { backgroundColor: "#00FF00" },
+      },
+    ];
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    const set_seven = (sheet: string) =>
+      grid.applyTransaction({
+        patches: [
+          { op: "set", addr: { sheet, row: 0, col: 0 }, value: { kind: "literal", value: 7 } },
+        ],
+      });
+    const background = () => {
+      const view = grid.store.getVisibleWindow("one", { start: 0, end: 1 }, [0]);
+      return view.styles[view.styleIds[0]!]?.backgroundColor;
+    };
+    set_seven("sheet");
+    expect(background()).toBe("#00FF00");
+
+    expect(grid.removeSheet("sheet").status).toBe("applied");
+    set_seven(row.back(grid));
+    expect(background()).toBe(row.background);
+    grid.destroy();
+  });
+
+  // Excel rewrites a rule's reference to a deleted sheet as `#REF!` and
+  // keeps the rest of the formula; undoing the deletion brings the text back.
+  it("turns rule references to a removed sheet into #REF! and restores them on undo", () => {
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "two", name: "Two Data" },
+      { id: "three", name: "Three" },
+    ]);
+    const at = (row: number) => {
+      const cell = { sheet: "one", row, col: 0 };
+      return { sheet: "one", start: cell, end: cell };
+    };
+    model.sheets[0]!.conditionalFormats = [
+      {
+        range: at(0),
+        when: { kind: "formula", source: "= 'Two Data'!$A$1 > Three!$A$1" },
+        style: { bold: true },
+      },
+      { range: at(1), when: { kind: "formula", source: "=Three!$A$1>5" }, style: { bold: true } },
+    ];
+    const policy = "reject" as const;
+    model.sheets[0]!.validationRules = [
+      {
+        id: "custom",
+        range: at(0),
+        policy,
+        condition: { kind: "custom", formula: "='two data'!A1>5" },
+      },
+      {
+        id: "list",
+        range: at(1),
+        policy,
+        condition: { kind: "list", source: "='Two Data'!$A$1:$A$2" },
+      },
+      { id: "other", range: at(1), policy, condition: { kind: "custom", formula: "=Three!A1>5" } },
+    ];
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    const formulas = () => {
+      const sheet = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === "one")!;
+      const validation = (sheet.validationRules ?? []).map(({ condition }) =>
+        condition.kind === "custom"
+          ? condition.formula
+          : condition.kind === "list" && "source" in condition
+            ? condition.source
+            : undefined,
+      );
+      const formats = (sheet.conditionalFormats ?? []).map(({ when }) =>
+        when.kind === "formula" ? when.source : undefined,
+      );
+      return [...formats, ...validation];
+    };
+    const written = formulas();
+
+    expect(grid.removeSheet("two").status).toBe("applied");
+    expect(formulas()).toEqual([
+      "= #REF! > Three!$A$1",
+      "=Three!$A$1>5",
+      "=#REF!>5",
+      "=#REF!",
+      "=Three!A1>5",
+    ]);
+
+    grid.undo();
+    expect(formulas()).toEqual(written);
+    grid.redo();
+    expect(formulas()[0]).toBe("= #REF! > Three!$A$1");
+    grid.destroy();
+  });
+
+  // Excel rewrites a rule's reference to a renamed sheet with the new name,
+  // quoted when it needs quotes. Undo brings back the text as it was written.
+  it("writes a sheet's new name into the rule formulas that read it and restores them on undo", async () => {
+    await Promise.all([conditionalPaint.load(), conditionalFormulas.load()]);
+    const model = workbook([
+      { id: "one", name: "One" },
+      { id: "two", name: "Two" },
+      { id: "three", name: "Three" },
+    ]);
+    const at = (sheet: string, row: number) => {
+      const cell = { sheet, row, col: 0 };
+      return { sheet, start: cell, end: cell };
+    };
+    const style = { backgroundColor: "#00FF00" };
+    model.sheets[0]!.conditionalFormats = [
+      { range: at("one", 0), when: { kind: "formula", source: "= two!$A$1 > 5" }, style },
+      { range: at("one", 1), when: { kind: "formula", source: "=Three!$A$1>5" }, style },
+    ];
+    const policy = "reject" as const;
+    model.sheets[0]!.validationRules = [
+      {
+        id: "custom",
+        range: at("one", 0),
+        policy,
+        condition: { kind: "custom", formula: "='Two'!A1>5" },
+      },
+      {
+        id: "list",
+        range: at("one", 1),
+        policy,
+        condition: { kind: "list", source: "=Two!$A$1:$A$2" },
+      },
+      {
+        id: "other",
+        range: at("one", 1),
+        policy,
+        condition: { kind: "custom", formula: "=Three!A1>5" },
+      },
+    ];
+    // A rule may name its own sheet.
+    model.sheets[1]!.conditionalFormats = [
+      { range: at("two", 1), when: { kind: "formula", source: "=Two!$A$1>5" }, style },
+    ];
+    const grid = new GridImpl(mountHost(), { workbook: model });
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "two", row: 0, col: 0 }, value: { kind: "literal", value: 7 } },
+      ],
+    });
+    const formulas = () =>
+      grid
+        .exportSnapshot()
+        .sheets.flatMap((sheet) => [
+          ...(sheet.conditionalFormats ?? []).map(({ when }) =>
+            when.kind === "formula" ? when.source : undefined,
+          ),
+          ...(sheet.validationRules ?? []).map(({ condition }) =>
+            condition.kind === "custom"
+              ? condition.formula
+              : condition.kind === "list" && "source" in condition
+                ? condition.source
+                : undefined,
+          ),
+        ]);
+    const background = () => {
+      const view = grid.store.getVisibleWindow("one", { start: 0, end: 1 }, [0]);
+      return view.styles[view.styleIds[0]!]?.backgroundColor;
+    };
+    const written = formulas();
+    expect(background()).toBe("#00FF00");
+
+    expect(grid.renameSheet("two", "Other Name").status).toBe("applied");
+    expect(formulas()).toEqual([
+      "= 'Other Name'!$A$1 > 5",
+      "=Three!$A$1>5",
+      "='Other Name'!A1>5",
+      "='Other Name'!$A$1:$A$2",
+      "=Three!A1>5",
+      "='Other Name'!$A$1>5",
+    ]);
+    expect(background()).toBe("#00FF00");
+
+    grid.undo();
+    expect(formulas()).toEqual(written);
+    expect(background()).toBe("#00FF00");
     grid.destroy();
   });
 

@@ -1,5 +1,0 @@
----
-"@sheetwrite/core": patch
----
-
-The PivotTable Fields panel works like Excel's field list. Each field has a checkbox: ticking a number field adds it to Values as a Sum, ticking a text, date or logical field adds it to Rows, and unticking a field removes it from every area. A Search box filters the fields, and the Text/Number chips are gone. A number field counts as a date when its column has the date type or its cells use a date number format, so date columns go to Rows instead of being summed. The Filters and Columns areas sit beside Rows and Values, so all four show at once (a phone stacks them, compactly), and an area shows "Drag fields here" only while it is empty. Area entries are chips whose ▾ menu has Excel's Move Up, Move Down, Move to Beginning, Move to End, Move to Report Filter, Row Labels, Column Labels or Values, Remove Field and Field Settings… or Value Field Settings… (custom name, aggregation and number format); measures reorder within Values too. Each change is announced to screen readers.

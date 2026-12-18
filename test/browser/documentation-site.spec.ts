@@ -2,7 +2,21 @@ import { readFileSync } from "node:fs";
 
 import type { Page } from "@playwright/test";
 
-import { BOX_ROUNDING_PX, expect, siteUrl, test, waitForHydration } from "./fixtures.js";
+import {
+  BOX_ROUNDING_PX,
+  expect,
+  nextFrames,
+  siteUrl,
+  test,
+  waitForHydration,
+} from "./fixtures.js";
+
+declare global {
+  interface Window {
+    /** Each text a canvas drew, for the narrow-phone hero test. */
+    __sheetwriteDrawnText?: string[];
+  }
+}
 
 // The served site, real layout and the real Pagefind index. Unit and deployment
 // tests own the logic (moved-pages, search-ranking, prepare-docs-deployment).
@@ -47,30 +61,57 @@ test("an old heading link is forwarded, and a long outline keeps the entry being
   await expect(rail).toHaveAttribute("data-more", "start");
 });
 
-test("the landing loads no grid runtime, matches its files, and its story reel holds for the reader", async ({
+test("the landing paints its workbook before the engine, runs it after the page has loaded, matches its files, and its story reel holds for the reader", async ({
   page,
 }) => {
-  const wasm_requests: string[] = [];
-  page.on("request", (request) => {
-    if (/\.wasm(?:$|\?)/.test(request.url())) wasm_requests.push(request.url());
-  });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const response = await page.goto("/");
   expect(response?.ok()).toBe(true);
+  // The page as served already shows the workbook: its numbers, its total and its chart.
+  const served = (await response?.text()) ?? "";
+  expect(served).toContain("sw-hero-still");
+  expect(served).toContain("$21,808");
+  expect(served).toContain("Revenue by region");
   await waitForHydration(page);
-  // Exactly one H1, and no live grid runtime on the landing.
   await expect(page.locator("main h1")).toHaveCount(1);
-  await expect(page.locator("main canvas, main .sheetwrite")).toHaveCount(0);
-  await expect(page.getByTestId("landing-product-story")).toBeVisible();
-  expect(wasm_requests).toEqual([]);
+  // The engine is not part of the page's load: its first byte is asked for after it.
+  const sheet = page.locator(".sw-hero-sheet");
+  await expect(sheet).toHaveAttribute("data-state", "live", { timeout: 30_000 });
+  const engine_before_load = await page.evaluate(() => {
+    const [navigation] = performance.getEntriesByType("navigation");
+    const loaded =
+      navigation instanceof PerformanceNavigationTiming ? navigation.loadEventStart : 0;
+    return performance
+      .getEntriesByType("resource")
+      .filter((entry) => /\.wasm(?:$|\?)/.test(entry.name) && entry.startTime < loaded)
+      .map((entry) => entry.name);
+  });
+  expect(engine_before_load).toEqual([]);
+  const status = sheet.locator("figcaption");
+  await expect(status).toHaveText(
+    /^Engine ready in [\d.,]+ ms on this device\. Change a number\.$/,
+  );
+  // West's units are selected: a new number recalculates its revenue, both
+  // totals and the chart, and the status line says what the engine did.
+  const selected = await sheet.locator(".sw-hero-sheet__live").boundingBox();
+  if (selected === null) throw new Error("The hero's workbook has no box");
+  await page.mouse.click(selected.x + WEST_UNITS_CELL.x, selected.y + WEST_UNITS_CELL.y);
+  await page.keyboard.type("162");
+  await page.keyboard.press("Enter");
+  await expect(status).toHaveText(
+    /^1 edit: 3 formulas and the chart recalculated(?: in [\d.,]+ ms)?$/,
+  );
   await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
   await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
-  const social_image_dimensions = await page.evaluate(async () => {
+  const social_image = await page.locator('meta[property="og:image"]').getAttribute("content");
+  if (social_image === null) throw new Error("The landing page has no og:image");
+  const social_image_dimensions = await page.evaluate(async (path) => {
     const image = new Image();
-    image.src = "/og-sheetwrite.webp";
+    image.src = path;
     await image.decode();
     return { width: image.naturalWidth, height: image.naturalHeight };
-  });
+  }, new URL(social_image).pathname);
   expect(social_image_dimensions).toEqual({ width: 1200, height: 630 });
   const graph: Array<Record<string, unknown>> = (
     await page
@@ -108,13 +149,49 @@ test("the landing loads no grid runtime, matches its files, and its story reel h
   await expect(timer).toHaveCount(1);
 });
 
+test("on the narrowest phone the landing's workbook shows its revenue total, not ####", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: NARROW_PHONE_PX, height: NARROW_PHONE_HEIGHT_PX });
+  await page.addInitScript(() => {
+    const drawn: string[] = [];
+    window.__sheetwriteDrawnText = drawn;
+    const fill_text = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...position) {
+      drawn.push(String(text));
+      fill_text.call(this, text, ...position);
+    };
+  });
+  await page.goto("/");
+  // The first paint: the total's cell holds its whole number.
+  const total = page.locator(".sw-hero-still tr[data-kind='total'] td").nth(3);
+  await expect(total).toHaveText(HERO_TOTAL);
+  expect(await total.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true);
+  // The engine: the grid draws the total, and no cell too narrow for its number.
+  await expect(page.locator(".sw-hero-sheet")).toHaveAttribute("data-state", "live", {
+    timeout: 30_000,
+  });
+  await nextFrames(page);
+  const drawn = await page.evaluate(() => window.__sheetwriteDrawnText ?? []);
+  expect(drawn).toContain(HERO_TOTAL);
+  expect(drawn.filter((text) => /^#+$/.test(text))).toEqual([]);
+});
+
+const NARROW_PHONE_PX = 320;
+const NARROW_PHONE_HEIGHT_PX = 693;
+/** The plan's starting revenue total, as its `$#,##0` cell shows it. */
+const HERO_TOTAL = "$21,808";
+
+/** The centre of cell B3 in the hero's workbook, from the workbook's corner. */
+const WEST_UNITS_CELL = { x: 148, y: 153 } as const;
+
 async function blur_focus(page: Page): Promise<void> {
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
 }
 
-test("every page starts with a skip link, and a phone has a route back home and to the showcases", async ({
+test("every page starts with a skip link, and a phone's one-row header reaches every section through its menu", async ({
   page,
 }) => {
   // One page per layout: landing, hub, showcase, framework page, docs shell.
@@ -142,39 +219,99 @@ test("every page starts with a skip link, and a phone has a route back home and 
   await page.setViewportSize({ width: 390, height: 900 });
   await page.getByRole("link", { name: "Sheetwrite home", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/"));
-  // Phones keep the site links in the header's menu.
-  await page.getByRole("button", { name: "Site menu", exact: true }).click();
-  await page
+  // A phone's header is the brand, search and the menu button, in one row,
+  // down to the narrowest phone; the sections are in the menu.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await header_row(page, ".sw-header"), `site header at ${width}`).toEqual({
+      rows: 1,
+      cut: [],
+      items: ["Sheetwrite home", "Search docs", "Menu"],
+    });
+  }
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Menu", exact: true });
+  await menu
     .getByRole("navigation", { name: "Site", exact: true })
-    .getByRole("link", { name: "Docs", exact: true })
+    .getByRole("link", { name: "Guides", exact: true })
     .click();
   await expect(page).toHaveURL(siteUrl("/docs/"));
   await expect(
     page
       .locator("main")
-      .getByRole("link", { name: /Getting started/ })
+      .getByRole("link", { name: /Features/ })
       .first(),
   ).toBeVisible();
-  // Showcases is a tab of the documentation bar at every width. On a phone
-  // every tab fits the bar's row, none cut at its edge, and each keeps its
-  // full name.
-  const sections = page.getByRole("navigation", { name: "Documentation sections", exact: true });
-  const cut = await sections.evaluate((bar) => {
-    const edge = bar.getBoundingClientRect();
-    return [...bar.querySelectorAll("a")]
-      .filter((tab) => {
-        const box = tab.getBoundingClientRect();
-        return box.left < edge.left - 0.5 || box.right > edge.right + 0.5;
-      })
-      .map((tab) => tab.textContent);
-  });
-  expect(cut).toEqual([]);
-  await expect(sections.getByRole("link", { name: "API Reference", exact: true })).toBeVisible();
+  // The documentation's bar is the same row, and its menu holds the same
+  // sections over the section's own pages, the version, the source and the
+  // theme, each with its name.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await header_row(page, ".sw-docs-bar"), `docs bar at ${width}`).toEqual({
+      rows: 1,
+      cut: [],
+      items: ["Sheetwrite home", "Search docs", "Menu"],
+    });
+  }
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const sections = menu.getByRole("navigation", { name: "Site", exact: true });
+  await expect(sections.getByRole("link")).toHaveText([
+    "Get started",
+    "Guides",
+    "API",
+    "Compatibility",
+    "Showcases",
+  ]);
+  await expect(sections.getByRole("link", { name: "Guides", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(menu.getByRole("link", { name: /^Version .* releases$/ })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Source GitHub", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: /theme/i })).toBeVisible();
   await sections.getByRole("link", { name: "Showcases", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/showcases/"));
 });
 
-test("a guide has one heading, a canonical URL and its section icon; sidebar icons centre on their first line", async ({
+/**
+ * A header's visible items by accessible name, how many rows they take and
+ * which of them the header's edges cut.
+ */
+async function header_row(
+  page: Page,
+  selector: string,
+): Promise<{ rows: number; cut: string[]; items: string[] }> {
+  return page.locator(selector).evaluate((header) => {
+    const edge = header.getBoundingClientRect();
+    // A control's label is its first text child; the key hint follows it.
+    const name = (item: Element): string =>
+      item.getAttribute("aria-label") ?? item.querySelector("span")?.textContent?.trim() ?? "";
+    const shown = [...header.querySelectorAll(":scope > a, :scope > * a, :scope button")].filter(
+      (item) =>
+        item.closest("dialog") === null &&
+        !item.classList.contains("sw-skip-link") &&
+        item.getClientRects().length > 0,
+    );
+    const centres = new Set(
+      shown.map((item) => {
+        const box = item.getBoundingClientRect();
+        return Math.round(box.top + box.height / 2);
+      }),
+    );
+    return {
+      rows: centres.size,
+      cut: shown
+        .filter((item) => {
+          const box = item.getBoundingClientRect();
+          return box.left < edge.left - 0.5 || box.right > edge.right + 0.5;
+        })
+        .map(name),
+      items: shown.map(name),
+    };
+  });
+}
+
+test("a guide has one heading, a canonical URL and its section icon; a feature's page has its glyph by the title; sidebar glyphs centre on their first line", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -186,16 +323,39 @@ test("a guide has one heading, a canonical URL and its section icon; sidebar ico
   );
   const eyebrow = page.locator(".sw-document__eyebrow");
   await expect(eyebrow).toHaveText("Getting started");
-  // The same glyph as the section's row in the sidebar (the phone menu holds a copy).
-  const sidebar_glyph = await page
-    .locator('.sw-sidebar__nav a[href="/docs/start/"] > .sw-icon use')
-    .first()
-    .getAttribute("href");
-  await expect(eyebrow.locator(".sw-icon use")).toHaveAttribute("href", sidebar_glyph ?? "");
+  await expect(eyebrow.locator(".sw-icon")).toHaveCount(1);
+  // Every section name in the sidebar carries its glyph (the phone menu holds a copy).
+  const sections = page.locator(".sw-sidebar .sw-nav-section__label");
+  expect(await sections.count()).toBeGreaterThan(1);
+  expect(
+    await sections.evaluateAll((labels) =>
+      labels.every((label) => label.querySelector(".sw-glyph")),
+    ),
+  ).toBe(true);
   expect(await misplaced_icons(page)).toEqual([]);
-  // This section's sidebar holds a label that wraps; its icon stays on the first line.
-  await page.goto("/docs/concepts/");
-  expect(await misplaced_icons(page, { wraps: true })).toEqual([]);
+
+  // A feature's page: its glyph, drawn, beside the title, and no second mark in the eyebrow.
+  await page.goto("/docs/features/analysis/pivot-tables/");
+  const title_glyph = page.locator("main h1 > .sw-glyph");
+  await expect(title_glyph).toBeVisible();
+  expect((await title_glyph.boundingBox())?.width ?? 0).toBeGreaterThan(0);
+  await expect(page.locator(".sw-document__eyebrow .sw-icon")).toHaveCount(0);
+  // Each section name and group row draws one glyph, one square cell of the
+  // sheet (a stretched mask shows its neighbours as extra icons), centred on
+  // its first line.
+  const glyph_faults = await page
+    .locator(".sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary")
+    .evaluateAll((rows) =>
+      rows.flatMap((row) => {
+        const marks = [...row.querySelectorAll(".sw-glyph")].map((mark) =>
+          mark.getBoundingClientRect(),
+        );
+        const square = marks.every((box) => Math.abs(box.width - box.height) <= 0.5);
+        return marks.length === 1 && square ? [] : [row.textContent?.trim() ?? ""];
+      }),
+    );
+  expect(glyph_faults).toEqual([]);
+  expect(await misplaced_icons(page)).toEqual([]);
 
   // A tab's landing page has no eyebrow, so no icon stands alone above its title.
   await page.goto("/docs/");
@@ -203,16 +363,21 @@ test("a guide has one heading, a canonical URL and its section icon; sidebar ico
   await expect(page.locator(".sw-document__header > svg")).toHaveCount(0);
 });
 
-/** Eyebrow and visible sidebar labels whose icon is off their first line's centre. */
-async function misplaced_icons(page: Page, { wraps = false } = {}): Promise<string[]> {
+/** The eyebrow, and the sidebar's section names and group rows, whose icon or glyph is off their first line's centre. */
+async function misplaced_icons(page: Page): Promise<string[]> {
   const rows = await page
-    .locator(".sw-document__eyebrow, .sw-sidebar__nav a:has(> .sw-icon)")
+    .locator(
+      ".sw-document__eyebrow, .sw-sidebar .sw-nav-section__label, .sw-sidebar .sw-nav-subgroup > summary",
+    )
     .evaluateAll((labels) =>
-      // Rows inside a closed group have no box.
+      // Rows inside a closed group have no box; an eyebrow beside a title glyph has no mark.
       labels
-        .filter((label) => label.getClientRects().length > 0)
+        .filter(
+          (label) =>
+            label.getClientRects().length > 0 && label.querySelector(".sw-icon, .sw-glyph"),
+        )
         .map((label) => {
-          const icon = label.querySelector(".sw-icon")?.getBoundingClientRect();
+          const icon = label.querySelector(".sw-icon, .sw-glyph")?.getBoundingClientRect();
           const text = [...label.childNodes].filter(
             (node) => !(node instanceof SVGElement) && node.textContent?.trim(),
           );
@@ -231,9 +396,28 @@ async function misplaced_icons(page: Page, { wraps = false } = {}): Promise<stri
           };
         }),
     );
-  if (wraps) expect(rows.some((row) => row.lines > 1)).toBe(true);
   return rows.filter((row) => !(Math.abs(row.offset) <= BOX_ROUNDING_PX)).map((row) => row.label);
 }
+
+// An icon is a `<use>` of a symbol in the sprite file, a second document the
+// browser fetches and draws from. An engine that does not, or an address it
+// cannot read, leaves every icon an empty box and reports no error.
+test("icons draw from the sprite file @portability", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/start/installation/");
+  const icons = page.locator(".sw-icon:visible use");
+  expect(await icons.count()).toBeGreaterThan(0);
+  // A drawn symbol has a box; a reference that resolved to nothing has none.
+  await expect
+    .poll(() =>
+      icons.evaluateAll((uses) =>
+        uses
+          .filter((use) => (use as SVGUseElement).getBBox().width === 0)
+          .map((use) => use.getAttribute("href")),
+      ),
+    )
+    .toEqual([]);
+});
 
 test("a code-name title wraps between its words, never inside one", async ({ page }) => {
   for (const [width, route] of [
@@ -340,9 +524,10 @@ test("documentation search over the real index: typed early, ranked, keyboard dr
   const field = page.getByRole("combobox", { name: "Search documentation" });
   const results = dialog.getByRole("listbox", { name: "Search results" }).getByRole("option");
   await expect(field).toHaveValue("XLOOKUP");
+  // A function's own page ranks above the family table that lists it.
   await expect(results.first()).toHaveAttribute(
     "href",
-    "/docs/reference/formula-functions/lookup-reference/#fn-xlookup",
+    "/docs/reference/formula-functions/lookup-reference/xlookup/",
     { timeout: SEARCH_TIMEOUT_MS },
   );
 

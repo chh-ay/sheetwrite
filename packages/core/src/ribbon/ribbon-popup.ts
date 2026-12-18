@@ -69,6 +69,8 @@ interface OpenPopup {
   readonly onClose: (() => void) | undefined;
   /** The parent a drill-in popup covers; it shows again when this one closes. */
   readonly covers: HTMLElement | undefined;
+  /** What had the focus when the popup opened: a tap leaves it in the grid. */
+  readonly opener: Element | null;
 }
 
 /** Whether the trigger left the position its popup was placed against. */
@@ -91,6 +93,8 @@ export class RibbonPopup {
   /** Open popups, outermost first. */
   private readonly stack: OpenPopup[] = [];
   private readonly listeners = new AbortController();
+  /** What `whenAllClosed` asked to run once the last popup closes. */
+  private after_close: (() => void) | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -169,6 +173,7 @@ export class RibbonPopup {
       viewportHeight: window.innerHeight,
       onClose: options.onClose,
       covers,
+      opener: document.activeElement,
     });
     if (sheet) this.place_sheet(surface);
     else if (covers !== undefined) this.place_over(covers, surface);
@@ -264,6 +269,14 @@ export class RibbonPopup {
     if (index !== -1) this.close_above(index, returnFocus);
   }
 
+  /**
+   * Run `fn` once the last open popup closes, by any path: Esc, a press
+   * outside, a command run from it. A later call replaces it.
+   */
+  whenAllClosed(fn: () => void): void {
+    this.after_close = fn;
+  }
+
   /** Close every popup, e.g. after a command ran. */
   closeAll(returnFocus: boolean): void {
     this.close_above(0, returnFocus);
@@ -299,6 +312,11 @@ export class RibbonPopup {
       focus_target = popup.trigger;
     }
     if (return_focus) focus_target?.focus({ preventScroll: true });
+    const after_close = this.after_close;
+    if (this.stack.length === 0 && after_close !== null) {
+      this.after_close = null;
+      after_close();
+    }
   }
 
   /**
@@ -332,15 +350,24 @@ export class RibbonPopup {
   };
 
   /**
-   * Escape closes the innermost popup wherever the focus is. A touch press
-   * opens a popup and leaves the focus in the grid, so the key never reaches
-   * the popup's own handler, which closes it when the focus is inside.
+   * Escape closes the innermost popup while the focus is still where it was
+   * when the popup opened. A touch press opens a popup and leaves the focus
+   * in the grid, so the key never reaches the popup's own handler, which
+   * closes it when the focus is inside. Focus that moved on, to another
+   * grid's formula bar for example, keeps its Escape.
    */
   private readonly on_outside_escape = (event: KeyboardEvent): void => {
     if (event.key !== "Escape") return;
     const innermost = this.stack.at(-1);
     if (innermost === undefined) return;
-    if (event.target instanceof Node && innermost.surface.contains(event.target)) return;
+    if (!(event.target instanceof Node)) return;
+    if (innermost.surface.contains(event.target)) return;
+    // The page's body holds everything, so a popup opened with no focus owns
+    // only the keys that still reach the body itself.
+    const opener = innermost.opener;
+    const owned =
+      opener === document.body ? event.target === opener : opener?.contains(event.target) === true;
+    if (!owned) return;
     event.preventDefault();
     event.stopPropagation();
     this.close_above(this.stack.length - 1, false);

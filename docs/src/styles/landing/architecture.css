@@ -195,8 +195,31 @@
   transition: color 0.3s ease;
 }
 
+/* A step is a button that plays the scene from its chapter. */
 .sw-arch__steps button {
+  display: block;
+  align-content: start;
+  width: 100%;
+  height: 100%;
   padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-5);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .sw-arch__steps button:hover {
+    background: color-mix(in srgb, var(--sw-accent) 7%, transparent);
+    color: var(--sw-fg-strong);
+  }
+}
+
+.sw-arch__steps button:focus-visible {
+  outline: 2px solid var(--sw-accent-strong);
+  outline-offset: -4px;
 }
 
 .sw-arch__steps li + li {

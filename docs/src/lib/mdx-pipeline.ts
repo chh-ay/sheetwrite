@@ -18,7 +18,7 @@ import { codeHangingIndent } from "./code-indent.ts";
 import { FORMULA_LANGUAGE, siteCodeThemes, typeScriptFragmentLanguages } from "./code-theme.ts";
 import { CALLOUTS, callout, contentComponents } from "./content-components.ts";
 import { dedupeCodePopovers } from "./dedupe-code-popovers.ts";
-import { scopeCopyButtonStates } from "./expressive-code-styles.ts";
+import { gateHoverRules, scopeCopyButtonStates } from "./expressive-code-styles.ts";
 import { markGeneratedPages } from "./generated-content.ts";
 import { renderGridResults } from "./grid-result.ts";
 import { codeWords, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.ts";
@@ -128,13 +128,15 @@ const ALERT_CALLOUTS = {
   TIP: CALLOUTS.Tip,
   WARNING: CALLOUTS.Warning,
   CAUTION: CALLOUTS.Danger,
+  EXCEL: CALLOUTS.Excel,
 } as const;
-const ALERT_MARKER = /^\s*\[!(NOTE|IMPORTANT|TIP|WARNING|CAUTION)\]\s*/;
+const ALERT_MARKER = /^\s*\[!(NOTE|IMPORTANT|TIP|WARNING|CAUTION|EXCEL)\]\s*/;
 
 /**
- * A Markdown alert (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!CAUTION]`)
- * becomes the same static callout as `<Note>`, `<Tip>`, `<Warning>` and
- * `<Danger>`, so `.md` pages have callouts too and add no JavaScript.
+ * A Markdown alert (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!CAUTION]`,
+ * and the site's own `> [!EXCEL]`) becomes the same static callout as
+ * `<Note>`, `<Tip>`, `<Warning>`, `<Danger>` and `<Excel>`, so `.md` pages
+ * have callouts too and add no JavaScript.
  */
 function markdown_alerts_as_callouts() {
   return (tree: HastNode): void => {
@@ -233,8 +235,10 @@ function render_perf_compares() {
           );
         } else if (child.type === "raw" && isVersionCompare(child.value ?? "")) {
           figures += 1;
-          child.value = renderVersionCompare(`version-compare-${figures}`, (name) =>
-            inlineIcon(name),
+          child.value = renderVersionCompare(
+            child.value ?? "",
+            `version-compare-${figures}`,
+            (name) => inlineIcon(name),
           );
         } else {
           visit(child);
@@ -428,10 +432,15 @@ function mark_short_inline_code() {
   };
 }
 
+/** Text beside a link that leaves it a paragraph of its own: space, or its closing stop. */
+const LINK_ROW_TAIL = /^\s*[.!?]?\s*$/;
+
 /**
- * A link that is a list item's or paragraph's whole content ("See also" and
- * next-step lists, "Read the notes") is a control of its own, not a link in
- * running text; the class gives it a 44 px row on phones.
+ * A link that is a list item's or paragraph's whole content, its closing stop
+ * aside ("See also" and next-step lists, "Read the notes", "Try it live: …."),
+ * is a control of its own, not a link in running text; the class gives it a
+ * 44 px row on phones. The stop moves inside the link, so it stays on the
+ * link's last line when a long link wraps in its row.
  */
 function mark_link_rows() {
   return (tree: HastNode): void => {
@@ -440,12 +449,21 @@ function mark_link_rows() {
         if (child.tagName === "pre") continue;
         if (child.tagName === "li" || child.tagName === "p") {
           const content = (child.children ?? []).filter(
-            (part) => part.type !== "text" || (part.value ?? "").trim() !== "",
+            (part) => part.type !== "text" || !LINK_ROW_TAIL.test(part.value ?? ""),
           );
           const link = content[0];
           if (content.length === 1 && link?.tagName === "a") {
             const class_name = [link.properties?.className ?? []].flat().map(String);
             link.properties = { ...link.properties, className: [...class_name, "sw-link-row"] };
+            const stop = (child.children ?? [])
+              .map((part) => (part.type === "text" ? (part.value ?? "").trim() : ""))
+              .join("");
+            if (stop !== "") {
+              child.children = (child.children ?? []).filter((part) => part.type !== "text");
+              const last = link.children?.at(-1);
+              if (last?.type === "text") last.value = `${last.value ?? ""}${stop}`;
+              else link.children = [...(link.children ?? []), { type: "text", value: stop }];
+            }
           }
         }
         visit(child);
@@ -555,7 +573,7 @@ export function expressiveCodeAssets(): Plugin {
       if (id === RESOLVED_EXPRESSIVE_CODE_STYLES_ID) {
         const { baseStyles: base_styles, themeStyles: theme_styles } =
           await shared_expressive_code_renderer();
-        return `${scopeCopyButtonStates(base_styles)}\n${theme_styles}`;
+        return `${gateHoverRules(scopeCopyButtonStates(base_styles))}\n${theme_styles}`;
       }
       if (id !== RESOLVED_EXPRESSIVE_CODE_SCRIPTS_ID) return undefined;
       const { jsModules: js_modules } = await shared_expressive_code_renderer();

@@ -1,6 +1,6 @@
 ---
 title: Calculation engine
-description: Understand the engine and its function families, incremental recalculation, spills, paged data, formula errors, volatility, and iteration.
+description: "How Sheetwrite's formula engine works: what loads when, what recalculates after an edit, spills, data still loading, errors, volatile functions and iteration."
 updated: "0.8.0"
 ---
 
@@ -9,7 +9,7 @@ TypeScript core sends edits to the engine as transactions, and the engine keeps
 every formula result current. This page explains the model. The
 [formulas guide](/docs/features/formulas/authoring-and-references/) has the exact syntax and semantics.
 
-## One engine, loaded by family
+## One engine, loaded in parts
 
 `@sheetwrite/wasm` is the one engine, and `@sheetwrite/core` installs it. Its
 primary module holds storage, recalculation, and the standard math, lookup,
@@ -18,12 +18,12 @@ text, logic, date and dynamic array functions. Statistics, finance, `LAMBDA`,
 families that load the first time a formula needs them; until a family
 arrives, the formula shows `#GETTING_DATA` (see [below](#paged-data-and-values-still-loading)).
 Node loads every family with the engine. See
-[Engine families](/docs/start/engine-families/) and the
+[Formulas that load on demand](/docs/start/engine-families/) and the
 [analysis formulas guide](/docs/features/formulas/analysis-formulas/).
 
 ## What happens on an edit
 
-1. The Grid or the host submits a transaction, for example a `set` operation.
+1. The grid or your code applies a transaction, for example a `set` operation.
 2. The engine stores the new values and marks the changed cells dirty.
 3. A dependency index records which formulas read which cells and ranges. The
    engine uses it to find every formula that the dirty cells affect, also
@@ -44,6 +44,42 @@ calculates each cycle until every value changes by at most the configured tolera
 or the iteration limit is reached. A cycle that does not converge keeps its last
 values. Iteration defaults to off, with 100 iterations and a maximum change of
 0.001. Multi-cell spilling formulas inside a cycle still show `#CYCLE!`.
+
+### Reading a range
+
+`SheetwriteStore#cellValues(range)` gives the result of every cell in a range,
+row by row, as `{ row, col, value }`. It reads 4,096 rows from the engine at a
+time as you iterate, so the iterator helpers stop reading once they have what
+they need. On a million rows, finding the first 100 values over a threshold
+takes about a quarter of the time of a `getCell` loop, and reading the first
+100 rows does not read the rest. An edit made while you iterate shows in the
+rows read after it. Like any iterator, the result can be read once; call
+`cellValues` again to read the range again. To copy a whole range into arrays,
+`getDataWindow` is faster.
+
+```ts compile title="Find the first large amounts"
+import { initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
+
+await initSheetwrite();
+const store = new SheetwriteStore(
+  {
+    activeSheet: "sales",
+    sheets: [{ id: "sales", name: "Sales", rowCount: 4, columns: [
+      { key: "amount", header: "Amount", width: 100, type: "number" },
+    ] }],
+  },
+  { rowCount: 4, columns: { amount: [120, 4_800, 75, 9_100] } },
+);
+
+const large = store
+  .cellValues({ sheet: "sales", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } })
+  .filter((cell) => typeof cell.value === "number" && cell.value > 1_000)
+  .take(10)
+  .map((cell) => cell.row)
+  .toArray();
+console.log(large); // [1, 3]
+store.dispose();
+```
 
 ## Spills
 
@@ -82,7 +118,7 @@ A formula error is a result, not an exception: `#DIV/0!`, `#N/A`, `#NAME?`,
 `#NULL!`, `#REF!`, `#VALUE!`, `#NUM!`, `#SPILL!`, `#CALC!`, `#CYCLE!`, and `#GETTING_DATA`.
 Errors flow to dependent formulas, and `IFERROR` can replace them. An unknown
 function returns `#NAME?`, and its source stays in the document, so a later
-engine version can calculate it. See [Scalars, coercion, and errors](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).
+engine version can calculate it. See [Values, type conversion and errors](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors).
 
 ## Limits
 
@@ -105,7 +141,7 @@ list every limit, its unit, and its behavior.
 Formula calculation reads no data over the network and runs no JavaScript from
 the document; the only file a formula can make the page fetch is one of the
 engine's own [families](/docs/start/engine-families/). It runs only the
-JavaScript functions that the host installs with
+JavaScript functions that you install with
 `functionsAddon`; see [Custom functions](/docs/features/formulas/custom-functions/).
 Functions that need external data, such as `WEBSERVICE` or
 `GOOGLEFINANCE`, are not supported. `TODAY` and `NOW` read the clock once per

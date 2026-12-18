@@ -1,10 +1,11 @@
 ---
 title: Svelte
-description: Integrate Sheetwrite with Svelte bindings, callbacks, and reset ownership.
+headTitle: Svelte spreadsheet component
+description: "Add the Sheetwrite spreadsheet to a Svelte 5 app: show it, bind the Grid, handle its callbacks, and know when it resets."
 ---
 
-`@sheetwrite/svelte` wraps a Grid in a Svelte 5 component. It initializes WASM
-in the browser.
+`@sheetwrite/svelte` puts a Sheetwrite grid in a Svelte 5 component. The
+component starts Sheetwrite in the browser.
 
 <dl class="sw-fw-facts">
 <div><dt>Package</dt><dd><code>@sheetwrite/svelte</code></dd></div>
@@ -13,18 +14,20 @@ in the browser.
 <div><dt>Change events</dt><dd><code>onGridChange</code> prop</dd></div>
 </dl>
 
-## Install
+<Steps>
+<Step title="Install" titleSize="h2">
 
 ```sh verify
 npm install @sheetwrite/svelte @sheetwrite/core
 ```
 
-Import `@sheetwrite/svelte/styles.css` once in your app. The examples import types such as `Transaction` from `@sheetwrite/core`, so install it next to the adapter.
+Import `@sheetwrite/svelte/styles.css` once in your app. The examples import types such as `Transaction` from `@sheetwrite/core`, so install it too.
 
-## Mount a grid
+</Step>
+<Step title="Show a grid" titleSize="h2">
 
-Bind `grid` when the host needs imperative access. Pass callbacks with the
-adapter's camel-case props.
+Bind `grid` when your code needs to call the grid's methods. Pass callbacks as
+camel-case props, such as `onGridChange`.
 
 ```svelte prelude="svelte" partial="requires application-owned rows" title="Svelte adapter"
 <script lang="ts">
@@ -60,31 +63,34 @@ adapter's camel-case props.
 />
 ```
 
+</Step>
+</Steps>
+
+<LiveGrid name="first-grid" height={176} label="A grid like the one this code makes" caption="Edit an amount, or type `=SUM(B1:B3)` in the empty row." />
+
 ## Listen to changes
 
-`onGridChange` reports committed Grid changes. The `grid` binding is set before
-`onReady` runs.
+`onGridChange` runs after each change to the grid. The `grid` binding is set
+before `onReady` runs.
 
 ## Resets and cleanup
 
-The binding is cleared before a reset or unmount. A reset publishes a new
-generation and reason; destroy the coordinators attached to the previous Grid
-and create new ones. The [lifecycle page](/docs/frameworks/lifecycle/) lists
-which inputs update in place and which reset.
+Changing some props replaces the grid with a new one. The binding is cleared
+first, before a reset or unmount, and `onReady` runs again with the new grid.
+If you attached saving or syncing to the old grid, stop it and attach it to the
+new one. The [lifecycle page](/docs/frameworks/lifecycle/) lists which props
+update the grid in place and which replace it.
 
 ## Server rendering
 
-When the surrounding SvelteKit route renders on the server, use a client-only
-boundary.
+<Warning>
 
-<CardGroup cols={3}>
-  <Card title="Run the Svelte example" icon="framework-svelte" href="/svelte/">
-    The Svelte setup in a running app.
-  </Card>
-  <Card title="Updates and resets" icon="lifecycle" href="/docs/frameworks/lifecycle/">
-    When the adapter creates, updates and destroys the grid.
-  </Card>
-  <Card title="@sheetwrite/svelte API" icon="tab-api" href="/docs/api/svelte/">
-    Every export of `@sheetwrite/svelte`.
-  </Card>
-</CardGroup>
+When the SvelteKit route renders on the server, render the component only in
+the browser.
+
+</Warning>
+
+[Run the Svelte example](/svelte/) to see this setup in an app. The
+[`@sheetwrite/svelte` API](/docs/api/svelte/) lists every export.
+
+<Related pages={["/docs/frameworks/lifecycle/", "/docs/start/installation/", "/docs/start/first-grid/", "/docs/features/data/persistence/"]} />

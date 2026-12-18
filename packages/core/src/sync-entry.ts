@@ -1,5 +1,5 @@
 /**
- * `@sheetwrite/core/sync`: host-driven sync, collaboration and rebase. A grid that only
+ * `@sheetwrite/core/sync`: saving to your server, collaboration and rebase. A grid that only
  * imports `@sheetwrite/core` never loads this code.
  */
 export {

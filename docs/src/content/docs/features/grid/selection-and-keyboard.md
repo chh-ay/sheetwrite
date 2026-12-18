@@ -61,7 +61,7 @@ grid.setSelection(null);
 
 The `selection` listener runs for each change. `getSelection()` returns the current selection, or `null` when nothing is selected. Call `grid.setSelection(null)` to clear it.
 
-The grid makes its host element focusable (`tabindex="0"`) so that it receives keyboard events.
+The grid makes its element focusable (`tabindex="0"`) so that it receives keyboard events.
 
 [Try it live → Spreadsheet showcase](/showcases/spreadsheet/)
 
@@ -109,7 +109,7 @@ When the grid has focus and is not editing, the keys follow Excel's defaults. Th
 | Shift + any of the above | Extend the selection from its moving corner; the active cell stays. |
 | Enter / Shift + Enter | Move the active cell down / up. Inside a selected range it moves within the range. After a run of Tab moves, Enter goes to the next row in the column where the run started, as in Excel. |
 | Tab / Shift + Tab | Move the active cell right / left, within a selected range. |
-| F6 / Shift + F6 | Move the focus to the next / previous part of the window, as Excel does. In the spreadsheet shell the parts are the ribbon or toolbar, the formula bar, the sheet, the sheet tabs and the status bar, in a cycle. A grid on its own moves the focus out to the page's next / previous control. |
+| F6 / Shift + F6 | Move the focus to the next / previous part of the window, as Excel does. In the full spreadsheet layout (`createSpreadsheetShell`) the parts are the ribbon or toolbar, the formula bar, the sheet, the sheet tabs and the status bar, in a cycle. A grid on its own moves the focus out to the page's next / previous control. |
 | Escape, then Tab / Shift + Tab | Leave the grid for the page's next / previous control. |
 | Ctrl/Cmd + Space / Shift + Space | Select the active cell's column / row. |
 | Ctrl/Cmd + A | Select the current region around the active cell; press again for the whole sheet. |
@@ -199,13 +199,38 @@ grid.setConfig({
 
 Pressing Mod+Shift+O logs the focused cell's row.
 
+## Pick rows with checkboxes
+
+Set `rowSelection: true` to put a checkbox before each row number, for picking records to act on (delete, export, send). The checks are view state apart from the cell selection: clicking a cell keeps them, and they make no undo step.
+
+```ts prelude="core" partial="requires the host and workbook from Full setup" title="Pick rows and read them back"
+const grid = createGrid(host, { workbook, rowSelection: true });
+grid.on("row-selection-change", (e) => console.log(e.rows, e.added, e.removed));
+grid.setSelectedRows([2, 5]);
+console.log(grid.getSelectedRows()); // [2, 5]
+```
+
+- **Rows are sheet rows.** A check stays on its record through a sort, a filter, hidden rows, and rows inserted or deleted above it, and undo puts it back. A deleted row's check goes with it.
+- **The corner box** checks every row, or clears them when some or all are checked. Right-click it (or press Shift+F10 on it) for **Select visible rows**, **Select all rows** and **Clear selection**; **Select visible rows** shows while a filter or hidden rows leave some rows out. `rowSelection: { selectAll: "all" }` makes the corner box check hidden rows too; the default, `"visible"`, checks only the rows the view shows, as Excel's Select Visible Cells does.
+- **An AutoFilter's header row** has no checkbox, and select-all skips it.
+- **On a touch screen** the whole row header is the target, so a tap anywhere on a row's number checks it.
+- **With the keyboard**, Left from the first column moves onto the active row's checkbox. Up and Down move between checkboxes and up to the corner box, Space or Enter toggles, and Right, Tab or Escape go back to the cells. A screen reader names each checkbox "Select row N" and reads its state.
+- **Paged and lazy data** need no loaded rows: select-all on a million rows stores one flag and its exceptions.
+
+| Method | Effect |
+| --- | --- |
+| `getSelectedRows(sheet?)` | The checked sheet rows, ascending. |
+| `setSelectedRows(rows, sheet?)` | Check exactly these sheet rows. |
+| `selectAllRows({ visibleOnly? })` | Check the visible rows, or every row with `visibleOnly: false`; the `selectAll` option sets the default. |
+| `clearRowSelection()` | Uncheck every row on the active sheet. |
+
 ## Options
 
 | `config.keyboard` value | Effect |
 | --- | --- |
 | `true` (default) | The stock bindings in the table above. |
 | `{ bindings }` | Replace the keys of the named actions. Omitted actions keep their defaults; `null` removes an action's keys. |
-| `false` | Turn off all built-in keys. The host handles every key. |
+| `false` | Turn off all built-in keys. Your code handles every key. |
 | `(e, grid) => boolean` | Intercept each keydown before the defaults. Return `true` to consume the key, or `false` to let the built-in handler continue. |
 
 The actions you can rebind are `copy`, `cut`, `paste`, `pasteValues`, `pasteSpecial` (Ctrl/Cmd + Alt + V, and Ctrl + Cmd + V on a Mac), `undo`, `redo`, `find`, `replace`, `clearContents`, `editNote`, `bold` (Ctrl/Cmd + B or 2), `italic` (Ctrl/Cmd + I or 3), `underline` (Ctrl/Cmd + U or 4), `strikethrough` (Ctrl/Cmd + 5), `insertDate` (Ctrl/Cmd + ;), `insertTime` (Ctrl/Cmd + Shift + ;), `selectAll` (Ctrl/Cmd + A), `fillDown` (Ctrl/Cmd + D), `fillRight` (Ctrl/Cmd + R), `toggleFilter` (Ctrl/Cmd + Shift + L), `formatCells` (Ctrl/Cmd + 1), `formatGeneral`, `formatNumber`, `formatTime`, `formatDate`, `formatCurrency`, `formatPercent` and `formatScientific` (Ctrl/Cmd + Shift + ~, 1 to 6), `hideRows` and `unhideRows` (Ctrl/Cmd + 9, with Shift), `hideColumns` and `unhideColumns` (Ctrl/Cmd + 0, with Shift), `insertCells` (Ctrl/Cmd + Shift + = or Ctrl/Cmd and the keypad +), `deleteCells` (Ctrl/Cmd + -), `nextSheet` (Ctrl + Page Down, or with Alt), `previousSheet` (Ctrl + Page Up, or with Alt) and `insertSheet` (Shift + F11). See [KeyboardOptions](/docs/api/core/keyboard-options/) and [KeyShortcut](/docs/api/core/key-shortcut/).

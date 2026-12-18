@@ -8,7 +8,7 @@ use sheetwrite_xlsx::{
     Visibility, Workbook, WorkbookReader, WorkbookWriter, WriteOptions,
 };
 
-fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
+const fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
     Cell {
         address: CellAddress { row, column },
         style: None,
@@ -38,6 +38,10 @@ fn write(events: &[SheetEvent<'_>]) -> sheetwrite_xlsx::Result<Vec<u8>> {
 }
 
 /// Asserts that the first sheet of `package` reads as exactly `expected`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a read error fails the test"
+)]
 fn assert_reads(package: &[u8], expected: &[SheetEvent<'_>]) {
     let mut reader = WorkbookReader::open(package, Limits::DEFAULT).unwrap();
     let mut source = reader.sheet(0).unwrap().unwrap();
@@ -46,7 +50,7 @@ fn assert_reads(package: &[u8], expected: &[SheetEvent<'_>]) {
         assert_eq!(Some(&event), expected.get(next), "event {next}");
         next += 1;
     }
-    assert_eq!(next, expected.len());
+    assert_eq!(next, expected.len(), "events of the sheet");
 }
 
 /// Every kind of value, with the text and numbers that are hardest to write,

@@ -125,11 +125,11 @@ function choose(event: Event) {
 
 ## Readiness and cleanup
 
-The adapter initializes WASM after client mount and destroys its Grid on unmount. `bind:grid` publishes the live handle after readiness; do not use a handle captured before initialization. Import replaces the workbook and data together. This creates a new Grid generation, and `bind:grid` then holds its replacement. Do not call `grid.destroy()` on an adapter-owned Grid.
+The component loads the WebAssembly engine once it is in the page and destroys its Grid on unmount. `bind:grid` holds the grid once it is ready; do not use one you held before. Import replaces the workbook and data together. This creates a new Grid, and `bind:grid` then holds the new one. Do not call `grid.destroy()` on a Grid the component created.
 
-The adapter clears its bound handle before reset. Dispose any host subscriptions or persistence coordinators before attaching them to the replacement. This example attaches none. File controls are disabled during conversion, and unmount aborts the outstanding codec operation.
+The component clears your bound reference to the grid before it replaces the grid. Remove your own subscriptions and persistence coordinators before attaching them to the new grid. This example attaches none. File controls are disabled during conversion, and unmount aborts an import or export in progress.
 
-For SvelteKit, use a client-only route or create this component after client mount. Import the adapter stylesheet once. Keep `workbook` and `data` identities stable between imports so unrelated renders do not reset edits.
+For SvelteKit, use a client-only route or create this component after client mount. Import the adapter stylesheet once. Pass the same `workbook` and `data` objects between imports so other renders do not reset edits.
 
 ## Options and limits
 
@@ -137,9 +137,9 @@ For SvelteKit, use a client-only route or create this component after client mou
 | --- | --- |
 | Import | `fromXlsxTable` reads only the first sheet. Its first row supplies headers. Formula source and workbook formatting are not preserved by table import. |
 | Save | `toXlsxWorkbook` saves the current Grid as a workbook, not only its visible viewport. |
-| Budget | This example accepts 100,000 cells and at most 8 MiB of input. Codec defaults still bound ZIP entries, expanded bytes, XML depth and other resources. |
-| Cancel | Unmount aborts work between bounded codec stages. Cancellation is not an immediate interrupt inside a stage. |
+| Budget | This example accepts 100,000 cells and at most 8 MiB of input. The default XLSX limits still cap ZIP entries, decompressed bytes, XML depth and other resources. |
+| Cancel | Unmount aborts work between the steps of an import or export. A step that has started finishes first. |
 
-Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns an in-memory snapshot; it is not an unbounded-data reader. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Surface its `onWarning` messages when fidelity matters. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
+Import builds the full result in memory. The Blob workbook importer avoids an initial full-file buffer, but still returns the whole snapshot in memory, so it cannot read files of any size. Use [workbook interchange](/docs/import-export/xlsx-export/#workbook-interchange) instead of table import when you must retain sheets, formulas, styles and kept parts. Show its `onWarning` messages when the user must know what a file loses. Resource failures are `XlsxResourceError` values and also satisfy `isSheetwriteError`.
 
-See [adapter lifecycle](/docs/frameworks/lifecycle/) and the [Svelte adapter](/docs/frameworks/svelte/).
+See [grid lifecycle](/docs/frameworks/lifecycle/) and the [Svelte adapter](/docs/frameworks/svelte/).

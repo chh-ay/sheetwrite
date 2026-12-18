@@ -234,6 +234,14 @@
   justify-self: start;
 }
 
+/* Two buttons side by side do not fit "Close and reopen session" on one line
+   on the narrowest phones: there each takes the row. */
+@media (max-width: 22.5rem) {
+  .sw-dbx__controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- collaboration demo: two client panels ---------- */
 
 .sw-clb {
@@ -405,8 +413,10 @@
   rotate: 90deg;
 }
 
-:is(.sw-dbx__diagnostics, .sw-clb__advanced) > summary:hover {
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  :is(.sw-dbx__diagnostics, .sw-clb__advanced) > summary:hover {
+    background: var(--sw-surface-2);
+  }
 }
 
 :is(.sw-dbx__diagnostics, .sw-clb__advanced) > summary:focus-visible {
@@ -414,10 +424,12 @@
   outline-offset: 2px;
 }
 
+/* A column is as wide as the longest control label ("Lose next
+   acknowledgement"), so the groups wrap before a label spills its button. */
 .sw-dbx__diagnostics-body,
 .sw-clb__advanced-body {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: var(--sw-space-4);
   padding: var(--sw-space-3);
   border-top: 1px solid var(--sw-border);
@@ -512,6 +524,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sw-space-1);
+}
+
+/* A client's fault controls are quiet buttons, shown by their text: they
+   take a side padding the row knows, and the row pulls out by it and the
+   border, so their text starts under the heading's. */
+.sw-clb__fault-client > .sw-clb__controls {
+  --sheetwrite-button-padding-x: var(--sw-space-3);
+  margin-inline-start: calc(-1 * (var(--sw-hairline) + var(--sw-space-3)));
 }
 
 .sw-clb__held-count {
@@ -632,13 +652,6 @@
 }
 
 /* ---------- narrower widths ---------- */
-
-@media (max-width: 60rem) {
-  .sw-dbx__diagnostics-body,
-  .sw-clb__advanced-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 
 @media (max-width: 44rem) {
   .sw-clb__workbench {

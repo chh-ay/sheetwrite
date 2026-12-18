@@ -40,6 +40,7 @@ function probe_text(result: ProbeResult | null): string {
   if (result === null) return "Not tried yet.";
   if (result.outcome === "rejected") return `Rejected. Still ${result.stored}.`;
   if (result.outcome === "warned") return `Saved with a warning: ${result.stored}.`;
+  if (result.outcome === "informed") return `Saved with a note: ${result.stored}.`;
   return `Saved: ${result.stored}.`;
 }
 
@@ -210,7 +211,8 @@ export function DataToolsStage(props: DataToolsStageProps) {
               <>
                 Select E2, then <b>Data › Data Validation</b> (on phones:{" "}
                 <b>Data › Data Tools › Data Validation</b>): a whole number between 1 and 250, with
-                a Stop alert. Type 350 in F2 to see Freight's Warning alert.
+                a Stop alert. Type 350 in F2 for Freight's Warning alert, or Lost in D2 for Status's
+                Information alert.
               </>
             }
             label="Open Data Validation on Units"

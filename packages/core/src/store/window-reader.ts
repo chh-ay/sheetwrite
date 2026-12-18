@@ -34,6 +34,9 @@ import {
   KIND_NUMBER,
   KIND_STRING,
   NO_STRING,
+  PERSISTED_SOURCE_FORMULA,
+  PERSISTED_SOURCE_NONE,
+  PERSISTED_SOURCE_REFERENCE,
   CONDITIONAL_GREATER_THAN,
   CONDITIONAL_LESS_THAN,
   CONDITIONAL_EQUAL_NUMBER,
@@ -388,7 +391,7 @@ export class StoreWindowReader {
         string_cells.push(slot);
       }
 
-      if (source_kind === 1) {
+      if (source_kind === PERSISTED_SOURCE_FORMULA) {
         const word_count = Math.ceil(source_length / 4);
         if (cursor + word_count > packed.length) {
           throw new Error("Sheetwrite: truncated persisted formula source");
@@ -413,7 +416,7 @@ export class StoreWindowReader {
 
         formula_offsets.push(offset);
         source_units.push(units);
-      } else if (source_kind === 2) {
+      } else if (source_kind === PERSISTED_SOURCE_REFERENCE) {
         if (source_length !== 3 || cursor + 3 > packed.length) {
           throw new Error("Sheetwrite: invalid persisted reference source");
         }
@@ -434,7 +437,7 @@ export class StoreWindowReader {
 
         reference_offsets.push(offset);
         reference_targets.push(target_sheet, target_row, target_col);
-      } else if (source_kind !== 0 || source_length !== 0) {
+      } else if (source_kind !== PERSISTED_SOURCE_NONE || source_length !== 0) {
         throw new Error("Sheetwrite: invalid persisted source kind");
       }
     }
@@ -1198,8 +1201,8 @@ export class StoreWindowReader {
   /** The number format of a cell's own style, without its column's. */
   private own_number_format(sheet: SheetId, row: number, col: number): string | undefined {
     if (this.sheets.find(sheet) === undefined) return undefined;
-    const [id = 0] = this.wasm.rangeStyleIds(this.sheets.handleOf(sheet), row, col, row, col);
-    return this.styles.get(id).numberFormat;
+    return this.styles.get(this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col))
+      .numberFormat;
   }
 
   private merge_hyperlink_styles(window: StyleOverlayWindow, sheet: SheetId): void {

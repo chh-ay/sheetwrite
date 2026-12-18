@@ -19,7 +19,7 @@ async function artifact(options: QueryEngineOptions): Promise<QueryEngineOptions
   };
 }
 
-/** Node variant of `loadQueryEngine`; it reads the artifact from this package. Sources still come from the host. */
+/** Node variant of `loadQueryEngine`; it reads the artifact from this package. Sources still come from your code. */
 export async function loadQueryEngine(options: QueryEngineOptions = {}): Promise<QueryEngine> {
   return loadWithArtifact(await artifact(options));
 }

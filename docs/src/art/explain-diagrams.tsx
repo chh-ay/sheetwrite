@@ -245,9 +245,10 @@ export function DataGuardsDiagram() {
       text={{
         title: "What the guarded columns do with an edit",
         description:
-          "Each edit to a guarded column is checked before it is stored. Units takes a whole number from 1 to 250, so −5 is rejected. Freight above $200 is saved, with a warning to review it, so $350 lands with a warning. Order ID is locked: only a manager can change it.",
+          "Each edit to a guarded column is checked before it is stored. Status takes a value from its list; Lost is saved with a note. Units takes a whole number from 1 to 250, so −5 is rejected. Freight above $200 is saved, with a warning to review it, so $350 lands with a warning. Order ID is locked: only a manager can change it.",
       }}
       tiles={[
+        { eyebrow: "Status", title: "Lost saved", lines: ["With a note: not on the list"] },
         {
           eyebrow: "Units",
           title: "−5 rejected",

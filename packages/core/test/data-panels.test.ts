@@ -95,7 +95,7 @@ class FakeCommands implements QueryCommands {
   }
 }
 
-async function setup(xlsx_source?: Workbook["xlsxSource"]) {
+async function setup(xlsx_source?: Workbook["xlsxSource"], data_model?: Workbook["dataModel"]) {
   const columns = ["a", "b", "c", "d", "e"].map((key) => ({
     key,
     header: key.toUpperCase(),
@@ -104,6 +104,7 @@ async function setup(xlsx_source?: Workbook["xlsxSource"]) {
   }));
   const workbook: Workbook = {
     ...(xlsx_source === undefined ? {} : { xlsxSource: xlsx_source }),
+    ...(data_model === undefined ? {} : { dataModel: data_model }),
     activeSheet: "s1",
     sheets: [{ id: "s1", name: "Sheet1", rowCount: 20, columns }],
   };
@@ -283,6 +284,70 @@ it("creates, edits and deletes a relationship as single undo steps", async () =>
   expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([created]);
   grid.undo();
   expect(grid.store.getWorkbook().dataModel).toBeUndefined();
+});
+
+it("lists a table only Excel's model holds as read-only with its rows, relates it, and marks it a date table only by a date column", async () => {
+  const stored = {
+    id: "excel-model:Sales_1",
+    name: "Sales",
+    rows: 6,
+    columns: [
+      { id: "Region", name: "Region", type: "text" as const },
+      { id: "Day", name: "Day", type: "date" as const },
+    ],
+    source: { table: "Sales_1" },
+  };
+  const {
+    grid,
+    host,
+    field,
+    press,
+    choose,
+    submit,
+    addTable: add_table,
+    openPanel: open_panel,
+  } = await setup(undefined, { relationships: [], storedTables: [stored] });
+  add_table(table("regions", 3, ["region", "manager"]));
+  await open_panel("Relationships");
+
+  const panel = () => host.querySelector(".sheetwrite-panel")?.textContent ?? "";
+  const sales_row = [...host.querySelectorAll(".sheetwrite-list-row")].find(
+    (row) => row.querySelector(".sheetwrite-list-name")?.textContent === "Sales",
+  );
+  const detail = sales_row?.querySelector(".sheetwrite-list-detail")?.textContent ?? "";
+  expect(detail).toMatch(/read-only/iu);
+  expect(detail).toMatch(/\b6\b/u);
+  choose(field("Data table"), stored.id);
+  choose(field("Key column"), "Region");
+  choose(field("Lookup table"), "regions");
+  choose(field("Key column", 1), "region");
+  submit();
+  expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([
+    {
+      id: "relationship-1",
+      from: { table: stored.id, column: "Region" },
+      to: { table: "regions", column: "region" },
+    },
+  ]);
+
+  const pick = host.querySelector<HTMLButtonElement>('[aria-label="Date table settings of Sales"]');
+  if (pick === null) throw new Error("missing date table settings");
+  press(pick);
+  const save = () => {
+    const button = host.querySelector<HTMLButtonElement>('[data-focus-key="save-date-table"]');
+    if (button === null) throw new Error("missing date table save button");
+    press(button);
+  };
+  // Excel's model types the column: a text column is no date column.
+  choose(field("Date column"), "Region");
+  save();
+  expect(grid.store.getWorkbook().dataModel?.dateTables).toBeUndefined();
+  expect(panel()).toContain("The date column must hold dates.");
+  choose(field("Date column"), "Day");
+  save();
+  expect(grid.store.getWorkbook().dataModel?.dateTables).toEqual([
+    { table: stored.id, column: "Day" },
+  ]);
 });
 
 it("marks a table as a date table by a column of dates and removes the mark, each as one undo step", async () => {

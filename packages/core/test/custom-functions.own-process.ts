@@ -1,6 +1,6 @@
 // `initSheetwrite` gives every grid of this process a host function, which the
 // other suites must not see, so `own-process.test.ts` runs this file alone.
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import {
   analyzeFormula,
@@ -8,10 +8,13 @@ import {
   type FormulaFunction,
   type FormulaFunctionDefinition,
   type FormulaFunctionMetadata,
+  type FormulaResult,
   functionsAddon,
   listFunctions,
+  whenFormulasCalculated,
 } from "../src/functions.js";
 import {
+  type CellAddress,
   createGrid,
   type ExternalLink,
   type Grid,
@@ -26,6 +29,11 @@ import { installCanvasTestStubs } from "../src/testing.js";
 import { makeWorkbook } from "./fixtures.js";
 
 const address = (row: number, col: number) => ({ sheet: "s1", row, col });
+
+/** Longer than the delay before progress shows. */
+const PAST_PROGRESS_DELAY_MS = 450;
+/** Longer than the time progress stays once shown. */
+const PAST_PROGRESS_MIN_MS = 650;
 
 const TAX_RATE: FormulaFunctionMetadata = {
   name: "TaxRate",
@@ -215,8 +223,14 @@ describe("host formula functions", () => {
       define(metadata("FAIL"), () => {
         throw new Error("lookup failed");
       }),
-      // A JavaScript host can return a promise despite the type; it is not a scalar.
-      define(metadata("LATER"), () => Promise.resolve(1) as unknown as number),
+      // A JavaScript host can return any value despite the type; it is not a scalar.
+      define(metadata("OBJECT"), () => ({ answer: 1 }) as unknown as number),
+      define(metadata("NOTFOUND"), () => ({ kind: "error", error: "#N/A" })),
+      // Only the errors Excel's custom functions return are results.
+      define(
+        metadata("LOADING"),
+        () => ({ kind: "error", error: "#GETTING_DATA" }) as unknown as number,
+      ),
     ]).store;
     store.applyTransaction({
       patches: [
@@ -231,7 +245,9 @@ describe("host formula functions", () => {
     set_formula(store, 2, 0, "=ECHO(A1:B2,A1,,1/0)");
     set_formula(store, 2, 1, '=ECHO(A1:B2,A1,,"x")');
     set_formula(store, 3, 0, "=FAIL()");
-    set_formula(store, 3, 1, "=LATER()");
+    set_formula(store, 3, 1, "=OBJECT()");
+    set_formula(store, 0, 2, '=IFNA(NOTFOUND(),"none")');
+    set_formula(store, 1, 2, "=LOADING()");
 
     expect(store.getCell(address(2, 0)).resolved).toBe("#DIV/0!");
     expect(store.getCell(address(2, 1)).resolved).toBe(4);
@@ -246,6 +262,8 @@ describe("host formula functions", () => {
     ]);
     expect(store.getCell(address(3, 0)).resolved).toBe("#VALUE!");
     expect(store.getCell(address(3, 1)).resolved).toBe("#VALUE!");
+    expect(store.getCell(address(0, 2)).resolved).toBe("none");
+    expect(store.getCell(address(1, 2)).resolved).toBe("#VALUE!");
   });
 
   it("list built-in and host metadata in one list and refuse names that are not free", async () => {
@@ -351,6 +369,142 @@ describe("host formula functions", () => {
     }
     set_formula(store, 2, 0, "=A1*2");
     expect(store.getCell(address(2, 0)).resolved).toBe(10);
+  });
+
+  it("show #BUSY! until an async result arrives, then recalculate their dependents with one call per arguments", async () => {
+    const lookups: string[] = [];
+    const prices = new Map<string, PromiseWithResolvers<FormulaResult>>();
+    const price = define(metadata("STOCKPRICE"), (ticker) => {
+      const key = String(ticker);
+      lookups.push(key);
+      const pending = Promise.withResolvers<FormulaResult>();
+      prices.set(key, pending);
+      return pending.promise;
+    });
+    const grid = grid_with([price], 4);
+    const store = grid.store;
+    let changes = 0;
+    store.on("change", () => (changes += 1));
+    store.applyTransaction({
+      patches: [
+        { op: "set", addr: address(0, 0), value: { kind: "literal", value: "AAA" } },
+        { op: "set", addr: address(0, 1), value: { kind: "formula", src: "=STOCKPRICE(A1)" } },
+        { op: "set", addr: address(1, 1), value: { kind: "formula", src: '=STOCKPRICE("AAA")' } },
+        { op: "set", addr: address(2, 1), value: { kind: "formula", src: "=B1*2" } },
+        { op: "set", addr: address(3, 1), value: { kind: "formula", src: '=STOCKPRICE("ZZZ")' } },
+      ],
+    });
+
+    expect(store.getCell(address(0, 1)).resolved).toBe("#BUSY!");
+    expect(store.getCell(address(2, 1)).resolved).toBe("#BUSY!");
+    expect(lookups).toEqual(["AAA", "ZZZ"]);
+
+    changes = 0;
+    prices.get("AAA")?.resolve(21);
+    prices.get("ZZZ")?.resolve({ kind: "error", error: "#N/A" });
+    await whenFormulasCalculated(store);
+
+    expect(changes).toBe(1);
+    expect(store.getCell(address(0, 1)).resolved).toBe(21);
+    expect(store.getCell(address(1, 1)).resolved).toBe(21);
+    expect(store.getCell(address(2, 1)).resolved).toBe(42);
+    expect(store.getCell(address(3, 1)).resolved).toBe("#N/A");
+
+    // A settled result serves later formulas with the same arguments.
+    set_formula(store, 3, 0, '=STOCKPRICE("AAA")+1');
+    expect(store.getCell(address(3, 0)).resolved).toBe(22);
+    expect(lookups).toEqual(["AAA", "ZZZ"]);
+
+    // A rejected call shows #VALUE!, as in Excel.
+    set_formula(store, 3, 1, '=STOCKPRICE("BAD")');
+    prices.get("BAD")?.reject(new Error("offline"));
+    await whenFormulasCalculated(store);
+    expect(store.getCell(address(3, 1)).resolved).toBe("#VALUE!");
+  });
+
+  it("abort a call once no cell waits for it, and give a cancelable call its cell", async () => {
+    const calls: { ticker: FormulaArgument; signal: AbortSignal; cell: CellAddress | null }[] = [];
+    const quote: FormulaFunctionDefinition = {
+      metadata: metadata("QUOTE"),
+      cancelable: true,
+      implementation: ({ signal, cell }, ticker) => {
+        calls.push({ ticker, signal, cell });
+        return Promise.withResolvers<FormulaResult>().promise;
+      },
+    };
+    const grid = grid_with([quote], 4);
+    const store = grid.store;
+    store.applyTransaction({
+      patches: [
+        { op: "set", addr: address(0, 0), value: { kind: "literal", value: "AAA" } },
+        { op: "set", addr: address(0, 1), value: { kind: "formula", src: "=QUOTE(A1)" } },
+        { op: "set", addr: address(1, 1), value: { kind: "formula", src: '=QUOTE("KEEP")' } },
+        { op: "set", addr: address(2, 1), value: { kind: "formula", src: '=QUOTE("GONE")' } },
+      ],
+    });
+    const [first, kept, gone] = calls;
+    expect(first?.cell).toEqual(address(0, 1));
+
+    // New arguments start a new call and abort the one nothing waits for.
+    store.applyTransaction({
+      patches: [{ op: "set", addr: address(0, 0), value: { kind: "literal", value: "BBB" } }],
+    });
+    expect(calls.at(-1)?.ticker).toBe("BBB");
+    expect(first?.signal.aborted).toBe(true);
+
+    // A cleared formula no longer waits.
+    store.applyTransaction({
+      patches: [{ op: "set", addr: address(2, 1), value: { kind: "literal", value: null } }],
+    });
+    expect(gone?.signal.aborted).toBe(true);
+    expect(kept?.signal.aborted).toBe(false);
+
+    grid.destroy();
+    expect(kept?.signal.aborted).toBe(true);
+    expect(calls.at(-1)?.signal.aborted).toBe(true);
+  });
+
+  it("show their running calls as the grid's progress, whose Cancel aborts them until they calculate again", async () => {
+    const calls: { ticker: FormulaArgument; signal: AbortSignal }[] = [];
+    const quote: FormulaFunctionDefinition = {
+      metadata: metadata("QUOTE"),
+      cancelable: true,
+      implementation: ({ signal }, ticker) => {
+        calls.push({ ticker, signal });
+        return Promise.withResolvers<FormulaResult>().promise;
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      const grid = grid_with([quote], 4);
+      const store = grid.store;
+      store.applyTransaction({
+        patches: [
+          { op: "set", addr: address(0, 1), value: { kind: "formula", src: '=QUOTE("AAA")' } },
+          { op: "set", addr: address(1, 1), value: { kind: "formula", src: '=QUOTE("BBB")' } },
+          { op: "set", addr: address(2, 1), value: { kind: "formula", src: "=B1+1" } },
+        ],
+      });
+      await Promise.resolve();
+      vi.advanceTimersByTime(PAST_PROGRESS_DELAY_MS);
+      const pill = () => document.querySelector<HTMLElement>(".sheetwrite-progress-pill");
+      expect(pill()?.hasAttribute("data-indeterminate")).toBe(true);
+
+      pill()?.querySelector<HTMLElement>(".sheetwrite-progress-cancel")?.click();
+      await whenFormulasCalculated(store);
+      expect(calls.map((call) => call.signal.aborted)).toEqual([true, true]);
+      expect(store.getCell(address(0, 1)).resolved).toBe("#VALUE!");
+      expect(store.getCell(address(2, 1)).resolved).toBe("#VALUE!");
+      vi.advanceTimersByTime(PAST_PROGRESS_MIN_MS);
+      expect(pill()).toBeNull();
+
+      // A cancelled call is not kept: the formula entered again calls the host again.
+      set_formula(store, 0, 1, '=QUOTE("AAA")');
+      expect(calls.map((call) => call.ticker)).toEqual(["AAA", "BBB", "AAA"]);
+      expect(store.getCell(address(0, 1)).resolved).toBe("#BUSY!");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stay on the live engine store when a memory release aborts", async () => {

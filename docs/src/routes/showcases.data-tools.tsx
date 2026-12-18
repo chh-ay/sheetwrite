@@ -32,8 +32,9 @@ import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 export const Route = createFileRoute("/showcases/data-tools")({
   head: () => ({
     meta: pageMeta(
-      "Data tools: filter, guard and sort — Sheetwrite showcases",
-      "Filter and organize 4,800 dispatch orders with validation, protected ranges, row groups and live Grid event receipts. Sort orders in place as Excel does, or sort only the view, with the Sort dialog and undo.",
+      "Filter, sort and validate — Sheetwrite showcases",
+      "Filter 4,800 orders with Excel's AutoFilter, check entries with Stop, Warning and Information alerts, lock a column, and sort in the cells as Excel does or only on screen.",
+      "/showcases/data-tools/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
@@ -59,16 +60,16 @@ function DataToolsShowcase() {
     <NoHydration>
       <ShowcaseTabsPage
         id="data-tools"
-        label="Data tools"
+        label="Filter, sort and validate"
         tabs={[
           {
             id: "filter",
-            label: "Filter and guard",
-            title: "Filter the work, guard the data",
+            label: "Filter and validate",
+            title: "Filter the orders, check what goes in",
             task: (
               <>
-                Narrow {DATA_ROWS.toLocaleString("en")} dispatch orders with filters, groups and
-                hidden rows, then try edits that the rules reject, warn about or lock.
+                Filter {DATA_ROWS.toLocaleString("en")} delivery orders, then group and hide rows.
+                Then try edits that a rule stops, warns about, notes or locks.
               </>
             ),
             facts: [
@@ -87,7 +88,7 @@ function DataToolsShowcase() {
               <ShowcaseSection
                 id="data-rules"
                 figure={<DataGuardsDiagram />}
-                title="What the guarded columns do"
+                title="What each rule does"
               >
                 <ul>
                   <For each={RULE_PROBES}>
@@ -130,8 +131,8 @@ function DataToolsShowcase() {
             title: "Sort the cells, or just the view",
             task: (
               <>
-                Sort {ORDER_COUNT} orders in place, as Excel does, or for the view only. Then check
-                what the formulas on the Watch sheet read.
+                Sort {ORDER_COUNT} orders in the cells, as Excel does, or only on screen. The
+                formulas on the Watch sheet show the difference.
               </>
             ),
             facts: [

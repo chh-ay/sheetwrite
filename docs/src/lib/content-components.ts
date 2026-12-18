@@ -1,6 +1,7 @@
-import { ICON_ID_PREFIX } from "../icons/icon-href.js";
+import { ICON_SPRITE_PATH } from "../icons/icon-href.js";
 import type { IconName } from "../icons/icon-names.js";
 import { element, type HastNode } from "./build-hast.js";
+import { type GlyphName, glyphMarkup, isGlyphName } from "./glyphs.js";
 import { captionParts, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.js";
 import {
   LATEST_RELEASE,
@@ -13,9 +14,11 @@ import {
 
 /**
  * Content components for MDX pages: Steps,
- * Card and CardGroup, Note, Tip, Warning, Info, Check and Danger, Tabs and
- * CodeGroup, Accordion, Frame, Badge, Tooltip and Update, plus the figure
- * kit's Screenshot, Diagram, Annotated and Compare.
+ * Card and CardGroup, Related, Note, Tip, Warning, Info, Check, Danger and
+ * Excel, Tabs and CodeGroup, Accordion, Frame, Badge, Tooltip and Update,
+ * a release's Highlights, an upgrade guide's Change, Why, ChangeTable and
+ * UntypedChanges,
+ * plus the figure kit's Screenshot, Diagram, Annotated and Compare.
  *
  * Pages write them as JSX. This rehype plugin turns each into static HTML at
  * build time, so a page carries its markup and no component code. Tabs and
@@ -50,6 +53,7 @@ export const CONTENT_COMPONENTS = {
   Info: ["title"],
   Check: ["title"],
   Danger: ["title"],
+  Excel: ["title", "glyph"],
   Tabs: ["sync"],
   Tab: ["title"],
   CodeGroup: ["sync"],
@@ -64,6 +68,12 @@ export const CONTENT_COMPONENTS = {
   Tooltip: ["tip", "headline", "href"],
   Update: ["version", "tags"],
   LiveGrid: ["name", "height", "label", "caption"],
+  Related: ["pages"],
+  Highlights: ["pictures"],
+  Change: ["title", "id", "who", "area", "typed", "todo", "search"],
+  Why: [],
+  ChangeTable: [],
+  UntypedChanges: [],
 } as const satisfies Record<string, readonly string[]>;
 
 type ComponentName = keyof typeof CONTENT_COMPONENTS;
@@ -83,6 +93,8 @@ export const CALLOUTS = {
   Check: { tone: "tip", title: "Done", icon: "check" },
   Warning: { tone: "warning", title: "Warning", icon: "warning" },
   Danger: { tone: "danger", title: "Caution", icon: "danger" },
+  /** Where Sheetwrite does what Excel does, so a reader who knows Excel knows this too. */
+  Excel: { tone: "excel", title: "As in Excel", icon: "sheet" },
 } as const satisfies Record<string, CalloutTone>;
 
 /** Badge colours, each mapped to a design-system tone. */
@@ -152,7 +164,10 @@ function attribute(node: ContentNode, name: string): string | undefined {
   const found = node.attributes?.find((item) => item.name === name);
   if (found === undefined) return undefined;
   if (found.value === null || found.value === undefined) return "true";
-  return typeof found.value === "string" ? found.value : found.value.value.trim();
+  if (typeof found.value === "string") return found.value;
+  // A `{"…"}` string expression, for text a quoted attribute cannot hold.
+  const expression = found.value.value.trim();
+  return expression.startsWith('"') ? (JSON.parse(expression) as string) : expression;
 }
 
 function required(node: ContentNode, name: string): string {
@@ -174,14 +189,27 @@ function list_attribute(node: ContentNode, name: string): string[] {
     .filter(Boolean);
 }
 
-/** A sprite icon, drawn by the page's inline symbol sheet. */
+/** A sprite icon: a reference to its symbol in the site's sprite file. */
 export function spriteIcon(name: string, size: "sm" | "md" | "lg" = "sm"): ContentNode {
-  return element("svg", [element("use", [], { href: `#${ICON_ID_PREFIX}${name}` })], {
+  return element("svg", [element("use", [], { href: `${ICON_SPRITE_PATH}#${name}` })], {
     className: ["sw-icon"],
     dataSize: size,
     ariaHidden: "true",
     focusable: "false",
   });
+}
+
+/** A product glyph (lib/glyphs.ts) as static HTML, decorative like `spriteIcon`. */
+export function glyphElement(name: GlyphName): ContentNode {
+  const markup = glyphMarkup(name);
+  if (markup.kind === "sprite") {
+    return element("svg", [element("use", [], { href: markup.href })], {
+      className: ["sw-glyph"],
+      ariaHidden: "true",
+      focusable: "false",
+    });
+  }
+  return element("span", [], { className: ["sw-glyph"], ariaHidden: "true", style: markup.style });
 }
 
 /** The anchor of a heading or entry, as rehype-slug would make it. */
@@ -194,18 +222,30 @@ export function anchorOf(value: string): string {
 }
 
 /**
- * A static callout: the tone's icon beside the body,
- * with a title line only when the page gives one. The tone's name labels it
- * for assistive technology.
+ * A static callout: the tone's icon in a gutter, like a row header, beside
+ * the tone's name and the body, with a title line only when the page gives
+ * one. The tone's name labels it for assistive technology. A `glyph`, the
+ * command an As in Excel note is about, stands in the gutter for the icon.
  */
-export function callout(tone: CalloutTone, body: HastNode[], title?: string): HastNode {
+export function callout(
+  tone: CalloutTone,
+  body: HastNode[],
+  options: { readonly title?: string; readonly glyph?: GlyphName } = {},
+): HastNode {
+  const { title, glyph } = options;
+  // A core glyph is a mask, which would clip a frame of its own: its cell frames it.
+  const mark =
+    glyph === undefined
+      ? spriteIcon(tone.icon, "md")
+      : element("span", [glyphElement(glyph)], { className: ["sw-callout__cell"] });
   return element(
     "aside",
     [
-      spriteIcon(tone.icon, "md"),
+      element("span", [mark], { className: ["sw-callout__gutter"] }),
       element(
         "div",
         [
+          element("p", [text(tone.title)], { className: ["sw-callout__tone"], ariaHidden: "true" }),
           ...(title === undefined
             ? []
             : [element("p", [text(title)], { className: ["sw-callout__title"] })]),
@@ -216,6 +256,16 @@ export function callout(tone: CalloutTone, body: HastNode[], title?: string): Ha
     ],
     { className: ["sw-callout"], dataTone: tone.tone, ariaLabel: title ?? tone.title },
   );
+}
+
+/** `<Excel glyph>`: the glyph of the command the note is about. Other callouts keep their icon. */
+function callout_glyph(node: ContentNode): GlyphName | undefined {
+  const name = attribute(node, "glyph");
+  if (name === undefined) return undefined;
+  if (node.name !== "Excel") throw new Error(`<${node.name}> takes no glyph; only <Excel> does`);
+  if (!isGlyphName(name))
+    throw new Error(`<Excel glyph="${name}"> is not a glyph in lib/glyphs.ts`);
+  return name;
 }
 
 function steps(node: ContentNode): ContentNode {
@@ -626,24 +676,374 @@ function annotated(node: ContentNode): ContentNode {
   );
 }
 
-/** Two panes side by side, labelled; they stack on narrow screens. */
+/**
+ * Two panes, labelled. Two blocks are the two panes; with more, a `---` line
+ * between them splits the before blocks from the after blocks, such as an
+ * install command and the code under it. Code panes read as a diff: the
+ * before above the after, each label the title bar of its code, as "0.7 ·
+ * before" and "0.8.0 · after".
+ */
 function compare(node: ContentNode): ContentNode {
   const labels = [attribute(node, "before") ?? "Before", attribute(node, "after") ?? "After"];
-  const panes = (node.children ?? []).filter(
+  const blocks = (node.children ?? []).filter(
     (child) => child.type === "element" || child.type === "mdxJsxFlowElement",
   );
-  if (panes.length !== 2) throw new Error("<Compare> holds exactly two blocks: before, then after");
+  const split = blocks.findIndex((child) => child.tagName === "hr");
+  const groups =
+    split === -1
+      ? blocks.map((block) => [block])
+      : [blocks.slice(0, split), blocks.slice(split + 1)];
+  if (groups.length !== 2 || groups.some((group) => group.length === 0)) {
+    throw new Error(
+      "<Compare> holds two blocks, or blocks split by a --- line: before, then after",
+    );
+  }
+  const is_code = groups.flat().every((block) => block.tagName === "pre");
+  const sides = ["before", "after"] as const;
+  const panes = groups.map((group) =>
+    group.length === 1
+      ? (group[0] as ContentNode)
+      : element("div", group, { className: ["sw-compare__stack"] }),
+  );
   return element(
     "div",
     panes.map((pane, index) =>
       element(
         "div",
-        [element("p", [text(labels[index] ?? "")], { className: ["sw-compare__label"] }), pane],
-        { className: ["sw-compare__pane"], dataSide: index === 0 ? "before" : "after" },
+        [
+          element(
+            "p",
+            [
+              text(labels[index] ?? ""),
+              ...(is_code
+                ? [
+                    element("span", [text(` · ${sides[index]}`)], {
+                      className: ["sw-compare__side"],
+                    }),
+                  ]
+                : []),
+            ],
+            { className: ["sw-compare__label"] },
+          ),
+          pane,
+        ],
+        { className: ["sw-compare__pane"], dataSide: sides[index] },
       ),
     ),
-    { className: ["sw-compare"] },
+    { className: ["sw-compare"], ...(is_code ? { dataKind: "code" } : {}) },
   );
+}
+
+/** The class `renderSectionCards` (section-cards.ts) fills with the related pages' rows. */
+export const RELATED_CLASS = "sw-related";
+
+/**
+ * `<Related pages={[…]} />`: links to the pages to read next. Each row's
+ * title and text are the page's own sidebar label and description, filled in
+ * by `renderSectionCards`, so a renamed page needs no edit here.
+ */
+function related(node: ContentNode): ContentNode {
+  const pages = list_attribute(node, "pages");
+  if (pages.length === 0) throw new Error("<Related> needs a pages list");
+  return element("div", [], { className: [RELATED_CLASS], dataPages: pages.join(" ") });
+}
+
+/**
+ * A highlight's picture: a capture from the screenshot script, or `null`
+ * for a highlight that has no view to show, such as speed or an API.
+ */
+interface HighlightPicture {
+  readonly shot: string;
+  readonly alt: string;
+  readonly size?: ShotSize;
+}
+
+/** The width of a highlight's picture: the full column for the first, half for the rest. */
+const LEAD_HIGHLIGHT_SIZES = "(max-width: 48rem) 100vw, 46rem";
+const HIGHLIGHT_SIZES = "(max-width: 40rem) 100vw, 23rem";
+
+/**
+ * `<Highlights pictures={[…]}>` around a release's list of highlights: each
+ * item, a bold title and one paragraph, becomes a card with the picture at
+ * the same position in `pictures`. The text stays the list's own, so the
+ * release notes are written once; the first card spans the row.
+ */
+function highlights(node: ContentNode): ContentNode {
+  const list = (node.children ?? []).find((child) => child.tagName === "ul");
+  if (list === undefined) throw new Error("<Highlights> wraps a bulleted list");
+  const items = (list.children ?? []).filter((child) => child.tagName === "li");
+  const pictures = JSON.parse(required(node, "pictures")) as (HighlightPicture | null)[];
+  if (pictures.length !== items.length) {
+    throw new Error(`<Highlights> has ${items.length} items and ${pictures.length} pictures`);
+  }
+  const cards = items.map((item, index) => {
+    const content = unwrap_paragraph(item.children ?? []);
+    const [first, ...rest] = content;
+    if (first?.tagName !== "strong") {
+      throw new Error("Each highlight starts with its title in bold");
+    }
+    const picture = pictures[index] ?? null;
+    const shots =
+      picture === null
+        ? []
+        : [
+            {
+              ...themed_shots(
+                picture.shot,
+                picture.alt,
+                picture.size ?? "highlight",
+                index === 0 ? LEAD_HIGHLIGHT_SIZES : HIGHLIGHT_SIZES,
+              ),
+              properties: { className: ["sw-shots", "sw-highlight__shot"] },
+            },
+          ];
+    return element(
+      "li",
+      [
+        ...shots,
+        // The list's bold title ends in a period; the card's heading does not.
+        element(
+          "h3",
+          (first.children ?? []).map((child) =>
+            child.type === "text" ? text((child.value ?? "").replace(/\.\s*$/, "")) : child,
+          ),
+          {
+            className: ["sw-highlight__title"],
+          },
+        ),
+        element("p", rest, { className: ["sw-highlight__body"] }),
+      ],
+      { className: picture === null ? ["sw-highlight", "sw-highlight--text"] : ["sw-highlight"] },
+    );
+  });
+  return element("ul", cards, { className: ["sw-highlights"] });
+}
+
+/** One breaking change as the upgrade checklist lists it. */
+interface ChangeEntry {
+  readonly id: string;
+  readonly title: string;
+  /** Where the change is: one of `CHANGE_AREAS`. */
+  readonly area: ChangeArea;
+  /** Whether a type check finds the code that the change reaches. */
+  readonly typed: boolean;
+  /** What to do, in one short line. */
+  readonly todo: string;
+}
+
+/**
+ * The parts of Sheetwrite an upgrade guide groups its changes by, in the
+ * order its table lists them; each is also a section heading of the guide.
+ */
+const CHANGE_AREAS = {
+  install: "Installing and the engine",
+  api: "Grid and document API",
+  values: "Formulas and values",
+  styling: "Styling",
+  sync: "Sync and storage",
+} as const;
+
+type ChangeArea = keyof typeof CHANGE_AREAS;
+
+function area_of(node: ContentNode, title: string): ChangeArea {
+  const area = required(node, "area");
+  if (!Object.hasOwn(CHANGE_AREAS, area)) {
+    throw new Error(
+      `<Change title="${title}"> area "${area}" is one of ${Object.keys(CHANGE_AREAS).join(", ")}`,
+    );
+  }
+  return area as ChangeArea;
+}
+
+function typed_of(node: ContentNode, title: string): boolean {
+  const typed = required(node, "typed");
+  if (typed !== "yes" && typed !== "no") {
+    throw new Error(`<Change title="${title}"> typed is "yes" or "no"`);
+  }
+  return typed === "yes";
+}
+
+/**
+ * `<Change title who search>`: one breaking change of an upgrade guide as a
+ * card. The body says what changed; `<Why>` says why; a `<Compare>` shows
+ * the code before and after; `search` lists what to look for in your code to
+ * tell whether the change reaches it, and `who` says whom it reaches.
+ */
+function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
+  const title = required(node, "title");
+  const who = required(node, "who");
+  // The id rehype-slug gives the same heading, so links to it keep working.
+  const id =
+    attribute(node, "id") ??
+    title
+      .toLowerCase()
+      .replace(/[^\p{Letter}\p{Mark}\p{Number}\p{Connector_Punctuation} -]/gu, "")
+      .replaceAll(" ", "-");
+  const search = list_attribute(node, "search");
+  entries.push({
+    id,
+    title,
+    area: area_of(node, title),
+    typed: typed_of(node, title),
+    todo: required(node, "todo"),
+  });
+  const body = node.children ?? [];
+  const why = body.filter((child) => child.name === "Why");
+  // Compare renders before its Change (the tree is visited children first).
+  const compares = body.filter((child) => {
+    const classes = child.properties?.className;
+    return Array.isArray(classes) && classes.includes("sw-compare");
+  });
+  const what = body.filter((child) => !why.includes(child) && !compares.includes(child));
+  const section = (label: string, children: ContentNode[], modifier: string) =>
+    element(
+      "div",
+      [
+        element("p", [text(label)], { className: ["sw-change__label"] }),
+        element("div", children, { className: ["sw-change__content"] }),
+      ],
+      { className: ["sw-change__part", `sw-change__part--${modifier}`] },
+    );
+  return element(
+    "section",
+    [
+      element(
+        "header",
+        [
+          element("h3", caption_nodes(title), { className: ["sw-change__title"], id }),
+          element("p", caption_nodes(who), { className: ["sw-change__who"] }),
+        ],
+        { className: ["sw-change__head"] },
+      ),
+      section("What changed", what, "what"),
+      ...(why.length === 0
+        ? []
+        : [
+            section(
+              "Why",
+              why.flatMap((child) => child.children ?? []),
+              "why",
+            ),
+          ]),
+      ...compares,
+      ...(search.length === 0
+        ? []
+        : [
+            section(
+              "Are you affected?",
+              [
+                element(
+                  "p",
+                  [
+                    text(
+                      search.length === 1
+                        ? "Yes, if your code has "
+                        : "Yes, if your code has any of ",
+                    ),
+                    ...search.flatMap((term, index) => [
+                      ...(index === 0 ? [] : [text(index === search.length - 1 ? " or " : ", ")]),
+                      element("code", [text(term)], {}),
+                    ]),
+                    text("."),
+                  ],
+                  {},
+                ),
+              ],
+              "affected",
+            ),
+          ]),
+    ],
+    { className: ["sw-change"], ariaLabelledBy: id },
+  );
+}
+
+/** A change's title as a link to its section. */
+function change_link(entry: ChangeEntry): ContentNode {
+  return element("a", caption_nodes(entry.title), { href: `#${entry.id}` });
+}
+
+/**
+ * `<ChangeTable />`: every breaking change on the page in one table, grouped
+ * by area: what changed, as a link to its section; what to do; and whether
+ * a type check finds it. On phones each row stacks (release.css).
+ */
+function change_table(entries: readonly ChangeEntry[]): ContentNode {
+  if (entries.length === 0) throw new Error("<ChangeTable /> needs <Change> sections on its page");
+  const head = element(
+    "thead",
+    [
+      element(
+        "tr",
+        ["What changed", "What to do", "Caught by TypeScript"].map((label) =>
+          element("th", [text(label)], { scope: "col" }),
+        ),
+      ),
+    ],
+    {},
+  );
+  const groups = Object.entries(CHANGE_AREAS).flatMap(([area, label]) => {
+    const rows = entries.filter((entry) => entry.area === area);
+    if (rows.length === 0) return [];
+    return [
+      element(
+        "tbody",
+        [
+          element("tr", [element("th", [text(label)], { colSpan: 3, scope: "rowgroup" })], {
+            className: ["sw-change-table__area"],
+          }),
+          ...rows.map((entry) =>
+            element(
+              "tr",
+              [
+                element("th", [change_link(entry)], { scope: "row" }),
+                element("td", caption_nodes(entry.todo), { dataLabel: "What to do" }),
+                element("td", [text(entry.typed ? "Yes" : "No")], {
+                  dataLabel: "Caught by TypeScript",
+                }),
+              ],
+              {},
+            ),
+          ),
+        ],
+        {},
+      ),
+    ];
+  });
+  return element(
+    "div",
+    [element("table", [head, ...groups], { className: ["sw-change-table__table"] })],
+    {
+      className: ["sw-change-table"],
+    },
+  );
+}
+
+/**
+ * `<UntypedChanges />`: the page's changes that a type check does not catch,
+ * as links grouped by area, so the reader skips the areas they don't use.
+ */
+function untyped_changes(entries: readonly ChangeEntry[]): ContentNode {
+  const untyped = entries.filter((entry) => !entry.typed);
+  if (untyped.length === 0) throw new Error("<UntypedChanges /> found no change that is not typed");
+  const groups = Object.entries(CHANGE_AREAS).flatMap(([area, label]) => {
+    const in_area = untyped.filter((entry) => entry.area === area);
+    if (in_area.length === 0) return [];
+    return [
+      element("dt", [text(label)], {}),
+      element(
+        "dd",
+        [
+          element(
+            "ul",
+            in_area.map((entry) => element("li", [change_link(entry)], {})),
+            {},
+          ),
+        ],
+        {},
+      ),
+    ];
+  });
+  return element("dl", groups, { className: ["sw-untyped-changes"] });
 }
 
 function badge(node: ContentNode): ContentNode {
@@ -766,6 +1166,8 @@ const STATIC: Partial<Record<ComponentName, (node: ContentNode) => ContentNode>>
   Badge: badge,
   Tooltip: tooltip,
   Update: update,
+  Related: related,
+  Highlights: highlights,
 };
 
 const jsx_attribute = (name: string, value: string): JsxAttribute => ({
@@ -854,6 +1256,9 @@ function runtime_import({
 /** The figure kit's stylesheet: frames, screenshots, diagrams and comparisons. */
 export const FIGURES_STYLESHEET = "/src/styles/content/figures.css";
 
+/** Release notes' highlights and an upgrade guide's change sections and table. */
+const RELEASE_STYLESHEET = "/src/styles/content/release.css";
+
 /**
  * Components whose styles most pages never need, each with its stylesheet
  * (from the docs root). A page that uses one exports the stylesheet's URL in
@@ -868,7 +1273,10 @@ const PAGE_STYLESHEETS: Partial<Record<ComponentName, string>> = {
   Annotated: FIGURES_STYLESHEET,
   Compare: FIGURES_STYLESHEET,
   Update: "/src/styles/content/update.css",
-  LiveGrid: "/src/styles/content/live-grid.css",
+  Highlights: RELEASE_STYLESHEET,
+  Change: RELEASE_STYLESHEET,
+  ChangeTable: RELEASE_STYLESHEET,
+  UntypedChanges: RELEASE_STYLESHEET,
 };
 
 /**
@@ -981,6 +1389,37 @@ function release_strip(href: string): ContentNode[] {
   ];
 }
 
+/** `data-caption` → `dataCaption`, the property name hast gives an attribute. */
+function property_name(attribute_name: string): string {
+  if (attribute_name === "class") return "className";
+  if (attribute_name === "for") return "htmlFor";
+  return attribute_name.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
+
+/**
+ * An HTML element an MDX page writes, such as `<div class="sw-grid-result">`,
+ * as the hast element a Markdown page's raw HTML becomes, so the plugins that
+ * read class names (grid results, section cards) see both alike. An element
+ * with an `{expression}` attribute stays JSX.
+ */
+function static_html(node: ContentNode): ContentNode | undefined {
+  if (node.type !== "mdxJsxFlowElement" && node.type !== "mdxJsxTextElement") return undefined;
+  if (typeof node.name !== "string" || !/^[a-z][a-z0-9]*$/.test(node.name)) return undefined;
+  const properties: Record<string, string | string[] | boolean> = {};
+  for (const item of node.attributes ?? []) {
+    if (item.type !== "mdxJsxAttribute") return undefined;
+    if (item.value === null || item.value === undefined) {
+      properties[property_name(item.name)] = true;
+    } else if (typeof item.value === "string") {
+      properties[property_name(item.name)] =
+        item.name === "class" ? item.value.split(/\s+/).filter(Boolean) : item.value;
+    } else {
+      return undefined;
+    }
+  }
+  return element(node.name, node.children ?? [], properties);
+}
+
 function is_component(node: ContentNode): node is ContentNode & { name: ComponentName } {
   return (
     (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") &&
@@ -998,9 +1437,12 @@ export function contentComponents() {
   return (tree: ContentNode, file: { path?: string }): void => {
     const used = new Set<RuntimeComponent>();
     const sheets = new Set<string>();
+    const changes: ChangeEntry[] = [];
+    // Filled once every Change on the page is known.
+    const change_lists: { node: ContentNode; render: typeof change_table }[] = [];
     const visit = (node: ContentNode): ContentNode => {
       if (node.children !== undefined) node.children = node.children.map(visit);
-      if (!is_component(node)) return node;
+      if (!is_component(node)) return static_html(node) ?? node;
       const sheet = PAGE_STYLESHEETS[node.name];
       if (sheet !== undefined) sheets.add(sheet);
       // A card's screenshot swaps with the theme, as figure screenshots do.
@@ -1020,12 +1462,27 @@ export function contentComponents() {
         return node;
       }
       const tone = node.name in CALLOUTS ? CALLOUTS[node.name as keyof typeof CALLOUTS] : undefined;
-      if (tone !== undefined) return callout(tone, node.children ?? [], attribute(node, "title"));
+      if (tone !== undefined) {
+        return callout(tone, node.children ?? [], {
+          title: attribute(node, "title"),
+          glyph: callout_glyph(node),
+        });
+      }
+      if (node.name === "Change") return change(node, changes);
+      if (node.name === "ChangeTable" || node.name === "UntypedChanges") {
+        const placeholder = element("div", [], {});
+        change_lists.push({
+          node: placeholder,
+          render: node.name === "ChangeTable" ? change_table : untyped_changes,
+        });
+        return placeholder;
+      }
       const render = STATIC[node.name];
-      // Step renders inside Steps.
+      // Step renders inside Steps, and Why inside Change.
       return render === undefined ? node : render(node);
     };
     visit(tree);
+    for (const { node, render } of change_lists) Object.assign(node, render(changes));
     const imports = [...used].map((name) => runtime_import(RUNTIME_MODULES[name]));
     const styles = sheets.size === 0 ? [] : [stylesheets_export([...sheets])];
     const version = RELEASE_POST.exec(file.path ?? "")?.[1];

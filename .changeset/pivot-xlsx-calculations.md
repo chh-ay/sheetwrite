@@ -1,6 +1,0 @@
----
-"@sheetwrite/xlsx": minor
-"@sheetwrite/core": patch
----
-
-XLSX import and export keep a pivot's grouped fields, every Show Values As calculation, calculated fields and sorts by value as a native PivotTable, so a file from Excel opens with the same pivot and saves back as one. Date groupings (years, quarters, months, days, runs of days, hours, minutes, seconds) and number ranges are written as Excel's `fieldGroup` with `rangePr` and its items; a grouping that names its source field is that field's own, as Excel's Group Field makes it. Group Selections are written with `discretePr`. Show Values As writes its base field and base item, (previous) and (next) included, and Excel 2010's calculations (% of Parent Row, Column or Total, % Running Total In and the ranks) as an `x14:dataField`, so those pivots no longer stay in Sheetwrite metadata. Calculated fields are cache fields with a `formula`, a sort by value an `autoSortScope` that names the value field and the item it sorts in, and each written cache carries the x14 `pivotCacheId` that slicer caches name. Pivots the reader could not map before for these reasons now import as definitions; a pivot whose grouped items Excel lists in a manual order still stays an opaque part.

@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+
+import { engineFile, familyFile } from "#engine-files";
 
 import { createFamilyLoader, FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
-import { createLoader } from "./loader-state.mjs";
+import { createLoader, engineModulesOf } from "./loader-state.mjs";
 import init, { initSync } from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
@@ -22,23 +23,23 @@ export { FAMILY_BITS, FAMILY_NAMES } from "./families.mjs";
  * than the read itself.
  */
 function read_bundled_engine() {
-  return readFileSync(new URL("./pkg/sheetwrite_wasm_bg.wasm", import.meta.url));
+  return readFileSync(engineFile());
+}
+
+/** One family module's bytes. @param {string} name */
+function read_family(name) {
+  return readFileSync(familyFile(name));
 }
 
 /**
- * One family module's bytes. The path is built at run time on purpose: a
- * server bundle, such as Next's, rewrites a literal `new URL()` of a `.wasm`
- * file to its public asset path, which is no file on the server.
- * @param {string} name
+ * The family modules a host compiled and handed over with the engine; they replace reading each file.
+ * @type {Readonly<Record<string, WebAssembly.Module>> | undefined}
  */
-function read_family(name) {
-  const file = `./pkg/families/${name}.wasm`;
-  return readFileSync(fileURLToPath(new URL(file, import.meta.url).href));
-}
+let handed_over;
 
 export const families = createFamilyLoader({
-  compile: (name) => WebAssembly.compile(read_family(name)),
-  compileSync: (name) => new WebAssembly.Module(read_family(name)),
+  compile: async (name) => handed_over?.[name] ?? WebAssembly.compile(read_family(name)),
+  compileSync: (name) => handed_over?.[name] ?? new WebAssembly.Module(read_family(name)),
 });
 setFamilyHook(families.attach);
 // Node runs every function from the first call, as the full engine did. A
@@ -51,7 +52,13 @@ const preloaded_families =
   preload === undefined ? FAMILY_NAMES : preload.split(",").filter((name) => name in FAMILY_BITS);
 
 const loader = createLoader(async (source) => {
+  const modules = engineModulesOf(source);
+  if (modules !== undefined) handed_over = modules.families;
   families.preloadSync(preloaded_families);
+  if (modules !== undefined) {
+    initSync({ module: modules.engine });
+    return;
+  }
   if (source !== undefined) {
     await init({ module_or_path: source });
     return;
@@ -64,10 +71,14 @@ export const { load, isLoaded } = loader;
 
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
+  const modules = engineModulesOf(source);
+  if (modules !== undefined) handed_over = modules.families;
   families.preloadSync(preloaded_families);
   const engine = createInstance();
 
-  if (source === undefined) {
+  if (modules !== undefined) {
+    engine.initSync({ module: modules.engine });
+  } else if (source === undefined) {
     engine.initSync({ module: read_bundled_engine() });
   } else {
     await engine.init({ module_or_path: source });

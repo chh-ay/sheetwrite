@@ -23,6 +23,7 @@ import type {
   TableRelationship,
 } from "./data-model.js";
 import type { ExternalLink } from "./external-link.js";
+import type { SheetPicture, WorkbookMedia } from "./picture.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
 import type { SheetSlicer } from "./slicer.js";
@@ -37,7 +38,7 @@ export type SheetNameIssueCode =
   | "reserved"
   | "duplicate";
 
-/** Successful canonical name or an actionable validation failure. */
+/** The name in its standard form, or why it is not valid. */
 export type SheetNameValidationResult =
   | {
       readonly ok: true;
@@ -166,6 +167,8 @@ export interface Sheet {
   pivots?: PivotDefinition[];
   /** Slicers and timelines anchored on this sheet; IDs are unique in the workbook. */
   slicers?: SheetSlicer[];
+  /** Pictures on this sheet, in drawing order: a later one draws over an earlier one. */
+  pictures?: SheetPicture[];
 }
 
 /** One key of a multi-column sort, applied in array order (first = primary). */
@@ -261,7 +264,7 @@ export interface Workbook {
   activeSheet: SheetId;
   /** Formula names shared by the workbook or shadowed within a sheet scope. */
   namedRanges?: NamedRangeSnapshot[];
-  /** Opaque OOXML graphs from an imported file; edits drop the graphs that depend on them. */
+  /** OOXML parts from an imported file, kept as they are; edits drop the parts that depend on them. */
   xlsxSource?: XlsxSourceSnapshot;
   /** Iterative calculation options; absent means the defaults. */
   calculation?: CalculationSettings;
@@ -275,10 +278,21 @@ export interface Workbook {
   queries?: SavedQuery[];
   /** Saved values of linked workbooks; absent means none. */
   externalLinks?: ExternalLink[];
+  /** The images that pictures show, each once; absent means none. */
+  media?: WorkbookMedia[];
 }
 
 /** The sheet that `addSheet` adds: its name, and optionally its ID, kind, size, columns and tab position. */
 export interface AddSheetInput {
+  /**
+   * The sheet's stable ID. Absent, the grid makes one up that no sheet of the
+   * grid has had, removed sheets included.
+   *
+   * The ID of a removed sheet means that sheet: it brings the sheet's
+   * identity back, as undoing its removal does, so what still refers to the
+   * removed sheet, such as a conditional format on another sheet, reads the
+   * added one. Pass a removed sheet's ID only to add that sheet back.
+   */
   id?: SheetId;
   name: string;
   /** `"dashboard"` adds a dashboard, which ignores `rowCount` and `columns`. */
@@ -363,9 +377,8 @@ export type DataValidationComparison =
 /**
  * Serializable condition enforced by a data-validation rule.
  *
- * `min` and `max` are inclusive bounds. Use `comparison` when the operator
- * itself is significant; a condition takes `comparison` or `min`/`max`, not both.
- * Formulas (`source`, `formula`, formula operands) are relative to the
+ * A number, date, time or text-length condition without a `comparison` takes
+ * any value of its kind. Formulas (`source`, `formula`, formula operands) are relative to the
  * top-left cell of the rule's range, as in Excel.
  */
 export type DataValidationCondition =
@@ -378,17 +391,11 @@ export type DataValidationCondition =
    * `"=Regions"`. The list follows edits to those cells.
    */
   | { kind: "list"; source: string; allowCustom?: boolean }
-  | {
-      kind: "number";
-      min?: number;
-      max?: number;
-      integer?: boolean;
-      comparison?: DataValidationComparison;
-    }
-  | { kind: "date"; min?: number; max?: number; comparison?: DataValidationComparison }
+  | { kind: "number"; integer?: boolean; comparison?: DataValidationComparison }
+  | { kind: "date"; comparison?: DataValidationComparison }
   /** A time of day as a fraction of a day: 0.5 is 12:00. */
-  | { kind: "time"; min?: number; max?: number; comparison?: DataValidationComparison }
-  | { kind: "textLength"; min?: number; max?: number; comparison?: DataValidationComparison }
+  | { kind: "time"; comparison?: DataValidationComparison }
+  | { kind: "textLength"; comparison?: DataValidationComparison }
   /**
    * Excel's Custom: a value passes when `formula` (with its leading `=`) is
    * TRUE or a non-zero number in its cell with the value in it, as in
@@ -445,7 +452,7 @@ export interface DataValidationRule {
   inputMessage?: string;
 }
 
-/** Serializable client UX policy. A host resolver decides whether a local mutation may proceed. */
+/** A range protected in the browser, saved with the workbook. Your resolver decides whether a local edit may proceed. */
 export interface ProtectedRange {
   /** Stable ID, unique on the sheet. */
   id: string;
@@ -501,10 +508,10 @@ export type CommitReason =
   | "redo"
   /** Restore of a history version. */
   | "restore"
-  /** `store.applyTransaction` from host code / unclassified. */
+  /** `store.applyTransaction` from your code, or anything unclassified. */
   | "api";
 
-/** Local operation and protected-range context supplied to the host policy. */
+/** The local operation and the protected range it touches, passed to your resolver. */
 export interface ProtectionRequest {
   /** The protected range the operation touches. */
   protectedRange: Readonly<ProtectedRange>;
@@ -514,7 +521,7 @@ export interface ProtectionRequest {
   commitReason: CommitReason;
 }
 
-/** Host-owned client UX permission callback for protected mutations. */
+/** Your callback that allows or denies a local edit to a protected range. It runs in the browser only. */
 export type ProtectionResolver = (request: ProtectionRequest) => "allow" | "deny";
 
 /** Stable lifecycle rejection codes suitable for inline sheet-management UI. */
@@ -725,6 +732,8 @@ export interface SheetSnapshot {
   pivots?: PivotDefinition[];
   /** Slicers and timelines anchored on this sheet. */
   slicers?: SheetSlicer[];
+  /** Pictures on this sheet, in drawing order. */
+  pictures?: SheetPicture[];
   /** The sheet's non-empty cells, in rectangular blocks. */
   cells: CellBlock[];
 }
@@ -749,7 +758,7 @@ export interface XlsxSourcePart {
   readonly data: string;
 }
 
-/** What an opaque graph reads; any change to it drops the graph on save. */
+/** What a kept group of parts reads; any change to it drops the group on save. */
 export interface XlsxSourceDependency {
   /** Stable ID of the sheet the graph reads. */
   readonly sheetId: SheetId;
@@ -900,7 +909,7 @@ export interface WorkbookSnapshot {
     /** Stable ID of the sheet shown when the workbook opens. */
     activeSheet: SheetId;
     namedRanges?: NamedRangeSnapshot[];
-    /** Opaque OOXML graphs kept for the next XLSX save; never interpreted by Sheetwrite. */
+    /** OOXML parts kept as they are for the next XLSX save; Sheetwrite never reads them. */
     xlsxSource?: XlsxSourceSnapshot;
     /** Iterative calculation options; omitted when every field has its default. */
     calculation?: CalculationSettings;
@@ -914,6 +923,8 @@ export interface WorkbookSnapshot {
     queries?: SavedQuery[];
     /** Saved values of linked workbooks; omitted when there are none. */
     externalLinks?: ExternalLink[];
+    /** The images the sheets' pictures show; omitted when no picture shows one. */
+    media?: WorkbookMedia[];
   };
   /** Every sheet of the workbook, worksheets and dashboards alike. */
   sheets: SheetSnapshot[];
@@ -1043,6 +1054,16 @@ export type DocumentOp =
   /** Insert or replace the slicer or timeline with `slicer.id` on `sheet`. */
   | { op: "setSlicer"; sheet: SheetId; slicer: SheetSlicer }
   | { op: "removeSlicer"; sheet: SheetId; id: string }
+
+  /** Add an image to `Workbook.media`; one with the same ID already there makes it a no-op. */
+  | { op: "addMedia"; media: WorkbookMedia }
+  /**
+   * Insert or replace the picture with `picture.id` on `sheet`, at `index` in
+   * the drawing order when given (Bring to Front, Send to Back), else in its
+   * place or last. Its media must be in the workbook.
+   */
+  | { op: "setPicture"; sheet: SheetId; picture: SheetPicture; index?: number }
+  | { op: "removePicture"; sheet: SheetId; id: string }
 
   /** Insert or replace the item with `item.id` on the dashboard `sheet`. */
   | { op: "setDashboardItem"; sheet: SheetId; item: DashboardItem }

@@ -29,7 +29,8 @@ const TARGET_KEYS = new Set(["kind", "url", "range"]);
  * Validate, but never activate or fetch, an external hyperlink target.
  *
  * @param url - The link target, such as `https://example.com`.
- * @returns `true` only for a bounded `https:` URL without user name or password, or a `mailto:` address.
+ * @returns `true` only for a bounded `http:` or `https:` URL with a host and without user name
+ * or password, or a `mailto:` address.
  */
 export function isSafeExternalHyperlink(url: string): boolean {
   if (
@@ -43,9 +44,9 @@ export function isSafeExternalHyperlink(url: string): boolean {
   }
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === "https:") {
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
       return (
-        /^https:\/\//iu.test(url) &&
+        /^https?:\/\//iu.test(url) &&
         parsed.hostname.length > 0 &&
         !parsed.username &&
         !parsed.password
@@ -160,12 +161,12 @@ export function hyperlinkAt(workbook: Workbook, address: CellAddress): CellHyper
   return null;
 }
 
-/** Host-safe target resolved immediately before hyperlink activation. */
+/** A link target checked to be safe, just before the link is followed. */
 export type ResolvedHyperlinkTarget =
   | { readonly kind: "external"; readonly href: string }
   | { readonly kind: "internal"; readonly address: CellAddress };
 
-/** Revalidate at the final activation boundary; hosts never receive an unsafe URL. */
+/** Check a link target again just before it is followed, so your app never receives an unsafe URL. */
 export function resolveHyperlinkTarget(
   workbook: Workbook,
   target: HyperlinkTarget,

@@ -1,0 +1,4671 @@
+{
+  "protocol": "sheetwrite-version-comparison-v1",
+  "machine": "Linux",
+  "measuredAt": "2026-12-15T18:52:33.804Z",
+  "host": {
+    "platform": "linux",
+    "release": "7.3.8-1-cachyos",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "logicalCpus": 20,
+    "bun": "1.4.5",
+    "affinity": "0,2,4,8,10"
+  },
+  "rounds": 8,
+  "order": "versions ABC in even rounds and CBA in odd rounds, engines default/full then full/default; one fresh process per version, engine and part",
+  "commits": {
+    "0.8.0": "4e9b9d44f84ea8d3ccca128cdec0639ea3bea2f0"
+  },
+  "method": {
+    "recalculation": "each row builds its fixture untimed, runs 3 warm-up edits of A1, then 3 samples that repeat the edit until 50 ms (at least 3 edits) and record the mean per edit; every sample checks the recalculated value",
+    "rows": [
+      {
+        "id": "fan-out-100k",
+        "description": "100,000 formulas =$A$1+n; the edit recalculates all of them"
+      },
+      {
+        "id": "chain-64",
+        "description": "a 64-cell chain =A(n-1)+1 down column A (the benchmark's deepest linear-chain row)"
+      },
+      {
+        "id": "diamond-32",
+        "description": "32 levels of B/C branches joined in D (96 formulas, the benchmark's diamond-edit row)"
+      },
+      {
+        "id": "shared-range-10k",
+        "description": "10,000 formulas =SUM($A$1:$A$100)"
+      },
+      {
+        "id": "distinct-range-10k",
+        "description": "10,000 formulas over distinct ten-row ranges; the edit reaches one"
+      },
+      {
+        "id": "closure-100k",
+        "description": "100,000 independent B/C pairs (200,000 formulas); the edit reaches one pair"
+      },
+      {
+        "id": "sum-100k",
+        "description": "one =SUM(A1:A100000)"
+      }
+    ],
+    "memory": "process RSS around loading 100,000 formulas =An+1 into a 100,000-row store (in 10,000-formula transactions), with a forced GC, a 1,000 ms wait for the allocator to return freed pages and another forced GC before and after; retained = RSS after minus RSS before; peak = the highest RSS during the load (sampled every millisecond on a worker thread, or the kernel max RSS when the load raised it) minus RSS before",
+    "xlsx": "50,000 rows x 6 columns (2 text, 2 number, 2 formula columns, 100,000 formulas). Export: toXlsxWorkbook(store.exportSnapshot()). Import: fromXlsxWorkbook(bytes) plus SheetwriteStore.fromSnapshot, of one file written by 0.6.1 for every version. 1 warm-up and 3 samples per process, process median",
+    "sizes": "raw and Brotli quality 11 of the engine's .wasm and of the browser entry's JS import closure",
+    "aaSpread": "largest |1 - median(ABC rounds) / median(CBA rounds)| over versions and engines, per metric"
+  },
+  "importFile": {
+    "writtenBy": "0.6.1",
+    "packageVersions": {
+      "core": "0.6.1",
+      "wasm": "0.6.1",
+      "formulas": "0.6.1",
+      "xlsx": "0.6.1"
+    },
+    "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+    "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+    "importFileSha256": "3ecc37ed66918e46137132a2b66a76e7ca373321b49a4881b3d6afc358dc42dd",
+    "importFileBytes": 1725395
+  },
+  "versions": {
+    "0.6.1": {
+      "packageVersions": {
+        "core": "0.6.1",
+        "wasm": "0.6.1",
+        "formulas": "0.6.1",
+        "xlsx": "0.6.1"
+      },
+      "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+      "sizes": {
+        "default": {
+          "wasm": {
+            "rawBytes": 1016368,
+            "brotliBytes": 297998,
+            "sha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4"
+          },
+          "js": {
+            "files": [
+              "loader-browser.mjs",
+              "loader-state.mjs",
+              "pkg/sheetwrite_wasm.js",
+              "pkg/sheetwrite_wasm_factory.js"
+            ],
+            "rawBytes": 83898,
+            "brotliBytes": 12962
+          },
+          "totalBrotliBytes": 310960
+        },
+        "full": {
+          "wasm": {
+            "rawBytes": 1414949,
+            "brotliBytes": 419914,
+            "sha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96"
+          },
+          "js": {
+            "files": [
+              "loader-browser.mjs",
+              "loader-state.mjs",
+              "pkg/sheetwrite_wasm.js",
+              "pkg/sheetwrite_wasm_factory.js"
+            ],
+            "rawBytes": 86158,
+            "brotliBytes": 13328
+          },
+          "totalBrotliBytes": 433242
+        }
+      }
+    },
+    "0.7.4": {
+      "packageVersions": {
+        "core": "0.7.4",
+        "wasm": "0.7.4",
+        "formulas": "0.7.4",
+        "xlsx": "0.7.4"
+      },
+      "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+      "sizes": {
+        "default": {
+          "wasm": {
+            "rawBytes": 1212816,
+            "brotliBytes": 389667,
+            "sha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798"
+          },
+          "js": {
+            "files": [
+              "cell-blocks.mjs",
+              "formula-batches.mjs",
+              "loader-browser.mjs",
+              "loader-state.mjs",
+              "pkg/sheetwrite_wasm.js",
+              "pkg/sheetwrite_wasm_factory.js"
+            ],
+            "rawBytes": 80716,
+            "brotliBytes": 11037
+          },
+          "totalBrotliBytes": 400704
+        },
+        "full": {
+          "wasm": {
+            "rawBytes": 1765289,
+            "brotliBytes": 561515,
+            "sha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56"
+          },
+          "js": {
+            "files": [
+              "cell-blocks.mjs",
+              "formula-batches.mjs",
+              "loader-browser.mjs",
+              "loader-state.mjs",
+              "pkg/sheetwrite_wasm.js",
+              "pkg/sheetwrite_wasm_factory.js"
+            ],
+            "rawBytes": 86631,
+            "brotliBytes": 11455
+          },
+          "totalBrotliBytes": 572970
+        }
+      }
+    },
+    "0.8.0": {
+      "packageVersions": {
+        "core": "0.7.4",
+        "wasm": "0.7.4",
+        "xlsx": "0.7.4"
+      },
+      "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+      "sizes": {
+        "default": {
+          "wasm": {
+            "rawBytes": 1361339,
+            "brotliBytes": 431128,
+            "sha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af"
+          },
+          "js": {
+            "files": [
+              "cell-blocks.mjs",
+              "families.mjs",
+              "formula-batches.mjs",
+              "loader-browser.mjs",
+              "loader-state.mjs",
+              "pkg/sheetwrite_families.js",
+              "pkg/sheetwrite_wasm.js",
+              "pkg/sheetwrite_wasm_factory.js"
+            ],
+            "rawBytes": 129285,
+            "brotliBytes": 17478
+          },
+          "totalBrotliBytes": 448606
+        },
+        "full": {
+          "wasm": {
+            "rawBytes": 2439276,
+            "brotliBytes": 798526,
+            "sha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af"
+          },
+          "js": {
+            "files": [
+              "cell-blocks.mjs",
+              "families.mjs",
+              "formula-batches.mjs",
+              "loader-browser.mjs",
+              "loader-state.mjs",
+              "pkg/sheetwrite_families.js",
+              "pkg/sheetwrite_wasm.js",
+              "pkg/sheetwrite_wasm_factory.js"
+            ],
+            "rawBytes": 129285,
+            "brotliBytes": 17478
+          },
+          "totalBrotliBytes": 816004
+        }
+      }
+    }
+  },
+  "summary": {
+    "0.6.1": {
+      "default": {
+        "recalcRowMedianMs": {
+          "fan-out-100k": 24.777614500000006,
+          "chain-64": 0.028239628935795583,
+          "diamond-32": 0.03739897853629939,
+          "shared-range-10k": 2.921744055555558,
+          "distinct-range-10k": 0.027072424342870487,
+          "closure-100k": 0.005301332429380589,
+          "sum-100k": 0.6294067750000011
+        },
+        "recalcGeomeanMs": 0.18312683868219834,
+        "retainedMiB": 55.302734375,
+        "peakMiB": 149.50390625,
+        "importMs": 1992.4661714999993,
+        "exportMs": 1165.001999
+      },
+      "full": {
+        "recalcRowMedianMs": {
+          "fan-out-100k": 24.345899333333346,
+          "chain-64": 0.028528868894811512,
+          "diamond-32": 0.03733575107820067,
+          "shared-range-10k": 2.814340527777776,
+          "distinct-range-10k": 0.027376286740544948,
+          "closure-100k": 0.005303819628363618,
+          "sum-100k": 0.610382042682925
+        },
+        "recalcGeomeanMs": 0.18141885478839867,
+        "retainedMiB": 55.322265625,
+        "peakMiB": 143.6484375,
+        "importMs": 1992.2588069999993,
+        "exportMs": 1176.6318715000002
+      }
+    },
+    "0.7.4": {
+      "default": {
+        "recalcRowMedianMs": {
+          "fan-out-100k": 4.847064409090907,
+          "chain-64": 0.014240087703446067,
+          "diamond-32": 0.02292514574361587,
+          "shared-range-10k": 0.8330079918032798,
+          "distinct-range-10k": 0.00488802664510079,
+          "closure-100k": 0.004414567629049347,
+          "sum-100k": 0.1651723157723158
+        },
+        "recalcGeomeanMs": 0.06460603726466915,
+        "retainedMiB": 35.8046875,
+        "peakMiB": 135.92578125,
+        "importMs": 1192.9912410000006,
+        "exportMs": 976.1950499999998
+      },
+      "full": {
+        "recalcRowMedianMs": {
+          "fan-out-100k": 4.831191363636363,
+          "chain-64": 0.014108076042008286,
+          "diamond-32": 0.02263537451508251,
+          "shared-range-10k": 0.8654838706896549,
+          "distinct-range-10k": 0.004857304642648868,
+          "closure-100k": 0.004314568255464203,
+          "sum-100k": 0.16135844620371315
+        },
+        "recalcGeomeanMs": 0.06424114867949307,
+        "retainedMiB": 33.041015625,
+        "peakMiB": 120.59765625,
+        "importMs": 1233.0410914999993,
+        "exportMs": 986.2486654999998
+      }
+    },
+    "0.8.0": {
+      "default": {
+        "recalcRowMedianMs": {
+          "fan-out-100k": 4.8492141818181835,
+          "chain-64": 0.014940825129439103,
+          "diamond-32": 0.022964527449470563,
+          "shared-range-10k": 0.8956776071428558,
+          "distinct-range-10k": 0.005248723246609752,
+          "closure-100k": 0.004876250126523476,
+          "sum-100k": 0.1604237535001951
+        },
+        "recalcGeomeanMs": 0.06709130113500349,
+        "retainedMiB": 33.8125,
+        "peakMiB": 97.275390625,
+        "importMs": 1238.4056864999993,
+        "exportMs": 1026.3102484999997
+      },
+      "full": {
+        "recalcRowMedianMs": {
+          "fan-out-100k": 4.791884636363637,
+          "chain-64": 0.014562113505649048,
+          "diamond-32": 0.02300286203134367,
+          "shared-range-10k": 0.8662227672413796,
+          "distinct-range-10k": 0.005222487920233245,
+          "closure-100k": 0.0048376522299111435,
+          "sum-100k": 0.16513263186121177
+        },
+        "recalcGeomeanMs": 0.06658176721006984,
+        "retainedMiB": 35.01171875,
+        "peakMiB": 98.84765625,
+        "importMs": 1234.7677379999996,
+        "exportMs": 1049.5376040000006
+      }
+    }
+  },
+  "aaSpreadPercent": {
+    "recalcGeomean": 1.193825738336196,
+    "retained": 14.830879136900421,
+    "peak": 3.5422565335180067,
+    "import": 3.6397527711023336,
+    "export": 2.0857741508156225
+  },
+  "samples": [
+    {
+      "round": 0,
+      "order": 0,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            24.81185799999999,
+            24.749078666666644,
+            25.058157333333344
+          ],
+          "chain-64": [
+            0.0300670853878533,
+            0.027797187882156717,
+            0.027595968543046388
+          ],
+          "diamond-32": [
+            0.0367509390154298,
+            0.03672572393538915,
+            0.036741953710507
+          ],
+          "shared-range-10k": [
+            2.9363408888888847,
+            2.9260213888888984,
+            2.885417888888886
+          ],
+          "distinct-range-10k": [
+            0.02816519144144139,
+            0.026588584795321665,
+            0.025822835828600857
+          ],
+          "closure-100k": [
+            0.005259118005889777,
+            0.005190274340876065,
+            0.005270707599873533
+          ],
+          "sum-100k": [
+            0.6361329746835486,
+            0.6370300000000003,
+            0.6370485063291106
+          ]
+        },
+        "exportMs": [
+          1121.8735480000005,
+          1166.9102989999992,
+          1154.261931
+        ],
+        "importMs": [
+          2023.5806470000007,
+          2059.400499000001,
+          1976.990586
+        ]
+      }
+    },
+    {
+      "round": 0,
+      "order": 1,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 100990976,
+          "rssAfterBytes": 185139200,
+          "maxRssBeforeBytes": 121217024,
+          "maxRssBytes": 261156864,
+          "sampledPeakRssBytes": 261156864,
+          "buildSetNewPeak": true,
+          "retainedBytes": 84148224,
+          "peakBytes": 160165888
+        }
+      }
+    },
+    {
+      "round": 0,
+      "order": 2,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            24.550305333333352,
+            24.273017666666686,
+            24.175415333333337
+          ],
+          "chain-64": [
+            0.030776564307692333,
+            0.028948674189814904,
+            0.02849828774928769
+          ],
+          "diamond-32": [
+            0.03785227024981073,
+            0.03773661207547174,
+            0.03755264114114124
+          ],
+          "shared-range-10k": [
+            2.9190903888888773,
+            2.9104698333333343,
+            2.917480888888892
+          ],
+          "distinct-range-10k": [
+            0.028498325356125332,
+            0.02836614861032335,
+            0.028280755656108575
+          ],
+          "closure-100k": [
+            0.0052951069575347225,
+            0.005171056359875924,
+            0.005563417111704524
+          ],
+          "sum-100k": [
+            0.6095042891566247,
+            0.6091767469879524,
+            0.6079744216867492
+          ]
+        },
+        "exportMs": [
+          1183.4601119999998,
+          1177.883597,
+          1140.3917789999996
+        ],
+        "importMs": [
+          1965.2580859999998,
+          1966.2142599999988,
+          1938.6362680000002
+        ]
+      }
+    },
+    {
+      "round": 0,
+      "order": 3,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 105033728,
+          "rssAfterBytes": 163287040,
+          "maxRssBeforeBytes": 124481536,
+          "maxRssBytes": 260481024,
+          "sampledPeakRssBytes": 260481024,
+          "buildSetNewPeak": true,
+          "retainedBytes": 58253312,
+          "peakBytes": 155447296
+        }
+      }
+    },
+    {
+      "round": 0,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.894743727272736,
+            4.819050636363634,
+            4.850533181818181
+          ],
+          "chain-64": [
+            0.015526832039739216,
+            0.014363054853532453,
+            0.014302204519450792
+          ],
+          "diamond-32": [
+            0.023142796390559914,
+            0.022865138088706015,
+            0.02430882352941181
+          ],
+          "shared-range-10k": [
+            0.8281700819672149,
+            0.8256284098360658,
+            0.82875932786885
+          ],
+          "distinct-range-10k": [
+            0.004965962260403212,
+            0.004823055850294205,
+            0.005002025510204099
+          ],
+          "closure-100k": [
+            0.004386256842105244,
+            0.004399785921689415,
+            0.004740582709261523
+          ],
+          "sum-100k": [
+            0.172793472413793,
+            0.17237959793814317,
+            0.17241490344827698
+          ]
+        },
+        "exportMs": [
+          1016.7082119999995,
+          954.380478,
+          952.557476
+        ],
+        "importMs": [
+          1186.928589,
+          1216.7958429999999,
+          1230.1149690000002
+        ]
+      }
+    },
+    {
+      "round": 0,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 102408192,
+          "rssAfterBytes": 138178560,
+          "maxRssBeforeBytes": 118497280,
+          "maxRssBytes": 237961216,
+          "sampledPeakRssBytes": 237961216,
+          "buildSetNewPeak": true,
+          "retainedBytes": 35770368,
+          "peakBytes": 135553024
+        }
+      }
+    },
+    {
+      "round": 0,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.7992207272727265,
+            4.822361272727273,
+            4.8002401818181815
+          ],
+          "chain-64": [
+            0.015244096646341458,
+            0.014039362717574418,
+            0.01422682446657184
+          ],
+          "diamond-32": [
+            0.023072963099631014,
+            0.023976585810162956,
+            0.022842246231155765
+          ],
+          "shared-range-10k": [
+            0.8743001206896561,
+            0.8747350689655158,
+            0.8757125689655156
+          ],
+          "distinct-range-10k": [
+            0.00519526468172484,
+            0.0048472281892206395,
+            0.0048010440710513705
+          ],
+          "closure-100k": [
+            0.004320951348081591,
+            0.004895971408988536,
+            0.004278773147355833
+          ],
+          "sum-100k": [
+            0.1723163848797253,
+            0.17226630927835057,
+            0.17231140893470817
+          ]
+        },
+        "exportMs": [
+          1012.7676619999997,
+          974.9421609999999,
+          979.0133430000005
+        ],
+        "importMs": [
+          1168.5980140000001,
+          1196.524605999999,
+          1236.5525789999992
+        ]
+      }
+    },
+    {
+      "round": 0,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 105992192,
+          "rssAfterBytes": 139583488,
+          "maxRssBeforeBytes": 123805696,
+          "maxRssBytes": 231809024,
+          "sampledPeakRssBytes": 231809024,
+          "buildSetNewPeak": true,
+          "retainedBytes": 33591296,
+          "peakBytes": 125816832
+        }
+      }
+    },
+    {
+      "round": 0,
+      "order": 8,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            5.126369499999998,
+            4.915646818181823,
+            4.686396727272722
+          ],
+          "chain-64": [
+            0.01546280797773654,
+            0.014243595556821427,
+            0.015099152475845397
+          ],
+          "diamond-32": [
+            0.022926335625859648,
+            0.022553286423094267,
+            0.022758883932635456
+          ],
+          "shared-range-10k": [
+            0.8974804285714291,
+            0.8982021428571443,
+            0.8965077321428551
+          ],
+          "distinct-range-10k": [
+            0.005435518752038257,
+            0.006491979875357075,
+            0.005187377217553688
+          ],
+          "closure-100k": [
+            0.004573381596999884,
+            0.004794363122063497,
+            0.005028671427134647
+          ],
+          "sum-100k": [
+            0.16602093046357586,
+            0.16576146688741622,
+            0.1658979635761589
+          ]
+        },
+        "exportMs": [
+          1055.841015,
+          986.2727420000001,
+          978.5080710000002
+        ],
+        "importMs": [
+          1264.3550460000006,
+          1231.8354299999992,
+          1257.9035410000015
+        ]
+      }
+    },
+    {
+      "round": 0,
+      "order": 9,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 104808448,
+          "rssAfterBytes": 139993088,
+          "maxRssBeforeBytes": 122884096,
+          "maxRssBytes": 207286272,
+          "sampledPeakRssBytes": 207286272,
+          "buildSetNewPeak": true,
+          "retainedBytes": 35184640,
+          "peakBytes": 102477824
+        }
+      }
+    },
+    {
+      "round": 0,
+      "order": 10,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.632529727272723,
+            4.625610727272726,
+            4.631856000000002
+          ],
+          "chain-64": [
+            0.015404278188539748,
+            0.014401100806451619,
+            0.01457603963858934
+          ],
+          "diamond-32": [
+            0.02295075080312069,
+            0.02369479393652299,
+            0.02294676089949518
+          ],
+          "shared-range-10k": [
+            0.866743189655173,
+            0.8665141724137937,
+            0.8643423103448271
+          ],
+          "distinct-range-10k": [
+            0.005402284140017303,
+            0.00513540720961283,
+            0.005048622778675298
+          ],
+          "closure-100k": [
+            0.004499116339751648,
+            0.004839834962733494,
+            0.004813646900269536
+          ],
+          "sum-100k": [
+            0.16585492715231695,
+            0.16555258085808608,
+            0.16593951324503356
+          ]
+        },
+        "exportMs": [
+          1131.5164479999999,
+          1060.3308590000006,
+          1030.505325
+        ],
+        "importMs": [
+          1214.524082,
+          1298.9465199999995,
+          1221.1321189999999
+        ]
+      }
+    },
+    {
+      "round": 0,
+      "order": 11,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 108097536,
+          "rssAfterBytes": 145420288,
+          "maxRssBeforeBytes": 129757184,
+          "maxRssBytes": 217698304,
+          "sampledPeakRssBytes": 217698304,
+          "buildSetNewPeak": true,
+          "retainedBytes": 37322752,
+          "peakBytes": 109600768
+        }
+      }
+    },
+    {
+      "round": 1,
+      "order": 0,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.819202727272724,
+            4.844533727272733,
+            4.845441999999997
+          ],
+          "chain-64": [
+            0.01535357077064783,
+            0.014226765007112369,
+            0.014440874097603225
+          ],
+          "diamond-32": [
+            0.022696645029505233,
+            0.02351167559943581,
+            0.022769718579234967
+          ],
+          "shared-range-10k": [
+            0.8659313620689655,
+            0.8654773275862084,
+            0.8666675517241393
+          ],
+          "distinct-range-10k": [
+            0.005291435555555576,
+            0.0051269466830718745,
+            0.005096478034858828
+          ],
+          "closure-100k": [
+            0.004504697567567582,
+            0.004821757087753123,
+            0.004770706611964513
+          ],
+          "sum-100k": [
+            0.1655087656765675,
+            0.16534217161716117,
+            0.16528641254125442
+          ]
+        },
+        "exportMs": [
+          1095.2273479999994,
+          1057.3253360000008,
+          1014.8674730000002
+        ],
+        "importMs": [
+          1267.150814999999,
+          1242.1352979999992,
+          1274.728079999999
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "order": 1,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 107638784,
+          "rssAfterBytes": 143659008,
+          "maxRssBeforeBytes": 130613248,
+          "maxRssBytes": 210505728,
+          "sampledPeakRssBytes": 210505728,
+          "buildSetNewPeak": true,
+          "retainedBytes": 36020224,
+          "peakBytes": 102866944
+        }
+      }
+    },
+    {
+      "round": 1,
+      "order": 2,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.834861363636367,
+            4.857368818181819,
+            4.8521159999999925
+          ],
+          "chain-64": [
+            0.015511786600496276,
+            0.014305784897025164,
+            0.014539130270427466
+          ],
+          "diamond-32": [
+            0.02285077021470988,
+            0.02236287477638639,
+            0.02304540691244237
+          ],
+          "shared-range-10k": [
+            0.8967952142857152,
+            0.894250999999997,
+            0.8958382142857114
+          ],
+          "distinct-range-10k": [
+            0.005483932441324859,
+            0.005218551972448347,
+            0.005131590825123149
+          ],
+          "closure-100k": [
+            0.004508987105500465,
+            0.004837383186611208,
+            0.004865714383028384
+          ],
+          "sum-100k": [
+            0.16616485714285678,
+            0.16568807947019887,
+            0.1655752284768206
+          ]
+        },
+        "exportMs": [
+          1035.4760769999998,
+          1038.0813049999997,
+          1012.471012
+        ],
+        "importMs": [
+          1228.756214000001,
+          1334.1177499999994,
+          1223.3692739999988
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "order": 3,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 105115648,
+          "rssAfterBytes": 141258752,
+          "maxRssBeforeBytes": 121036800,
+          "maxRssBytes": 204201984,
+          "sampledPeakRssBytes": 204201984,
+          "buildSetNewPeak": true,
+          "retainedBytes": 36143104,
+          "peakBytes": 99086336
+        }
+      }
+    },
+    {
+      "round": 1,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            5.003066999999999,
+            5.043634399999997,
+            5.071555599999999
+          ],
+          "chain-64": [
+            0.015355083512434737,
+            0.013927328042328059,
+            0.0140286664796634
+          ],
+          "diamond-32": [
+            0.022753721565059167,
+            0.02236833407871202,
+            0.024124836468885698
+          ],
+          "shared-range-10k": [
+            0.8684919310344804,
+            0.8684949310344807,
+            0.8727276551724117
+          ],
+          "distinct-range-10k": [
+            0.00503475752693587,
+            0.004832923835298669,
+            0.005619829437423106
+          ],
+          "closure-100k": [
+            0.004317455832829614,
+            0.004394887580205697,
+            0.00476737070938215
+          ],
+          "sum-100k": [
+            0.1617764322580643,
+            0.16120699678456502,
+            0.16105917041800663
+          ]
+        },
+        "exportMs": [
+          1037.019049,
+          970.3294749999995,
+          986.1777480000001
+        ],
+        "importMs": [
+          1220.9741529999992,
+          1261.6202319999993,
+          1317.4017620000013
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 106237952,
+          "rssAfterBytes": 141357056,
+          "maxRssBeforeBytes": 123019264,
+          "maxRssBytes": 236945408,
+          "sampledPeakRssBytes": 236945408,
+          "buildSetNewPeak": true,
+          "retainedBytes": 35119104,
+          "peakBytes": 130707456
+        }
+      }
+    },
+    {
+      "round": 1,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.850878999999995,
+            4.843595636363633,
+            4.822394272727272
+          ],
+          "chain-64": [
+            0.015297145916182338,
+            0.01445459367945824,
+            0.013597859978249045
+          ],
+          "diamond-32": [
+            0.02273262454545452,
+            0.02240443369175629,
+            0.023520583254938814
+          ],
+          "shared-range-10k": [
+            0.8323442295081991,
+            0.8332518196721326,
+            0.8348726499999998
+          ],
+          "distinct-range-10k": [
+            0.005005894584042456,
+            0.004755739299980979,
+            0.005033991341991336
+          ],
+          "closure-100k": [
+            0.004284967263690124,
+            0.004426135434186051,
+            0.004854414725770106
+          ],
+          "sum-100k": [
+            0.17069914675767928,
+            0.1709138771331054,
+            0.1706478843537415
+          ]
+        },
+        "exportMs": [
+          1034.155749,
+          937.4273139999996,
+          979.2720929999996
+        ],
+        "importMs": [
+          1190.845668,
+          1234.623426,
+          1179.5540810000002
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 102744064,
+          "rssAfterBytes": 140193792,
+          "maxRssBeforeBytes": 117866496,
+          "maxRssBytes": 249331712,
+          "sampledPeakRssBytes": 249331712,
+          "buildSetNewPeak": true,
+          "retainedBytes": 37449728,
+          "peakBytes": 146587648
+        }
+      }
+    },
+    {
+      "round": 1,
+      "order": 8,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            25.81173133333334,
+            27.42410433333335,
+            25.519181333333336
+          ],
+          "chain-64": [
+            0.030233266626360316,
+            0.028110960089938186,
+            0.02795039463387378
+          ],
+          "diamond-32": [
+            0.03895630140186909,
+            0.037445487275449066,
+            0.03717034918276384
+          ],
+          "shared-range-10k": [
+            2.8274569999999937,
+            2.8167915555555587,
+            2.8180591111111095
+          ],
+          "distinct-range-10k": [
+            0.025973309449636543,
+            0.027216424918389596,
+            0.02782574680022255
+          ],
+          "closure-100k": [
+            0.005312532299192514,
+            0.005261625,
+            0.005472285213965197
+          ],
+          "sum-100k": [
+            0.6131733170731667,
+            0.6108493170731724,
+            0.6125280975609757
+          ]
+        },
+        "exportMs": [
+          1194.6919340000004,
+          1188.7241789999998,
+          1180.1332919999995
+        ],
+        "importMs": [
+          2019.484472,
+          2021.7080459999997,
+          1957.714933000001
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "order": 9,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 103276544,
+          "rssAfterBytes": 167260160,
+          "maxRssBeforeBytes": 121413632,
+          "maxRssBytes": 252203008,
+          "sampledPeakRssBytes": 252203008,
+          "buildSetNewPeak": true,
+          "retainedBytes": 63983616,
+          "peakBytes": 148926464
+        }
+      }
+    },
+    {
+      "round": 1,
+      "order": 10,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            24.99604900000001,
+            24.725247999999965,
+            25.09414666666669
+          ],
+          "chain-64": [
+            0.03019806642512073,
+            0.028207456288776054,
+            0.028105834738617313
+          ],
+          "diamond-32": [
+            0.03735604705003738,
+            0.037347450336071786,
+            0.03733828283582085
+          ],
+          "shared-range-10k": [
+            2.9198437222222284,
+            2.9174667222222173,
+            2.908727666666664
+          ],
+          "distinct-range-10k": [
+            0.027775801776790617,
+            0.02777463464741809,
+            0.027418662828947397
+          ],
+          "closure-100k": [
+            0.005370096337665121,
+            0.005292359758679083,
+            0.005349327056809677
+          ],
+          "sum-100k": [
+            0.6304131499999983,
+            0.6304510625000035,
+            0.6307921874999977
+          ]
+        },
+        "exportMs": [
+          1127.913404,
+          1166.1754649999993,
+          1198.207784000001
+        ],
+        "importMs": [
+          2026.8033269999996,
+          1978.66604,
+          1999.0756029999993
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "order": 11,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 102699008,
+          "rssAfterBytes": 164032512,
+          "maxRssBeforeBytes": 119734272,
+          "maxRssBytes": 269107200,
+          "sampledPeakRssBytes": 269107200,
+          "buildSetNewPeak": true,
+          "retainedBytes": 61333504,
+          "peakBytes": 166408192
+        }
+      }
+    },
+    {
+      "round": 2,
+      "order": 0,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            23.689758333333316,
+            24.99528433333334,
+            24.859634666666654
+          ],
+          "chain-64": [
+            0.03057276100244496,
+            0.02855192522831049,
+            0.028422111931818185
+          ],
+          "diamond-32": [
+            0.037638913468773585,
+            0.037450506736527,
+            0.037288870246084994
+          ],
+          "shared-range-10k": [
+            2.9485894705882374,
+            2.9499290588235265,
+            2.9371651111111228
+          ],
+          "distinct-range-10k": [
+            0.02808518472768109,
+            0.027494531061022617,
+            0.0271520635179153
+          ],
+          "closure-100k": [
+            0.005316105996172678,
+            0.005213195788156792,
+            0.005303157068618081
+          ],
+          "sum-100k": [
+            0.6365386075949343,
+            0.6390842531645543,
+            0.6364886455696216
+          ]
+        },
+        "exportMs": [
+          1152.16723,
+          1206.535527,
+          1208.8586879999993
+        ],
+        "importMs": [
+          2044.8612379999995,
+          2085.4594240000006,
+          1999.1403149999987
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "order": 1,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 102703104,
+          "rssAfterBytes": 153792512,
+          "maxRssBeforeBytes": 120791040,
+          "maxRssBytes": 254713856,
+          "sampledPeakRssBytes": 254713856,
+          "buildSetNewPeak": true,
+          "retainedBytes": 51089408,
+          "peakBytes": 152010752
+        }
+      }
+    },
+    {
+      "round": 2,
+      "order": 2,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            23.844739000000004,
+            23.810770666666638,
+            23.73197866666669
+          ],
+          "chain-64": [
+            0.029677192878338293,
+            0.02817177702702699,
+            0.028356208616780048
+          ],
+          "diamond-32": [
+            0.037331900000000036,
+            0.03711649925816017,
+            0.036853199705232174
+          ],
+          "shared-range-10k": [
+            2.8031256666666624,
+            2.8021006666666732,
+            2.7983318888888866
+          ],
+          "distinct-range-10k": [
+            0.026347153846153895,
+            0.027187845108695635,
+            0.029861752835820935
+          ],
+          "closure-100k": [
+            0.005292727955964882,
+            0.005075751395797401,
+            0.0053979367375580735
+          ],
+          "sum-100k": [
+            0.6334275316455689,
+            0.6329746329113939,
+            0.6340751392405038
+          ]
+        },
+        "exportMs": [
+          1175.3801460000004,
+          1186.2602070000003,
+          1168.5776190000006
+        ],
+        "importMs": [
+          2006.5287200000002,
+          2057.336504000001,
+          1959.5615180000004
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "order": 3,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 103297024,
+          "rssAfterBytes": 162914304,
+          "maxRssBeforeBytes": 123043840,
+          "maxRssBytes": 253620224,
+          "sampledPeakRssBytes": 253620224,
+          "buildSetNewPeak": true,
+          "retainedBytes": 59617280,
+          "peakBytes": 150323200
+        }
+      }
+    },
+    {
+      "round": 2,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.662617909090913,
+            4.698349090909098,
+            4.675057000000007
+          ],
+          "chain-64": [
+            0.015318143338437975,
+            0.014117120553359681,
+            0.013998207446808495
+          ],
+          "diamond-32": [
+            0.02297624345429489,
+            0.02263101719457013,
+            0.02432388229571985
+          ],
+          "shared-range-10k": [
+            0.8267460983606538,
+            0.8274113606557354,
+            0.8288751967213109
+          ],
+          "distinct-range-10k": [
+            0.004990851981235672,
+            0.004868336481355254,
+            0.004969293778572838
+          ],
+          "closure-100k": [
+            0.004412107826700789,
+            0.0044945885842696525,
+            0.004874826459978559
+          ],
+          "sum-100k": [
+            0.15883419047618985,
+            0.15892121587301603,
+            0.1586146392405062
+          ]
+        },
+        "exportMs": [
+          1038.9574660000003,
+          992.8838449999994,
+          947.2651480000004
+        ],
+        "importMs": [
+          1172.2703499999998,
+          1263.056673000001,
+          1230.1604830000015
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 101556224,
+          "rssAfterBytes": 136577024,
+          "maxRssBeforeBytes": 117538816,
+          "maxRssBytes": 243183616,
+          "sampledPeakRssBytes": 243093504,
+          "buildSetNewPeak": true,
+          "retainedBytes": 35020800,
+          "peakBytes": 141627392
+        }
+      }
+    },
+    {
+      "round": 2,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.761154000000002,
+            4.770120272727282,
+            4.7618768181818245
+          ],
+          "chain-64": [
+            0.01519458189000303,
+            0.013956774211554559,
+            0.018645470171513804
+          ],
+          "diamond-32": [
+            0.023099675750577326,
+            0.02368141950757578,
+            0.02273956571168715
+          ],
+          "shared-range-10k": [
+            0.8685572586206929,
+            0.8624728103448291,
+            0.8286160491803256
+          ],
+          "distinct-range-10k": [
+            0.004969270721526538,
+            0.004881567314263399,
+            0.004727713691376695
+          ],
+          "closure-100k": [
+            0.004191772654874702,
+            0.004726891945547334,
+            0.004170595246038349
+          ],
+          "sum-100k": [
+            0.1592306444444451,
+            0.15931078343949123,
+            0.16462615460526303
+          ]
+        },
+        "exportMs": [
+          1018.9716309999999,
+          986.3195829999995,
+          981.884583
+        ],
+        "importMs": [
+          1176.410512999999,
+          1192.3266910000002,
+          1192.4560299999994
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 104443904,
+          "rssAfterBytes": 141549568,
+          "maxRssBeforeBytes": 120946688,
+          "maxRssBytes": 231034880,
+          "sampledPeakRssBytes": 231034880,
+          "buildSetNewPeak": true,
+          "retainedBytes": 37105664,
+          "peakBytes": 126590976
+        }
+      }
+    },
+    {
+      "round": 2,
+      "order": 8,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.845779181818185,
+            4.861393818181816,
+            4.846845363636362
+          ],
+          "chain-64": [
+            0.015454970951792341,
+            0.014562820034944647,
+            0.014782497783032807
+          ],
+          "diamond-32": [
+            0.022999819227230926,
+            0.0225251306306306,
+            0.023033947489636122
+          ],
+          "shared-range-10k": [
+            0.8972478392857154,
+            0.894900267857143,
+            0.8974030714285723
+          ],
+          "distinct-range-10k": [
+            0.005559945290781731,
+            0.005238070919756975,
+            0.005153985363842505
+          ],
+          "closure-100k": [
+            0.004550093457093429,
+            0.004885579482169019,
+            0.004897759525908532
+          ],
+          "sum-100k": [
+            0.1651370660066013,
+            0.16526184818481887,
+            0.16488549013158
+          ]
+        },
+        "exportMs": [
+          1068.7089990000004,
+          1005.7067710000001,
+          1044.7886880000005
+        ],
+        "importMs": [
+          1273.0663800000002,
+          1195.1740979999995,
+          1246.8050139999996
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "order": 9,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 105771008,
+          "rssAfterBytes": 141496320,
+          "maxRssBeforeBytes": 124579840,
+          "maxRssBytes": 214446080,
+          "sampledPeakRssBytes": 214446080,
+          "buildSetNewPeak": true,
+          "retainedBytes": 35725312,
+          "peakBytes": 108675072
+        }
+      }
+    },
+    {
+      "round": 2,
+      "order": 10,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.808700272727275,
+            4.753095181818181,
+            4.721728000000005
+          ],
+          "chain-64": [
+            0.015205869261173616,
+            0.014155969148032814,
+            0.01446416025455598
+          ],
+          "diamond-32": [
+            0.022830003651300772,
+            0.023582361150400757,
+            0.022808164158686757
+          ],
+          "shared-range-10k": [
+            0.8635327241379321,
+            0.8625130172413774,
+            0.8707906034482777
+          ],
+          "distinct-range-10k": [
+            0.005334974821295212,
+            0.005163727563771578,
+            0.005107497037793676
+          ],
+          "closure-100k": [
+            0.004523589922200123,
+            0.00520261003220456,
+            0.004454740377761917
+          ],
+          "sum-100k": [
+            0.1651284224422438,
+            0.16475490789473737,
+            0.1646943618421053
+          ]
+        },
+        "exportMs": [
+          1079.8576949999997,
+          1041.7498720000003,
+          1038.851576
+        ],
+        "importMs": [
+          1266.1077810000006,
+          1280.859715999999,
+          1165.1622630000002
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "order": 11,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 107917312,
+          "rssAfterBytes": 147136512,
+          "maxRssBeforeBytes": 130404352,
+          "maxRssBytes": 212348928,
+          "sampledPeakRssBytes": 212348928,
+          "buildSetNewPeak": true,
+          "retainedBytes": 39219200,
+          "peakBytes": 104431616
+        }
+      }
+    },
+    {
+      "round": 3,
+      "order": 0,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.801949454545448,
+            4.859562454545457,
+            4.830674090909094
+          ],
+          "chain-64": [
+            0.016095060508529116,
+            0.014928746268656718,
+            0.015244397865853656
+          ],
+          "diamond-32": [
+            0.02329669538891477,
+            0.024245168686379062,
+            0.023264832093023276
+          ],
+          "shared-range-10k": [
+            0.899732392857142,
+            0.8983728035714316,
+            0.8967818035714288
+          ],
+          "distinct-range-10k": [
+            0.005505324196389266,
+            0.00527768556048131,
+            0.00521172222222221
+          ],
+          "closure-100k": [
+            0.004616108844165472,
+            0.004957947420051038,
+            0.004928747264662389
+          ],
+          "sum-100k": [
+            0.16514280528052808,
+            0.16492309210526238,
+            0.16479335526315708
+          ]
+        },
+        "exportMs": [
+          1061.848892,
+          1069.33169,
+          1062.935958
+        ],
+        "importMs": [
+          1242.9343410000001,
+          1232.5090090000012,
+          1232.1061019999997
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "order": 1,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 108699648,
+          "rssAfterBytes": 141946880,
+          "maxRssBeforeBytes": 128090112,
+          "maxRssBytes": 214577152,
+          "sampledPeakRssBytes": 214577152,
+          "buildSetNewPeak": true,
+          "retainedBytes": 33247232,
+          "peakBytes": 105877504
+        }
+      }
+    },
+    {
+      "round": 3,
+      "order": 2,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.929038636363637,
+            4.931254454545462,
+            4.912117909090904
+          ],
+          "chain-64": [
+            0.015591845961958227,
+            0.014462032967032946,
+            0.0154640853432282
+          ],
+          "diamond-32": [
+            0.02301035250805337,
+            0.02267370398912058,
+            0.022929235671710204
+          ],
+          "shared-range-10k": [
+            0.8963151607142866,
+            0.8940328928571424,
+            0.8955170000000001
+          ],
+          "distinct-range-10k": [
+            0.005454047774869107,
+            0.005244301940220251,
+            0.005108536371066609
+          ],
+          "closure-100k": [
+            0.004559669341601317,
+            0.005103144315166389,
+            0.00474153167077567
+          ],
+          "sum-100k": [
+            0.16582744701986635,
+            0.16583846688741682,
+            0.15493883591331242
+          ]
+        },
+        "exportMs": [
+          1074.9998459999997,
+          1043.8770349999995,
+          1032.8454929999998
+        ],
+        "importMs": [
+          1277.4725639999997,
+          1237.3901809999988,
+          1233.0867139999991
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "order": 3,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 104845312,
+          "rssAfterBytes": 139988992,
+          "maxRssBeforeBytes": 123428864,
+          "maxRssBytes": 206368768,
+          "sampledPeakRssBytes": 206204928,
+          "buildSetNewPeak": true,
+          "retainedBytes": 35143680,
+          "peakBytes": 101523456
+        }
+      }
+    },
+    {
+      "round": 3,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.765019272727283,
+            4.80738963636363,
+            4.78049836363636
+          ],
+          "chain-64": [
+            0.015287447569550583,
+            0.014047396629213485,
+            0.013931468375592091
+          ],
+          "diamond-32": [
+            0.023675970170454544,
+            0.022314165551093248,
+            0.022354368350469365
+          ],
+          "shared-range-10k": [
+            0.825937655737707,
+            0.8251461311475381,
+            0.8492484067796602
+          ],
+          "distinct-range-10k": [
+            0.005177261958997718,
+            0.004715384666163711,
+            0.004770355180309095
+          ],
+          "closure-100k": [
+            0.004308185162846816,
+            0.004864928682623083,
+            0.004220144400371352
+          ],
+          "sum-100k": [
+            0.15946418471337598,
+            0.15907528253968242,
+            0.15936302547770625
+          ]
+        },
+        "exportMs": [
+          1020.4279629999996,
+          982.5948010000002,
+          986.7046040000005
+        ],
+        "importMs": [
+          1173.1571599999988,
+          1228.974447999999,
+          1239.8546650000008
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 105541632,
+          "rssAfterBytes": 141205504,
+          "maxRssBeforeBytes": 122761216,
+          "maxRssBytes": 229457920,
+          "sampledPeakRssBytes": 229457920,
+          "buildSetNewPeak": true,
+          "retainedBytes": 35663872,
+          "peakBytes": 123916288
+        }
+      }
+    },
+    {
+      "round": 3,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.658698999999998,
+            4.683962000000003,
+            4.673741181818183
+          ],
+          "chain-64": [
+            0.015251526379993913,
+            0.013778894736842101,
+            0.0138243386784628
+          ],
+          "diamond-32": [
+            0.022608048372513567,
+            0.0233061337371855,
+            0.02255840685611185
+          ],
+          "shared-range-10k": [
+            0.8985017500000002,
+            0.8755609827586215,
+            0.8796920000000013
+          ],
+          "distinct-range-10k": [
+            0.004981025201713315,
+            0.004869544409816922,
+            0.004780916722440002
+          ],
+          "closure-100k": [
+            0.004252383365932479,
+            0.004864286409183773,
+            0.00423428308916928
+          ],
+          "sum-100k": [
+            0.1590518444444454,
+            0.1588853365079356,
+            0.158925504761906
+          ]
+        },
+        "exportMs": [
+          994.3859710000002,
+          956.6204419999995,
+          973.118007
+        ],
+        "importMs": [
+          1147.0324790000004,
+          1181.7316460000002,
+          1111.8169429999998
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 102141952,
+          "rssAfterBytes": 139780096,
+          "maxRssBeforeBytes": 119840768,
+          "maxRssBytes": 240754688,
+          "sampledPeakRssBytes": 240754688,
+          "buildSetNewPeak": true,
+          "retainedBytes": 37638144,
+          "peakBytes": 138612736
+        }
+      }
+    },
+    {
+      "round": 3,
+      "order": 8,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            23.908242666666677,
+            23.80102199999999,
+            23.841415333333316
+          ],
+          "chain-64": [
+            0.030670903126916046,
+            0.02864517926689572,
+            0.02838104426787739
+          ],
+          "diamond-32": [
+            0.03765699322289161,
+            0.037632009029345256,
+            0.03738541554559047
+          ],
+          "shared-range-10k": [
+            2.894727999999999,
+            2.810621944444443,
+            2.8088583333333315
+          ],
+          "distinct-range-10k": [
+            0.02624311070304307,
+            0.027144409115572383,
+            0.027983190822607695
+          ],
+          "closure-100k": [
+            0.0052573272000840995,
+            0.005130954335556701,
+            0.005382511517761004
+          ],
+          "sum-100k": [
+            0.6098372195121899,
+            0.6100600487804912,
+            0.6095239999999977
+          ]
+        },
+        "exportMs": [
+          1166.2535500000004,
+          1149.8551619999998,
+          1123.525017
+        ],
+        "importMs": [
+          1961.2922679999992,
+          1979.7214370000002,
+          1899.8189110000003
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "order": 9,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 103858176,
+          "rssAfterBytes": 161624064,
+          "maxRssBeforeBytes": 121544704,
+          "maxRssBytes": 255234048,
+          "sampledPeakRssBytes": 255234048,
+          "buildSetNewPeak": true,
+          "retainedBytes": 57765888,
+          "peakBytes": 151375872
+        }
+      }
+    },
+    {
+      "round": 3,
+      "order": 10,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            23.436160666666677,
+            23.258434000000005,
+            23.33922533333335
+          ],
+          "chain-64": [
+            0.029837878281622914,
+            0.028118668353007293,
+            0.027946758100558692
+          ],
+          "diamond-32": [
+            0.037794028722600036,
+            0.03754375900900909,
+            0.03740388930441287
+          ],
+          "shared-range-10k": [
+            2.8450500000000023,
+            2.8463276666666766,
+            2.8429199999999986
+          ],
+          "distinct-range-10k": [
+            0.02666144189765461,
+            0.02704610870740939,
+            0.02757066538037487
+          ],
+          "closure-100k": [
+            0.005299507790143096,
+            0.005126812980621357,
+            0.005488635675082332
+          ],
+          "sum-100k": [
+            0.6276278625000031,
+            0.6283624874999987,
+            0.6290852874999985
+          ]
+        },
+        "exportMs": [
+          1145.8592500000004,
+          1161.1421250000003,
+          1168.2322830000003
+        ],
+        "importMs": [
+          1942.9126059999999,
+          1864.721936,
+          1892.1981880000003
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "order": 11,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 101560320,
+          "rssAfterBytes": 152735744,
+          "maxRssBeforeBytes": 118427648,
+          "maxRssBytes": 262045696,
+          "sampledPeakRssBytes": 262045696,
+          "buildSetNewPeak": true,
+          "retainedBytes": 51175424,
+          "peakBytes": 160485376
+        }
+      }
+    },
+    {
+      "round": 4,
+      "order": 0,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            23.469852333333353,
+            23.374395333333307,
+            23.310621666666673
+          ],
+          "chain-64": [
+            0.0301770024140012,
+            0.028271801582815108,
+            0.02797173657718127
+          ],
+          "diamond-32": [
+            0.037268187779433776,
+            0.03699767603550286,
+            0.03697221877309683
+          ],
+          "shared-range-10k": [
+            2.836024055555552,
+            2.837496500000005,
+            2.8367361666666713
+          ],
+          "distinct-range-10k": [
+            0.025967492211838045,
+            0.025743044776119398,
+            0.02579267148014439
+          ],
+          "closure-100k": [
+            0.0052454033357809664,
+            0.005260096780980444,
+            0.005342538839619626
+          ],
+          "sum-100k": [
+            0.6113399146341446,
+            0.6109780365853655,
+            0.6104359878048765
+          ]
+        },
+        "exportMs": [
+          1119.2583690000001,
+          1155.0125349999998,
+          1160.8156999999992
+        ],
+        "importMs": [
+          1985.8567399999993,
+          1997.2898619999996,
+          1931.712900999999
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "order": 1,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 100511744,
+          "rssAfterBytes": 158613504,
+          "maxRssBeforeBytes": 120295424,
+          "maxRssBytes": 255090688,
+          "sampledPeakRssBytes": 255090688,
+          "buildSetNewPeak": true,
+          "retainedBytes": 58101760,
+          "peakBytes": 154578944
+        }
+      }
+    },
+    {
+      "round": 4,
+      "order": 2,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            24.55232033333334,
+            24.418781000000006,
+            24.26064333333333
+          ],
+          "chain-64": [
+            0.030446583688374912,
+            0.02811468353007302,
+            0.028232214446952574
+          ],
+          "diamond-32": [
+            0.0370571414814815,
+            0.03701248112509254,
+            0.0369955325443788
+          ],
+          "shared-range-10k": [
+            2.824705777777783,
+            2.8298185555555495,
+            2.8835202222222227
+          ],
+          "distinct-range-10k": [
+            0.026055464583333313,
+            0.033470403344481564,
+            0.027332995081967126
+          ],
+          "closure-100k": [
+            0.00539703669724771,
+            0.005251765360781434,
+            0.005512015101410934
+          ],
+          "sum-100k": [
+            0.6115800365853652,
+            0.613418341463413,
+            0.6117958658536592
+          ]
+        },
+        "exportMs": [
+          1152.7020509999993,
+          1146.2410100000006,
+          1116.6091909999996
+        ],
+        "importMs": [
+          1974.390256999999,
+          1967.0041120000005,
+          1881.5447860000004
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "order": 3,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 105377792,
+          "rssAfterBytes": 161153024,
+          "maxRssBeforeBytes": 124821504,
+          "maxRssBytes": 246300672,
+          "sampledPeakRssBytes": 246300672,
+          "buildSetNewPeak": true,
+          "retainedBytes": 55775232,
+          "peakBytes": 140922880
+        }
+      }
+    },
+    {
+      "round": 4,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.7429860909090955,
+            4.664520181818189,
+            4.662515272727267
+          ],
+          "chain-64": [
+            0.015561172370877403,
+            0.014452255780346831,
+            0.014447772320138686
+          ],
+          "diamond-32": [
+            0.023004959521619142,
+            0.023733300427147566,
+            0.022584736224028915
+          ],
+          "shared-range-10k": [
+            0.8589749322033902,
+            0.8325532295081951,
+            0.832764163934427
+          ],
+          "distinct-range-10k": [
+            0.005193418466971327,
+            0.004861681380651433,
+            0.004822869888117295
+          ],
+          "closure-100k": [
+            0.004324038049117966,
+            0.0044029998239126416,
+            0.00479191020603739
+          ],
+          "sum-100k": [
+            0.1599897539936108,
+            0.1596639458598735,
+            0.16052206410256384
+          ]
+        },
+        "exportMs": [
+          994.6030230000001,
+          935.4350139999997,
+          940.402223
+        ],
+        "importMs": [
+          1141.0920930000011,
+          1185.1394710000004,
+          1235.4834069999997
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 103477248,
+          "rssAfterBytes": 156241920,
+          "maxRssBeforeBytes": 120037376,
+          "maxRssBytes": 247037952,
+          "sampledPeakRssBytes": 247037952,
+          "buildSetNewPeak": true,
+          "retainedBytes": 52764672,
+          "peakBytes": 143560704
+        }
+      }
+    },
+    {
+      "round": 4,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.862142545454545,
+            4.792568818181818,
+            4.985819181818184
+          ],
+          "chain-64": [
+            0.015437226921889466,
+            0.014056792521788047,
+            0.014168755454803087
+          ],
+          "diamond-32": [
+            0.023721694022770377,
+            0.02251702746510585,
+            0.02243396500672948
+          ],
+          "shared-range-10k": [
+            0.831578868852461,
+            0.8289985081967226,
+            0.8336075833333325
+          ],
+          "distinct-range-10k": [
+            0.005244461506188385,
+            0.004920114434714155,
+            0.004853305833252449
+          ],
+          "closure-100k": [
+            0.004298952200825308,
+            0.004875000584966353,
+            0.004264328244925815
+          ],
+          "sum-100k": [
+            0.16146387741935453,
+            0.1614245387096778,
+            0.161301770967742
+          ]
+        },
+        "exportMs": [
+          993.3154130000003,
+          971.9526909999995,
+          956.1700730000002
+        ],
+        "importMs": [
+          1182.9029330000003,
+          1179.2155199999997,
+          1220.1616240000003
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 106213376,
+          "rssAfterBytes": 140632064,
+          "maxRssBeforeBytes": 123424768,
+          "maxRssBytes": 232534016,
+          "sampledPeakRssBytes": 232534016,
+          "buildSetNewPeak": true,
+          "retainedBytes": 34418688,
+          "peakBytes": 126320640
+        }
+      }
+    },
+    {
+      "round": 4,
+      "order": 8,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.7153630909090944,
+            4.6428217272727315,
+            4.6676811818181765
+          ],
+          "chain-64": [
+            0.015589738154613472,
+            0.014419955594002318,
+            0.015300689106487152
+          ],
+          "diamond-32": [
+            0.023067462177121727,
+            0.022941114678899067,
+            0.023052580451821156
+          ],
+          "shared-range-10k": [
+            0.874170896551724,
+            0.8723966034482726,
+            0.8710547241379306
+          ],
+          "distinct-range-10k": [
+            0.005644380855627055,
+            0.005411957138218424,
+            0.00542400433886538
+          ],
+          "closure-100k": [
+            0.004782565949306537,
+            0.00502563584279827,
+            0.005146154899135471
+          ],
+          "sum-100k": [
+            0.16171580645161246,
+            0.15518393808049571,
+            0.15571044099378895
+          ]
+        },
+        "exportMs": [
+          1048.163958,
+          986.1643690000001,
+          981.4303639999998
+        ],
+        "importMs": [
+          1247.6382200000007,
+          1203.1822889999985,
+          1216.602549000001
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "order": 9,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 105512960,
+          "rssAfterBytes": 143253504,
+          "maxRssBeforeBytes": 122175488,
+          "maxRssBytes": 209506304,
+          "sampledPeakRssBytes": 209506304,
+          "buildSetNewPeak": true,
+          "retainedBytes": 37740544,
+          "peakBytes": 103993344
+        }
+      }
+    },
+    {
+      "round": 4,
+      "order": 10,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.700729181818175,
+            4.766709909090909,
+            4.732922727272725
+          ],
+          "chain-64": [
+            0.015287559767655133,
+            0.014216764287745237,
+            0.014526960778617084
+          ],
+          "diamond-32": [
+            0.02270444666364047,
+            0.023502112781954913,
+            0.022720553839164
+          ],
+          "shared-range-10k": [
+            0.8661115172413811,
+            0.8659240517241368,
+            0.8653299999999992
+          ],
+          "distinct-range-10k": [
+            0.005388146012931043,
+            0.005275577336990918,
+            0.005226080476588609
+          ],
+          "closure-100k": [
+            0.004514929571106093,
+            0.004834185228151598,
+            0.004775173431381915
+          ],
+          "sum-100k": [
+            0.1571308369905959,
+            0.15489398452012382,
+            0.15524255417956642
+          ]
+        },
+        "exportMs": [
+          1036.1485190000003,
+          1000.4989770000002,
+          974.2975859999997
+        ],
+        "importMs": [
+          1235.842849999999,
+          1212.0014879999999,
+          1224.22069
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "order": 11,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 107884544,
+          "rssAfterBytes": 146132992,
+          "maxRssBeforeBytes": 129708032,
+          "maxRssBytes": 213536768,
+          "sampledPeakRssBytes": 213372928,
+          "buildSetNewPeak": true,
+          "retainedBytes": 38248448,
+          "peakBytes": 105652224
+        }
+      }
+    },
+    {
+      "round": 5,
+      "order": 0,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.646819999999996,
+            4.65845054545455,
+            4.637280000000001
+          ],
+          "chain-64": [
+            0.01542393244910551,
+            0.014409793659942362,
+            0.014548187372708755
+          ],
+          "diamond-32": [
+            0.023013156465715626,
+            0.023872232458233902,
+            0.023054973259566645
+          ],
+          "shared-range-10k": [
+            0.864716068965518,
+            0.8650019655172416,
+            0.8658183103448288
+          ],
+          "distinct-range-10k": [
+            0.005303087708134473,
+            0.005201680328721542,
+            0.005142988994034149
+          ],
+          "closure-100k": [
+            0.004551792808375056,
+            0.004899807545320918,
+            0.00486165755955275
+          ],
+          "sum-100k": [
+            0.16153088064516088,
+            0.15522569040247663,
+            0.15493403095975292
+          ]
+        },
+        "exportMs": [
+          1047.9618800000003,
+          995.2734300000002,
+          975.5475759999999
+        ],
+        "importMs": [
+          1235.5472489999993,
+          1232.5260559999988,
+          1169.6284410000007
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "order": 1,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 107769856,
+          "rssAfterBytes": 145485824,
+          "maxRssBeforeBytes": 129789952,
+          "maxRssBytes": 210251776,
+          "sampledPeakRssBytes": 210251776,
+          "buildSetNewPeak": true,
+          "retainedBytes": 37715968,
+          "peakBytes": 102481920
+        }
+      }
+    },
+    {
+      "round": 5,
+      "order": 2,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.680018181818179,
+            4.693467727272729,
+            4.662099363636364
+          ],
+          "chain-64": [
+            0.015282251528117349,
+            0.01420748238636365,
+            0.014553839057043098
+          ],
+          "diamond-32": [
+            0.022687427404718713,
+            0.022289316844919808,
+            0.022822464171611122
+          ],
+          "shared-range-10k": [
+            0.8753422241379314,
+            0.8787909122807003,
+            0.8812429298245621
+          ],
+          "distinct-range-10k": [
+            0.005531981967031744,
+            0.00523025585774059,
+            0.00511861193571501
+          ],
+          "closure-100k": [
+            0.00453474351532741,
+            0.004866920770877934,
+            0.004881884104667071
+          ],
+          "sum-100k": [
+            0.15523576160990793,
+            0.1550427554179566,
+            0.15492323839009328
+          ]
+        },
+        "exportMs": [
+          1053.162217,
+          1017.1444199999996,
+          987.8227969999998
+        ],
+        "importMs": [
+          1239.4211919999998,
+          1266.5851249999996,
+          1176.6875090000012
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "order": 3,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 105037824,
+          "rssAfterBytes": 138674176,
+          "maxRssBeforeBytes": 121266176,
+          "maxRssBytes": 204857344,
+          "sampledPeakRssBytes": 204857344,
+          "buildSetNewPeak": true,
+          "retainedBytes": 33636352,
+          "peakBytes": 99819520
+        }
+      }
+    },
+    {
+      "round": 5,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.789923727272728,
+            4.783094272727268,
+            4.855326818181828
+          ],
+          "chain-64": [
+            0.015298426430100933,
+            0.01400774509803922,
+            0.013967553072625722
+          ],
+          "diamond-32": [
+            0.02370329668246446,
+            0.022412186463469284,
+            0.022462067834681018
+          ],
+          "shared-range-10k": [
+            0.8279842950819665,
+            0.8304407540983604,
+            0.8305625901639322
+          ],
+          "distinct-range-10k": [
+            0.005190410836620302,
+            0.00480899432583189,
+            0.004810950832290979
+          ],
+          "closure-100k": [
+            0.004221257239341517,
+            0.004720273860096265,
+            0.004183440261044171
+          ],
+          "sum-100k": [
+            0.16135778064516113,
+            0.1610832540192927,
+            0.16129235369774847
+          ]
+        },
+        "exportMs": [
+          1032.0458910000002,
+          987.0752700000003,
+          958.0120969999998
+        ],
+        "importMs": [
+          1210.9016149999989,
+          1248.9647480000003,
+          1238.34353
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 104812544,
+          "rssAfterBytes": 139378688,
+          "maxRssBeforeBytes": 121708544,
+          "maxRssBytes": 232194048,
+          "sampledPeakRssBytes": 232194048,
+          "buildSetNewPeak": true,
+          "retainedBytes": 34566144,
+          "peakBytes": 127381504
+        }
+      }
+    },
+    {
+      "round": 5,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            5.0168365999999995,
+            4.872107727272723,
+            4.799640818181822
+          ],
+          "chain-64": [
+            0.015315286676875959,
+            0.013986426293706302,
+            0.014091634544942238
+          ],
+          "diamond-32": [
+            0.022874048032936856,
+            0.029232772647574543,
+            0.02255186789900811
+          ],
+          "shared-range-10k": [
+            0.8317661311475417,
+            0.8333389508196716,
+            0.8577097457627118
+          ],
+          "distinct-range-10k": [
+            0.004906508880384658,
+            0.004921293799212614,
+            0.004764110899390231
+          ],
+          "closure-100k": [
+            0.004248527657405023,
+            0.004372256208464509,
+            0.004840879911614952
+          ],
+          "sum-100k": [
+            0.1726803413793105,
+            0.17237520274914106,
+            0.17222196219931263
+          ]
+        },
+        "exportMs": [
+          1031.397149,
+          964.4651739999999,
+          980.256687
+        ],
+        "importMs": [
+          1180.0162530000007,
+          1145.0874710000007,
+          1205.7704489999996
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 102846464,
+          "rssAfterBytes": 141905920,
+          "maxRssBeforeBytes": 118988800,
+          "maxRssBytes": 252243968,
+          "sampledPeakRssBytes": 252243968,
+          "buildSetNewPeak": true,
+          "retainedBytes": 39059456,
+          "peakBytes": 149397504
+        }
+      }
+    },
+    {
+      "round": 5,
+      "order": 8,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            25.134976333333345,
+            25.036677333333348,
+            25.085595000000012
+          ],
+          "chain-64": [
+            0.03114556662515572,
+            0.02925428011695912,
+            0.028820614985590735
+          ],
+          "diamond-32": [
+            0.03782493116490164,
+            0.037226014880952264,
+            0.03702954626202823
+          ],
+          "shared-range-10k": [
+            2.890961388888892,
+            2.894199444444439,
+            2.8813802222222193
+          ],
+          "distinct-range-10k": [
+            0.028470552646556728,
+            0.02817321239436623,
+            0.02801262857142854
+          ],
+          "closure-100k": [
+            0.005282501690259861,
+            0.005118757780507797,
+            0.005409106014712253
+          ],
+          "sum-100k": [
+            0.6081189518072333,
+            0.6083378433734936,
+            0.6089066867469897
+          ]
+        },
+        "exportMs": [
+          1202.7229790000001,
+          1198.7394909999994,
+          1182.1960469999995
+        ],
+        "importMs": [
+          2017.2693129999989,
+          2047.530224,
+          1962.6632879999997
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "order": 9,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 103272448,
+          "rssAfterBytes": 159772672,
+          "maxRssBeforeBytes": 120528896,
+          "maxRssBytes": 256475136,
+          "sampledPeakRssBytes": 256475136,
+          "buildSetNewPeak": true,
+          "retainedBytes": 56500224,
+          "peakBytes": 153202688
+        }
+      }
+    },
+    {
+      "round": 5,
+      "order": 10,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            25.160282333333345,
+            24.664556333333355,
+            24.743371000000025
+          ],
+          "chain-64": [
+            0.03044453621424221,
+            0.028565040548258067,
+            0.028582804571428564
+          ],
+          "diamond-32": [
+            0.03775768150943409,
+            0.0376317404063205,
+            0.037467677153558164
+          ],
+          "shared-range-10k": [
+            3.017202411764709,
+            3.00179488235295,
+            3.00082529411765
+          ],
+          "distinct-range-10k": [
+            0.02801093393057115,
+            0.02662032197977648,
+            0.025808648090815327
+          ],
+          "closure-100k": [
+            0.005328671568627446,
+            0.005187898941689153,
+            0.005307311431907477
+          ],
+          "sum-100k": [
+            0.6147803414634126,
+            0.6138491219512172,
+            0.6134598780487822
+          ]
+        },
+        "exportMs": [
+          1151.7642970000006,
+          1190.2454900000002,
+          1231.534921999999
+        ],
+        "importMs": [
+          1957.9064820000003,
+          2010.565772,
+          1947.8621479999983
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "order": 11,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 101879808,
+          "rssAfterBytes": 156381184,
+          "maxRssBeforeBytes": 119037952,
+          "maxRssBytes": 254066688,
+          "sampledPeakRssBytes": 254066688,
+          "buildSetNewPeak": true,
+          "retainedBytes": 54501376,
+          "peakBytes": 152186880
+        }
+      }
+    },
+    {
+      "round": 6,
+      "order": 0,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            24.894259999999992,
+            24.764260333333368,
+            25.07787399999999
+          ],
+          "chain-64": [
+            0.03183398917886699,
+            0.029551987005316017,
+            0.02903895644599304
+          ],
+          "diamond-32": [
+            0.03781964928193499,
+            0.03760123007518797,
+            0.037560969219219205
+          ],
+          "shared-range-10k": [
+            2.9184065555555585,
+            2.928239833333338,
+            2.9341532777777832
+          ],
+          "distinct-range-10k": [
+            0.027999511198208205,
+            0.028585369714285793,
+            0.029112164726426113
+          ],
+          "closure-100k": [
+            0.0054269639678749745,
+            0.005315677155309869,
+            0.00533529833546733
+          ],
+          "sum-100k": [
+            0.6165995853658531,
+            0.6181318536585412,
+            0.6169396585365831
+          ]
+        },
+        "exportMs": [
+          1136.3193330000004,
+          1191.2625699999999,
+          1168.0722389999992
+        ],
+        "importMs": [
+          2035.0658089999997,
+          2060.389539,
+          1982.156973000001
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "order": 1,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 101429248,
+          "rssAfterBytes": 172371968,
+          "maxRssBeforeBytes": 120524800,
+          "maxRssBytes": 260382720,
+          "sampledPeakRssBytes": 260382720,
+          "buildSetNewPeak": true,
+          "retainedBytes": 70942720,
+          "peakBytes": 158953472
+        }
+      }
+    },
+    {
+      "round": 6,
+      "order": 2,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            24.125192666666674,
+            23.730531666666668,
+            23.767741333333333
+          ],
+          "chain-64": [
+            0.030445057821059007,
+            0.028412558522727303,
+            0.028260093785310716
+          ],
+          "diamond-32": [
+            0.03877903565891471,
+            0.03720056133828989,
+            0.03666520454545448
+          ],
+          "shared-range-10k": [
+            2.802213777777777,
+            2.810523500000007,
+            2.8044299999999995
+          ],
+          "distinct-range-10k": [
+            0.029822050089445364,
+            0.02888789370306183,
+            0.028125012935882994
+          ],
+          "closure-100k": [
+            0.005365005364806878,
+            0.005334540537657303,
+            0.0055063839885474905
+          ],
+          "sum-100k": [
+            0.6109195853658526,
+            0.6109187560975564,
+            0.6102792073170737
+          ]
+        },
+        "exportMs": [
+          1187.0958220000002,
+          1156.6669119999997,
+          1163.7089290000004
+        ],
+        "importMs": [
+          1988.7016729999996,
+          2021.1568609999995,
+          1935.313694999999
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "order": 3,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 102699008,
+          "rssAfterBytes": 163041280,
+          "maxRssBeforeBytes": 124493824,
+          "maxRssBytes": 253628416,
+          "sampledPeakRssBytes": 253628416,
+          "buildSetNewPeak": true,
+          "retainedBytes": 60342272,
+          "peakBytes": 150929408
+        }
+      }
+    },
+    {
+      "round": 6,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.853919818181825,
+            4.868554727272732,
+            4.85283554545454
+          ],
+          "chain-64": [
+            0.015292209480122335,
+            0.014111634593679478,
+            0.014049599887608876
+          ],
+          "diamond-32": [
+            0.022990523678160946,
+            0.02354848163841808,
+            0.022575167494356674
+          ],
+          "shared-range-10k": [
+            0.866378172413792,
+            0.8691654137931021,
+            0.8693242758620664
+          ],
+          "distinct-range-10k": [
+            0.005136269645608626,
+            0.004752445775116448,
+            0.004769354540251796
+          ],
+          "closure-100k": [
+            0.004337198976494036,
+            0.004461397394718057,
+            0.004742539599734419
+          ],
+          "sum-100k": [
+            0.15928927707006413,
+            0.15909600634920587,
+            0.1602994358974366
+          ]
+        },
+        "exportMs": [
+          1038.7087689999998,
+          961.3955969999997,
+          988.3114589999996
+        ],
+        "importMs": [
+          1221.6718439999995,
+          1135.318953,
+          1195.1368140000013
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 103129088,
+          "rssAfterBytes": 137719808,
+          "maxRssBeforeBytes": 119058432,
+          "maxRssBytes": 245256192,
+          "sampledPeakRssBytes": 245256192,
+          "buildSetNewPeak": true,
+          "retainedBytes": 34590720,
+          "peakBytes": 142127104
+        }
+      }
+    },
+    {
+      "round": 6,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            5.0275666,
+            5.0089608,
+            5.034889499999997
+          ],
+          "chain-64": [
+            0.015372464801721481,
+            0.01404177730974447,
+            0.013990632624510353
+          ],
+          "diamond-32": [
+            0.024112636933461887,
+            0.02274795541401273,
+            0.022803160966712276
+          ],
+          "shared-range-10k": [
+            0.8603979661016962,
+            0.8711917586206882,
+            0.8752266896551725
+          ],
+          "distinct-range-10k": [
+            0.005178328396851698,
+            0.00481508059701492,
+            0.004845122771317829
+          ],
+          "closure-100k": [
+            0.0043410503559645494,
+            0.004885012114107048,
+            0.004291864291845495
+          ],
+          "sum-100k": [
+            0.17219556701030903,
+            0.17220851546391738,
+            0.17201298625429484
+          ]
+        },
+        "exportMs": [
+          1019.7404549999997,
+          1001.8864350000003,
+          961.1788539999998
+        ],
+        "importMs": [
+          1200.829842,
+          1237.1077349999996,
+          1262.5183519999991
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 105656320,
+          "rssAfterBytes": 140374016,
+          "maxRssBeforeBytes": 125923328,
+          "maxRssBytes": 235667456,
+          "sampledPeakRssBytes": 235667456,
+          "buildSetNewPeak": true,
+          "retainedBytes": 34717696,
+          "peakBytes": 130011136
+        }
+      }
+    },
+    {
+      "round": 6,
+      "order": 8,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.8346270000000064,
+            4.851583000000005,
+            4.874038636363635
+          ],
+          "chain-64": [
+            0.015494757359776878,
+            0.014331457437661236,
+            0.014476011870295336
+          ],
+          "diamond-32": [
+            0.022804989512083908,
+            0.02776545974458633,
+            0.023101697459584295
+          ],
+          "shared-range-10k": [
+            0.8754720344827586,
+            0.8717954482758614,
+            0.871964379310345
+          ],
+          "distinct-range-10k": [
+            0.005386907132083624,
+            0.005253144552999253,
+            0.005110571852003274
+          ],
+          "closure-100k": [
+            0.004562587188612101,
+            0.004895817487515891,
+            0.005008423226968091
+          ],
+          "sum-100k": [
+            0.16230153074433573,
+            0.15548685714285757,
+            0.155072665634675
+          ]
+        },
+        "exportMs": [
+          1058.9279840000004,
+          1049.0585959999999,
+          1045.5975209999997
+        ],
+        "importMs": [
+          1253.5288600000003,
+          1237.2595149999997,
+          1218.235231999999
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "order": 9,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 104636416,
+          "rssAfterBytes": 143937536,
+          "maxRssBeforeBytes": 123387904,
+          "maxRssBytes": 208850944,
+          "sampledPeakRssBytes": 208850944,
+          "buildSetNewPeak": true,
+          "retainedBytes": 39301120,
+          "peakBytes": 104214528
+        }
+      }
+    },
+    {
+      "round": 6,
+      "order": 10,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.841939000000004,
+            4.860716454545457,
+            4.8025260909090965
+          ],
+          "chain-64": [
+            0.01585085293185421,
+            0.014552470314318982,
+            0.014794050887573984
+          ],
+          "diamond-32": [
+            0.023092397506925225,
+            0.02379189248334922,
+            0.022937534862385374
+          ],
+          "shared-range-10k": [
+            0.8961465178571432,
+            0.8979867499999971,
+            0.8973095714285689
+          ],
+          "distinct-range-10k": [
+            0.005488946761800237,
+            0.005243295511744949,
+            0.005156803836633684
+          ],
+          "closure-100k": [
+            0.00458645698037061,
+            0.00493029294024849,
+            0.004959716623685767
+          ],
+          "sum-100k": [
+            0.16557425496688702,
+            0.165574208609272,
+            0.1655834006622515
+          ]
+        },
+        "exportMs": [
+          1062.5758779999996,
+          1034.2875599999998,
+          984.9803679999995
+        ],
+        "importMs": [
+          1237.0094200000003,
+          1238.96846,
+          1223.886692
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "order": 11,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 108937216,
+          "rssAfterBytes": 141623296,
+          "maxRssBeforeBytes": 131989504,
+          "maxRssBytes": 211357696,
+          "sampledPeakRssBytes": 211357696,
+          "buildSetNewPeak": true,
+          "retainedBytes": 32686080,
+          "peakBytes": 102420480
+        }
+      }
+    },
+    {
+      "round": 7,
+      "order": 0,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.873460363636365,
+            4.911530636363636,
+            4.851675727272726
+          ],
+          "chain-64": [
+            0.01563000406376991,
+            0.014479044875506664,
+            0.014719890785987635
+          ],
+          "diamond-32": [
+            0.02337144439252338,
+            0.024331382968369827,
+            0.023354508173750614
+          ],
+          "shared-range-10k": [
+            0.8704549827586192,
+            1.0587905208333315,
+            0.8896757894736853
+          ],
+          "distinct-range-10k": [
+            0.0055181102405649895,
+            0.00535140186215755,
+            0.0052469183630640135
+          ],
+          "closure-100k": [
+            0.004575674322840421,
+            0.0049350395775759805,
+            0.004906584829751733
+          ],
+          "sum-100k": [
+            0.16571566556291412,
+            0.1654969339933994,
+            0.16558754304635792
+          ]
+        },
+        "exportMs": [
+          1082.2257029999996,
+          1068.8695049999997,
+          1030.9511429999993
+        ],
+        "importMs": [
+          1251.015652,
+          1194.066589,
+          1238.6289830000005
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "order": 1,
+      "version": "0.8.0",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 108302336,
+          "rssAfterBytes": 144404480,
+          "maxRssBeforeBytes": 126922752,
+          "maxRssBytes": 208539648,
+          "sampledPeakRssBytes": 208539648,
+          "buildSetNewPeak": true,
+          "retainedBytes": 36102144,
+          "peakBytes": 100237312
+        }
+      }
+    },
+    {
+      "round": 7,
+      "order": 2,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.830915181818176,
+            4.776728818181823,
+            4.619961727272725
+          ],
+          "chain-64": [
+            0.015509289392059544,
+            0.01432772206303724,
+            0.015154315757575748
+          ],
+          "diamond-32": [
+            0.023029703959484314,
+            0.022763581247155194,
+            0.023048369585253442
+          ],
+          "shared-range-10k": [
+            0.9192317636363648,
+            0.9117905818181787,
+            0.9108450363636372
+          ],
+          "distinct-range-10k": [
+            0.005539702082871691,
+            0.005334954977061777,
+            0.005295703664477875
+          ],
+          "closure-100k": [
+            0.004588396403009722,
+            0.004933914150384839,
+            0.004908251693334642
+          ],
+          "sum-100k": [
+            0.15552411180124323,
+            0.15523918266253897,
+            0.1553130807453416
+          ]
+        },
+        "exportMs": [
+          1032.0648460000002,
+          993.2056749999992,
+          983.1330509999998
+        ],
+        "importMs": [
+          1268.1860660000002,
+          1250.6847829999988,
+          1195.906699000001
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "order": 3,
+      "version": "0.8.0",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ addons: [xlsxAddon()] })",
+        "engineWasmSha256": "685ed4c3c83309ab53192a7ab83e6992e73bf6f6ef67cae8a7611f75c86e01af",
+        "memory": {
+          "rssBeforeBytes": 105230336,
+          "rssAfterBytes": 138227712,
+          "maxRssBeforeBytes": 121913344,
+          "maxRssBytes": 206495744,
+          "sampledPeakRssBytes": 206495744,
+          "buildSetNewPeak": true,
+          "retainedBytes": 32997376,
+          "peakBytes": 101265408
+        }
+      }
+    },
+    {
+      "round": 7,
+      "order": 4,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "recalcMs": {
+          "fan-out-100k": [
+            5.3114142000000015,
+            4.90827327272727,
+            4.8399520909090885
+          ],
+          "chain-64": [
+            0.015108452567975817,
+            0.014434211058097099,
+            0.013672272553307833
+          ],
+          "diamond-32": [
+            0.02383808388941854,
+            0.022472832808988784,
+            0.02240652060931904
+          ],
+          "shared-range-10k": [
+            0.8724778275862083,
+            0.8665993793103459,
+            0.8706748448275864
+          ],
+          "distinct-range-10k": [
+            0.005273706992933231,
+            0.004835454694903767,
+            0.004867381096077096
+          ],
+          "closure-100k": [
+            0.0043515591332347284,
+            0.004910496219188816,
+            0.004300940650266675
+          ],
+          "sum-100k": [
+            0.17104061774744,
+            0.16164768064516083,
+            0.1617665451612905
+          ]
+        },
+        "exportMs": [
+          999.5238109999996,
+          961.7677800000001,
+          952.6618550000003
+        ],
+        "importMs": [
+          1193.9768729999996,
+          1240.7402890000012,
+          1272.4810990000005
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "order": 5,
+      "version": "0.7.4",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "a6281d380e18fa2ce3df834c0f2faae1c139ce1be7da8b3e2ea75f2bd6f64b56",
+        "memory": {
+          "rssBeforeBytes": 105816064,
+          "rssAfterBytes": 140390400,
+          "maxRssBeforeBytes": 122494976,
+          "maxRssBytes": 226033664,
+          "sampledPeakRssBytes": 226033664,
+          "buildSetNewPeak": true,
+          "retainedBytes": 34574336,
+          "peakBytes": 120217600
+        }
+      }
+    },
+    {
+      "round": 7,
+      "order": 6,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "recalcMs": {
+          "fan-out-100k": [
+            4.904603363636366,
+            4.934006727272731,
+            4.920353090909089
+          ],
+          "chain-64": [
+            0.01518674035833584,
+            0.014428175463222899,
+            0.013481968994338107
+          ],
+          "diamond-32": [
+            0.02357817152255634,
+            0.022386641897940908,
+            0.022331408928571404
+          ],
+          "shared-range-10k": [
+            0.8271990655737711,
+            0.8284082295081955,
+            0.8282776557377072
+          ],
+          "distinct-range-10k": [
+            0.0051294298317603685,
+            0.0047921757715161896,
+            0.004832499951676829
+          ],
+          "closure-100k": [
+            0.004290863897708774,
+            0.004452758126280152,
+            0.004890901613354475
+          ],
+          "sum-100k": [
+            0.17087306825938625,
+            0.17035487755102083,
+            0.15915669841269847
+          ]
+        },
+        "exportMs": [
+          1040.34701,
+          949.7490799999996,
+          963.7103450000004
+        ],
+        "importMs": [
+          1178.9715640000004,
+          1260.0637559999996,
+          1221.4382650000007
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "order": 7,
+      "version": "0.7.4",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.7.4",
+          "wasm": "0.7.4",
+          "formulas": "0.7.4",
+          "xlsx": "0.7.4"
+        },
+        "setupCall": "initSheetwrite({ engine, addons: [xlsxAddon()] })",
+        "engineWasmSha256": "251679b5f7a4cf7e7c7d99b1a6f76a51d3288c8533a641df8347cecbf068d798",
+        "memory": {
+          "rssBeforeBytes": 103038976,
+          "rssAfterBytes": 143511552,
+          "maxRssBeforeBytes": 119185408,
+          "maxRssBytes": 245968896,
+          "sampledPeakRssBytes": 245968896,
+          "buildSetNewPeak": true,
+          "retainedBytes": 40472576,
+          "peakBytes": 142929920
+        }
+      }
+    },
+    {
+      "round": 7,
+      "order": 8,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "recalcMs": {
+          "fan-out-100k": [
+            25.32424499999998,
+            25.364402000000002,
+            24.474725999999993
+          ],
+          "chain-64": [
+            0.030066999398677123,
+            0.028329380736543966,
+            0.02864959049255443
+          ],
+          "diamond-32": [
+            0.037520175543886,
+            0.03772895248868779,
+            0.03901596567862713
+          ],
+          "shared-range-10k": [
+            2.8062613333333326,
+            2.802626888888893,
+            2.799056000000001
+          ],
+          "distinct-range-10k": [
+            0.02626768067226894,
+            0.02741957839912277,
+            0.027901870535714326
+          ],
+          "closure-100k": [
+            0.005330049674874716,
+            0.0051518528745106325,
+            0.005462484815381234
+          ],
+          "sum-100k": [
+            0.6098453292682934,
+            0.6100520731707303,
+            0.6080444819277129
+          ]
+        },
+        "exportMs": [
+          1189.1675020000002,
+          1189.0938879999994,
+          1170.591211
+        ],
+        "importMs": [
+          2035.2132399999991,
+          1995.815940999999,
+          1891.8955250000017
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "order": 9,
+      "version": "0.6.1",
+      "engine": "full",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "219f642faf479e922b9ab6076e997dd97e35bfeb7d3f276d2aa301a7d581eb96",
+        "memory": {
+          "rssBeforeBytes": 103735296,
+          "rssAfterBytes": 161386496,
+          "maxRssBeforeBytes": 124461056,
+          "maxRssBytes": 249528320,
+          "sampledPeakRssBytes": 249528320,
+          "buildSetNewPeak": true,
+          "retainedBytes": 57651200,
+          "peakBytes": 145793024
+        }
+      }
+    },
+    {
+      "round": 7,
+      "order": 10,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "timing",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "recalcMs": {
+          "fan-out-100k": [
+            23.81484766666665,
+            23.457566000000003,
+            23.187078000000003
+          ],
+          "chain-64": [
+            0.02985233552238805,
+            0.02798364185786232,
+            0.028060819304152683
+          ],
+          "diamond-32": [
+            0.036872032424465816,
+            0.03681363281824878,
+            0.036607308931185946
+          ],
+          "shared-range-10k": [
+            2.8419681666666623,
+            2.8373687777777707,
+            2.8325681666666593
+          ],
+          "distinct-range-10k": [
+            0.02731809612233742,
+            0.027098739978331586,
+            0.02581049793601653
+          ],
+          "closure-100k": [
+            0.005303065860642723,
+            0.005225403803950268,
+            0.005281418145331617
+          ],
+          "sum-100k": [
+            0.6367068607594923,
+            0.6361199873417718,
+            0.6371813164556972
+          ]
+        },
+        "exportMs": [
+          1134.7769099999996,
+          1164.5099550000004,
+          1163.8285330000008
+        ],
+        "importMs": [
+          1977.9606569999996,
+          1984.280098000001,
+          1938.7875170000007
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "order": 11,
+      "version": "0.6.1",
+      "engine": "default",
+      "part": "memory",
+      "result": {
+        "packageVersions": {
+          "core": "0.6.1",
+          "wasm": "0.6.1",
+          "formulas": "0.6.1",
+          "xlsx": "0.6.1"
+        },
+        "setupCall": "initSheetwrite(undefined, engine); registerXlsxBackends()",
+        "engineWasmSha256": "519b60f9eadf22e8632d606abcfd59e4121a4706391a3fca0f5791b0667a8bc4",
+        "memory": {
+          "rssBeforeBytes": 101216256,
+          "rssAfterBytes": 159092736,
+          "maxRssBeforeBytes": 120676352,
+          "maxRssBytes": 251105280,
+          "sampledPeakRssBytes": 250613760,
+          "buildSetNewPeak": true,
+          "retainedBytes": 57876480,
+          "peakBytes": 149889024
+        }
+      }
+    }
+  ]
+}

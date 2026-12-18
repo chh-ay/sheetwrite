@@ -83,7 +83,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "gridconfig-toolbar": "/docs/features/grid/toolbar-and-ribbon/#command-flags",
       gridoptions: "/docs/features/grid/options-and-presentation/#gridoptions",
       "host-owned-command-state":
-        "/docs/features/grid/toolbar-and-ribbon/#host-owned-command-state",
+        "/docs/features/grid/toolbar-and-ribbon/#command-state-for-your-own-controls",
       "host-supplied-editors": "/docs/features/grid/custom-editors/",
       "layout-and-appearance": "/docs/features/grid/grid-methods/#layout-and-appearance",
       lifecycle: "/docs/features/grid/grid-methods/#lifecycle",
@@ -106,8 +106,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       export: "/docs/import-export/xlsx-export/#errors-and-built-in-actions",
       "frozen-panes-and-zoom": "/docs/features/data/data-operations/#frozen-panes-and-zoom",
       "see-also": "/docs/features/data/data-operations/#see-also",
-      "standalone-importexport-functions":
-        "/docs/import-export/xlsx-import/#choose-an-import-contract",
+      "standalone-importexport-functions": "/docs/import-export/xlsx-import/#choose-how-to-import",
       "xlsx-backends": "/docs/import-export/xlsx-export/#xlsx-backends",
       "xlsx-compatibility": "/docs/import-export/xlsx-export/#workbook-interchange",
     },
@@ -141,7 +140,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "references-ranges-and-named-ranges":
         "/docs/features/formulas/authoring-and-references/#references-ranges-and-named-ranges",
       "scalars-coercion-and-errors":
-        "/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors",
+        "/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors",
       "spill-references": "/docs/features/formulas/dynamic-arrays-and-spills/#spill-references",
       "sumproduct-and-subtotal":
         "/docs/features/formulas/lookup-criteria-and-financial/#sumproduct-and-subtotal",
@@ -193,14 +192,14 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
     to: "/docs/performance/",
     anchors: {
       "analysis-workloads": "/docs/performance/formula-engine/#engine-download",
-      "bench-data-1000": "/docs/performance/data-engine/#bench-data-1000",
-      "bench-data-10000": "/docs/performance/data-engine/#bench-data-10000",
-      "bench-metric-memory": "/docs/performance/render/#bench-metric-memory",
-      "bench-metric-speed": "/docs/performance/render/#bench-metric-speed",
-      "bench-size-1000": "/docs/performance/render/#bench-size-1000",
-      "bench-size-10000": "/docs/performance/render/#bench-size-10000",
-      "bench-size-100000": "/docs/performance/render/#bench-size-100000",
-      "bench-size-1000000": "/docs/performance/render/#bench-size-1000000",
+      "bench-data-1000": "/docs/performance/data-engine/",
+      "bench-data-10000": "/docs/performance/data-engine/",
+      "bench-metric-memory": "/docs/performance/render/",
+      "bench-metric-speed": "/docs/performance/render/",
+      "bench-size-1000": "/docs/performance/render/",
+      "bench-size-10000": "/docs/performance/render/",
+      "bench-size-100000": "/docs/performance/render/",
+      "bench-size-1000000": "/docs/performance/render/",
       capture: "/docs/performance/benchmark-protocol/#capture",
       "choose-a-formula-engine": "/docs/performance/formula-engine/#engine-download",
       "core-write-path": "/docs/performance/core-write-path/",
@@ -226,7 +225,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
     anchors: {
       "large-undo": "/docs/features/data/persistence/#large-undo",
       "see-also": "/docs/features/data/persistence/#see-also",
-      "what-your-host-implements": "/docs/features/data/persistence/#what-your-host-implements",
+      "what-your-host-implements": "/docs/features/data/persistence/#what-your-app-implements",
     },
   },
   "/docs/guides/styling/": {
@@ -281,8 +280,8 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
     to: "/docs/start/engine-families/",
     anchors: {
       "call-the-engine-directly": "/docs/start/engine-families/#call-the-engine-directly",
-      "compare-the-builds": "/docs/start/engine-families/#the-families",
-      "initialize-the-engine": "/docs/start/engine-families/#preload-families",
+      "compare-the-builds": "/docs/start/engine-families/#what-each-family-holds",
+      "initialize-the-engine": "/docs/start/engine-families/#load-families-up-front",
       "see-also": "/docs/start/engine-families/#see-also",
       "selection-rules": "/docs/start/engine-families/#while-a-family-loads",
     },
@@ -297,10 +296,10 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
  */
 export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
   "/showcases/dashboards/": "/showcases/analysis/#dashboards",
-  "/showcases/data-model/": "/showcases/analysis/#data-model",
   "/showcases/database/": "/showcases/collaboration/#database",
-  "/showcases/engine/": "/showcases/recalculation/",
+  "/showcases/engine/": "/showcases/performance/#recalculation",
   "/showcases/functions/": "/showcases/formulas/#functions",
+  "/showcases/recalculation/": "/showcases/performance/#recalculation",
   "/showcases/sort/": "/showcases/data-tools/#sort",
 };
 
@@ -323,6 +322,9 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts/render-chart-svg/": "/docs/api/charts-svg/render-chart-svg/",
   "/docs/api/core-functions/register-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core-functions/unregister-function/": "/docs/api/core-functions/functions-addon/",
+  "/docs/api/core/legacy-full-width-data-source/": "/docs/api/core/data-source/",
+  "/docs/api/core/legacy-row-loader/": "/docs/api/core/data-source/",
+  "/docs/api/core/legacy-row-page/": "/docs/api/core/data-source-page/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",
   "/docs/api/core/revision-coordinator-event/": "/docs/api/core-history/history-archive/",
   "/docs/api/core/revision-coordinator-options/": "/docs/api/core-history/history-archive-options/",
@@ -361,7 +363,8 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/formulas/sync-init-input/": "/docs/api/wasm/sync-init-input/",
   "/docs/api/formulas/translate-formula/": "/docs/api/wasm/translate-formula/",
   "/docs/api/formulas/window-view/": "/docs/api/wasm/window-view/",
-  "/docs/api/formulas-wasm/": "/docs/api/wasm-wasm/",
+  "/docs/api/formulas-wasm/": "/docs/api/wasm-engine-wasm/",
+  "/docs/api/wasm-wasm/": "/docs/api/wasm-engine-wasm/",
   "/docs/api/xlsx-register/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx-register/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",

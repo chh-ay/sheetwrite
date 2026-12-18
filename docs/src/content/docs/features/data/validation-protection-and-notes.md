@@ -39,7 +39,7 @@ grid.setNote({ sheet: "sheet1", row: 1, col: 0 }, "Checked by finance");
 
 </div>
 
-The setup has ten columns and at least 100 rows; A1:C3 contain the invoice data shown above. The code adds metadata, not those input values. The result also shows what stays in C2 after an invalid local edit. `grid.getNote({ sheet: "sheet1", row: 1, col: 0 })` returns `"Checked by finance"`.
+The setup has ten columns and at least 100 rows; A1:C3 contain the invoice data shown above. The code adds the rules and notes, not those input values. The result also shows what stays in C2 after an invalid local edit. `grid.getNote({ sheet: "sheet1", row: 1, col: 0 })` returns `"Checked by finance"`.
 
 **Try it live:** [Data tools showcase](/showcases/data-tools/) — try an invalid units value or a protected order-ID edit, and inspect the validation/protection feedback. Its rules differ from this invoice example.
 
@@ -63,6 +63,8 @@ The setup has ten columns and at least 100 rows; A1:C3 contain the invoice data 
 A list's `source` is what Excel's Source box takes: a range such as `"=$H$2:$H$5"` or `"=Lists!$A$1:$A$9"`, or a defined name such as `"=Regions"`. The list shows the cells' current values, so it follows edits to them. Its references follow inserted and deleted rows and columns.
 
 Bounds can be formulas too (`"=B1"`, `"=TODAY()"`). A custom rule passes a value when its formula is TRUE with the value in the cell: `"=COUNTIF($A:$A,A1)=1"` refuses duplicates. Formulas are relative to the rule's top-left cell, and text matches list items without case, as in Excel.
+
+When a sheet is renamed, the rule formulas that name it take the new name, as in Excel: after `Lists` becomes `Pick Lists`, the source `"=Lists!$A$1:$A$9"` reads `"='Pick Lists'!$A$1:$A$9"`. When a sheet is removed, the references to it in the rules of other sheets become `#REF!`: that source becomes `"=#REF!"`. Undo restores the formulas in both cases.
 
 ### The dropdown list
 
@@ -93,7 +95,7 @@ While a cell of a rule is selected, the rule's `inputTitle` and `inputMessage` s
 
 ### Paste and validation
 
-Typing, clear and host transactions pass through the same validation check. A paste works as Excel's does: its values land unchecked, and the cells it covers take the copied cells' rules in place of their own. Paste Values, and a paste from outside the grid, keep the target's rules.
+Typing, clearing and changes your code makes pass through the same validation check. A paste works as Excel's does: its values land unchecked, and the cells it covers take the copied cells' rules in place of their own. Paste Values, and a paste from outside the grid, keep the target's rules.
 
 A fill works as in Excel. The fill handle, Ctrl/Cmd + D and Ctrl/Cmd + R land their values unchecked. Each filled cell takes the rules of the source cell it repeats, in place of its own. A rule over the whole source extends over the filled cells. Copy Cells, Fill Series and Fill Without Formatting in Auto Fill Options do the same, because Excel counts a cell's validation with its value. Fill Formatting Only keeps the filled cells' own rules. `paste.keepValidation` applies to pastes only.
 
@@ -107,11 +109,11 @@ This goes beyond Excel: a dropdown list keeps working after a paste, and the use
 
 ## Protection
 
-`ProtectedRange` is serializable client policy metadata. Local writes to it are denied by default. A host `ProtectionResolver` can allow them. Atomic mode rejects the whole transaction. Partial mode applies the allowed operations and reports the rest.
+A `ProtectedRange` is saved with the workbook and enforced in the browser. Local edits to it are refused by default; your own `ProtectionResolver` can allow them. Atomic mode rejects the whole transaction. Partial mode applies the allowed operations and reports the rest.
 
 ## Notes
 
-Plain-text notes use `setNote(addr, text)` and `getNote(addr)`. The focused cell's note is its ARIA description. Notes serialize, rebase with structural edits, take part in undo and redo, and round-trip through Sheetwrite XLSX metadata.
+Plain-text notes use `setNote(addr, text)` and `getNote(addr)`. The focused cell's note is its ARIA description. Notes serialize, rebase with structural edits, take part in undo and redo, and are saved in XLSX files and read back.
 
 Users add and edit notes as in Excel: **New Note** on the cell's context menu, Shift+F2, or Review › Notes. The note editor opens beside its cell, to the right or else to the left. On a phone, where neither side has room, it opens under the cell, or over it near the bottom of the screen, so it never covers the cell. Its accessible name is the cell's reference, such as "Note for B2". Ctrl or Cmd+Enter or leaving the editor saves the note; Escape cancels.
 
@@ -122,7 +124,7 @@ Review › Notes has Excel's note commands:
 - **Show/Hide Note** keeps the active cell's note on screen beside its cell, or stops keeping it there. It is also on the context menu of a cell with a note.
 - **Show All Notes** keeps every note on screen.
 
-Hosts run them with `grid.actions.editNote()`, `previousNote()`, `nextNote()`, `showHideNote()` and `showAllNotes()`. The command states `showHideNote` and `showAllNotes` say whether the notes are shown.
+Your code can run them with `grid.actions.editNote()`, `previousNote()`, `nextNote()`, `showHideNote()` and `showAllNotes()`. The command states `showHideNote` and `showAllNotes` say whether the notes are shown.
 
 As in Excel, a shown note is saved with the workbook. Show/Hide Note sets the note's `visible` (`CellNote.visible`) as one undoable change, which collaborators receive. XLSX export writes it as Excel does, with `<x:Visible/>` in the note's VML shape, and import reads it, so a note shown in Excel shows here. Editing a note's text keeps it shown or hidden. Show All Notes is a display setting, as in Excel: it lasts for the session and is not saved.
 
@@ -150,7 +152,7 @@ Sheets can also carry `validationRules`, `protectedRanges` and `notes` in the wo
 ## Edge cases and limits
 
 - Remote operations bypass the protection policy. Protection is client UX, not authorization: a server must enforce its own authorization.
-- Validation applies to typing, clear and host transactions. A paste or a fill lands its values unchecked, as in Excel, unless `paste.keepValidation` is on for a paste.
+- Validation applies to typing, clearing and changes your code makes. A paste or a fill lands its values unchecked, as in Excel, unless `paste.keepValidation` is on for a paste.
 
 ## See also
 

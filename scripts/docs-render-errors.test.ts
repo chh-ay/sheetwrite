@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
-import { apiPageBackticks, captionBackticks, renderErrors } from "./docs-render-errors.js";
+import {
+  apiPageBackticks,
+  brokenIconReferences,
+  captionBackticks,
+  elementIds,
+  renderErrors,
+} from "./docs-render-errors.js";
 
 /**
  * A page's hydration script as the docs build writes it when a diagram box
@@ -39,6 +45,34 @@ describe("captions in prerendered pages", () => {
       '<figure><figcaption>Call <code class="sw-code-token">setViewSort</code></figcaption></figure>' +
       '<p class="sw-art-note">A template literal opens with <code>`</code>.</p>';
     expect(captionBackticks(page)).toEqual([]);
+  });
+});
+
+describe("icons in prerendered pages", () => {
+  const SPRITE = "/assets/site-icons-0a1b2c3d.svg";
+  const sprite_ids = elementIds(
+    '<svg><symbol id="copy" viewBox="0 0 24 24"/><symbol id="play" viewBox="0 0 24 24"/></svg>',
+  );
+  const ids_of = (path: string) => (path === SPRITE ? sprite_ids : undefined);
+
+  it("finds an icon the sprite does not have, a sprite the site does not have, and a symbol the page lacks", () => {
+    const page =
+      `<svg class="sw-icon"><use href="${SPRITE}#copy"></use></svg>` +
+      `<svg class="sw-icon"><use href="${SPRITE}#rocket"></use></svg>` +
+      '<svg class="sw-icon"><use href="/assets/site-icons-ffffffff.svg#copy"></use></svg>' +
+      '<svg class="sw-icon"><use href="#sw-icon-play"></use></svg>';
+    expect(brokenIconReferences(page, ids_of)).toEqual([
+      `${SPRITE}#rocket`,
+      "/assets/site-icons-ffffffff.svg (no such file)",
+      "#sw-icon-play",
+    ]);
+  });
+
+  it("passes icons the sprite has and a drawing's own symbol", () => {
+    const page =
+      `<svg class="sw-icon"><use href="${SPRITE}#play"></use></svg>` +
+      '<svg><defs><marker id="arrow"/></defs><use href="#arrow"></use></svg>';
+    expect(brokenIconReferences(page, ids_of)).toEqual([]);
   });
 });
 

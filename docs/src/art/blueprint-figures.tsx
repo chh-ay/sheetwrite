@@ -572,6 +572,26 @@ export function LoadOrderFigure(): JSX.Element {
   );
 }
 
+/** Pivot tables: from the source cells to the output and what reads it. */
+export function PivotFlowFigure(): JSX.Element {
+  return (
+    <FlowFigure
+      note="An edit to the source updates only the groups its rows belong to."
+      steps={[
+        { title: "Source", code: ["Orders!A1:C5"], lines: ["A range or a table"] },
+        { title: "Definition", code: ["rows, columns, values"], lines: ["Saved in the workbook"] },
+        { title: "Engine", lines: ["Groups the rows,", "adds the totals"], tone: "accent" },
+        { title: "Output", lines: ["Cells at the anchor,", "PivotCharts, GETPIVOTDATA"] },
+      ]}
+      text={{
+        title: "How a pivot table is made",
+        description:
+          "A pivot reads a source, a range or a table such as Orders!A1:C5. Its definition, the rows, columns and values you choose, is saved in the workbook. The engine groups the source rows, adds the totals, and writes the output into cells at the pivot's anchor, where PivotCharts and GETPIVOTDATA read it. An edit to the source updates only the groups its rows belong to.",
+      }}
+    />
+  );
+}
+
 /** Calculation engine: what happens on an edit. */
 export function RecalculationFigure(): JSX.Element {
   return (

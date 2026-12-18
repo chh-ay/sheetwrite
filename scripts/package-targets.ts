@@ -1,9 +1,22 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+/**
+ * Whether `target` (package-relative, from {@link packageTargets}) names a file
+ * under `packageRoot`. A subpath pattern target (`./families/*.wasm`) must match
+ * at least one file.
+ */
+export function packageTargetExists(packageRoot: string, target: string): boolean {
+  if (!target.includes("*")) return existsSync(resolve(packageRoot, target));
+  for (const _ of new Bun.Glob(target).scanSync({ cwd: packageRoot })) return true;
+  return false;
+}
+
 /** The manifest fields that can name a file a consumer loads. */
 export interface PackageTargetFields {
   readonly exports?: unknown;
   readonly types?: unknown;
   readonly main?: unknown;
-  readonly module?: unknown;
   readonly browser?: unknown;
   readonly svelte?: unknown;
 }
@@ -28,7 +41,7 @@ export function packageTargets(manifest: PackageTargetFields): string[] {
   };
 
   visit(manifest.exports);
-  for (const field of ["types", "main", "module", "browser", "svelte"] as const) {
+  for (const field of ["types", "main", "browser", "svelte"] as const) {
     const value = manifest[field];
     if (typeof value === "string") targets.add(value.replace(/^\.\//, ""));
     else if (field === "browser") visit(value);

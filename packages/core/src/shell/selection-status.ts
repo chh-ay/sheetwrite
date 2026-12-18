@@ -143,6 +143,11 @@ function describe_records(grid: Grid, scope: FilterScope): string {
   return `${found} of ${body.end - body.start + 1} records found`;
 }
 
+/** The status's least width, its cell mode's, on its host (shell.css reads it beside the tabs). */
+const STATUS_LEAST_WIDTH = "--sheetwrite-shell-status-least";
+/** A bottom row narrower than this is a phone's: the status trims its padding and hides an idle Ready. */
+const NARROW_ROW_WIDTH = 600;
+
 /**
  * Creates a status line for the grid's selection and cell mode. It is an
  * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
@@ -154,7 +159,10 @@ function describe_records(grid: Grid, scope: FilterScope): string {
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
  * undo step, then Count, then Average, and Sum, the total people read most,
- * last. The cell mode always stays. Screen readers still hear every part.
+ * last. The cell mode always stays, but on a row narrower than a tablet's
+ * an idle line, one that only says Ready, takes no room, so the sheet tabs
+ * beside it get the width; Enter, Edit, Point and any other part bring it
+ * back. Screen readers still hear every part.
  *
  * @param host - Element the status is appended to.
  * @param grid - The grid whose selection and mode the status follows.
@@ -205,12 +213,19 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   let fit_frame = 0;
   const fit = (): void => {
     fit_frame = 0;
+    const is_narrow = host.clientWidth < NARROW_ROW_WIDTH;
+    output.toggleAttribute("data-narrow", is_narrow);
     // The line may narrow to its cell mode and its end padding, and no
     // further, so the tab strip beside it narrows and scrolls before the mode
-    // is cut.
-    const mode_right = mode.getBoundingClientRect().right;
-    const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
-    output.style.minWidth = `${Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding)}px`;
+    // is cut; an idle line on a narrow row takes no room at all. The width is
+    // set on the host, where the strip reads it too.
+    let least = 0;
+    if (!(is_narrow && output.hasAttribute("data-idle"))) {
+      const mode_right = mode.getBoundingClientRect().right;
+      const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
+      least = Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding);
+    }
+    host.style.setProperty(STATUS_LEAST_WIDTH, `${least}px`);
     for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
     for (const element of drop_order) {
       if (parts.scrollWidth <= parts.clientWidth) break;
@@ -232,8 +247,15 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     lifetime.add(() => resized.disconnect());
   }
 
+  let current_mode: CellMode = "ready";
+  let line = "";
+  const mark_idle = (): void => {
+    output.toggleAttribute("data-idle", current_mode === "ready" && line === "");
+  };
   const show_mode = (cell_mode: CellMode): void => {
+    current_mode = cell_mode;
     mode.textContent = MODE_LABELS[cell_mode];
+    mark_idle();
     schedule_fit();
   };
   const set_part = (element: HTMLSpanElement, value: string): void => {
@@ -248,14 +270,15 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     set_part(count_part, totals.count);
     set_part(sum_part, totals.sum);
     set_part(geometry_part, geometry);
-    const line = values.filter(Boolean).join(STATUS_SEPARATOR);
+    line = values.filter(Boolean).join(STATUS_SEPARATOR);
     text.textContent = line;
     // The drawn line drops parts and can end in an ellipsis; the tooltip keeps it whole.
     if (line === "") output.removeAttribute("title");
     else output.title = line;
     parts.hidden = line === "";
     text.hidden = line === "";
-    if (line !== "") schedule_fit();
+    mark_idle();
+    schedule_fit();
   };
 
   // A newer selection or edit makes an unfinished summary stale: the next
@@ -298,8 +321,12 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     show();
     summarize();
   };
+  output.style.minWidth = `var(${STATUS_LEAST_WIDTH}, 0px)`;
   host.appendChild(output);
-  lifetime.add(() => output.remove());
+  lifetime.add(() => {
+    output.remove();
+    host.style.removeProperty(STATUS_LEAST_WIDTH);
+  });
   lifetime.add(grid.on("selection", (event) => on_selection(event.selection)));
   lifetime.add(grid.on("change", on_change));
   lifetime.add(

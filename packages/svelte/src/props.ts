@@ -11,7 +11,7 @@ import type {
 import type { Snippet } from "svelte";
 import type { HTMLAttributes } from "svelte/elements";
 
-/** Advanced Svelte adapter props with inferred host row identity. */
+/** Props of the Svelte `SheetwriteGrid` component; the row ID type is inferred from your rows. */
 export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   extends
     Omit<HTMLAttributes<HTMLDivElement>, keyof GridAdapterEventHandlers<Id> | "children">,
@@ -21,7 +21,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   workbook: GridOptions["workbook"];
   /** Eager values for the active sheet. */
   data?: GridOptions["data"];
-  /** Optional canonical-to-host row projection. */
+  /** Optional bridge that turns grid edits into changes to your rows. */
   rowBridge?: RowBridge<Id>;
   /** Lazy visible-row provider. */
   datasource?: GridOptions["datasource"];
@@ -29,6 +29,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   datasourceStorage?: GridOptions["datasourceStorage"];
   /** Canvas or worker paint backend. */
   renderer?: GridOptions["renderer"];
+  /** Where work shows its progress: the shell's status bar or a pill under the headers. */
+  progress?: GridOptions["progress"];
   /** Browser-fetchable worker module URL. */
   workerUrl?: GridOptions["workerUrl"];
   /** Positional spreadsheet or semantic data-grid headers. */
@@ -51,18 +53,22 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   renderers?: GridOptions["renderers"];
   /** Named custom cell editors, registered when the Grid is created. */
   editors?: GridOptions["editors"];
+  /** A checkbox column in the row header for picking rows; off by default. */
+  rowSelection?: GridOptions["rowSelection"];
+  /** Date and time cells' picker: on (default), off, or a custom editor in its place. */
+  datePicker?: GridOptions["datePicker"];
   /** Extra rows painted around the viewport. */
   overscan?: GridOptions["overscan"];
   /** Minimum column count with padding. */
   minColumns?: GridOptions["minColumns"];
   /** Built-in toolbar, menu, keyboard, find and tab controls. */
   config?: GridOptions["config"];
-  /** Host height as pixels or a CSS length. */
+  /** The grid's height, as pixels or a CSS length. */
   height?: number | string;
   /** Fills the parent's available size. */
   fill?: true;
   /**
-   * Content that covers the host while WASM loads and until the grid's first
+   * Content that covers the grid while WASM loads and until the grid's first
    * frame is painted, then fades out; also shown when initialization fails.
    * Without it the adapter shows the built-in skeleton.
    */
@@ -88,7 +94,7 @@ export type SheetwriteProps<
     defaultRows: readonly Row[];
     /** Sheet name; defaults to `Sheet 1`. */
     sheetName?: string;
-    /** Opt-in stable identity for each host row. */
+    /** Opt-in stable ID for each of your rows. */
     getRowId?: (row: Row, index: number) => Id;
     /** Creates stable identities for Grid-inserted rows. */
     createRowId?: (context: RowBridgeInsertContext) => Id;

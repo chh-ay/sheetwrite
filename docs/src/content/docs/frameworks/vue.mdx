@@ -1,10 +1,11 @@
 ---
 title: Vue
-description: "Use Sheetwrite in Vue: mount the grid component, listen to its events, read the exposed Grid state, and reset it when inputs change."
+headTitle: Vue spreadsheet component
+description: "Add the Sheetwrite spreadsheet to a Vue app: show it, listen to its events, get the Grid when it is ready, and know when it resets."
 ---
 
-`@sheetwrite/vue` wraps a Grid in a Vue component. It initializes WASM after the
-component mounts on the client.
+`@sheetwrite/vue` puts a Sheetwrite grid in a Vue component. The component
+starts Sheetwrite in the browser after it mounts.
 
 <dl class="sw-fw-facts">
 <div><dt>Package</dt><dd><code>@sheetwrite/vue</code></dd></div>
@@ -13,18 +14,20 @@ component mounts on the client.
 <div><dt>Change events</dt><dd><code>@grid-change</code></dd></div>
 </dl>
 
-## Install
+<Steps>
+<Step title="Install" titleSize="h2">
 
 ```sh verify
 npm install @sheetwrite/vue @sheetwrite/core
 ```
 
-Import `@sheetwrite/vue/styles.css` once in your app. The examples import types such as `ChangeEvent` from `@sheetwrite/core`, so install it next to the adapter.
+Import `@sheetwrite/vue/styles.css` once in your app. The examples import types such as `ChangeEvent` from `@sheetwrite/core`, so install it too.
 
-## Mount a grid
+</Step>
+<Step title="Show a grid" titleSize="h2">
 
-The component accepts `columns` and `default-rows`. Templates use kebab-case
-event listeners.
+Pass `columns` and `default-rows`. In templates, write event listeners in
+kebab-case, such as `@grid-change`.
 
 ```vue prelude="vue" partial="requires application-owned rows" title="Vue adapter"
 <script setup lang="ts">
@@ -58,31 +61,34 @@ const handleReady = (event: GridReadyEvent) => emit("ready", event);
 </template>
 ```
 
+</Step>
+</Steps>
+
+<LiveGrid name="first-grid" height={176} label="A grid like the one this code makes" caption="Edit an amount, or type `=SUM(B1:B3)` in the empty row." />
+
 ## Listen to changes
 
-`@grid-change` reports committed Grid changes. The component exposes `grid`
-before it emits `ready`.
+`@grid-change` fires after each change to the grid. The component sets its
+exposed `grid` before it emits `ready`.
 
 ## Resets and cleanup
 
-A reset clears the old exposed handle, creates a new generation, and then
-publishes the replacement. Attach again any coordinator that subscribed to the
-old Grid. The [lifecycle page](/docs/frameworks/lifecycle/) lists which inputs
-update in place and which reset.
+Changing some props replaces the grid with a new one. The component first
+clears its exposed `grid`, then exposes the new one and emits `ready` again. If
+you attached saving or syncing to the old grid, attach it to the new one. The
+[lifecycle page](/docs/frameworks/lifecycle/) lists which props update the grid
+in place and which replace it.
 
 ## Server rendering
 
-Importing or rendering the component on the server does not start WASM. In Nuxt
-or another server-rendered host, use a client-only boundary.
+<Warning>
 
-<CardGroup cols={3}>
-  <Card title="Run the Vue example" icon="framework-vue" href="/vue/">
-    The Vue setup in a running app.
-  </Card>
-  <Card title="Updates and resets" icon="lifecycle" href="/docs/frameworks/lifecycle/">
-    When the adapter creates, updates and destroys the grid.
-  </Card>
-  <Card title="@sheetwrite/vue API" icon="tab-api" href="/docs/api/vue/">
-    Every export of `@sheetwrite/vue`.
-  </Card>
-</CardGroup>
+Importing or rendering the component on the server does not start Sheetwrite.
+In Nuxt or another server-rendered app, render it only in the browser.
+
+</Warning>
+
+[Run the Vue example](/vue/) to see this setup in an app. The
+[`@sheetwrite/vue` API](/docs/api/vue/) lists every export.
+
+<Related pages={["/docs/frameworks/lifecycle/", "/docs/start/installation/", "/docs/start/first-grid/", "/docs/features/data/persistence/"]} />

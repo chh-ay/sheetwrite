@@ -62,7 +62,7 @@ test("formatting controls change the live budget and XLSX preserves the edited s
   await expect(format_cells).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(format_cells).toBeHidden();
-  await page.getByRole("button", { name: "Export, then re-import XLSX", exact: true }).click();
+  await page.getByRole("button", { name: "Save and reopen as .xlsx", exact: true }).click();
   await expect(page.getByTestId("formatting-roundtrip")).toContainText("Verified");
   await expect(page.getByTestId("formatting-roundtrip")).toContainText("0 differences");
   await expect(page.locator(".sw-formatting-imported canvas")).toBeAttached();
@@ -164,6 +164,82 @@ test("a sideways scroll over bordered cells paints what a full repaint paints", 
     if (step > 0) expect(shifted.equals(before)).toBe(false);
     expect((await repainted()).equals(shifted), `after steps of ${step} px`).toBe(true);
   }
+});
+
+// Where a sideways scroll leaves a number's last glyph ending on the row
+// gutter's edge, the shifted frame keeps the faint edge of its ink that
+// subpixel text rendering leaves on the body's first pixel; a full repaint
+// must draw it as well, not drop a glyph that ends on that edge.
+test("a sideways scroll that leaves a number's ink on the row gutter's edge paints what a full repaint paints", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto("/showcases/formatting/");
+  await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  // Column A's width puts the ink's right edge of a bold, right-aligned "10"
+  // in A2 within the pixel left of the gutter's edge at a whole scroll offset.
+  const scroll_to = await page.evaluate(() => {
+    const grid = window.__sheetwriteFormattingGrid;
+    if (!grid) throw new Error("Formatting grid missing");
+    const sheet = grid.store.getWorkbook().sheets[0];
+    if (!sheet) throw new Error("Formatting sheet missing");
+    grid.setFrozen(0, 0);
+    const theme = grid.getTheme();
+    const probe = document.createElement("canvas").getContext("2d");
+    if (!probe) throw new Error("No canvas context");
+    probe.font = `700 ${theme.font.replace(/^\d+\s+/, "")}`;
+    probe.textAlign = "right";
+    const ink_right = probe.measureText("10").actualBoundingBoxRight;
+    const width = 160;
+    const pad = 6;
+    // The anchor sits `pad` left of A's right edge; the scroll that puts the
+    // ink's edge at most a pixel left of the gutter's edge.
+    const scroll = Math.ceil(width - pad + ink_right);
+    grid.applyTransaction({
+      patches: [
+        ...sheet.columns.map((_, col) => ({
+          op: "setColumn" as const,
+          sheet: sheet.id,
+          col,
+          patch: { width },
+        })),
+        // Only A2 holds a value, so no text spills and the scroll shifts the frame.
+        ...Array.from({ length: sheet.rowCount }, (_, row) => row).flatMap((row) =>
+          sheet.columns.map((_, col) => ({
+            op: "set" as const,
+            addr: { sheet: sheet.id, row, col },
+            value: { kind: "literal" as const, value: row === 1 && col === 0 ? 10 : null },
+          })),
+        ),
+      ],
+    });
+    grid.styleRange(
+      { sheet: sheet.id, start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+      { bold: true, align: "right", backgroundColor: "#ddf2e7" },
+    );
+    grid.setSelection({ kind: "cell", addr: { sheet: sheet.id, row: 9, col: 3 } });
+    return scroll;
+  });
+  const canvas = page.locator(".sw-showcase__demo canvas").first();
+  await canvas.scrollIntoViewIfNeeded();
+  const scroller = page.locator(".sw-showcase__demo .sheetwrite-scroller").first();
+  const scroll_left = async (left: number) => {
+    await scroller.evaluate((element, value) => {
+      element.scrollLeft = value;
+    }, left);
+    await nextFrames(page);
+  };
+  // The glyph shows whole a few pixels further right, then the scroll moves it.
+  await scroll_left(scroll_to - 3);
+  await scroll_left(scroll_to);
+  const shifted = await canvas.screenshot();
+  await page.evaluate(() => {
+    const grid = window.__sheetwriteFormattingGrid;
+    if (!grid) throw new Error("Formatting grid missing");
+    grid.replaceTheme(grid.getTheme());
+  });
+  await nextFrames(page);
+  expect((await canvas.screenshot()).equals(shifted)).toBe(true);
 });
 
 test("Download .xlsx writes the edited styles and the conditional rule for Excel", async ({

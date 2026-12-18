@@ -9,6 +9,7 @@
  */
 
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
+export { CELL_ERROR_CODES } from "./cell-error.js";
 export {
   isCellFontFamily,
   isCellIndent,
@@ -36,7 +37,9 @@ export {
   type ChartPlot,
   chartPlots,
   chartSeriesKind,
+  isChartLiteral,
   isComboChart,
+  MAX_CHART_POINTS,
 } from "./chart-definition.js";
 export {
   chartCssColor,
@@ -83,7 +86,23 @@ export {
   pivotValueCaption,
   pivotValueNumberFormat,
 } from "./pivot-calculations.js";
+export {
+  MAX_ALT_TEXT,
+  MAX_PICTURES_PER_SHEET,
+  MAX_WORKBOOK_MEDIA,
+  MAX_WORKBOOK_MEDIA_BYTES,
+  mediaByteLength,
+  sanitizePicture,
+} from "./picture.js";
+export { readImageHeader } from "./picture-bytes.js";
+export { mediaId } from "./picture-digest.js";
 export { validateSheetName } from "./sheet-name.js";
+export {
+  type BuiltSnapshotCheck,
+  checkBuiltWorkbookSnapshot,
+  type CheckedSnapshot,
+  claimStoreBuiltSnapshot,
+} from "./snapshot-check.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 export {

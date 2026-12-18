@@ -1,3 +1,5 @@
+import type { CellAddress, SheetId } from "../types/coordinates.js";
+import type { Store } from "../types/store.js";
 import type { StoreDataEngine } from "./data-engine.js";
 
 /**
@@ -12,6 +14,49 @@ const ENGINES = new WeakMap<object, StoreDataEngine>();
 
 /** Engine generation (see `engineGeneration`) of the instance each store was built on. */
 const GENERATIONS = new WeakMap<object, number>();
+
+/**
+ * What recalculates the callers of host functions on each store and tells
+ * its listeners, kept with the facade, which owns the change listeners.
+ */
+const HOST_CALLER_RECALCULATIONS = new WeakMap<object, (names: readonly string[]) => void>();
+
+/**
+ * Whether a cell of a dense datasource sheet waits for its page, by store:
+ * the grid that loads the sheet knows it; paged sheets hold that state in
+ * the engine. Keyed by the facade, so an imported document keeps it.
+ */
+const DENSE_LOAD_PROBES = new WeakMap<object, (address: CellAddress) => boolean>();
+
+/** Set or, with `undefined`, remove what tells `store` that a dense cell waits for its page. */
+export function setDenseLoadProbe(
+  store: object,
+  probe: ((address: CellAddress) => boolean) | undefined,
+): void {
+  if (probe) DENSE_LOAD_PROBES.set(store, probe);
+  else DENSE_LOAD_PROBES.delete(store);
+}
+
+/** Whether a dense cell of `store` waits for its page, as its grid knows. */
+export function isDenseCellUnloaded(store: object, address: CellAddress): boolean {
+  return DENSE_LOAD_PROBES.get(store)?.(address) === true;
+}
+
+/** Record how `store` recalculates host function callers. Called once per constructed store. */
+export function registerHostCallerRecalculation(
+  store: object,
+  recalculate: (names: readonly string[]) => void,
+): void {
+  HOST_CALLER_RECALCULATIONS.set(store, recalculate);
+}
+
+/**
+ * Recalculates the formulas of `store` that call the host functions `names`,
+ * then sends one change event. Async host functions settle through here.
+ */
+export function recalculateHostCallers(store: object, names: readonly string[]): void {
+  HOST_CALLER_RECALCULATIONS.get(store)?.(names);
+}
 
 /** Live engines and the engine generation each was built on. */
 const LIVE_ENGINES = new Map<WeakRef<StoreDataEngine>, number>();
@@ -61,6 +106,36 @@ export function storeEngine(store: object): StoreDataEngine | null {
   engine?.hostFunctions?.assertIdle();
 
   return engine ?? null;
+}
+
+/**
+ * The sheet IDs a new sheet may not take: those of the workbook's sheets, and
+ * those of sheets removed since the store was created. A removed sheet's ID
+ * stays its own: only bringing that sheet back (an undo, a redo, another
+ * client's restore) uses it again, and with it the engine handle that an
+ * undo step or a conditional format may still hold. A new sheet under that
+ * ID would be read in the removed sheet's place.
+ */
+export function takenSheetIds(store: Store): Set<SheetId> {
+  const taken = new Set(store.getWorkbook().sheets.map((sheet) => sheet.id));
+  for (const id of ENGINES.get(store)?.sheets.retiredIds() ?? []) taken.add(id);
+  return taken;
+}
+
+/**
+ * The ID `Grid.addSheet` gives a sheet. The host's own ID (`given`) is used
+ * whenever no sheet holds it, so it can bring a removed sheet back. Otherwise
+ * the ID is made up, and one no sheet has had.
+ */
+export function addedSheetId(store: Store, given: SheetId | undefined): SheetId {
+  const own = given?.trim();
+  if (own && !store.getWorkbook().sheets.some((sheet) => sheet.id === own)) return own;
+
+  const base = own || "sheet";
+  const taken = takenSheetIds(store);
+  let id = base;
+  for (let suffix = 2; taken.has(id); suffix++) id = `${base}-${suffix}`;
+  return id;
 }
 
 /**

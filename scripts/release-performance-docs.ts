@@ -1,4 +1,4 @@
-import { parseEngineBaselineLabel } from "../bench/src/gate-protocol.js";
+import { captureReleaseProblem, parseEngineBaselineLabel } from "../bench/src/gate-protocol.js";
 import {
   excelFunctionNames,
   formatBytes,
@@ -42,6 +42,12 @@ interface ReleaseCaptureNotes {
   /** `sheetwrite-<release>-capture-metadata-v1`, naming the release that was captured. */
   protocol: string;
   captureCommit: string;
+  /**
+   * Present when the capture measured a commit whose packages do not carry the
+   * captured release yet (`SHEETWRITE_BENCH_RELEASE`): the release, and the core
+   * version at `captureCommit`.
+   */
+  releaseOverride?: { release: string; coreVersion: string };
   publicationNotes: Array<{ title: string; paragraphs: string[] }>;
 }
 
@@ -416,7 +422,7 @@ interface ReleaseComparisonEvidence {
   meta: ReleaseComparisonMeta;
   captureMetadata: ReleaseCaptureNotes;
   base: { ref: string; commit: string };
-  candidate: { commit: string; dirty: boolean };
+  candidate: { commit: string; dirty: boolean; captureRecords?: unknown[] };
   /** Derived by `validateReleaseComparisonArtifact`, not stored in the artifact. */
   releases: ReleasePair;
   suites: Array<{
@@ -536,6 +542,12 @@ export function validateReleaseComparisonArtifact(
     artifact.suites.map((suite) => suite.comparisonLabel),
   );
   if (releases === undefined) return "release comparison does not name one release pair";
+  const release_problem = captureReleaseProblem(
+    releases.candidate,
+    artifact.captureMetadata.releaseOverride,
+    artifact.candidate.captureRecords ?? [],
+  );
+  if (release_problem !== undefined) return `release comparison: ${release_problem}`;
 
   return { ...artifact, releases };
 }
@@ -732,7 +744,7 @@ export function renderReleaseComparisonSection(
     "",
     `### Sheetwrite ${candidate} compared with a fresh ${base} capture`,
     "",
-    `Each suite ran once on ${base} and once on ${candidate}, on the same machine. Change is ${candidate} / ${base} for the median, with the p95 ratio in brackets when it differs: below 1× is faster or smaller, above 1× is slower or larger. A suite with a documented budget marks rows beyond it as flagged; rows without a budget are only marked faster, slower, smaller or larger.`,
+    `Each suite ran once on ${base} and once on ${candidate}, on the same machine. Change is ${candidate} / ${base} for the median, with the p95 ratio in brackets when it differs: below 1.00× the new release takes less time or is smaller, above 1.00× it takes more or is larger. A suite with a documented budget marks rows beyond it as flagged; rows without a budget are only marked faster, slower, smaller or larger.`,
     "",
     `The summary counts Sheetwrite's own measurements. **Lower** and **higher** cover time, memory and counts alike; **same** is unchanged or within budget; **new** has no ${base} counterpart. **Apart** counts Handsontable control runs and full-engine rows that repeat the formula tables, so a change is not counted twice or credited to Sheetwrite.`,
     "",

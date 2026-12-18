@@ -1,4 +1,5 @@
 import { fadeOutCover } from "./cover.js";
+import type { EngineSource } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
@@ -78,10 +79,13 @@ export const GRID_OPTION_POLICY = {
   datasource: "reset",
   datasourceStorage: "reset",
   renderer: "reset",
+  progress: "reset",
   workerUrl: "reset",
   presentation: "reset",
   renderers: "reset",
   editors: "reset",
+  rowSelection: "reset",
+  datePicker: "reset",
   protectionResolver: "reset",
   mutationPolicy: "reset",
   transactionResourceLimits: "reset",
@@ -94,16 +98,16 @@ export const GRID_OPTION_POLICY = {
   minColumns: "live",
 } as const satisfies Record<keyof GridOptions, "reset" | "live">;
 
-/** Reset-sensitive input change that requires an adapter to replace its Grid. */
+/** A prop change that makes a framework component replace its Grid. */
 export type GridResetReason = "input-reset" | "renderer-reset";
-/** Reason an adapter published a ready Grid generation. */
+/** Why a framework component reported a new ready Grid. */
 export type GridReadyReason = "initial" | GridResetReason;
 
-/** Grid handle, generation, and reason published after adapter initialization. */
+/** The ready grid a framework component reports, with its generation number and why it was created. */
 export interface GridReadyEvent {
-  /** Live handle just published by the adapter; replaced on the next reset generation. */
+  /** The grid that is now ready; the component replaces it when a prop resets the grid. */
   grid: Grid;
-  /** One-based adapter generation, incremented whenever a Grid is replaced. */
+  /** Starts at 1 and goes up by one each time the component replaces its Grid. */
   generation: number;
   /** Whether readiness followed first initialization, an input reset, or a renderer reset. */
   reason: GridReadyReason;
@@ -113,7 +117,7 @@ export interface GridReadyEvent {
 export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> {
   /** Receives every committed Grid change, including its applied transaction. */
   onGridChange?: (event: ChangeEvent) => void;
-  /** Receives projected host-row effects when a row bridge is attached. */
+  /** Receives the changes to your rows when a row bridge is attached. */
   onRowDelta?: RowBridgeHandler<Id>;
   /** Receives the current selection, or `null` after it is cleared. */
   onSelectionChange?: (selection: Selection | null) => void;
@@ -143,10 +147,107 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
   /** Receives the user's custom lists after each change in the Custom Lists dialog. */
   onCustomListsChange?: (event: GridEvents["custom-lists-change"]) => void;
+  /** Receives the row selection column's checked rows after each change. */
+  onRowSelectionChange?: (event: GridEvents["row-selection-change"]) => void;
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: (event: GridReadyEvent) => void;
   /** Receives a WASM initialization failure while the adapter remains mounted. */
   onInitializationError?: (error: SheetwriteError) => void;
+}
+
+/**
+ * Every event handler the framework adapters forward, with the event name the
+ * Vue adapter emits for it. It is keyed by `GridAdapterEventHandlers`, so a
+ * handler added there fails the typecheck until it is listed here, and each
+ * adapter checks its own props or emits against this list.
+ */
+export const GRID_ADAPTER_EVENTS = {
+  onGridChange: "grid-change",
+  onRowDelta: "row-delta",
+  onSelectionChange: "selection-change",
+  onViewportChange: "viewport-change",
+  onEditBegin: "edit-begin",
+  onEditCommit: "edit-commit",
+  onSearch: "search",
+  onActiveSheetChange: "active-sheet-change",
+  onCommandStateChange: "command-state-change",
+  onMutationRejected: "mutation-rejected",
+  onRendererFallback: "renderer-fallback",
+  onDatasourceError: "datasource-error",
+  onLoadingChange: "loading-change",
+  onExportError: "export-error",
+  onKeyBindingsChange: "key-bindings-change",
+  onCustomListsChange: "custom-lists-change",
+  onRowSelectionChange: "row-selection-change",
+  onReady: "ready",
+  onInitializationError: "initialization-error",
+} as const satisfies Record<keyof GridAdapterEventHandlers, string>;
+
+/** The name of an adapter event handler prop, such as `onGridChange`. */
+export type GridAdapterEventHandlerName = keyof typeof GRID_ADAPTER_EVENTS;
+
+/** The event name the Vue adapter emits, such as `grid-change`. */
+export type GridAdapterEventName = (typeof GRID_ADAPTER_EVENTS)[GridAdapterEventHandlerName];
+
+/**
+ * An adapter's own handlers for every event of `GRID_ADAPTER_EVENTS`: each key
+ * is required, though its value may be `undefined`, so a new event fails the
+ * typecheck of an adapter that does not handle it.
+ */
+export type GridAdapterEventForwarders<Id extends RowBridgeId = RowBridgeId> = {
+  [Name in GridAdapterEventHandlerName]: GridAdapterEventHandlers<Id>[Name];
+};
+
+/** `props` without the component's event handlers, such as the attributes it puts on its element. */
+export function withoutAdapterEventHandlers<Props extends object>(
+  props: Props,
+): Omit<Props, GridAdapterEventHandlerName> {
+  const rest: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(props)) {
+    if (!Object.hasOwn(GRID_ADAPTER_EVENTS, key)) rest[key] = value;
+  }
+  // The loop copied every own key of `props` except the handler names.
+  return rest as Omit<Props, GridAdapterEventHandlerName>;
+}
+
+/**
+ * The handlers an adapter passes to `createAdapterGridController`: each one
+ * calls the handler that `current()` returns when its event fires, so a host
+ * can replace its handlers without a remount. `onCommandStateChange` is
+ * defined only while the current handlers have one, because the controller
+ * derives command state only while someone listens.
+ */
+export function forwardAdapterEvents<Id extends RowBridgeId = RowBridgeId>(
+  current: () => GridAdapterEventHandlers<Id> | null | undefined,
+): GridAdapterEventHandlers<Id> {
+  const forward_command_state_change = (event: GridEvents["command-state-change"]): void =>
+    current()?.onCommandStateChange?.(event);
+  const forwarded: GridAdapterEventForwarders<Id> = {
+    onGridChange: (event) => current()?.onGridChange?.(event),
+    onRowDelta: (projection) => current()?.onRowDelta?.(projection),
+    onSelectionChange: (selection) => current()?.onSelectionChange?.(selection),
+    onViewportChange: (event) => current()?.onViewportChange?.(event),
+    onEditBegin: (event) => current()?.onEditBegin?.(event),
+    onEditCommit: (event) => current()?.onEditCommit?.(event),
+    onSearch: (result) => current()?.onSearch?.(result),
+    onActiveSheetChange: (event) => current()?.onActiveSheetChange?.(event),
+    get onCommandStateChange() {
+      return current()?.onCommandStateChange === undefined
+        ? undefined
+        : forward_command_state_change;
+    },
+    onMutationRejected: (event) => current()?.onMutationRejected?.(event),
+    onRendererFallback: (event) => current()?.onRendererFallback?.(event),
+    onDatasourceError: (event) => current()?.onDatasourceError?.(event),
+    onLoadingChange: (event) => current()?.onLoadingChange?.(event),
+    onExportError: (event) => current()?.onExportError?.(event),
+    onKeyBindingsChange: (event) => current()?.onKeyBindingsChange?.(event),
+    onCustomListsChange: (event) => current()?.onCustomListsChange?.(event),
+    onRowSelectionChange: (event) => current()?.onRowSelectionChange?.(event),
+    onReady: (event) => current()?.onReady?.(event),
+    onInitializationError: (error) => current()?.onInitializationError?.(error),
+  };
+  return forwarded;
 }
 
 /** Optional explicit WASM source and initialization error callback for adapters. */
@@ -157,7 +258,7 @@ export interface SheetwriteInitializationProps {
    * warning, and a different source while initialization is in flight makes
    * that call fail with `initialization-failed`.
    */
-  wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
+  wasmSource?: EngineSource;
   /** Called when WASM initialization fails while the adapter is mounted. */
   onInitializationError?: (error: SheetwriteError) => void;
 }
@@ -186,9 +287,9 @@ export interface OptionalGridSizeProps {
 }
 
 /**
- * Converts adapter size props into a host element style object.
+ * Converts a component's size props into a style object for its element.
  *
- * @returns CSS properties for the host, in camel case; empty when neither prop is set.
+ * @returns CSS properties for the element, in camel case; empty when neither prop is set.
  */
 export function gridSizeStyle(size: OptionalGridSizeProps): Record<string, string> {
   if (size.fill) return { width: "100%", height: "100%", minHeight: "0" };
@@ -278,9 +379,9 @@ export interface AdapterGridInput<Id extends RowBridgeId = RowBridgeId> {
   wasmSource?: SheetwriteInitializationProps["wasmSource"];
 }
 
-/** Inbound hooks implemented by framework adapters for scheduling and imperative-handle publication. */
+/** Hooks a framework component implements to schedule work and hand out the grid. */
 export interface GridPublicationAdapter {
-  /** Resolves only after the imperative handle is visible to consumers. */
+  /** Resolves only after your code can reach the grid. */
   publish(grid: Grid | null): void | Promise<void>;
   /**
    * Called when WASM initialization starts or fails, and with `"ready"` once

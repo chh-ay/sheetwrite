@@ -24,14 +24,12 @@ import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 import featureStylesheet from "@docs/styles/feature-showcases.css?url";
 import layoutStylesheet from "@docs/styles/showcase-layout.css?url";
 
-const description =
-  "Thirteen live formulas over 20,000 orders: GROUPBY, PIVOTBY, statistics, LINEST, NPV, LAMBDA and spills. Then Excel's function families, calculated live: engineering, financial, statistics, information, LOOKUP, TRIMRANGE, GETPIVOTDATA and REGEX.";
-
 export const Route = createFileRoute("/showcases/formulas")({
   head: () => ({
     meta: pageMeta(
-      "Formulas and Excel functions, calculated live — Sheetwrite showcases",
-      description,
+      "Excel formulas, calculated live — Sheetwrite showcases",
+      "Thirteen live formulas over 20,000 orders, from GROUPBY, PIVOTBY and LAMBDA to LINEST and NPV, then each Excel function family calculated live.",
+      "/showcases/formulas/",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
@@ -74,9 +72,9 @@ function FormulasShowcase() {
             title: "Ask the data. Watch the answer spill.",
             task: (
               <>
-                {FORMULA_PANELS.length} live formulas summarize {ORDER_ROWS.toLocaleString("en")}{" "}
-                orders: grouping, statistics, a regression, finance, a database query, LAMBDA
-                helpers and regex. Change the data and every answer recalculates.
+                {FORMULA_PANELS.length} formulas summarize {ORDER_ROWS.toLocaleString("en")} orders:
+                grouping, statistics, a regression, finance, a database query, LAMBDA and regular
+                expressions. Change the data and every answer updates.
               </>
             ),
             facts: [
@@ -98,15 +96,15 @@ function FormulasShowcase() {
               <ShowcaseSection
                 id="formulas-engines"
                 figure={<EngineApiDiagram />}
-                title="One engine, loaded by family"
+                title="Functions load when a formula needs them"
               >
                 <p>
-                  <code>@sheetwrite/wasm</code> computes every function on this page. Each family of
+                  <code>@sheetwrite/wasm</code> computes every function on this page. Each group of
                   functions loads the first time a formula needs it, and its cells show{" "}
-                  <code>#GETTING_DATA</code> until then. The function families added in 0.7.0 are on
-                  the <a href="#functions">Function families tab</a>.
+                  <code>#GETTING_DATA</code> until then. The categories added in 0.7.0 are on the{" "}
+                  <a href="#functions">By category tab</a>.
                 </p>
-                <ul aria-label="Families on this page" class="sw-fx-families">
+                <ul aria-label="Function groups on this page" class="sw-fx-families">
                   <For each={PANEL_FAMILIES}>{(family) => <li>{family}</li>}</For>
                 </ul>
               </ShowcaseSection>
@@ -123,16 +121,16 @@ function FormulasShowcase() {
           },
           {
             id: "functions",
-            label: "Function families",
+            label: "By category",
             title: "Excel functions, calculated live",
             task: (
               <>
-                Pick a family of Excel functions, change an input, and watch each result
-                recalculate. Column F reads every formula back with <code>FORMULATEXT</code>.
+                Pick a category of Excel functions, change an input, and watch each result update.
+                Column F shows every formula's text with <code>FORMULATEXT</code>.
               </>
             ),
             facts: [
-              { label: "Families", value: FAMILIES.length.toLocaleString("en") },
+              { label: "Categories", value: FAMILIES.length.toLocaleString("en") },
               { label: "Functions shown", value: FUNCTION_NAMES.length.toLocaleString("en") },
               { label: "Engine", value: "@sheetwrite/wasm", code: true },
             ],
@@ -157,8 +155,8 @@ function FormulasShowcase() {
                   <li>
                     Engineering, financial, the Excel 2007 statistics names, byte-width text
                     functions (<code>LENB</code>, <code>LEFTB</code> and the rest) and{" "}
-                    <code>GETPIVOTDATA</code> load with their engine family the first time a formula
-                    calls them; until then the cell shows <code>#GETTING_DATA</code>.
+                    <code>GETPIVOTDATA</code> load with their group the first time a formula calls
+                    them; until then the cell shows <code>#GETTING_DATA</code>.
                   </li>
                   <li>
                     <code>LOOKUP</code> and the information functions run in the engine&apos;s

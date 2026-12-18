@@ -4,7 +4,7 @@ import type { RibbonButtonSpec } from "./ribbon/command-spec.js";
 import { Scope } from "./scope.js";
 import type { WorkbookSnapshot } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
-import { fromXlsxWorkbookFile, hasXlsxWorkbookBackend, toXlsxTable } from "./xlsx-bridge.js";
+import { hasXlsxWorkbookBackend, openXlsxWorkbookFile, toXlsxTable } from "./xlsx-bridge.js";
 
 /** The registry loads this module before activation, so opening the native picker needs no network turn. */
 export const xlsxImportCommand: RibbonButtonSpec = {
@@ -74,7 +74,7 @@ export async function pickXlsxWorkbook(
     picker.click();
     const file = await selected.promise;
     if (file !== null) {
-      await grid.importWorkbook((signal) => fromXlsxWorkbookFile(file, { signal }), {
+      await grid.importWorkbook((signal) => openXlsxWorkbookFile(file, { signal }), {
         signal: run.signal,
       });
     }
@@ -92,7 +92,7 @@ export async function pickXlsxWorkbook(
  * complete before it loads this module.
  */
 export async function exportWorkbookFile(
-  grid: Pick<Grid, "store" | "getActiveSheet">,
+  grid: Pick<Grid, "store" | "getActiveSheet" | "progress">,
   filename: string,
   run: Scope,
   lifetime: Scope,
@@ -107,7 +107,13 @@ export async function exportWorkbookFile(
       ? stored_workbook
       : { ...stored_workbook, activeSheet: active_sheet };
 
-  const bytes = await toXlsxTable(workbook, store, { signal: run.signal });
+  const progress = grid.progress({ message: `Exporting ${filename}` });
+  let bytes: Uint8Array;
+  try {
+    bytes = await toXlsxTable(workbook, store, { signal: run.signal });
+  } finally {
+    progress.done();
+  }
   run.signal.throwIfAborted();
 
   downloadBytesIn(

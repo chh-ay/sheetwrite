@@ -5,6 +5,7 @@ import {
   validateTransactionResources,
   validateWorkbookSnapshot,
 } from "../src/document-protocol.js";
+import { releaseEngineMemory } from "../src/engine-memory.js";
 import { initSheetwrite } from "../src/grid.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
@@ -426,6 +427,33 @@ describe("SheetwriteStore", () => {
     expect(store.getCell({ sheet: "summary", row: 1, col: 0 }).resolved).toBe(7);
   });
 
+  it("reads a range's values row by row across read chunks, and stops when the caller does", () => {
+    const rows = 5_000;
+    const store = new SheetwriteStore(makeWorkbook(rows), makeColumnarData(rows));
+    // Corners in either order; 5,000 rows span two of the engine reads.
+    const values = store
+      .cellValues({ sheet: "s1", start: { row: rows - 1, col: 1 }, end: { row: 4_094, col: 0 } })
+      .toArray();
+
+    expect(values.length).toBe((rows - 4_094) * 2);
+    expect(values.slice(0, 4)).toEqual([
+      { row: 4_094, col: 0, value: "Customer 4094" },
+      { row: 4_094, col: 1, value: 40_940.5 },
+      { row: 4_095, col: 0, value: "Customer 4095" },
+      { row: 4_095, col: 1, value: 40_950.5 },
+    ]);
+    expect(values.at(-1)).toEqual({ row: rows - 1, col: 1, value: (rows - 1) * 10 + 0.5 });
+    expect(
+      store
+        .cellValues({ sheet: "s1", start: { row: 0, col: 1 }, end: { row: rows - 1, col: 1 } })
+        .filter((cell) => (cell.value as number) > 100)
+        .take(2)
+        .map((cell) => cell.row)
+        .toArray(),
+    ).toEqual([10, 11]);
+    store.dispose();
+  });
+
   it("preserves boolean literals and formulas through windows, queries, and snapshots", () => {
     const store = new SheetwriteStore(makeWorkbook(6));
     store.applyTransaction({
@@ -814,6 +842,33 @@ describe("stable formula sheet identity", () => {
       status: "rejected",
       issues: [{ kind: "sheet-lifecycle", code: "sheet-not-found", sheet: "source" }],
     });
+    store.dispose();
+  });
+
+  it("clears a cell reference into a removed sheet, as into a deleted row", async () => {
+    const store = new SheetwriteStore(lifecycle_workbook());
+    const cell = at("summary", 0, 0);
+    store.applyTransaction({
+      patches: [
+        set_literal(at("source", 0, 0), 4),
+        set_ref(cell, at("source", 0, 0), { bold: true }),
+      ],
+    });
+    expect(store.getCell(cell).resolved).toBe(4);
+
+    expect(
+      store.applyTransaction({ patches: [{ op: "removeSheet", sheet: "source" }] }).status,
+    ).toBe("applied");
+    expect(store.getRefTarget(cell)).toBeNull();
+    expect(store.getCell(cell)).toMatchObject({ resolved: null, style: { bold: true } });
+
+    // The cell is an ordinary one again: a range edit can keep it for its
+    // undo, and the engine's memory can be released.
+    const history = store.captureRangeHistory({ sheet: "summary", start: cell, end: cell });
+    expect(history).not.toBeNull();
+    history?.dispose();
+    await releaseEngineMemory();
+    expect(store.getCell(cell).resolved).toBeNull();
     store.dispose();
   });
 });
@@ -1531,7 +1586,7 @@ describe("validation, protection, and notes metadata", () => {
       {
         id: "amount-limit",
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
-        condition: { kind: "number", min: 0, max: 10 },
+        condition: { kind: "number", comparison: { operator: "between", min: 0, max: 10 } },
         policy: "reject",
         allowBlank: false,
       },

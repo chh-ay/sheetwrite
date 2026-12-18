@@ -18,7 +18,7 @@ import vueWorkbenchStylesheet from "@docs/styles/vue-workbench.css?url";
 import stageStylesheet from "@docs/styles/workbench-stage.css?url";
 
 const description =
-  "See an edit to a protected cell rejected and why, switch to the finance role, then make the same edit. Vue state drives the grid throughout.";
+  "Try to edit a locked cell and see why it is refused. Switch to the finance role and make the same edit. Vue state drives the grid throughout.";
 
 /** The workbench's panels, in the page's static HTML (the workbench renders in the browser). */
 const panels: readonly FrameworkPanel[] = [
@@ -98,7 +98,7 @@ const code = {
 
 export const Route = createFileRoute("/vue")({
   head: () => ({
-    meta: pageMeta("Vue business workbench — Sheetwrite", description),
+    meta: pageMeta("Vue business workbench — Sheetwrite", description, "/vue/"),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },
@@ -119,7 +119,7 @@ function VueRoute() {
         code={code}
         proofArt={FRAMEWORK_PROOF_ART}
         description={description}
-        eyebrow="VUE / BUSINESS WORKFLOW"
+        eyebrow="Vue"
         framework="vue"
         guide="/docs/frameworks/vue/"
         packageName="@sheetwrite/vue"
@@ -148,7 +148,7 @@ function VueRoute() {
           },
         ]}
         sourcePath="docs/src/showcases/VueWorkbench.ts"
-        title="An edit rejected, then allowed."
+        title="A locked cell: refused, then allowed."
       >
         <Island component={VueWorkbenchIsland} name="workbench-vue" props={{}} />
       </FrameworkPage>

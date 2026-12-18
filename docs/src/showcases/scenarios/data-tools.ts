@@ -43,8 +43,17 @@ export const DATA_COLUMNS = [
 
 const HIDDEN_COLUMNS = [COLUMN.freight, COLUMN.owner];
 
+const STATUSES = ["Open", "Packing", "Shipped", "Held"] as const;
+
 /** Guardrails and attempted values shared by the controls and live probes. */
 export const DATA_RULES = {
+  status: {
+    key: "status",
+    column: DATA_COLUMNS[COLUMN.status],
+    rule: "Pick from the cell's list. Another value shows Excel's Information alert; OK keeps it.",
+    value: "Lost",
+    alert: "information",
+  },
   units: {
     key: "units",
     column: DATA_COLUMNS[COLUMN.units],
@@ -72,7 +81,6 @@ export function probeValue(key: ProbeKey): string {
 }
 
 const REGIONS = ["EMEA", "APAC", "Americas"] as const;
-const STATUSES = ["Open", "Packing", "Shipped", "Held"] as const;
 const CUSTOMERS = [
   "Northstar Medical",
   "Cedar Retail",
@@ -120,13 +128,17 @@ export interface DataSnapshot {
   probes: Readonly<Record<ProbeKey, ProbeResult | null>>;
 }
 
-/** The three guarded columns a probe can try to change. */
-export type ProbeKey = "units" | "freight" | "order";
+/** The guarded columns a probe can try to change. */
+export type ProbeKey = keyof typeof DATA_RULES;
 
-/** What the Grid stored and whether the guardrail rejected or warned about the probe. */
+/**
+ * What the Grid stored, and how the guardra l answered the probe: it
+ * rejected it (Stop), kept it with a warning (W rning) or kept it with a
+ * note (Information).
+ */
 export interface ProbeResult {
   stored: string;
-  outcome: "saved" | "warned" | "rejected";
+  outcome: "saved" | "informed" | "warned" | "rejected";
 }
 
 /** One line identifying its Grid call, event, or explicitly labeled host state. */
@@ -168,7 +180,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
     hiddenColumns: 0,
     manager: false,
     events: [],
-    probes: { units: null, freight: null, order: null },
+    probes: { status: null, units: null, freight: null, order: null },
   };
   const publish = () => {
     for (const listener of listeners) listener();
@@ -238,7 +250,13 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
           : [];
     const message = issues[0]?.message ?? null;
     const outcome: ProbeResult["outcome"] =
-      result.status !== "applied" ? "rejected" : issues.length > 0 ? "warned" : "saved";
+      result.status !== "applied"
+        ? "rejected"
+        : issues.length === 0
+          ? "saved"
+          : "alert" in DATA_RULES[key] && DATA_RULES[key].alert === "information"
+            ? "informed"
+            : "warned";
     const stored = String(
       grid.store.getCell({ sheet: DATA_SHEET, row: FIRST_ORDER, col }).resolved,
     );
@@ -246,9 +264,9 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
 
     if (outcome === "rejected") {
       record(`${label} ${shown} rejected. ${message ?? ""}`.trim(), "applyTransaction", "reject");
-    } else if (outcome === "warned") {
+    } else if (outcome === "warned" || outcome === "informed") {
       record(
-        `${label} ${shown} saved with a warning. ${message ?? ""}`.trim(),
+        `${label} ${shown} saved with ${outcome === "warned" ? "a warning" : "a note"}. ${message ?? ""}`.trim(),
         "applyTransaction",
         "warn",
       );
@@ -299,16 +317,29 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
         end: { row: LAST_ORDER, col },
       });
       grid.setValidationRule({
+        id: "status-list",
+        range: range(COLUMN.status),
+        condition: { kind: "list", values: [...STATUSES] },
+        // Excel's Information alert: the value is kept once the reader presses OK.
+        policy: "warn",
+        errorStyle: DATA_RULES.status.alert,
+        helpText: "Statuses are Open, Packing, Shipped and Held.",
+      });
+      grid.setValidationRule({
         id: "units-positive",
         range: range(COLUMN.units),
-        condition: { kind: "number", integer: true, min: 1, max: 250 },
+        condition: {
+          kind: "number",
+          integer: true,
+          comparison: { operator: "between", min: 1, max: 250 },
+        },
         policy: "reject",
         helpText: "Units must be an integer from 1 to 250.",
       });
       grid.setValidationRule({
         id: "freight-review",
         range: range(COLUMN.freight),
-        condition: { kind: "number", min: 0, max: 200 },
+        condition: { kind: "number", comparison: { operator: "between", min: 0, max: 200 } },
         // Excel's Warning alert: "Continue?" with Yes, No and Cancel.
         policy: "warn",
         errorStyle: "warning",
@@ -352,7 +383,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
       );
       state = { ...state, ready: true, regions: [...REGIONS] };
       record(
-        "Rules installed: unit limits, freight review and locked order IDs.",
+        "Rules installed: a status list, unit limits, freight review and locked order IDs.",
         "setValidationRule, setProtectedRange",
       );
       refresh();

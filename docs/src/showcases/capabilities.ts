@@ -23,10 +23,11 @@ export type CapabilityOwnerId =
   | "host-rows"
   | "spreadsheet"
   | "analysis"
+  | "charts"
+  | "data-model"
   | "formula-assist"
   | "queries"
-  | "version-history"
-  | "recalculation";
+  | "version-history";
 
 export type CapabilityArea =
   | "editing"
@@ -158,8 +159,12 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/performance/",
     routeFile: "docs/src/routes/showcases.performance.tsx",
     responsibility:
-      "Million-row paging, wide pages, cache churn, Worker and main-thread rendering, WASM crossings, measured benchmark evidence.",
+      "Million-row paging, wide pages, cache churn, Worker and main-thread rendering, WASM crossings, measured benchmark evidence. Recalculation timed in the browser: one edit under 100,000 formulas, 1,000 lookups over 100,000 rows, and the order of edit, results and paint.",
     kind: "capability",
+    tabs: [
+      { id: "scale", label: "Scale" },
+      { id: "recalculation", label: "Recalculation" },
+    ],
   },
   {
     id: "collaboration",
@@ -185,14 +190,14 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
   },
   {
     id: "data-tools",
-    label: "Data tools",
+    label: "Filter, sort and validate",
     href: "/showcases/data-tools/",
     routeFile: "docs/src/routes/showcases.data-tools.tsx",
     responsibility:
-      "Dispatch operations: multi-key sort, composed column filters, validation, protected ranges, row groups and visibility with live Grid receipts. Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
+      "Dispatch operations: multi-key sort, composed column filters, validation with Excel's Stop, Warning and Information alerts, protected ranges, row groups and visibility with live Grid receipts. Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
     kind: "capability",
     tabs: [
-      { id: "filter", label: "Filter and guard" },
+      { id: "filter", label: "Filter and validate" },
       { id: "sort", label: "Sort" },
     ],
   },
@@ -211,13 +216,30 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/analysis/",
     routeFile: "docs/src/routes/showcases.analysis.tsx",
     responsibility:
-      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both. Relationships between workbook tables, key checks, pivots over fields of related tables, measures, GETPIVOTDATA over a model pivot, and the Relationships panel. Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
+      "Pivot tables and live charts over two years of orders: a pivot by month and region, a chart over its output, and the side panel that edits both. Dashboard sheets of KPI cards, slicers, PivotCharts and pivots on a twelve-column grid: slicers filter them together; move, resize and add items, each one undo step.",
     kind: "capability",
     tabs: [
       { id: "pivots", label: "Pivots and charts" },
-      { id: "data-model", label: "Data model" },
       { id: "dashboards", label: "Dashboards" },
     ],
+  },
+  {
+    id: "data-model",
+    label: "Data Model",
+    href: "/showcases/data-model/",
+    routeFile: "docs/src/routes/showcases.data-model.tsx",
+    responsibility:
+      "Relationships between workbook tables, key checks, pivots over fields of related tables, DAX measures added at run time, GETPIVOTDATA over a model pivot, and the Data Model panel.",
+    kind: "capability",
+  },
+  {
+    id: "charts",
+    label: "Charts",
+    href: "/showcases/charts/",
+    routeFile: "docs/src/routes/showcases.charts.tsx",
+    responsibility:
+      "Excel's chart types over live cells: combo with a secondary axis, stacked and 100% stacked, area and radar; data labels, the data table, legend positions and value axis bounds; a chart that follows edits; the chart saved to .xlsx and opened again.",
+    kind: "capability",
   },
   {
     id: "formula-assist",
@@ -244,15 +266,6 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     routeFile: "docs/src/routes/showcases.version-history.tsx",
     responsibility:
       "History archives journaled by the document authority: named versions, authors, compare with the current document, restore of a range or a sheet, and the Version History panel.",
-    kind: "capability",
-  },
-  {
-    id: "recalculation",
-    label: "Live recalculation",
-    href: "/showcases/recalculation/",
-    routeFile: "docs/src/routes/showcases.recalculation.tsx",
-    responsibility:
-      "Recalculation timed in the browser: one edit under 100,000 formulas, 1,000 lookups over 100,000 rows, and the order of edit, results and paint.",
     kind: "capability",
   },
 ];
@@ -478,6 +491,21 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
       "Charts draw through the optional @sheetwrite/charts package; without it, a frame shows the title.",
   },
   {
+    id: "modeling.chart-types",
+    title: "Chart types and chart elements",
+    area: "modeling",
+    primary: "charts",
+    interaction:
+      "Switch one chart over six months of sales between combo, stacked, 100% stacked, area and filled radar; turn on data labels and the data table, move the legend, fix the value axis bounds, edit a sales cell, then save as .xlsx and open the file again in the same grid.",
+    scope: "browser",
+    accessibility:
+      "Every step is a button or a labelled select; the chart is an image named by its title and kind, and the side panel says its type, elements and legend as text.",
+    testPath: "test/browser/showcase-charts.spec.ts",
+    sharedModules: ["docs/src/showcases/scenarios/charts.ts"],
+    boundary:
+      "Charts draw through the optional @sheetwrite/charts package; saving and opening .xlsx needs @sheetwrite/xlsx.",
+  },
+  {
     id: "formulas.lambda",
     title: "LAMBDA helpers",
     area: "modeling",
@@ -509,7 +537,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "react",
     interaction:
-      "SUM/AVG/MAX/MIN and per-market SUMIF aggregates over 100k rows update live after an edit.",
+      "SUM/AVERAGE/MAX/MIN and per-market SUMIF aggregates over 100k rows update live after an edit.",
     scope: "browser",
     accessibility: "Aggregate outcomes are readable as text cells, not canvas-only artifacts.",
     testPath: REACT_SPEC,
@@ -645,16 +673,16 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "modeling.data-model",
     title: "Data model and measures",
     area: "modeling",
-    primary: "analysis",
+    primary: "data-model",
     interaction:
-      "Switch the model pivot's rows between fields of two related tables, repeat a lookup key and orphan an order, and read the key status and the GETPIVOTDATA totals.",
+      "Switch the model pivot's rows between fields of two related tables, add a DAX measure with CALCULATE and ALL, open Data › Relationships, repeat a lookup key and orphan an order, and read the key status and the GETPIVOTDATA totals.",
     scope: "browser",
     accessibility:
       "Each relationship's key status is a polite status badge; the pivot totals are text in the side panel.",
     testPath: "test/browser/showcase-data-model.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/data-model.ts"],
     boundary:
-      "Excel's data model binary is not written, so Excel opens an exported file without relationships.",
+      "The exported data model is written for Excel for Windows; other Excel apps are not checked.",
   },
   {
     id: "persistence.version-history",
@@ -1208,7 +1236,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     id: "lifecycle.engine-events",
     title: "Recalculation, results and paint in order",
     area: "lifecycle",
-    primary: "recalculation",
+    primary: "performance",
     interaction:
       "Change the cell that 100,000 formulas read, or move 1,000 lookups; the side panel lists when the edit was applied, its results were readable and the next frame was painted.",
     scope: "browser",

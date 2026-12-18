@@ -50,8 +50,19 @@ const TAB_EDGE = "M2.5 5h19";
 const AXES = "M4 4v16h16";
 /** Three rising columns; Insert › Chart uses them as the chart family's face. */
 const COLUMNS = "M7 20v-8h2.5v8M11.5 20V7H14v13M16 20V10h2.5v10";
+/**
+ * A radar chart's outer gridline, a hexagon, and a series's shape inside it:
+ * a point on each of the six spokes, each at its own distance from the centre.
+ */
+const RADAR_WEB = "M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z";
+const RADAR_SHAPE = "M12 5l5.2 4 1.3 6.75-6.5.75-5.63-1.25.87-6Z";
 const COLUMNS_FILL = "M7 12h2.5v8H7ZM11.5 7H14v13h-2.5ZM16 10h2.5v10H16Z";
 const PIE = "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z";
+/** The notice glyphs' shapes: a circle, a warning triangle and a stop sign's octagon. */
+const CIRCLE = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z";
+const TRIANGLE =
+  "M10.3 4.3 2.7 17.5a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z";
+const OCTAGON = "M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3Z";
 /**
  * Paste's board, narrowed and open at its bottom right, where each paste
  * option draws its mark (Values, Formulas, Formatting and the others).
@@ -1261,6 +1272,39 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // hierarchy's levels: the entry's tinted row and an arrow beside it.
     ["moveUp", [tint(frame(3, 9, 10, 6)), frame(3, 9, 10, 6), "M18 19V5m-3 3 3-3 3 3"]],
     ["moveDown", [tint(frame(3, 9, 10, 6)), frame(3, 9, 10, 6), "M18 5v14m-3-3 3 3 3-3"]],
+    // A picture's menu, here beside the tab menu's Move and Delete as the
+    // Find and pictures row is full. Edit Alt Text…: the picture, small, with
+    // the lines of text that describe it.
+    [
+      "altText",
+      [
+        tint("M3.5 10.5l3-3 2.5 2.5 1.5-1.5 3 3V12h-10Z"),
+        frame(3, 3, 11, 9),
+        "m3.5 10.5 3-3 2.5 2.5 1.5-1.5 3 3",
+        "M17 5.5h4M17 9.5h4M3 15.5h18M3 19.5h12",
+      ],
+    ],
+    // Bring to Front and Send to Back: two overlapping frames, the one that
+    // moves tinted, drawn whole on top or cut by the other at the back.
+    ["bringToFront", [guide(frame(3, 3, 12, 12)), tint(frame(9, 9, 12, 12)), frame(9, 9, 12, 12)]],
+    [
+      "sendToBack",
+      [
+        tint(frame(3, 3, 12, 12)),
+        "M9 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V9",
+        frame(9, 9, 12, 12),
+      ],
+    ],
+    // Delete Picture: the picture with Delete's cross at its corner.
+    [
+      "deletePicture",
+      [
+        tint(frame(3, 5, 13, 11)),
+        frame(3, 5, 13, 11),
+        "m4 14 3.5-3.5 3 3 2-2",
+        "m16.5 15.5 5 5m0-5-5 5",
+      ],
+    ],
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between
@@ -1316,13 +1360,75 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
   ],
   // Find and Replace: the bar's buttons. Previous and Next are the arrows the
   // matches step by; Find All lists them; Replace carries the top line of
-  // text down to the bottom one; Close is Delete's cross, drawn large.
+  // text down to the bottom one; Close is Delete's cross, drawn large. Then
+  // chart types, continued here as the chart rows are full: Insert › Radar's
+  // types draw a series's shape in the dotted hexagon web of Excel's radar
+  // gridlines; with markers at its points, or the shape filled.
   [
     ["findPrevious", ["M12 19.5v-15m-3 3 3-3 3 3"]],
     ["findNext", ["M12 4.5v15m-3-3 3 3 3-3"]],
     ["findAll", [bold("M5 7h.01M5 12h.01M5 17h.01"), "M9 7h10.5M9 12h10.5M9 17h10.5"]],
     ["replace", ["M3 6h9.5", "M3 18h9.5", "M14.5 6h1.5a2.5 2.5 0 0 1 2.5 2.5V18m-3-3 3 3 3-3"]],
     ["close", ["m6 6 12 12M18 6 6 18"]],
+    ["chartRadar", [guide(RADAR_WEB), RADAR_SHAPE]],
+    [
+      "chartRadarMarkers",
+      [
+        guide(RADAR_WEB),
+        RADAR_SHAPE,
+        bold("M12 5h.01M17.2 9h.01M18.5 15.75h.01M12 16.5h.01M6.37 15.25h.01M7.24 9.25h.01"),
+      ],
+    ],
+    ["chartRadarFilled", [guide(RADAR_WEB), tint(RADAR_SHAPE), RADAR_SHAPE]],
+    // Notices: the kind of a grid notice (`grid.notify`), each a tinted shape
+    // with its mark, in Close's row, which dismisses one. A circle for
+    // information and success, the warning triangle, and a stop sign's
+    // octagon for an error, so no two share a shape.
+    ["noticeInfo", [tint(CIRCLE), CIRCLE, "M12 11v5.5", bold("M12 7.6h.01")]],
+    ["noticeSuccess", [tint(CIRCLE), CIRCLE, "m8.5 12.5 2.6 2.6 5.4-5.6"]],
+    ["noticeWarning", [tint(TRIANGLE), TRIANGLE, "M12 9.5V14", bold("M12 17.2h.01")]],
+    ["noticeError", [tint(OCTAGON), OCTAGON, "M12 7.5V13", bold("M12 16.5h.01")]],
+    // The row selection column's menu (beside Find & Select): rows as lines,
+    // each with its checkbox. Select all rows checks every box; Select
+    // visible rows checks the rows a filter leaves, the hidden one between
+    // them dotted; Clear selection empties them, with Delete's cross.
+    [
+      "selectAllRows",
+      [
+        tint(`${frame(3, 3.5, 5, 5)}${frame(3, 9.5, 5, 5)}${frame(3, 15.5, 5, 5)}`),
+        `${frame(3, 3.5, 5, 5)}${frame(3, 9.5, 5, 5)}${frame(3, 15.5, 5, 5)}`,
+        "m4.5 6 1 1 1.5-1.5m-2.5 6.5 1 1 1.5-1.5m-2.5 6.5 1 1 1.5-1.5",
+        "M11 6h10M11 12h10M11 18h10",
+      ],
+    ],
+    [
+      "selectVisibleRows",
+      [
+        tint(`${frame(3, 3.5, 5, 5)}${frame(3, 15.5, 5, 5)}`),
+        `${frame(3, 3.5, 5, 5)}${frame(3, 15.5, 5, 5)}`,
+        "m4.5 6 1 1 1.5-1.5m-2.5 12.5 1 1 1.5-1.5",
+        "M11 6h10M11 18h10",
+        guide("M3 12h18"),
+      ],
+    ],
+    [
+      "clearRowSelection",
+      [
+        `${frame(3, 3.5, 5, 5)}${frame(3, 9.5, 5, 5)}${frame(3, 15.5, 5, 5)}`,
+        "M11 6h3.5M11 12h3.5M11 18h3.5",
+        "m16.5 9.5 5 5m0-5-5 5",
+      ],
+    ],
+    // Insert › Pictures: a landscape in its frame, the hills tinted under the sun.
+    [
+      "picture",
+      [
+        tint("M3.5 16 8.5 11l4.5 4.5 2.5-2.5 4.5 4.5V19h-16.5Z"),
+        frame(3, 5, 18, 14),
+        "m3.5 16 5-5 4.5 4.5 2.5-2.5 4.5 4.5",
+        bold("M16.5 9h.01"),
+      ],
+    ],
   ],
   // Cells and panes, continued (the rows and columns row is full). This is
   // the sheet's last row: later glyphs take free cells in their family's row.

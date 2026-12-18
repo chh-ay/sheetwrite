@@ -3,7 +3,25 @@ import { cpus } from "node:os";
 import { relative, resolve } from "node:path";
 
 import { optionValue } from "./cli-options.js";
-import { validateEngineVersions } from "./engine-versions.js";
+import { SEMVER_VERSION } from "./engine-versions.js";
+import {
+  boolean,
+  checkEvidence,
+  COUNT,
+  evidenceError,
+  GIT_SHA,
+  ISO_TIMESTAMP,
+  list,
+  literal,
+  NON_NEGATIVE,
+  number,
+  object,
+  oneOf,
+  optional,
+  SHA256,
+  text,
+  UNCHECKED,
+} from "./evidence-schema.js";
 import { commandOutput, sha256 } from "./harness.js";
 import { packageVersion, type ProtocolCaptureMeta, protocolCaptureMeta } from "./protocol-meta.js";
 import { counterbalancedOrder, summarizeFinite } from "./stats.js";
@@ -151,11 +169,6 @@ function key(value: Pick<XlsxRawSample, "engine" | "operation" | "scenario">): s
   return `${value.engine}:${value.operation}:${value.scenario}`;
 }
 
-function finite_non_negative(value: number, path: string): void {
-  if (!Number.isFinite(value) || value < 0)
-    throw new Error(`${path} must be finite and non-negative`);
-}
-
 function exact_matrix(expected: readonly string[], actual: readonly string[]): void {
   const expected_sorted = [...expected].sort();
   const actual_sorted = [...actual].sort();
@@ -232,10 +245,18 @@ interface WorkerRun {
   readonly root: string;
 }
 
-/** One fresh worker process; `collector_off` turns JavaScriptCore's garbage collector off in it. */
+/** JavaScriptCore's collector off: heap growth across the operation is every byte it allocated. */
+const COLLECTOR_OFF_ENV = { BUN_JSC_useGC: "0" };
+/**
+ * JavaScriptCore's compilation on the main thread only. Code it compiles concurrently keeps
+ * the values it profiled reachable, which a forced collection then counts as retained.
+ */
+const CONCURRENT_JIT_OFF_ENV = { BUN_JSC_useConcurrentJIT: "0" };
+
+/** One fresh worker process, with `env_overrides` added to this process's environment. */
 async function spawn_worker(
   run: WorkerRun,
-  collector_off: boolean,
+  env_overrides: Readonly<Record<string, string>>,
 ): Promise<{ report: WorkerReport; wall_ms: number }> {
   const { engine, scenario, mode, root } = run;
   const started = performance.now();
@@ -260,7 +281,7 @@ async function spawn_worker(
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
-      env: collector_off ? { ...process.env, BUN_JSC_useGC: "0" } : process.env,
+      env: { ...process.env, ...env_overrides },
     },
   );
   const [stdout, stderr, exit_code] = await Promise.all([
@@ -289,18 +310,33 @@ async function run_worker(
   root: string,
 ): Promise<XlsxRawSample> {
   const run = { engine, scenario, mode, root };
-  const { report, wall_ms } = await spawn_worker(run, false);
+  const { report, wall_ms } = await spawn_worker(run, {});
   // Without collections, the heap and ArrayBuffer growth across the operation is every byte it
   // allocated; in the timed run it would also depend on when the last collection happened.
-  const { report: uncollected } = await spawn_worker(run, true);
+  const { report: uncollected } = await spawn_worker(run, COLLECTOR_OFF_ENV);
+  // The retained reading needs main-thread compilation, which would change the timed run.
+  const { report: retained } = await spawn_worker(run, CONCURRENT_JIT_OFF_ENV);
   // The baseline codec stamps the export time into its output, so only the current one compares.
-  if (engine === "current" && uncollected.checksum !== report.checksum) {
-    throw new Error(
-      `${engine} ${scenario.operation}:${scenario.name} changed its output with the collector off`,
-    );
+  if (engine === "current") {
+    for (const [variant, other] of [
+      ["with the collector off", uncollected],
+      ["with concurrent compilation off", retained],
+    ] as const) {
+      if (other.checksum !== report.checksum) {
+        throw new Error(
+          `${engine} ${scenario.operation}:${scenario.name} changed its output ${variant}`,
+        );
+      }
+    }
   }
   return {
     ...report,
+    heapBeforeBytes: retained.heapBeforeBytes,
+    heapAfterBytes: retained.heapAfterBytes,
+    heapRetainedBytes: retained.heapRetainedBytes,
+    arrayBuffersBeforeBytes: retained.arrayBuffersBeforeBytes,
+    arrayBuffersAfterBytes: retained.arrayBuffersAfterBytes,
+    arrayBuffersRetainedBytes: retained.arrayBuffersRetainedBytes,
     round,
     processWallMs: wall_ms,
     allocatedBytes:
@@ -323,35 +359,85 @@ function expected_matrix(rounds: number, compared: boolean): string[] {
   return expected;
 }
 
-export function validateXlsxBenchmarkArtifact(value: unknown): XlsxBenchmarkArtifact {
-  if (!value || typeof value !== "object")
-    throw new Error("XLSX benchmark artifact must be an object");
-  const artifact = value as XlsxBenchmarkArtifact;
-  if (artifact.protocol !== PROTOCOL)
-    throw new Error(`unexpected XLSX protocol ${artifact.protocol}`);
-  if (artifact.mode !== "smoke" && artifact.mode !== "full") throw new Error("invalid XLSX mode");
-  if (!Number.isInteger(artifact.rounds) || artifact.rounds <= 0)
-    throw new Error("invalid XLSX rounds");
+const XLSX_FILE = "bench/results/xlsx-results.json";
+const XLSX_ARTIFACT = object({
+  protocol: literal(PROTOCOL),
+  mode: oneOf(["smoke", "full"]),
+  metadata: object({
+    commit: text(),
+    dirty: boolean(),
+    timestamp: ISO_TIMESTAMP,
+    engineVersions: object({ sheetwrite: SEMVER_VERSION, exceljs: optional(SEMVER_VERSION) }),
+  }),
+  rounds: number({ min: 1, integer: true }),
+  maxBaselineRatio: literal(MAX_BASELINE_RATIO),
+  fixture: object({
+    path: literal("bench/fixtures/xlsx-codec-corpus.xlsx"),
+    bytes: literal(FIXTURE_BYTES),
+    sha256: literal(FIXTURE_SHA256),
+    generatorPath: literal("bench/fixtures/generate-xlsx-corpus.py"),
+    generatorSha256: literal(GENERATOR_SHA256),
+    producer: literal("LibreOffice 26.2.4.2 Calc MS Excel 2007 XML"),
+  }),
+  toolchain: object({
+    bun: text(),
+    node: text(),
+    platform: text(),
+    arch: text(),
+    cpu: text(),
+    baselineCommit: optional(GIT_SHA),
+  }),
+  methodology: object({ timing: text(), memory: text(), allocation: text() }),
+  scenarios: list(text()),
+  samples: list(
+    object({
+      round: COUNT,
+      engine: oneOf(["current", "baseline"]),
+      operation: oneOf(["import", "export", "reject"]),
+      scenario: text(),
+      durationMs: NON_NEGATIVE,
+      processWallMs: NON_NEGATIVE,
+      maxRssBytes: NON_NEGATIVE,
+      rssBeforeBytes: NON_NEGATIVE,
+      rssAfterBytes: NON_NEGATIVE,
+      heapBeforeBytes: NON_NEGATIVE,
+      heapAfterBytes: NON_NEGATIVE,
+      arrayBuffersBeforeBytes: NON_NEGATIVE,
+      arrayBuffersAfterBytes: NON_NEGATIVE,
+      heapRetainedBytes: NON_NEGATIVE,
+      arrayBuffersRetainedBytes: NON_NEGATIVE,
+      inputBytes: NON_NEGATIVE,
+      outputBytes: NON_NEGATIVE,
+      checksum: SHA256,
+      allocatedBytes: NON_NEGATIVE,
+      rejection: optional(text()),
+    }),
+  ),
+  // Rebuilt from the samples and compared whole below.
+  summaries: UNCHECKED,
+  comparisons: UNCHECKED,
+});
+
+export function validateXlsxBenchmarkArtifact(
+  value: unknown,
+  file = XLSX_FILE,
+): XlsxBenchmarkArtifact {
+  checkEvidence<XlsxBenchmarkArtifact>(XLSX_ARTIFACT, value, file);
+  const artifact = value;
+  const compared = artifact.toolchain.baselineCommit !== undefined;
   if (artifact.mode === "full" && artifact.toolchain.baselineCommit !== BASELINE_COMMIT) {
-    throw new Error(`full XLSX benchmark requires baseline ${BASELINE_COMMIT}`);
+    throw evidenceError(
+      file,
+      "toolchain.baselineCommit",
+      `must be ${BASELINE_COMMIT} in full mode`,
+    );
   }
-  validateEngineVersions(
-    artifact.metadata?.engineVersions,
-    artifact.toolchain.baselineCommit === undefined ? ["sheetwrite"] : ["sheetwrite", "exceljs"],
-  );
-  if (
-    artifact.fixture.sha256 !== FIXTURE_SHA256 ||
-    artifact.fixture.generatorSha256 !== GENERATOR_SHA256
-  ) {
-    throw new Error("XLSX fixture or generator checksum is stale");
-  }
-  if (
-    artifact.fixture.bytes !== FIXTURE_BYTES ||
-    artifact.fixture.path !== "bench/fixtures/xlsx-codec-corpus.xlsx" ||
-    artifact.fixture.generatorPath !== "bench/fixtures/generate-xlsx-corpus.py" ||
-    artifact.fixture.producer !== "LibreOffice 26.2.4.2 Calc MS Excel 2007 XML"
-  ) {
-    throw new Error("XLSX fixture provenance is incomplete");
+  if ((artifact.metadata.engineVersions.exceljs !== undefined) !== compared) {
+    throw evidenceError(
+      file,
+      "metadata.engineVersions.exceljs",
+      "must be recorded exactly when toolchain.baselineCommit is",
+    );
   }
   exact_matrix(
     [
@@ -360,20 +446,6 @@ export function validateXlsxBenchmarkArtifact(value: unknown): XlsxBenchmarkArti
     ],
     artifact.scenarios,
   );
-  if (
-    typeof artifact.metadata.commit !== "string" ||
-    typeof artifact.metadata.dirty !== "boolean" ||
-    !Number.isFinite(Date.parse(artifact.metadata.timestamp))
-  ) {
-    throw new Error("XLSX capture metadata is invalid");
-  }
-  for (const name of ["bun", "node", "platform", "arch", "cpu"] as const) {
-    if (typeof artifact.toolchain[name] !== "string" || artifact.toolchain[name].length === 0) {
-      throw new Error(`XLSX toolchain ${name} is missing`);
-    }
-  }
-  if (artifact.maxBaselineRatio !== MAX_BASELINE_RATIO) throw new Error("XLSX ratio gate is stale");
-  const compared = artifact.toolchain.baselineCommit !== undefined;
   exact_matrix(
     expected_matrix(artifact.rounds, compared),
     artifact.samples.map(
@@ -381,44 +453,23 @@ export function validateXlsxBenchmarkArtifact(value: unknown): XlsxBenchmarkArti
     ),
   );
   for (const [index, sample] of artifact.samples.entries()) {
-    for (const metric of [
-      "durationMs",
-      "processWallMs",
-      "maxRssBytes",
-      "rssBeforeBytes",
-      "rssAfterBytes",
-      "heapBeforeBytes",
-      "heapAfterBytes",
-      "arrayBuffersBeforeBytes",
-      "arrayBuffersAfterBytes",
-      "heapRetainedBytes",
-      "arrayBuffersRetainedBytes",
-      "inputBytes",
-      "outputBytes",
-      "allocatedBytes",
-    ] as const) {
-      finite_non_negative(sample[metric], `samples[${index}].${metric}`);
-    }
-    if (!/^[a-f\d]{64}$/.test(sample.checksum)) {
-      throw new Error(`samples[${index}].checksum must be SHA-256`);
-    }
     if (sample.maxRssBytes < sample.rssAfterBytes) {
-      throw new Error(`samples[${index}] peak RSS is below final RSS`);
+      throw evidenceError(file, `samples[${index}]`, "peak RSS is below final RSS");
     }
     if (sample.operation === "reject") {
       const expected_resource =
         sample.scenario === "compression-ratio" ? "maxCompressionRatio" : "maxXmlDepth";
       if (!sample.rejection?.includes(expected_resource)) {
-        throw new Error(`samples[${index}] did not reject the expected hostile resource`);
+        throw evidenceError(file, `samples[${index}]`, "did not reject the expected resource");
       }
       if (
         sample.durationMs > MAX_REJECTION_WALL_MS ||
         sample.maxRssBytes > MAX_REJECTION_RSS_BYTES
       ) {
-        throw new Error(`samples[${index}] exceeded the bounded rejection envelope`);
+        throw evidenceError(file, `samples[${index}]`, "exceeded the bounded rejection envelope");
       }
     } else if (sample.rejection !== undefined) {
-      throw new Error(`samples[${index}] recorded a rejection for a successful operation`);
+      throw evidenceError(file, `samples[${index}]`, "recorded a rejection for a success");
     }
   }
   for (const scenario of [...PERFORMANCE_SCENARIOS, ...REJECTION_SCENARIOS]) {
@@ -433,23 +484,29 @@ export function validateXlsxBenchmarkArtifact(value: unknown): XlsxBenchmarkArti
         .map((sample) => sample.checksum),
     );
     if (checksums.size !== 1)
-      throw new Error(`current ${scenario.operation}:${scenario.name} is not deterministic`);
+      throw evidenceError(
+        file,
+        "samples",
+        `current ${scenario.operation}:${scenario.name} is not deterministic`,
+      );
   }
   const summaries = build_summaries(artifact.samples);
   if (JSON.stringify(artifact.summaries) !== JSON.stringify(summaries)) {
-    throw new Error("XLSX summaries do not match raw samples");
+    throw evidenceError(file, "summaries", "do not match raw samples");
   }
   const comparisons = compared ? build_comparisons(summaries) : [];
   if (JSON.stringify(artifact.comparisons) !== JSON.stringify(comparisons)) {
-    throw new Error("XLSX comparisons do not match raw samples");
+    throw evidenceError(file, "comparisons", "do not match raw samples");
   }
   for (const comparison of comparisons) {
     if (
       comparison.medianWallRatio > MAX_BASELINE_RATIO ||
       comparison.peakRssRatio > MAX_BASELINE_RATIO
     ) {
-      throw new Error(
-        `XLSX ${comparison.operation}:${comparison.scenario} regressed: wall ${comparison.medianWallRatio.toFixed(3)}x, RSS ${comparison.peakRssRatio.toFixed(3)}x`,
+      throw evidenceError(
+        file,
+        "comparisons",
+        `${comparison.operation}:${comparison.scenario} regressed: wall ${comparison.medianWallRatio.toFixed(3)}x, RSS ${comparison.peakRssRatio.toFixed(3)}x`,
       );
     }
   }
@@ -551,7 +608,7 @@ export async function runXlsxBenchmark(options: RunOptions): Promise<XlsxBenchma
       memory:
         "Peak RSS is Linux /proc/self/status VmHWM (or process.resourceUsage maxRSS fallback) from the same fresh worker process; reported gate value is the largest raw peak.",
       allocation:
-        "Allocated bytes is max(0, heapUsed after-before) plus max(0, arrayBuffers after-before) in a second fresh worker per sample that runs the same operation with JavaScriptCore's collector off (BUN_JSC_useGC=0), so it counts every byte the operation allocates and does not depend on when the last collection ran; time, RSS and retained bytes come from the first worker. Retained-after-GC delta uses the same formula in the first worker, between a forced GC before the operation and a second forced GC after clearing completed operation frames; output checksums are retained, but operation results are released.",
+        "Allocated bytes is max(0, heapUsed after-before) plus max(0, arrayBuffers after-before) in a second fresh worker per sample that runs the same operation with JavaScriptCore's collector off (BUN_JSC_useGC=0), so it counts every byte the operation allocates and does not depend on when the last collection ran; time and RSS come from the first worker. Retained-after-GC delta uses the same formula in a third fresh worker run with JavaScriptCore's concurrent compilation off (BUN_JSC_useConcurrentJIT=0), between a forced GC before the operation and a second forced GC after clearing completed operation frames, so values that concurrently compiled code profiled are not counted; the heap and ArrayBuffer before, after and retained readings all come from that worker. Output checksums are retained, but operation results are released.",
     },
     scenarios: [
       ...PERFORMANCE_SCENARIOS.map((scenario) => `${scenario.operation}:${scenario.name}`),

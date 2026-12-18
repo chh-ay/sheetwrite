@@ -1,0 +1,597 @@
+{
+  "schemaVersion": 1,
+  "protocol": "sheetwrite-chart-tracking-v2",
+  "mode": "full",
+  "meta": {
+    "commit": "d649c3dd88459f7c0eee69f7e9dd9f1a9d54a581",
+    "dirty": false,
+    "timestamp": "2026-12-15T17:51:43.168Z",
+    "machine": "linux-i9-12900h",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "memoryMax": "8G"
+  },
+  "samples": 101,
+  "warmups": 7000,
+  "baseline": {
+    "median": 0.005352000000016233,
+    "p95": 0.007254999999986467,
+    "mean": 0.021816603960396246,
+    "stddev": 0.161504739192527,
+    "min": 0.004789000000073429,
+    "max": 1.6367850000000317,
+    "iters": 101
+  },
+  "rows": [
+    {
+      "chartCount": 200,
+      "source": "literal",
+      "scenario": "outside",
+      "commitMs": {
+        "median": 0.004305999999928645,
+        "p95": 0.005486000000018976,
+        "mean": 0.004532168316836535,
+        "stddev": 0.0008594128673861964,
+        "min": 0.003937000000064472,
+        "max": 0.011017000000038024,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.00510500000001457,
+        "p95": 0.0062899999999785905,
+        "mean": 0.01554891089108986,
+        "stddev": 0.10053654281872831,
+        "min": 0.004715000000032887,
+        "max": 1.0207239999999729,
+        "iters": 101
+      },
+      "eventMs": null,
+      "resolveMs": null,
+      "expectedEvents": 0,
+      "expectedCharts": 0,
+      "resolutionsPerCommit": 0,
+      "requiredCharts": 0,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 200,
+      "source": "literal",
+      "scenario": "inside",
+      "commitMs": {
+        "median": 0.004322000000001935,
+        "p95": 0.005370999999968262,
+        "mean": 0.004516920792096667,
+        "stddev": 0.0006049914438791667,
+        "min": 0.00398300000006202,
+        "max": 0.00889599999982238,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.00510500000001457,
+        "p95": 0.0062899999999785905,
+        "mean": 0.01554891089108986,
+        "stddev": 0.10053654281872831,
+        "min": 0.004715000000032887,
+        "max": 1.0207239999999729,
+        "iters": 101
+      },
+      "eventMs": {
+        "median": 0.004136999999900581,
+        "p95": 0.005208000000038737,
+        "mean": 0.004335950495055615,
+        "stddev": 0.0005961284062533419,
+        "min": 0.0038220000001274457,
+        "max": 0.008705999999847336,
+        "iters": 101
+      },
+      "resolveMs": {
+        "median": 0.0024020000000746222,
+        "p95": 0.0029709999998885905,
+        "mean": 0.0026831782178134635,
+        "stddev": 0.0014750668277916047,
+        "min": 0.002232999999932872,
+        "max": 0.015752000000020416,
+        "iters": 101
+      },
+      "expectedEvents": 1,
+      "expectedCharts": 1,
+      "resolutionsPerCommit": 1,
+      "requiredCharts": 1,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 200,
+      "source": "formula",
+      "scenario": "outside",
+      "commitMs": {
+        "median": 0.005081999999902109,
+        "p95": 0.006607000000030894,
+        "mean": 0.005475900990105212,
+        "stddev": 0.0017105280494845363,
+        "min": 0.004525999999941632,
+        "max": 0.0178800000001047,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.00510500000001457,
+        "p95": 0.0062899999999785905,
+        "mean": 0.01554891089108986,
+        "stddev": 0.10053654281872831,
+        "min": 0.004715000000032887,
+        "max": 1.0207239999999729,
+        "iters": 101
+      },
+      "eventMs": null,
+      "resolveMs": null,
+      "expectedEvents": 0,
+      "expectedCharts": 0,
+      "resolutionsPerCommit": 0,
+      "requiredCharts": 0,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 200,
+      "source": "formula",
+      "scenario": "literal-dependency-edit",
+      "commitMs": {
+        "median": 0.005599999999958527,
+        "p95": 0.006746000000021013,
+        "mean": 0.005790396039588309,
+        "stddev": 0.0006208783634220631,
+        "min": 0.005192000000079133,
+        "max": 0.009934000000157539,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.00510500000001457,
+        "p95": 0.0062899999999785905,
+        "mean": 0.01554891089108986,
+        "stddev": 0.10053654281872831,
+        "min": 0.004715000000032887,
+        "max": 1.0207239999999729,
+        "iters": 101
+      },
+      "eventMs": {
+        "median": 0.005401999999776308,
+        "p95": 0.006534000000101514,
+        "mean": 0.005596049504962895,
+        "stddev": 0.0006174265399237548,
+        "min": 0.005008000000088941,
+        "max": 0.009716000000025815,
+        "iters": 101
+      },
+      "resolveMs": {
+        "median": 0.0023110000001906883,
+        "p95": 0.0029480000002877205,
+        "mean": 0.002491851485204522,
+        "stddev": 0.0008689954982512814,
+        "min": 0.001922999999806052,
+        "max": 0.009475000000293221,
+        "iters": 101
+      },
+      "expectedEvents": 1,
+      "expectedCharts": 1,
+      "resolutionsPerCommit": 1,
+      "requiredCharts": 1,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 2000,
+      "source": "literal",
+      "scenario": "outside",
+      "commitMs": {
+        "median": 0.00447600000006787,
+        "p95": 0.0061699999998836574,
+        "mean": 0.004741544554442701,
+        "stddev": 0.0010516789172694287,
+        "min": 0.004093000000011671,
+        "max": 0.011134999999967476,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.005352000000016233,
+        "p95": 0.007254999999986467,
+        "mean": 0.021816603960396246,
+        "stddev": 0.161504739192527,
+        "min": 0.004789000000073429,
+        "max": 1.6367850000000317,
+        "iters": 101
+      },
+      "eventMs": null,
+      "resolveMs": null,
+      "expectedEvents": 0,
+      "expectedCharts": 0,
+      "resolutionsPerCommit": 0,
+      "requiredCharts": 0,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 2000,
+      "source": "literal",
+      "scenario": "inside",
+      "commitMs": {
+        "median": 0.004670000000032815,
+        "p95": 0.005419000000074448,
+        "mean": 0.020962376237634143,
+        "stddev": 0.1613552609024097,
+        "min": 0.004212000000052285,
+        "max": 1.6344939999999042,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.005352000000016233,
+        "p95": 0.007254999999986467,
+        "mean": 0.021816603960396246,
+        "stddev": 0.161504739192527,
+        "min": 0.004789000000073429,
+        "max": 1.6367850000000317,
+        "iters": 101
+      },
+      "eventMs": {
+        "median": 0.004501000000118438,
+        "p95": 0.00521800000001349,
+        "mean": 0.02076112871287649,
+        "stddev": 0.16121800288684113,
+        "min": 0.004042000000026746,
+        "max": 1.6329209999998966,
+        "iters": 101
+      },
+      "resolveMs": {
+        "median": 0.00217600000019047,
+        "p95": 0.0029469999999491847,
+        "mean": 0.0031933267326815324,
+        "stddev": 0.00841457991883102,
+        "min": 0.0018970000000990694,
+        "max": 0.08696500000019114,
+        "iters": 101
+      },
+      "expectedEvents": 1,
+      "expectedCharts": 1,
+      "resolutionsPerCommit": 1,
+      "requiredCharts": 1,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 2000,
+      "source": "formula",
+      "scenario": "outside",
+      "commitMs": {
+        "median": 0.007696000000123604,
+        "p95": 0.010489000000234228,
+        "mean": 0.008320990098987336,
+        "stddev": 0.0029392329553927874,
+        "min": 0.0064600000000609725,
+        "max": 0.029512999999951717,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.005352000000016233,
+        "p95": 0.007254999999986467,
+        "mean": 0.021816603960396246,
+        "stddev": 0.161504739192527,
+        "min": 0.004789000000073429,
+        "max": 1.6367850000000317,
+        "iters": 101
+      },
+      "eventMs": null,
+      "resolveMs": null,
+      "expectedEvents": 0,
+      "expectedCharts": 0,
+      "resolutionsPerCommit": 0,
+      "requiredCharts": 0,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 2000,
+      "source": "formula",
+      "scenario": "literal-dependency-edit",
+      "commitMs": {
+        "median": 0.007805999999618507,
+        "p95": 0.009876999999505642,
+        "mean": 0.00827013861384114,
+        "stddev": 0.0016608424024686466,
+        "min": 0.007004999999480788,
+        "max": 0.020473999999921944,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.005352000000016233,
+        "p95": 0.007254999999986467,
+        "mean": 0.021816603960396246,
+        "stddev": 0.161504739192527,
+        "min": 0.004789000000073429,
+        "max": 1.6367850000000317,
+        "iters": 101
+      },
+      "eventMs": {
+        "median": 0.007564999999885913,
+        "p95": 0.009350999999696796,
+        "mean": 0.007943089108887915,
+        "stddev": 0.0015321932904198549,
+        "min": 0.006749999999556167,
+        "max": 0.01998699999967357,
+        "iters": 101
+      },
+      "resolveMs": {
+        "median": 0.0034909999994852114,
+        "p95": 0.004742999999507447,
+        "mean": 0.0038108514851712856,
+        "stddev": 0.0014229623986007885,
+        "min": 0.003058000000237371,
+        "max": 0.015300000000024738,
+        "iters": 101
+      },
+      "expectedEvents": 1,
+      "expectedCharts": 1,
+      "resolutionsPerCommit": 1,
+      "requiredCharts": 1,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 20000,
+      "source": "literal",
+      "scenario": "outside",
+      "commitMs": {
+        "median": 0.007632999999941603,
+        "p95": 0.010103999999955704,
+        "mean": 0.01272103960395545,
+        "stddev": 0.04764179478123938,
+        "min": 0.0067610000000968284,
+        "max": 0.48900899999989633,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.006888000000003558,
+        "p95": 0.007536999999956606,
+        "mean": 0.007016841584163108,
+        "stddev": 0.0009511292687104713,
+        "min": 0.0062459999999191496,
+        "max": 0.013779999999997017,
+        "iters": 101
+      },
+      "eventMs": null,
+      "resolveMs": null,
+      "expectedEvents": 0,
+      "expectedCharts": 0,
+      "resolutionsPerCommit": 0,
+      "requiredCharts": 0,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 20000,
+      "source": "literal",
+      "scenario": "inside",
+      "commitMs": {
+        "median": 0.007029999999986103,
+        "p95": 0.00856500000008964,
+        "mean": 0.0072570693069310705,
+        "stddev": 0.0011534489672120271,
+        "min": 0.006416000000172062,
+        "max": 0.01548600000000988,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.006888000000003558,
+        "p95": 0.007536999999956606,
+        "mean": 0.007016841584163108,
+        "stddev": 0.0009511292687104713,
+        "min": 0.0062459999999191496,
+        "max": 0.013779999999997017,
+        "iters": 101
+      },
+      "eventMs": {
+        "median": 0.006847999999990861,
+        "p95": 0.00839300000006915,
+        "mean": 0.007062118811885253,
+        "stddev": 0.0011439580609932936,
+        "min": 0.006227000000080807,
+        "max": 0.015196999999943728,
+        "iters": 101
+      },
+      "resolveMs": {
+        "median": 0.002085999999962951,
+        "p95": 0.002940000000080545,
+        "mean": 0.0023038514851636462,
+        "stddev": 0.0008047339439384074,
+        "min": 0.0019200000001546869,
+        "max": 0.009094000000004598,
+        "iters": 101
+      },
+      "expectedEvents": 1,
+      "expectedCharts": 1,
+      "resolutionsPerCommit": 1,
+      "requiredCharts": 1,
+      "warmupCommits": 7000
+    },
+    {
+      "chartCount": 20000,
+      "source": "formula",
+      "scenario": "outside",
+      "commitMs": {
+        "median": 0.01858900000115682,
+        "p95": 0.9721460000000661,
+        "mean": 0.11984737623768722,
+        "stddev": 0.3871683946020567,
+        "min": 0.015713999999206862,
+        "max": 2.9687599999997474,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.006888000000003558,
+        "p95": 0.007536999999956606,
+        "mean": 0.007016841584163108,
+        "stddev": 0.0009511292687104713,
+        "min": 0.0062459999999191496,
+        "max": 0.013779999999997017,
+        "iters": 101
+      },
+      "eventMs": null,
+      "resolveMs": null,
+      "expectedEvents": 0,
+      "expectedCharts": 0,
+      "resolutionsPerCommit": 0,
+      "requiredCharts": 0,
+      "warmupCommits": 1907
+    },
+    {
+      "chartCount": 20000,
+      "source": "formula",
+      "scenario": "literal-dependency-edit",
+      "commitMs": {
+        "median": 0.01746400000047288,
+        "p95": 0.10854100000142353,
+        "mean": 0.038123079208072334,
+        "stddev": 0.09327856098940736,
+        "min": 0.014363000000230386,
+        "max": 0.7008079999995971,
+        "iters": 101
+      },
+      "baselineMs": {
+        "median": 0.006888000000003558,
+        "p95": 0.007536999999956606,
+        "mean": 0.007016841584163108,
+        "stddev": 0.0009511292687104713,
+        "min": 0.0062459999999191496,
+        "max": 0.013779999999997017,
+        "iters": 101
+      },
+      "eventMs": {
+        "median": 0.01707200000055309,
+        "p95": 0.10584999999991851,
+        "mean": 0.03746746534661815,
+        "stddev": 0.0930232760293107,
+        "min": 0.01392400000077032,
+        "max": 0.6994080000004033,
+        "iters": 101
+      },
+      "resolveMs": {
+        "median": 0.006875999999465421,
+        "p95": 0.03886899999997695,
+        "mean": 0.011831485148552992,
+        "stddev": 0.011822768237831755,
+        "min": 0.005896999999094987,
+        "max": 0.06972200000018347,
+        "iters": 101
+      },
+      "expectedEvents": 1,
+      "expectedCharts": 1,
+      "resolutionsPerCommit": 1,
+      "requiredCharts": 1,
+      "warmupCommits": 1987
+    }
+  ],
+  "coldSamples": 21,
+  "coldRows": [
+    {
+      "chartCount": 2000,
+      "source": "literal",
+      "scenario": "outside",
+      "firstMs": {
+        "median": 4.310889999999972,
+        "p95": 4.603165999999874,
+        "mean": 4.1333100476190445,
+        "stddev": 0.7650975901059583,
+        "min": 0.9698009999999613,
+        "max": 4.740626999999904,
+        "iters": 21
+      }
+    },
+    {
+      "chartCount": 2000,
+      "source": "literal",
+      "scenario": "inside",
+      "firstMs": {
+        "median": 6.016757999999982,
+        "p95": 6.229574999999841,
+        "mean": 6.005387571428595,
+        "stddev": 0.19749839974098782,
+        "min": 5.4854250000000775,
+        "max": 6.3825080000001435,
+        "iters": 21
+      }
+    },
+    {
+      "chartCount": 20000,
+      "source": "literal",
+      "scenario": "outside",
+      "firstMs": {
+        "median": 4.050025000000005,
+        "p95": 4.6051330000000235,
+        "mean": 4.097408333333316,
+        "stddev": 0.33093127588273674,
+        "min": 3.461416999999983,
+        "max": 4.645621000000119,
+        "iters": 21
+      }
+    },
+    {
+      "chartCount": 20000,
+      "source": "literal",
+      "scenario": "inside",
+      "firstMs": {
+        "median": 5.6993190000000595,
+        "p95": 6.142658999999867,
+        "mean": 5.592595761904758,
+        "stddev": 0.8184604624573759,
+        "min": 2.063809999999876,
+        "max": 6.150698000000148,
+        "iters": 21
+      }
+    },
+    {
+      "chartCount": 2000,
+      "source": "formula",
+      "scenario": "outside",
+      "firstMs": {
+        "median": 4.474803000000065,
+        "p95": 4.756530999999995,
+        "mean": 4.0999346666666865,
+        "stddev": 0.9808045350255744,
+        "min": 1.094965000000002,
+        "max": 4.784917999999834,
+        "iters": 21
+      }
+    },
+    {
+      "chartCount": 2000,
+      "source": "formula",
+      "scenario": "inside",
+      "firstMs": {
+        "median": 6.153868999999986,
+        "p95": 6.408826999999974,
+        "mean": 6.115383142857148,
+        "stddev": 0.23068844712653439,
+        "min": 5.7520949999998265,
+        "max": 6.700829999999996,
+        "iters": 21
+      }
+    },
+    {
+      "chartCount": 20000,
+      "source": "formula",
+      "scenario": "outside",
+      "firstMs": {
+        "median": 4.628676999999925,
+        "p95": 5.005241000000069,
+        "mean": 4.364840428571457,
+        "stddev": 0.8210460973798088,
+        "min": 1.124891999999818,
+        "max": 5.0295390000001134,
+        "iters": 21
+      }
+    },
+    {
+      "chartCount": 20000,
+      "source": "formula",
+      "scenario": "inside",
+      "firstMs": {
+        "median": 5.934603999999808,
+        "p95": 6.35908900000004,
+        "mean": 5.9817577142856795,
+        "stddev": 0.2119860228094829,
+        "min": 5.653885999999829,
+        "max": 6.379237999999987,
+        "iters": 21
+      }
+    }
+  ]
+}

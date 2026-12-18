@@ -11,6 +11,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { isChartLiteral } from "@sheetwrite/core/codec";
 
 import { drawnLine, drawnMarker } from "../src/chart-format-xml.js";
 import { xlsxAddon } from "../src/index.js";
@@ -163,7 +164,9 @@ function as_written(snapshot: WorkbookSnapshot): WorkbookSnapshot {
 function portable(snapshot: WorkbookSnapshot, sheet_name: string): unknown {
   const names = new Map(snapshot.sheets.map((entry) => [entry.id, entry.name]));
   const reference = (target: ChartDefinition["series"][number]["values"] | undefined) =>
-    target && target !== "#REF!" ? { ...target, sheet: names.get(target.sheet) } : target;
+    target && target !== "#REF!" && !isChartLiteral(target)
+      ? { ...target, sheet: names.get(target.sheet) }
+      : target;
   return sheetNamed(snapshot, sheet_name).charts?.map((chart) => ({
     ...chart,
     id: undefined,
@@ -434,6 +437,69 @@ describe("native XLSX charts", () => {
     });
     expect(read("line")?.axes).not.toHaveProperty("x2");
     expect(read("line")?.deletedLegendEntries).toEqual([0]);
+  });
+
+  // Excel 16.0.20625 saves each radar type as `c:radarChart`: Radar and Radar with Markers
+  // with `c:radarStyle val="marker"` and each series's marker, none or its automatic circle,
+  // Filled Radar with `filled` and no markers. A radar series has no `c:smooth`, the chart no
+  // data table, and its value axis stays at the left with Categories in reverse order.
+  it("round trips Radar, Radar with Markers and Filled Radar as Excel saves them", async () => {
+    const snapshot = authored();
+    const radar = (id: string, fields: Partial<ChartDefinition>): ChartDefinition => ({
+      id,
+      kind: "radar",
+      legend: "top",
+      anchor: { row: 0, col: 4, offsetX: 0, offsetY: 0, width: 640, height: 384 },
+      series: [
+        {
+          nameRange: range("data", 0, 0),
+          values: range("data", 1, 1, 2, 1),
+          categories: range("data", 1, 0, 2, 0),
+        },
+        { name: "Other", values: range("data", 1, 2, 2, 2) },
+      ],
+      ...fields,
+    });
+    const markers = radar("markers", {});
+    markers.series = markers.series.map((series) => ({ ...series, marker: {} }));
+    const [data] = snapshot.sheets;
+    if (!data) throw new Error("authored workbook has no sheet");
+    data.charts = [
+      radar("plain", { axes: { x: { reverse: true } }, dataTable: { legendKeys: true } }),
+      markers,
+      radar("filled", { radarFilled: true }),
+    ];
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(packageProblems(bytes)).toEqual([]);
+    const [plain_xml, markers_xml, filled_xml] = [1, 2, 3].map((index) =>
+      partText(bytes, `xl/charts/sheetwrite-chart1-${index}.xml`),
+    );
+    const series = (xml = "") => xml.split("<c:ser>").slice(1);
+    expect(plain_xml).toContain(
+      '<c:radarChart><c:radarStyle val="marker"/><c:varyColors val="0"/>',
+    );
+    for (const entry of series(plain_xml)) {
+      expect(entry).toContain('<c:marker><c:symbol val="none"/></c:marker>');
+    }
+    expect(plain_xml).not.toContain("<c:smooth");
+    expect(plain_xml).not.toContain("<c:dTable>");
+    expect(plain_xml).toMatch(/<c:valAx>.*?<c:axPos val="l"\/>/);
+    expect(markers_xml).toContain('<c:radarStyle val="marker"/>');
+    for (const entry of series(markers_xml)) {
+      expect(entry).toContain('<c:marker><c:symbol val="circle"/><c:size val="5"/>');
+    }
+    expect(filled_xml).toContain('<c:radarChart><c:radarStyle val="filled"/>');
+    expect(filled_xml).not.toContain("<c:marker>");
+
+    const [plain, read_markers, filled] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(plain?.kind).toBe("radar");
+    expect(plain).not.toHaveProperty("radarFilled");
+    expect(plain?.axes?.x?.reverse).toBe(true);
+    expect(plain?.series.map((entry) => entry.marker?.symbol)).toEqual(["none", "none"]);
+    expect(read_markers?.series.map((entry) => entry.marker?.symbol)).toEqual(["circle", "circle"]);
+    expect(filled).toMatchObject({ kind: "radar", radarFilled: true });
   });
 
   // Excel colors automatic series with the theme part's accents; a workbook without a kept
@@ -777,7 +843,15 @@ describe("native XLSX charts", () => {
   });
 
   it("adds a new chart to a sheet's kept image drawing instead of a second drawing", async () => {
-    const snapshot = await fromXlsxWorkbook(await fixture("preserve-picture.xlsx"));
+    // A cropped picture stays the file's own drawing.
+    const cropped = editParts(await fixture("preserve-picture.xlsx"), {
+      "xl/drawings/drawing1.xml": (xml) =>
+        xml.replace(
+          "<a:stretch ",
+          '<a:srcRect l="10000" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/><a:stretch ',
+        ),
+    });
+    const snapshot = await fromXlsxWorkbook(cropped);
     const first = sheetAt(snapshot);
     first.charts = [
       {
@@ -890,6 +964,36 @@ describe("native XLSX charts", () => {
     expect(imported.workbook.xlsxSource?.parts.map((part) => part.name)).toContain(
       "xl/charts/overflow.xml",
     );
+  });
+
+  it("reads and writes back series of literal points, as Excel saves an array constant", async () => {
+    const chart_part = "xl/charts/sheetwrite-chart1-1.xml";
+    // Excel's XML for Select Data › Series values ={-2,5} and labels ={"Speed","Power"}.
+    const literal = editParts(await toXlsxWorkbook(authored()), {
+      [chart_part]: (xml) =>
+        xml
+          .replace(
+            /<c:cat><c:strRef>.*?<\/c:strRef><\/c:cat>/,
+            '<c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>Speed</c:v></c:pt><c:pt idx="1"><c:v>Power</c:v></c:pt></c:strLit></c:cat>',
+          )
+          .replace(
+            /<c:val><c:numRef>.*?<\/c:numRef><\/c:val>/,
+            '<c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>-2</c:v></c:pt><c:pt idx="2"><c:v>5</c:v></c:pt></c:numLit></c:val>',
+          ),
+    });
+
+    const imported = await fromXlsxWorkbook(withoutSidecar(literal));
+    const series = sheetAt(imported).charts?.[0]?.series[0];
+    expect(series?.values).toEqual([-2, null, 5]);
+    expect(series?.categories).toEqual(["Speed", "Power"]);
+
+    const exported = await toXlsxWorkbook(imported);
+    expect(packageProblems(exported)).toEqual([]);
+    const restored = await fromXlsxWorkbook(withoutSidecar(exported));
+    expect(sheetAt(restored).charts?.[0]?.series[0]).toEqual(series);
+    const written = partText(exported, chart_part);
+    expect(written).toContain("<c:cat><c:strLit>");
+    expect(written).toContain("<c:val><c:numLit>");
   });
 
   it("reads series ranges written with lower-case column letters", async () => {

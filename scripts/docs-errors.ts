@@ -39,6 +39,9 @@ export function renderErrorReference(repositoryRoot: string): string {
     "",
     "Branch on `code`. Use `messageId` to tell failures apart in logs or to show your own text for one of them; an id stays the same while its text is reworded.",
     "",
+    // The ids sit under one section, so the headings step h1 → h2 → h3.
+    "## Message ids",
+    "",
   ];
   for (const id of ids) lines.push(`### ${id}`, "", rendered_text(text_by_id.get(id) ?? ""), "");
   return `${lines.join("\n").trimEnd()}\n`;

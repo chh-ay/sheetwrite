@@ -1,11 +1,18 @@
-import headingFont from "@docs/fonts/bricolage-grotesque-latin-650-opsz.woff2?url";
-import { SITE_NAME, SITE_URL, siteStructuredData } from "@docs/lib/seo.js";
-import bodyFont from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
+import bodyFont from "@docs/fonts/atkinson-hyperlegible-next-latin-400-700.woff2?url";
+import headingFont from "@docs/fonts/recursive-sans-latin-600-700.woff2?url";
+import { excelRecordedChecks } from "@docs/generated/compatibility-summary.json";
+import {
+  ogImagePath,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+  siteDescription,
+  siteStructuredData,
+} from "@docs/lib/seo.js";
 import { createRootRoute, HeadContent, Outlet, ScriptOnce } from "@tanstack/solid-router";
 import type { JSX } from "solid-js";
 
 import corePackage from "../../../packages/core/package.json" with { type: "json" };
-import { IconSprite } from "../components/IconSprite.js";
 
 import performanceStylesheet from "../styles/performance.css?url";
 import siteCoreStylesheet from "../styles/site-core.css?url";
@@ -13,6 +20,8 @@ import siteMidStylesheet from "../styles/site-mid.css?url";
 import siteTailStylesheet from "../styles/site-tail.css?url";
 import docsFiguresStylesheet from "@docs/styles/docs-figures.css?url";
 import showcaseStylesheet from "@docs/styles/showcase.css?url";
+import apiGuideStylesheet from "@docs/styles/site/api-guide.css?url";
+import apiListsStylesheet from "@docs/styles/site/api-lists.css?url";
 import apiReferenceStylesheet from "@docs/styles/site/api-reference.css?url";
 import formulaReferenceStylesheet from "@docs/styles/site/formula-reference.css?url";
 import playgroundStylesheet from "@docs/styles/site/playground.css?url";
@@ -25,12 +34,9 @@ import "virtual:expressive-code.css";
 const THEME_SCRIPT =
   '{let saved=null;try{saved=localStorage.getItem("sheetwrite-theme")}catch(error){if(!(error instanceof DOMException))throw error}document.documentElement.dataset.theme=saved??(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark")}';
 
-// Kept short: search results cut long titles by pixel width, and Bing warns past about 70 characters.
-const SITE_TITLE = "Sheetwrite — Spreadsheet, data grid & workbook engine · XLSX/CSV";
-const SITE_DESCRIPTION =
-  "Spreadsheet and data-grid engine for multi-sheet workbooks, with XLSX/CSV exchange, Rust/WASM core, and React/Vue/Svelte framework adapters.";
+const SITE_DESCRIPTION = siteDescription(excelRecordedChecks);
 const SOCIAL_IMAGE_ALT =
-  "Sheetwrite multi-sheet workbook with selected formula cell and sheet tabs";
+  "Sheetwrite: a real spreadsheet, inside your app, beside a sheet of revenue by region with its total formula and a column chart";
 const STRUCTURED_DATA = siteStructuredData({
   description: SITE_DESCRIPTION,
   version: corePackage.version,
@@ -82,6 +88,8 @@ export const Route = createRootRoute({
         // Head links are render-blocking; link order is the cascade (site.css's order).
         stylesheet(siteCoreStylesheet),
         feature_stylesheet(apiReferenceStylesheet),
+        feature_stylesheet(apiGuideStylesheet),
+        feature_stylesheet(apiListsStylesheet),
         feature_stylesheet(performanceStylesheet),
         feature_stylesheet(upgradeGuideStylesheet),
         feature_stylesheet(formulaReferenceStylesheet),
@@ -114,14 +122,14 @@ export const Route = createRootRoute({
         { property: "og:title", content: SITE_TITLE },
         { property: "og:description", content: SITE_DESCRIPTION },
         { property: "og:url", content: canonical },
-        { property: "og:image", content: `${SITE_URL}/og-sheetwrite.webp` },
+        { property: "og:image", content: `${SITE_URL}${ogImagePath("/")}` },
         { property: "og:image:width", content: "1200" },
         { property: "og:image:height", content: "630" },
         { property: "og:image:alt", content: SOCIAL_IMAGE_ALT },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "twitter:title", content: SITE_TITLE },
         { name: "twitter:description", content: SITE_DESCRIPTION },
-        { name: "twitter:image", content: `${SITE_URL}/og-sheetwrite.webp` },
+        { name: "twitter:image", content: `${SITE_URL}${ogImagePath("/")}` },
         { name: "twitter:image:alt", content: SOCIAL_IMAGE_ALT },
         { title: SITE_TITLE },
       ],
@@ -151,10 +159,7 @@ function RootDocument(props: { children?: JSX.Element }) {
         {/* Sets the theme before first paint. */}
         <ScriptOnce>{THEME_SCRIPT}</ScriptOnce>
       </head>
-      <body>
-        <IconSprite />
-        {props.children}
-      </body>
+      <body>{props.children}</body>
     </html>
   );
 }

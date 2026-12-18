@@ -83,11 +83,30 @@ export interface ShowcaseTabsPageProps {
   readonly tabs: readonly ShowcaseTab[];
 }
 
+/**
+ * A showcase's address with `?embed` shows its demo alone, as the showcase
+ * hub's preview frames it (showcases/hub-preview.ts; the styles are in
+ * showcase-layout.css). The mark is set before the page's first paint.
+ */
+const EMBED_SCRIPT = `if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";`;
+
+/** The way back to the list of showcases, first on every showcase page. */
+function BackToShowcases() {
+  return (
+    <a class="sw-showcase__back" href="/showcases/">
+      <Icon name="arrow-left" size="sm" />
+      All showcases
+    </a>
+  );
+}
+
 export function ShowcasePage(props: ShowcasePageProps) {
   return (
     <div class="sw-showcase">
+      <script innerHTML={EMBED_SCRIPT} />
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
       <main class="sw-showcase__page" id="main-content">
+        <BackToShowcases />
         <ShowcaseBody {...props} />
       </main>
     </div>
@@ -102,9 +121,9 @@ export function ShowcasePage(props: ShowcasePageProps) {
  * element has the fragment as its id, so opening a tab by its address neither
  * scrolls the page nor moves the focus.
  * A stage inside a hidden panel has no box, so its island (hydrate
- * `visible`, islands/client.tsx) loads only when its tab opens. The tab the
- * page opens on preloads its islands' code (`data-island-code`, written by
- * islands/page-scripts.ts for hydrate `open`) as a page preloads its own.
+ * `visible`, islands/client.tsx) loads only when its tab opens. The page's
+ * head preloads the code of the opened tab's `open` islands
+ * (islands/page-scripts.ts) as a page preloads its own.
  */
 const TABS_SCRIPT = `(() => {
   const list = document.currentScript.previousElementSibling.querySelector("[role=tablist]");
@@ -124,17 +143,18 @@ const TABS_SCRIPT = `(() => {
   };
   addEventListener("hashchange", sync);
   sync();
-  const opened = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
-  const panel = document.getElementById(opened.getAttribute("aria-controls"));
-  for (const island of panel.querySelectorAll("[data-island-hydrate=open][data-island-code]")) {
-    for (const file of island.dataset.islandCode.split(" ")) {
-      if (document.head.querySelector(\`link[rel=modulepreload][href="\${file}"]\`)) continue;
-      const link = document.createElement("link");
-      link.rel = "modulepreload";
-      link.href = file;
-      document.head.append(link);
-    }
-  }
+  // The product's scroll fade (.sheetwrite-scroll-fade, primitives.css) fades
+  // an end that hides tabs, once the end is marked, as core's scroll-ends.ts
+  // marks a dialog's.
+  const mark = () => {
+    const hidden = list.scrollWidth - list.clientWidth;
+    const scrolled = Math.abs(list.scrollLeft);
+    const ends = [scrolled > 1 && "start", scrolled < hidden - 1 && "end"].filter(Boolean);
+    if (ends.length > 0) list.dataset.more = ends.join(" ");
+    else delete list.dataset.more;
+  };
+  list.addEventListener("scroll", mark, { passive: true });
+  new ResizeObserver(mark).observe(list);
   list.addEventListener("keydown", (event) => {
     const from = tabs.indexOf(document.activeElement);
     const to = { ArrowRight: from + 1, ArrowLeft: from - 1, Home: 0, End: tabs.length - 1 }[event.key];
@@ -160,13 +180,15 @@ export function ShowcaseTabsPage(props: ShowcaseTabsPageProps) {
   const opening = tabs[0]?.id;
   return (
     <div class="sw-showcase">
+      <script innerHTML={EMBED_SCRIPT} />
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
       <main class="sw-showcase__page" id="main-content">
+        <BackToShowcases />
         <header class="sw-showcase__tabs">
           <h1 class="sw-eyebrow">{props.label}</h1>
           <div
             aria-label={props.label}
-            class="sheetwrite-scope sheetwrite-dialog-tabs"
+            class="sheetwrite-scope sheetwrite-dialog-tabs sheetwrite-scroll-fade"
             data-density="touch"
             role="tablist"
           >
@@ -382,13 +404,19 @@ function ShowcaseCallRow(props: { readonly call: ShowcaseCall }) {
   );
 }
 
-/** One rule per listed call: its row, pointed at or focused, tints the code lines naming it. */
+/**
+ * A listed call's row, focused or pointed at, tints the code lines naming it:
+ * one rule per state, the pointer's only on screens that hover, since a touch
+ * screen keeps `:hover` on a tapped row.
+ */
 function call_highlight_rules(calls: readonly ShowcaseCall[]): string {
-  const selectors = calls.map(
-    ({ symbol }) =>
-      `.sw-showcase__code-row:has([data-symbol="${symbol}"]:is(:hover, :focus-within)) .ec-line:has([data-sw-symbol="${symbol}"])`,
-  );
-  return selectors.length === 0
-    ? ""
-    : `${selectors.join(",\n")} { background: var(--sw-code-symbol-highlight); }`;
+  if (calls.length === 0) return "";
+  const rule = (state: string) =>
+    `${calls
+      .map(
+        ({ symbol }) =>
+          `.sw-showcase__code-row:has([data-symbol="${symbol}"]${state}) .ec-line:has([data-sw-symbol="${symbol}"])`,
+      )
+      .join(",\n")} { background: var(--sw-code-symbol-highlight); }`;
+  return `${rule(":focus-within")}\n@media (hover: hover) {\n${rule(":hover")}\n}`;
 }

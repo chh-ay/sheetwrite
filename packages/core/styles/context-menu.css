@@ -17,6 +17,12 @@
   font: var(--sheetwrite-widget-font);
 }
 
+/* A menu a pointer opens holds the focus with no row chosen; the rows show
+   the focus once a key moves it to them. */
+.sheetwrite-context-menu:focus {
+  outline: none;
+}
+
 /* A submenu stacks above the menu that opened it. */
 .sheetwrite-context-menu-sub {
   z-index: var(--sheetwrite-z-float);
@@ -55,11 +61,24 @@
 .sheetwrite-context-menu-inline > div:last-child {
   display: flex;
   gap: var(--sheetwrite-space-xs);
+  margin-inline-start: calc(0.5lh - var(--sheetwrite-pill));
 }
 
 .sheetwrite-context-menu-inline .sheetwrite-row {
   flex: none;
   width: auto;
+}
+
+/* The heading starts at the rows' icon column, where its buttons' icons sit:
+   a row centres its line-high icon on the pill from its edge. The group sets
+   that inset, so the pill and the line resolve in the rows' font, not the
+   heading's caption; the buttons take it back (above). */
+.sheetwrite-context-menu-inline {
+  padding-inline-start: calc(var(--sheetwrite-pill) - 0.5lh);
+}
+
+.sheetwrite-context-menu-inline > .sheetwrite-heading {
+  padding-inline-start: 0;
 }
 
 /* Excel mobile's action bar (src/context-menu.ts `openBar`): on a touch
@@ -176,7 +195,8 @@
   align-items: center;
   gap: var(--sheetwrite-space-sm);
   margin-block-end: var(--sheetwrite-space-xs);
-  padding-inline: var(--sheetwrite-space-xs);
+  /* The caption starts at the rows' icon column, as "Paste Options:" does. */
+  padding-inline-start: calc(var(--sheetwrite-pill) - 0.5lh);
 }
 
 .sheetwrite-autofilter-field > .sheetwrite-select {

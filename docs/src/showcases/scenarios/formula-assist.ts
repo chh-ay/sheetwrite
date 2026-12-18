@@ -45,6 +45,22 @@ export const OPEN_CELLS = {
   running: { row: FIRST_ROW + 6, col: 5, formula: "=F7+B8" },
 } as const;
 
+/**
+ * The cells the formula help steps type in, under the totals: a function
+ * picked from the list, with its arguments, and a formula with a typo.
+ */
+export const HELP_CELLS = {
+  average: { row: TOTALS_ROW + 2, col: 1, label: "Average", start: "=AVER", args: "B2:B13" },
+  check: { row: TOTALS_ROW + 3, col: 1, label: "Check", typo: "=SUMM(B2:B13)" },
+} as const;
+
+export type HelpCellId = keyof typeof HELP_CELLS;
+
+/** The A1 name of a help cell, as the steps show it. */
+export function helpCellName(id: HelpCellId): string {
+  return cellA1(HELP_CELLS[id].row, HELP_CELLS[id].col);
+}
+
 export type OpenCellId = keyof typeof OPEN_CELLS;
 const OPEN_IDS = Object.keys(OPEN_CELLS) as OpenCellId[];
 
@@ -104,6 +120,7 @@ function sales_operations(): DocumentOp[] {
     put(TOTALS_ROW, col, `=SUM(${letter}${FIRST_ROW + 1}:${letter}${LAST_ROW + 1})`);
   }
   put(TOTALS_ROW, 4, `=D${TOTALS_ROW + 1}/B${TOTALS_ROW + 1}`);
+  for (const cell of Object.values(HELP_CELLS)) put(cell.row, 0, cell.label);
   return operations;
 }
 
@@ -125,7 +142,32 @@ export interface FormulaAssistSnapshot {
   readonly keystrokesSaved: number;
   /** Whether "Watch it" is typing. */
   readonly watching: boolean;
+  /** What the formula bar's help last showed for each help step; empty before it showed. */
+  readonly help: FormulaHelpReading;
 }
+
+/** The formula bar's help, as the steps read it back. */
+export interface FormulaHelpReading {
+  /** The function list as you type. */
+  readonly functions: readonly string[];
+  /** The argument guide: the function's arguments, and the one the caret is in. */
+  readonly signature: string;
+  readonly argument: string;
+  /** The live error and the fix offered under it. */
+  readonly error: string;
+  readonly fix: string;
+  /** The formula after the fix. */
+  readonly fixed: string;
+}
+
+const NO_HELP: FormulaHelpReading = {
+  functions: [],
+  signature: "",
+  argument: "",
+  error: "",
+  fix: "",
+  fixed: "",
+};
 
 export interface FormulaAssistScenario extends LiveScenario<FormulaAssistSnapshot> {
   /** Select an open cell and put the caret in the formula bar, ready to type. */
@@ -134,6 +176,14 @@ export interface FormulaAssistScenario extends LiveScenario<FormulaAssistSnapsho
   pressTab(): Promise<void>;
   /** Fill the empty total and margin by typing in the formula bar, key by key. */
   watch(): Promise<void>;
+  /** Type the start of a function name in the Average cell, so the function list shows. */
+  typeFunctionStart(): Promise<void>;
+  /** Take the listed function with Tab and type its argument, so the argument guide shows. */
+  typeArguments(): Promise<void>;
+  /** Type a formula with a misspelled function in the Check cell, so its error shows. */
+  typeTypo(): Promise<void>;
+  /** Take the offered fix with Tab. */
+  takeFix(): Promise<void>;
   /** Empty the open cells again and zero the readout. */
   reset(): void;
 }
@@ -190,6 +240,7 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
   /** The open cells that hold a formula, to tint each one as it gets it. */
   const filled = new Set<OpenCellId>();
   let stop_flash = () => {};
+  let help: FormulaHelpReading = NO_HELP;
 
   const formula_bar = (): HTMLTextAreaElement => {
     const field = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Formula bar"]');
@@ -258,12 +309,43 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
     });
   };
 
+  /**
+   * What the formula bar's help shows now: the function list the bar names
+   * as the list it controls, the argument guide, and a live error with its
+   * fix. A part that is not on screen keeps what it last showed, so a step
+   * still reads its result after the bar loses the focus.
+   */
+  const read_help = (): FormulaHelpReading => {
+    const field = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Formula bar"]');
+    const list_id = field?.getAttribute("aria-controls");
+    const list = list_id ? document.getElementById(list_id) : null;
+    const functions =
+      list !== null && list.offsetParent !== null
+        ? Array.from(list.querySelectorAll('[role="option"]'), (option) =>
+            option.textContent.trim(),
+          )
+        : [];
+    const signature = document.querySelector(".sheetwrite-formula-signature");
+    const text = (selector: string) => document.querySelector(selector)?.textContent.trim() ?? "";
+    return {
+      functions: functions.length > 0 ? functions : help.functions,
+      signature: signature?.textContent.trim() || help.signature,
+      argument: signature?.querySelector("strong")?.textContent.trim() || help.argument,
+      error: text(".sheetwrite-formula-error") || help.error,
+      fix: text(".sheetwrite-formula-fix") || help.fix,
+      fixed: help.fixed,
+    };
+  };
+
   // The formula bar draws the ghost text in a mirror layer on <body>, over
-  // the field; follow it so the steps can show what it suggests.
+  // the field, and its help under it; follow both so the steps can show them.
   const ghost_observer = new MutationObserver(() => {
     const ghost = document.querySelector(".sheetwrite-formula-ghost")?.textContent ?? "";
-    if (ghost === suggestion) return;
+    const next_help = read_help();
+    const help_changed = JSON.stringify(next_help) !== JSON.stringify(help);
+    if (ghost === suggestion && !help_changed) return;
     suggestion = ghost;
+    help = next_help;
     listeners.notify();
   });
 
@@ -323,12 +405,38 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
     listeners.notify();
   })();
 
-  const wait_for_suggestion = async (signal: AbortSignal): Promise<void> => {
+  /** Poll until `shown` holds: the bar's help loads with the first formula typed. */
+  const wait_until = async (shown: () => boolean, what: string, signal: AbortSignal) => {
     const deadline = performance.now() + SUGGESTION_TIMEOUT_MS;
-    while (suggestion === "") {
-      if (performance.now() > deadline) throw new Error("No suggestion showed for this cell");
+    while (!shown()) {
+      if (performance.now() > deadline) throw new Error(`${what} did not show`);
       await pause(POLL_MS, signal);
     }
+  };
+
+  const wait_for_suggestion = (signal: AbortSignal) =>
+    wait_until(() => suggestion !== "", "A suggestion for this cell", signal);
+
+  /** Select a help cell and type `text` in the formula bar over what it holds. */
+  const type_in = (id: HelpCellId, text: string): HTMLTextAreaElement => {
+    const current = grid;
+    if (current === null) throw new Error("The sheet is still loading");
+    const addr = { sheet: SALES_SHEET, row: HELP_CELLS[id].row, col: HELP_CELLS[id].col };
+    current.setSelection({ kind: "cell", addr });
+    current.scrollToCell(addr);
+    const field = formula_bar();
+    field.focus();
+    field.select();
+    for (const char of text) type_char(field, char);
+    return field;
+  };
+
+  /** Give the bar the focus back with the caret at the end, as a step's button took it. */
+  const refocus_bar = (): HTMLTextAreaElement => {
+    const field = formula_bar();
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    return field;
   };
 
   /**
@@ -362,17 +470,49 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
       },
       keystrokesSaved: keystrokes_saved,
       watching: watching !== null,
+      help,
     }),
     select,
     async pressTab() {
       // Pressing the step's button moved the focus off the bar, which hides
-      // the suggestion. Give the bar the focus back with the caret at the end,
-      // wait for the suggestion to show again, then press Tab.
-      const field = formula_bar();
-      field.focus();
-      field.setSelectionRange(field.value.length, field.value.length);
+      // the suggestion. Give the bar the focus back, wait for the suggestion
+      // to show again, then press Tab.
+      const field = refocus_bar();
       await wait_for_suggestion(controller.signal);
       press(field, "Tab");
+    },
+    async typeFunctionStart() {
+      type_in("average", HELP_CELLS.average.start);
+      await wait_until(() => help.functions.length > 0, "The function list", controller.signal);
+    },
+    async typeArguments() {
+      // Typed again: pressing this step's button took the focus from the bar,
+      // which closed the list.
+      const field = type_in("average", HELP_CELLS.average.start);
+      await wait_until(
+        () => field.getAttribute("aria-activedescendant") !== null,
+        "The function list",
+        controller.signal,
+      );
+      // Tab takes the highlighted name and opens its bracket, as in Excel.
+      press(field, "Tab");
+      for (const char of HELP_CELLS.average.args) type_char(field, char);
+      await wait_until(() => help.argument !== "", "The argument guide", controller.signal);
+    },
+    async typeTypo() {
+      type_in("check", HELP_CELLS.check.typo);
+      await wait_until(() => help.fix !== "", "The error's fix", controller.signal);
+    },
+    async takeFix() {
+      const field = type_in("check", HELP_CELLS.check.typo);
+      await wait_until(
+        () => document.querySelector(".sheetwrite-formula-fix") !== null,
+        "The error's fix",
+        controller.signal,
+      );
+      press(field, "Tab");
+      help = { ...help, fixed: field.value };
+      listeners.notify();
     },
     async watch() {
       if (watching !== null) return;
@@ -395,14 +535,17 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
       if (current === null) return;
       watching?.abort(new DOMException("Start over", "AbortError"));
       current.applyTransaction({
-        patches: OPEN_IDS.map((id) => ({
-          op: "set",
-          addr: { sheet: SALES_SHEET, row: OPEN_CELLS[id].row, col: OPEN_CELLS[id].col },
-          value: { kind: "literal", value: null },
-        })),
+        patches: [...Object.values(OPEN_CELLS), ...Object.values(HELP_CELLS)].map(
+          ({ row, col }) => ({
+            op: "set",
+            addr: { sheet: SALES_SHEET, row, col },
+            value: { kind: "literal", value: null },
+          }),
+        ),
       });
       openAtTopLeft(current);
       keystrokes_saved = 0;
+      help = NO_HELP;
       listeners.notify();
     },
     dispose() {

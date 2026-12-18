@@ -9,6 +9,7 @@ import { focusInto } from "../focus-exit.js";
 import { createGridController, type GridController } from "../grid-controller.js";
 import { DEFAULT_THEME } from "../grid.js";
 import { sheetTabsModule } from "../lazy-ui.js";
+import { noticeCenterFor } from "../notices.js";
 import { assertRibbonConfig, chromePlaceholder } from "../ribbon/ribbon-metrics.js";
 import { Scope } from "../scope.js";
 import { changesSheetTabs, insertSheet, sheetTabActions } from "../sheet-commands.js";
@@ -122,7 +123,7 @@ function mount_ribbon(
   );
 }
 
-/** Options for {@link createSpreadsheetShell}: its grid, chrome and event callbacks. */
+/** Options for {@link createSpreadsheetShell}: its grid, toolbar or ribbon, and event callbacks. */
 export interface SpreadsheetShellOptions {
   /** Options for the single grid the shell owns. `initSheetwrite` must already be awaited. */
   grid: GridOptions;
@@ -139,7 +140,7 @@ export interface SpreadsheetShellOptions {
 }
 
 /** Disposable controller for the framework-neutral spreadsheet shell. */
-export interface SpreadsheetShell {
+export interface SpreadsheetShell extends Disposable {
   /** The single grid the shell owns; use it for data, search, and actions. */
   readonly grid: Grid;
   /** The shell's root element (already appended to the mount host). */
@@ -152,8 +153,28 @@ export interface SpreadsheetShell {
   setGridConfig(config: GridConfig | undefined): void;
   /** Show the sheet with this stable ID. */
   setActiveSheet(id: SheetId): void;
-  /** Remove the shell, its grid and all its DOM; calling it twice is safe. */
+  /** Remove the shell, its grid and all its DOM; calling it twice is safe; `using` calls it too. */
   destroy(): void;
+}
+
+/**
+ * The width a tab strip needs to show its scroll arrows, its + and its active
+ * tab whole, so its end controls never lie over the tab in use: the strip
+ * without its other tabs. The arrows show only while the tabs overflow;
+ * hidden, they count at the + button's size, which tabs.css gives them.
+ */
+function least_tabs_width(strip: HTMLElement): number {
+  const list = strip.querySelector<HTMLElement>(".sheetwrite-tablist");
+  const active = strip
+    .querySelector(".sheetwrite-tab-active")
+    ?.closest<HTMLElement>(".sheetwrite-tab-item");
+  const previous = strip.querySelector<HTMLElement>(".sheetwrite-tab-scroll-previous");
+  const end = strip.querySelector<HTMLElement>(".sheetwrite-tab-end");
+  if (!list || !active || !previous || !end) return 0;
+  const add_width = strip.querySelector<HTMLElement>(".sheetwrite-tab-add")?.offsetWidth ?? 0;
+  const end_gap = Number.parseFloat(getComputedStyle(end).columnGap) || 0;
+  const hidden_arrows = previous.hidden ? 2 * add_width + end_gap : 0;
+  return strip.scrollWidth - list.offsetWidth + active.offsetWidth + hidden_arrows;
 }
 
 /** On the shell while tabs that show with its first frame load; shell.css hides the shell meanwhile. */
@@ -277,13 +298,15 @@ export function createSpreadsheetShell(
   let tab_host: HTMLDivElement | null = null;
   let tabs: SheetTabs | null = null;
   lifetime.add(() => tabs?.destroy());
-  // The tab strip's own width sets its floor beside the status (shell.css):
-  // half the row, or its own width if that is less. Measured once a frame at
-  // most, after the tabs change or the strip is resized.
+  // The tab strip's own width and its least width set its floor beside the
+  // status (shell.css). Measured once a frame at most, after the tabs change
+  // or the strip is resized.
   let measure_frame = 0;
   const measure_tabs = (): void => {
     measure_frame = 0;
-    tab_host?.style.setProperty("--sheetwrite-shell-tabs-width", `${tab_host.scrollWidth}px`);
+    if (!tab_host) return;
+    tab_host.style.setProperty("--sheetwrite-shell-tabs-width", `${tab_host.scrollWidth}px`);
+    tab_host.style.setProperty("--sheetwrite-shell-tabs-least", `${least_tabs_width(tab_host)}px`);
   };
   const schedule_measure = (): void => {
     if (measure_frame === 0) measure_frame = requestAnimationFrame(measure_tabs);
@@ -351,10 +374,17 @@ export function createSpreadsheetShell(
 
   const status = createSelectionStatus(bottom_row, grid);
   lifetime.add(() => status.destroy());
+  // Work shows its progress where Excel shows Calculating, unless the host asked for the pill.
+  const notices = noticeCenterFor(grid);
+  if (notices && options.grid.progress !== "prominent") {
+    notices.setStatusSlot(status.element);
+    lifetime.add(() => notices.setStatusSlot(null));
+  }
 
   // F6 and Shift+F6 move between the shell's parts, as Excel's F6 moves
   // between the parts of its window: the ribbon or toolbar, the formula bar,
-  // the sheet, the sheet tabs and the status bar. Tab moves between cells
+  // the sheet, its notices while they show (as Office's F6 reaches its message
+  // bar), the sheet tabs and the status bar. Tab moves between cells
   // inside the sheet, so F6 is also the sheet's way out. The status bar takes
   // the focus only this way.
   status.element.tabIndex = -1;
@@ -362,11 +392,25 @@ export function createSpreadsheetShell(
     if (event.key !== "F6" || event.ctrlKey || event.metaKey || event.altKey) return;
     // The cell editor, the find bar and the grid's dialogs keep their keys.
     const target = event.target;
-    if (target instanceof Node && target !== grid_host && grid_host.contains(target)) return;
-    const regions = [toolbar_row, formula_bar.element, grid_host, tab_host, status.element].filter(
-      (region): region is HTMLElement => region !== null,
-    );
-    const at = regions.findIndex((region) => region.contains(document.activeElement));
+    const notice_region = notices?.region ?? null;
+    if (
+      target instanceof Node &&
+      target !== grid_host &&
+      grid_host.contains(target) &&
+      notice_region?.contains(target) !== true
+    ) {
+      return;
+    }
+    const regions = [
+      toolbar_row,
+      formula_bar.element,
+      grid_host,
+      notice_region,
+      tab_host,
+      status.element,
+    ].filter((region): region is HTMLElement => region !== null);
+    // The notices lie inside the grid's element: the innermost region holding the focus counts.
+    const at = regions.findLastIndex((region) => region.contains(document.activeElement));
     const step = event.shiftKey ? -1 : 1;
     const from = at === -1 ? regions.indexOf(grid_host) : at;
     for (let offset = 1; offset < regions.length; offset++) {
@@ -392,7 +436,7 @@ export function createSpreadsheetShell(
     }),
   );
 
-  return {
+  const shell: Omit<SpreadsheetShell, typeof Symbol.dispose> = {
     grid,
     element: root,
 
@@ -421,4 +465,7 @@ export function createSpreadsheetShell(
 
     destroy: () => lifetime.close(),
   };
+  // Not enumerable, like a class method: where an engine predates `Symbol.dispose`,
+  // the key is the string "undefined", and it stays out of `Object.keys(shell)`.
+  return Object.defineProperty(shell, Symbol.dispose, { value: shell.destroy }) as SpreadsheetShell;
 }

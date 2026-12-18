@@ -34,7 +34,7 @@ interface ShellPiece
   }
 
 interface SpreadsheetShell
-  export interface SpreadsheetShell {
+  export interface SpreadsheetShell extends Disposable {
     readonly grid: Grid;
     readonly element: HTMLElement;
     setTheme(theme: Partial<Theme>): void;

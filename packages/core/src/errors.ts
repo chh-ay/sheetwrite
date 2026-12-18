@@ -3,13 +3,14 @@ import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 export type { SheetwriteErrorMessage } from "./error-text.js";
 
 /**
- * Every `SheetwriteErrorCode`, for hosts that list the codes at run time.
+ * Every `SheetwriteErrorCode`, for apps that list the codes at run time.
  * Sheetwrite itself does not read this array, so a bundle that does not import
  * it does not contain it.
  */
 export const SHEETWRITE_ERROR_CODES = [
   "initialization-failed",
   "initialization-required",
+  "unsupported-runtime",
   "engine-failed",
   "datasource-request-failed",
   "renderer-fallback",
@@ -62,6 +63,7 @@ export const SHEETWRITE_ERROR_CODES = [
   "incomplete-data",
   "xlsx-invalid-options",
   "unsafe-hyperlink",
+  "invalid-picture",
   "invalid-shortcut",
   "shortcut-conflict",
   "invalid-function",
@@ -76,7 +78,7 @@ export const SHEETWRITE_ERROR_CODES = [
 export type SheetwriteErrorCode = (typeof SHEETWRITE_ERROR_CODES)[number];
 
 /**
- * Every `SheetwriteErrorOperation`, for hosts that list the operations at run
+ * Every `SheetwriteErrorOperation`, for apps that list the operations at run
  * time. Sheetwrite itself does not read this array.
  */
 export const SHEETWRITE_ERROR_OPERATIONS = [
@@ -107,10 +109,12 @@ export const SHEETWRITE_ERROR_OPERATIONS = [
   "row-bridge",
   "resource-diagnostics",
   "hyperlink-activate",
+  "picture-insert",
   "keyboard-configure",
   "chart-view",
   "host-function",
   "external-link",
+  "view-state",
 ] as const;
 
 /** Stable operation at which a consumer-visible failure can surface. */

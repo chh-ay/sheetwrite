@@ -112,9 +112,13 @@
 }
 
 /* When the row is too narrow, the tab strip gives way first and scrolls, down
-   to half the row (or its own width, if less); only then does the status
-   drop parts. spreadsheet-shell.ts measures the strip's own width into
-   --sheetwrite-shell-tabs-width. */
+   to half the row or the width that shows its arrows, its + and its active tab
+   whole, whichever is more (and never past its own width, or into the
+   status's cell mode); only then does the status drop parts.
+   spreadsheet-shell.ts measures the strip's own and least widths into
+   --sheetwrite-shell-tabs-width and --sheetwrite-shell-tabs-least;
+   selection-status.ts sets the status's least, --sheetwrite-shell-status-least,
+   on the row. */
 .sheetwrite-shell-tabs {
   display: flex;
   flex: 0 1000 auto;
@@ -125,7 +129,13 @@
      Excel. A macOS overlay scrollbar would also show over the arrows after
      each scroll and take the next press on their lower half. */
   scrollbar-width: none;
-  min-width: min(50%, var(--sheetwrite-shell-tabs-width, 0px));
+  min-width: min(
+    var(--sheetwrite-shell-tabs-width, 0px),
+    max(
+      50%,
+      min(var(--sheetwrite-shell-tabs-least, 0px), 100% - var(--sheetwrite-shell-status-least, 0px))
+    )
+  );
 }
 
 .sheetwrite-shell-status {
@@ -135,7 +145,7 @@
   position: relative;
   display: flex;
   flex: 0 1 auto;
-  /* selection-status.ts sets the least width: its cell mode. */
+  /* selection-status.ts sets the least width, its cell mode, inline. */
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -146,6 +156,24 @@
 .sheetwrite-shell-mode {
   flex: none;
   margin-inline-end: var(--sheetwrite-pad-inline);
+}
+
+/* On a phone's row (selection-status.ts marks it narrow) the status keeps
+   only the small space at its sides, and an idle line, one that only says
+   Ready, takes no room, so the tabs beside it have the width. Screen readers
+   still have the line, and the F6 focus shows it. */
+.sheetwrite-shell-status[data-narrow] {
+  padding-inline: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode {
+  margin-inline-end: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-shell-status[data-narrow][data-idle]:not(:focus-visible) {
+  flex: none;
+  width: 0;
+  padding-inline: 0;
 }
 
 /* A block, so the last part left after selection-status.ts drops the others

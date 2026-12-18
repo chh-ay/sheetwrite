@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import { expect, nextFrames, test } from "./fixtures.js";
@@ -6,6 +6,7 @@ import { expect, nextFrames, test } from "./fixtures.js";
 declare global {
   interface Window {
     __sheetwriteSpreadsheetGrid?: Grid;
+    __sheetwriteAnalysisGrid?: Grid;
   }
 }
 
@@ -143,8 +144,7 @@ function fades(page: Page): Promise<{ start: boolean; end: boolean }> {
 /**
  * The labels of inactive tabs that still show in part beside the leading
  * arrow, which cuts them, past the cover the arrow draws over the rest. The
- * active tab is left out: one wider than the strip shows its end, where its ⋯
- * button is.
+ * active tab is left out: it always shows whole.
  */
 function shown_cut_at_start(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -166,6 +166,27 @@ function shown_cut_at_start(page: Page): Promise<string[]> {
   });
 }
 
+/** The same before the trailing arrow and +, past the cover the strip's end draws on a phone. */
+function shown_cut_at_end(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const strip = document.querySelector(".sheetwrite-shell-tabs");
+    const end = strip?.querySelector(".sheetwrite-tab-end");
+    if (!strip || !end) return [];
+    const edge = end.getBoundingClientRect().left;
+    const cover = getComputedStyle(end, "::before");
+    const covered_from =
+      cover.content !== "none" && cover.backgroundImage === "none"
+        ? edge - Number.parseFloat(cover.width)
+        : edge;
+    return [...strip.querySelectorAll<HTMLElement>(".sheetwrite-tab:not(.sheetwrite-tab-active)")]
+      .filter((tab) => {
+        const box = tab.getBoundingClientRect();
+        return box.right > edge + 1 && box.left < covered_from - 1;
+      })
+      .map((tab) => tab.textContent ?? "");
+  });
+}
+
 test("no part of an inactive tab shows beside the leading arrow, and cut tab text fades out before the trailing one", async ({
   page,
 }) => {
@@ -181,7 +202,8 @@ test("no part of an inactive tab shows beside the leading arrow, and cut tab tex
   }
   expect(await fades(page)).toEqual({ start: false, end: false });
 
-  // On a phone, as in Excel, no sliver of a tab shows beside the leading arrow at any step.
+  // On a phone no sliver of a tab shows beside either arrow at any step:
+  // beside the leading one as in Excel, and the trailing end covers its cut tab.
   const many = Array.from({ length: 14 }, (_, index) => `Region ${index + 1}`);
   await open(page, 390, many);
   const phone_next = page
@@ -190,6 +212,7 @@ test("no part of an inactive tab shows beside the leading arrow, and cut tab tex
   const tab_count = await page.locator(".sheetwrite-shell-tabs .sheetwrite-tab").count();
   for (let press = 1; press < tab_count; press++) {
     if ((await phone_next.getAttribute("aria-disabled")) === "true") break;
+    expect(await shown_cut_at_end(page), `after ${press - 1} presses`).toEqual([]);
     await phone_next.click();
     await nextFrames(page);
     expect(await shown_cut_at_start(page), `after ${press} presses`).toEqual([]);
@@ -212,14 +235,172 @@ test("on a phone the scroll arrows and + cover the tabs scrolled under them", as
   await expect(previous).toHaveAttribute("aria-disabled", "false");
   await expect(next).toHaveAttribute("aria-disabled", "false");
   const covers = [previous, strip.locator(".sheetwrite-tab-end")];
+  await previous.scrollIntoViewIfNeeded();
   // What each one draws must not change when the tabs under it are hidden.
-  const with_tabs = await Promise.all(covers.map((cover) => cover.screenshot()));
+  // Only the whole pixels inside it are its own: a pixel its edge crosses
+  // also holds what lies beside it, which the page may raster differently.
+  const inside = async (cover: Locator) => {
+    const box = await cover.boundingBox();
+    if (box === null) throw new Error("A tab strip cover has no box");
+    const left = Math.ceil(box.x);
+    const top = Math.ceil(box.y);
+    const clip = {
+      x: left,
+      y: top,
+      width: Math.floor(box.x + box.width) - left,
+      height: Math.floor(box.y + box.height) - top,
+    };
+    return page.screenshot({ clip });
+  };
+  const with_tabs = await Promise.all(covers.map(inside));
   await strip.locator(".sheetwrite-tablist").evaluate((list) => {
     list.style.visibility = "hidden";
   });
-  const without_tabs = await Promise.all(covers.map((cover) => cover.screenshot()));
+  const without_tabs = await Promise.all(covers.map(inside));
   expect(with_tabs.map((shot, index) => without_tabs[index]?.equals(shot))).toEqual([true, true]);
 });
+
+test.describe("on a touch phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("a long selection status leaves the active tab whole between the 44 px arrows and +", async ({
+    page,
+  }) => {
+    await open(page, 390, []);
+    // Three columns give the status its longest line: Average, Count and Sum.
+    const name_box = page.getByRole("textbox", { name: "Cell reference" }).first();
+    await name_box.fill("A1:A12,E1:E12,G1:G12");
+    await name_box.press("Enter");
+    await nextFrames(page);
+    await nextFrames(page);
+    await expect(page.locator(".sheetwrite-shell-status")).toContainText("Sum");
+    await expect(page.getByRole("button", { name: "Show later sheets" })).toBeVisible();
+    expect(await tab_in_view(page, "Sales")).toBe(true);
+  });
+
+  test("an idle status that only says Ready gives its room to the tabs, and Edit brings it back", async ({
+    page,
+  }) => {
+    // At 390 the three sheets fit whole, so no arrow shows.
+    await open(page, 390, []);
+    await expect(page.getByRole("button", { name: "Show later sheets" })).toBeHidden();
+    for (const name of ["Sales", "Summary", "Targets"])
+      expect(await tab_in_view(page, name)).toBe(true);
+    // At 320 they overflow; the arrows leave the active tab whole, whichever it is.
+    for (const sheet of ["sales", "summary"]) {
+      await open(page, 320, []);
+      await page.evaluate((id) => window.__sheetwriteSpreadsheetGrid?.setActiveSheet(id), sheet);
+      await nextFrames(page);
+      await nextFrames(page);
+      expect(await tab_in_view(page, sheet === "sales" ? "Sales" : "Summary")).toBe(true);
+    }
+    const status = page.locator(".sheetwrite-shell-status");
+    expect((await status.boundingBox())?.width ?? 0).toBeLessThan(1);
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.beginEdit(1, 1));
+    await expect(status).toContainText("Edit");
+    expect((await status.boundingBox())?.width ?? 0).toBeGreaterThan(20);
+  });
+
+  test("the selected tab shows whole between the arrows once the page has loaded, and after each activation", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/showcases/analysis/");
+    // The demo boots as it nears the screen, after the strip first laid out.
+    await expect
+      .poll(() => page.evaluate(() => Boolean(window.__sheetwriteAnalysisGrid)), {
+        timeout: 30_000,
+      })
+      .toBe(true);
+    await expect(page.getByRole("button", { name: "Show later sheets" })).toBeVisible();
+    await expect.poll(() => tab_in_view(page, "Summary")).toBe(true);
+
+    const names = await page.evaluate(() => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      if (!grid) throw new Error("The analysis showcase has not published its grid");
+      return grid.exportSnapshot().sheets.map(({ id, name }) => ({ id, name }));
+    });
+    for (const { id, name } of names) {
+      await page.evaluate((sheet) => window.__sheetwriteAnalysisGrid?.setActiveSheet(sheet), id);
+      await expect.poll(() => tab_in_view(page, name)).toBe(true);
+    }
+  });
+
+  test("a selected tab wider than the room between the arrows shortens its name, and no tab shows beside the arrows or +", async ({
+    page,
+  }) => {
+    // Each grid's selected tab is wider than its strip's room at these widths.
+    const showcases = [
+      { path: "/showcases/collaboration/", status: "clb-status", width: PHONE_NARROW_PX },
+      { path: "/showcases/collaboration/#database", status: "dbx-status", width: PHONE_NARROW_PX },
+      { path: "/showcases/collaboration/#database", status: "dbx-status", width: PHONE_PX },
+    ] as const;
+    for (const { path, status, width } of showcases) {
+      await page.setViewportSize({ width, height: PHONE_HEIGHT_PX });
+      await page.goto(path);
+      await expect(page.getByTestId(status)).toHaveAttribute("data-status", "ready", {
+        timeout: SHOWCASE_READY_MS,
+      });
+      await nextFrames(page);
+      const where = `${path} at ${width} px`;
+      const bars = page.locator(".sheetwrite-tabbar:visible");
+      expect(await bars.count(), where).toBeGreaterThan(0);
+      for (const bar of await bars.all()) {
+        await bar.scrollIntoViewIfNeeded();
+        await expect(bar.getByRole("button", { name: "Show earlier sheets" }), where).toBeVisible();
+        expect(await active_tab_whole(bar), where).toBe(true);
+        const beside = await beside_arrows(page, bar);
+        await bar.locator(".sheetwrite-tablist").evaluate((list) => {
+          list.style.visibility = "hidden";
+        });
+        expect(await beside_arrows(page, bar), where).toEqual(beside);
+      }
+    }
+  });
+});
+
+const PHONE_NARROW_PX = 320;
+const PHONE_PX = 390;
+const PHONE_HEIGHT_PX = 844;
+const SHOWCASE_READY_MS = 30_000;
+
+/** Whether the bar's selected tab lies whole between its leading arrow and its trailing arrow and +. */
+function active_tab_whole(bar: Locator): Promise<boolean> {
+  return bar.evaluate((host) => {
+    const tab = host.querySelector(".sheetwrite-tab-active")?.getBoundingClientRect();
+    const previous = host.querySelector(".sheetwrite-tab-scroll-previous")?.getBoundingClientRect();
+    const end = host.querySelector(".sheetwrite-tab-end")?.getBoundingClientRect();
+    if (!tab || !previous || !end) return false;
+    return tab.left >= previous.right - 1 && tab.right <= end.left + 1;
+  });
+}
+
+/**
+ * What the page draws in the bar's padding beside its leading arrow and past
+ * its trailing arrow and +, in whole pixels: only the bar's surface belongs
+ * there, never part of a tab scrolled under the arrows.
+ */
+async function beside_arrows(page: Page, bar: Locator): Promise<string[]> {
+  const gaps = await bar.evaluate((host) => {
+    const box = host.getBoundingClientRect();
+    const previous = host.querySelector(".sheetwrite-tab-scroll-previous")?.getBoundingClientRect();
+    const end = host.querySelector(".sheetwrite-tab-end")?.getBoundingClientRect();
+    if (!previous || !end) return [];
+    return [
+      { from: box.left, to: previous.left },
+      { from: end.right, to: box.right },
+    ].map(({ from, to }) => ({
+      x: Math.ceil(from),
+      y: Math.ceil(box.top),
+      width: Math.floor(to) - Math.ceil(from),
+      height: Math.floor(box.bottom) - Math.ceil(box.top),
+    }));
+  });
+  const shots = gaps
+    .filter((clip) => clip.width > 0 && clip.height > 0)
+    .map((clip) => page.screenshot({ clip }));
+  return (await Promise.all(shots)).map((shot) => shot.toString("base64"));
+}
 
 test("the list of all sheets stays inside the page and shows that it scrolls", async ({ page }) => {
   // Twenty sheets: more than the list shows before it scrolls, and too many to fit at 1440 px.

@@ -94,7 +94,7 @@ afterEach(() => {
   restore_xlsx_slots();
 });
 
-const WINDOWED_DATASOURCE = { protocol: 2, columns: "windowed" } as const;
+const WINDOWED_DATASOURCE = { columns: "windowed" } as const;
 
 function expect_editor(host: HTMLElement): HTMLTextAreaElement {
   const node = host.querySelector("textarea.sheetwrite-editor");
@@ -201,7 +201,6 @@ describe("Grid editing (Layer 3)", () => {
     if (!captured) throw new Error("datasource request was not issued");
     expect(captured).toMatchObject({
       sheet: "s1",
-      protocol: 2,
       start: 0,
       revision: 0,
     });
@@ -888,6 +887,28 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
     expect(grid.getEffectiveTheme()).toMatchObject({ bg: DEFAULT_THEME.bg, fg: "#654321" });
 
     grid.destroy();
+  });
+
+  it("reads a dark ancestor's `.sheetwrite` custom properties into the canvas theme", () => {
+    const style = document.createElement("style");
+    style.textContent =
+      '[data-theme="dark"] .sheetwrite { --sheetwrite-bg: #0b0b0c; --sheetwrite-fg: #e7e7e7; }';
+    document.head.append(style);
+    const stage = document.createElement("div");
+    stage.dataset.theme = "dark";
+    document.body.append(stage);
+    const host = mountHost();
+    stage.append(host);
+    const workbook = makeWorkbook(10);
+
+    try {
+      const grid = new GridImpl(host, { workbook }, make_fake_store(workbook));
+      expect(grid.getTheme()).toMatchObject({ bg: "#0b0b0c", fg: "#e7e7e7" });
+      grid.destroy();
+    } finally {
+      style.remove();
+      stage.remove();
+    }
   });
 
   it("a theme change repaints the built-in toolbar, find bar, and menus", async () => {
@@ -1651,7 +1672,7 @@ describe("transactional document metadata", () => {
       {
         id: "positive",
         range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 1 } },
-        condition: { kind: "number", min: 0 },
+        condition: { kind: "number", comparison: { operator: "greaterThanOrEqual", value: 0 } },
         policy: "reject",
       },
     ];
@@ -1995,5 +2016,34 @@ describe("a sheet named History", () => {
 
     grid.destroy();
     store.dispose();
+  });
+});
+
+describe("a date format on a number past the calendar", () => {
+  /**
+   * Goal: a grid shows a date-formatted number too large for any calendar
+   * date without failing, as Excel shows it: a cell filled with #. Method:
+   * open a grid whose date column holds 1e9 and -1e9, and read the text
+   * each cell shows.
+   */
+  it("opens the grid and fills the cells with #", () => {
+    const workbook = makeWorkbook(2);
+    workbook.sheets[0]!.columns[1] = {
+      key: "amount",
+      header: "Amount",
+      width: 120,
+      type: "general",
+      numberFormat: "d-mmm-yy",
+    };
+    const grid = createGrid(mountHost(), {
+      workbook,
+      data: { rowCount: 2, columns: { name: ["a", "b"], amount: [1e9, -1e9], city: ["", ""] } },
+    });
+    try {
+      expect(grid.getCellText({ sheet: "s1", row: 0, col: 1 })).toBe("#");
+      expect(grid.getCellText({ sheet: "s1", row: 1, col: 1 })).toBe("#");
+    } finally {
+      grid.destroy();
+    }
   });
 });

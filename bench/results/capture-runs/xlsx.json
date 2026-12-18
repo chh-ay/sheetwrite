@@ -2,19 +2,21 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "xlsx",
   "metadata": {
-    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "commit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
     "dirty": false,
-    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
-    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "engineCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
+    "harnessCommit": "a5169e39bc85a0fb445904ee4df921f74179ffad",
+    "release": "0.8.0",
+    "coreVersion": "0.7.4",
     "purpose": "capture",
-    "timestamp": "2026-11-28T12:53:24.990Z",
+    "timestamp": "2026-12-15T21:20:27.888Z",
     "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
-    "bun": "1.4.4",
-    "node": "v26.12.1",
-    "npm": "11.19.1",
+    "bun": "1.4.5",
+    "node": "v26.15.0",
+    "npm": "11.21.3",
     "bunNodeCompat": "v26.3.0",
-    "kernel": "7.3.0-4-cachyos",
+    "kernel": "7.3.8-1-cachyos",
     "cpuSlot": 4,
     "effectiveCpuAffinity": "4",
     "affinityProof": "Cpus_allowed_list:\t4",
@@ -22,27 +24,33 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "bench-run-2061451-1795870404878472709.scope",
+    "scope": "bench-run-204766-1797369627809610609.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 44415055,
+    "sliceHighBefore": 0,
     "command": [
       "bun",
       "run",
       "bench:xlsx",
       "--baseline-root",
-      "<external>/release-xlsx-base"
+      "<external>/rbxlsx"
     ]
   },
   "status": "passed",
-  "endedAt": "2026-11-28T12:58:02.164Z",
+  "endedAt": "2026-12-15T21:24:53.334Z",
   "exitCode": 0,
-  "sliceHighAfter": 44415055,
-  "memoryPeakBytes": 5755080704,
+  "sliceHighAfter": 0,
+  "memoryPeakBytes": 5753860096,
+  "cpuResidency": {
+    "intervalMs": 50,
+    "runningSamplesByCpu": {
+      "4": 5118
+    }
+  },
   "artifacts": [
     {
       "file": "xlsx-results.json",
-      "sha256": "dd52c4ad6da1af395d9a51f0be9cc9224ef94d5679bd353b2a7677d78246c8c0",
-      "modifiedAtMs": 1795870682151
+      "sha256": "c834b887cb7fa66785485d8c85d80ff0e694f68f698d1c94d870c41507da3ec4",
+      "modifiedAtMs": 1797369893329
     }
   ]
 }

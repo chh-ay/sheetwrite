@@ -1,29 +1,48 @@
 {
   "name": "@sheetwrite/vue",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "type": "module",
-  "description": "Vue adapter for Sheetwrite.",
+  "description": "A Vue 3 spreadsheet component: an Excel-compatible grid with formulas, pivot tables, charts and XLSX import and export, built on Sheetwrite.",
   "license": "MIT",
+  "engines": {
+    "bun": ">=1.4.5",
+    "node": ">=26"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chh-ay/sheetwrite.git",
     "directory": "packages/vue"
   },
-  "homepage": "https://www.sheetwrite.dev/",
+  "homepage": "https://www.sheetwrite.dev/docs/frameworks/vue/",
   "bugs": {
     "url": "https://github.com/chh-ay/sheetwrite/issues"
   },
   "keywords": [
-    "spreadsheet",
-    "data-grid",
     "vue",
-    "canvas"
+    "vue3",
+    "vue spreadsheet",
+    "vue excel",
+    "vue data grid",
+    "vue datagrid",
+    "vue component",
+    "spreadsheet",
+    "excel",
+    "xlsx",
+    "data grid",
+    "datagrid",
+    "data-grid",
+    "formula engine",
+    "excel formulas",
+    "pivot table",
+    "charts",
+    "canvas",
+    "webassembly",
+    "typescript"
   ],
   "sideEffects": [
     "**/*.css"
   ],
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {

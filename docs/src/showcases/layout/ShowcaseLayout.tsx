@@ -1,11 +1,12 @@
-import { For, type JSX, Show } from "solid-js";
+import { children, createEffect, createSignal, For, type JSX, Show } from "solid-js";
 
 import { Icon, type IconName } from "../../components/Icon.js";
 import { Button } from "../ui/Button.js";
 
 /*
  * The one layout every showcase uses: a short task statement, the live demo as
- * the main element with its "Try it" bar above the grid, an optional band of
+ * the main element with its "Try it" steps (a pane beside the app on a wide
+ * screen, one step at a time under it on a narrow one), an optional band of
  * secondary controls under it, then the code that produced it.
  *
  * The page itself (`ShowcasePage.tsx`) renders on the server only. The stage
@@ -21,10 +22,15 @@ export interface ShowcaseStageProps {
   /** Small controls that belong to the demo window itself (a width toggle, a status). */
   readonly demoActions?: JSX.Element;
   /**
-   * The "Try it" bar ({@link ShowcaseActions}): between the window bar and the
-   * grid, so each action and the cells it changes are in view together.
+   * The "Try it" steps ({@link ShowcaseActions}): inside the demo's window,
+   * so each action and the cells it changes are in view together.
    */
   readonly actions?: JSX.Element;
+  /**
+   * Where the steps go on a wide screen: in a pane beside the app (the
+   * default), or under it, for an app that needs the full width.
+   */
+  readonly tryPlacement?: "beside" | "below";
   /** The live demo: the page's main element, given the full stage width. */
   readonly demo: JSX.Element;
   /** The side panel: one or more {@link ShowcaseControlGroup}s. */
@@ -39,7 +45,11 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
   const has_controls = "controls" in props;
   return (
     <div class="sw-showcase__stage" data-has-controls={has_controls}>
-      <section aria-label={props.demoLabel} class="sw-showcase__demo">
+      <section
+        aria-label={props.demoLabel}
+        class="sw-showcase__demo"
+        data-try={props.tryPlacement ?? "beside"}
+      >
         <Show when={props.demoTitle !== undefined}>
           <header class="sw-showcase__demo-bar">
             <span class="sw-showcase__demo-title">
@@ -140,22 +150,65 @@ export function ShowcaseReadout(props: { readonly items: readonly ShowcaseReadou
 }
 
 /**
- * The "Try it" bar above the grid: two to four numbered {@link ShowcaseAction}s,
- * then `extra`, an unnumbered control such as Undo. On phones it stays in view
- * under the site header while the demo scrolls past.
+ * The "Try it" steps of a demo: numbered {@link ShowcaseAction}s, then `extra`,
+ * an unnumbered control such as Undo. Beside the app on a wide screen they are
+ * a pane that lists every step. Under it on a narrow screen they are one
+ * compact block: the step that shows, with the pager that says which it is
+ * and moves to the one before or after. The steps stay one ordered list at
+ * every width; the stylesheet shows the one marked `data-shown`.
  */
 export function ShowcaseActions(props: {
   readonly children: JSX.Element;
   readonly extra?: JSX.Element;
 }) {
+  const steps = children(() => props.children);
+  const step_count = () => steps.toArray().length;
+  const [shown_step, set_shown_step] = createSignal(0);
+
+  createEffect(() => {
+    const shown = shown_step();
+    steps.toArray().forEach((step, index) => {
+      if (step instanceof HTMLElement) step.toggleAttribute("data-shown", index === shown);
+    });
+  });
+
   return (
     <div aria-labelledby="sw-showcase-try-title" class="sw-showcase__try" role="group">
-      <span class="sw-showcase__try-title" id="sw-showcase-try-title">
-        Try it
-      </span>
-      <ol class="sw-showcase__try-steps">{props.children}</ol>
-      <Show when={"extra" in props}>
-        <div class="sw-showcase__try-extra">{props.extra}</div>
+      <div class="sw-showcase__try-pane">
+        <span class="sw-showcase__try-title" id="sw-showcase-try-title">
+          Try it
+        </span>
+        <ol class="sw-showcase__try-steps">{steps()}</ol>
+        <Show when={"extra" in props}>
+          <div class="sw-showcase__try-extra">{props.extra}</div>
+        </Show>
+      </div>
+      <Show when={step_count() > 1}>
+        <div class="sw-showcase__try-pager">
+          <span aria-live="polite">
+            {shown_step() + 1} of {step_count()}
+          </span>
+          <button
+            aria-label="Previous step"
+            class="sheetwrite-icon-button"
+            data-variant="ghost"
+            disabled={shown_step() === 0}
+            onClick={() => set_shown_step(shown_step() - 1)}
+            type="button"
+          >
+            <Icon name="arrow-left" />
+          </button>
+          <button
+            aria-label="Next step"
+            class="sheetwrite-icon-button"
+            data-variant="ghost"
+            disabled={shown_step() === step_count() - 1}
+            onClick={() => set_shown_step(shown_step() + 1)}
+            type="button"
+          >
+            <Icon name="arrow-right" />
+          </button>
+        </div>
       </Show>
     </div>
   );
@@ -184,9 +237,9 @@ export function ShowcaseAction(props: ShowcaseActionProps) {
   const has_button = "onClick" in props;
   return (
     <li class="sw-showcase__try-step">
-      {/* The number is the item's ::before; the body wraps beside it, so the
-          number stays on the first line however the body wraps. */}
       <div class="sw-showcase__try-body">
+        {/* The step's number, on its first line; the stylesheet writes it. */}
+        <span aria-hidden="true" class="sw-showcase__try-number" />
         <Show
           fallback={<span class="sw-showcase__try-label">{props.label}</span>}
           when={has_button}

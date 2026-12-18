@@ -1,6 +1,6 @@
 ---
 title: Runtime ownership
-description: Understand Sheetwrite runtime, renderer, store, virtualization, and document ownership boundaries.
+description: "How Sheetwrite is built: the WebAssembly engine that holds the data, the canvas renderer, the store, scrolling over millions of rows, and the document."
 ---
 import RuntimeArchitecture from "../../../components/RuntimeArchitecture";
 
@@ -11,8 +11,8 @@ write a custom store or move rendering to a worker.
 ## Architecture at a glance
 
 Sheetwrite splits cleanly into a **data engine** (Rust → WASM) and a **renderer**
-(canvas). The TypeScript core (`@sheetwrite/core`) owns the host DOM, the
-scroll/virtualization math, interactions, and the bridge between the two.
+(canvas). The TypeScript core (`@sheetwrite/core`) owns the grid's DOM, the
+scrolling math, user input, and the link between the two.
 
 <RuntimeArchitecture />
 
@@ -50,9 +50,9 @@ Because the engine is columnar and WASM-resident:
 - The same snapshot can be transferred to a worker for off-thread painting (see
   [Worker rendering](/docs/features/worker-rendering/)).
 
-The same engine, `@sheetwrite/wasm`, calculates formulas. Its function families
+The same engine, `@sheetwrite/wasm`, calculates formulas. Its less common functions
 load the first time a formula needs them; see
-[Engine families](/docs/start/engine-families/). See
+[Formulas that load on demand](/docs/start/engine-families/). See
 [Calculation engine](/docs/concepts/calculation-engine/) for recalculation,
 spills, and limits.
 
@@ -100,7 +100,7 @@ declare function toContent(scrollTop: number): number;
 declare function toScroll(contentOffset: number): number;
 ```
 
-Below the cap the mapping is the identity; above it, scrolling stays smooth while
+Below the cap the two offsets are equal; above it, scrolling stays smooth while
 the few-pixel-per-row resolution loss is invisible at that scale.
 
 ## The Store contract
@@ -143,10 +143,10 @@ interface RequiredStoreMembers {
 
 ## Documents and operations
 
-The versioned `WorkbookSnapshot` stores authoritative inputs. `DocumentOp`
-transactions change those inputs; local grid operations enter history and
-remote operations do not echo into outgoing synchronization. Selection, scrolling,
-and renderer choice remain session state.
+The versioned `WorkbookSnapshot` stores what users entered. `DocumentOp`
+transactions change it; local edits enter the undo history, and
+remote operations are not sent back to the server. The selection, scrolling
+and renderer choice belong to one user's view and are not saved.
 
 See [Documents and operations](/docs/concepts/documents-and-operations/) for
 the document protocol, storage transactions, and cell value shapes.
@@ -154,14 +154,14 @@ the document protocol, storage transactions, and cell value shapes.
 
 ## Headers: letters vs. field names
 
-The grid chrome is a real spreadsheet: the top band shows **column letters**
+The grid's headers work as in a spreadsheet: the top band shows **column letters**
 (A, B, C, … AA) centered, and the left gutter shows **row numbers** (its width is
 `theme.rowHeaderWidth`; set it to `0` to hide the gutter). These letters are the
 column headers the renderer draws. The `header` you set on a `Column` is not drawn
-on the canvas: it is metadata, and CSV export always writes it as the first line
+on the canvas: it is a name for the column, and CSV export always writes it as the first line
 of the file.
 
-Named **field** titles are therefore not chrome. The convention, exactly as in a
+Named **field** titles are therefore not part of the headers. The convention, exactly as in a
 real sheet, is to put them in **row 0** (the first data row) and style them
 yourself. CSV export still writes the `header` line first, so titles in row 0
 appear twice in the file; set each `header` to the same title and skip the first
@@ -184,9 +184,9 @@ function applyFieldHeader(): void {
 }
 ```
 
-Datasource pages can carry the same authoritative `CellValue` shapes as eager
-data, plus `{ value, style }` wrappers. Formula sources, references, and styles
-hydrate without entering dirty history. If row 0 is styled locally while a
+Pages from a data source can carry the same `CellValue` shapes as `data`,
+plus `{ value, style }` wrappers. Formulas, references and styles in a page
+load without marking anything unsaved. If row 0 is styled locally while a
 page is outstanding, the local edit wins over that stale response; reserving an
 empty row 0 in the source remains useful when the source itself should never
 provide a title row.

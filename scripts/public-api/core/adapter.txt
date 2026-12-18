@@ -15,6 +15,29 @@ interface AdapterGridInput
 variable DEFAULT_SIMPLE_COLUMN_WIDTH
   120
 
+variable GRID_ADAPTER_EVENTS
+  {
+    readonly onGridChange: "grid-change";
+    readonly onRowDelta: "row-delta";
+    readonly onSelectionChange: "selection-change";
+    readonly onViewportChange: "viewport-change";
+    readonly onEditBegin: "edit-begin";
+    readonly onEditCommit: "edit-commit";
+    readonly onSearch: "search";
+    readonly onActiveSheetChange: "active-sheet-change";
+    readonly onCommandStateChange: "command-state-change";
+    readonly onMutationRejected: "mutation-rejected";
+    readonly onRendererFallback: "renderer-fallback";
+    readonly onDatasourceError: "datasource-error";
+    readonly onLoadingChange: "loading-change";
+    readonly onExportError: "export-error";
+    readonly onKeyBindingsChange: "key-bindings-change";
+    readonly onCustomListsChange: "custom-lists-change";
+    readonly onRowSelectionChange: "row-selection-change";
+    readonly onReady: "ready";
+    readonly onInitializationError: "initialization-error";
+  }
+
 variable GRID_OPTION_POLICY
   {
     readonly workbook: "reset";
@@ -22,10 +45,13 @@ variable GRID_OPTION_POLICY
     readonly datasource: "reset";
     readonly datasourceStorage: "reset";
     readonly renderer: "reset";
+    readonly progress: "reset";
     readonly workerUrl: "reset";
     readonly presentation: "reset";
     readonly renderers: "reset";
     readonly editors: "reset";
+    readonly rowSelection: "reset";
+    readonly datePicker: "reset";
     readonly protectionResolver: "reset";
     readonly mutationPolicy: "reset";
     readonly transactionResourceLimits: "reset";
@@ -37,6 +63,14 @@ variable GRID_OPTION_POLICY
     readonly overscan: "live";
     readonly minColumns: "live";
   }
+
+type GridAdapterEventForwarders
+  export type GridAdapterEventForwarders<Id extends RowBridgeId = RowBridgeId> = {
+    [Name in GridAdapterEventHandlerName]: GridAdapterEventHandlers<Id>[Name];
+  };
+
+type GridAdapterEventHandlerName
+  export type GridAdapterEventHandlerName = keyof typeof GRID_ADAPTER_EVENTS;
 
 interface GridAdapterEventHandlers
   export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> {
@@ -56,9 +90,13 @@ interface GridAdapterEventHandlers
     onExportError?: (event: GridEvents["export-error"]) => void;
     onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
     onCustomListsChange?: (event: GridEvents["custom-lists-change"]) => void;
+    onRowSelectionChange?: (event: GridEvents["row-selection-change"]) => void;
     onReady?: (event: GridReadyEvent) => void;
     onInitializationError?: (error: SheetwriteError) => void;
   }
+
+type GridAdapterEventName
+  export type GridAdapterEventName = (typeof GRID_ADAPTER_EVENTS)[GridAdapterEventHandlerName];
 
 interface GridController
   export interface GridController {
@@ -89,6 +127,7 @@ interface GridControllerHandlers
     onExportError?(event: GridEvents["export-error"]): void;
     onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;
     onCustomListsChange?(event: GridEvents["custom-lists-change"]): void;
+    onRowSelectionChange?(event: GridEvents["row-selection-change"]): void;
   }
 
 interface GridPublicationAdapter
@@ -255,6 +294,7 @@ interface RowBridgeMetadataDelta
       | "chart"
       | "pivot"
       | "slicer"
+      | "picture"
       | "dashboard";
     readonly next: unknown;
     readonly operation: DocumentOp;
@@ -379,6 +419,7 @@ interface RowBridgeUnprojectableDelta
 variable SHEETWRITE_ERROR_CODES
   readonly ["initialization-failed",
     "initialization-required",
+    "unsupported-runtime",
     "engine-failed",
     "datasource-request-failed",
     "renderer-fallback",
@@ -431,6 +472,7 @@ variable SHEETWRITE_ERROR_CODES
     "incomplete-data",
     "xlsx-invalid-options",
     "unsafe-hyperlink",
+    "invalid-picture",
     "invalid-shortcut",
     "shortcut-conflict",
     "invalid-function"]
@@ -463,10 +505,12 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "row-bridge",
     "resource-diagnostics",
     "hyperlink-activate",
+    "picture-insert",
     "keyboard-configure",
     "chart-view",
     "host-function",
-    "external-link"]
+    "external-link",
+    "view-state"]
 
 class SheetwriteError
   class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
@@ -498,6 +542,7 @@ class SheetwriteError
       | "invalid-id"
       | "invalid-limits"
       | "invalid-operations"
+      | "invalid-picture"
       | "invalid-scope"
       | "invalid-shortcut"
       | "invalid-snapshot"
@@ -524,6 +569,7 @@ class SheetwriteError
       | "transaction"
       | "unavailable"
       | "unsafe-hyperlink"
+      | "unsupported-runtime"
       | "unsupported-schema"
       | "xlsx-import-failed"
       | "xlsx-invalid-options"
@@ -549,6 +595,7 @@ class SheetwriteError
       | "keyboard-configure"
       | "pending-storage"
       | "persistence"
+      | "picture-insert"
       | "presence"
       | "query"
       | "render"
@@ -560,6 +607,7 @@ class SheetwriteError
       | "store"
       | "synchronize"
       | "transaction"
+      | "view-state"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;
@@ -588,7 +636,7 @@ type SheetwriteErrorOperation
 
 interface SheetwriteInitializationProps
   export interface SheetwriteInitializationProps {
-    wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
+    wasmSource?: EngineSource;
     onInitializationError?: (error: SheetwriteError) => void;
   }
 
@@ -646,6 +694,9 @@ function createSimpleRowBridge
 function extractGridOptions
   (source: Record<string, unknown>): GridOptions
 
+function forwardAdapterEvents
+  <Id extends RowBridgeId = RowBridgeId>(current: () => GridAdapterEventHandlers<Id> | null | undefined): GridAdapterEventHandlers<Id>
+
 function getGridResetReason
   (previous: GridOptions, next: GridOptions): GridResetReason
     | null
@@ -661,3 +712,6 @@ function isSheetwriteError
 
 function rowBridgeTransactionId
   (transaction: Pick<Transaction, "patches" | "epoch">): string
+
+function withoutAdapterEventHandlers
+  <Props extends object>(props: Props): Omit<Props, GridAdapterEventHandlerName>

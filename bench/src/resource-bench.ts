@@ -563,7 +563,11 @@ async function run_artifact(mode: BenchmarkMode): Promise<void> {
     scenarios,
     optimizations: mode === "full" ? optimization_evidence(scenarios) : [],
   };
-  validateResourceBenchmark(artifact, mode);
+  validateResourceBenchmark(
+    artifact,
+    mode,
+    mode === "full" ? "bench/results/resource-results.json" : "resource smoke capture",
+  );
   if (mode === "full") {
     await Bun.write(
       new URL("../results/resource-results.json", import.meta.url),

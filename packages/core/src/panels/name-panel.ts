@@ -3,7 +3,7 @@ import { isExcelName } from "../defined-name.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
-import { formulaNameKey } from "../name-key.js";
+import { formulaNameKey, NAME_ORDER } from "../name-key.js";
 import type { Range } from "../types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot } from "../types/document.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
@@ -85,7 +85,16 @@ export function namePanel(grid: Grid, define = false, icons?: IconOverrides): Gr
         editor.hidden = false;
         entries.replaceChildren();
         empty.hidden = (workbook.namedRanges?.length ?? 0) > 0;
-        for (const definition of workbook.namedRanges ?? []) {
+        // `namedRanges` keeps the order names were defined in, and an undone
+        // removal defines its name again: sorted, a name keeps its row.
+        // The workbook's definition of a name comes before a sheet's.
+        const tab_of = (definition: NamedRangeSnapshot): number =>
+          workbook.sheets.findIndex((sheet) => sheet.id === definition.scope);
+        const listed = [...(workbook.namedRanges ?? [])].sort(
+          (left, right) =>
+            NAME_ORDER.compare(left.name, right.name) || tab_of(left) - tab_of(right),
+        );
+        for (const definition of listed) {
           const scope_label =
             definition.scope === undefined
               ? "Workbook"
@@ -148,9 +157,7 @@ export function namePanel(grid: Grid, define = false, icons?: IconOverrides): Gr
         const same_identity = (definition: NamedRangeSnapshot): boolean =>
           formulaNameKey(definition.name) === formulaNameKey(next_name) &&
           definition.scope === next_scope;
-        // A new name follows Excel's rule; a name an older document kept
-        // (such as `R`) can still be edited under its own name.
-        if (!isExcelName(next_name) && (editing === undefined || !same_identity(editing))) {
+        if (!isExcelName(next_name)) {
           formula.setError("The name that you entered is not valid.");
           return;
         }

@@ -5,11 +5,17 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { alignment_checks } from "./alignment.mjs";
+
 /** The checkout whose built docs the sweep reads; its `node_modules` supply Playwright. */
 export const CHECKOUT =
   process.env.SWEEP_CHECKOUT ?? fileURLToPath(new URL("../../", import.meta.url));
-/** The docs server: run.mjs starts `scripts/serve-docs.ts` on this port. */
-export const SWEEP_PORT = Number(process.env.SWEEP_PORT ?? 4790);
+/**
+ * The docs server the pages open. run.mjs sets `SWEEP_SITE` to the server it
+ * started; a script run alone, such as probe.mjs, reads `SWEEP_SITE` or port
+ * `SWEEP_PORT` (4790 unset).
+ */
+const SWEEP_PORT = Number(process.env.SWEEP_PORT ?? 4790);
 export const SITE = process.env.SWEEP_SITE ?? `http://127.0.0.1:${SWEEP_PORT}`;
 export const OUT = process.env.SWEEP_OUT ?? join(CHECKOUT, "test-results/ui-sweep");
 
@@ -22,6 +28,14 @@ const TOUCH_TARGET_PX = 44;
 const MIN_CONTRAST = 3;
 /** Contrast below this fails WCAG AA for body text. */
 const BODY_CONTRAST = 4.5;
+/** Centres or edges this close are aligned: sub-pixel layout rounds both ways. */
+const ALIGN_SLACK_PX = 1;
+/** A wider left offset in a column is a deliberate indent, not a stray one. */
+const MAX_STRAY_INDENT_PX = 16;
+/** A painted item up to this tall is a badge, icon or control a row centres; a taller one is a card. */
+const MAX_INLINE_ITEM_PX = 64;
+/** A `hover-not-gated` finding names its rule by this much of its selector. */
+const MAX_SELECTOR_CHARS = 160;
 
 /** The narrowest phone: the `checks` phase checks it, and no phase captures it. */
 export const NARROW_PHONE = "320";
@@ -110,12 +124,68 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     return `${element.tagName.toLowerCase()}${classes ? "." + classes : ""}${role ? `[role=${role}]` : ""} "${label}"`;
   };
 
+  /**
+   * The sticky bar `element` is in (itself or an ancestor), or null: any of
+   * the site's own, and a band of the spreadsheet as wide as its scroller (a
+   * panel's pinned OK and Cancel, a table's header), which is where what
+   * scrolls under it leaves view. A narrower sticky part of the spreadsheet
+   * (a tab strip's buttons) over its scrolled content is checked as any
+   * control is, apart from what tab_strip_lays allows.
+   */
+  const sticky_of = (element) => {
+    const product = element.closest(".sheetwrite, .sheetwrite-scope") !== null;
+    for (let node = element; node && node !== html; node = node.parentElement) {
+      if (getComputedStyle(node).position !== "sticky") continue;
+      if (!product) return node;
+      let scroller = node.parentElement;
+      while (scroller && scroller !== html && getComputedStyle(scroller).overflowY === "visible")
+        scroller = scroller.parentElement;
+      if (scroller && node.getBoundingClientRect().width >= scroller.clientWidth - EDGE_GAP_PX)
+        return node;
+    }
+    return null;
+  };
+
+  /**
+   * Whether the sheet tab strip lays `over` on `under` by design. Its scroll
+   * arrows and + sit over the inactive tabs scrolled under them while it
+   * marks that end cut (sheet-tabs.ts), which fades the cut tab or covers
+   * it with the bar's surface; the active tab's ⋯ button sits in that tab's
+   * own end padding.
+   */
+  const tab_strip_lays = (over, under) => {
+    const tab = under.closest(".sheetwrite-tab");
+    if (!tab) return false;
+    if (tab.matches(".sheetwrite-tab-active"))
+      return (
+        over.closest(".sheetwrite-tab-options-button") !== null &&
+        over.closest(".sheetwrite-tabstrip") === tab.closest(".sheetwrite-tabstrip")
+      );
+    const end = over.closest(".sheetwrite-tab-end, .sheetwrite-tab-scroll-previous");
+    const host = end?.parentElement;
+    if (!end || !host?.contains(tab)) return false;
+    return end.matches(".sheetwrite-tab-end")
+      ? host.hasAttribute("data-tabs-cut-end")
+      : host.matches("[data-tabs-cut-start], [data-tabs-cover-start]");
+  };
+  const tab_strip_pair = (first, second) =>
+    tab_strip_lays(first, second) || tab_strip_lays(second, first);
+
   const is_hidden_by_tree = (element) =>
     element.closest("[hidden], [aria-hidden='true'], [inert], template, noscript") !== null;
 
-  /** Whether an ancestor that clips its overflow hides `box` entirely, and whether one scrolls sideways. */
+  /**
+   * Whether an ancestor that clips its overflow hides `box` entirely, whether
+   * one scrolls sideways, and the left and right of what the clipping
+   * ancestors leave of `box` (a chart's control half out of the grid shows
+   * only its part inside).
+   */
   const ancestry = (element, box) => {
     let in_scroller = false;
+    let shown_left = box.left;
+    let shown_right = box.right;
+    let shown_top = box.top;
+    let shown_bottom = box.bottom;
     for (let node = element.parentElement; node && node !== html; node = node.parentElement) {
       const style = getComputedStyle(node);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
@@ -124,8 +194,19 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       const width = Math.min(clip.right, box.right) - Math.max(clip.left, box.left);
       const height = Math.min(clip.bottom, box.bottom) - Math.max(clip.top, box.top);
       if (width <= 1 || height <= 1) return { clipped: true, in_scroller };
+      if (style.overflowX !== "visible") {
+        shown_left = Math.max(shown_left, clip.left);
+        shown_right = Math.min(shown_right, clip.right);
+      }
+      if (style.overflowY !== "visible") {
+        shown_top = Math.max(shown_top, clip.top);
+        shown_bottom = Math.min(shown_bottom, clip.bottom);
+      }
+      // A modal dialog or an open popover is in the top layer, which its
+      // ancestors' overflow does not clip.
+      if (node.matches(":modal, :popover-open")) break;
     }
-    return { clipped: false, in_scroller };
+    return { clipped: false, in_scroller, shown_left, shown_right, shown_top, shown_bottom };
   };
 
   const is_shown = (element, box) => {
@@ -228,6 +309,12 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     return parent_text.length > (element.textContent?.trim().length ?? 0) + 2;
   };
 
+  /**
+   * The floating layers: an open menu, list, popover or dialog lies over the
+   * controls outside it by design, so only controls in one layer can overlap.
+   */
+  const LAYERS =
+    "[role=menu], [role=listbox], [role=dialog], dialog, [popover], .sheetwrite-dropdown, .sheetwrite-context-menu, .sheetwrite-popover, .sheetwrite-panel, .sheetwrite-ribbon-popup";
   const ROWS =
     "li, tr, [role=row], [role=option], [role=listitem], [role=menuitem], [role=treeitem], .sheetwrite-row, .sheetwrite-panel-check";
   /**
@@ -237,6 +324,16 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
    */
   const ONE_LINE =
     ":is(button, [role=tab], [role=radio], [role=switch], .sheetwrite-segment):not(.sheetwrite-ribbon-button)";
+  /**
+   * A card that is a button: a list item's whole content (a choice, a step),
+   * or a button whose label stacks parts (a name over its formula). Its
+   * label takes the lines its card gives it.
+   */
+  const is_card = (element) =>
+    element.matches("li > :only-child") ||
+    [...element.children].filter(
+      (part) => part.textContent?.trim() && getComputedStyle(part).display !== "inline",
+    ).length > 1;
   const MAX_LABEL_CHARS = 40;
   /** Rounding and a font's overshoot move a box this far without a layout fault. */
   const OVERFLOW_SLACK_PX = 1.5;
@@ -378,11 +475,16 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       !element.matches("img, video, canvas, picture, svg, iframe")
     ) {
       const fill = parse_rgba(style.backgroundColor);
+      // A filled control (a primary button) is not a surface, and a dialog's
+      // preview of the cell's own colours is the document's, not the theme's.
       if (
         fill &&
         fill.a >= 0.9 &&
         luminance(fill) > 0.6 &&
-        !element.closest("[data-theme='light'], .sheetwrite-chart, figure")
+        !element.matches(CONTROLS) &&
+        !element.closest(
+          "[data-theme='light'], .sheetwrite-chart, figure, .sheetwrite-dialog-preview",
+        )
       )
         findings.push({
           check: "light-surface-in-dark",
@@ -423,6 +525,7 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
       }
       if (
         element.matches(ONE_LINE) &&
+        !is_card(element) &&
         (element.textContent?.trim().length ?? 0) <= MAX_LABEL_CHARS
       ) {
         const wrapped = texts.some(
@@ -434,7 +537,13 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
             element: describe(element),
             detail: `${Math.round(box.width)}x${Math.round(box.height)}`,
           });
-        else if (texts.length === 1 && box.height > TALL_CONTROL_PX)
+        // A label in a vertical writing mode runs down its control, so the
+        // control is as tall as its line, not taller than its label.
+        else if (
+          texts.length === 1 &&
+          box.height > TALL_CONTROL_PX &&
+          style.writingMode.startsWith("horizontal")
+        )
           findings.push({
             check: "control-taller-than-label",
             element: describe(element),
@@ -506,8 +615,9 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           (line) =>
             line.bottom > 0 &&
             line.top < innerHeight &&
-            ((line.left < EDGE_GAP_PX && line.right > 0) ||
-              (line.right > innerWidth - EDGE_GAP_PX && line.left < innerWidth)),
+            ((Math.max(line.left, lineage.shown_left) < EDGE_GAP_PX && line.right > 0) ||
+              (Math.min(line.right, lineage.shown_right) > innerWidth - EDGE_GAP_PX &&
+                line.left < innerWidth)),
         ) &&
         !lineage.in_scroller
       )
@@ -527,24 +637,30 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         let { left, top, right, bottom } = label ? label.getBoundingClientRect() : box;
         // A transparent positioned pseudo-element extends the hit area: a
         // button's ::before, or a lone check's ::after (its ::before draws the mark).
+        // Its insets are against its containing block: the element when it is
+        // positioned, else the nearest positioned ancestor (a key chip for its
+        // keys button).
         for (const pseudo of label ? [] : ["::before", "::after"]) {
           const extension = getComputedStyle(element, pseudo);
           if (extension.content === "none" || extension.position !== "absolute") continue;
+          const holder = style.position === "static" ? element.offsetParent : element;
+          const frame = holder === element ? box : holder.getBoundingClientRect();
+          const frame_style = holder === element ? style : getComputedStyle(holder);
           left = Math.min(
             left,
-            box.left + parseFloat(style.borderLeftWidth) + parseFloat(extension.left),
+            frame.left + parseFloat(frame_style.borderLeftWidth) + parseFloat(extension.left),
           );
           top = Math.min(
             top,
-            box.top + parseFloat(style.borderTopWidth) + parseFloat(extension.top),
+            frame.top + parseFloat(frame_style.borderTopWidth) + parseFloat(extension.top),
           );
           right = Math.max(
             right,
-            box.right - parseFloat(style.borderRightWidth) - parseFloat(extension.right),
+            frame.right - parseFloat(frame_style.borderRightWidth) - parseFloat(extension.right),
           );
           bottom = Math.max(
             bottom,
-            box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(extension.bottom),
+            frame.bottom - parseFloat(frame_style.borderBottomWidth) - parseFloat(extension.bottom),
           );
         }
         const width = right - left;
@@ -557,23 +673,32 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           });
       }
       if (in_view) {
-        if (!lineage.in_scroller && (box.right > innerWidth + 1 || box.left < -1))
+        if (
+          !lineage.in_scroller &&
+          (lineage.shown_right > innerWidth + 1 || lineage.shown_left < -1)
+        )
           findings.push({
             check: "control-off-screen",
             element: describe(element),
             detail: `${Math.round(box.left)}..${Math.round(box.right)} of ${innerWidth}`,
           });
-        const middle_x = box.left + box.width / 2;
-        const middle_y = box.top + box.height / 2;
+        // The middle of the part its scrollers show: a control scrolled half
+        // out of a panel or the grid is not covered by what lies past the edge.
+        const middle_x = (lineage.shown_left + lineage.shown_right) / 2;
+        const middle_y = (lineage.shown_top + lineage.shown_bottom) / 2;
         if (middle_x > 0 && middle_x < innerWidth && middle_y > 0 && middle_y < innerHeight) {
           const hit = document.elementFromPoint(middle_x, middle_y);
           if (hit && !element.contains(hit) && !hit.contains(element)) {
-            // A tooltip, the site's sticky header over a scrolled showcase, or a
-            // modal dialog over the shell covers the controls outside it by design.
-            const cover = hit.closest(
-              ".sheetwrite-tooltip, [role=tooltip], .sw-header, dialog.sheetwrite-modal, [aria-modal=true]",
+            // A tooltip, a sticky bar over what scrolls under it (the site's
+            // header, a sidebar's brand), a modal dialog or a floating layer
+            // (an open popup, menu or dialog) covers the controls outside it
+            // by design. Inside its own layer, only a sticky bar does (a
+            // panel's OK band over the list scrolling under it).
+            const layer = hit.closest(
+              `.sheetwrite-tooltip, [role=tooltip], dialog.sheetwrite-modal, [aria-modal=true], ${LAYERS}`,
             );
-            if (!cover || cover.contains(element))
+            const cover = layer && !layer.contains(element) ? layer : sticky_of(hit);
+            if ((!cover || cover.contains(element)) && !tab_strip_lays(hit, element))
               findings.push({
                 check: "control-covered",
                 element: describe(element),
@@ -581,7 +706,25 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
               });
           }
         }
-        seen_controls.push({ element, box });
+        // Overlaps count the shown parts: a control scrolled half under a
+        // dialog's foot does not overlap the foot's buttons. An inline link
+        // that wraps counts its lines, not the box around them.
+        const shown = {
+          left: lineage.shown_left,
+          right: lineage.shown_right,
+          top: lineage.shown_top,
+          bottom: lineage.shown_bottom,
+        };
+        const parts =
+          style.display === "inline"
+            ? [...element.getClientRects()].map((line) => ({
+                left: Math.max(line.left, shown.left),
+                right: Math.min(line.right, shown.right),
+                top: Math.max(line.top, shown.top),
+                bottom: Math.min(line.bottom, shown.bottom),
+              }))
+            : [shown];
+        seen_controls.push({ element, parts, sticky: sticky_of(element) });
       }
     }
   }
@@ -591,11 +734,21 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     for (let second = first + 1; second < seen_controls.length; second++) {
       const b = seen_controls[second];
       if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
-      if (Boolean(a.element.closest(".sw-header")) !== Boolean(b.element.closest(".sw-header")))
-        continue;
-      const width = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
-      const height = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
-      if (width > 2 && height > 2)
+      if (a.sticky !== b.sticky) continue;
+      if (a.element.closest(LAYERS) !== b.element.closest(LAYERS)) continue;
+      if (tab_strip_pair(a.element, b.element)) continue;
+      let width = 0;
+      let height = 0;
+      for (const one of a.parts)
+        for (const other of b.parts) {
+          const across = Math.min(one.right, other.right) - Math.max(one.left, other.left);
+          const down = Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top);
+          if (across > 2 && down > 2 && across * down > width * height) {
+            width = across;
+            height = down;
+          }
+        }
+      if (width > 0)
         findings.push({
           check: "controls-overlap",
           element: `${describe(a.element)} / ${describe(b.element)}`,
@@ -606,8 +759,41 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   return findings;
 }
 
-export function run_checks(page, { touch, theme, scope }) {
-  return page.evaluate(layout_checks, {
+/**
+ * The page's style rules that paint a `:hover` look outside
+ * `@media (hover: hover)` (or `any-hover`). A touch screen keeps `:hover` on
+ * what was tapped, so such a look sticks after the tap. Runs inside the page.
+ */
+function hover_rule_checks({ max_selector }) {
+  const findings = [];
+  const gates = (rule) =>
+    /\((any-)?hover:\s*hover\)/.test(rule.conditionText ?? rule.media.mediaText);
+  const walk = (rules, gated, sheet) => {
+    for (const rule of rules) {
+      const inside = gated || (rule instanceof CSSMediaRule && gates(rule));
+      if (rule instanceof CSSStyleRule && !inside && rule.selectorText.includes(":hover"))
+        findings.push({
+          check: "hover-not-gated",
+          element: rule.selectorText.replace(/\s+/g, " ").slice(0, max_selector),
+          detail: sheet,
+        });
+      if (rule.cssRules) walk(rule.cssRules, inside, sheet);
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    const url = sheet.href ? new URL(sheet.href) : null;
+    // A page cannot read another origin's rules; the site serves its own.
+    if (url && url.origin !== location.origin) continue;
+    walk(sheet.cssRules, false, url ? url.pathname : "inline");
+  }
+  return findings;
+}
+
+export async function run_checks(page, { touch, theme, scope }) {
+  const hover_rules = scope
+    ? []
+    : await page.evaluate(hover_rule_checks, { max_selector: MAX_SELECTOR_CHARS });
+  const layout = await page.evaluate(layout_checks, {
     touch,
     theme,
     scope: scope ?? null,
@@ -615,6 +801,13 @@ export function run_checks(page, { touch, theme, scope }) {
     body_contrast: BODY_CONTRAST,
     touch_target: TOUCH_TARGET_PX,
   });
+  const alignment = await page.evaluate(alignment_checks, {
+    scope: scope ?? null,
+    slack_px: ALIGN_SLACK_PX,
+    max_stray_indent_px: MAX_STRAY_INDENT_PX,
+    max_inline_item_px: MAX_INLINE_ITEM_PX,
+  });
+  return [...hover_rules, ...layout, ...alignment];
 }
 
 /** Appends one capture's record to the phase's JSONL log. */

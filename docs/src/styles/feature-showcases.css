@@ -154,6 +154,8 @@
   transition: background var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-:is(.sw-feature-changes, .sw-feature-runs) > li:hover {
-  background: var(--sw-surface-2);
+@media (hover: hover) {
+  :is(.sw-feature-changes, .sw-feature-runs) > li:hover {
+    background: var(--sw-surface-2);
+  }
 }

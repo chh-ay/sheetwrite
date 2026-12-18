@@ -1,6 +1,5 @@
 import { dashboardFields } from "../dashboard.js";
 import {
-  CheckedSnapshot,
   recheckSnapshotResources,
   SnapshotValidationError,
   type SnapshotValidationOptions,
@@ -9,15 +8,18 @@ import {
 } from "../document-protocol.js";
 import { cloneJsonValue } from "../plain-data.js";
 import { RangeSourceProjection } from "../reference.js";
+import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type {
+  Sheet,
   SheetSnapshot,
   SnapshotCell,
   Workbook,
   WorkbookSnapshot,
   XlsxSourceSnapshot,
 } from "../types/document.js";
+import type { WorkbookMedia } from "../types/picture.js";
 import type { StoreWindowReader } from "./window-reader.js";
 
 export interface DecodedWorkbookSnapshot {
@@ -27,17 +29,18 @@ export interface DecodedWorkbookSnapshot {
 
 /**
  * Validate once at the trust boundary and convert persisted metadata to live
- * collections. A `CheckedSnapshot` was validated already; only its checks
- * that depend on `options` run again.
+ * collections. A `CheckedSnapshot`, or the snapshot of one that File > Open
+ * admitted for this load, was validated already; only its checks that depend
+ * on `options` run again.
  */
 export function decodeWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DecodedWorkbookSnapshot {
-  const checked =
-    input instanceof CheckedSnapshot
-      ? recheckSnapshotResources(input, options)
-      : validateWorkbookSnapshot(input, options);
+  const proof = input instanceof CheckedSnapshot ? input : claimOpenedSnapshot(input);
+  const checked = proof
+    ? recheckSnapshotResources(proof, options)
+    : validateWorkbookSnapshot(input, options);
   if (!checked.ok) throw new SnapshotValidationError(checked.errors);
   const snapshot = checked.value;
   const workbook: Workbook = {
@@ -54,7 +57,8 @@ export function decodeWorkbookSnapshot(
       snapshot.workbook.dataModel?.measures?.length ||
       snapshot.workbook.dataModel?.calculatedColumns?.length ||
       snapshot.workbook.dataModel?.dateTables?.length ||
-      snapshot.workbook.dataModel?.hierarchies?.length
+      snapshot.workbook.dataModel?.hierarchies?.length ||
+      snapshot.workbook.dataModel?.storedTables?.length
         ? cloneJsonValue(snapshot.workbook.dataModel)
         : undefined,
     // No queries and an empty list are the same document, so only a non-empty list is kept.
@@ -64,6 +68,9 @@ export function decodeWorkbookSnapshot(
     // No links and an empty list are the same document, so only a non-empty list is kept.
     externalLinks: snapshot.workbook.externalLinks?.length
       ? cloneJsonValue(snapshot.workbook.externalLinks)
+      : undefined,
+    media: snapshot.workbook.media?.length
+      ? snapshot.workbook.media.map((entry) => ({ ...entry }))
       : undefined,
     sheets: snapshot.sheets.map((source) => {
       const row_heights = new Map<number, number>();
@@ -104,6 +111,7 @@ export function decodeWorkbookSnapshot(
         charts: cloneJsonValue(source.charts),
         pivots: cloneJsonValue(source.pivots),
         slicers: cloneJsonValue(source.slicers),
+        pictures: cloneJsonValue(source.pictures),
       };
     }),
   };
@@ -224,6 +232,7 @@ export class StoreSnapshotCodec {
         ...(sheet.charts?.length ? { charts: cloneJsonValue(sheet.charts) } : {}),
         ...(sheet.pivots?.length ? { pivots: cloneJsonValue(sheet.pivots) } : {}),
         ...(sheet.slicers?.length ? { slicers: cloneJsonValue(sheet.slicers) } : {}),
+        ...(sheet.pictures?.length ? { pictures: cloneJsonValue(sheet.pictures) } : {}),
         cells:
           cells.length > 0
             ? [
@@ -258,10 +267,29 @@ export class StoreSnapshotCodec {
         ...(this.workbook.externalLinks?.length
           ? { externalLinks: cloneJsonValue(this.workbook.externalLinks) }
           : {}),
+        ...shown_media(this.workbook.media, this.workbook.sheets),
       },
       sheets,
     };
   }
+}
+
+/**
+ * The images some picture shows. Media is never removed while the document
+ * is open, so undoing a picture's removal finds its image; a saved copy
+ * leaves out the images no picture shows any more.
+ */
+function shown_media(
+  media: readonly WorkbookMedia[] | undefined,
+  sheets: readonly Sheet[],
+): { media?: WorkbookMedia[] } {
+  if (!media?.length) return {};
+  const shown = new Set<string>();
+  for (const sheet of sheets) {
+    for (const picture of sheet.pictures ?? []) shown.add(picture.media);
+  }
+  const kept = media.filter((entry) => shown.has(entry.id)).map((entry) => ({ ...entry }));
+  return kept.length > 0 ? { media: kept } : {};
 }
 
 /**

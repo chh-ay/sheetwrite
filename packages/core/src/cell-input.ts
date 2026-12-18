@@ -1,12 +1,13 @@
 import { cellErrorCode } from "./cell-error.js";
 import { parseDateInput } from "./date-serial.js";
-import { mayBeGeneralNumber, parseGeneralNumber, shortDateOf } from "./general-entry.js";
+import { mayBeGeneralNumber, parseGeneralNumber } from "./general-entry.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { formatNumber } from "./number-format.js";
+import { numberLocale } from "./number-locales.js";
 import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
 
 /**
- * Spreadsheet display text for a resolved scalar.
+ * Spreadsheet display text for a calculated value.
  *
  * @returns `""` for an empty cell, `TRUE` or `FALSE` for a boolean, and the
  *   unformatted text of anything else.
@@ -105,30 +106,34 @@ function date_kind_of(format: string | undefined): "date" | "time" | null {
   return kind;
 }
 
-/** Whether each locale writes a time on the 12-hour clock; a workbook uses few locales. */
-const twelve_hour_locales = new Map<string, boolean>();
+/** Most characters a plain shortest number text of at most 15 significant digits has. */
+const PLAIN_15_DIGITS_LENGTH = 15;
 
 /**
- * Whether `locale` writes a time on the 12-hour clock, as `Intl` resolves its
- * hour cycle: `en-US` does, `de-DE` and `en-GB` do not. US English when unset.
+ * `percent` rounded to Excel's 15 significant digits, as the shortest text:
+ * `Number(percent.toPrecision(15))` printed. A shortest text of at most 15
+ * digits is that already: it lies within half a unit in the last place of
+ * the binary value, far closer than any other 15-digit decimal, so rounding
+ * to 15 digits gives it back. Find writes this per cell, and the shortest
+ * text is several times cheaper than `toPrecision`.
  */
-function twelve_hour_clock(locale: string | undefined): boolean {
-  if (locale === undefined || locale === "en-US") return true;
-  let twelve = twelve_hour_locales.get(locale);
-  if (twelve === undefined) {
-    const cycle = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hourCycle;
-    twelve = cycle === "h11" || cycle === "h12";
-    twelve_hour_locales.set(locale, twelve);
-  }
-  return twelve;
+function percent_text(percent: number): string {
+  const shortest = String(percent);
+  if (shortest.length <= PLAIN_15_DIGITS_LENGTH && !shortest.includes("e")) return shortest;
+  return String(Number(percent.toPrecision(15)));
 }
 
 /**
  * The text Excel's formula bar shows for a number in a date, time or percent
  * format (`1/15/2026`, `9:30:00 PM`, `12%`), or null for any other format,
  * where it shows the number as stored. A date is in the short date of
- * `locale` with a four-digit year (`15.01.2026` in de-DE), and a time is on
- * its clock, whatever the cell's format. US English when unset.
+ * `locale` with a four-digit year (`15.01.2026` in de-DE), a time in its long
+ * time (`09:30:00` in de-DE), whatever the cell's format, a date with a time
+ * has two spaces between them (`1/15/2026  9:30:00 AM`), as has a whole date
+ * where the locale shows its time (`15.01.2026  00:00:00` in de-DE), and a percentage
+ * has its decimal separator. A date Excel cannot show (before 1900 or past
+ * 9999) is null too: the formula bar shows the number as stored. US English
+ * when unset.
  */
 export function formulaBarText(
   value: number,
@@ -136,15 +141,21 @@ export function formulaBarText(
   locale?: string,
 ): string | null {
   const kind = date_kind_of(numberFormat);
+  const shown = numberLocale(locale);
   if (kind === null) {
-    return numberFormat?.endsWith("%") ? `${Number((value * 100).toPrecision(15))}%` : null;
+    if (!numberFormat?.endsWith("%")) return null;
+    const percent = percent_text(value * 100);
+    return `${shown.decimal === "." ? percent : percent.replace(".", shown.decimal)}%`;
   }
-  const time = twelve_hour_clock(locale) ? "h:mm:ss AM/PM" : "h:mm:ss";
-  if (kind === "date" || (kind === "time" && value >= 1)) {
-    const date = shortDateOf(locale).code;
-    return formatNumber(value, Number.isInteger(value) ? date : `${date} ${time}`);
-  }
-  return formatNumber(value, time);
+  const code =
+    kind === "time" && value < 1
+      ? shown.longTime
+      : Number.isInteger(value) && !shown.wholeDateShowsTime
+        ? shown.shortDate
+        : `${shown.shortDate}  ${shown.longTime}`;
+  const text = formatNumber(value, code, locale);
+  // A date Excel cannot show fills its cell with `#`.
+  return text === "#" ? null : text;
 }
 
 /**

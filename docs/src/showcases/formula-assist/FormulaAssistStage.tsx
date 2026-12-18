@@ -1,6 +1,7 @@
 import type {
   FormulaAssistScenario,
   FormulaAssistSnapshot,
+  HelpCellId,
   OpenCellId,
 } from "@docs/showcases/scenarios/formula-assist.js";
 import { createSignal, onMount, Show } from "solid-js";
@@ -20,6 +21,10 @@ import { ControlButton, DemoGrid } from "../ui/feature-controls.js";
 export interface FormulaAssistStageProps {
   /** The open cells' A1 names. */
   readonly cells: Readonly<Record<OpenCellId, string>>;
+  /** The help cells' A1 names, and what their steps type. */
+  readonly help: Readonly<Record<HelpCellId, { readonly cell: string; readonly typed: string }>>;
+  /** What the argument step types after the function's bracket. */
+  readonly argumentText: string;
 }
 
 /** The keys, as the panel under the grid lists them; `word` is the platform's word key. */
@@ -47,6 +52,15 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
   );
   const action = createScenarioAction(live.scenario);
   const watching = () => live.snapshot()?.watching ?? false;
+  const help = () =>
+    live.snapshot()?.help ?? {
+      functions: [],
+      signature: "",
+      argument: "",
+      error: "",
+      fix: "",
+      fixed: "",
+    };
   // The ghost takes a word on Control+→ everywhere and also on ⌥→ on Apple
   // platforms, where the label uses the grid's glyphs. The server renders the
   // other platforms' label; the browser corrects it once the island mounts.
@@ -118,9 +132,66 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
           />
           <ShowcaseAction
             disabled={action.disabled() || watching()}
-            label={`Another pattern: the margin in ${props.cells.margin}`}
-            onClick={() => void action.run("Select", (current) => current.select("margin"))}
-            result={filled_text(live.snapshot(), "margin", props.cells.margin)}
+            hint="The list shows every function that starts with what you typed."
+            label={`Type ${props.help.average.typed} in ${props.help.average.cell}`}
+            onClick={() =>
+              void action.run("Function list", (current) => current.typeFunctionStart())
+            }
+            result={
+              <span data-testid="formula-assist-functions">
+                {help().functions.length > 0
+                  ? `List: ${help().functions.join(", ")}`
+                  : "No list yet"}
+              </span>
+            }
+            testId="formula-assist-type-start"
+          />
+          <ShowcaseAction
+            disabled={action.disabled() || watching()}
+            hint={
+              <>
+                The guide names the arguments; the one you are typing is in bold. Then{" "}
+                <kbd>Enter</kbd>
+              </>
+            }
+            label={`Press Tab, then type ${props.argumentText}`}
+            onClick={() => void action.run("Arguments", (current) => current.typeArguments())}
+            result={
+              <span data-testid="formula-assist-arguments">
+                {help().argument === ""
+                  ? "No guide yet"
+                  : `${help().signature}, now at ${help().argument}`}
+              </span>
+            }
+            testId="formula-assist-type-arguments"
+          />
+          <ShowcaseAction
+            disabled={action.disabled() || watching()}
+            hint="A misspelled name is an error before you press Enter."
+            label={`Type ${props.help.check.typed} in ${props.help.check.cell}`}
+            onClick={() => void action.run("Typo", (current) => current.typeTypo())}
+            result={
+              <span data-testid="formula-assist-error">
+                {help().error === "" ? "No error yet" : `${help().error} ${help().fix}`}
+              </span>
+            }
+            testId="formula-assist-type-typo"
+          />
+          <ShowcaseAction
+            disabled={action.disabled() || watching()}
+            hint={
+              <>
+                then <kbd>Enter</kbd>
+              </>
+            }
+            label="Press Tab to take the fix"
+            onClick={() => void action.run("Fix", (current) => current.takeFix())}
+            result={
+              <span data-testid="formula-assist-fixed">
+                {help().fixed === "" ? "Not fixed yet" : `Now ${help().fixed}`}
+              </span>
+            }
+            testId="formula-assist-take-fix"
           />
         </ShowcaseActions>
       }

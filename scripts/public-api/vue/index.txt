@@ -41,7 +41,7 @@ type CellScalar
     | null;
 
 interface Grid
-  export interface Grid {
+  export interface Grid extends Disposable {
     readonly store: Store;
     readonly actions: GridActions;
     getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): Promise<RuntimeResourceSnapshot>;
@@ -60,6 +60,8 @@ interface Grid
     getSelection(): Selection | null;
     getCellMode(): CellMode;
     setSelection(sel: Selection | null): void;
+    notify(options: NoticeOptions): Notice;
+    progress(options: ProgressOptions): ProgressTask;
     getTheme(): Theme;
     getShortcutLabel(action: KeyboardAction): string;
     openKeyboardSettings(): void;
@@ -88,6 +90,12 @@ interface Grid
     hideRows(rows: readonly number[]): void;
     showRows(rows?: readonly number[]): void;
     hiddenRows(): readonly number[];
+    getSelectedRows(sheet?: SheetId): number[];
+    setSelectedRows(rows: readonly number[], sheet?: SheetId): void;
+    selectAllRows(options?: {
+      visibleOnly?: boolean;
+    }): void;
+    clearRowSelection(): void;
     canPasteVisibleRows(): boolean;
     sheetRowOf(viewRow: number): number | null;
     viewRowOf(sheetRow: number): number | null;
@@ -148,6 +156,14 @@ interface Grid
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
     getSelectedChart(): ChartRef | null;
+    getPictures(sheet?: SheetId): readonly SheetPicture[];
+    setPicture(picture: SheetPicture, sheet?: SheetId): ApplyTransactionResult;
+    arrangePicture(id: string, to: "front" | "back", sheet?: SheetId): ApplyTransactionResult;
+    editPictureAltText(id?: string): void;
+    removePicture(id: string, sheet?: SheetId): ApplyTransactionResult;
+    insertPicture(source: Blob | ArrayBuffer | Uint8Array, options?: InsertPictureOptions): Promise<InsertPictureResult>;
+    selectPicture(id: string | null, sheet?: SheetId): void;
+    getSelectedPicture(): PictureRef | null;
     getSlicers(sheet?: SheetId): readonly SheetSlicer[];
     setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
     removeSlicer(id: string): ApplyTransactionResult;
@@ -173,6 +189,10 @@ interface Grid
     setFrozen(rows: number, cols?: number): void;
     setZoom(zoom: number): void;
     getZoom(): number;
+    getScrollPosition(): ScrollPosition;
+    setScrollPosition(position: ScrollPosition): void;
+    getViewState(): GridViewState;
+    restoreViewState(state: GridViewState): void;
     rendererKind(): "canvas"
       | "worker";
     on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
@@ -264,6 +284,7 @@ interface SheetwriteGridEmits
     "export-error": GridEvents["export-error"];
     "key-bindings-change": GridEvents["key-bindings-change"];
     "custom-lists-change": GridEvents["custom-lists-change"];
+    "row-selection-change": GridEvents["row-selection-change"];
     ready: GridReadyEvent;
     "initialization-error": SheetwriteError;
   }
@@ -281,6 +302,7 @@ interface SheetwriteGridProps
     datasourceStorage?: DataSourceStorageOptions;
     rowBridge?: RowBridge<Id>;
     renderer?: GridOptions["renderer"];
+    progress?: GridOptions["progress"];
     workerUrl?: GridOptions["workerUrl"];
     presentation?: GridOptions["presentation"];
     theme?: Partial<Theme>;
@@ -292,6 +314,8 @@ interface SheetwriteGridProps
     addons?: GridOptions["addons"];
     renderers?: Record<string, CellRenderer>;
     editors?: GridOptions["editors"];
+    rowSelection?: GridOptions["rowSelection"];
+    datePicker?: GridOptions["datePicker"];
     overscan?: number;
     minColumns?: number;
     config?: GridOptions["config"];

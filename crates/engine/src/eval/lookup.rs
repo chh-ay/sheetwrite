@@ -1,0 +1,1008 @@
+//! Lookup argument validation and exact/approximate matching.
+//!
+//! A lookup range of literal sources is searched where it is stored: each
+//! entry is read from its kind byte and payload, and text from the string
+//! pool, so no copy of the range is built. Any other range is evaluated into
+//! values for that one lookup. When several formulas read one range, its
+//! search state lives in pass state, indexed by range group.
+
+use std::cell::OnceCell;
+use std::cmp::Ordering;
+use std::ops::Range;
+
+use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::sheet_handle::SheetHandle;
+use crate::types::{
+    string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
+    KIND_NUMBER, KIND_STRING,
+};
+
+use super::criteria::WildcardPattern;
+use super::value::{compare_text_case_insensitive, number_from_value};
+
+mod search;
+
+use search::{find_match, storage_number_scan, PagedList, SearchState};
+
+/// A position or count argument. Excel truncates its fraction, so
+/// `CHOOSE(1.5,…)` picks the first choice.
+pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
+    let number = number_from_value(value)?.trunc();
+    if number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
+        return Err(FormulaError::Value);
+    }
+    Ok(number as i32)
+}
+
+/// An argument that selects one of a few modes, such as a match type. Only
+/// a whole number names a mode; an argument error is returned unchanged.
+pub(super) fn option_code(value: &Value) -> Result<i32, FormulaError> {
+    let number = number_from_value(value)?;
+    if number.fract() != 0.0 || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
+        return Err(FormulaError::Value);
+    }
+    Ok(number as i32)
+}
+
+/// A 1-based position, truncated, as a 0-based index.
+pub(super) fn positive_index(value: &Value) -> Result<usize, FormulaError> {
+    let index = integer_arg(value)?;
+    if index <= 0 {
+        return Err(FormulaError::Value);
+    }
+    Ok(index as usize - 1)
+}
+
+/// Which part of a lookup range holds the search list.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ListPart {
+    /// The whole range in row-major order (`MATCH`, `XMATCH`, `XLOOKUP`).
+    Whole = 0,
+    /// Column 0, top to bottom (`VLOOKUP`).
+    FirstColumn = 1,
+    /// Row 0, left to right (`HLOOKUP`).
+    FirstRow = 2,
+}
+
+/// Where XLOOKUP found its key: the position in its lookup array, none when
+/// the key is missing, the array's length, and whether the array is a
+/// column, so a return range gives the row at that position.
+pub(super) struct XlookupFound {
+    pub(super) position: Option<usize>,
+    pub(super) len: usize,
+    pub(super) down: bool,
+}
+
+/// What a lookup searches for and how: the key and its [`LookupModes`].
+#[derive(Clone, Copy)]
+struct LookupQuery<'a> {
+    key: &'a Value,
+    modes: LookupModes,
+}
+
+/// Search states per range group: one for each part.
+const LIST_PARTS: usize = 3;
+
+/// One list entry, borrowed from storage or from a value.
+#[derive(Clone, Copy)]
+pub(super) enum Entry<'a> {
+    Blank,
+    Number(f64),
+    Text(&'a str),
+    Bool(bool),
+    Error(FormulaError),
+}
+
+/// A typed error cell's error, or `None` for an empty cell: the kinds a lookup
+/// list's hot `match` leaves to its default arm. Out of line so that `match`
+/// keeps three explicit kinds. A fourth (`KIND_ERROR`, #1529) gave the exact
+/// number scan a second jump table, and lookups ran 1–4% slower on
+/// JavaScriptCore.
+#[inline(never)]
+fn error_or_blank(kind: u8, payload: u64) -> Option<FormulaError> {
+    (kind == KIND_ERROR).then(|| FormulaError::of_payload(payload))
+}
+
+impl<'a> Entry<'a> {
+    pub(super) fn of(value: &'a Value) -> Self {
+        match value {
+            Value::Blank => Self::Blank,
+            Value::Number(number) => Self::Number(*number),
+            Value::Text(text) => Self::Text(text),
+            Value::Bool(flag) => Self::Bool(*flag),
+            Value::Error(error) => Self::Error(*error),
+        }
+    }
+
+    /// A stored literal: the same value `literal_cell_value` builds.
+    #[inline]
+    fn literal(strings: &'a StringStorage, kind: u8, payload: u64) -> Self {
+        match kind {
+            KIND_NUMBER => {
+                let number = payload_num(payload);
+                if number.is_finite() {
+                    Self::Number(number)
+                } else {
+                    Self::Error(FormulaError::Num)
+                }
+            }
+            KIND_STRING => string_from_pool_ref(strings, crate::cells::payload_str_id(payload))
+                .map_or(Self::Error(FormulaError::Ref), Self::Text),
+            KIND_BOOL => Self::Bool(payload_num(payload) != 0.0),
+            _ => error_or_blank(kind, payload).map_or(Self::Blank, Self::Error),
+        }
+    }
+
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Blank => 0,
+            Self::Number(_) => 1,
+            Self::Text(_) => 2,
+            Self::Bool(_) => 3,
+            Self::Error(_) => 4,
+        }
+    }
+
+    /// The text a wildcard sees: numbers and logical values never match, and
+    /// an error matches its sentinel such as `#N/A`.
+    const fn wildcard_text(self) -> Option<&'a str> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Blank => Some(""),
+            Self::Error(error) => Some(error.sentinel()),
+            Self::Number(_) | Self::Bool(_) => None,
+        }
+    }
+}
+
+/// The lookup order of two entries: text without case, an error on either
+/// side fails, and otherwise the order of `compare_values`.
+fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Result<Ordering, FormulaError> {
+    match (left_entry, right_entry) {
+        (Entry::Text(left), Entry::Text(right)) => Ok(compare_text_case_insensitive(left, right)),
+        (Entry::Error(error), _) | (_, Entry::Error(error)) => Err(error),
+        (Entry::Blank, Entry::Blank) => Ok(Ordering::Equal),
+        (Entry::Blank, Entry::Number(right)) => 0.0f64.partial_cmp(&right).ok_or(FormulaError::Num),
+        (Entry::Number(left), Entry::Blank) => left.partial_cmp(&0.0).ok_or(FormulaError::Num),
+        (Entry::Blank, Entry::Text(right)) => Ok("".cmp(right)),
+        (Entry::Text(left), Entry::Blank) => Ok(left.cmp("")),
+        (Entry::Blank, Entry::Bool(right)) => Ok(false.cmp(&right)),
+        (Entry::Bool(left), Entry::Blank) => Ok(left.cmp(&false)),
+        (Entry::Number(left), Entry::Number(right)) => {
+            left.partial_cmp(&right).ok_or(FormulaError::Num)
+        }
+        (Entry::Bool(left), Entry::Bool(right)) => Ok(left.cmp(&right)),
+        _ => Ok(left_entry.rank().cmp(&right_entry.rank())),
+    }
+}
+
+/// What every search reads: a list's length and its entries by position.
+/// Each list type gets its own copy of the searches, so the dense loops
+/// stay as tight as they are without paged sheets.
+pub(super) trait SearchList {
+    fn len(&self) -> usize;
+
+    fn entry(&self, position: usize) -> Entry<'_>;
+
+    /// [`exact_match`]'s plain scan for a finite number key, when the list
+    /// has a faster one than an entry per position.
+    fn number_scan(
+        &self,
+        _key: f64,
+        _search_reverse: bool,
+    ) -> Option<FormulaResult<Option<usize>>> {
+        None
+    }
+}
+
+/// A search list: a dense range's literal sources read in place, or values.
+/// Matching on the list kind per entry keeps one copy of every search.
+pub(super) enum ListView<'a> {
+    /// Entry `i` is the slot `first + i * step` of a dense sheet's sources.
+    Storage {
+        kinds: &'a [u8],
+        payloads: &'a [u64],
+        strings: &'a StringStorage,
+        first: usize,
+        step: usize,
+        len: usize,
+    },
+    Values(&'a [Value]),
+}
+
+impl SearchList for ListView<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Storage { len: count, .. } => *count,
+            Self::Values(values) => values.len(),
+        }
+    }
+
+    #[inline]
+    fn entry(&self, position: usize) -> Entry<'_> {
+        match self {
+            Self::Storage {
+                kinds,
+                payloads,
+                strings,
+                first,
+                step,
+                ..
+            } => {
+                let index = first + position * step;
+                Entry::literal(strings, kinds[index], payloads[index])
+            }
+            Self::Values(values) => Entry::of(&values[position]),
+        }
+    }
+
+    fn number_scan(&self, key: f64, search_reverse: bool) -> Option<FormulaResult<Option<usize>>> {
+        match self {
+            Self::Storage { .. } => Some(storage_number_scan(self, key, search_reverse)),
+            Self::Values(_) => None,
+        }
+    }
+}
+
+/// The search states of one pass, by range group and list part. `slots` maps
+/// a key to its state and is valid only where `states` holds that key, so a
+/// pass clears only `states`.
+#[derive(Default)]
+pub(crate) struct LookupStates {
+    slots: Vec<u32>,
+    states: Vec<(u32, LookupRangeState)>,
+}
+
+/// What one pass knows about a lookup range: its storage check and the
+/// search state of its list.
+#[derive(Default)]
+pub(crate) struct LookupRangeState {
+    pub(super) source: Option<FormulaResult<Option<StorageRange>>>,
+    pub(super) search: SearchState,
+}
+
+impl LookupStates {
+    /// The state of `group` and `part`, created on first use. `groups` is
+    /// the index's group count.
+    pub(super) fn get(
+        &mut self,
+        group: usize,
+        groups: usize,
+        part: ListPart,
+    ) -> &mut LookupRangeState {
+        let key = group * LIST_PARTS + part as usize;
+        let slots = groups * LIST_PARTS;
+        if self.slots.len() != slots {
+            self.slots.resize(slots, 0);
+            self.slots.shrink_to_fit();
+        }
+
+        let slot = self.slots[key] as usize;
+        if self
+            .states
+            .get(slot)
+            .is_none_or(|(stored, _)| *stored as usize != key)
+        {
+            self.slots[key] = self.states.len() as u32;
+            self.states.push((key as u32, LookupRangeState::default()));
+        }
+        let slot = self.slots[key] as usize;
+        &mut self.states[slot].1
+    }
+
+    /// Drops this pass's states; the slot array stays for the next pass.
+    pub(crate) fn clear(&mut self) {
+        self.states.clear();
+    }
+
+    /// Frees the state list's capacity after a wide pass. [`Self::clear`]
+    /// keeps it.
+    pub(crate) fn release(&mut self) {
+        self.states = Vec::new();
+    }
+
+    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+        stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
+        stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
+        for (_, state) in &self.states {
+            if let Some(Some(index)) = state.search.exact.get() {
+                index.add_memory_stats(stats);
+            }
+        }
+    }
+}
+
+/// A clamped range of literal sources, on a dense sheet or a loaded paged
+/// one, which lookups read in place. `first` is the slot of its top-left
+/// cell.
+#[derive(Clone, Copy)]
+pub(crate) struct StorageRange {
+    pub(super) sheet: SheetHandle,
+    pub(super) first: usize,
+    pub(super) rows: usize,
+    pub(super) columns: usize,
+    pub(super) row_count: usize,
+}
+
+use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
+use super::{bool_from_value, lookup_modes, EvalAt, EvalPass, LookupModes};
+use crate::calc::{Ast, Func};
+use crate::store::CellStore;
+use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
+
+/// A lookup argument: a range read in place, or the values of anything else.
+enum LookupArg {
+    Storage {
+        range: StorageRange,
+        /// The pass state of a range several formulas read.
+        shared: Option<(usize, usize)>,
+    },
+    Values {
+        rows: usize,
+        columns: usize,
+        values: Vec<Value>,
+    },
+}
+
+impl LookupArg {
+    const fn shape(&self) -> (usize, usize) {
+        match self {
+            Self::Storage { range, .. } => (range.rows, range.columns),
+            Self::Values { rows, columns, .. } => (*rows, *columns),
+        }
+    }
+
+    /// The number of cells, for `XLOOKUP`'s length check.
+    const fn len(&self) -> usize {
+        let (rows, columns) = self.shape();
+        rows * columns
+    }
+
+    /// The value at row-major `row` and `column`, with `EvalMatrix::get`'s bounds.
+    fn cell(&self, store: &CellStore, row: usize, column: usize) -> Option<Value> {
+        let (rows, columns) = self.shape();
+        if row >= rows || column >= columns {
+            return None;
+        }
+        match self {
+            Self::Storage { range, .. } => {
+                let cells = &store.sheets[range.sheet].cells;
+                let index = range.first + column * range.row_count + row;
+                let (kind, payload) = match cells.dense_sources() {
+                    Some(sources) => {
+                        let RawCells { kinds, payloads } = sources.raw();
+                        (kinds[index], payloads[index])
+                    }
+                    None => cells.source_at(index),
+                };
+                Some(super::literal_cell_value(&store.strings, kind, payload))
+            }
+            Self::Values { values, .. } => values.get(row * columns + column).cloned(),
+        }
+    }
+
+    /// The value at a row-major position.
+    fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
+        let (_, columns) = self.shape();
+        self.cell(store, position.div_euclid(columns), position % columns)
+    }
+}
+
+impl CellStore {
+    /// `INDEX`, `MATCH`, `XMATCH`, `VLOOKUP`, `HLOOKUP` and `XLOOKUP`. See
+    /// `eval_func_family` for why families live in out-of-line `*_family`
+    /// handlers.
+    #[inline(never)]
+    pub(super) fn eval_lookup_family(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        self.eval_lookup(func, arguments, at, pass)
+            .unwrap_or_else(Value::Error)
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
+    )]
+    fn eval_lookup(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        let scalar =
+            |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
+        match func {
+            Func::Index => Ok(self.eval_index(arguments, sheet, pass, depth)),
+            Func::Match => {
+                if !(2..=3).contains(&arguments.len()) {
+                    return Err(FormulaError::Value);
+                }
+                let key = scalar(&arguments[0], pass);
+                if let Value::Error(error) = key {
+                    return Err(error);
+                }
+                let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+                let (lookup_rows, lookup_cols) = lookup.shape();
+                if lookup_rows != 1 && lookup_cols != 1 {
+                    return Err(FormulaError::Na);
+                }
+                let mode = optional_ast(arguments, 2)
+                    .map(|argument| scalar(argument, pass))
+                    .map_or(Ok(1), |value| option_code(&value));
+                let (match_mode, search_mode) = match mode? {
+                    1 => (-1, HALVING_ASCENDING),
+                    -1 => (1, -HALVING_ASCENDING),
+                    0 => (0, 1),
+                    _ => return Err(FormulaError::Value),
+                };
+                self.search_lookup_arg(
+                    &lookup,
+                    ListPart::Whole,
+                    LookupQuery {
+                        key: &key,
+                        modes: LookupModes {
+                            match_mode,
+                            search_mode,
+                        },
+                    },
+                    pass,
+                )
+                .map(position_value)
+            }
+            Func::XMatch => {
+                if !(2..=4).contains(&arguments.len()) {
+                    return Err(FormulaError::Value);
+                }
+                let key = scalar(&arguments[0], pass);
+                if let Value::Error(error) = key {
+                    return Err(error);
+                }
+                let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+                let (lookup_rows, lookup_cols) = lookup.shape();
+                if lookup_rows != 1 && lookup_cols != 1 {
+                    return Err(FormulaError::Value);
+                }
+                let modes = lookup_modes(
+                    optional_ast(arguments, 2).map(|argument| scalar(argument, pass)),
+                    optional_ast(arguments, 3).map(|argument| scalar(argument, pass)),
+                )?;
+                self.search_lookup_arg(
+                    &lookup,
+                    ListPart::Whole,
+                    LookupQuery { key: &key, modes },
+                    pass,
+                )
+                .map(position_value)
+            }
+            Func::VLookup | Func::HLookup => {
+                if !(3..=4).contains(&arguments.len()) {
+                    return Err(FormulaError::Value);
+                }
+                let key = scalar(&arguments[0], pass);
+                if let Value::Error(error) = key {
+                    return Err(error);
+                }
+                let part = if func == Func::VLookup {
+                    ListPart::FirstColumn
+                } else {
+                    ListPart::FirstRow
+                };
+                let table = self.lookup_arg(&arguments[1], at.deeper(), part, pass)?;
+                let result_index = positive_index(&scalar(&arguments[2], pass))?;
+                let sorted = match optional_ast(arguments, 3) {
+                    Some(argument) => bool_from_value(&scalar(argument, pass))?,
+                    None => true,
+                };
+                let (match_mode, search_mode) = if sorted {
+                    (NEXT_SMALLER, HALVING_ASCENDING)
+                } else {
+                    (0, 1)
+                };
+                let query = LookupQuery {
+                    key: &key,
+                    modes: LookupModes {
+                        match_mode,
+                        search_mode,
+                    },
+                };
+                let Some(found) = self.search_lookup_arg(&table, part, query, pass)? else {
+                    return Ok(Value::Error(FormulaError::Na));
+                };
+                let cell = if func == Func::VLookup {
+                    table.cell(self, found, result_index)
+                } else {
+                    table.cell(self, result_index, found)
+                };
+                Ok(cell.unwrap_or(Value::Error(FormulaError::Ref)))
+            }
+            Func::XLookup => {
+                let found = self.xlookup_position(arguments, at, pass)?;
+                let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
+                if result.len() != found.len {
+                    return Err(FormulaError::Value);
+                }
+                Ok(match found.position {
+                    Some(index) => result
+                        .value(self, index)
+                        .unwrap_or(Value::Error(FormulaError::Ref)),
+                    None => optional_ast(arguments, 3)
+                        .map_or(Value::Error(FormulaError::Na), |argument| {
+                            scalar(argument, pass)
+                        }),
+                })
+            }
+            _ => Err(FormulaError::Value),
+        }
+    }
+
+    /// Where XLOOKUP finds its key in its lookup array, a row or a column,
+    /// with the array's length, which its return array must have.
+    pub(super) fn xlookup_position(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<XlookupFound, FormulaError> {
+        if !(3..=6).contains(&arguments.len()) {
+            return Err(FormulaError::Value);
+        }
+        let scalar =
+            |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, at.sheet, pass, at.depth + 1);
+        let key = scalar(&arguments[0], pass);
+        if let Value::Error(error) = key {
+            return Err(error);
+        }
+        let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+        let (lookup_rows, lookup_cols) = lookup.shape();
+        if lookup_rows != 1 && lookup_cols != 1 {
+            return Err(FormulaError::Value);
+        }
+        let modes = lookup_modes(
+            optional_ast(arguments, 4).map(|argument| scalar(argument, pass)),
+            optional_ast(arguments, 5).map(|argument| scalar(argument, pass)),
+        )?;
+        let position = self.search_lookup_arg(
+            &lookup,
+            ListPart::Whole,
+            LookupQuery { key: &key, modes },
+            pass,
+        )?;
+        Ok(XlookupFound {
+            position,
+            len: lookup.len(),
+            down: lookup_cols == 1,
+        })
+    }
+
+    /// Searches the `part` list of `arg`: in place for a stored range, with
+    /// its pass state when several formulas read it.
+    fn search_lookup_arg(
+        &self,
+        argument: &LookupArg,
+        part: ListPart,
+        query: LookupQuery<'_>,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Option<usize>, FormulaError> {
+        let LookupQuery {
+            key,
+            modes:
+                LookupModes {
+                    match_mode,
+                    search_mode,
+                },
+        } = query;
+        match argument {
+            LookupArg::Storage { range, shared } => {
+                let cells = &self.sheets[range.sheet].cells;
+                let (step, count) = match part {
+                    ListPart::FirstColumn => (1, range.rows),
+                    ListPart::FirstRow => (range.row_count, range.columns),
+                    ListPart::Whole if range.rows == 1 => (range.row_count, range.columns),
+                    ListPart::Whole => (1, range.rows * range.columns),
+                };
+                let state = shared.map(|(group, groups)| {
+                    &mut pass.results.lookup_states().get(group, groups, part).search
+                });
+                let Some(sources) = cells.dense_sources() else {
+                    let list = PagedList {
+                        cells,
+                        strings: &self.strings,
+                        first: range.first,
+                        step,
+                        len: count,
+                    };
+                    return find_match(&list, key, match_mode, search_mode, state);
+                };
+                let RawCells { kinds, payloads } = sources.raw();
+                let list = ListView::Storage {
+                    kinds,
+                    payloads,
+                    strings: &self.strings,
+                    first: range.first,
+                    step,
+                    len: count,
+                };
+                find_match(&list, key, match_mode, search_mode, state)
+            }
+            LookupArg::Values {
+                rows,
+                columns,
+                values,
+            } => {
+                let first_column;
+                let list: &[Value] = match part {
+                    ListPart::Whole => values,
+                    ListPart::FirstColumn => {
+                        first_column = (0..*rows)
+                            .filter_map(|row| values.get(row * columns))
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        &first_column
+                    }
+                    ListPart::FirstRow => &values[..(*columns).min(values.len())],
+                };
+                find_match(&ListView::Values(list), key, match_mode, search_mode, None)
+            }
+        }
+    }
+
+    /// Reads a lookup argument. A range of literal sources is kept in place,
+    /// after the checks `eval_range_matrix` makes; anything else is evaluated
+    /// into values for this lookup.
+    fn lookup_arg(
+        &self,
+        ast: &Ast,
+        at: EvalAt,
+        part: ListPart,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<LookupArg, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if let Some(range) = range_from_ast(ast, self.name_scope(sheet)) {
+            let shared = self
+                .graph
+                .index()
+                .and_then(|index| index.shared_range_group(range));
+            let source = match shared {
+                Some((group, groups)) => {
+                    let state = pass.results.lookup_states().get(group, groups, part);
+                    *state
+                        .source
+                        .get_or_insert_with(|| self.storage_range(range, depth))
+                }
+                None => self.storage_range(range, depth),
+            };
+            if let Some(range) = source? {
+                return Ok(LookupArg::Storage { range, shared });
+            }
+        }
+
+        let mut matrix: EvalMatrix = self.eval_matrix_arg(ast, sheet, pass, depth)?;
+        let rows = matrix.rows;
+        let columns = matrix.columns;
+        let values = std::mem::take(&mut matrix.values);
+        Ok(LookupArg::Values {
+            rows,
+            columns,
+            values,
+        })
+    }
+
+    /// `range` clamped to the sheet, when every cell is a literal source. A
+    /// paged sheet takes [`Self::paged_storage_range`]. The structural, shape
+    /// and byte checks and their errors are those of `eval_range_matrix`.
+    /// `Ok(None)` is a range with a formula or spill cell, a paged range that
+    /// is not fully loaded, or a depth past the literal fast path.
+    fn storage_range(
+        &self,
+        range: CellRange,
+        depth: usize,
+    ) -> Result<Option<StorageRange>, FormulaError> {
+        let sheet = range.sheet;
+        let Some(data) = self.sheets.get(sheet.index()) else {
+            return Err(FormulaError::Ref);
+        };
+        if data.cells.row_count() == 0
+            || data.cells.n_cols() == 0
+            || range.row_start as usize >= data.cells.row_count()
+            || range.col_start as usize >= data.cells.n_cols()
+        {
+            return Err(FormulaError::Ref);
+        }
+
+        let row_start = range.row_start as usize;
+        let col_start = range.col_start as usize;
+        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
+        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
+        let rows = row_end - row_start + 1;
+        let columns = col_end - col_start + 1;
+        let total = EvalMatrix::validate_reference_shape(rows, columns)?;
+        if depth >= FORMULA_RECURSION_LIMIT {
+            return Ok(None);
+        }
+        let Some(sources) = data.cells.dense_sources() else {
+            return self.paged_storage_range(sheet, (row_start, col_start), (rows, columns), total);
+        };
+
+        let RawCells { kinds, payloads } = sources.raw();
+        let mut payload_bytes = total
+            .checked_mul(size_of::<Value>())
+            .ok_or(FormulaError::Num)?;
+        for column in col_start..=col_end {
+            let column_start = data.cells.index(row_start, column);
+            let Some(column_kinds) = kinds.get(column_start..column_start + rows) else {
+                return Ok(None);
+            };
+
+            // One pass without a branch per cell: every literal kind fits in
+            // `LITERAL_KIND_BITS`, so one OR over the column finds any other
+            // kind, and a second flag notes whether any cell holds text.
+            let (any_kind, any_text) = column_kinds.iter().fold((0, 0), |(any, text), &kind| {
+                (any | kind, text | u8::from(kind == KIND_STRING))
+            });
+            if any_kind & !LITERAL_KIND_BITS != 0 {
+                return Ok(None);
+            }
+            if any_text == 0 {
+                continue;
+            }
+
+            let column_text = text_bytes(
+                &self.strings,
+                kinds,
+                payloads,
+                column_start..column_start + rows,
+            )?;
+            payload_bytes = payload_bytes
+                .checked_add(column_text)
+                .ok_or(FormulaError::Num)?;
+        }
+        if payload_bytes > SPILL_MAX_BYTES {
+            return Err(FormulaError::Num);
+        }
+        super::preview_limits::range(
+            data,
+            (row_start, col_start),
+            (rows, columns),
+            super::preview_limits::RangeRead::Typed,
+        )?;
+
+        Ok(Some(StorageRange {
+            sheet,
+            first: data.cells.index(row_start, col_start),
+            rows,
+            columns,
+            row_count: data.cells.row_count(),
+        }))
+    }
+}
+
+impl CellStore {
+    /// [`Self::storage_range`] for a paged sheet: every cell loaded, and a
+    /// literal source with no calculated value over it. One pass over the
+    /// range's runs, so a range several formulas read is checked once.
+    #[inline(never)]
+    fn paged_storage_range(
+        &self,
+        sheet: SheetHandle,
+        (row_start, col_start): (usize, usize),
+        (rows, columns): (usize, usize),
+        total: usize,
+    ) -> Result<Option<StorageRange>, FormulaError> {
+        let data = &self.sheets[sheet];
+        let cells = &data.cells;
+        if !cells.range_fully_loaded(
+            row_start,
+            col_start,
+            row_start + rows - 1,
+            col_start + columns - 1,
+        ) {
+            return Ok(None);
+        }
+        let mut payload_bytes = total
+            .checked_mul(size_of::<Value>())
+            .ok_or(FormulaError::Num)?;
+        for column in col_start..col_start + columns {
+            let span =
+                cells.index(row_start, column)..cells.index(row_start + rows - 1, column) + 1;
+            if !add_literal_text(&self.strings, cells, span, &mut payload_bytes)? {
+                return Ok(None);
+            }
+        }
+        if payload_bytes > SPILL_MAX_BYTES {
+            return Err(FormulaError::Num);
+        }
+        super::preview_limits::range(
+            data,
+            (row_start, col_start),
+            (rows, columns),
+            super::preview_limits::RangeRead::Typed,
+        )?;
+
+        Ok(Some(StorageRange {
+            sheet,
+            first: cells.index(row_start, col_start),
+            rows,
+            columns,
+            row_count: cells.row_count(),
+        }))
+    }
+}
+
+/// A found 0-based index as `MATCH` and `XMATCH` show it, 1-based, or
+/// `#N/A` when nothing matched.
+fn position_value(found: Option<usize>) -> Value {
+    found.map_or(Value::Error(FormulaError::Na), |index| {
+        Value::number((index + 1) as f64)
+    })
+}
+
+/// The bytes of the text in the dense cells at `indices`, whose kind bytes
+/// and payloads are `kinds` and `payloads`.
+fn text_bytes(
+    strings: &StringStorage,
+    kinds: &[u8],
+    payloads: &[u64],
+    indices: Range<usize>,
+) -> Result<usize, FormulaError> {
+    let mut bytes = 0usize;
+    for index in indices {
+        if kinds[index] != KIND_STRING {
+            continue;
+        }
+        let id = crate::cells::payload_str_id(payloads[index]);
+        if let Some(text) = string_from_pool_ref(strings, id) {
+            bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
+        }
+    }
+    Ok(bytes)
+}
+
+/// Adds the bytes of the text in the paged cells at `span` to `bytes`.
+/// Whether every cell there is a literal source with no calculated value
+/// over it; the walk stops at the first that is not.
+fn add_literal_text(
+    strings: &StringStorage,
+    cells: &CellStorage,
+    span: Range<usize>,
+    bytes: &mut usize,
+) -> Result<bool, FormulaError> {
+    let mut start = span.start;
+    while start < span.end {
+        let run = cells.run(start, span.end);
+        for index in run.start..run.end {
+            let (kind, payload) = run.source(index);
+            if kind & !LITERAL_KIND_BITS != 0 || run.resolved(index) != (kind, payload) {
+                return Ok(false);
+            }
+            let stored = (kind == KIND_STRING)
+                .then(|| string_from_pool_ref(strings, crate::cells::payload_str_id(payload)))
+                .flatten();
+            if let Some(text) = stored {
+                *bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
+            }
+        }
+        start = run.end;
+    }
+    Ok(true)
+}
+
+/// Next smaller match by binary search over an ascending list, as
+/// `VLOOKUP` with `range_lookup` TRUE.
+const NEXT_SMALLER: i32 = -1;
+/// The search mode of MATCH 1, VLOOKUP and HLOOKUP with TRUE, and LOOKUP:
+/// Excel's halving over the key's type ([`binary_approximate`]); negative
+/// for MATCH -1 over a descending list. XMATCH's and XLOOKUP's binary modes
+/// (2 and -2) keep their own rules.
+const HALVING_ASCENDING: i32 = 3;
+
+impl CellStore {
+    /// `LOOKUP(lookup_value, lookup_vector, [result_vector])` and
+    /// `LOOKUP(lookup_value, array)`. The search finds the largest value at
+    /// or below `lookup_value` in an ascending list. The array form
+    /// searches the first row of an array wider than it is tall, and the
+    /// first column otherwise, and returns the value at the same position
+    /// in the last row or column.
+    #[inline(never)]
+    pub(super) fn eval_vector_lookup(
+        &self,
+        arguments: &[Ast],
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> EvalResult {
+        self.vector_lookup(arguments, sheet, pass, depth)
+            .unwrap_or_else(Value::Error)
+    }
+
+    fn vector_lookup(
+        &self,
+        arguments: &[Ast],
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<Value, FormulaError> {
+        if !(2..=3).contains(&arguments.len()) {
+            return Err(FormulaError::Value);
+        }
+
+        let key = match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {
+            Value::Error(error) => return Err(error),
+            key @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => key,
+        };
+        let list = self.lookup_arg(
+            &arguments[1],
+            EvalAt::new(sheet, depth + 1),
+            ListPart::Whole,
+            pass,
+        )?;
+        let (rows, columns) = list.shape();
+        let is_vector = rows == 1 || columns == 1;
+
+        if !is_vector && arguments.len() == 3 {
+            return Err(FormulaError::Na);
+        }
+
+        if is_vector {
+            let found = self
+                .search_lookup_arg(
+                    &list,
+                    ListPart::Whole,
+                    LookupQuery {
+                        key: &key,
+                        modes: LookupModes {
+                            match_mode: NEXT_SMALLER,
+                            search_mode: HALVING_ASCENDING,
+                        },
+                    },
+                    pass,
+                )?
+                .ok_or(FormulaError::Na)?;
+
+            if arguments.len() == 2 {
+                return list.value(self, found).ok_or(FormulaError::Na);
+            }
+
+            let result = self.lookup_arg(
+                &arguments[2],
+                EvalAt::new(sheet, depth + 1),
+                ListPart::Whole,
+                pass,
+            )?;
+            return result.value(self, found).ok_or(FormulaError::Na);
+        }
+
+        let part = if columns > rows {
+            ListPart::FirstRow
+        } else {
+            ListPart::FirstColumn
+        };
+        let table = self.lookup_arg(&arguments[1], EvalAt::new(sheet, depth + 1), part, pass)?;
+        let found = self
+            .search_lookup_arg(
+                &table,
+                part,
+                LookupQuery {
+                    key: &key,
+                    modes: LookupModes {
+                        match_mode: NEXT_SMALLER,
+                        search_mode: HALVING_ASCENDING,
+                    },
+                },
+                pass,
+            )?
+            .ok_or(FormulaError::Na)?;
+        let value = match part {
+            ListPart::FirstRow => table.cell(self, rows - 1, found),
+            ListPart::Whole | ListPart::FirstColumn => table.cell(self, found, columns - 1),
+        };
+
+        value.ok_or(FormulaError::Na)
+    }
+}

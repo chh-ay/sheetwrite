@@ -153,6 +153,7 @@ export class CanvasRenderer implements Renderer {
         rowNumbers: pane.rowNumbers,
         filteredRows: pane.filteredRows,
         filterHeaders: pane.filterHeaders,
+        rowChecks: pane.rowChecks,
       };
       const frame: PaneFrame = {
         viewport,

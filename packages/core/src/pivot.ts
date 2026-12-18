@@ -10,8 +10,6 @@ import {
   isPivotAxisField,
   isPivotValueField,
   PIVOT_GROUP_FIELD_BASE,
-  pivotDerivedFieldsExist,
-  pivotGroupBaseFields,
   pivotGroupCount,
   validatePivotCalculations,
 } from "./pivot-calculations.js";
@@ -42,12 +40,8 @@ import type {
 
 /** Most pivots one workbook may hold; each one owns an engine cache. */
 export const MAX_PIVOTS_PER_WORKBOOK = 1_000;
-/**
- * Longest pivot ID. It is longer than the 128 that table, chart and hyperlink
- * IDs allow because pivot tables shipped with 255 in 0.6.0: a lower bound
- * would refuse documents saved since then.
- */
-const MAX_PIVOT_ID_LENGTH = 255;
+/** Longest pivot ID, as table, chart and hyperlink IDs. */
+const MAX_PIVOT_ID_LENGTH = 128;
 /** Longest pivot or value-field caption. */
 const MAX_PIVOT_NAME_LENGTH = 255;
 /** Most entries in one of `rows`, `columns`, `values`, `filters` or `sort`. */
@@ -846,135 +840,6 @@ function validate_saved_output(value: unknown, path: string, issues: PivotIssueS
   }
 }
 
-/** The workbook facts a pivot's references are checked against. */
-export interface PivotReferenceScope {
-  sheetSize(sheet: SheetId): { rows: number; cols: number } | undefined;
-  /** Table data columns, or undefined when no table has this ID. */
-  tableWidth(table: string): number | undefined;
-}
-
-/**
- * Highest source field index any part of the definition references, or -1.
- * Grouped and calculated fields count by the source fields they read.
- */
-function highest_field(pivot: PivotDefinition): number {
-  const fields = [
-    ...pivot.rows,
-    ...pivot.columns,
-    ...pivot.values.flatMap((value) => ("field" in value ? [value.field] : [])),
-    ...(pivot.filters ?? []).map((filter) => filter.field),
-    ...(pivot.labelFilters ?? []).map((filter) => filter.field),
-    ...(pivot.valueFilters ?? []).map((filter) => filter.field),
-    ...(pivot.dateFilters ?? []).map((filter) => filter.field),
-    ...(pivot.fields ?? []).map((settings) => settings.field),
-    ...(pivot.itemNames ?? []).map((name) => name.field),
-    ...(pivot.collapsed ?? []).map((entry) => entry.field),
-  ].filter((field) => field < PIVOT_GROUP_FIELD_BASE);
-  return Math.max(-1, ...fields, ...pivotGroupBaseFields(pivot));
-}
-
-/**
- * Reference checks for a shape-valid pivot owned by a sheet of `ownerSize`.
- * An invalid source keeps its reference verbatim, so only a live source is
- * resolved; field indices must fit a live source's width.
- */
-export function validatePivotReferences(
-  pivot: PivotDefinition,
-  ownerSize: { rows: number; cols: number },
-  scope: PivotReferenceScope,
-  path: string,
-  issues: PivotIssueSink,
-): void {
-  if (!("model" in pivot.source) && pivot.values.some((value) => "measure" in value)) {
-    issue(issues, `${path}.values`, "Measures need a model source");
-  }
-
-  // Deleting every row keeps an anchor at row 0, so an empty sheet still owns it.
-  if (
-    pivot.anchor.row >= Math.max(ownerSize.rows, 1) ||
-    pivot.anchor.col >= Math.max(ownerSize.cols, 1)
-  ) {
-    issue(issues, `${path}.anchor`, "Pivot anchor lies outside its sheet", "out-of-bounds");
-  }
-
-  const saved = pivot.savedOutput;
-  if (
-    saved &&
-    (pivot.anchor.row + saved.rows > ownerSize.rows ||
-      pivot.anchor.col + saved.cols > ownerSize.cols)
-  ) {
-    issue(
-      issues,
-      `${path}.savedOutput`,
-      "Pivot saved output lies outside its sheet",
-      "out-of-bounds",
-    );
-  }
-
-  if (pivot.source.invalid) return;
-
-  let width: number;
-  if ("range" in pivot.source) {
-    const range = pivot.source.range;
-    const size = scope.sheetSize(range.sheet);
-    if (!size) {
-      issue(
-        issues,
-        `${path}.source.range.sheet`,
-        "Pivot source sheet does not exist",
-        "missing-reference",
-      );
-      return;
-    }
-
-    if (range.end.row >= size.rows || range.end.col >= size.cols) {
-      issue(issues, `${path}.source.range`, "Pivot source lies outside its sheet", "out-of-bounds");
-      return;
-    }
-
-    width = range.end.col - range.start.col + 1;
-  } else {
-    const table_width = scope.tableWidth(
-      "model" in pivot.source ? pivot.source.model.table : pivot.source.table,
-    );
-    if (table_width === undefined) {
-      issue(
-        issues,
-        `${path}.source.table`,
-        "Pivot source table does not exist",
-        "missing-reference",
-      );
-      return;
-    }
-
-    width = "model" in pivot.source ? pivot.source.model.fields.length : table_width;
-  }
-
-  if (highest_field(pivot) >= width) {
-    issue(issues, path, "Pivot field index lies outside its source", "out-of-bounds");
-  }
-  if (!pivotDerivedFieldsExist(pivot)) {
-    issue(issues, path, "Pivot names a grouped or calculated field it does not define");
-  }
-}
-
-/** Reference scope over live workbook sheets. */
-export function sheetPivotScope(sheets: readonly Sheet[]): PivotReferenceScope {
-  return {
-    sheetSize(id) {
-      const sheet = sheets.find((candidate) => candidate.id === id);
-      return sheet ? { rows: sheet.rowCount, cols: sheet.columns.length } : undefined;
-    },
-    tableWidth(id) {
-      for (const sheet of sheets) {
-        const table = sheet.tables?.find((candidate) => candidate.id === id);
-        if (table) return table.columns.length;
-      }
-      return undefined;
-    },
-  };
-}
-
 function clone_source(source: PivotSource): PivotSource {
   const clone: PivotSource =
     "range" in source
@@ -1619,7 +1484,7 @@ const NO_STRING = -1;
  * Unused bound slots after a table id, and after the absent-string slot of an
  * invalid source, so every source takes the slots of a range (sheet, r0, c0,
  * r1, c1). Twins of `TABLE_SOURCE_PADDING` and `INVALID_SOURCE_PADDING` in
- * `packages/wasm/src/store/pivots.rs`.
+ * `crates/engine/src/store/pivots.rs`.
  */
 const TABLE_SOURCE_PADDING = 4;
 const INVALID_SOURCE_PADDING = 4;

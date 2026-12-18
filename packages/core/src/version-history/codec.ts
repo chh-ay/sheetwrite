@@ -77,7 +77,7 @@ export class HistoryError extends SheetwriteError {
 }
 
 /**
- * Default history limits. A host can lower any of them, or raise the storage
+ * Default history limits. Your app can lower any of them, or raise the storage
  * and retention limits to what its own backend allows.
  */
 export const DEFAULT_HISTORY_LIMITS: Readonly<HistoryLimits> = Object.freeze({
@@ -203,14 +203,7 @@ async function digest(record: Omit<HistoryStoredRecord, "id">): Promise<string> 
   input.set(prefix);
   input.set(record.bytes, prefix.length);
 
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
-
-  let result = "";
-  for (const byte of hash) {
-    result += byte.toString(16).padStart(2, "0");
-  }
-
-  return result;
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", input)).toHex();
 }
 
 /** Compress JSON of `value` into one content-addressed record. */

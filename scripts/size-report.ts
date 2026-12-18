@@ -1,10 +1,23 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 import { optionValue } from "../bench/src/cli-options.js";
+import {
+  checkEvidence,
+  dict,
+  ISO_TIMESTAMP,
+  list,
+  literal,
+  number,
+  object,
+  oneOf,
+  optional,
+  text,
+} from "../bench/src/evidence-schema.js";
+import { inlineCssImports } from "./flatten-styles.js";
 import { readReleaseManifestDigest } from "./release-artifacts.js";
 import { readJson } from "./script-io.js";
 import {
@@ -361,7 +374,7 @@ async function core_stylesheets(): Promise<{ name: string; owner: string; bytes:
     parts.map(async (part) => ({
       name: `styles.${metric_segment(part)}`,
       owner: `@sheetwrite/core/styles/${part}.css`,
-      bytes: Buffer.from(await inline_css_imports(join(core, "styles", `${part}.css`))),
+      bytes: Buffer.from(await inlineCssImports(join(core, "styles", `${part}.css`))),
     })),
   );
   return [
@@ -382,19 +395,6 @@ async function core_stylesheets(): Promise<{ name: string; owner: string; bytes:
       bytes: await readFile(join(core, "shell.css")),
     },
   ];
-}
-
-/** A stylesheet with its relative `@import`s inlined, as a bundler serves it. */
-async function inline_css_imports(path: string): Promise<string> {
-  const css = await readFile(path, "utf8");
-  const imports = [...css.matchAll(/@import "(\.\/[a-z/-]+\.css)";/g)];
-  const inlined = await Promise.all(
-    imports.map((match) => inline_css_imports(join(dirname(path), match[1] ?? ""))),
-  );
-  return imports.reduce(
-    (result, match, index) => result.replace(match[0], inlined[index] ?? ""),
-    css,
-  );
 }
 
 /**
@@ -885,40 +885,25 @@ export async function capturePublishedRelease(
     metrics,
   };
 }
-export function validateSizeHistory(value: unknown): SizeHistory {
-  if (typeof value !== "object" || value === null) throw new Error("Invalid size history");
-  const candidate = value as Partial<SizeHistory>;
-  if (candidate.schemaVersion !== 1 || !Array.isArray(candidate.releases)) {
-    throw new Error("Invalid size history schema");
-  }
-  const versions = new Set<string>();
-  for (const release of candidate.releases) {
-    if (
-      typeof release !== "object" ||
-      release === null ||
-      typeof release.version !== "string" ||
-      typeof release.source !== "string" ||
-      typeof release.metrics !== "object" ||
-      release.metrics === null
-    ) {
-      throw new Error("Invalid size history release");
-    }
-    if (versions.has(release.version))
-      throw new Error(`Duplicate size release: ${release.version}`);
-    versions.add(release.version);
-    for (const [key, metric] of Object.entries(release.metrics)) {
-      if (
-        typeof key !== "string" ||
-        typeof metric !== "object" ||
-        metric === null ||
-        !Number.isFinite(metric.actual) ||
-        (metric.unit !== "bytes" && metric.unit !== "count")
-      ) {
-        throw new Error(`Invalid size history metric: ${release.version}/${key}`);
-      }
-    }
-  }
-  return candidate as SizeHistory;
+const SIZE_HISTORY = object({
+  schemaVersion: literal(1),
+  releases: list(
+    object({
+      version: text(),
+      capturedAt: optional(ISO_TIMESTAMP),
+      source: text(),
+      metrics: dict(object({ actual: number(), unit: oneOf(["bytes", "count"]) })),
+    }),
+    { uniqueBy: (release: SizeReleaseSnapshot) => release.version },
+  ),
+});
+
+export function validateSizeHistory(
+  value: unknown,
+  file = "scripts/size-history.json",
+): SizeHistory {
+  checkEvidence<SizeHistory>(SIZE_HISTORY, value, file);
+  return value;
 }
 
 async function read_size_history(): Promise<SizeHistory> {

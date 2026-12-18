@@ -1,12 +1,30 @@
 /* Content components most pages use (lib/content-components.ts): Steps,
-   Card and CardGroup, Tooltip and CodeGroup. Callouts and badges live in
-   components.css. Accordion, the figure kit, Update and LiveGrid styles are
-   in styles/content/ and load only with the pages that use them. */
+   callouts, Card and CardGroup, Related, Tooltip,
+   CodeGroup and LiveGrid. Badges live in components.css. Accordion, the
+   figure kit and Update styles are in styles/content/ and load only with
+   the pages that use them. LiveGrid's few rules ride here: as a page
+   stylesheet of its own they cost a render-blocking request for less than
+   a kilobyte. */
 
-/* ── Steps: numbered, with a line from each number to the next ─────────── */
+/* ── The page's text box ───────────────────────────────────────────────────
+   Text, headings, figures and components share one left edge, the title's.
+   Components that lay out by the text box's width query it here. API pages
+   keep their own layout: symbol pages (.sw-docs--api), and the API front
+   page and entry pages, known by their API blocks. */
+.sw-docs:not(.sw-docs--api)
+  .sw-document:not(:has(.api-choose, .api-symbol-grid, .api-guide, .api-entry-table)) {
+  container: sw-document / inline-size;
+}
+
+/* ── Steps: numbered rings joined by a line ────────────────────────────────
+   Each step's number is a ring on its title's first line, at the text's
+   edge, with a line down to the next; the step's own text is indented
+   beside the ring. */
 /* Prose list, link and heading rules are overridden at the prose's own
    specificity: components are always inside .sw-prose. */
 .sw-prose .sw-steps {
+  --sw-step-ring: var(--sw-space-8);
+  --sw-step-indent: calc(var(--sw-step-ring) + var(--sw-space-4));
   margin: var(--sw-space-6) 0;
   padding: 0;
   list-style: none;
@@ -19,24 +37,23 @@
   position: relative;
   max-width: none;
   margin: 0;
-  padding: 0 0 var(--sw-space-6) calc(var(--sw-space-8) + var(--sw-space-4));
+  padding: 0 0 var(--sw-space-6) var(--sw-step-indent);
   counter-increment: sw-step;
 }
 
-/* The number: a ring on the title's first line. */
 .sw-step::before {
   position: absolute;
   top: 0;
   left: 0;
   display: grid;
-  width: var(--sw-space-8);
-  height: var(--sw-space-8);
+  width: var(--sw-step-ring);
+  height: var(--sw-step-ring);
   place-items: center;
-  border: var(--sw-hairline) solid var(--sw-border-strong);
+  border: calc(1.5 * var(--sw-hairline)) solid var(--sw-accent-strong);
   border-radius: var(--sw-radius-round);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
+  background: var(--sw-surface-0);
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-mono);
   content: counter(sw-step);
   font-variant-numeric: tabular-nums;
 }
@@ -44,9 +61,9 @@
 /* The line to the next step. */
 .sw-step:not(:last-child)::after {
   position: absolute;
-  top: calc(var(--sw-space-8) + var(--sw-space-2));
+  top: calc(var(--sw-step-ring) + var(--sw-space-2));
   bottom: var(--sw-space-2);
-  left: calc(var(--sw-space-8) / 2);
+  left: calc((var(--sw-step-ring) - var(--sw-hairline)) / 2);
   width: var(--sw-hairline);
   background: var(--sw-border-strong);
   content: "";
@@ -56,8 +73,13 @@
   margin: 0 0 var(--sw-space-2);
   padding-top: var(--sw-space-1);
   color: var(--sw-fg-strong);
-  font: var(--sw-weight-semibold) var(--sw-text-h4) / 1.5 var(--sw-font-display);
+  font: var(--sw-weight-semibold) var(--sw-text-h4) / var(--sw-leading-heading)
+    var(--sw-font-display);
   letter-spacing: normal;
+}
+
+.sw-step__body {
+  min-width: 0;
 }
 
 .sw-step__body > :first-child {
@@ -65,6 +87,115 @@
 }
 
 .sw-step__body > :last-child {
+  margin-bottom: 0;
+}
+
+/* A step is its own section: tabs in it drop their frame, so its code sits
+   one frame deep. */
+.sw-step__body .sw-tabs:not([data-variant="code"]) {
+  border: 0;
+  background: transparent;
+}
+
+.sw-step__body .sw-tabs:not([data-variant="code"]) > .sw-tabs__list {
+  padding: 0;
+}
+
+.sw-step__body .sw-tabs:not([data-variant="code"]) > .sw-tabs__panel {
+  padding: var(--sw-space-3) 0 0;
+}
+
+/* ── Callouts: Note, Info, Tip, Check, Warning, Danger, Excel ──────────────
+   A note between two rules of its tone. Its icon stands before the text and
+   its tone's name above the text. "As in Excel"
+   draws its icon in a selected cell, with the fill handle at its corner. */
+.sw-callout {
+  --sw-callout-tone: var(--sw-info);
+  --sw-icon-accent: var(--sw-callout-tone);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--sw-space-3);
+  margin: var(--sw-space-6) 0;
+  padding: var(--sw-space-3) 0;
+  border-top: calc(2 * var(--sw-hairline)) solid var(--sw-callout-tone);
+  border-bottom: var(--sw-hairline) solid
+    color-mix(in srgb, var(--sw-callout-tone) 45%, var(--sw-border));
+  color: var(--sw-fg);
+}
+
+.sw-callout[data-tone="tip"],
+.sw-callout[data-tone="excel"] {
+  --sw-callout-tone: var(--sw-accent-strong);
+}
+
+.sw-callout[data-tone="warning"] {
+  --sw-callout-tone: var(--sw-warning);
+}
+
+.sw-callout[data-tone="danger"] {
+  --sw-callout-tone: var(--sw-danger);
+}
+
+.sw-callout__gutter {
+  display: flex;
+  align-items: flex-start;
+  padding-top: calc((1lh - var(--sw-icon-md)) / 2);
+  color: var(--sw-callout-tone);
+  line-height: var(--sw-leading-body);
+}
+
+/* The selected cell: the sheet icon, or the glyph of the command the note is
+   about (`<Excel glyph>`), framed as the active cell. */
+.sw-callout[data-tone="excel"] .sw-callout__gutter > :is(.sw-icon, .sw-callout__cell) {
+  --sw-glyph-size: var(--sw-icon-md);
+  display: block;
+  position: relative;
+  box-sizing: content-box;
+  padding: var(--sw-space-0-5);
+  outline: calc(2 * var(--sw-hairline)) solid var(--sw-callout-tone);
+  outline-offset: calc(-1 * var(--sw-hairline));
+}
+
+.sw-callout__cell > .sw-glyph {
+  display: block;
+}
+
+/* The fill handle: a small square on the selected cell's corner. */
+.sw-callout[data-tone="excel"] .sw-callout__gutter::after {
+  width: var(--sw-space-1-5);
+  height: var(--sw-space-1-5);
+  margin: calc(var(--sw-icon-md) + var(--sw-space-0-5)) 0 0 calc(-1 * var(--sw-space-1));
+  border: var(--sw-hairline) solid var(--sw-surface-0);
+  background: var(--sw-callout-tone);
+  content: "";
+}
+
+.sw-callout .sw-callout__body {
+  min-width: 0;
+  font-size: var(--sw-text-body);
+  line-height: var(--sw-leading-body);
+}
+
+.sw-callout .sw-callout__tone {
+  margin: 0 0 var(--sw-space-1);
+  color: var(--sw-callout-tone);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-callout .sw-callout__title {
+  margin: 0 0 var(--sw-space-1);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-body) var(--sw-font-body);
+}
+
+.sw-callout .sw-callout__body > :first-child {
+  margin-top: 0;
+}
+
+.sw-callout .sw-callout__body > :last-child {
   margin-bottom: 0;
 }
 
@@ -104,9 +235,11 @@
     box-shadow var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
-.sw-prose a.sw-doc-card:hover {
-  border-color: color-mix(in srgb, var(--sw-accent) 55%, var(--sw-border));
-  box-shadow: var(--sw-shadow-sm);
+@media (hover: hover) {
+  .sw-prose a.sw-doc-card:hover {
+    border-color: color-mix(in srgb, var(--sw-accent) 55%, var(--sw-border));
+    box-shadow: var(--sw-shadow-sm);
+  }
 }
 
 .sw-card-group > .sw-doc-card {
@@ -262,10 +395,16 @@ a.sw-tooltip__term {
   font-weight: var(--sw-weight-semibold);
 }
 
-.sw-tooltip:hover > .sw-tooltip__tip,
 .sw-tooltip:focus-within > .sw-tooltip__tip {
   opacity: 1;
   visibility: visible;
+}
+
+@media (hover: hover) {
+  .sw-tooltip:hover > .sw-tooltip__tip {
+    opacity: 1;
+    visibility: visible;
+  }
 }
 
 /* ── CodeGroup: the tabs are the code block's title bar ────────────────── */
@@ -294,4 +433,216 @@ a.sw-tooltip__term {
 .sw-prose .sw-tabs[data-variant="code"] .expressive-code pre {
   border: 0;
   border-radius: 0;
+}
+
+/* ── Related: the pages to read next, as rows of an index ──────────────── */
+.sw-prose .sw-related {
+  margin: var(--sw-space-10) 0 var(--sw-space-6);
+}
+
+.sw-prose .sw-related__label {
+  margin: 0 0 var(--sw-space-2);
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-prose .sw-related__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--sw-space-6);
+  margin: 0;
+  padding: 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  list-style: none;
+}
+
+.sw-docs .sw-prose .sw-related__list > li {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--sw-hairline) solid var(--sw-border);
+}
+
+/* At the docs prose specificity: a link that is a whole list item is also a
+   phone link row (site-shell.css), whose inline flex would lay the parts in
+   a line. */
+.sw-docs .sw-prose .sw-related__link {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--sw-icon-sm) minmax(0, 1fr);
+  column-gap: var(--sw-space-2);
+  align-content: start;
+  height: 100%;
+  min-height: var(--sw-control-min);
+  padding: var(--sw-space-3) calc(var(--sw-icon-sm) + var(--sw-space-3)) var(--sw-space-4) 0;
+  color: var(--sw-fg);
+  text-decoration: none;
+}
+
+.sw-related__section,
+.sw-related__title,
+.sw-related__text {
+  grid-column: 2;
+}
+
+/* The page's product glyph beside its title (its own, its group's or its
+   section's, as the sidebar shows them), or its sidebar icon; muted as in
+   the sidebar, the accent back on hover. */
+.sw-related__link > :is(.sw-icon, .sw-glyph):first-child {
+  --sw-icon-accent: currentColor;
+  --sw-glyph-size: var(--sw-icon-sm);
+  grid-row: 2;
+  grid-column: 1;
+  width: var(--sw-icon-sm);
+  height: var(--sw-icon-sm);
+  margin-top: calc(var(--sw-space-1) + (1lh - var(--sw-icon-sm)) / 2);
+  color: var(--sw-fg-muted);
+  line-height: var(--sw-leading-heading);
+}
+
+.sw-related__section {
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+.sw-related__title {
+  margin-top: var(--sw-space-1);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-body) / var(--sw-leading-heading)
+    var(--sw-font-display);
+}
+
+.sw-related__text {
+  margin-top: var(--sw-space-1);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+/* The arrow stands at the row's end, centred on it, outside the text's lines. */
+.sw-related__link > .sw-icon:last-child {
+  position: absolute;
+  top: calc(50% - var(--sw-icon-sm) / 2);
+  right: 0;
+  color: var(--sw-accent-strong);
+  transition: translate var(--sw-motion-fast) var(--sw-motion-standard);
+}
+
+@media (hover: hover) {
+  .sw-prose .sw-related__link:hover .sw-related__title {
+    color: var(--sw-accent-strong);
+  }
+
+  .sw-prose .sw-related__link:hover > .sw-icon:last-child {
+    translate: var(--sw-space-1) 0;
+  }
+
+  .sw-prose .sw-related__link:hover > .sw-icon:first-child {
+    --sw-icon-accent: var(--sw-accent);
+  }
+
+  .sw-prose .sw-related__link:hover > .sw-glyph:first-child {
+    color: var(--sw-accent-strong);
+  }
+}
+
+/* One column when narrow. */
+@container sw-document (max-width: 40rem) {
+  .sw-prose .sw-related__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── LiveGrid: an editable grid; its space is held before it loads ─────────
+   A bar on top says it is live. Until the engine arrives, the space draws a
+   header row and the sheet's row lines, so the page does not move and the
+   reader sees what is coming. */
+.sw-live-grid {
+  --sw-live-row: var(--sw-space-6);
+  margin: var(--sw-space-6) 0;
+}
+
+.sw-docs .sw-prose .sw-live-grid__bar {
+  display: flex;
+  min-width: 0;
+  max-width: none;
+  gap: var(--sw-space-3);
+  align-items: center;
+  margin: 0;
+  padding: var(--sw-space-1-5) var(--sw-space-3);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-bottom: 0;
+  border-radius: var(--sw-radius-surface) var(--sw-radius-surface) 0 0;
+  background: var(--sw-surface-2);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+.sw-live-grid__live {
+  display: inline-flex;
+  flex: none;
+  gap: var(--sw-space-1-5);
+  align-items: center;
+  color: var(--sw-accent-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);
+  letter-spacing: var(--sw-tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+/* The dot fills once the grid runs. */
+.sw-live-grid__live::before {
+  width: var(--sw-space-2);
+  height: var(--sw-space-2);
+  border: var(--sw-hairline) solid currentcolor;
+  border-radius: var(--sw-radius-round);
+  content: "";
+}
+
+.sw-live-grid[data-state="ready"] .sw-live-grid__live::before {
+  background: currentcolor;
+}
+
+.sw-live-grid__name {
+  overflow: hidden;
+  color: var(--sw-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw-live-grid__host {
+  position: relative;
+  overflow: hidden;
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: 0 0 var(--sw-radius-surface) var(--sw-radius-surface);
+  background: var(--sw-surface-1);
+}
+
+.sw-live-grid:not([data-state="ready"]) .sw-live-grid__host {
+  background:
+    linear-gradient(var(--sw-surface-2) 0 0) top / 100% var(--sw-live-row) no-repeat,
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 calc(var(--sw-live-row) - var(--sw-hairline)),
+      var(--sw-grid-line) 0 var(--sw-live-row)
+    ),
+    var(--sw-surface-1);
+}
+
+.sw-live-grid__status {
+  margin: 0;
+  padding: calc(var(--sw-live-row) + var(--sw-space-3)) var(--sw-space-4) var(--sw-space-4);
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+}
+
+.sw-live-grid > figcaption {
+  margin-top: var(--sw-space-2);
+  text-align: left;
+  color: var(--sw-fg-muted);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
 }

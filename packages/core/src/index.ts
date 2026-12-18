@@ -61,7 +61,13 @@ export {
   WORKBOOK_SCHEMA_VERSION,
 } from "./document-protocol.js";
 
-export { type EngineFamily, type EngineOptions, loadEngineFamilies } from "./engine.js";
+export {
+  type EngineFamily,
+  type EngineModules,
+  type EngineOptions,
+  type EngineSource,
+  loadEngineFamilies,
+} from "./engine.js";
 
 export { type EngineMemoryReleaseReport, releaseEngineMemory } from "./engine-memory.js";
 
@@ -128,12 +134,6 @@ export {
 } from "./hyperlink.js";
 
 export { ICON_NAMES, type IconName } from "./icons/icon-names.js";
-
-export {
-  type LegacyRowLoader,
-  type LegacyRowPage,
-  legacyFullWidthDataSource,
-} from "./legacy-full-width-datasource.js";
 
 export { formatNumber } from "./number-format.js";
 
@@ -261,6 +261,7 @@ export type {
   ChartDataLabels,
   ChartDataTable,
   ChartDefinition,
+  ChartEdgeReserve,
   ChartKind,
   ChartLabelPosition,
   ChartLine,
@@ -268,6 +269,7 @@ export type {
   ChartLineCompound,
   ChartLineJoin,
   ChartMarker,
+  ChartLiteral,
   ChartMarkerSymbol,
   ChartRange,
   ChartRef,
@@ -276,6 +278,7 @@ export type {
   ChartSeries,
   ChartSeriesView,
   ChartShape,
+  ChartSource,
   ChartText,
   ChartView,
   ChartViewProvider,
@@ -349,9 +352,12 @@ export type {
   GridPanel,
   GridPresentation,
   GridTransaction,
+  GridViewState,
   HighlightRange,
   HyperlinkTarget,
   IconOverrides,
+  InsertPictureOptions,
+  InsertPictureResult,
   KeyBindings,
   KeyboardAction,
   KeyboardOptions,
@@ -371,6 +377,10 @@ export type {
   PersistenceBatchCommitRequest,
   PersistenceCommitRequest,
   PersistenceCommitResponse,
+  PictureAnchor,
+  PictureCell,
+  PictureMediaType,
+  PictureRef,
   PivotAggregation,
   PivotCalculatedField,
   PivotCollapsed,
@@ -424,12 +434,16 @@ export type {
   RestoreProvenance,
   RibbonConfig,
   RibbonMode,
+  RowChecks,
   RowData,
   RowGroup,
   RowMetadata,
+  RowSelectionChange,
+  RowSelectionOptions,
   SavedQuery,
   SavedQueryOutput,
   SavedQuerySource,
+  ScrollPosition,
   SearchOptions,
   SearchResult,
   Selection,
@@ -439,9 +453,11 @@ export type {
   SheetLifecycleIssueCode,
   SheetLifecycleResult,
   SheetKind,
+  SheetPicture,
   SheetSnapshot,
   SheetSlicer,
   SheetSplit,
+  SheetViewState,
   SheetVisibility,
   SnapshotCell,
   Slicer,
@@ -455,6 +471,14 @@ export type {
   Measure,
   MeasureStatus,
   ModelHierarchy,
+  DecodedStoredColumn,
+  DecodedStoredTable,
+  StoredColumnType,
+  StoredColumnValues,
+  StoredTable,
+  StoredTableColumn,
+  StoredTableId,
+  StoredTableStatus,
   Theme,
   Timeline,
   TimelineLevel,
@@ -471,6 +495,7 @@ export type {
   VisibleWindowView,
   Workbook,
   WorkbookFont,
+  WorkbookMedia,
   WorkbookSnapshot,
   WorkbookThemeColors,
   WorkbookTable,
@@ -498,6 +523,7 @@ export type {
   SheetwriteAddonSettings,
   SheetwriteChartParts,
   SheetwriteXlsxParts,
+  XlsxModelStoreReader,
   XlsxResourceLimits,
   XlsxTableExportBackend,
   XlsxTableImportBackend,

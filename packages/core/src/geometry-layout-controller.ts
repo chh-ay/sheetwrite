@@ -538,6 +538,51 @@ export class GeometryLayoutController {
     };
   }
 
+  /**
+   * The view row and column at the top-left of the scrolling panes, and the
+   * content pixels of each scrolled past (see `ScrollPosition`).
+   */
+  scrollAnchor(
+    contentTop: number,
+    scrollLeft: number,
+  ): { row: number; col: number; rowOffset: number; colOffset: number } {
+    const { row, col } = this.viewportAnchor(contentTop, scrollLeft);
+    const top = contentTop + this.rowPanes().shift;
+    const left = scrollLeft + this.columnPanes().shift;
+    return {
+      row,
+      col,
+      rowOffset: Math.max(0, top - this.rowOffset(row)),
+      colOffset: Math.max(0, left - this.columnLeft(col)),
+    };
+  }
+
+  /**
+   * Scroll `scroller` so view row `row` (none on a sheet without rows) and
+   * column `col` start the scrolling panes, `rowOffset` and `colOffset`
+   * content pixels into them; each offset stops at its cell's far edge and
+   * `col` clamps to the columns that show.
+   */
+  scrollToAnchor(
+    scroller: HTMLElement,
+    row: number | null,
+    col: number,
+    rowOffset: number,
+    colOffset: number,
+  ): void {
+    const top =
+      row === null
+        ? 0
+        : this.rowOffset(row) + Math.min(rowOffset, this.rowHeight(row)) - this.rowPanes().shift;
+    const column = Math.min(this.lastColumn(), Math.max(this.firstColumn(), col));
+    const left =
+      this.columnLeft(column) +
+      Math.min(colOffset, this.columnWidth(column)) -
+      this.columnPanes().shift;
+    scroller.scrollTop = this.toScroll(Math.max(0, top));
+    this.setScrollLeft(scroller, Math.max(0, left));
+  }
+
   rowGeometry(window: { start: number; end: number }): {
     rowTops: Float64Array;
     rowHeights: Float64Array;

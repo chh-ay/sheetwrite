@@ -154,8 +154,10 @@
   font: var(--sw-weight-medium) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
   cursor: pointer;
 }
-.sw-terminal__tabs button:hover {
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-terminal__tabs button:hover {
+    color: var(--sw-fg-strong);
+  }
 }
 .sw-terminal__tabs button[aria-selected="true"] {
   color: var(--sw-fg-strong);
@@ -171,9 +173,11 @@
   border-color: var(--sw-border-strong);
   background: var(--sw-surface-1);
 }
-.sw-terminal__copy:hover {
-  background: var(--sw-surface-2);
-  color: var(--sw-fg-strong);
+@media (hover: hover) {
+  .sw-terminal__copy:hover {
+    background: var(--sw-surface-2);
+    color: var(--sw-fg-strong);
+  }
 }
 .sw-prose .sw-terminal__body,
 .sw-terminal__body {

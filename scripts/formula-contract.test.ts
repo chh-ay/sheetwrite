@@ -87,7 +87,7 @@ const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
       const evidence = profile?.evidence as Record<string, unknown> | undefined;
       if (evidence) evidence.paths = ["../outside"];
     },
-    "string does not match ^(packages|test|scripts)/",
+    "string does not match ^(crates|packages|test|scripts)/",
   ],
   [
     "rejects a spelling the engine does not register",
@@ -100,10 +100,10 @@ const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
   [
     "rejects a built function that formula help would not list",
     (contract) => {
-      const formula = contract.functions.find((entry) => entry.canonical === "POW");
+      const formula = contract.functions.find((entry) => entry.canonical === "POWER");
       if (formula) formula.implementation = "parser-declared-target";
     },
-    "assist/inventory drift: missing POW",
+    "assist/inventory drift: missing POWER",
   ],
 ];
 
@@ -136,7 +136,7 @@ describe("formula capability contract", () => {
       [
         process.execPath,
         "--preload",
-        resolve(ROOT, "test-setup.ts"),
+        resolve(ROOT, "test/test-setup.ts"),
         resolve(ROOT, "scripts/formula-contract-probe.ts"),
       ],
       { cwd: ROOT, stdout: "pipe", stderr: "pipe" },

@@ -1,3 +1,15 @@
+// The Grid: `createGrid` and `GridImpl`, the object a host mounts in a DOM
+// element. It owns the element's DOM (scroller, sizer, canvas renderer or its
+// worker, overlays, sheet tabs, find bar, dialogs) and builds the controllers
+// that do the work: `DocumentController` (undo and redo), `InteractionSessions`
+// (pointer and keys), `ClipboardController`, `OverlayPainter`,
+// `ReadWindowController` (what each frame reads and paints) and the datasource
+// and geometry controllers. Edits go through the `SheetwriteStore` it was given,
+// or one it creates and then disposes with itself. Its states: booting (the
+// skeleton shows until the first frame is drawn), live, and destroyed
+// (`destroy` disposes everything its lifetime scope holds). Callers: hosts
+// through `createGrid`, the framework adapters and the shell.
+
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
 import type { AddonRegistry } from "./addons.js";
@@ -42,6 +54,7 @@ import { DatasourceController } from "./datasource-controller.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog-host.js";
 import type { DialogSurface } from "./dialog.js";
+import { DISPOSE } from "./dispose.js";
 import { DocumentController } from "./document-controller.js";
 import {
   admitTransactionResources,
@@ -59,6 +72,7 @@ import {
   loadEngine,
   onEngineFailure,
   type EngineOptions,
+  type EngineSource,
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
@@ -72,7 +86,8 @@ import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
 import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
-import { GeometryLayoutController, type SplitView } from "./geometry-layout-controller.js";
+import type { FreezeBars } from "./freeze-bars.js";
+import { GeometryLayoutController } from "./geometry-layout-controller.js";
 import {
   ZOOM_MIN,
   ZOOM_MAX,
@@ -87,12 +102,13 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
-import { InteractionSessions } from "./interaction-sessions.js";
+import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
 import type { LazyModule } from "./lazy-module.js";
 import { onPaintModuleLoaded } from "./lazy-paint.js";
 import {
   customEditorModule,
+  freezeBarsModule,
   notePopoverModule,
   objectLayerModule,
   preloadGridUi,
@@ -104,6 +120,7 @@ import {
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
+import { attachNoticeCenter } from "./notices.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
@@ -114,6 +131,7 @@ import {
   showChartElements,
   showFormatChart,
 } from "./panels/panel-loader.js";
+import type { PictureInput } from "./picture-input.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
@@ -137,6 +155,7 @@ import { registerGridDocument } from "./restore-commit.js";
 import type { CommandToolbar } from "./ribbon/command-toolbar.js";
 import { assertRibbonConfig, chromePlaceholder } from "./ribbon/ribbon-metrics.js";
 import type { Ribbon } from "./ribbon/ribbon.js";
+import { createRowSelection, type RowSelection, rowCheckWidth } from "./row-selection.js";
 import { registerSheetViews, type SavedSheetView, withSheetViews } from "./saved-sheet-views.js";
 import { FirstFailure, scheduleFrame, Scope, ScopeSlot } from "./scope.js";
 import { SearchController } from "./search-controller.js";
@@ -157,7 +176,12 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { storeEngine, storeGeneration } from "./store/engine-registry.js";
+import {
+  addedSheetId,
+  setDenseLoadProbe,
+  storeEngine,
+  storeGeneration,
+} from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -232,6 +256,8 @@ import type {
   GridOptions,
   GridPanel,
   GridPresentation,
+  InsertPictureOptions,
+  InsertPictureResult,
   ReplacePreview,
   ReplaceResult,
   SearchOptions,
@@ -239,6 +265,8 @@ import type {
   SelectionSummary,
   SheetLifecycleResult,
 } from "./types/grid.js";
+import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
+import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
@@ -251,8 +279,10 @@ import type {
   RemoteOperationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
+import type { GridViewState, ScrollPosition } from "./types/view-state.js";
 import type { XlsxWorkbookWarning } from "./types/xlsx.js";
 import { hasInputMessage } from "./validation-rule.js";
+import { ViewStateController } from "./view-state-controller.js";
 import { registerVisibleCells, type VisibleCells } from "./visible-cells.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 import { withWorkbookFont } from "./workbook-font.js";
@@ -356,6 +386,10 @@ const COMMAND_STATE_ACTIVITY_COMMANDS: readonly GridCommandName[] = [
 ];
 /** Bound synchronous command-state work; larger uniform selections report mixed conservatively. */
 const COMMAND_STATE_CELL_LIMIT = 4_096;
+/** A formatting command's activity bits over the selection: on in a cell, off in a cell, or both. */
+const ACTIVITY_ON = 1;
+const ACTIVITY_OFF = 2;
+const ACTIVITY_MIXED = ACTIVITY_ON | ACTIVITY_OFF;
 
 /** Column bands copied into a datasource failure; the full count goes beside them. */
 const MAX_DATASOURCE_ERROR_COLUMN_BANDS = 64;
@@ -517,8 +551,8 @@ export function adaptiveRowHeaderWidth(theme: Theme, data_row_count: number): nu
 export interface InitSheetwriteOptions {
   /** Which engine families load with the engine; see {@link EngineOptions}. */
   engine?: EngineOptions;
-  /** Explicit WASM bytes or location, for bundlers that cannot resolve the engine asset. */
-  source?: BufferSource | URL | string | Request | WebAssembly.Module;
+  /** WASM location or bytes for bundlers that miss the asset, or the whole engine compiled. */
+  source?: EngineSource;
   /**
    * Add-ons to install, in this order, after the engine loads. A name listed
    * twice rejects; a name installed by an earlier call is kept.
@@ -645,7 +679,7 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
 }
 
 /**
- * Creates and mounts an imperative Grid in the supplied host element.
+ * Creates a Grid and shows it in the element you pass.
  *
  * @example
  * ```ts
@@ -756,8 +790,27 @@ export class GridImpl implements Grid {
   private keymap: Keymap;
   /** The active sheet's zoom: its saved `Sheet.zoom` until zoomed here. */
   private zoom = 1;
-  /** Each sheet's zoom once it was zoomed in this grid; saves write it. */
-  private readonly sheet_zooms = new Map<SheetId, number>();
+  /** Each sheet's selection, scroll, split and zoom while another sheet shows. */
+  private readonly view_states = new ViewStateController({
+    geometry: () => this.geometry,
+    scroller: () => this.scroller,
+    activeSheet: () => this.active_sheet,
+    sheet: () => this.sheet(),
+    sheetById: (id) => this.sheet_by_id(id),
+    zoom: () => this.zoom,
+    toViewRow: (row) => this.to_view_row(row),
+    toDataRow: (row) => this.to_data_row(row),
+    nearestShownRow: (row, direction) => this.nearest_shown_row(row, direction),
+    selection: () => this.getSelection(),
+    activeCell: () => this.getActiveSheetCell(),
+    setActiveSheet: (id) => this.setActiveSheet(id),
+    setZoom: (zoom) => this.setZoom(zoom),
+    setSelection: (selection) => this.setSelection(selection),
+    scrolled: () => {
+      this.read_windows.noteViewportMoved();
+      this.schedule_render();
+    },
+  });
   private base_theme: Theme;
   /**
    * `base_theme` with the workbook default font as its font: what cells,
@@ -808,7 +861,7 @@ export class GridImpl implements Grid {
   private is_first_frame_held = false;
   private config: GridConfig | undefined;
   private readonly presentation: GridPresentation;
-  private readonly hyperlink_activation: "event-only" | "internal-navigation" | "disabled";
+  private readonly hyperlink_activation: NonNullable<GridOptions["hyperlinkActivation"]>;
   private toolbar_height = 0;
   private readonly viewport_el: HTMLDivElement;
   private readonly custom_renderers = new Map<string, CellRenderer>();
@@ -841,11 +894,16 @@ export class GridImpl implements Grid {
     "export-error": new Set(),
     "theme-change": new Set(),
     "chart-select": new Set(),
+    "picture-select": new Set(),
     "chart-activate": new Set(),
     "engine-failed": new Set(),
     "key-bindings-change": new Set(),
     "custom-lists-change": new Set(),
+    "row-selection-change": new Set(),
   };
+  /** `GridOptions.rowSelection`, which widens the gutter, and its column once made. */
+  private readonly row_selection_option: GridOptions["rowSelection"];
+  private row_selection: RowSelection | null = null;
 
   /** Which renderer actually constructed; set by `create_renderer`. */
   private active_renderer_kind: "canvas" | "worker" = "canvas";
@@ -877,21 +935,6 @@ export class GridImpl implements Grid {
   /** The `min_columns` option, as constructed or last set. */
   private min_columns: number | undefined;
   /**
-   * Each sheet's selection and scroll when another sheet became active, with
-   * its active cell as a sheet address, which a save writes, and its split's
-   * pane scrolls.
-   */
-  private readonly sheet_views = new Map<
-    SheetId,
-    {
-      selection: Selection | null;
-      active: CellAddress | null;
-      top: number;
-      left: number;
-      split: SplitView;
-    }
-  >();
-  /**
    * Each sheet's split once View › Split or a split bar changed it (null:
    * removed); a sheet not here shows the split it was loaded with. It is view
    * state, as in Excel: saves write it and no undo step records it.
@@ -899,6 +942,8 @@ export class GridImpl implements Grid {
   private readonly splits = new Map<SheetId, SheetSplit | null>();
   /** The split bars, in their own chunk, loaded the first time a sheet shows a split. */
   private split_bars: SplitBars | null = null;
+  /** The freeze bars' grips, from the lazy grid UI. */
+  private freeze_bars: FreezeBars | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
   private selection: SelectionModel;
@@ -960,6 +1005,13 @@ export class GridImpl implements Grid {
   private readonly object_layer_options: ObjectLayerOptions;
   /** The chart `selectChart` picked while the object layer's code was loading. */
   private pending_chart: string | null = null;
+  /** The picture `selectPicture` picked while the object layer's code was loading. */
+  private pending_picture: string | null = null;
+  /** Pictures' files, pastes and copies, once their code is here; it loads with the first. */
+  private picture_input: PictureInput | null = null;
+  private picture_input_load: Promise<PictureInput> | null = null;
+  /** Insert › Pictures' file picker, made on first use. */
+  private picture_picker: HTMLInputElement | null = null;
   private readonly panel_host: HTMLDivElement;
   /** The side panel's width, kept for every panel this grid opens. */
   private readonly panel_width: PanelWidth;
@@ -993,8 +1045,9 @@ export class GridImpl implements Grid {
     this.presentation = opts.presentation ?? "spreadsheet";
     this.hyperlink_activation =
       opts.hyperlinkActivation === undefined
-        ? "event-only"
-        : opts.hyperlinkActivation === "event-only" ||
+        ? "open"
+        : opts.hyperlinkActivation === "open" ||
+            opts.hyperlinkActivation === "event-only" ||
             opts.hyperlinkActivation === "internal-navigation" ||
             opts.hyperlinkActivation === "disabled"
           ? opts.hyperlinkActivation
@@ -1030,6 +1083,7 @@ export class GridImpl implements Grid {
     this.read_only = opts.readOnly ?? false;
     this.config = opts.config;
     this.overscan = opts.overscan ?? DEFAULT_OVERSCAN;
+    host.classList.add("sheetwrite");
     this.base_theme = { ...DEFAULT_THEME, ...resolveThemeFromCss(host), ...opts.theme };
 
     this.active_sheet = resolveActiveSheet(workbook.sheets, opts.workbook.activeSheet);
@@ -1038,9 +1092,9 @@ export class GridImpl implements Grid {
     this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    this.zoom = this.saved_zoom(this.active_sheet);
+    this.zoom = this.view_states.savedZoom(this.active_sheet);
+    this.row_selection_option = opts.rowSelection;
     this.theme = this.with_adaptive_gutter(
-      zoomed_theme(this.content_theme, this.zoom),
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
     );
 
@@ -1155,7 +1209,6 @@ export class GridImpl implements Grid {
           // Identifiers and numbers only: column keys are host text, and a wide
           // request can hold thousands of bands.
           const context = {
-            protocol: request.protocol,
             sheet: request.sheet,
             start: request.start,
             end: request.end,
@@ -1189,6 +1242,15 @@ export class GridImpl implements Grid {
         },
       },
       sheet.rowCount,
+    );
+    // A dense sheet holds a cell that waits for its page as empty; the
+    // controller knows it waits, so the store reports it as the grid shows it.
+    setDenseLoadProbe(
+      this.store,
+      (address) =>
+        address.sheet === this.active_sheet &&
+        storeEngine(this.store)?.isPaged(address.sheet) === false &&
+        this.datasource_controller.isUnloaded(address.col, address.row),
     );
 
     this.search_controller = new SearchController({
@@ -1248,8 +1310,10 @@ export class GridImpl implements Grid {
         this.validation_refused_notice(refused, warned);
       },
       onPasteRefused: (reason) => {
-        this.action_feedback.show(`Nothing was pasted: ${reason}`);
+        this.action_feedback.show(`Nothing was pasted: ${reason}`, "warning");
       },
+      pastePicture: async (image, token) =>
+        (await this.picture_inputs()).paste(image, token, this.picture_cell()),
       validationReads: () => storeEngine(this.store)?.validationReads,
       // Excel's cut moves, and its paste writes into, the rows a filter or
       // Hide Rows hides without a word; say so. Show them clears the filters
@@ -1265,6 +1329,7 @@ export class GridImpl implements Grid {
             : step === "paste"
               ? `This paste moved ${rows}.`
               : `This paste wrote into ${rows}. Paste Options › Paste into visible rows only skips them.`,
+          "info",
           {
             label: "Show them",
             run: () => {
@@ -1364,7 +1429,6 @@ export class GridImpl implements Grid {
     this.actions = this.build_actions();
 
     // host chrome: optional toolbar (top) + viewport (cells) + optional tab bar.
-    host.classList.add("sheetwrite");
     checkStylePart(host, "grid", "The grid");
     host.style.position = host.style.position || "relative";
     host.style.overflow = "hidden";
@@ -1374,7 +1438,16 @@ export class GridImpl implements Grid {
       host.setAttribute("aria-description", GRID_EXIT_HINT);
       this.lifetime.add(() => host.removeAttribute("aria-description"));
     }
-    this.action_feedback = attachActionFeedback(this, host, this.lifetime);
+    const notices = attachNoticeCenter(this, {
+      host,
+      lifetime: this.lifetime,
+      icons: () => this.config?.icons,
+      activeCell: () => this.selection.focusCell,
+      cellRect: (row, col) => this.cell_client_rect(row, col),
+      headerHeight: () => this.theme.headerHeight,
+      bottomInset: () => this.tab_bar_height,
+    });
+    this.action_feedback = attachActionFeedback(this, notices);
     first_frame_waiters.set(this, []);
     this.skeleton = host.querySelector<HTMLElement>(":scope > .sheetwrite-skeleton");
     this.lifetime.add(() => this.remove_skeleton());
@@ -1432,13 +1505,15 @@ export class GridImpl implements Grid {
     this.renderer = this.create_renderer(opts, this.viewport_el);
     this.renderer.setRenderers(this.custom_renderers);
 
-    this.interactions = new InteractionSessions({
+    const interaction_deps: InteractionDependencies = {
       host,
       scroller: this.scroller,
       viewportEl: this.viewport_el,
       geometry: this.geometry,
       grid: this,
       customEditors: this.custom_editors,
+      rowSelection: () => this.row_selection,
+      datePicker: opts.datePicker ?? true,
       highlightCells: (ranges) => this.highlightCells(ranges),
       columnHeader: (col) => this.column_header(col),
       toViewRow: (row) => this.to_view_row(row),
@@ -1565,6 +1640,7 @@ export class GridImpl implements Grid {
           return false;
         }
       },
+      hasHyperlink: (addr) => this.getHyperlink(addr) !== null,
       canActivateHyperlinks: this.hyperlink_activation !== "disabled",
       scheduleRender: () => this.schedule_render(),
       undo: () => this.undo(),
@@ -1584,7 +1660,8 @@ export class GridImpl implements Grid {
       },
       cancelCut: () => this.clipboard.cancelCut(),
       dialogs: this.dialog_host,
-    });
+    };
+    this.interactions = new InteractionSessions(interaction_deps);
 
     this.interactions.configureMenu(config);
 
@@ -1722,11 +1799,39 @@ export class GridImpl implements Grid {
       openPanel: (chart) => requestPanel(this, (panels) => panels.openChartPanel(this, chart)),
       onElements: (chart, anchor) => showChartElements(this, chart, anchor),
       onFormat: (chart) => showFormatChart(this, chart),
-      openMenu: (items, client_x, client_y) =>
-        this.interactions.openMenu(items, client_x, client_y),
+      openMenu: (items, client_x, client_y, opening) =>
+        this.interactions.openMenu(items, client_x, client_y, opening),
       isHistoryShortcut: (event) => {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
+      },
+      pictureClipboardKey: (event, picture) => {
+        const action = this.keymap.action(event);
+        if (action === "copy" || action === "cut") {
+          this.run_keyboard_clipboard(this.copy_picture(picture, action === "cut"));
+        } else if (action === "paste") {
+          this.run_keyboard_clipboard(this.clipboard.paste());
+        } else return false;
+        return true;
+      },
+      pictures: () => this.sheet_by_id(this.active_sheet)?.pictures ?? [],
+      media: (id) => this.store.getWorkbook().media?.find((entry) => entry.id === id),
+      setPicture: (picture) => this.setPicture(picture, this.active_sheet),
+      removePicture: (id) => this.removePicture(id, this.active_sheet),
+      pictureMenu: (id) => ({
+        editable: () => !this.read_only,
+        arrange: (to) => this.arrangePicture(id, to, this.active_sheet),
+        editAltText: () => this.editPictureAltText(id),
+        remove: () => {
+          this.removePicture(id, this.active_sheet);
+          // As Delete chart: the frame the menu would refocus is gone.
+          this.host.focus({ preventScroll: true });
+        },
+      }),
+      onSelectPicture: (picture) => {
+        // Copy writes the clipboard inside the key's gesture, so its code is here first.
+        if (picture) void this.picture_inputs();
+        for (const fn of this.listeners["picture-select"]) fn(picture);
       },
     };
     // The grid emits no selection at construction; start from the real one so
@@ -1747,9 +1852,11 @@ export class GridImpl implements Grid {
       focusCell: () => this.selection.focusCell,
       descriptionAt: (row, col) => this.cell_description(row, col),
       selection: () => this.selection.toSelection(this.active_sheet),
+      rowSelection: () => this.row_selection,
     });
 
     this.read_windows = new ReadWindowController({
+      rowChecks: (rows) => this.row_selection?.checks(rows),
       // Under a filter or hidden rows the headers show sheet row numbers, as in
       // Excel; a view sort keeps view positions, as rows have no order to keep.
       rowNumbers: (rows) => {
@@ -1829,6 +1936,12 @@ export class GridImpl implements Grid {
       regionStyles: () => this.region_styles_window(),
       previewWindow: () => this.format_preview,
     });
+    this.row_selection = createRowSelection(opts.rowSelection, interaction_deps, {
+      listeners: this.listeners["row-selection-change"],
+      menu: this.interactions,
+      readWindows: this.read_windows,
+      mirror: this.aria_mirror,
+    });
 
     // With their code here (a page that has preloaded it), the lazy parts are
     // made at once, as when they were part of the first load.
@@ -1841,6 +1954,20 @@ export class GridImpl implements Grid {
     this.apply_layout();
     this.scroller.addEventListener("scroll", this.on_scroll, {
       passive: true,
+      signal: this.lifetime.signal,
+    });
+    // Image files dropped on the cells become pictures where they drop.
+    this.scroller.addEventListener(
+      "dragover",
+      (event) => {
+        if (!this.takes_picture_drop(event)) return;
+        // Taking the drag shows the copy cursor and keeps the browser from opening the file.
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      },
+      { signal: this.lifetime.signal },
+    );
+    this.scroller.addEventListener("drop", (event) => this.drop_pictures(event), {
       signal: this.lifetime.signal,
     });
 
@@ -2005,6 +2132,7 @@ export class GridImpl implements Grid {
       this.notes?.refresh();
     }
 
+    this.row_selection?.applyOps(event.transaction.patches);
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
@@ -2478,7 +2606,23 @@ export class GridImpl implements Grid {
       this.object_layer = layer;
       layer.sync();
       if (this.pending_chart !== null) layer.select(this.pending_chart);
+      if (this.pending_picture !== null) layer.selectPicture(this.pending_picture);
       this.pending_chart = null;
+      this.pending_picture = null;
+      this.schedule_render();
+    }
+    const freeze = freezeBarsModule.loaded;
+    if (freeze && !this.freeze_bars) {
+      this.freeze_bars = new freeze.FreezeBars({
+        viewport: this.viewport_el,
+        scroller: this.scroller,
+        geometry: this.geometry,
+        grid: this.host,
+        theme: () => this.theme,
+        canFreeze: () => !this.read_only && !this.geometry.split() && !isDashboard(this.sheet()),
+        setFrozen: (rows, cols) => this.setFrozen(rows, cols),
+      });
+      this.lifetime.add(() => this.freeze_bars?.destroy());
       this.schedule_render();
     }
     const tabs = sheetTabsModule.loaded;
@@ -2495,7 +2639,8 @@ export class GridImpl implements Grid {
     if (this.object_layer) this.object_layer.sync();
     else if (
       this.object_layer_options.charts().length > 0 ||
-      this.object_layer_options.slicers().length > 0
+      this.object_layer_options.slicers().length > 0 ||
+      this.object_layer_options.pictures().length > 0
     ) {
       this.load_lazy_ui(objectLayerModule);
     }
@@ -2733,9 +2878,12 @@ export class GridImpl implements Grid {
     this.read_windows.noteViewportMoved();
   }
 
-  /** The gutter tracks the active sheet's digit count; identity when unchanged. */
-  private with_adaptive_gutter(theme: Theme, row_count: number): Theme {
-    const row_header_width = adaptiveRowHeaderWidth(theme, row_count);
+  /** The zoomed theme, its gutter fitting the digit count and the row selection column. */
+  private with_adaptive_gutter(row_count: number): Theme {
+    const theme = zoomed_theme(this.content_theme, this.zoom);
+    const row_header_width =
+      adaptiveRowHeaderWidth(theme, row_count) +
+      rowCheckWidth(this.row_selection_option, this.zoom);
     return row_header_width === theme.rowHeaderWidth
       ? theme
       : { ...theme, rowHeaderWidth: row_header_width };
@@ -2747,8 +2895,8 @@ export class GridImpl implements Grid {
     );
     this.datasource_controller.resize(this.sheet().rowCount);
     // Row-count changes can grow the row-number gutter (e.g. crossing 1M rows).
-    const adjusted = this.with_adaptive_gutter(this.theme, this.sheet().rowCount);
-    if (adjusted !== this.theme) {
+    const adjusted = this.with_adaptive_gutter(this.sheet().rowCount);
+    if (adjusted.rowHeaderWidth !== this.theme.rowHeaderWidth) {
       this.theme = adjusted;
       this.renderer.setTheme(this.theme);
       this.dom_overlay.setTheme(this.theme);
@@ -3009,7 +3157,7 @@ export class GridImpl implements Grid {
       start: { row, col },
       end: { row, col },
     }));
-    this.action_feedback.show(parts.join(" "), {
+    this.action_feedback.show(parts.join(" "), "warning", {
       label: "Select them",
       run: () => this.setSelection({ kind: "multi", ranges }),
     });
@@ -3060,6 +3208,7 @@ export class GridImpl implements Grid {
     else if (this.sheet().notes?.length) this.load_lazy_ui(notePopoverModule);
     this.object_layer?.place(content_top, scroll_left);
     this.sync_split_bars();
+    this.freeze_bars?.sync();
   }
 
   /** A view cell, resolved to its merge anchor, with the data address its note lives at. */
@@ -3234,6 +3383,7 @@ export class GridImpl implements Grid {
       this.last_selection_key = selection_key;
       this.object_layer?.select(null);
       this.pending_chart = null;
+      this.pending_picture = null;
     }
 
     const focus = this.selection.focusCell;
@@ -3836,21 +3986,14 @@ export class GridImpl implements Grid {
       return;
 
     if (reset) {
-      this.sheet_views.clear();
-      this.sheet_zooms.clear();
+      this.view_states.clear();
       this.splits.clear();
-    } else {
+    } else if (this.sheet_by_id(this.active_sheet)) {
       // The split keeps its trailing pane's top-left cell, which a save writes.
       // A sheet that was just removed keeps nothing.
-      const split = this.sheet_by_id(this.active_sheet) ? this.geometry.split() : null;
+      const split = this.geometry.split();
       if (split) this.splits.set(this.active_sheet, this.with_top_left_cell(split));
-      this.sheet_views.set(this.active_sheet, {
-        selection: this.getSelection(),
-        active: this.getActiveSheetCell(),
-        top: this.scroller.scrollTop,
-        left: this.scroll_left(),
-        split: this.geometry.splitView,
-      });
+      this.view_states.leave(this.geometry.splitView);
     }
 
     this.interactions.reconcile("sheet");
@@ -3863,7 +4006,7 @@ export class GridImpl implements Grid {
     this.active_sheet_cache = null;
     const sheet = this.sheet();
     // Each sheet shows at its own zoom, as in Excel.
-    const zoom = this.saved_zoom(id);
+    const zoom = this.view_states.savedZoom(id);
     if (zoom !== this.zoom) {
       this.zoom = zoom;
       this.apply_zoomed_theme();
@@ -3876,26 +4019,16 @@ export class GridImpl implements Grid {
     this.selection = new SelectionModel(this.geometry.rowCount, this.first_col(), this.last_col());
     this.datasource_controller.reset(sheet.rowCount);
 
-    // As in Excel, a sheet shows the selection and scroll it was left with;
-    // a sheet shown for the first time opens on its saved active cell.
-    const view = this.sheet_views.get(id);
-    const first_cell = this.start_selection();
-    this.selection.set(view ? view.selection : first_cell);
-    // Rows or columns removed while the sheet was away can leave the old active cell outside it.
-    const focus = this.selection.focusCell;
-    if (focus && (focus.row >= this.geometry.rowCount || focus.col > this.last_col())) {
-      this.selection.set(first_cell);
-    }
-    this.geometry.splitView = view?.split ?? {
-      top: 0,
-      left: 0,
-      leadRowActive: false,
-      leadColumnActive: false,
-    };
+    // As in Excel, a sheet shows the selection and scroll it was left with (see
+    // `viewSelection`); a sheet shown for the first time opens on its saved active cell.
+    const view = this.view_states.views.get(id);
+    this.selection.set(
+      view ? this.view_states.viewSelection(view.selection) : this.start_selection(),
+    );
+    this.geometry.splitView = this.view_states.split(id);
     this.geometry.paneVersion += 1;
     this.sync_direction();
-    this.scroller.scrollTop = view?.top ?? 0;
-    this.geometry.setScrollLeft(this.scroller, view?.left ?? 0);
+    this.view_states.scrollTo(view?.scroll);
     this.read_windows.noteViewportMoved();
 
     this.sync_objects();
@@ -3956,7 +4089,7 @@ export class GridImpl implements Grid {
    */
   private saved_views(): Map<SheetId, SavedSheetView> {
     const views = new Map<SheetId, SavedSheetView>();
-    for (const [id, view] of this.sheet_views) {
+    for (const [id, view] of this.view_states.views) {
       views.set(id, { activeCell: view.active ?? undefined, split: this.splits.get(id) });
     }
     const split = this.geometry.split();
@@ -3964,14 +4097,24 @@ export class GridImpl implements Grid {
       activeCell: this.getActiveSheetCell() ?? undefined,
       split: split ? this.with_top_left_cell(split) : this.splits.get(this.active_sheet),
     });
-    for (const [id, zoom] of this.sheet_zooms) views.set(id, { ...views.get(id), zoom });
+    for (const [id, zoom] of this.view_states.zooms) views.set(id, { ...views.get(id), zoom });
     return views;
   }
 
-  /** The zoom `id` shows at: the one it was zoomed to here, else the one it was saved with. */
-  private saved_zoom(id: SheetId): number {
-    const saved = this.store.getWorkbook().sheets.find((sheet) => sheet.id === id)?.zoom;
-    return this.sheet_zooms.get(id) ?? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, saved ?? 1));
+  getScrollPosition(): ScrollPosition {
+    return this.view_states.scrollPosition();
+  }
+
+  setScrollPosition(position: ScrollPosition): void {
+    this.view_states.setScrollPosition(position);
+  }
+
+  getViewState(): GridViewState {
+    return this.view_states.viewState();
+  }
+
+  restoreViewState(state: GridViewState): void {
+    this.view_states.restore(state);
   }
 
   /** `split` with its trailing pane's top-left cell where the scroller is now, in sheet rows. */
@@ -4161,6 +4304,14 @@ export class GridImpl implements Grid {
     return this.interactions.cellMode;
   }
 
+  notify(options: NoticeOptions): Notice {
+    return this.action_feedback.notices.notify(options);
+  }
+
+  progress(options: ProgressOptions): ProgressTask {
+    return this.action_feedback.notices.progress(options);
+  }
+
   setSelection(sel: Selection | null): void {
     // The host's selection replaces a hidden active cell, an empty one too.
     this.hidden_active = null;
@@ -4266,13 +4417,11 @@ export class GridImpl implements Grid {
       ({ FindBar: FindBarClass }) => {
         if (build.closed) return;
         if (!this.find_bar) {
-          const find_bar = new FindBarClass(
-            this.host,
-            this.base_theme,
-            this,
-            this.read_only,
-            this.config?.icons,
-          );
+          const find_bar = new FindBarClass(this.host, this.base_theme, this, {
+            readOnly: this.read_only,
+            icons: this.config?.icons,
+            session: this.search_controller,
+          });
           this.find_bar = find_bar;
           build.add(() => {
             find_bar.destroy();
@@ -4356,7 +4505,7 @@ export class GridImpl implements Grid {
       commit: (op) => this.document.commit([op], "structure"),
       setColumnFilter: (table_id, col, filter) =>
         setColumnFilterIn(this.auto_filter(), table_id, col, filter),
-      feedback: (message) => this.action_feedback.show(message),
+      feedback: (message) => this.action_feedback.show(message, "warning"),
       anchor: (row, col) => {
         const view_row = this.to_view_row(row);
         return view_row === null ? null : this.cell_client_rect(view_row, col);
@@ -4912,7 +5061,7 @@ export class GridImpl implements Grid {
     view.left *= ratio;
     this.geometry.paneVersion += 1;
     this.zoom = next;
-    this.sheet_zooms.set(this.active_sheet, next);
+    this.view_states.zooms.set(this.active_sheet, next);
     this.apply_zoomed_theme();
     if (top_left) {
       this.scroll_to_top_left_cell(top_left);
@@ -4932,10 +5081,7 @@ export class GridImpl implements Grid {
    */
   private apply_zoomed_theme(): void {
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
-    this.theme = this.with_adaptive_gutter(
-      zoomed_theme(this.content_theme, this.zoom),
-      this.sheet().rowCount,
-    );
+    this.theme = this.with_adaptive_gutter(this.sheet().rowCount);
     this.renderer.setTheme(this.theme);
     this.dom_overlay.setTheme(this.theme);
     this.object_layer?.setTheme(this.theme);
@@ -5130,10 +5276,7 @@ export class GridImpl implements Grid {
   }
 
   addSheet(input: AddSheetInput): SheetLifecycleResult {
-    const used = new Set(this.store.getWorkbook().sheets.map((sheet) => sheet.id));
-    let id = input.id?.trim() || "sheet";
-    let suffix = 2;
-    while (used.has(id)) id = `${input.id?.trim() || "sheet"}-${suffix++}`;
+    const id = addedSheetId(this.store, input.id);
     const columns = input.columns?.map((column) => ({ ...column })) ?? [
       { key: "a", header: "A", width: DEFAULT_COL_WIDTH, type: "general" as const },
     ];
@@ -5188,7 +5331,7 @@ export class GridImpl implements Grid {
 
   copySheet(id: SheetId, options: { index?: number; name?: string } = {}): SheetLifecycleResult {
     const plan = planSheetCopy(
-      this.store.getWorkbook(),
+      this.store,
       (sheet) => this.document.snapshotSheet(sheet),
       id,
       options,
@@ -5275,16 +5418,48 @@ export class GridImpl implements Grid {
     const hyperlink = hyperlinkAt(this.store.getWorkbook(), addr);
     if (!hyperlink) return false;
     const target = resolveHyperlinkTarget(this.store.getWorkbook(), hyperlink.target);
-    for (const listener of this.listeners["hyperlink-activate"]) {
-      listener({ address: { ...addr }, hyperlink, target });
+    let is_prevented = false;
+    const event = {
+      address: { ...addr },
+      hyperlink,
+      target,
+      get defaultPrevented() {
+        return is_prevented;
+      },
+      preventDefault: () => {
+        is_prevented = true;
+      },
+    };
+    for (const listener of this.listeners["hyperlink-activate"]) listener(event);
+
+    if (is_prevented || this.hyperlink_activation === "event-only") return true;
+    if (target.kind === "external") {
+      // `target` was revalidated above, so only an `http:`, `https:` or `mailto:` URL
+      // reaches the browser; the new tab gets no handle back to this page.
+      if (this.hyperlink_activation === "open") {
+        this.host.ownerDocument.defaultView?.open(target.href, "_blank", "noopener,noreferrer");
+      }
+      return true;
     }
-    if (target.kind === "internal" && this.hyperlink_activation === "internal-navigation") {
-      // The link names a sheet row; a filter or view sort may show it at
-      // another view row, or not at all.
-      const { address } = target;
-      if (address.sheet !== this.active_sheet) this.setActiveSheet(address.sheet);
-      const row = this.to_view_row(address.row);
-      if (row !== null) this.scrollToCell({ ...address, row });
+
+    // As in Excel, the link's cells are selected. `goToCell` selects the first
+    // one, scrolled into view and in view rows, or nothing when its row is
+    // hidden; a range is selected whole when the view shows its rows together.
+    if (!this.goToCell(target.address) || hyperlink.target.kind !== "internal") return true;
+    const { start, end } = hyperlink.target.range;
+    const first = this.to_view_row(start.row);
+    const last = this.to_view_row(end.row);
+    if (
+      (end.row !== start.row || end.col !== start.col) &&
+      first !== null &&
+      last !== null &&
+      last - first === end.row - start.row
+    ) {
+      const sheet = target.address.sheet;
+      this.setSelection({
+        kind: "range",
+        range: { sheet, start: { row: first, col: start.col }, end: { row: last, col: end.col } },
+      });
     }
     return true;
   }
@@ -5417,6 +5592,108 @@ export class GridImpl implements Grid {
     return this.pending_chart === null
       ? null
       : { sheet: this.active_sheet, id: this.pending_chart };
+  }
+
+  getPictures(sheet: SheetId = this.active_sheet): readonly SheetPicture[] {
+    return structuredClone(this.sheet_by_id(sheet)?.pictures ?? []);
+  }
+
+  setPicture(picture: SheetPicture, sheet: SheetId = this.active_sheet): ApplyTransactionResult {
+    return this.document.commit(
+      [{ op: "setPicture", sheet, picture: structuredClone(picture) }],
+      "api",
+    );
+  }
+
+  removePicture(id: string, sheet: SheetId = this.active_sheet): ApplyTransactionResult {
+    return this.document.commit([{ op: "removePicture", sheet, id }], "api");
+  }
+
+  arrangePicture(
+    id: string,
+    to: "front" | "back",
+    sheet: SheetId = this.active_sheet,
+  ): ApplyTransactionResult {
+    const pictures = this.sheet_by_id(sheet)?.pictures ?? [];
+    const picture = pictures.find((entry) => entry.id === id);
+    const index = to === "front" ? pictures.length - 1 : 0;
+    // A picture already there, or none, is a change of nothing.
+    const operations: DocumentOp[] =
+      picture && pictures[index] !== picture ? [{ op: "setPicture", sheet, picture, index }] : [];
+    return this.document.commit(operations, "api");
+  }
+
+  editPictureAltText(id?: string): void {
+    if (this.read_only) return;
+    const sheet = this.active_sheet;
+    const target = id ?? this.getSelectedPicture()?.id;
+    const picture = this.sheet_by_id(sheet)?.pictures?.find((entry) => entry.id === target);
+    if (!picture) return;
+    void this.open_dialog(import("./picture-alt-text.js"), async (module, host) => {
+      const chosen = await module.altTextDialog(host, picture);
+      // The picture may have changed or gone while the dialog was open.
+      const current = this.sheet_by_id(sheet)?.pictures?.find((entry) => entry.id === picture.id);
+      if (!chosen || !current || this.read_only) return null;
+      const { altText: _alt_text, decorative: _decorative, ...rest } = current;
+      const next: SheetPicture = {
+        ...rest,
+        ...(chosen.altText ? { altText: chosen.altText } : {}),
+        ...(chosen.decorative ? { decorative: true } : {}),
+      };
+      return this.setPicture(next, sheet);
+    });
+  }
+
+  async insertPicture(
+    source: Blob | ArrayBuffer | Uint8Array,
+    options: InsertPictureOptions = {},
+  ): Promise<InsertPictureResult> {
+    // A chunk of its own: a grid that never inserts a picture never downloads the checks.
+    const pictures = await import("./picture-import.js");
+    const focus = this.selection.focusCell;
+    const at = options.at ??
+      (focus && { sheet: this.active_sheet, row: this.to_data_row(focus.row), col: focus.col }) ??
+      this.hidden_active ?? { sheet: this.active_sheet, row: 0, col: 0 };
+    // `theme` is scaled by the zoom, as the scroller's box is.
+    const visible = {
+      width: (this.scroller.clientWidth - this.theme.rowHeaderWidth) / this.zoom,
+      height: (this.scroller.clientHeight - this.theme.headerHeight) / this.zoom,
+    };
+    const { media, picture } = await pictures.planPictureInsert(source, {
+      ...options,
+      at,
+      pictures: this.sheet_by_id(at.sheet)?.pictures,
+      visible,
+    });
+    const result = this.document.commit(
+      [
+        { op: "addMedia", media },
+        { op: "setPicture", sheet: at.sheet, picture },
+      ],
+      "api",
+    );
+    if (result.status === "applied" && at.sheet === this.active_sheet) {
+      this.selectPicture(picture.id);
+    }
+    return { ...result, picture: { sheet: at.sheet, id: picture.id } };
+  }
+
+  selectPicture(id: string | null, sheet: SheetId = this.active_sheet): void {
+    if (id !== null && sheet !== this.active_sheet) this.setActiveSheet(sheet);
+    // Pictures on other sheets are never selected, so there is nothing to deselect there.
+    if (sheet !== this.active_sheet) return;
+    if (this.object_layer) this.object_layer.selectPicture(id);
+    else {
+      this.pending_picture = id;
+      if (id !== null) this.load_lazy_ui(objectLayerModule);
+    }
+  }
+
+  getSelectedPicture(): PictureRef | null {
+    if (this.object_layer) return this.object_layer.selectedPicture;
+    return this.pending_picture === null
+      ? null
+      : { sheet: this.active_sheet, id: this.pending_picture };
   }
 
   openPanel(panel: GridPanel | null): void {
@@ -5810,26 +6087,16 @@ export class GridImpl implements Grid {
       clearFilters: () => clearFilters(this.auto_filter()),
       reapplyFilter: () => reapplyFilter(this.auto_filter()),
       filterBySelection: () => filterBySelection(this.auto_filter()),
-      copy: () => this.clipboard.copy(),
-      cut: () => this.clipboard.cut(),
+      copy: () => this.copy_selection(false),
+      cut: () => this.copy_selection(true),
       paste: () => this.clipboard.paste(),
+      insertPictures: () => this.pick_pictures(),
       pasteValues: () => this.clipboard.pasteValues(),
       pasteSpecial: (options) => this.clipboard.pasteSpecial(options),
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
       clearContents: () => this.clear_selection(),
-      exportCsv: (filename) => {
-        try {
-          this.exportCsv(filename ?? "sheetwrite.csv");
-        } catch (error) {
-          this.emit_export_error(error, "csv");
-        }
-      },
-      // Resolves when the download is handed to the browser; never rejects,
-      // because a failure is reported once through `export-error`.
-      exportXlsx: (filename) =>
-        this.exportXlsx(filename ?? "sheetwrite.xlsx").catch((error: unknown) => {
-          this.emit_export_error(error, "xlsx");
-        }),
+      exportCsv: (filename) => void this.export_file("csv", filename ?? "sheetwrite.csv"),
+      exportXlsx: (filename) => this.export_file("xlsx", filename ?? "sheetwrite.xlsx"),
       importXlsx: async () => {
         // File selection is optional chrome, not part of initial grid delivery.
         const { pickXlsxWorkbook: pick_xlsx_workbook } = await import("./workbook-io.js");
@@ -6099,7 +6366,8 @@ export class GridImpl implements Grid {
     const activity = summary?.[command] ?? 0;
     return {
       disabled,
-      activity: activity === 3 ? "mixed" : activity === 1 ? "active" : "inactive",
+      activity:
+        activity === ACTIVITY_MIXED ? "mixed" : activity === ACTIVITY_ON ? "active" : "inactive",
     };
   }
 
@@ -6121,13 +6389,15 @@ export class GridImpl implements Grid {
     });
 
     if (cell_count > COMMAND_STATE_CELL_LIMIT) {
-      for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) summary[command] = 3;
+      for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) summary[command] = ACTIVITY_MIXED;
       return summary;
     }
 
     const add = (style: CellStyle, column: Column): void => {
       for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) {
-        const bit = formatting_command_active(command, style, column.cellStyle) ? 1 : 2;
+        const bit = formatting_command_active(command, style, column.cellStyle)
+          ? ACTIVITY_ON
+          : ACTIVITY_OFF;
         summary[command] = (summary[command] ?? 0) | bit;
       }
     };
@@ -6355,6 +6625,22 @@ export class GridImpl implements Grid {
     return [...(this.sheet().hiddenRows ?? [])].sort((a, b) => a - b);
   }
 
+  getSelectedRows(sheet?: SheetId): number[] {
+    return this.row_selection?.selectedRows(sheet) ?? [];
+  }
+
+  setSelectedRows(rows: readonly number[], sheet?: SheetId): void {
+    this.row_selection?.setSelectedRows(rows, sheet);
+  }
+
+  selectAllRows(options?: { visibleOnly?: boolean }): void {
+    this.row_selection?.selectAllRows(options);
+  }
+
+  clearRowSelection(): void {
+    this.row_selection?.clear();
+  }
+
   canPasteVisibleRows(): boolean {
     return this.clipboard.canPasteShownRows;
   }
@@ -6562,13 +6848,24 @@ export class GridImpl implements Grid {
     this.queue_command_state_change();
   }
 
-  private emit_export_error(error: unknown, format: "csv" | "xlsx"): void {
-    if (this.lifetime.closed) return;
-    const operation = format === "csv" ? "delimited-export" : "xlsx-export";
-    const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
-    this.action_feedback.show(`Export failed: ${failure.message} Try again.`);
-    for (const listener of this.listeners["export-error"]) {
-      listener({ format, error: failure });
+  /**
+   * The export commands. Resolves when the download is handed to the browser;
+   * never rejects: a failure is reported once, through `export-error` and a
+   * notice with Try again.
+   */
+  private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
+    try {
+      if (format === "csv") this.exportCsv(filename);
+      else await this.exportXlsx(filename);
+    } catch (error) {
+      if (this.lifetime.closed) return;
+      const operation = format === "csv" ? "delimited-export" : "xlsx-export";
+      const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
+      this.action_feedback.show(`Export failed: ${failure.message}`, "error", {
+        label: "Try again",
+        run: () => void this.export_file(format, filename),
+      });
+      for (const listener of this.listeners["export-error"]) listener({ format, error: failure });
     }
   }
 
@@ -6644,16 +6941,121 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * A clipboard shortcut has no caller to await it. Its outcomes need no
-   * message (the shortcut itself is the fallback the menu messages suggest),
-   * but a failure is a bug: tell the user, and let the error reach the host.
+   * A clipboard shortcut, a drop or a picked file has no caller to await it.
+   * Its outcomes need no message (the shortcut itself is the fallback the
+   * menu messages suggest), but a failure is a bug: tell the user, and let
+   * the error reach the host.
    */
-  private run_keyboard_clipboard(action: Promise<ClipboardOutcome>): void {
+  private run_keyboard_clipboard(action: Promise<unknown>): void {
     void action.then(undefined, (error: unknown) => {
       if (this.lifetime.closed) return;
       this.action_feedback.show(`The command did not finish: ${errorDetail(error)}`);
       throw error;
     });
+  }
+
+  /** The picture code, made on first use; Copy uses it at once once it is here. */
+  private picture_inputs(): Promise<PictureInput> {
+    this.picture_input_load ??= import("./picture-input.js").then(({ PictureInput }) => {
+      this.picture_input = new PictureInput({
+        readOnly: () => this.read_only,
+        pictures: (sheet) => this.sheet_by_id(sheet)?.pictures,
+        media: (id) => this.store.getWorkbook().media?.find((entry) => entry.id === id),
+        insert: (source, options) => this.insertPicture(source, options),
+        pictureSize: (picture) => this.object_layer?.pictureSize(picture) ?? null,
+        anchorAt: (picture, at, size) =>
+          this.object_layer?.pictureAnchorAt(picture, at, size) ?? null,
+        commit: (operations) => this.document.commit(operations, "api"),
+        select: (ref) => this.selectPicture(ref.id, ref.sheet),
+        show: (message) => this.action_feedback.show(message),
+      });
+      return this.picture_input;
+    });
+    return this.picture_input_load;
+  }
+
+  /** Where a pasted or picked picture goes: the active cell. */
+  private picture_cell(): CellAddress {
+    return this.getActiveSheetCell() ?? { sheet: this.active_sheet, row: 0, col: 0 };
+  }
+
+  /** Copy or Cut: the selected picture when there is one, else the cells. */
+  private copy_selection(cut: boolean): Promise<ClipboardOutcome> {
+    const picture = this.getSelectedPicture();
+    if (picture) return this.copy_picture(picture, cut);
+    return cut ? this.clipboard.cut() : this.clipboard.copy();
+  }
+
+  private copy_picture(picture: PictureRef, cut: boolean): Promise<ClipboardOutcome> {
+    // A copy of anything else ends a cut, as in Excel.
+    this.clipboard.cancelCut();
+    // Called at once when the code is here, the clipboard write keeps the gesture.
+    if (this.picture_input) return this.picture_input.copy(picture, cut);
+    return this.picture_inputs().then((input) => input.copy(picture, cut));
+  }
+
+  /** Insert › Pictures: the file picker, then each chosen image at the active cell. */
+  private pick_pictures(): void {
+    if (this.read_only) return;
+    let picker = this.picture_picker;
+    if (!picker) {
+      const input = h("input", {
+        type: "file",
+        accept: "image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml,.svg",
+        multiple: true,
+        hidden: true,
+      });
+      input.addEventListener("change", () => {
+        const files = [...(input.files ?? [])];
+        // Picking the same file again must fire `change` again.
+        input.value = "";
+        const at = this.picture_cell();
+        this.run_keyboard_clipboard(
+          this.picture_inputs().then((pictures) => pictures.insertFiles(files, at)),
+        );
+      });
+      this.host.append(input);
+      picker = this.picture_picker = input;
+    }
+    picker.click();
+  }
+
+  /** Whether a drag over the cells carries files a writable grid takes as pictures. */
+  private takes_picture_drop(event: DragEvent): boolean {
+    return (
+      !this.read_only &&
+      (event.dataTransfer?.types.includes("Files") ?? false) &&
+      this.interactions.cellAtPointer(event.clientX, event.clientY) !== null
+    );
+  }
+
+  /**
+   * Insert the image files of a drop as pictures, the first with its corner
+   * where it dropped. Other files are ignored, as Excel ignores them.
+   */
+  private drop_pictures(event: DragEvent): void {
+    if (!this.takes_picture_drop(event)) return;
+    event.preventDefault();
+    const files = [...(event.dataTransfer?.files ?? [])].filter(
+      (file) => file.type.startsWith("image/") || file.name.toLowerCase().endsWith(".svg"),
+    );
+    const cell = this.interactions.cellAtPointer(event.clientX, event.clientY);
+    if (files.length === 0 || !cell) return;
+    const viewport = this.viewport_el.getBoundingClientRect();
+    const box = this.screen_rect(
+      cell.row,
+      cell.col,
+      this.geometry.toContent(this.scroller.scrollTop),
+      this.scroll_left(),
+    );
+    const at = { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col };
+    const offset = {
+      x: Math.max(0, (this.geometry.viewportX(event.clientX, viewport) - box.x) / this.zoom),
+      y: Math.max(0, (event.clientY - viewport.top - box.y) / this.zoom),
+    };
+    this.run_keyboard_clipboard(
+      this.picture_inputs().then((pictures) => pictures.insertFiles(files, at, offset)),
+    );
   }
 
   /** Opens the history panel or its Save Version form; the history add-on sets it. */
@@ -6694,6 +7096,10 @@ export class GridImpl implements Grid {
     this.lifetime.add(() => dashboard.dispose());
   }
 
+  [DISPOSE](): void {
+    this.destroy();
+  }
+
   /**
    * Closing the root scope first aborts every running operation and frees the
    * chrome, panels and timers it owns. The grid's own parts follow in a fixed
@@ -6707,6 +7113,7 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
+    cleanup(() => setDenseLoadProbe(this.store, undefined));
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());
@@ -6857,6 +7264,9 @@ function annotates_sheet(patch: DocumentOp): boolean {
     case "removeChart":
     case "setSlicer":
     case "removeSlicer":
+    case "addMedia":
+    case "setPicture":
+    case "removePicture":
       return true;
     default:
       return false;

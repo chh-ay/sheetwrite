@@ -5,6 +5,7 @@
   "core-paths-results.json": "scripts/docs-performance.ts",
   "data-results.json": "scripts/docs-performance.ts",
   "data-results.md": "bench/README.md",
+  "develop/": "bench/README.md",
   "engine-comparison/linux/": "scripts/docs-performance.ts",
   "formula-rebaseline-gate.json": {
     "reader": "bench/src/formula-artifact.ts",
@@ -12,6 +13,7 @@
   },
   "formula-regression-raw.json": "bench/test/matched-formula-evidence.test.ts",
   "formula-regression-results.json": "bench/test/matched-formula-evidence.test.ts",
+  "formula-primary-results.json": "scripts/docs-performance.ts",
   "formula-results.json": "scripts/docs-performance.ts",
   "interaction-results.json": "docs/src/showcases/scenarios/scale.ts",
   "machines/mac/": "scripts/perf-figures.ts",
@@ -27,6 +29,14 @@
     "names": "baseline-results-dir"
   },
   "releases/0.7.0/": {
+    "reader": "bench/src/release-comparison.ts",
+    "names": "relocatedArtifacts"
+  },
+  "releases/0.7.4/": {
+    "reader": "bench/src/release-comparison.ts",
+    "names": "baseline-results-dir"
+  },
+  "releases/0.8.0/": {
     "reader": "bench/src/release-comparison.ts",
     "names": "relocatedArtifacts"
   },

@@ -4,9 +4,12 @@ import type {
   ChartDefinition,
   ChartKind,
   ChartLine,
+  ChartLiteral,
   ChartRange,
   ChartSeries,
+  ChartSource,
   DocumentValidationResult,
+  SheetPicture,
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -19,7 +22,9 @@ import {
   CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
+  isChartLiteral,
   labelToCol,
+  MAX_CHART_POINTS,
   sheetNameKey,
 } from "@sheetwrite/core/codec";
 
@@ -40,13 +45,8 @@ import {
   readShape,
   readText,
 } from "./chart-format-xml.js";
-import {
-  CHART_NAMESPACES,
-  DEFAULT_COLUMN_PIXELS,
-  DEFAULT_ROW_PIXELS,
-  EMU_PER_PIXEL,
-  elementXml,
-} from "./chart-xml.js";
+import { CHART_NAMESPACES, elementXml } from "./chart-xml.js";
+import { MAX_COLUMNS, MAX_ROWS, readDrawingAnchor } from "./drawing-anchor.js";
 import {
   type OpcPackage,
   type OpcRelationship,
@@ -54,6 +54,7 @@ import {
   relationshipsXml,
   relationshipTypeMatches,
 } from "./opc.js";
+import { isPictureAnchor, type PictureReadState, readPicture } from "./picture-read.js";
 import {
   checkAbort,
   emitWarning,
@@ -71,13 +72,8 @@ import {
   xmlRootMatches,
 } from "./xml.js";
 
-/** Excel's last row and column; references past them are not cell ranges. */
-const MAX_ROWS = 1_048_576;
-const MAX_COLUMNS = 16_384;
 const A1_RANGE =
   /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]{1,3})\$?([1-9]\d*)(?::\$?([A-Z]{1,3})\$?([1-9]\d*))?$/i;
-/** Excel draws a legend on the right when `c:legendPos` is omitted. */
-const DEFAULT_LEGEND = "right";
 /** `c:grouping` values and the model's `grouping` for each; Clustered and Standard have none. */
 const GROUPINGS: Readonly<Record<string, ChartDefinition["grouping"] | null>> = {
   standard: null,
@@ -195,8 +191,8 @@ function parse_range(formula: string, snapshot: WorkbookSnapshot): ChartRange | 
 
 /**
  * A cell-range source of `c:tx`, `c:cat`, `c:val`, `c:xVal` or `c:yVal`.
- * `null` means the source exists but is not one range (literal data, unions,
- * names), which the model cannot hold.
+ * `null` means the source exists but is not one range (literal points, unions,
+ * names).
  */
 function source_range(
   element: XmlElement | undefined,
@@ -207,6 +203,43 @@ function source_range(
   const formula = descendants(element, "f")[0]?.text;
   if (formula === undefined) return null;
   return parse_range(formula, snapshot) ?? null;
+}
+
+/**
+ * The points of a `c:numLit` or `c:strLit`, as Excel saves a series whose
+ * values or categories are an array constant such as `={1,2,3}`. Indices
+ * without a `c:pt` are gaps. `null` when the list holds more points than a
+ * series can, or when it is not a literal.
+ */
+function literal_points(element: XmlElement | undefined): ChartLiteral | null {
+  const numeric = element && xmlChild(element, "numLit");
+  const literal = numeric ?? (element && xmlChild(element, "strLit"));
+  if (!literal) return null;
+
+  const count = Number(value_of(literal, "ptCount") ?? 0);
+  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_CHART_POINTS) return null;
+  const points = new Array<number | string | null>(count).fill(null);
+  for (const point of xmlChildren(literal, "pt")) {
+    const index = Number(xmlAttribute(point, "idx"));
+    const text = xmlChild(point, "v")?.text;
+    if (!Number.isSafeInteger(index) || index < 0 || index >= count || text === undefined) continue;
+    const value = numeric ? Number(text) : text;
+    // A number literal that does not parse is a gap, as a text cell is in a value range.
+    points[index] = typeof value === "number" && !Number.isFinite(value) ? null : value;
+  }
+  return points;
+}
+
+/**
+ * A source of `c:cat`, `c:val`, `c:xVal` or `c:yVal`: a cell range, or the
+ * literal points of a series that has no cells behind them. `null` means a
+ * source the model cannot hold (unions, names).
+ */
+function series_source(
+  element: XmlElement | undefined,
+  snapshot: WorkbookSnapshot,
+): ChartSource | null | undefined {
+  return literal_points(element) ?? source_range(element, snapshot);
 }
 
 /** Sheetwrite writes a missing scatter X source as the literal positions 1..n. */
@@ -224,16 +257,16 @@ function is_position_literal(element: XmlElement | undefined): boolean {
 function read_series(
   entry: XmlElement,
   index: number,
-  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels">,
+  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels" | "radarFilled">,
   snapshot: WorkbookSnapshot,
 ): ChartSeries | undefined {
   const scatter = chart.kind === "scatter";
-  const values = source_range(xmlChild(entry, scatter ? "yVal" : "val"), snapshot);
+  const values = series_source(xmlChild(entry, scatter ? "yVal" : "val"), snapshot);
   const categories_node = xmlChild(entry, scatter ? "xVal" : "cat");
   const categories =
     scatter && is_position_literal(categories_node)
       ? undefined
-      : source_range(categories_node, snapshot);
+      : series_source(categories_node, snapshot);
   const tx = xmlChild(entry, "tx");
   const name_range = tx && xmlChild(tx, "strRef") ? source_range(tx, snapshot) : undefined;
   const name = name_range === undefined ? chart_text(tx) : undefined;
@@ -265,6 +298,8 @@ function chart_kind(plot: XmlElement): ChartKind | undefined {
       return "doughnut";
     case "scatterChart":
       return "scatter";
+    case "radarChart":
+      return "radar";
     default:
       return undefined;
   }
@@ -455,6 +490,8 @@ function read_definition(
     ...(legacy_style === undefined ? {} : { legacyStyle: legacy_style }),
     ...(data_labels === undefined ? {} : { dataLabels: data_labels }),
     ...(stacked ? { grouping } : {}),
+    // Filled Radar; a radar of lines draws each series's markers, or none.
+    ...(kind === "radar" && value_of(plot, "radarStyle") === "filled" ? { radarFilled: true } : {}),
   };
   const series: ChartSeries[] = [];
   // Series read in their `c:order` across the plots, each with its plot's
@@ -541,63 +578,6 @@ function read_definition(
   };
 }
 
-function anchor_number(element: XmlElement | undefined, name: string): number {
-  const node = element && xmlChild(element, name);
-  return Number(node?.text ?? Number.NaN);
-}
-
-/** Pixel anchor of a one- or two-cell anchor; absolute anchors have no cell and stay preserved. */
-export function readDrawingAnchor(
-  element: XmlElement,
-  sheet: SheetSnapshot,
-): ChartAnchor | undefined {
-  const from = xmlChild(element, "from");
-  if (!from) return undefined;
-
-  const row = anchor_number(from, "row");
-  const col = anchor_number(from, "col");
-  // Bounded before the sheet grows to hold the anchor cell.
-  const inside_sheet = (value: number, limit: number) =>
-    Number.isSafeInteger(value) && value >= 0 && value < limit;
-  if (!inside_sheet(row, MAX_ROWS) || !inside_sheet(col, MAX_COLUMNS)) return undefined;
-  const offset_x = anchor_number(from, "colOff") / EMU_PER_PIXEL;
-  const offset_y = anchor_number(from, "rowOff") / EMU_PER_PIXEL;
-  // One-cell anchors carry `xdr:ext`. A two-cell anchor from LibreOffice also
-  // gives the frame size in `a:ext`; Excel writes zero there.
-  const frame = descendants(element, "xfrm")[0];
-  const frame_extent = frame && xmlChild(frame, "ext");
-  const extents = [xmlChild(element, "ext"), frame_extent].map((extent) => ({
-    width: Number(extent && xmlAttribute(extent, "cx")) / EMU_PER_PIXEL,
-    height: Number(extent && xmlAttribute(extent, "cy")) / EMU_PER_PIXEL,
-  }));
-  const extent = extents.find(({ width, height }) => width > 0 && height > 0);
-  if (extent) return { row, col, offsetX: offset_x, offsetY: offset_y, ...extent };
-
-  // Otherwise the size follows the widths and heights of the spanned columns and rows.
-  const to = xmlChild(element, "to");
-  let width = anchor_number(to, "colOff") / EMU_PER_PIXEL - offset_x;
-  let height = anchor_number(to, "rowOff") / EMU_PER_PIXEL - offset_y;
-  const last_col = anchor_number(to, "col");
-  const last_row = anchor_number(to, "row");
-  if (!inside_sheet(last_col, MAX_COLUMNS) || !inside_sheet(last_row, MAX_ROWS)) return undefined;
-  // Only stored columns and rows can differ from the default dimensions.
-  // Full-sheet spans must not walk all the implicit cells.
-  width += (last_col - col) * DEFAULT_COLUMN_PIXELS;
-  for (let index = col; index < Math.min(last_col, sheet.columns.length); index++) {
-    const column_width = sheet.columns[index]?.width;
-    if (column_width !== undefined) width += column_width - DEFAULT_COLUMN_PIXELS;
-  }
-
-  height += (last_row - row) * DEFAULT_ROW_PIXELS;
-  for (const [index, meta] of sheet.rowMeta ?? []) {
-    if (index >= row && index < last_row && meta.height !== undefined) {
-      height += meta.height - DEFAULT_ROW_PIXELS;
-    }
-  }
-
-  return { row, col, offsetX: offset_x, offsetY: offset_y, width, height };
-}
-
 /**
  * Validate one candidate against the model, with the charts already read for
  * its sheet so the per-sheet chart limit applies too. Only sheet bounds and
@@ -616,7 +596,7 @@ function admit_chart(
   extend_sheet(sheet, anchor.row, anchor.col);
   for (const entry of series) {
     for (const reference of [entry.values, entry.categories, entry.nameRange]) {
-      if (!reference || reference === "#REF!") continue;
+      if (!reference || reference === "#REF!" || isChartLiteral(reference)) continue;
       const owner = snapshot.sheets.find((target) => target.id === reference.sheet);
       if (owner) extend_sheet(owner, reference.end.row, reference.end.col);
     }
@@ -666,6 +646,7 @@ function chart_relationship(
 
 interface DrawingRead {
   readonly charts: ChartDefinition[];
+  readonly pictures: SheetPicture[];
   readonly retained: XmlElement[];
 }
 
@@ -688,15 +669,11 @@ function same_fields(left: object | undefined, right: object): boolean {
  * still matches it. Native content wins everywhere else.
  */
 function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): void {
-  // Sheetwrite wrote a legend without a position on the right before 0.8.0, and at the bottom since.
-  if (
-    authored.legend === undefined &&
-    (chart.legend === CHART_AUTOMATIC_LEGEND || chart.legend === DEFAULT_LEGEND)
-  ) {
+  // The writer writes a legend without a position at the bottom.
+  if (authored.legend === undefined && chart.legend === CHART_AUTOMATIC_LEGEND) {
     delete chart.legend;
   }
-  // The writer writes the line and marker a series draws when it has none, and wrote no marker
-  // before 0.8.0, which reads as automatic; both read back as none.
+  // The writer writes the line and marker a series draws when it has none; both read back as none.
   for (const [index, series] of chart.series.entries()) {
     const source = authored.series[index];
     // The line's written defaults read back as Automatic where the authored line left them so.
@@ -713,11 +690,7 @@ function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): 
       else series.line = line;
     }
     const { marker } = series;
-    if (
-      source?.marker === undefined &&
-      marker !== undefined &&
-      (Object.keys(marker).length === 0 || same_fields(marker, drawnMarker(chart.kind, undefined)))
-    ) {
+    if (source?.marker === undefined && same_fields(marker, drawnMarker(chart.kind, undefined))) {
       delete series.marker;
     }
   }
@@ -794,12 +767,14 @@ interface DrawingReader {
   readonly packageFile: OpcPackage;
   readonly input: ChartReadInput;
   readonly context: XlsxCodecContext;
-  /** Receives every chart part that became a Sheetwrite chart. */
+  /** Receives every chart and image part that became a Sheetwrite chart or picture. */
   readonly modelled: Set<string>;
+  /** The images the pictures read so far show. */
+  readonly pictures: PictureReadState;
 }
 
 async function read_drawing(
-  { packageFile: package_file, input, context, modelled }: DrawingReader,
+  { packageFile: package_file, input, context, modelled, pictures: state }: DrawingReader,
   drawing_part: string,
   sheet: SheetSnapshot,
   sheet_number: number,
@@ -807,6 +782,8 @@ async function read_drawing(
   const relationships = package_file.relationships(drawing_part);
   const root = parseXml(await package_file.readBytes(drawing_part), drawing_part, context);
   const charts: ChartDefinition[] = [...(sheet.charts ?? [])];
+  const pictures: SheetPicture[] = [...(sheet.pictures ?? [])];
+  let kept_picture = false;
   const retained: XmlElement[] = [];
   const read_targets = new Set<string>();
   const retained_targets = new Set<string>();
@@ -821,6 +798,26 @@ async function read_drawing(
 
   for (const anchor_node of root.children) {
     checkAbort(context);
+    if (isPictureAnchor(anchor_node)) {
+      const read = await readPicture(
+        package_file,
+        relationships,
+        anchor_node,
+        sheet,
+        sheet_number,
+        pictures.length,
+        state,
+        input.extendSheet,
+      );
+      if (read) {
+        pictures.push(read.picture);
+        for (const target of read.targets) modelled.add(target);
+      } else {
+        retained.push(anchor_node);
+        kept_picture = true;
+      }
+      continue;
+    }
     const relationship = chart_relationship(anchor_node, relationships);
     let chart: ChartDefinition | undefined;
     if (relationship && !read_targets.has(relationship.target) && !at_limit) {
@@ -871,23 +868,56 @@ async function read_drawing(
     charts.push(chart);
     modelled.add(relationship.target);
   }
-  // A repeated frame still points at the original part, even when its first
-  // frame became editable. Keep that part and relationship for the opaque frame.
-  for (const target of retained_targets) modelled.delete(target);
-  return { charts, retained, root, relationships };
+  if (kept_picture) {
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message:
+        "A linked, cropped, turned or grouped picture, or one in a format Sheetwrite does not show, is not editable; opaque-part preservation keeps its original parts",
+      part: drawing_part,
+      sheet: sheet.name,
+    });
+  }
+  // A kept anchor still points at its parts, even when another anchor that
+  // shows the same part became editable: a repeated chart frame, a cropped
+  // copy of a picture. Keep those parts and relationships.
+  const kept_ids = new Set<string>();
+  for (const anchor of retained) referenced_ids(anchor, kept_ids);
+  for (const entry of relationships) {
+    if (kept_ids.has(entry.id)) modelled.delete(entry.target);
+  }
+  return { charts, pictures, retained, root, relationships };
+}
+
+/** The relationship ids an element and its children name, in `r:id`, `r:embed` and `r:link`. */
+function referenced_ids(element: XmlElement, ids: Set<string>): void {
+  for (const name in element.attributes) {
+    const local = xmlLocalName(name);
+    if (name.includes(":") && (local === "id" || local === "embed" || local === "link")) {
+      const value = element.attributes[name];
+      if (value !== undefined) ids.add(value);
+    }
+  }
+  for (const child of element.children) referenced_ids(child, ids);
 }
 
 /**
- * Map native chart parts to `Sheet.charts`. Only sheets with a drawing that
- * points at a chart parse any drawing XML, so workbooks without charts pay
- * one relationship scan per sheet.
+ * Map native chart parts to `Sheet.charts`, and pictures to `Sheet.pictures`
+ * with their images in `Workbook.media`. Only sheets with a drawing that
+ * points at a chart or an image parse any drawing XML, so workbooks without
+ * them pay one relationship scan per sheet.
  */
 export async function readCharts(
   packageFile: OpcPackage,
   input: ChartReadInput,
   context: XlsxCodecContext,
 ): Promise<ChartReadResult> {
-  const reader: DrawingReader = { packageFile, input, context, modelled: new Set() };
+  const reader: DrawingReader = {
+    packageFile,
+    input,
+    context,
+    modelled: new Set(),
+    pictures: { media: new Map() },
+  };
   const { modelled } = reader;
   const replacements = new Map<string, Uint8Array>();
 
@@ -912,14 +942,25 @@ export async function readCharts(
       if (
         !packageFile
           .relationships(drawing.target)
-          .some((entry) => relationshipTypeMatches(entry.type, "chart"))
+          .some(
+            (entry) =>
+              relationshipTypeMatches(entry.type, "chart") ||
+              relationshipTypeMatches(entry.type, "image"),
+          )
       )
         continue;
 
       const read = await read_drawing(reader, drawing.target, sheet, index + 1);
-      // Earlier drawings may already fill `Sheet.charts`; untouched drawings keep their bytes.
-      if (read.charts.length === (sheet.charts?.length ?? 0)) continue;
-      sheet.charts = read.charts;
+      // Earlier drawings may already fill the sheet's charts and pictures;
+      // untouched drawings keep their bytes.
+      if (
+        read.charts.length === (sheet.charts?.length ?? 0) &&
+        read.pictures.length === (sheet.pictures?.length ?? 0)
+      ) {
+        continue;
+      }
+      if (read.charts.length > 0) sheet.charts = read.charts;
+      if (read.pictures.length > 0) sheet.pictures = read.pictures;
       if (read.retained.length === 0) {
         modelled.add(drawing.target);
         continue;
@@ -936,5 +977,7 @@ export async function readCharts(
       replacements.set(relationshipsPart(drawing.target), relationshipsXml(kept, context));
     }
   }
+  const { media } = reader.pictures;
+  if (media.size > 0) input.snapshot.workbook.media = [...media.values()];
   return { modelled, replacements };
 }

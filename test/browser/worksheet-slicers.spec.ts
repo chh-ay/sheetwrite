@@ -14,13 +14,16 @@ declare global {
 }
 
 const SUMMARY = "summary";
+/** Columns from the Region slicer's anchor to past its far side. */
+const SLICER_COLUMNS = 6;
 
 /** Opens the Summary sheet and brings its Region slicer into view with the name box. */
 async function region_slicer(page: Page): Promise<void> {
   await page.goto("/showcases/analysis/");
-  await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
-    timeout: 30_000,
-  });
+  // A narrow window shows one step at a time; this one may wait behind the pager.
+  await expect(
+    page.getByRole("button", { name: "Go to the order", includeHidden: true }),
+  ).toBeEnabled({ timeout: 30_000 });
   await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
   const anchor = await page.evaluate(
     (sheet) =>
@@ -33,6 +36,20 @@ async function region_slicer(page: Page): Promise<void> {
   const name_box = page.getByRole("textbox", { name: "Cell reference" });
   await name_box.fill(`${String.fromCharCode(65 + anchor.col)}${anchor.row + 1}`);
   await name_box.press("Enter");
+  await nextFrames(page);
+  // A grid narrower than the slicer's reach cuts it at its edge: a cell past
+  // the slicer's far side scrolls it whole into view.
+  const cut = await page.evaluate(() => {
+    const slicer = document.querySelector(".sheetwrite-slicer")?.getBoundingClientRect();
+    const view = document.querySelector(".sheetwrite-viewport")?.getBoundingClientRect();
+    return slicer !== undefined && view !== undefined && slicer.right > view.right;
+  });
+  if (cut) {
+    await name_box.fill(
+      `${String.fromCharCode(65 + anchor.col + SLICER_COLUMNS)}${anchor.row + 1}`,
+    );
+    await name_box.press("Enter");
+  }
 }
 
 /**

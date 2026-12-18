@@ -1,10 +1,12 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 
-import { isStringLiteral, type Node, type SourceFile } from "typescript/unstable/ast";
-import { API, type Project } from "typescript/unstable/async";
+import type { Node, SourceFile } from "typescript/ast";
+import { isStringLiteral } from "typescript/ast/is";
+import type { Project } from "typescript/async";
 
 import { readJson } from "./script-io.js";
+import { withTypeScriptApi } from "./typescript-api.js";
 
 /**
  * TypeScript always emits 4-space indentation. Two spaces save about a tenth of
@@ -29,7 +31,6 @@ const DECLARATION_FILE = /\.d\.[mc]?ts$/;
 const DECLARATION_FOR_RUNTIME: readonly (readonly [runtime: string, declaration: string])[] = [
   [".js", ".d.ts"],
   [".mjs", ".d.mts"],
-  [".cjs", ".d.cts"],
 ];
 
 interface TypedManifest {
@@ -117,11 +118,10 @@ async function declaration_graph(
   }
   if (pending.length === 0) return { reachable, missing };
 
-  const api = new API({ cwd: root });
-  try {
+  await withTypeScriptApi("published declaration graph", root, async (api) => {
     // The entries' programs already load every file they reference, so one
     // snapshot serves the whole walk.
-    const snapshot = await api.updateSnapshot({ openFiles: pending });
+    const snapshot = await api.createSnapshot({ openFiles: pending });
     try {
       const projects = new Map<string, Project>();
       for (const entry of pending) {
@@ -149,9 +149,7 @@ async function declaration_graph(
     } finally {
       await snapshot.dispose();
     }
-  } finally {
-    await api.close();
-  }
+  });
   return { reachable, missing };
 }
 

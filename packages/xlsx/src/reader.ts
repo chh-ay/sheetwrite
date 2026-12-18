@@ -2,11 +2,17 @@ import type {
   DataModel,
   SheetSnapshot,
   SnapshotCell,
+  StoredTable,
   WorkbookFont,
   WorkbookSnapshot,
   XlsxFormulaEngine,
 } from "@sheetwrite/core";
-import { cellA1, mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
+import {
+  cellA1,
+  type CheckedSnapshot,
+  mapPredicateFormulas,
+  withXlsxFormulaEngine,
+} from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
 import {
@@ -40,6 +46,7 @@ import {
 } from "./reader-workbook.js";
 import {
   boundedErrorText,
+  checkReadSnapshot,
   emitWarning,
   validateReadSnapshot,
   type XlsxCodecContext,
@@ -256,6 +263,7 @@ async function workbook_data_model(
   metadata: WorkbookSnapshot | null,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
+  with_stored_tables: boolean,
 ): Promise<{ model: DataModel | undefined; tables?: ExcelModelTables }> {
   const {
     packageFile: package_file,
@@ -284,8 +292,38 @@ async function workbook_data_model(
       )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
-  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part);
+  const stored = with_stored_tables ? await stored_tables(excel_part?.bytes, tables, context) : [];
+  const model = readExcelDataModel(workbook_root, tables, saved, context, excel_part?.part, stored);
   return tables ? { model, tables } : { model };
+}
+
+/**
+ * The read-only tables of the model tables only Excel's model holds, from
+ * the column store of the model part `bytes`: none, and reported, when it
+ * cannot be read; the model part is then kept as written all the same.
+ */
+async function stored_tables(
+  bytes: Uint8Array | undefined,
+  tables: ExcelModelTables | undefined,
+  context: XlsxCodecContext,
+): Promise<StoredTable[]> {
+  if (bytes === undefined || tables === undefined || tables.modelOnly.length === 0) return [];
+  const { isUnreadableStore: is_unreadable, readStoredTables: read_stored } =
+    await import("./model/stored-table-read.js");
+  const listed = tables.modelOnly.map((name) => ({
+    id: tables.modelOnlyIds.get(name) ?? name,
+    name,
+  }));
+  try {
+    return read_stored(bytes, listed, context.limits.maxEntryUncompressedBytes);
+  } catch (error) {
+    if (!is_unreadable(error)) throw error;
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `The tables only the Excel data model holds were not imported as read-only tables because its column store could not be read (${error.message}); the model is kept as written`,
+    });
+    return [];
+  }
 }
 
 /**
@@ -296,7 +334,7 @@ async function workbook_data_model(
 async function model_part(
   loaded: LoadedWorkbookPackage,
   context: XlsxCodecContext,
-): Promise<ExcelModelPart | undefined> {
+): Promise<{ part: ExcelModelPart; bytes: Uint8Array } | undefined> {
   const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
   const part = workbook_relationships.find(
     (relationship) =>
@@ -330,12 +368,15 @@ async function model_part(
     });
   }
   return {
-    measures,
-    formula: measure_formula,
-    inactiveRelationships: definitions?.inactiveRelationships ?? [],
-    dateTables: definitions?.dateTables ?? [],
-    calculatedColumns: definitions?.calculatedColumns ?? [],
-    hierarchies: definitions?.hierarchies ?? [],
+    part: {
+      measures,
+      formula: measure_formula,
+      inactiveRelationships: definitions?.inactiveRelationships ?? [],
+      dateTables: definitions?.dateTables ?? [],
+      calculatedColumns: definitions?.calculatedColumns ?? [],
+      hierarchies: definitions?.hierarchies ?? [],
+    },
+    bytes,
   };
 }
 
@@ -344,11 +385,22 @@ async function load_workbook_objects(
   snapshot: WorkbookSnapshot,
   source_references: readonly WorkbookSheetReference[],
   metadata: WorkbookSnapshot | null,
+  model_tables: ExcelModelTables | undefined,
   context: XlsxCodecContext,
   read_options: { readonly preserveOpaqueParts?: boolean },
 ): Promise<void> {
   const { packageFile: package_file, styles, externalLinks: external_links } = loaded;
   const sheet_parts = source_references.map((reference) => reference.relationship.target);
+  // Caches name a sheet by the `sheetId` of its workbook `<sheet>`, matched by relationship.
+  const sheet_ids = new Map(
+    [...xmlDescendants(loaded.workbookRoot, "sheet")].map((sheet) => [
+      xmlAttribute(sheet, "id"),
+      xmlAttribute(sheet, "sheetId") ?? "",
+    ]),
+  );
+  const sheet_id_list = source_references.map(
+    (reference) => sheet_ids.get(reference.relationship.id) ?? "",
+  );
   const read_pivots = await readPivots(
     package_file,
     {
@@ -357,24 +409,17 @@ async function load_workbook_objects(
       metadata,
       extendSheet,
       numberFormat: (num_fmt_id) => styles.numberFormat(num_fmt_id),
+      sheetIds: sheet_id_list,
+      modelTables: model_tables,
     },
     context,
-  );
-  // Caches name a sheet by the `sheetId` of its workbook `<sheet>`, matched by relationship.
-  const sheet_ids = new Map(
-    [...xmlDescendants(loaded.workbookRoot, "sheet")].map((sheet) => [
-      xmlAttribute(sheet, "id"),
-      xmlAttribute(sheet, "sheetId") ?? "",
-    ]),
   );
   await readPivotSlicers(
     package_file,
     {
       snapshot,
       sheetParts: sheet_parts,
-      sheetIds: source_references.map(
-        (reference) => sheet_ids.get(reference.relationship.id) ?? "",
-      ),
+      sheetIds: sheet_id_list,
       workbookPart: package_file.officeDocumentPart(),
       tables: read_pivots.tables,
       metadata,
@@ -411,6 +456,46 @@ export async function readWorkbook(
   context: XlsxCodecContext,
   readOptions: { readonly preserveOpaqueParts?: boolean } = {},
 ): Promise<WorkbookSnapshot> {
+  const checked = validateReadSnapshot(
+    await assemble_workbook(data, context, readOptions),
+    context,
+  );
+  if (!checked.ok) throw invalid_import(checked.errors);
+  return checked.value;
+}
+
+/**
+ * `readWorkbook` for the grid's File > Open, up to its last step: calling
+ * the result validates the snapshot and returns core's check of it. Core
+ * calls it and admits the check in one synchronous step, so nothing runs
+ * between the validation and the admission.
+ */
+export async function readCheckedWorkbook(
+  data: Blob,
+  context: XlsxCodecContext,
+): Promise<() => CheckedSnapshot> {
+  const snapshot = await assemble_workbook(data, context, {});
+  return () => {
+    const read = checkReadSnapshot(snapshot, context);
+    if (!read.ok) throw invalid_import(read.errors);
+    return read.checked;
+  };
+}
+
+function invalid_import(errors: readonly { readonly message: string }[]): TypeError {
+  return new TypeError(
+    boundedErrorText(
+      `Sheetwrite: imported invalid workbook snapshot: ${errors[0]?.message ?? "unknown error"}`,
+    ),
+  );
+}
+
+/** The snapshot of a preflighted OOXML workbook, as assembled and not yet validated. */
+async function assemble_workbook(
+  data: Blob | ArrayBuffer | Uint8Array,
+  context: XlsxCodecContext,
+  read_options: { readonly preserveOpaqueParts?: boolean },
+): Promise<WorkbookSnapshot> {
   const loaded = await loadWorkbookPackage(data, context);
   const { workbookRoot: workbook_root, externalLinks: external_links } = loaded;
   const {
@@ -444,6 +529,7 @@ export async function readWorkbook(
     metadata,
     sheets,
     context,
+    read_options.preserveOpaqueParts !== false,
   );
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
@@ -477,25 +563,27 @@ export async function readWorkbook(
   );
   restoreSidecarFields(snapshot, resolved_metadata);
 
-  await load_workbook_objects(loaded, snapshot, source_references, metadata, context, readOptions);
+  await load_workbook_objects(
+    loaded,
+    snapshot,
+    source_references,
+    metadata,
+    model_tables,
+    context,
+    read_options,
+  );
   // A model with tables that queries or other sources load is kept as Excel wrote it, unless
-  // Sheetwrite's model pivots need the model Sheetwrite writes.
+  // model pivots need the model Sheetwrite writes. Tables only Excel's model holds keep it
+  // all the same: the rows of the stored tables are read from it, and written back from it.
   if (
     model_tables?.loaded.length &&
-    readOptions.preserveOpaqueParts !== false &&
-    !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source))
+    read_options.preserveOpaqueParts !== false &&
+    (model_tables.modelOnly.length > 0 ||
+      !snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source)))
   ) {
     const { keepExcelModel: keep_excel_model } = await import("./model/model-keep.js");
     await keep_excel_model(loaded, snapshot, model_tables, context);
   }
 
-  const checked = validateReadSnapshot(snapshot, context);
-  if (!checked.ok) {
-    throw new TypeError(
-      boundedErrorText(
-        `Sheetwrite: imported invalid workbook snapshot: ${checked.errors[0]?.message ?? "unknown error"}`,
-      ),
-    );
-  }
-  return checked.value;
+  return snapshot;
 }
