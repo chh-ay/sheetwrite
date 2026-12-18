@@ -159,10 +159,11 @@ const NARROW_ROW_WIDTH = 600;
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
  * undo step, then Count, then Average, and Sum, the total people read most,
- * last. The cell mode always stays, but on a row narrower than a tablet's
- * an idle line, one that only says Ready, takes no room, so the sheet tabs
- * beside it get the width; Enter, Edit, Point and any other part bring it
- * back. Screen readers still hear every part.
+ * last. The cell mode always stays, except Ready on a row narrower than a
+ * tablet's: it shows nothing a reader acts on, so it takes no room there
+ * and the sheet tabs beside it keep the active sheet's name; the parts
+ * narrow and drop first, and an idle line takes no room at all. Enter, Edit
+ * and Point keep theirs. Screen readers still hear every part.
  *
  * @param host - Element the status is appended to.
  * @param grid - The grid whose selection and mode the status follows.
@@ -217,10 +218,10 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     output.toggleAttribute("data-narrow", is_narrow);
     // The line may narrow to its cell mode and its end padding, and no
     // further, so the tab strip beside it narrows and scrolls before the mode
-    // is cut; an idle line on a narrow row takes no room at all. The width is
-    // set on the host, where the strip reads it too.
+    // is cut; on a narrow row Ready, the mode with nothing to say, keeps no
+    // room. The width is set on the host, where the strip reads it too.
     let least = 0;
-    if (!(is_narrow && output.hasAttribute("data-idle"))) {
+    if (!(is_narrow && current_mode === "ready")) {
       const mode_right = mode.getBoundingClientRect().right;
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
       least = Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding);
@@ -250,6 +251,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   let current_mode: CellMode = "ready";
   let line = "";
   const mark_idle = (): void => {
+    output.toggleAttribute("data-ready", current_mode === "ready");
     output.toggleAttribute("data-idle", current_mode === "ready" && line === "");
   };
   const show_mode = (cell_mode: CellMode): void => {

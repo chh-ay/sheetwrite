@@ -171,6 +171,17 @@
   margin-inline-end: var(--sheetwrite-space-xs);
 }
 
+/* Ready on a phone's row takes no room, so a narrowing line never shows it
+   cut; screen readers still read it. */
+.sheetwrite-shell-status[data-narrow][data-ready]:not(:focus-visible) > .sheetwrite-shell-mode {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .sheetwrite-shell-status[data-narrow][data-idle]:not(:focus-visible) {
   flex: none;
   width: 0;

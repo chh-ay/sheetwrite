@@ -38,6 +38,15 @@
   font-weight: var(--sheetwrite-weight-strong);
 }
 
+/* Field Settings, Value Field Settings and PivotTable Options: the name
+   fields a group apart from the tabs under them, as the dialog body parts
+   its sections. */
+.sheetwrite-pivot-dialog-body {
+  display: grid;
+  gap: var(--sheetwrite-space-group);
+  min-width: 0;
+}
+
 /* An option under the choice it belongs to, as Excel indents them: Field
    Settings' compact form and subtotals at the top under outline form, and
    the Sort dialog's "by" lists under Ascending and Descending. */
