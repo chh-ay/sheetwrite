@@ -89,13 +89,13 @@
    active cell is behind them; across the grid when it is narrow. */
 .sheetwrite-notices {
   position: absolute;
-  inset-inline-end: var(--sheetwrite-space-lg);
-  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-lg));
+  inset-inline-end: var(--sheetwrite-space-md);
+  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-md));
   z-index: var(--sheetwrite-z-status);
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-md);
-  width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-lg)));
+  gap: var(--sheetwrite-space-sm);
+  width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-md)));
   pointer-events: none;
   font: var(--sheetwrite-font);
 }
@@ -124,7 +124,7 @@
   column-gap: var(--sheetwrite-space-xs);
   min-height: var(--sheetwrite-size-control);
   padding-block: 0;
-  padding-inline: var(--sheetwrite-space-md) 0;
+  padding-inline: var(--sheetwrite-space-sm) 0;
   overflow: hidden;
   pointer-events: auto;
 }
@@ -260,7 +260,7 @@
   align-items: center;
   gap: var(--sheetwrite-space-sm);
   min-width: 0;
-  margin-inline-end: var(--sheetwrite-space-lg);
+  margin-inline-end: var(--sheetwrite-space-md);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -326,11 +326,11 @@
   gap: var(--sheetwrite-space-sm);
   max-width: calc(100% - 2 * var(--sheetwrite-space-sm));
   /* Cancel is a whole target, inset by the same small space all round. */
-  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-2xs));
-  padding-block: var(--sheetwrite-space-2xs);
-  padding-inline: var(--sheetwrite-space-lg) var(--sheetwrite-space-2xs);
+  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
+  padding-block: var(--sheetwrite-space-xs);
+  padding-inline: var(--sheetwrite-space-md) var(--sheetwrite-space-xs);
   overflow: hidden;
-  border-radius: calc(var(--sheetwrite-pill) + var(--sheetwrite-space-2xs));
+  border-radius: calc(var(--sheetwrite-pill) + var(--sheetwrite-space-xs));
   background: var(--sheetwrite-color-text);
   color: var(--sheetwrite-color-surface);
   box-shadow: var(--sheetwrite-elevation-3);
@@ -342,11 +342,11 @@
 
 .sheetwrite-progress-pill[data-placement="bottom"] {
   top: auto;
-  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-lg));
+  bottom: calc(var(--sheetwrite-notices-bottom, 0px) + var(--sheetwrite-space-md));
 }
 
 .sheetwrite-progress-pill:not(:has(.sheetwrite-progress-cancel:not([hidden]))) {
-  padding-inline-end: var(--sheetwrite-space-lg);
+  padding-inline-end: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-progress-pill .sheetwrite-progress-track {
@@ -392,7 +392,7 @@
 .sheetwrite-progress-cancel {
   min-width: var(--sheetwrite-size-control);
   min-height: var(--sheetwrite-size-control);
-  padding-inline: var(--sheetwrite-space-md);
+  padding-inline: var(--sheetwrite-space-sm);
   border: 0;
   border-radius: var(--sheetwrite-pill);
   background: color-mix(in srgb, var(--sheetwrite-color-surface) 16%, transparent);
@@ -464,7 +464,7 @@
 }
 
 /* A date or time cell's picker (src/date-picker.ts), under the cell editor.
-   It has one content box, 20 px inside its border on every side at a 13 px
+   It has one content box, 16 px inside its border on every side at a 13 px
    body: the title's, Today's and Type's text, the Time label, the day
    columns, the arrows, the time fields and the divider all start and end
    on it. The text buttons keep their padding for their hover fill, and
@@ -475,7 +475,7 @@
    and the whole 44 px target on a touch screen. A grid too narrow for that
    popover gets a bottom sheet instead (below). */
 .sheetwrite-date-picker {
-  --sheetwrite-date-inset: var(--sheetwrite-space-2xl);
+  --sheetwrite-date-inset: var(--sheetwrite-space-lg);
   --sheetwrite-date-reach: calc(var(--sheetwrite-pad-inline) + var(--sheetwrite-hairline));
   --sheetwrite-date-cell: var(--sheetwrite-size-control);
   /* What a text button's box adds above and below its line, which the
@@ -489,7 +489,7 @@
   z-index: var(--sheetwrite-z-popup);
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
   box-sizing: border-box;
   /* A time picker is as wide as a calendar, so every picker is one width. */
   min-width: calc(
@@ -511,7 +511,7 @@
 }
 
 .sheetwrite-date-picker-time {
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-date-picker-foot,
@@ -645,7 +645,7 @@
 }
 
 .sheetwrite-date-picker-time {
-  padding-top: var(--sheetwrite-space-md);
+  padding-top: var(--sheetwrite-space-sm);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
 }
 
@@ -1103,12 +1103,12 @@
    (`* { margin: 0 }`) removes, so the dialog sets its own place and size.
 
    No rules separate the parts: the title's weight and the body's inset do.
-   The body and footer sit 20 px from the dialog's sides (16 px on a phone),
+   The body and footer sit 24 px from the dialog's sides (16 px on a phone),
    the header's close button a little closer, in its corner. */
 .sheetwrite-dialog {
   --sheetwrite-dialog-width: var(--sheetwrite-width-md);
-  --sheetwrite-dialog-margin: calc(2 * var(--sheetwrite-space-3xl));
-  --sheetwrite-dialog-inset: var(--sheetwrite-space-2xl);
+  --sheetwrite-dialog-margin: calc(2 * var(--sheetwrite-space-xl));
+  --sheetwrite-dialog-inset: var(--sheetwrite-space-xl);
   position: fixed;
   inset: 0;
   /* The window's scroll bar or reserved gutter, which a fixed box's
@@ -1152,7 +1152,7 @@
    header and the buttons, which stay in place. */
 @media (max-width: 37.5em) {
   .sheetwrite-dialog {
-    --sheetwrite-dialog-inset: var(--sheetwrite-space-xl);
+    --sheetwrite-dialog-inset: var(--sheetwrite-space-lg);
   }
 
   .sheetwrite-dialog[data-size="large"] {
@@ -1179,8 +1179,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--sheetwrite-space-md);
-  padding: var(--sheetwrite-space-xl) var(--sheetwrite-space-xl) var(--sheetwrite-space-sm)
+  gap: var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-lg) var(--sheetwrite-space-lg) var(--sheetwrite-space-sm)
     var(--sheetwrite-dialog-inset);
 }
 
@@ -1204,9 +1204,9 @@
   display: grid;
   flex: 1 1 auto;
   align-content: start;
-  gap: var(--sheetwrite-space-xl);
+  gap: var(--sheetwrite-space-lg);
   min-height: 0;
-  padding: var(--sheetwrite-space-md) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-xl);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-lg);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -1235,8 +1235,8 @@
   flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--sheetwrite-space-md);
-  padding: var(--sheetwrite-space-lg) var(--sheetwrite-dialog-inset) var(--sheetwrite-dialog-inset);
+  gap: var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-md) var(--sheetwrite-dialog-inset) var(--sheetwrite-dialog-inset);
 }
 
 .sheetwrite-dialog-buttons > [data-start] + :not([data-start]) {
@@ -1263,7 +1263,7 @@
 /* Fields in a section are apart by the field gap; a label sits close to the
    control it names. */
 .sheetwrite-dialog-section {
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 /* A titled group of settings (Format Cells' Text alignment, Effects, Line):
@@ -1302,7 +1302,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-dialog-row > * {
@@ -1480,7 +1480,7 @@
   min-width: var(--sheetwrite-target, 0px);
   min-height: var(--sheetwrite-size-control);
   margin: 0;
-  padding: 0 var(--sheetwrite-space-md);
+  padding: 0 var(--sheetwrite-space-sm);
   border: 0;
   border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs))
     var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs)) 0 0;
@@ -1561,7 +1561,7 @@
 .sheetwrite-rule-editor,
 .sheetwrite-rules-manager {
   display: grid;
-  gap: var(--sheetwrite-space-xl);
+  gap: var(--sheetwrite-space-lg);
 }
 
 /* The rule editor's Edit the Rule Description: rows that wrap. */
@@ -1595,7 +1595,7 @@
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  gap: var(--sheetwrite-space-2xs) var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
   align-items: center;
   min-height: var(--sheetwrite-size-row);
   padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
@@ -1686,7 +1686,7 @@
     row-gap: 0;
     align-items: start;
     min-height: 0;
-    padding-block: var(--sheetwrite-space-lg);
+    padding-block: var(--sheetwrite-space-md);
     line-height: var(--sheetwrite-leading-tight);
   }
 
@@ -1862,7 +1862,7 @@
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: start;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-dialog-columns[data-columns="even"] {
@@ -1882,7 +1882,7 @@
   gap: var(--sheetwrite-hairline);
   max-height: calc(8 * 1lh);
   margin: 0;
-  padding: 0 0 0 var(--sheetwrite-space-2xl);
+  padding: 0 0 0 var(--sheetwrite-space-xl);
   overflow: auto;
 }
 
@@ -1894,7 +1894,7 @@
    each, as Excel's dialog; Paste Link sits apart from OK and Cancel. */
 .sheetwrite-paste-special {
   display: grid;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 /* Titled frames of choice rows on one two-column grid, filled top to bottom,
@@ -1904,13 +1904,13 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-flow: column;
-  gap: 0 var(--sheetwrite-space-lg);
+  gap: 0 var(--sheetwrite-space-md);
 }
 
 .sheetwrite-paste-special-group {
   grid-template-rows: repeat(6, auto);
   margin: 0;
-  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md) var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
 }
@@ -1925,7 +1925,7 @@
 }
 
 .sheetwrite-paste-special-checks {
-  padding-inline: calc(var(--sheetwrite-space-md) + var(--sheetwrite-hairline));
+  padding-inline: calc(var(--sheetwrite-space-sm) + var(--sheetwrite-hairline));
 }
 
 /* The Sort dialog (src/sort-dialog.ts), as Excel's: the level buttons and
@@ -1940,7 +1940,7 @@
    out of the selected level. Here every box takes its content's height. */
 .sheetwrite-sort-dialog {
   display: grid;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-sort-toolbar {
@@ -2059,7 +2059,7 @@
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
   align-items: start;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-custom-lists .sheetwrite-dialog-listbox,
@@ -2111,7 +2111,7 @@
 .sheetwrite-validation-alert {
   display: flex;
   align-items: flex-start;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-validation-alert > div {
@@ -2156,7 +2156,7 @@
 .sheetwrite-format-cells,
 .sheetwrite-data-validation {
   display: grid;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 /* The tabs' rows sit a group apart, in Format Cells and Data Validation
@@ -2166,7 +2166,7 @@
    scrolls, so a short tab keeps its own height. */
 .sheetwrite-format-cells [role="tabpanel"],
 .sheetwrite-data-validation [role="tabpanel"] {
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-format-cells [role="tabpanel"] {
@@ -2185,7 +2185,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-format-cells-orientation > .sheetwrite-dialog-field {
@@ -2239,7 +2239,7 @@
 .sheetwrite-format-cells-font {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
 }
 
 @media (max-width: 37.5em) {
@@ -2277,7 +2277,7 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: auto 1fr;
   align-items: start;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-format-cells-borders > :first-child {
@@ -2303,7 +2303,7 @@
 .sheetwrite-format-cells-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-format-cells-preset {
@@ -2339,7 +2339,7 @@
 .sheetwrite-format-cells-border-preview {
   display: grid;
   min-height: calc(4 * var(--sheetwrite-size-control));
-  padding: var(--sheetwrite-space-lg);
+  padding: var(--sheetwrite-space-md);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   background: var(--sheetwrite-color-surface-subtle);
 }
@@ -2366,7 +2366,7 @@
 .sheetwrite-format-cells-fill {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-format-cells-fill > .sheetwrite-dialog-field {
@@ -2376,7 +2376,7 @@
 .sheetwrite-format-cells-fill-pattern {
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-format-cells-fill-pattern > .sheetwrite-dialog-field:last-child {
@@ -2490,7 +2490,7 @@
   z-index: var(--sheetwrite-z-popup);
   width: max-content;
   margin: 0;
-  padding: var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-sm);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

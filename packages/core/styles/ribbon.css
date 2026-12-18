@@ -51,14 +51,14 @@
   );
 }
 
-/* The ribbon and the toolbar: dense token scopes, at half the spacing (the
-   compact tier comes from their data-density). Heights are sums of the
+/* The ribbon and the toolbar: dense token scopes, each space a step down the
+   scale (the compact tier comes from their data-density). Heights are sums of the
    control height and the chrome's py, as the .sheetwrite and .sheetwrite-shell
    rule above sums them for .sheetwrite-chrome-placeholder before mount. */
 .sheetwrite-ribbon,
 .sheetwrite-command-toolbar,
 .sheetwrite-chrome-placeholder {
-  --sheetwrite-tier-space: 0.5;
+  --sheetwrite-tier-step: 1;
   /* The tab row: a tab and the space above it. */
   --sheetwrite-ribbon-tab-row: calc(
     var(--sheetwrite-size-control) + 2 * var(--sheetwrite-chrome-py)
@@ -125,7 +125,7 @@
   gap: var(--sheetwrite-space-xs);
   height: var(--sheetwrite-ribbon-row);
   min-height: var(--sheetwrite-ribbon-row);
-  padding: 0 var(--sheetwrite-space-md);
+  padding: 0 var(--sheetwrite-space-sm);
   overflow: hidden;
 }
 
@@ -318,7 +318,7 @@
   display: grid;
   grid-template-rows: 1fr auto;
   flex: none;
-  padding: 0 var(--sheetwrite-space-md);
+  padding: 0 var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-ribbon-group::after {
@@ -351,7 +351,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 /* Three rows (Table Style Options' checkboxes) stack like a flow group's
@@ -398,7 +398,7 @@
 .sheetwrite-ribbon-more-popup {
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-ribbon-more-section > .sheetwrite-ribbon-group-body[data-layout="rows"] {
@@ -497,7 +497,7 @@
   height: calc(3 * var(--sheetwrite-size-control));
   /* At least the pointer's target wide: a short label ("Undo") on a touch screen. */
   min-width: max(
-    var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-md),
+    var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-sm),
     var(--sheetwrite-target, var(--sheetwrite-size-compact))
   );
   /* py on every side, so the icon's inset from the top equals its inset from the sides. */
@@ -704,7 +704,7 @@
   /* The label's line and the caret's line fit the half the face leaves
      (36 px of a 72 px button) with the thin inset; a block inset of a
      space-xs needed 38 px and squeezed the label to 12 px. */
-  padding: var(--sheetwrite-space-2xs) var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
   border-radius: 0 0 var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))
     var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   line-height: 1.15;
@@ -778,7 +778,7 @@
 /* The box's list button is a square of the box's height at its end, so it is
    at least the pointer's target (WCAG 2.5.8), not the 16 px chevron. */
 .sheetwrite-ribbon-combo > .sheetwrite-icon-slot {
-  --sheetwrite-edge: calc(-1 * var(--sheetwrite-space-md));
+  --sheetwrite-edge: calc(-1 * var(--sheetwrite-space-sm));
   align-self: stretch;
   width: var(--sheetwrite-size-control);
   height: auto;
@@ -1112,7 +1112,7 @@
   display: grid;
   grid-template-columns: max-content max-content;
   align-content: start;
-  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-ribbon-group-popup:has(.sheetwrite-ribbon-field) > *,
@@ -1133,7 +1133,7 @@
   grid-auto-rows: auto;
   grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
   min-height: 0;
 }
 
@@ -1181,7 +1181,7 @@
   grid-template-columns: max-content minmax(0, 1fr);
   max-width: none;
   max-height: none;
-  padding: 0 var(--sheetwrite-space-lg) var(--sheetwrite-space-lg);
+  padding: 0 var(--sheetwrite-space-md) var(--sheetwrite-space-md);
   overflow: auto;
   border: none;
   border-radius: 0;
@@ -1193,16 +1193,16 @@
   position: sticky;
   top: 0;
   z-index: var(--sheetwrite-z-overlay);
-  margin-inline: calc(-1 * var(--sheetwrite-space-lg));
+  margin-inline: calc(-1 * var(--sheetwrite-space-md));
   background: var(--sheetwrite-color-surface);
 }
 
 /* A one-field form (Link, Note) or a placement form (PivotTable). */
 .sheetwrite-ribbon-form {
   display: grid;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
   width: var(--sheetwrite-width-sm);
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md) var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-ribbon-form label:not(.sheetwrite-choice) {
@@ -1276,9 +1276,9 @@
   }
 
   .sheetwrite-ribbon-more-section [data-command="fontFamily"] {
-    flex: 1 1 calc(100% - var(--sheetwrite-more-size-box) - var(--sheetwrite-space-md));
+    flex: 1 1 calc(100% - var(--sheetwrite-more-size-box) - var(--sheetwrite-space-sm));
     min-width: 0;
-    margin-inline-end: var(--sheetwrite-space-md);
+    margin-inline-end: var(--sheetwrite-space-sm);
   }
 
   .sheetwrite-ribbon-more-section [data-command="fontSize"] {
@@ -1295,7 +1295,7 @@
    layout in a popup, so no controls or their keyboard state are recreated. */
 .sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-panel {
   height: var(--sheetwrite-ribbon-row);
-  padding-block: var(--sheetwrite-space-lg);
+  padding-block: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-group {
