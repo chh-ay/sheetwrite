@@ -20,7 +20,7 @@ export type {
  * without changing `store`. Referenced formulas give their current results;
  * nothing recalculates, and no history entry or event follows. Read-only
  * volatile functions (TODAY, NOW, OFFSET, INDIRECT, CELL, INFO) are
- * previewed; RAND, RANDBETWEEN and host functions are not called, and give
+ * previewed; RAND, RANDBETWEEN, RANDARRAY and host functions are not called, and give
  * `unsafe-function`. A formula that reads more than 1,000,000 cells in typed
  * range scans or 50,000 cells one by one, or builds an array of more than
  * 10,000 cells, or builds and reads more than about 1 MB of text in total,

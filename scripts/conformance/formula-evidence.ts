@@ -285,12 +285,20 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   DVARP: ['ABS(DVARP(E1:I7,"Yield",K1:K3)-7.04)<1E-9', "ABS(DVARP(E1:I7,4,K1:K3)-7.04)<1E-9"],
   EDATE: ["MONTH(EDATE(DATE(2020,1,15),1))=2", "YEAR(EDATE(DATE(2020,1,15),12))=2021"],
   EFFECT: ["ABS(EFFECT(0.0525,4)-(0.0535427))<5E-8", "ERROR.TYPE(EFFECT(0,4))=6"],
+  ENCODEURL: [
+    'ENCODEURL("http://contoso.sharepoint.com/Finance/Profit and Loss Statement.xlsx")="http%3A%2F%2Fcontoso.sharepoint.com%2FFinance%2FProfit%20and%20Loss%20Statement.xlsx"',
+    'ENCODEURL("a+b ~é")="a%2Bb%20%7E%C3%A9"',
+  ],
   EOMONTH: ["DAY(EOMONTH(DATE(2020,1,15),0))=31", "MONTH(EOMONTH(DATE(2020,1,15),1))=2"],
   ERF: ["ABS(ERF(0.745)-0.70792892)<5E-8", "ABS(ERF(1)-0.84270079)<5E-8"],
   "ERF.PRECISE": ["ABS(ERF.PRECISE(0.745)-0.70792892)<5E-8", "ABS(ERF.PRECISE(1)-0.84270079)<5E-8"],
   ERFC: ["ABS(ERFC(1)-0.15729921)<5E-8", 'ERROR.TYPE(ERFC("a"))=3'],
   "ERFC.PRECISE": ["ABS(ERFC.PRECISE(1)-0.15729921)<5E-8", 'ERROR.TYPE(ERFC.PRECISE("a"))=3'],
   "ERROR.TYPE": ["ERROR.TYPE(1/0)=2", "ERROR.TYPE(NA())=7"],
+  EUROCONVERT: [
+    'EUROCONVERT(1.2,"DEM","EUR")=0.61',
+    'ABS(EUROCONVERT(1,"FRF","DEM",TRUE,3)-0.29728616)<1E-12',
+  ],
   EVEN: ["EVEN(3)=4", "EVEN(-3)=-4"],
   EXACT: ['EXACT("a","a")=TRUE', 'EXACT("a","A")=FALSE'],
   EXP: ["EXP(0)=1", "ABS(EXP(1)-2.718281828459045)<0.000000000001"],
@@ -319,6 +327,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   FALSE: ["FALSE()=FALSE", "NOT(FALSE())=TRUE"],
   FDIST: ["ABS(FDIST(15.20686486,6,4)-0.01)<5E-3", "ERROR.TYPE(FDIST(-1,6,4))=6"],
   FILTER: ["ROWS(FILTER(A1:A3,B1:B3))=3", "SUM(FILTER(A1:A3,B1:B3))=20"],
+  FILTERXML: [
+    'FILTERXML("<r><a>1</a><a>x</a></r>","//a[2]")="x"',
+    'SUM(FILTERXML("<r><a>1</a><a>2</a></r>","//a"))=3',
+  ],
   FIND: ['FIND("b","abc")=2', 'FIND("A","aA")=2'],
   // Microsoft retired the FIND, FINDB page; the examples come from its archived copy. They are for
   // FIND; single-byte en-US text gives FINDB the same result.
@@ -735,6 +747,7 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   PERMUT: ["PERMUT(100,3)=970200", "PERMUT(3,2)=6"],
   PERMUTATIONA: ["PERMUTATIONA(3,2)=9", "PERMUTATIONA(2,2)=4"],
   PHI: ["ABS(PHI(0.75)-0.301137432)<5E-10", 'ERROR.TYPE(PHI("a"))=3'],
+  PHONETIC: ["ISNA(PHONETIC(A1))", "ISNA(PHONETIC(A1:B3))"],
   PI: ["PI()>3.14159", "PI()<3.14160"],
   // Doc examples use a 75-row dataset shown only as screenshots; small inline data applying the
   // documented semantics (column header row, row/column grand totals).
@@ -781,6 +794,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   QUOTIENT: ["QUOTIENT(7,2)=3", "QUOTIENT(-7,2)=-3"],
   RADIANS: ["ABS(RADIANS(180)-PI())<1E-15", "RADIANS(0)=0"],
   RAND: ["AND(RAND()>=0,RAND()<1)", "RAND()<>RAND()"],
+  RANDARRAY: [
+    "AND(ROWS(RANDARRAY(2,3))=2,COLUMNS(RANDARRAY(2,3))=3)",
+    "AND(RANDARRAY(1,1,5,5,TRUE)=5,SUM(RANDARRAY(2,2,1,1))=4)",
+  ],
   RANDBETWEEN: ["RANDBETWEEN(3,3)=3", "ISERROR(RANDBETWEEN(5,1))"],
   // RANK's `ref` is a reference: Excel refuses an array constant there at
   // entry, so the page's values sit in E1:E5 and E1:E7.

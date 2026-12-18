@@ -15,6 +15,7 @@ import { iconNode } from "../icons/resolve.js";
 import { patchSheetId } from "../operation-facts.js";
 import { pivotValueCaption } from "../pivot-calculations.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
+import { type GroupItem, groupFieldItems } from "../pivot-group-items.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -47,7 +48,7 @@ import {
   rejectionMessage,
 } from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
-import { withAutomaticDateGroups } from "./pivot-group-model.js";
+import { groupOf, withAutomaticDateGroups } from "./pivot-group-model.js";
 import { pivotFieldItems } from "./pivot-items.js";
 import {
   AREA_MENU_NAMES,
@@ -56,6 +57,7 @@ import {
   compareScalars,
   defaultArea,
   isDescending,
+  listedFields,
   MAX_FILTER_VALUES,
   PIVOT_AREAS,
   placeField,
@@ -169,8 +171,15 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     body.querySelector<HTMLElement>(`[data-focus-key="${focus_key}"]`)?.focus();
   };
 
+  /** The items of `field`, a grouped field's from its source field's values. */
+  const field_items = (pivot: PivotDefinition, field: number): GroupItem[] => {
+    const group = groupOf(pivot, field);
+    if (group !== undefined)
+      return groupFieldItems(group, pivotFieldItems(grid, pivot, group.field));
+    return pivotFieldItems(grid, pivot, field).map((value) => ({ key: value, label: value }));
+  };
   const distinct_values = (pivot: PivotDefinition, field: number): CellScalar[] =>
-    pivotFieldItems(grid, pivot, field);
+    field_items(pivot, field).map((item) => item.key);
 
   /** The kind of a source field: a number field can hold dates (see {@link pivotFieldIsDate}). */
   const field_kind = (
@@ -530,33 +539,41 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     });
     const list = field_list("Fields");
     const used = new Set(PIVOT_AREAS.flatMap(([area]) => areaFields(pivot, area)));
-    for (const field of fields) {
-      const name = header(field.index);
-      const placement = first_placement(pivot, field.index);
+    const sources = fields.map((field) => field.index);
+    for (const { field, source } of listedFields(pivot, sources, source_header)) {
+      const name = header(field);
+      const type =
+        field === source ? fields.find((entry) => entry.index === source)?.type : undefined;
+      // A grouped field's items are labels, which Excel puts in Rows.
+      const kind = type === undefined ? "text" : field_kind(pivot, field, type);
+      const placement = first_placement(pivot, field);
       const add = (to: PivotArea, focus_key?: string): void => {
-        const next = place(pivot, fields, field.index, to, null);
+        const next = place(pivot, fields, field, to, null);
         if (next === null) return;
         commit(
           next,
-          focus_key ?? placed_key(next, to, field.index),
+          focus_key ?? placed_key(next, to, field),
           `${name} added to ${area_label(to)}`,
         );
       };
-      const box_key = `field-${field.index}-box`;
-      const item = field_row(name, used.has(field.index), box_key, (checked) => {
-        if (checked) add(defaultArea(field_kind(pivot, field.index, field.type)), box_key);
-        else commit(removeFieldEverywhere(pivot, field.index), box_key, `${name} removed`);
+      const box_key = `field-${field}-box`;
+      const item = field_row(name, used.has(field), box_key, (checked) => {
+        if (checked) add(defaultArea(kind), box_key);
+        else commit(removeFieldEverywhere(pivot, field), box_key, `${name} removed`);
       });
       item.appendChild(
         menuButton(
           `${name} field actions`,
-          `field-${field.index}-menu`,
+          `field-${field}-menu`,
           () => [
             ...AREA_MENU_NAMES.map(([area, area_name]) => ({
               label: `Add to ${area_name}`,
-              disabled: area !== "values" && areaFields(pivot, area).includes(field.index),
+              disabled: area !== "values" && areaFields(pivot, area).includes(field),
               run: () => add(area),
             })),
+            ...(kind === "date"
+              ? [{ label: "Group…", run: () => pivotDialogsOf(grid)?.grouping(sheet, id, field) }]
+              : []),
             {
               label: "Field Settings…",
               disabled: placement === null,
@@ -570,7 +587,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       );
       item.draggable = true;
       item.addEventListener("dragstart", (event) => {
-        drag = { field: field.index, from: null };
+        drag = { field, from: null };
         event.dataTransfer?.setData("text/plain", name);
       });
       item.addEventListener("dragend", () => {
@@ -619,7 +636,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
         }
       },
       commit,
-      distinctValues: (field) => distinct_values(pivot, field),
+      items: (field) => field_items(pivot, field),
       settings: () => settings,
       openSettings: open_settings,
       closeSettings: () => {
@@ -855,7 +872,8 @@ interface AreaActions {
     caption: string,
   ): void;
   commit(next: PivotDefinition, focusKey?: string, announcement?: string): void;
-  distinctValues(field: number): CellScalar[];
+  /** The items of a field, each with the text a filter lists it by. */
+  items(field: number): GroupItem[];
   /** The saved name of a measure, or its ID when the measure was removed. */
   measureName(id: string): string;
   /** The entry whose settings form is open, or null. */
@@ -1064,7 +1082,8 @@ function filter_settings(
   actions: AreaActions,
 ): () => PivotDefinition {
   const kept = new Set(pivot.filters?.[index]?.values ?? []);
-  const all = [...new Set([...actions.distinctValues(field), ...kept])].sort(compareScalars);
+  const labels = new Map(actions.items(field).map((item) => [item.key, item.label]));
+  const all = [...new Set([...labels.keys(), ...kept])].sort(compareScalars);
   const group = h("div", {
     class: "sheetwrite-pivot-filter-values",
     role: "group",
@@ -1072,7 +1091,7 @@ function filter_settings(
   });
   const boxes = all.map((value, position) => {
     const { element, box } = panelCheckbox(
-      scalarLabel(value),
+      scalarLabel(labels.get(value) ?? value),
       kept.has(value),
       position === 0 ? first_key : `${first_key}-${position}`,
     );

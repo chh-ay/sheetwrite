@@ -88,12 +88,6 @@ export interface UnsupportedFormulaGroup {
 
 /** Each unsupported category of the formula inventory, by its id. */
 export const UNSUPPORTED_FORMULA_GROUPS: Readonly<Record<string, UnsupportedFormulaGroup>> = {
-  volatile: {
-    name: "Random arrays",
-    why: "RANDARRAY is not available; RAND and RANDBETWEEN give random numbers one cell at a time.",
-    shows: "#NAME?",
-    see: { label: "See volatile functions", href: "/docs/features/formulas/volatile-functions/" },
-  },
   network: {
     name: "Web functions",
     why: "Formulas never make network requests.",
@@ -126,8 +120,8 @@ export const UNSUPPORTED_FORMULA_GROUPS: Readonly<Record<string, UnsupportedForm
     },
   },
   "language-services": {
-    name: "Translation and phonetics",
-    why: "TRANSLATE and DETECTLANGUAGE need a translation service, and PHONETIC reads furigana that cells do not store.",
+    name: "Translation",
+    why: "TRANSLATE and DETECTLANGUAGE need a translation service.",
     shows: "#NAME?",
     see: {
       label: "See text functions",

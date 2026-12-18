@@ -185,8 +185,21 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
       ],
       "a date field goes to Rows with Excel's automatic grouping",
     );
-    run_menu("Months (Date) in Rows actions", "Remove Field");
-    run_menu("Days (Date) in Rows actions", "Remove Field");
+    const months = PIVOT_GROUP_FIELD_BASE;
+    const days = PIVOT_GROUP_FIELD_BASE + 1;
+    tick("Days (Date)", false);
+    assert.deepEqual(last_op().rows, [0, months, 3]);
+    tick("Days (Date)", true);
+    assert.deepEqual(last_op().rows, [0, months, 3, days]);
+    run_menu("Months (Date) field actions", "Add to Report Filter");
+    const kept_months = last_op().filters?.find((filter) => filter.field === months)?.values;
+    assert.ok(
+      kept_months?.includes(1) && kept_months.includes(12),
+      "a date level filter keeps every month",
+    );
+    tick("Months (Date)", false);
+    assert.deepEqual([last_op().rows, last_op().filters], [[0, 3, days], []]);
+    tick("Days (Date)", false);
     tick("Shipped", true);
     assert.deepEqual(
       [last_op().rows, last_op().values.length],
@@ -207,10 +220,18 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
         .map((item) => item.querySelector("label")?.textContent ?? "");
     search.value = "on";
     search.dispatchEvent(new Event("input", { bubbles: true }));
-    assert.deepEqual(shown_fields(), ["Region", "Month"]);
+    assert.deepEqual(shown_fields(), ["Region", "Month", "Months (Date)"]);
     search.value = "";
     search.dispatchEvent(new Event("input", { bubbles: true }));
-    assert.deepEqual(shown_fields(), ["Region", "Month", "Amount", "Date", "Shipped"]);
+    assert.deepEqual(shown_fields(), [
+      "Region",
+      "Month",
+      "Amount",
+      "Date",
+      "Shipped",
+      "Months (Date)",
+      "Days (Date)",
+    ]);
 
     // Each menu action sets the expected definition.
     const actions_before_menus = ops.length;

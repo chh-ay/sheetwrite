@@ -62,6 +62,12 @@ export {
 export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";
 export {
+  type GroupItem,
+  rangeBounds,
+  rangeGroupItems,
+  type RangeRule,
+} from "./pivot-group-items.js";
+export {
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,

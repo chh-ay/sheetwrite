@@ -46,6 +46,20 @@ export const ERROR_VALUES: Readonly<Record<string, true>> = {
 };
 /** Most saved link cells one import keeps, which bounds engine memory. */
 const MAX_LINK_CELLS = 1_000_000;
+/**
+ * Excel's Euro Currency Tools add-in. A file calls its EUROCONVERT through a
+ * link to the add-in, `[1]!EUROCONVERT(...)`, which the engine computes
+ * itself; Sheetwrite formulas call it as `EUROCONVERT(...)`.
+ */
+const EURO_TOOLS_BOOK = "EUROTOOL.XLAM";
+const EURO_TOOLS_LIBRARY_REL =
+  "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlLibrary";
+/** The add-in's function name where a formula calls it. */
+const EURO_TOOLS_CALL = /(?<![\p{L}\p{N}_.!\]])EUROCONVERT(?=\s*\()/giu;
+/** A link index before the add-in's function, as a file writes the call. */
+const LINKED_EURO_TOOLS_CALL = /\[(\d+)\]!(?=EUROCONVERT\s*\()/giu;
+/** Formula text in double or single quotes, which a rewrite leaves alone. */
+const QUOTED_TEXT = /("(?:[^"]|"")*"|'(?:[^']|'')*')/u;
 
 export interface ImportedExternalLinks {
   /** Links Sheetwrite reads, in `<externalReferences>` order. */
@@ -191,6 +205,12 @@ export async function readExternalLinks(
       books.push(undefined);
       continue;
     }
+    // The add-in's calls become plain EUROCONVERT calls, so the workbook
+    // keeps no link to it; an export writes the link again for its calls.
+    if (is_euro_tools(link.book)) {
+      books.push(link.book);
+      continue;
+    }
     links.push(link);
     books.push(link.book);
     parts.set(link.book, relationship.target);
@@ -209,7 +229,12 @@ export function linkedFormula(
   books: readonly (string | undefined)[] = [],
 ): string | undefined {
   if (formulaCallsExternalData(formula)) return undefined;
-  return rewriteExternalSheets(formula, ({ book, sheet }) => {
+  const unlinked = outside_quotes(formula, (text) =>
+    text.replace(LINKED_EURO_TOOLS_CALL, (qualifier, index: string) =>
+      is_euro_tools(books[Number(index) - 1]) ? "" : qualifier,
+    ),
+  );
+  return rewriteExternalSheets(unlinked, ({ book, sheet }) => {
     const name = /^\d+$/.test(book) ? books[Number(book) - 1] : undefined;
     return name ? externalSheetText(name, sheet) : undefined;
   });
@@ -253,8 +278,33 @@ export class ExternalLinkExport {
       }
       return sheet ? externalSheetText(String(index), sheet) : `[${index}]`;
     });
-    return rewritten ?? formula;
+    return outside_quotes(rewritten ?? formula, (text) =>
+      text.replace(EURO_TOOLS_CALL, (name) => `[${this.#euro_tools_index()}]!${name}`),
+    );
   }
+
+  /** The `[n]` index of the Euro Currency Tools link, which the first call adds. */
+  #euro_tools_index(): number {
+    const key = EURO_TOOLS_BOOK.toLowerCase();
+    const known = this.#indexes.get(key);
+    if (known !== undefined) return known;
+    const index = this.#indexes.size + 1;
+    this.#indexes.set(key, index);
+    this.written.push({ book: EURO_TOOLS_BOOK, target: EURO_TOOLS_BOOK, sheets: [] });
+    return index;
+  }
+}
+
+function is_euro_tools(book: string | undefined): boolean {
+  return book?.toUpperCase() === EURO_TOOLS_BOOK;
+}
+
+/** `formula` with `rewrite` applied to each run of text outside quotes. */
+function outside_quotes(formula: string, rewrite: (text: string) => string): string {
+  return formula
+    .split(QUOTED_TEXT)
+    .map((part, index) => (index % 2 === 0 ? rewrite(part) : part))
+    .join("");
 }
 
 /** The `externalLink` part of one link, and its relationships part. */
@@ -303,14 +353,16 @@ export function externalLinkPartXml(link: ExternalLink): { part: string; relatio
     part:
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<externalLink xmlns="${MAIN_NS}" xmlns:r="${RELATIONSHIPS_NS}"><externalBook r:id="rId1">` +
-      `<sheetNames>${sheet_names}</sheetNames>` +
+      // The schema needs a sheetName in sheetNames, and Excel does not open
+      // a file with an empty one, as a link to the add-in has.
+      (sheet_names ? `<sheetNames>${sheet_names}</sheetNames>` : "") +
       (defined_names ? `<definedNames>${defined_names}</definedNames>` : "") +
       (sheet_data ? `<sheetDataSet>${sheet_data}</sheetDataSet>` : "") +
       `</externalBook></externalLink>`,
     relationships:
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-      `<Relationship Id="rId1" Type="${EXTERNAL_LINK_PATH_REL}" Target="${escapeXml(link.target)}" TargetMode="External"/>` +
+      `<Relationship Id="rId1" Type="${is_euro_tools(link.book) ? EURO_TOOLS_LIBRARY_REL : EXTERNAL_LINK_PATH_REL}" Target="${escapeXml(link.target)}" TargetMode="External"/>` +
       `</Relationships>`,
   };
 }

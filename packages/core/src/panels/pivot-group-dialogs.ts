@@ -105,7 +105,7 @@ export async function openGrouping(
 ): Promise<void> {
   const context = await loadPivotContext(grid, sheet, id);
   if (context === null) return;
-  const { pivot, headers } = context;
+  const { pivot } = context;
   const ui = context.host.code;
   const source = sourceFieldOf(pivot, field);
   const bounds = number_bounds(pivotFieldItems(grid, pivot, source));
@@ -213,12 +213,11 @@ export async function openGrouping(
       };
       next =
         by.parts !== undefined
-          ? withDateGroups(
-              pivot,
-              field,
-              { parts: by.parts, ...(by.days === undefined ? {} : { days: by.days }), ...range },
-              headers,
-            )
+          ? withDateGroups(pivot, field, {
+              parts: by.parts,
+              ...(by.days === undefined ? {} : { days: by.days }),
+              ...range,
+            })
           : withNumberGroups(pivot, field, { by: by.by ?? 1, ...range });
       return true;
     },

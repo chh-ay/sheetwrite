@@ -309,7 +309,7 @@ fn rounding_and_text_formulas_match_their_digest() {
     ];
     // The corpus's largest numbers in `#,##0.000` pass TEXT's 255-character
     // limit and are #VALUE!, as in Excel; its subnormal numbers round to 0.
-    assert_eq!(formula_digest(&templates), "0x9847718d7f9e4b34");
+    assert_eq!(formula_digest(&templates), "0xfcc824bc7d724ece");
 }
 
 /// FIXED and DOLLAR round first and then format with a generated code;
@@ -323,7 +323,7 @@ fn full_engine_number_text_formulas_match_their_digest() {
         "DOLLAR(A{row},{decimals})",
         "BAHTTEXT(A{row}*10^{decimals})",
     ];
-    assert_eq!(formula_digest(&templates), "0xb776ab5ef26c3496");
+    assert_eq!(formula_digest(&templates), "0x534eedec0055b4cd");
 }
 
 /// The digest of every view in `views`, in order.

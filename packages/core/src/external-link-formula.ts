@@ -3,11 +3,11 @@
 // with `@sheetwrite/core/external-links`, never in first paint.
 
 const EXTERNAL_DATA_FUNCTION =
-  /(^|[^A-Z0-9_.])(?:_xlfn\.)?(DDE|RTD|WEBSERVICE|FILTERXML|CUBEMEMBER|CUBEVALUE|CUBESET|CUBESETCOUNT|CUBERANKEDMEMBER)\s*\(/i;
+  /(^|[^A-Z0-9_.])(?:_xlfn\.)?(DDE|RTD|WEBSERVICE|CUBEMEMBER|CUBEVALUE|CUBESET|CUBESETCOUNT|CUBERANKEDMEMBER)\s*\(/i;
 /**
  * Text every `EXTERNAL_DATA_FUNCTION` name contains. Without it, a formula cannot call one.
  */
-const EXTERNAL_DATA_NAME = /DDE|RTD|WEBSERVICE|FILTERXML|CUBE/i;
+const EXTERNAL_DATA_NAME = /DDE|RTD|WEBSERVICE|CUBE/i;
 /** `[` opens every external book and `!` follows every workbook qualifier. */
 const EXTERNAL_NAME_MARK = /[[!]/;
 /** An external-book qualifier: a link index (`[1]`) or a workbook file name (`[Budget.xlsx]`). */
