@@ -742,7 +742,7 @@ jobs:
           key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
 
   browser-smoke:
-    name: Browser Smoke (${{ matrix.shard }}/3)
+    name: Browser Smoke (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [artifact-build, docs-build]
     runs-on: ubuntu-latest
     # The image ships the browsers and their system libraries. Installing them
@@ -755,7 +755,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -791,12 +791,27 @@ jobs:
         run: |
           test -n "$ARTIFACT_DIGEST"
           bun scripts/hydrate-release-artifacts.ts test-results/release-artifacts
+      # Each shard runs the spec files whose times in
+      # test/browser/shard-timings.json add up to an equal share of the suite;
+      # every spec file of every project runs in exactly one shard.
+      # The github reporter annotates each failure with its spec as it
+      # happens, so a job cancelled at its time limit still names them.
       - name: Exercise production site
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
-        # The github reporter annotates each failure with its spec as it
-        # happens, so a job cancelled at its time limit still names them.
-        run: bun run test:browser --workers=2 --shard=${{ matrix.shard }}/3 --reporter=dot,github
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-timings.json
+        run: |
+          bun scripts/browser-shards.ts ${{ matrix.shard }}/${{ strategy.job-total }} test-results/browser-shard.txt
+          bun run test:browser --workers=2 --test-list test-results/browser-shard.txt --reporter=dot,github,json
+      # `bun scripts/browser-shards.ts --record` reads these to refresh the times.
+      - name: Upload test timings
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-timings-${{ matrix.shard }}
+          path: test-results/browser-timings.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload browser evidence on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
