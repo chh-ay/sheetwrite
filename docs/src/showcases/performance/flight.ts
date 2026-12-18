@@ -13,6 +13,8 @@ import { formatSize } from "./workbench.js";
 export type FlightKind = "depth" | "corner" | "teleport";
 
 interface FlightPlan {
+  /** What the flight is for, as its step's title. */
+  title: string;
   label: string;
   summary: string;
   durationMs: number;
@@ -48,6 +50,7 @@ const CORNER_STOPS = [0, 0.25, 0.5, 0.75, 1] as const;
 
 export const FLIGHTS: Readonly<Record<FlightKind, FlightPlan>> = {
   depth: {
+    title: "Scroll a million rows",
     label: "Dive to row 1,000,000",
     summary: "Every order of magnitude, top to bottom.",
     durationMs: (DEPTH_STOPS.length - 1) * 1_300,
@@ -63,6 +66,7 @@ export const FLIGHTS: Readonly<Record<FlightKind, FlightPlan>> = {
     },
   },
   corner: {
+    title: "Scroll both ways at once",
     label: "Cross to cell ALL1000000",
     summary: "Rows and columns together, to the far corner.",
     durationMs: (CORNER_STOPS.length - 1) * 1_700,
@@ -78,6 +82,7 @@ export const FLIGHTS: Readonly<Record<FlightKind, FlightPlan>> = {
     },
   },
   teleport: {
+    title: "Jump to random cells",
     label: `Teleport ${TELEPORT_HOPS} times`,
     summary: "Random cells anywhere in the billion.",
     durationMs: TELEPORT_HOPS * 550,

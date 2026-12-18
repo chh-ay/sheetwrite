@@ -24,7 +24,6 @@ const FIRST_DATA_ARGUMENT: usize = 2;
 /// The array form takes the function, the options, one array, and `k`.
 const ARRAY_FORM_ARGUMENT_COUNT: usize = 4;
 const MAX_ARGUMENT_COUNT: usize = 253;
-/// Function numbers 14 and above use the array form.
 const FIRST_ARRAY_FORM_FUNCTION: i64 = 14;
 
 struct Options {

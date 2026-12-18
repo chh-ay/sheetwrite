@@ -32,7 +32,9 @@
   color: var(--sw-fg-muted);
 }
 
-.sw-landing-footer::before {
+/* An accent line along the border, in the dark theme only: on a light page it
+   reads as a glow. */
+:root[data-theme="dark"] .sw-landing-footer::before {
   position: absolute;
   top: calc(-1 * var(--sw-hairline));
   left: 50%;

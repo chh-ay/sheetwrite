@@ -68,7 +68,6 @@ pub(crate) enum Invocation {
 }
 
 impl Invocation {
-    /// The helper a registry id of this family names.
     pub(crate) fn of(id: u16) -> Self {
         Self::Helper(Function::of(id))
     }

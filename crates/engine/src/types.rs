@@ -87,7 +87,6 @@ impl AbsCellKey {
 
 pub(crate) type EvalResult = Value;
 
-/// A result that fails with a formula error.
 pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -256,7 +255,6 @@ impl CellRange {
     }
 }
 
-/// Whether `value` lies in `start..=end`.
 const fn within(value: u32, start: u32, end: u32) -> bool {
     start <= value && value <= end
 }
@@ -496,7 +494,6 @@ fn ast_is_volatile(ast: &Ast) -> bool {
     calls_volatile(ast) || ast.any_child(&mut ast_is_volatile)
 }
 
-/// Whether the node `ast` is a call of a volatile function.
 const fn calls_volatile(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -560,7 +557,6 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
     calls_spill_ref(ast) || ast.any_child(&mut ast_contains_spill_ref)
 }
 
-/// Whether the node `ast` is a spill or runtime reference.
 const fn calls_spill_ref(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -1291,7 +1287,6 @@ struct PoolSpan {
 
 /// The result of [`StringStorage::collection`].
 pub(crate) struct StringCollection {
-    /// The pool of the live strings.
     pub(crate) strings: StringStorage,
     /// Each old id's new id, `NO_STRING` for a dropped string.
     pub(crate) remap: Vec<u32>,

@@ -2,7 +2,7 @@
 //! test selects each cell's rows itself and evaluates the same formula as an
 //! ordinary cell formula over a scratch range holding only those rows.
 
-use super::pivot_tests::output_options;
+use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
@@ -22,10 +22,6 @@ const SEGMENTS: [&str; 2] = ["Retail", "Online"];
 const KEPT_CHANNELS: [f64; 2] = [0.0, 1.0];
 const ERROR_ROW: usize = 7;
 
-const MODEL_SOURCE: f64 = 3.0;
-const MEASURE_VALUE: f64 = 7.0;
-const FILTER_NUMBER: f64 = 1.0;
-const NO_NAME: f64 = -1.0;
 const ROW_TOTALS: u32 = 1;
 const COLUMN_TOTALS: u32 = 1 << 1;
 const SUBTOTALS: u32 = 1 << 2;
@@ -219,28 +215,23 @@ impl MeasureFixture {
         let measure_strings = strings.len();
         strings.extend((0..self.measures).map(|index| format!("m{index}")));
 
-        let mut numbers = vec![0.0, MODEL_SOURCE, 1.0, COLUMN_IDS.len() as f64];
-        for column in 0..COLUMN_IDS.len() {
-            numbers.extend([1.0, (2 + column) as f64]);
+        let fields: Vec<(usize, usize)> = (0..COLUMN_IDS.len())
+            .map(|column| (1, 2 + column))
+            .collect();
+        let measure_slots: Vec<usize> = (measure_strings..strings.len()).collect();
+        let numbers = PivotPayload {
+            model: Some(ModelSource {
+                table: 1,
+                fields: &fields,
+            }),
+            rows,
+            columns,
+            measures: &measure_slots,
+            filters: &[(CHANNEL, &KEPT_CHANNELS)],
+            flags,
+            ..PivotPayload::default()
         }
-        numbers.extend([0.0, 0.0]);
-        for fields in [rows, columns] {
-            numbers.push(fields.len() as f64);
-            numbers.extend(fields.iter().map(|&field| field as f64));
-        }
-        numbers.push(self.measures as f64);
-        for index in 0..self.measures {
-            numbers.extend([(measure_strings + index) as f64, MEASURE_VALUE, NO_NAME]);
-        }
-        numbers.extend([1.0, CHANNEL as f64, KEPT_CHANNELS.len() as f64]);
-        for channel in KEPT_CHANNELS {
-            numbers.extend([FILTER_NUMBER, channel]);
-        }
-        // No sort, the flags, no label or value filters, groups, calculated
-        // fields, Show Values As, value sorts or date filters, and the layout.
-        numbers.extend([0.0, f64::from(flags & (ROW_TOTALS | COLUMN_TOTALS))]);
-        numbers.extend([0.0; 7]);
-        numbers.extend(output_options(rows.len(), columns.len(), flags));
+        .numbers();
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),

@@ -101,15 +101,16 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
             disabled={action.disabled() || watching()}
             label={`Click the empty total ${props.cells.total}`}
             onClick={() => void action.run("Select", (current) => current.select("total"))}
+            primary
             result={`Selected: ${live.snapshot()?.selected ?? "…"}`}
+            title="Select an empty total"
           />
           <ShowcaseAction
             hint={
               <>
-                Type <kbd>=</kbd> in the formula bar
+                Type <kbd>=</kbd> in the formula bar.
               </>
             }
-            label="See the suggestion"
             result={
               <Show fallback="No suggestion yet" when={live.snapshot()?.suggestion}>
                 {(text) => (
@@ -117,22 +118,23 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
                 )}
               </Show>
             }
+            title="See the suggestion"
           />
           <ShowcaseAction
             disabled={action.disabled() || watching()}
             hint={
               <>
-                then <kbd>Enter</kbd>
+                Then <kbd>Enter</kbd>.
               </>
             }
             label="Press Tab to accept"
             onClick={() => void action.run("Tab", (current) => current.pressTab())}
             result={filled_text(live.snapshot(), "total", props.cells.total)}
             testId="formula-assist-tab"
+            title="Accept it"
           />
           <ShowcaseAction
             disabled={action.disabled() || watching()}
-            hint="The list shows every function that starts with what you typed."
             label={`Type ${props.help.average.typed} in ${props.help.average.cell}`}
             onClick={() =>
               void action.run("Function list", (current) => current.typeFunctionStart())
@@ -145,13 +147,13 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
               </span>
             }
             testId="formula-assist-type-start"
+            title="List the functions that match"
           />
           <ShowcaseAction
             disabled={action.disabled() || watching()}
             hint={
               <>
-                The guide names the arguments; the one you are typing is in bold. Then{" "}
-                <kbd>Enter</kbd>
+                The argument you are typing is in bold. Then <kbd>Enter</kbd>.
               </>
             }
             label={`Press Tab, then type ${props.argumentText}`}
@@ -164,10 +166,10 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
               </span>
             }
             testId="formula-assist-type-arguments"
+            title="Follow the argument guide"
           />
           <ShowcaseAction
             disabled={action.disabled() || watching()}
-            hint="A misspelled name is an error before you press Enter."
             label={`Type ${props.help.check.typed} in ${props.help.check.cell}`}
             onClick={() => void action.run("Typo", (current) => current.typeTypo())}
             result={
@@ -176,12 +178,13 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
               </span>
             }
             testId="formula-assist-type-typo"
+            title="Misspell a function"
           />
           <ShowcaseAction
             disabled={action.disabled() || watching()}
             hint={
               <>
-                then <kbd>Enter</kbd>
+                Then <kbd>Enter</kbd>.
               </>
             }
             label="Press Tab to take the fix"
@@ -192,6 +195,7 @@ export function FormulaAssistStage(props: FormulaAssistStageProps) {
               </span>
             }
             testId="formula-assist-take-fix"
+            title="Take the fix"
           />
         </ShowcaseActions>
       }

@@ -228,14 +228,12 @@ fn hyperbolic(argument: f64) -> (f64, f64) {
 /// The imaginary unit suffix that the arguments of one call use.
 struct Suffix(Option<char>);
 
-/// A complex number and the suffix it was written with.
 struct SuffixedComplex {
     number: Complex,
     suffix: Suffix,
 }
 
 impl SuffixedComplex {
-    /// A number written without a suffix.
     const fn plain(number: Complex) -> Self {
         Self {
             number,
@@ -427,7 +425,6 @@ fn scale(number: Complex, factor: f64) -> Complex {
     Complex::new(number.re * factor, number.im * factor)
 }
 
-/// The complex number argument at `index` and its suffix.
 fn argument(values: &FuncAccumulator, index: usize) -> FormulaResult<SuffixedComplex> {
     parse_value(values.arg_value(index).unwrap_or(&Value::Blank))
 }

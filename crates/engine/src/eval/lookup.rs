@@ -73,7 +73,6 @@ pub(super) struct XlookupFound {
     pub(super) down: bool,
 }
 
-/// What a lookup searches for and how: the key and its [`LookupModes`].
 #[derive(Clone, Copy)]
 struct LookupQuery<'a> {
     key: &'a Value,
@@ -95,7 +94,7 @@ pub(super) enum Entry<'a> {
 
 /// A typed error cell's error, or `None` for an empty cell: the kinds a lookup
 /// list's hot `match` leaves to its default arm. Out of line so that `match`
-/// keeps three explicit kinds. A fourth (`KIND_ERROR`, #1529) gave the exact
+/// keeps three explicit kinds. A fourth (`KIND_ERROR`) gave the exact
 /// number scan a second jump table, and lookups ran 1–4% slower on
 /// JavaScriptCore.
 #[inline(never)]
@@ -207,14 +206,18 @@ pub(super) enum ListView<'a> {
         step: usize,
         len: usize,
     },
-    Values(&'a [Value]),
+    /// Entry `i` is `values[i * step]`.
+    Values {
+        values: &'a [Value],
+        step: usize,
+        len: usize,
+    },
 }
 
 impl SearchList for ListView<'_> {
     fn len(&self) -> usize {
         match self {
-            Self::Storage { len: count, .. } => *count,
-            Self::Values(values) => values.len(),
+            Self::Storage { len: count, .. } | Self::Values { len: count, .. } => *count,
         }
     }
 
@@ -232,14 +235,14 @@ impl SearchList for ListView<'_> {
                 let index = first + position * step;
                 Entry::literal(strings, kinds[index], payloads[index])
             }
-            Self::Values(values) => Entry::of(&values[position]),
+            Self::Values { values, step, .. } => Entry::of(&values[position * step]),
         }
     }
 
     fn number_scan(&self, key: f64, search_reverse: bool) -> Option<FormulaResult<Option<usize>>> {
         match self {
             Self::Storage { .. } => Some(storage_number_scan(self, key, search_reverse)),
-            Self::Values(_) => None,
+            Self::Values { .. } => None,
         }
     }
 }
@@ -381,7 +384,6 @@ impl LookupArg {
         }
     }
 
-    /// The value at a row-major position.
     fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
         let (_, columns) = self.shape();
         self.cell(store, position.div_euclid(columns), position % columns)
@@ -630,19 +632,21 @@ impl CellStore {
                 columns,
                 values,
             } => {
-                let first_column;
-                let list: &[Value] = match part {
-                    ListPart::Whole => values,
-                    ListPart::FirstColumn => {
-                        first_column = (0..*rows)
-                            .filter_map(|row| values.get(row * columns))
-                            .cloned()
-                            .collect::<Vec<_>>();
-                        &first_column
-                    }
-                    ListPart::FirstRow => &values[..(*columns).min(values.len())],
+                // The first column is read in place, every `columns`-th value.
+                let (step, count) = match part {
+                    ListPart::Whole => (1, values.len()),
+                    ListPart::FirstColumn => (
+                        *columns,
+                        (*rows).min(values.len().div_ceil((*columns).max(1))),
+                    ),
+                    ListPart::FirstRow => (1, (*columns).min(values.len())),
                 };
-                find_match(&ListView::Values(list), key, match_mode, search_mode, None)
+                let list = ListView::Values {
+                    values,
+                    step,
+                    len: count,
+                };
+                find_match(&list, key, match_mode, search_mode, None)
             }
         }
     }

@@ -9,7 +9,6 @@ use super::*;
 pub(super) enum PairLevels {
     /// The leaf pair only, which a build rolls up later.
     Leaf,
-    /// The pairs at every level of both axes.
     Every,
 }
 
@@ -303,8 +302,9 @@ impl PivotCache {
     }
 
     /// Whether `row` passes every filter. Filters of a grouped field
-    /// compare the item text the output shows. Inlined into the build loop,
-    /// as it was before the refilter pass became one more caller.
+    /// compare the item text the output shows. `#[inline(always)]` keeps it
+    /// in the build loop, which runs it per source row, although the
+    /// refilter pass calls it too.
     #[inline(always)]
     fn passes_filters(&mut self, row: usize, source: &impl PivotSource) -> bool {
         if self.value_filtered.get(row).copied().unwrap_or(false) {

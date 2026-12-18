@@ -131,7 +131,6 @@ struct DataOptions {
     aggregation: Aggregation,
 }
 
-/// A series and the model fitted to it.
 #[derive(Debug)]
 struct Fitted {
     series: Series,

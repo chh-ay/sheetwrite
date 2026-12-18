@@ -38,7 +38,6 @@ pub(crate) enum CalcError {
     Syntax,
     /// A name that is no field (item) or function, Excel's `#NAME?`.
     UnknownName,
-    /// A function given too few or too many arguments.
     Arity,
     /// Nested past [`MAX_DEPTH`].
     TooDeep,
@@ -106,7 +105,6 @@ impl Function {
             .map(|&(_, function)| function)
     }
 
-    /// The fewest and most arguments the function takes.
     const fn arity(self) -> (usize, usize) {
         match self {
             Self::Abs | Self::Int | Self::Not | Self::Sqrt => (1, 1),
@@ -271,7 +269,6 @@ impl<'a, 'r> Parser<'a, 'r> {
         Ok(())
     }
 
-    /// `parse` one level deeper.
     fn deeper(&mut self, parse: ParseStep<'a, 'r>) -> Result<Node, CalcError> {
         self.enter()?;
         let node = parse(self);
@@ -462,7 +459,6 @@ fn map_number(value: Value, map: impl FnOnce(f64) -> f64) -> Value {
     }
 }
 
-/// One arithmetic operator on two numbers.
 type Arithmetic = fn(f64, f64) -> Value;
 
 fn binary(operator: Operator, left: &Value, right: &Value) -> Value {

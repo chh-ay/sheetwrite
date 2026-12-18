@@ -29,8 +29,9 @@ interface SheetCells {
  * pointer, so only empty cells show the light. Cells are the page's own:
  * the columns of the landing's `main` and its rows (styles/landing/base.css);
  * the ruler above the sheet is one row tall.
- * It reacts only to mouse pointers (not touch or pen) and only when motion
- * is allowed. The loop stops as soon as every cell has faded.
+ * It reacts only to mouse pointers (not touch or pen), only when motion is
+ * allowed and only in the dark theme (docs/contributing/design.md keeps glow
+ * out of the light one). The loop stops as soon as every cell has faded.
  */
 function install_grid_glow(canvas: HTMLCanvasElement): void {
   const sheet = document.querySelector<HTMLElement>(".sw-landing main");
@@ -131,7 +132,8 @@ function install_grid_glow(canvas: HTMLCanvasElement): void {
   window.addEventListener(
     "pointermove",
     (event) => {
-      if (!allowed.matches || event.pointerType !== "mouse") return;
+      const is_dark = document.documentElement.dataset.theme === "dark";
+      if (!allowed.matches || !is_dark || event.pointerType !== "mouse") return;
       pointer = { x: event.clientX, y: event.clientY };
       wake();
     },

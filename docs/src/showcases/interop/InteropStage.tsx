@@ -221,6 +221,7 @@ function ExchangeActions() {
         icon="refresh"
         label={actionPending() ? "Comparing the workbook…" : "Save and reopen the workbook"}
         onClick={() => run((current) => current.handleRoundTrip())}
+        primary
         result={(() => {
           const current = report();
           return current
@@ -228,9 +229,9 @@ function ExchangeActions() {
             : "Every cell compared after the trip";
         })()}
         testId="interop-roundtrip"
+        title="Save the file and reopen it"
       />
       <ShowcaseAction
-        label="Open your own file"
         result={
           <Show fallback="Or drop an .xlsx or .csv on the workbook" when={fileReport()}>
             {(file) =>
@@ -238,6 +239,7 @@ function ExchangeActions() {
             }
           </Show>
         }
+        title="Open your own file"
       >
         <label class="sheetwrite-button sw-si-file">
           <Icon name="upload" />
@@ -263,6 +265,7 @@ function ExchangeActions() {
         onClick={() => run((current) => current.handleDownload())}
         result="Written as a standard .xlsx file"
         testId="interop-download"
+        title="Keep the file"
       />
       <ShowcaseAction
         disabled={actionPending()}
@@ -280,6 +283,7 @@ function ExchangeActions() {
           </Show>
         }
         testId="interop-bulk-import"
+        title="Import a large file"
       />
     </ShowcaseActions>
   );

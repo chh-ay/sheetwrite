@@ -2,8 +2,18 @@
 
 mod support;
 
-use sheetwrite_queries::{execute, parse_source, ColumnType, JoinKind, Limits, SourceSpec, Value};
-use support::{column, join, json_batch, select};
+use sheetwrite_queries::{
+    execute, parse_source, ColumnType, JoinKind, Limits, SourceSpec, Step, Value,
+};
+use support::{column, json_batch, owned_pairs, select};
+
+fn join(input: &str, keys: &[(&str, &str)], join: JoinKind) -> Step {
+    Step::Join {
+        input: input.to_owned(),
+        keys: owned_pairs(keys),
+        join,
+    }
+}
 
 #[test]
 fn all_join_kinds_match_null_and_duplicate_composite_keys() {

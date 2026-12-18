@@ -89,9 +89,7 @@ test("the landing paints its workbook before the engine, runs it after the page 
   });
   expect(engine_before_load).toEqual([]);
   const status = sheet.locator("figcaption");
-  await expect(status).toHaveText(
-    /^Engine ready in [\d.,]+ ms on this device\. Change a number\.$/,
-  );
+  await expect(status).toHaveText("Change a number.");
   // West's units are selected: a new number recalculates its revenue, both
   // totals and the chart, and the status line says what the engine did.
   const selected = await sheet.locator(".sw-hero-sheet__live").boundingBox();

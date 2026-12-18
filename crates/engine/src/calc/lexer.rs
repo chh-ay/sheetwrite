@@ -1,5 +1,3 @@
-//! Tokens of formula text.
-
 use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -219,7 +217,6 @@ pub(crate) fn lex_token<'a>(
     lex_token_after(source, index, ReferenceEdge::after(previous))
 }
 
-/// [`lex_token`] after a token with `edge`.
 #[inline(always)]
 fn lex_token_after<'a>(
     source: &'a str,
@@ -416,10 +413,8 @@ fn structured_token(source: &str, index: &mut usize) -> Result<String, String> {
     Ok(source[start..*index].to_string())
 }
 
-/// The section and column name of a table reference.
 type StructuredParts<'a> = (TableSection, &'a str);
 
-/// Splits a `[...]` table reference token.
 pub(super) fn structured_parts(raw: &str) -> Result<StructuredParts<'_>, String> {
     if !raw.starts_with('[') || !raw.ends_with(']') {
         return Err("This table reference is not valid.".into());
@@ -470,7 +465,6 @@ pub(super) struct Cursor<'a> {
     ahead: [Option<Tok<'a>>; LOOKAHEAD],
     ahead_start: usize,
     ahead_len: usize,
-    /// Tokens the parser has read.
     pub(super) consumed: usize,
     lex_error: Option<String>,
 }

@@ -488,7 +488,6 @@ fn text_part<'s>(
     (&section[shown], used)
 }
 
-/// How many times the byte at `index` repeats from there.
 fn run_len(code: &[u8], index: usize) -> usize {
     code[index..]
         .iter()
@@ -617,33 +616,35 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     has_code.then_some((text, in_range))
 }
 
-fn days_in_month(year: i64, month: i64) -> i64 {
+/// The days of a month as serials count them, with February 1900's 29th.
+const fn days_in_month(year: i64, month: i64) -> i64 {
     if year == 1900 && month == 2 {
         return 29;
     }
-    let (next_year, next_month) = if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    };
-    days_from_civil(next_year, next_month, 1) - days_from_civil(year, month, 1)
+    calendar_days_in_month(year, month)
 }
 
+/// Whether serials give `year` a February 29th: every real leap year, and
+/// 1900.
 const fn is_leap_year(year: i64) -> bool {
-    year == 1900 || (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))
+    year == 1900 || is_real_leap_year(year)
+}
+
+pub(crate) const fn is_real_leap_year(year: i64) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
 /// The days of a month in the real calendar, where February 1900 has 28.
 /// EDATE and EOMONTH count months this way, though serial 60 shows as
 /// February 29, 1900: `EOMONTH(1,1)` and `EDATE(60,0)` are 59 (verified in
 /// Excel 16.0.20625).
-fn calendar_days_in_month(year: i64, month: i64) -> i64 {
-    let (next_year, next_month) = if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    };
-    days_from_civil(next_year, next_month, 1) - days_from_civil(year, month, 1)
+pub(crate) const fn calendar_days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        2 if is_real_leap_year(year) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
 }
 
 /// EDATE and EOMONTH. Serial 0 is 1900-01-00, so `EOMONTH(0,0)` is 31 and
@@ -922,7 +923,7 @@ fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
     Ok(days / (calendar_days as f64 / years as f64))
 }
 
-fn is_last_day_of_february(year: i64, month: i64, day: i64) -> bool {
+const fn is_last_day_of_february(year: i64, month: i64, day: i64) -> bool {
     month == 2 && day == days_in_month(year, month)
 }
 

@@ -2,9 +2,9 @@
    Each story plays once (10 s), then the tab timer hands over to the next. The
    static styles are each story's finished picture. */
 
+/* Set off by its ground alone: a border as well would separate it twice. */
 .sw-reel {
   overflow: hidden;
-  border: 1px solid var(--sw-border-strong);
   border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-surface-1) 92%, transparent);
 }
@@ -162,7 +162,6 @@
   min-width: 0;
   padding: var(--sw-space-4) var(--sw-space-card);
   border-left: 1px solid var(--sw-border);
-  background: color-mix(in srgb, var(--sw-surface-0) 55%, transparent);
   /* The stage follows the copy, so the eye reads the claim, then the proof. */
   animation: sr-panel-in 0.5s 0.08s var(--sr-ease) both;
 }

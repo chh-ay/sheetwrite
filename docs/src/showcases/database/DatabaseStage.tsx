@@ -167,11 +167,13 @@ export function DatabaseStage(props: DatabaseStageProps) {
             icon="plus"
             label="Add one seat"
             onClick={() => runAction((current) => current.commitSampleEdit())}
+            primary
             result={
               <>
                 Q1 revenue <span data-testid="dbx-total">${total()}</span>
               </>
             }
+            title="Save an edit"
           />
           <ShowcaseAction
             disabled={!ready()}
@@ -180,6 +182,7 @@ export function DatabaseStage(props: DatabaseStageProps) {
             onClick={() => runAction((current) => current.reloadWithUnsavedEdits())}
             result={crash_result()}
             testId="dbx-crash"
+            title="Reload before the save"
           />
           <ShowcaseAction
             disabled={!ready() || undoRunning()}
@@ -188,10 +191,11 @@ export function DatabaseStage(props: DatabaseStageProps) {
             onClick={() => runAction((current) => current.clearAndUndoUsage())}
             result={undo_result()}
             testId="dbx-large-undo"
+            title="Undo a large change"
           />
           <ShowcaseAction
             hint="Change an amount in the grid: the journal below logs the save."
-            label="Edit by hand"
+            title="Edit by hand"
           />
         </ShowcaseActions>
       }

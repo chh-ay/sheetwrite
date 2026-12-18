@@ -199,12 +199,10 @@ impl<'a> RangeCorners<'a> {
 }
 
 impl Translation {
-    /// The row `value` after this translation; see [`Self::coordinate`].
     fn row(self, value: u32, absolute: bool) -> Option<u32> {
         self.coordinate(value, self.row_delta, absolute, Axis::Row)
     }
 
-    /// The column `value` after this translation; see [`Self::coordinate`].
     fn column(self, value: u32, absolute: bool) -> Option<u32> {
         self.coordinate(value, self.col_delta, absolute, Axis::Col)
     }
@@ -272,9 +270,8 @@ impl Translation {
 
 /// Move the relative references in `ast` by `translation`. Returns false
 /// when `ast` is itself a reference that would leave the sheet; a child that
-/// would becomes `#REF!` in place.
+/// would leave it becomes `#REF!` in place.
 fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> bool {
-    // A child that leaves the sheet becomes `#REF!`; its parent stays.
     let mut translate_child = |child: &mut Ast| {
         if !translate_relative_refs_inner(child, translation) {
             *child = Ast::InvalidRef;

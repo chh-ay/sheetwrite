@@ -267,6 +267,7 @@ function WorkbenchActions(props: Readonly<{ flight: ScaleFlight }>) {
         pressed={evictionStress()}
         result={`${STRESS_CEILING_MIB} MiB: cells you have not edited unload sooner; your edits stay`}
         testId="scale-eviction-stress"
+        title="Limit the memory"
       />
     </ShowcaseActions>
   );

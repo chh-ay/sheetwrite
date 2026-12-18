@@ -124,13 +124,16 @@
    formula bar, column headers and sheet tabs) plus `--sw-feature-grid-rows`
    rows of the grid's default row height; `DemoGrid` overrides the default row
    count inline from its `rows`. The ribbon is full beside the desktop panel and
-   compact where the panel follows the demo. */
+   compact where the panel follows the demo. It is never taller than the first
+   screen leaves it (showcase-layout.css): the sheet zooms out to show whole
+   there (first-view.ts) rather than run under the fold. */
 .sw-feature-grid[data-sized="true"] {
   --sw-feature-grid-rows: 12;
   --sw-feature-grid-chrome: 14rem;
   --sw-feature-grid-row: 1.75rem;
-  height: calc(
-    var(--sw-feature-grid-chrome) + var(--sw-feature-grid-rows) * var(--sw-feature-grid-row)
+  height: min(
+    var(--sw-feature-grid-chrome) + var(--sw-feature-grid-rows) * var(--sw-feature-grid-row),
+    var(--sw-showcase-grid-height)
   );
 }
 

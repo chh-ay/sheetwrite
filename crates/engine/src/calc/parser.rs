@@ -64,7 +64,6 @@ enum BinaryOperator {
     Op(Op),
 }
 
-/// The level and operator of a binary operator token.
 #[inline]
 const fn binary_operator(tok: &Tok<'_>) -> Option<(u8, BinaryOperator)> {
     Some(match tok {
@@ -219,7 +218,6 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
-    /// `value` and the `%` signs after it.
     #[cold]
     fn percent_suffix(&mut self, mut value: Ast) -> Ast {
         while matches!(self.peek(), Some(Tok::Op('%'))) {
@@ -497,7 +495,6 @@ impl<'a> Parser<'a, '_> {
             values.push(self.array_element()?);
             row_len += 1;
             match self.next() {
-                // The next value of the row follows.
                 Some(Tok::Comma) => {}
                 Some(Tok::Semicolon) => {
                     end_array_row(&mut columns, row_len)?;
@@ -726,7 +723,6 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    /// Records the resolution steps an analysis function call needs.
     #[cfg(feature = "analysis")]
     const fn note_analysis_call(&mut self, id: u16) {
         use crate::eval::analysis::{GETPIVOTDATA_ID, LAMBDA_ID};
@@ -962,7 +958,6 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    /// The cell, column or row in the next token.
     fn area_end(&mut self, after: &str) -> Result<AreaEnd, String> {
         self.next()
             .as_ref()

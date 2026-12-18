@@ -55,7 +55,6 @@ macro_rules! family_functions {
 // `produces_array` hooks answer shape questions before a family is resident,
 // so they stay closures in the primary.
 
-/// A scalar hook that passes `family`'s typed function to `evaluate`.
 macro_rules! scalar_hook {
     ($hooks:ident: $family:ident::$evaluate:ident) => {{
         mod $hooks {
@@ -225,6 +224,19 @@ mod arguments {
     };
 }
 
+/// A cell of a function that reads numbers only, such as the regression and
+/// matrix functions: text, logical values and blanks are `#VALUE!`, as in
+/// Excel, and an error stays itself. `#[inline(always)]` for the reason of
+/// [`arguments`].
+#[inline(always)]
+pub(super) const fn strict_number(value: &Value) -> Result<f64, FormulaError> {
+    match value {
+        Value::Number(number) => Ok(*number),
+        Value::Error(error) => Err(*error),
+        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
+    }
+}
+
 pub(super) type ScalarEvaluator = fn(u16, &FuncAccumulator) -> EvalResult;
 pub(super) type AstEvaluator = fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> EvalResult;
 pub(super) type MatrixEvaluator =
@@ -237,7 +249,6 @@ pub(super) type ShapeEvaluator =
 pub(super) type BoundEvaluator =
     fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
 
-/// Whether a call of a family's function with these arguments returns an array.
 pub(super) type ArrayTest = fn(u16, &[Ast], super::array::Shapes<'_>) -> bool;
 
 /// Array hooks must use the same shape, byte and work limits as built-in arrays.
@@ -725,7 +736,6 @@ pub(crate) fn resident(id: u16) -> bool {
     crate::families::is_resident(family(id).module)
 }
 
-/// The module of `id`'s family.
 pub(crate) fn module(id: u16) -> Module {
     family(id).module
 }

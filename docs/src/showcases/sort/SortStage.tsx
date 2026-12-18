@@ -52,6 +52,7 @@ export function SortStage(props: SortStageProps) {
               )
             }
             pressed={view_sorted()}
+            primary
             result={
               <>
                 Row 1 holds {watch_value(live.snapshot(), "Order in row 1")}
@@ -59,6 +60,7 @@ export function SortStage(props: SortStageProps) {
               </>
             }
             testId="sort-view"
+            title="Sort without moving cells"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -74,6 +76,7 @@ export function SortStage(props: SortStageProps) {
                 : `${moved()} of ${props.orderCount} orders on new rows; one Undo puts them back`
             }
             testId="sort-cells"
+            title="Sort the cells themselves"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -82,6 +85,7 @@ export function SortStage(props: SortStageProps) {
             onClick={() => void action.run("Custom Sort", (current) => current.openCustomSort())}
             result="Sort by Column B, press Add Level, then by Column C, then OK"
             testId="sort-custom"
+            title="Sort by two columns"
           />
           <ShowcaseAction
             disabled={action.disabled()}
@@ -96,6 +100,7 @@ export function SortStage(props: SortStageProps) {
               </>
             }
             testId="sort-watch"
+            title="Check the formulas that read row 1"
           />
         </ShowcaseActions>
       }
