@@ -2296,6 +2296,12 @@
   .sheetwrite-format-cells-borders > :first-child {
     grid-row: auto;
   }
+
+  /* The five buttons under the preview take the whole width: under the
+     preview alone they overflow a 320 px phone. */
+  .sheetwrite-format-cells-border > .sheetwrite-format-cells-border-foot {
+    grid-column: 1 / -1;
+  }
 }
 
 .sheetwrite-format-cells-line {
