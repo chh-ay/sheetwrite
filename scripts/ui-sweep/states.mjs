@@ -160,7 +160,14 @@ async function escape(page, times = 1) {
   await page.waitForTimeout(150);
 }
 
-function spreadsheet_grid_eval(page, body, argument) {
+/**
+ * A showcase draws its canvas before its scenario is ready, and publishes its
+ * grid on the window only then: wait for the grid, not the canvas.
+ */
+async function spreadsheet_grid_eval(page, body, argument) {
+  await page.waitForFunction(() => window.__sheetwriteSpreadsheetGrid !== undefined, null, {
+    timeout: READY_TIMEOUT_MS,
+  });
   return page.evaluate(
     ([source, value]) => {
       const grid = window.__sheetwriteSpreadsheetGrid;
@@ -171,7 +178,10 @@ function spreadsheet_grid_eval(page, body, argument) {
   );
 }
 
-function analysis_grid_eval(page, body, argument) {
+async function analysis_grid_eval(page, body, argument) {
+  await page.waitForFunction(() => window.__sheetwriteAnalysisGrid !== undefined, null, {
+    timeout: READY_TIMEOUT_MS,
+  });
   return page.evaluate(
     ([source, value]) => {
       const grid = window.__sheetwriteAnalysisGrid;
@@ -733,23 +743,23 @@ const FLOWS = {
       ...(touch
         ? []
         : [
-            [
-              "picture-menu-keyboard",
-              async () => {
-                await escape(page);
-                await picture.focus();
-                await page.keyboard.press("Shift+F10");
-              },
-              async () => {
-                await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
-                // The keyboard's menu starts on its first row, with the focus ring.
-                const row = await page.evaluate(
-                  () => document.activeElement?.matches(".sheetwrite-row:focus-visible") ?? false,
-                );
-                if (!row) throw new Error("the keyboard's menu has no focused first row");
-              },
-            ],
-          ]),
+          [
+            "picture-menu-keyboard",
+            async () => {
+              await escape(page);
+              await picture.focus();
+              await page.keyboard.press("Shift+F10");
+            },
+            async () => {
+              await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
+              // The keyboard's menu starts on its first row, with the focus ring.
+              const row = await page.evaluate(
+                () => document.activeElement?.matches(".sheetwrite-row:focus-visible") ?? false,
+              );
+              if (!row) throw new Error("the keyboard's menu has no focused first row");
+            },
+          ],
+        ]),
     ]);
   },
 
