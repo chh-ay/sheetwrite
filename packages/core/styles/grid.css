@@ -121,10 +121,12 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  column-gap: var(--sheetwrite-space-xs);
+  /* The icon sits an icon's gap from its message; the close button keeps the
+     small inset from the end, as a dialog's does. */
+  column-gap: var(--sheetwrite-gap);
   min-height: var(--sheetwrite-size-control);
   padding-block: 0;
-  padding-inline: var(--sheetwrite-space-sm) 0;
+  padding-inline: var(--sheetwrite-space-md) var(--sheetwrite-space-xs);
   overflow: hidden;
   pointer-events: auto;
 }
@@ -666,7 +668,6 @@
 
 .sheetwrite-date-picker .sheetwrite-segment {
   min-width: var(--sheetwrite-date-cell);
-  min-height: var(--sheetwrite-date-cell);
 }
 
 .sheetwrite-date-picker-action {

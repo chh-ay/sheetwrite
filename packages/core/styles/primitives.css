@@ -852,12 +852,16 @@
   white-space: normal;
 }
 
-/* A segment sits inside its track's inset, but is still at least the
-   pointer's target on its own: a touch screen sets --sheetwrite-target. */
+/* A segment sits inside its track's inset and hairline, so the track is a
+   control tall, as the fields beside it; on a touch screen (which sets
+   --sheetwrite-target) each segment is still a whole target on its own. */
 .sheetwrite-segment {
   min-height: max(
     var(--sheetwrite-target, 0px),
-    calc(var(--sheetwrite-size-control) - 2 * var(--sheetwrite-space-xs))
+    calc(
+      var(--sheetwrite-size-control) - 2 * var(--sheetwrite-space-xs) - 2 *
+        var(--sheetwrite-hairline)
+    )
   );
   border-color: transparent;
   border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
