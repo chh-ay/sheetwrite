@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 import { CLOSE_ULPS, ulpDistance } from "./compare.js";
 import { authoredAssertions, DOCUMENTED_EXAMPLES } from "./formula-evidence.js";
-import { sha256 } from "./normalize.js";
+import { canonicalJson, sha256 } from "./normalize.js";
 import type {
   ConformanceCase,
   ConformanceCorpus,
@@ -1820,19 +1820,26 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
       left < right ? -1 : left > right ? 1 : 0,
     ),
   );
+  // The corpus's checksum covers each case's encoding again: encode each once.
+  const known = new Map<unknown, string>();
+  const case_json = corpus.cases.map((entry) => {
+    const json = canonicalJson(entry);
+    known.set(entry, json);
+    return json;
+  });
   const manifest: ConformanceManifest = {
     protocol: 1,
     generator: "sheetwrite.conformance.original-evidence",
     generatorVersion: 1,
     corpusPath: CORPUS_PATH,
-    corpusSha256: sha256(corpus),
+    corpusSha256: sha256(canonicalJson(corpus, known)),
     inventoryPath: INVENTORY_PATH,
     inventorySha256: sha256(inventory),
     supportedNamesSha256: supportedNamesChecksum(inventory),
     categoriesSha256: sha256([...REQUIRED_CATEGORIES].sort()),
     operationShapesSha256: sha256(operation_shapes),
     featureCounts: sorted_feature_counts,
-    caseSha256: corpus.cases.map((entry) => sha256(entry)),
+    caseSha256: case_json.map((json) => sha256(json)),
     counts: {
       formula: corpus.cases.filter((entry) => entry.area === "formula").length,
       mutation: corpus.cases.filter((entry) => entry.area === "mutation").length,

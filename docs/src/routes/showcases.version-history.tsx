@@ -4,7 +4,6 @@ import {
   BASELINE_NAME,
   BUDGET_ROWS_USED,
   SAM,
-  YOU,
 } from "@docs/showcases/scenarios/version-history.js";
 import VersionHistorySnippet from "@docs/showcases/snippets/version-history.mdx";
 import VersionHistorySnippetSource from "@docs/showcases/snippets/version-history.mdx?source";
@@ -70,12 +69,6 @@ function VersionHistoryShowcase() {
           Snippet: VersionHistorySnippet,
           source: VersionHistorySnippetSource,
         }}
-        eyebrow="Versions"
-        facts={[
-          { label: "Authors", value: `${authorName(YOU)}, ${authorName(SAM)}` },
-          { label: "Starts from", value: BASELINE_NAME },
-          { label: "Import from", value: "@sheetwrite/core/history", code: true },
-        ]}
         guide={{
           href: "/docs/features/data/persistence/#opt-in-version-archives",
           label: "Read the version history guide",
@@ -98,7 +91,6 @@ function VersionHistoryShowcase() {
             budget and restore part of it.
           </>
         }
-        title="Save, compare and restore versions"
       ></ShowcasePage>
     </NoHydration>
   );

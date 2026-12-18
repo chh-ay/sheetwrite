@@ -246,6 +246,11 @@
       "reason": "a one-sheet workbook's tabs fill their bar right after the first frame"
     },
     {
+      "file": "packages/core/src/autofilter-menu.ts",
+      "lines": 1543,
+      "reason": "the filter dropdown grows out of its button and fades as it closes"
+    },
+    {
       "file": "packages/core/src/grid.ts",
       "lines": 7356,
       "reason": "circular references: the circular-reference event, getCircularReference and Excel's warning"

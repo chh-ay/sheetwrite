@@ -77,6 +77,7 @@ export function FormattingStage(props: FormattingStageProps) {
             disabled={disabled()}
             icon="sparkle"
             label="Bold, fill and outline B3:C3"
+            marks={() => budget()?.markTarget()}
             onClick={() =>
               run((current) => {
                 current.styleTarget(EMPHASIS);
@@ -84,11 +85,18 @@ export function FormattingStage(props: FormattingStageProps) {
                 set_status("Emphasis applied · B3:C3");
               })
             }
+            primary
             result={emphasised() ? "Bold, green fill, mixed borders" : ""}
             testId="formatting-emphasis"
+            title="Style a range"
           />
-          <ShowcaseAction label="Pick a number format" result={`B3 as ${format_label()}`}>
+          <ShowcaseAction
+            marks={() => budget()?.markTarget()}
+            result={`B3 as ${format_label()}`}
+            title="Pick a number format"
+          >
             <Select
+              disabled={budget() === null}
               id="formatting-format"
               label="Number format"
               onChange={(code) =>
@@ -109,16 +117,19 @@ export function FormattingStage(props: FormattingStageProps) {
             onClick={() => run((current) => current.formatTarget())}
             result="Number, Alignment, Font, Border and Fill, as in Excel; ⌘1 on a Mac"
             testId="formatting-format-cells"
+            title="Open the Format Cells dialog"
           />
           <ShowcaseAction
-            label="Pick a font"
+            marks={() => budget()?.markTarget()}
             result={
               font() === UNAVAILABLE_FONT
                 ? "Not installed: the theme font stands in"
                 : `B3:C3 in ${font()}`
             }
+            title="Pick a font"
           >
             <Select
+              disabled={budget() === null}
               id="formatting-font"
               label="Font"
               onChange={(family) =>
@@ -152,6 +163,7 @@ export function FormattingStage(props: FormattingStageProps) {
               </span>
             }
             testId="formatting-roundtrip-run"
+            title="Save the file and reopen it"
           />
         </ShowcaseActions>
       }

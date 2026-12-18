@@ -42,7 +42,6 @@ pub(super) enum FieldColumn {
 }
 
 impl FieldColumn {
-    /// The value of data row `row`.
     pub(super) fn value(&self, store: &CellStore, row: u32) -> Value {
         match self {
             Self::Cells(column) => store.key_value(*column, row),

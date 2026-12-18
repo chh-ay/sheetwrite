@@ -2,7 +2,6 @@
 
 use super::{Reader, Record};
 
-/// The fields of each record, in order.
 type Records = Vec<Vec<String>>;
 
 fn records(bytes: &[u8], delimiter: u8) -> Result<Records, String> {

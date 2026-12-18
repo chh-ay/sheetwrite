@@ -14,6 +14,7 @@
 import { dialogRadios } from "./dialog-fields.js";
 import { dialogHeader } from "./dialog-header.js";
 import { h } from "./dom.js";
+import { leave, setMotionOrigin } from "./motion.js";
 import { checkStylePart } from "./style-parts.js";
 import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -116,7 +117,10 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
     role: options.role ?? "dialog",
     "aria-modal": "true",
     "aria-labelledby": `${id}-title`,
+    "data-motion": "grow",
   });
+  // It grows out of what opened it: a ribbon button, a menu row, the grid.
+  const opener = document.activeElement;
   // A press on the backdrop keeps focus in the dialog.
   element.addEventListener("pointerdown", (event) => {
     if (event.target === element) event.preventDefault();
@@ -137,7 +141,9 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
   const close = (value: string = options.cancel): void => {
     if (!open) return;
     open = false;
-    element.remove();
+    // Out of the top layer at once, so the page takes input while it fades.
+    element.close();
+    leave(element, () => element.remove());
     window.removeEventListener("resize", place);
     grid.returnFocus();
     resolve(value);
@@ -223,6 +229,10 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
   host.append(element);
   element.showModal();
   place();
+  if (opener instanceof HTMLElement && opener !== document.body) {
+    const from = opener.getBoundingClientRect();
+    setMotionOrigin(element, from, element.getBoundingClientRect());
+  }
   window.addEventListener("resize", place);
   checkStylePart(element, "grid", "The dialog");
   (

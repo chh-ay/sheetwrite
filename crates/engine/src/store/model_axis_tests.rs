@@ -6,9 +6,9 @@
 //! 3 have no sales.
 
 use super::dax_measure_tests::{install_table, settled};
-use super::pivot_tests::output_options;
+use super::pivot_tests::{ModelSource, PivotPayload};
 use super::CellStore;
-use crate::convert::{f64_from_usize, usize_from_u32};
+use crate::convert::usize_from_u32;
 use crate::types::Value;
 
 /// One sale: customer, day and quantity.
@@ -117,19 +117,17 @@ fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore
     ]
     .map(String::from)
     .to_vec();
-    // Model source over sales with two fields, then the axes.
-    let mut numbers = vec![0.0, 3.0, 1.0, 2.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0];
-    for axis in [rows, columns] {
-        numbers.push(f64_from_usize(axis.len()));
-        numbers.extend(axis.iter().map(|&field| f64_from_usize(field)));
+    let numbers = PivotPayload {
+        model: Some(ModelSource {
+            table: 1,
+            fields: &[(2, 3), (4, 5)],
+        }),
+        rows,
+        columns,
+        measures: &[6],
+        ..PivotPayload::default()
     }
-    numbers.extend([1.0, 6.0, 7.0, -1.0]);
-    // No filters or sorts, both totals, no label or value filters, groups,
-    // calculated fields, Show Values As, value sorts or date filters.
-    let totals = 0b11;
-    numbers.extend([0.0, 0.0, f64::from(totals)]);
-    numbers.extend([0.0; 7]);
-    numbers.extend(output_options(rows.len(), columns.len(), totals));
+    .numbers();
     assert!(
         store.set_pivots(output, &numbers, strings),
         "the pivot installs"

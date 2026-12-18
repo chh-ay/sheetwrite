@@ -165,7 +165,6 @@ fn checked_push(output: &mut String, text: &str) -> Result<(), FormulaError> {
     Ok(())
 }
 
-/// [`checked_push_character`] for each of `characters`.
 fn checked_push_characters(
     output: &mut String,
     characters: impl Iterator<Item = char>,
@@ -662,7 +661,6 @@ fn number_value(values: &FuncAccumulator) -> Value {
         .map_or_else(Value::Error, Value::number)
 }
 
-/// The separators NUMBERVALUE reads a number with.
 struct Separators {
     decimal: char,
     group: Option<char>,

@@ -14,7 +14,7 @@ use crate::cells::{
     dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
 };
 use crate::convert::usize_from_u32;
-use crate::eval::{excel_date_parts, Criterion, Wildcard};
+use crate::eval::{boolean_text, excel_date_parts, Criterion, Wildcard};
 use crate::float_text::NumberText;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_at, SheetData};
@@ -36,8 +36,8 @@ pub(crate) mod find;
 mod sort_keys;
 
 use cell_reads::{
-    boolean_cell_value, boolean_text, cell_error, resolve_formula_cell, resolved_kind,
-    resolved_text, FormulaShows,
+    boolean_cell_value, cell_error, resolve_formula_cell, resolved_kind, resolved_text,
+    FormulaShows, CLASS_BOOL, CLASS_EMPTY, CLASS_NUMBER, CLASS_TEXT,
 };
 use distinct::PoolIdStamps;
 use filter::{filter_column, keep_all_rows, FilterCell, FilterInput, FILTER_CONTAINS};
@@ -581,11 +581,11 @@ fn criterion_matches_cell(
 ) -> bool {
     let slots = &store.formula_slots;
     match kind {
-        1 => numeric_cell_value(sheet, index, slots)
+        CLASS_NUMBER => numeric_cell_value(sheet, index, slots)
             .is_some_and(|value| criterion.matches_number(value)),
-        3 => boolean_cell_value(sheet, index, slots)
+        CLASS_BOOL => boolean_cell_value(sheet, index, slots)
             .is_some_and(|value| criterion.matches(&Value::Bool(value))),
-        2 => {
+        CLASS_TEXT => {
             let formula_error = cell_error(sheet, index, slots);
             match formula_error {
                 Some(error) => criterion.matches(&Value::Error(error)),

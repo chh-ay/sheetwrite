@@ -53,7 +53,6 @@ enum Texts {
 
 const TEXT_STATES: [Texts; 3] = [Texts::Cold, Texts::Part, Texts::Warm];
 
-/// Builds the number texts of `sheet` to `state`.
 fn build_texts(store: &CellStore, sheet: u32, state: Texts) {
     store.find_texts_end();
     let rows = store.sheets[SheetHandle::from_raw(sheet)].cells.row_count();
@@ -167,7 +166,7 @@ fn set_random_cell(
     }
 }
 
-/// The cells `search` found before its scan: each cell read on its own,
+/// The cells `search` must find, read the slow way: each cell on its own,
 /// column by column, then sorted row-major.
 fn cell_by_cell(
     store: &CellStore,

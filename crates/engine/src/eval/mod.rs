@@ -69,6 +69,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 use std::cell::Cell;
 use std::cmp::Ordering;
+use std::fmt::Write;
 use std::ops::Range;
 
 use crate::calc::{write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
@@ -119,9 +120,12 @@ use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
+pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
 #[cfg(feature = "analysis")]
 pub(crate) use value::compare_text_case_insensitive;
+#[cfg(feature = "analysis")]
+pub(crate) use value::fold_case_into;
 #[cfg(feature = "analysis")]
 pub(crate) use value::number_from_text;
 #[cfg(feature = "analysis")]
@@ -333,11 +337,17 @@ fn address_text(
     let mut output = String::new();
     if let Some(sheet_name) = sheet {
         output.push('\'');
-        output.push_str(&sheet_name.replace('\'', "''"));
+        for (index, part) in sheet_name.split('\'').enumerate() {
+            if index > 0 {
+                output.push_str("''");
+            }
+            output.push_str(part);
+        }
         output.push_str("'!");
     }
     let row_absolute = matches!(abs, 1 | 2);
     let col_absolute = matches!(abs, 1 | 3);
+    // Writing to a `String` cannot fail.
     if a1 {
         if col_absolute {
             output.push('$');
@@ -347,24 +357,16 @@ fn address_text(
         if row_absolute {
             output.push('$');
         }
-        output.push_str(&(row + 1).to_string());
+        _ = write!(output, "{}", row + 1);
     } else {
-        if row_absolute {
-            output.push('R');
-            output.push_str(&(row + 1).to_string());
-        } else {
-            output.push_str("R[");
-            output.push_str(&(row + 1).to_string());
-            output.push(']');
-        }
-        if col_absolute {
-            output.push('C');
-            output.push_str(&(column + 1).to_string());
-        } else {
-            output.push_str("C[");
-            output.push_str(&(column + 1).to_string());
-            output.push(']');
-        }
+        let (row_open, row_close) = if row_absolute { ("R", "") } else { ("R[", "]") };
+        let (col_open, col_close) = if col_absolute { ("C", "") } else { ("C[", "]") };
+        _ = write!(
+            output,
+            "{row_open}{}{row_close}{col_open}{}{col_close}",
+            row + 1,
+            column + 1
+        );
     }
     Ok(output)
 }
@@ -1046,12 +1048,8 @@ impl CellStore {
     /// cheaper than the routing, and the routing is first compiled by
     /// JavaScriptCore's optimizing tier only once other functions have run.
     ///
-    /// The routing keeps every family in an out-of-line `*_family` handler, so
-    /// no function grows near 100,000 bytes, the size from which
-    /// JavaScriptCore never compiles a WebAssembly function with its
-    /// optimizing tier. wasm-opt inlines one-caller functions after LLVM, so
-    /// `crates/engine/Cargo.toml` passes it `--no-inline=*_family`, and the
-    /// suffix keeps these out of line too.
+    /// Every other family runs in its own out-of-line handler: see "Keep the
+    /// `*_family` handlers out of line" in `docs/contributing/rust.md`.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every function without its own arm takes the generic path; listing the 200 other Func variants adds nothing"
@@ -1419,7 +1417,7 @@ impl CellStore {
         if let Some(hooks) = &family.array {
             if (hooks.produces_array)(id, arguments, pass.shapes(self.name_scope(sheet))) {
                 let matrix = (hooks.evaluate)(self, id, arguments, at, pass)
-                    .and_then(|matrix| matrix.validate_bytes().map(|()| matrix));
+                    .and_then(|matrix| matrix.validate_copies(1).map(|()| matrix));
                 return Some(matrix.map_or_else(Value::Error, EvalMatrix::into_first));
             }
         }

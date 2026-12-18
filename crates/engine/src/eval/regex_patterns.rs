@@ -32,7 +32,6 @@ const PATTERN_ARGUMENT: usize = 1;
 pub(crate) struct SharedPattern {
     /// Shared with the store's index entry, so the text is stored once.
     text: Rc<str>,
-    /// The case-sensitive program, compiled on first use.
     case_sensitive: OnceCell<FormulaResult<Rc<Regex>>>,
     /// The case-insensitive program, compiled on first use.
     case_insensitive: OnceCell<FormulaResult<Rc<Regex>>>,

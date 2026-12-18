@@ -61,7 +61,6 @@ pub(crate) struct BaseLevel {
 /// The base item of % Of, Difference From and % Difference From.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum BaseItem {
-    /// The item with this key.
     Item(Value),
     /// The item before, in output order.
     Previous,

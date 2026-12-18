@@ -504,7 +504,6 @@ fn intersections_of(
     intersections
 }
 
-/// Writes the value columns' names into `cells`, one per value column.
 fn fill_value_names(cells: &mut [Value], value_name: &impl Fn(usize) -> Value) {
     for (column, cell) in cells.iter_mut().enumerate() {
         *cell = value_name(column);
@@ -843,7 +842,7 @@ pub(crate) fn evaluate_matrix(
             && values.rows > 1
             && matches!(values.values[0], Value::Text(_))
             && matches!(values.values[values.columns], Value::Number(_)));
-    // Excel 16.0.20625 shows headers only when `field_headers` asks for them
+    // Excel shows headers only when `field_headers` asks for them
     // (2 or 3), and totals only the grand total by default, at any depth.
     let show_headers = headers == 2 || headers == 3;
     let relationship = if is_pivot {
@@ -999,7 +998,7 @@ pub(crate) fn evaluate_matrix(
     };
     // Cells no label or value fills (the corner above the row labels, the
     // labels a total row leaves empty, and PIVOTBY's cells without rows) are
-    // empty text, as Excel 16.0.20625 shows them.
+    // empty text, as Excel shows them.
     let mut output = vec![Value::text(""); cells];
     let label_row = header_rows.saturating_sub(1) * output_cols;
     let value_name = |column: usize| header_name(&values, has_headers, column, "Value");
@@ -1106,7 +1105,7 @@ pub(crate) fn evaluate_matrix(
         }
     }
     let matrix = EvalMatrix::new(output_rows, output_cols, output);
-    matrix.validate_bytes()?;
+    matrix.validate_copies(1)?;
     Ok(matrix)
 }
 
@@ -1123,7 +1122,7 @@ fn header_name(fields: &EvalMatrix, has_headers: bool, column: usize, generated:
 /// The label of a group at level `field` of its axis: its key, or for a
 /// total, `Total` (`Grand Total` when the axis also shows subtotals) in the
 /// grand total's first field and nothing in a subtotal's remaining fields,
-/// as Excel 16.0.20625 labels them.
+/// as Excel labels them.
 fn axis_label(fields: &[Value], field: usize, total_depth: i32) -> Value {
     match fields.get(field) {
         Some(key) => key.clone(),

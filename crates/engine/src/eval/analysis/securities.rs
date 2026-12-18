@@ -10,7 +10,7 @@ mod odd;
 
 pub(super) use day_count::{Basis, Date};
 
-use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use day_count::{period_months, Coupons};
@@ -57,7 +57,6 @@ const BILL_HALF_YEAR_DAYS: f64 = 182.0;
 const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
 const MONTHS_PER_YEAR: i64 = 12;
-/// YIELD starts its search at 5%.
 const YIELD_GUESS: f64 = 0.05;
 /// The same iteration limit as XIRR and RATE.
 const SOLVER_MAX_ITERATIONS: usize = 100;
@@ -109,14 +108,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
         Function::ODDLPRICE | Function::ODDLYIELD => {
             odd::last_period(values, function == Function::ODDLYIELD)
         }
-    }
-}
-
-const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
-    if is_valid {
-        Ok(())
-    } else {
-        Err(FormulaError::Num)
     }
 }
 

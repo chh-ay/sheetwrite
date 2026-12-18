@@ -18,7 +18,6 @@ mod transfer;
 
 pub(crate) use run::CellRun;
 
-/// One cell's kind, payload and style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StyledCell {
     pub(crate) kind: u8,
@@ -29,7 +28,6 @@ pub(crate) struct StyledCell {
 impl StyledCell {
     pub(crate) const EMPTY: Self = Self::empty(0);
 
-    /// An empty cell with `style`.
     pub(crate) const fn empty(style: u32) -> Self {
         Self {
             kind: KIND_EMPTY,
@@ -55,13 +53,11 @@ pub(crate) struct RawCells<'a> {
     pub(crate) payloads: &'a [u64],
 }
 
-/// What the paged storage of a sheet holds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PagedStats {
     pub(crate) resident_chunks: usize,
     pub(crate) loaded_cells: usize,
     pub(crate) dirty_cells: usize,
-    /// Bytes of the clean chunks.
     pub(crate) clean_bytes: usize,
     pub(crate) dirty_bytes: usize,
 }
@@ -1079,7 +1075,6 @@ pub(crate) struct DenseColumn<'a> {
 }
 
 impl<'a> DenseColumn<'a> {
-    /// Resolved kind, payload and style of `row`.
     #[inline]
     pub(crate) fn cell(&self, row: usize) -> StyledCell {
         let (kind, payload) = dense_resolved(self.kinds[row], self.payloads[row]);

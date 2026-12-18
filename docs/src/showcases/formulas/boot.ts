@@ -24,6 +24,7 @@ import {
 } from "@sheetwrite/core";
 import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
 
+import { frameOnStart } from "../lib/first-view.js";
 import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 
 declare global {
@@ -130,6 +131,7 @@ export async function startFormulasWorkbook(
     grid.on("active-sheet", ({ sheet }) => handlers.onActiveSheet(sheet)),
     grid.on("change", () => handlers.onChange()),
     observeSiteTheme(() => grid.replaceTheme(siteGridTheme())),
+    frameOnStart(grid, host),
   ];
   // Canvas text is measured with the web font; repaint once it has loaded.
   void document.fonts.ready.then(() => {

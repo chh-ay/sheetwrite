@@ -36,7 +36,7 @@ test("every category calculates, and a linked workbook's new value reaches its f
 
   // The step's hint: Excel's Data › Edit Links holds Update Values for the same links.
   // The page's other tab hides its steps.
-  await expect(page.locator(".sw-showcase__try-hint:visible").first()).toContainText(
+  await expect(page.locator(".sw-showcase__try-how:visible").first()).toContainText(
     "Data › Edit Links",
   );
   const ribbon = page.getByRole("region", { name: "Ribbon" });
@@ -50,7 +50,7 @@ test("selecting the Lookup pivot opens PivotTable Fields, as the hint says", asy
   await expect(page.getByTestId("function-result-DEC2HEX")).toHaveText("7EA", { timeout: 30_000 });
   await page.getByRole("combobox", { name: "Category" }).click();
   await page.getByRole("option", { name: "Lookup", exact: true }).click();
-  await expect(page.locator(".sw-showcase__try-hint:visible").first()).toContainText(
+  await expect(page.locator(".sw-showcase__try-how:visible").first()).toContainText(
     "PivotTable Fields",
   );
   await page.getByRole("textbox", { name: "Cell reference" }).fill("K2");

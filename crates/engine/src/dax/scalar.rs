@@ -88,7 +88,6 @@ pub(crate) fn order(left: &Value, right: &Value) -> Result<Ordering, FormulaErro
     }
 }
 
-/// `left op right` for the comparison operators, as a boolean.
 pub(crate) fn compare(operator: Operator, left: &Value, right: &Value) -> Value {
     let ordering = match order(left, right) {
         Ok(ordering) => ordering,

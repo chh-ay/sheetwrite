@@ -138,10 +138,6 @@ impl FuncAccumulator {
             .map_err(FormulaError::from)
     }
 
-    /// Inlined, as are `push` and `finish_arg_with_missing`: every argument
-    /// of every call takes them. The analysis families call them too, so
-    /// wasm-opt's inlining of one-caller functions no longer puts them in
-    /// `eval_ast`, and each argument paid a call.
     #[inline(always)]
     pub(super) fn push_scalar(&mut self, value: Value) -> Result<(), FormulaError> {
         self.push(value, false)
@@ -151,12 +147,21 @@ impl FuncAccumulator {
         self.push(value, true)
     }
 
+    /// `#[inline(always)]`, as are `push_scalar` and `finish_arg_with_missing`:
+    /// every argument of every call runs them, and the analysis families'
+    /// calls keep wasm-opt from inlining them on its own. Out of line, rows of
+    /// the formula gate with many function calls ran 5–7% slower.
+    ///
+    /// It takes no `try_reserve(1)` per value: the list is capped at
+    /// `RANGE_CELL_LIMIT` values and reused across calls, and ranges reserve
+    /// their cells through [`Self::reserve`] first. Without that check,
+    /// call-heavy rows of the formula gate ran 6–22% faster on the Mac
+    /// (`round-many` 0.91 and 0.88, `vlookup-many` 0.83).
     #[inline(always)]
     fn push(&mut self, value: Value, from_range: bool) -> Result<(), FormulaError> {
         if self.values.len() >= RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
         }
-        self.values.try_reserve(1)?;
         self.values.push(FuncValue { value, from_range });
         Ok(())
     }
@@ -256,7 +261,6 @@ pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
     apply_func_inline(func, values)
 }
 
-/// Every built-in on its argument values.
 #[inline(always)]
 pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalResult {
     match func {
@@ -492,8 +496,8 @@ fn financial_family(func: Func, values: &FuncAccumulator) -> EvalResult {
 /// OR and XOR pages on Microsoft Support say. A value written as an argument
 /// must read as a logical value: `AND(TRUE,"x")` is `#VALUE!`. Every
 /// argument is read, so a later bad argument is reported even after a FALSE.
-/// Inlined into [`apply_func_inline`], as it was before the analysis
-/// families' `apply_func` gave it a second caller.
+/// `#[inline(always)]` for the reason on `FuncAccumulator::push`: the
+/// analysis families' `apply_func` is its second caller.
 #[inline(always)]
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -756,6 +760,18 @@ fn count_numeric(values: &FuncAccumulator) -> u64 {
         .iter()
         .filter(|entry| matches!(entry.value, Value::Number(value) if value.is_finite()))
         .count() as u64
+}
+
+/// `#NUM!` unless `is_valid`: Excel's error for an argument outside a
+/// function's domain. `#[inline(always)]`: the analysis families call it, and
+/// out of line each call would cross into the primary module.
+#[inline(always)]
+pub(super) const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
+    if is_valid {
+        Ok(())
+    } else {
+        Err(FormulaError::Num)
+    }
 }
 
 pub(super) fn require_arity(

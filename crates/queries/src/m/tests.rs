@@ -1,10 +1,5 @@
 //! Exported M must read back to the same plans, and unsupported M must stay text.
 
-#![allow(
-    clippy::indexing_slicing,
-    reason = "a fixture index past the end fails the test, which is what it should do"
-)]
-
 use super::{emit_section, import_section, Loss, MQuery, MSource, MSourceKind};
 use crate::plan::{
     Aggregate, AggregateOp, ColumnSpec, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal,
@@ -173,6 +168,10 @@ fn fixtures() -> Vec<MQuery> {
 }
 
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a fixture index past the end fails the test"
+)]
 fn exported_sections_import_to_the_same_plans() {
     let queries = fixtures();
     let section = emit_section(&queries);
@@ -291,6 +290,10 @@ in
 "#;
 
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a fixture index past the end fails the test"
+)]
 fn workbook_queries_from_m_documentation_forms_import() {
     let text = WORKBOOK_SECTION;
     let (queries, unsupported) = import_section(text).unwrap();
@@ -356,6 +359,10 @@ fn workbook_queries_from_m_documentation_forms_import() {
 }
 
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a fixture index past the end fails the test"
+)]
 fn malformed_or_hostile_text_fails_without_evaluation() {
     assert_eq!(
         import_section("section Other; shared A = 1;").unwrap_err(),
@@ -375,6 +382,10 @@ fn malformed_or_hostile_text_fails_without_evaluation() {
 }
 
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a fixture index past the end fails the test"
+)]
 fn query_lists_round_trip_through_host_lanes() {
     let mut queries = fixtures();
     queries[1].output = Some(String::from("Regions table"));

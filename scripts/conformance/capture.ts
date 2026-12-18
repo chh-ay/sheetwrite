@@ -58,6 +58,7 @@ function validate_capture_artifact(value: unknown, path: string): string[] {
 
 function binds_observation(
   artifact: CaptureArtifact,
+  captured_by_case: ReadonlyMap<string, CaptureArtifact["observations"][number]>,
   case_id: string,
   observation: ConformanceObservation,
 ): boolean {
@@ -68,7 +69,7 @@ function binds_observation(
   ) {
     return false;
   }
-  const captured = artifact.observations.find((candidate) => candidate.caseId === case_id);
+  const captured = captured_by_case.get(case_id);
   return (
     captured !== undefined && canonicalJson(captured.result) === canonicalJson(observation.result)
   );
@@ -121,9 +122,15 @@ export async function verifyCaptureArtifacts(
       continue;
     }
     const artifact = value as CaptureArtifact;
+    // A capture holds a result for each of its checks, and each claim looks up
+    // its own: index them once, by check, the first result of each.
+    const captured_by_case = new Map<string, CaptureArtifact["observations"][number]>();
+    for (const captured of artifact.observations) {
+      if (!captured_by_case.has(captured.caseId)) captured_by_case.set(captured.caseId, captured);
+    }
     let fully_bound = true;
     for (const claim of claims) {
-      if (!binds_observation(artifact, claim.caseId, claim.observation)) {
+      if (!binds_observation(artifact, captured_by_case, claim.caseId, claim.observation)) {
         fully_bound = false;
         issues.push(
           `${path}: does not bind reviewed observation ${claim.caseId}/${claim.observation.producer}`,

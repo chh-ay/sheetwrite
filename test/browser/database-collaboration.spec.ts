@@ -174,6 +174,24 @@ test.describe("database proof", () => {
     await expect(log_entry(page, "Restored")).toHaveCount(1);
   });
 
+  test("an action holds the other controls from its click, so a second click is not lost", async ({
+    page,
+  }) => {
+    await open_database(page);
+    const reopen = page.getByRole("button", { name: "Close and reopen session" });
+    const reload = page.getByTestId("dbx-crash");
+    await expect(reload).toBeEnabled();
+
+    // Read in the click's own task, before the action's code can run.
+    const reload_enabled_after_click = await reopen.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      return !document.querySelector<HTMLButtonElement>('[data-testid="dbx-crash"]')?.disabled;
+    });
+    expect(reload_enabled_after_click).toBe(false);
+    await expect(log_entry(page, "Session closed and reopened")).toHaveCount(1);
+    await expect(reload).toBeEnabled();
+  });
+
   test("answers a lost acknowledgement idempotently and recovers from a conflict", async ({
     page,
   }) => {

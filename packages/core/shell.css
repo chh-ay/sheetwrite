@@ -106,6 +106,7 @@
 /* The sheet tabs and the status share the tab bar's inputs and type
    (tabs.css), so the row is a tab bar's height. */
 .sheetwrite-shell-bottom-row {
+  position: relative;
   justify-content: space-between;
   min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
   padding: 0 var(--sheetwrite-space-sm);
@@ -201,6 +202,33 @@
   flex: none;
   width: 0;
   padding-inline: 0;
+}
+
+/* On a phone's row the running task's track moves out of the row to a thin
+   bar along its top edge, as a phone browser shows a page loading, so the
+   sheet tabs keep the row: beside them it would leave a short sheet name
+   cut. Its words stay for screen readers. */
+.sheetwrite-progress:has(+ .sheetwrite-shell-status[data-narrow]) {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  margin: 0;
+}
+
+.sheetwrite-progress:has(+ .sheetwrite-shell-status[data-narrow]) .sheetwrite-progress-label {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sheetwrite-progress:has(+ .sheetwrite-shell-status[data-narrow]) .sheetwrite-progress-track {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: calc(3 * var(--sheetwrite-hairline));
+  border-radius: 0;
 }
 
 /* A block, so the last part left after selection-status.ts drops the others

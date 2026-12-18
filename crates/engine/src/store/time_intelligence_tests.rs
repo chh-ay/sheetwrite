@@ -5,7 +5,7 @@
 //! related to sales by date.
 
 use super::dax_measure_tests::{install_table, settled};
-use super::pivot_tests::output_options;
+use super::pivot_tests::{ModelSource, PivotPayload};
 use super::CellStore;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
@@ -473,13 +473,18 @@ fn install_model(link: DateLink, measures: &[ExcelMeasure]) -> (CellStore, u32) 
             .into_iter()
             .chain([format!("m{index}")])
             .collect();
-        // Months down, years across, the measure as the value; both totals.
-        let mut numbers = vec![
-            0.0, 3.0, 1.0, 2.0, 2.0, 3.0, 2.0, 4.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0,
-        ];
-        numbers.extend([1.0, 5.0, 7.0, -1.0, 0.0, 0.0, 3.0]);
-        numbers.extend([0.0; 7]);
-        numbers.extend(output_options(1, 1, 0b11));
+        // Months down, years across, the measure as the value.
+        let numbers = PivotPayload {
+            model: Some(ModelSource {
+                table: 1,
+                fields: &[(2, 3), (2, 4)],
+            }),
+            rows: &[0],
+            columns: &[1],
+            measures: &[5],
+            ..PivotPayload::default()
+        }
+        .numbers();
         assert!(
             store.set_pivots(first_output + u32_from_usize(index), &numbers, strings),
             "the pivot installs"
@@ -571,7 +576,7 @@ const ALL_DATES_FORMULA: &str = "=CALCULATE([Sales], ALL(Dates[Date]))";
 
 /// A filter on the date column of a date table replaces every filter on
 /// that table; on another column it joins them, and `ALL` of the date
-/// column removes only that column's. Excel 16.0.20625 computed these
+/// column removes only that column's. Excel computed these
 /// through COM with sales related by an unmarked whole-number key, by a
 /// marked one and by a date (the third case's model is what core sends for
 /// a relationship key of dates).

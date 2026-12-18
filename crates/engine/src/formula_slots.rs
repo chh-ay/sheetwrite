@@ -426,7 +426,9 @@ impl FormulaStore {
         }
     }
 
-    fn track(&mut self, id: FormulaId) {
+    /// Records `id` in the volatile, subtotal and reference sets its entry
+    /// belongs to; also after an in-place rewrite of the entry.
+    pub(crate) fn track(&mut self, id: FormulaId) {
         self.track_references(id);
         let (volatile, subtotal) = self.get(id).map_or((false, false), |entry| {
             (entry.volatile(), entry.calls_subtotal())
@@ -663,11 +665,6 @@ impl FormulaStore {
         if let Some(slot) = self.locations.get_mut(id.index()) {
             *slot = location;
         }
-    }
-
-    /// Refresh membership after an in-place formula rewrite.
-    pub(crate) fn refresh_flags(&mut self, id: FormulaId) {
-        self.track(id);
     }
 
     /// Whether any formula calls a volatile function, including the runtime
@@ -947,14 +944,12 @@ struct RangeSums {
     last: Option<RangeSum>,
 }
 
-/// The shared sum of one range group.
 #[derive(Clone, Copy)]
 struct GroupSum {
     group: u32,
     sum: FormulaResult<f64>,
 }
 
-/// The shared sum of one range.
 #[derive(Clone, Copy)]
 struct RangeSum {
     range: CellRange,

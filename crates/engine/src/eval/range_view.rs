@@ -630,7 +630,6 @@ pub(super) struct RowReader<'a> {
 }
 
 impl<'a> RowReader<'a> {
-    /// The number of rows and columns.
     pub(super) const fn shape(&self) -> (usize, usize) {
         (self.len, self.columns)
     }
@@ -674,7 +673,6 @@ impl ValueRows {
         }))
     }
 
-    /// The number of rows and columns.
     pub(super) fn shape(&self) -> (usize, usize) {
         match self {
             Self::Matrix(matrix) => (matrix.rows, matrix.columns),
@@ -803,7 +801,6 @@ pub(super) enum ArrayView<'a> {
 }
 
 impl ArrayView<'_> {
-    /// The number of rows and columns.
     pub(super) fn shape(&self) -> (usize, usize) {
         match self {
             Self::Range(range) => range.shape(),

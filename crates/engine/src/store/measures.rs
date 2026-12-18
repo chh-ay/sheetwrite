@@ -57,7 +57,6 @@ struct IndexKey {
 /// rows are one run.
 #[derive(Debug, Default)]
 struct RelatedRows {
-    /// The axis levels, in level order.
     axis: Vec<Level>,
     /// Data rows of the table that pass the filters and have no key error.
     rows: Vec<u32>,
@@ -71,7 +70,6 @@ struct RelatedRows {
     depths: Option<CellDepths>,
 }
 
-/// The row and column depths of a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CellDepths {
     rows: usize,
@@ -170,7 +168,6 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
     low_half(hasher.finish())
 }
 
-/// The current cell of an update.
 #[derive(Debug)]
 struct CurrentCell {
     /// The cell's row and column groups; [`NO_CELL`] before the first.
@@ -600,12 +597,9 @@ impl CellFilter for PivotCells<'_, '_> {
     }
 }
 
-/// One measure value of a model pivot's output.
 #[derive(Debug)]
 pub(super) struct MeasureValue {
-    /// The row and column groups of its cell.
     pub(super) groups: (u32, u32),
-    /// The value field it fills.
     pub(super) slot: usize,
     /// Its row-major offset in the layout it was evaluated for.
     pub(super) offset: usize,

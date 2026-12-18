@@ -101,28 +101,30 @@ export function AnalysisStage(props: AnalysisStageProps) {
       actions={
         <ShowcaseActions>
           <ShowcaseAction
-            hint={`Read the ${props.dipRegion} line in the chart: it falls after the ${props.priceChangePercent}% price rise.`}
-            label="Find the dip"
+            hint={`The ${props.dipRegion} line in the chart falls after the ${props.priceChangePercent}% price rise.`}
+            title="Find the dip"
           />
           <ShowcaseAction
             disabled={live.scenario()?.grid() == null}
-            hint="then type a new revenue and press Enter."
+            hint="Then type a new revenue and press Enter."
             icon="search"
             label="Go to the order"
             onClick={go_to_dip_order}
+            primary
             result={dip_readout()}
+            title="Change the order behind it"
           />
           <ShowcaseAction
-            hint={`Select a pivot cell (or right-click › Show Field List), then drag Product to Rows. The ${props.launchProduct} product launches in ${props.launchMonth}.`}
-            label="Rearrange the pivot"
+            hint={`Select a pivot cell, then drag Product to Rows: ${props.launchProduct} launches in ${props.launchMonth}.`}
+            title="Rearrange the pivot"
           />
           <ShowcaseAction
-            hint={`On the Quarterly mix sheet, pick ${props.dipRegion} in the Region filter: each quarter shows as a share of the channel's revenue.`}
-            label="Filter the quarterly mix"
+            hint={`On the Quarterly mix sheet, pick ${props.dipRegion} in the Region filter.`}
+            title="Filter the quarterly mix"
           />
           <ShowcaseAction
-            hint="Select a pivot cell, then Insert › Chart › Column: as in Excel, it adds a PivotChart of the pivot."
-            label="Insert a chart"
+            hint="Select a pivot cell, then Insert › Chart › Column."
+            title="Insert a chart"
           />
         </ShowcaseActions>
       }

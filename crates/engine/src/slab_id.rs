@@ -21,7 +21,6 @@ impl<T> SlabId<T> {
     /// No entry: an absent link, block or page.
     pub(crate) const NONE: Self = Self::from_raw(u32::MAX);
 
-    /// The id a structure stored as a plain `u32`.
     #[inline]
     pub(crate) const fn from_raw(raw: u32) -> Self {
         Self {
@@ -36,7 +35,6 @@ impl<T> SlabId<T> {
         self.raw
     }
 
-    /// The entry's position in its slab.
     #[inline]
     pub(crate) const fn index(self) -> usize {
         usize_from_u32(self.raw)
@@ -58,7 +56,6 @@ impl<T> SlabId<T> {
         Self::from_raw(u32_from_usize(slab.len()))
     }
 
-    /// The ids of every entry of `slab`, in order.
     pub(crate) fn all(slab: &[T]) -> impl Iterator<Item = Self> {
         (0..u32_from_usize(slab.len())).map(Self::from_raw)
     }

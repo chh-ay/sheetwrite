@@ -1,6 +1,6 @@
 //! Scalar probability distributions for the opt-in analysis engine.
 
-use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
@@ -70,7 +70,6 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     })
 }
 
-/// `right` for the right tail, else `left`.
 const fn tail(is_right: bool, right: f64, left: f64) -> f64 {
     if is_right {
         right
@@ -342,7 +341,6 @@ fn binomial(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     }
 }
 
-/// POISSON.DIST of `input` occurrences.
 fn poisson(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let occurrences = input.trunc();
     let mean = number_arg(values, 1, None)?;
@@ -398,14 +396,6 @@ fn confidence(function: Function, input: f64, values: &FuncAccumulator) -> Formu
         positive_inverse(input * HALF, |point| student_tail(point, size - 1.0), true)?
     };
     Ok(critical * deviation / size.sqrt())
-}
-
-pub(super) const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
-    if is_valid {
-        Ok(())
-    } else {
-        Err(FormulaError::Num)
-    }
 }
 
 pub(super) fn degrees_arg(values: &FuncAccumulator, index: usize) -> FormulaResult<f64> {

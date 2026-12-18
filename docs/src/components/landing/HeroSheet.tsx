@@ -16,10 +16,10 @@ import {
  * The hero's workbook. The page's first paint is a table of the plan's
  * starting numbers, drawn as the app draws them and in the same place, so the
  * product shows before any of its code has loaded. After the page has loaded
- * and the browser is idle, the real engine mounts over it; from then on the
- * status line reports what the engine measured on the reader's device. A
- * reader who asked to save data, or whose link is slow, starts the engine with
- * a button instead.
+ * and the browser is idle, the real engine mounts over it, quietly: the
+ * s atus line asks for an edit and then answers each one with what it
+ * reca culated. A reader who asked to save data, or whose link is slow,
+ * starts the  ngine with a button  nstead.
  */
 
 /** "still": the first paint. "waiting": the engine starts when the reader asks. */
@@ -35,10 +35,12 @@ const AXIS_STEP = 1000;
 const AXIS_STEPS_PAST_TALLEST = 2;
 const PERCENT = 100;
 
+const INVITE = "Change a number.";
+
 const STATUS: Readonly<Record<Exclude<HeroSheetState, "live">, string>> = {
-  still: "The engine loads after the page. Then change a number.",
+  still: INVITE,
   waiting: "This device asked to save data, so the engine waits for you.",
-  loading: "Starting the engine…",
+  loading: INVITE,
   failed: "The engine could not start. The sheet shows its starting numbers.",
 };
 
@@ -172,7 +174,6 @@ export function HeroSheet() {
   const start = () => {
     if (state() !== "still" && state() !== "waiting") return;
     show("loading");
-    const started = performance.now();
     import("./hero-sheet-live.js")
       .then(({ mountHeroSheet: mount_hero_sheet }) =>
         mount_hero_sheet(live_host, (edit) => {
@@ -190,9 +191,6 @@ export function HeroSheet() {
           destroy = live.destroy;
           has_chart = live.chart;
           set_state("live");
-          set_status(
-            `Engine ready in ${milliseconds(performance.now() - started)} ms on this device. Change a number.`,
-          );
         },
         () => show("failed"),
       );
