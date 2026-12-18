@@ -115,6 +115,11 @@ It also reports what a list or a control does when it runs out of room:
 - `label-wraps`: a button, tab, radio, switch or segment whose short label
   breaks over two lines (a large ribbon button does by design).
 - `control-taller-than-label`: a one-line control over 72 px tall.
+- `active-tab-cut`: the selected tab (the active sheet's) shows less of
+  its name than the lesser of its whole name and its first 8 characters.
+  Sheet names are user data, which the truncation checks pass over, but the
+  row should give way elsewhere (status text, progress) before it cuts the
+  name that says where the reader is.
 - `scroller-cuts-control`: a sideways scroller whose first screen ends
   inside a control, with no scroll button beside it and no faded edge (a
   `data-more` mark that names the end; code blocks and tables are exempt).
