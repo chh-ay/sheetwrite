@@ -66,6 +66,8 @@ async function list_units(): Promise<readonly string[]> {
     ["bun", "x", "playwright", "test", "--config", CONFIG, "--list", "--reporter=json"],
     {
       cwd: ROOT,
+      // The shard's own JSON report goes to this file; the list must reach stdout.
+      env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: undefined },
       stdin: "ignore",
       failure: ({ stderr, exitCode: exit_code }) =>
         `playwright --list failed with exit code ${exit_code}: ${stderr.trim()}`,
