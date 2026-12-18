@@ -229,7 +229,7 @@ pub(super) struct WildcardPattern {
 impl WildcardPattern {
     pub(super) fn new(pattern: &str) -> Result<Self, FormulaError> {
         Ok(Self {
-            wildcard: Wildcard::parse(pattern)?,
+            wildcard: Wildcard::parse_lookup(pattern)?,
         })
     }
 
@@ -238,14 +238,14 @@ impl WildcardPattern {
     }
 }
 
-/// The text a wildcard sees in a candidate cell: numbers and booleans never
-/// match a pattern, and an error matches its sentinel such as `#N/A`.
+/// The text a wildcard sees in a candidate cell: empty cells, numbers and
+/// booleans never match a pattern, even `*` (Excel 16.0.20625), and an error
+/// matches its sentinel such as `#N/A`.
 fn criterion_text(value: &Value) -> Option<&str> {
     match value {
         Value::Text(text) => Some(text),
-        Value::Blank => Some(""),
         Value::Error(error) => Some(error.sentinel()),
-        Value::Number(_) | Value::Bool(_) => None,
+        Value::Blank | Value::Number(_) | Value::Bool(_) => None,
     }
 }
 

@@ -143,14 +143,14 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// The text a wildcard sees: numbers and logical values never match, and
-    /// an error matches its sentinel such as `#N/A`.
+    /// The text a wildcard sees: empty cells, numbers and logical values never
+    /// match, even `*` (Excel 16.0.20625), and an error matches its sentinel
+    /// such as `#N/A`.
     const fn wildcard_text(self) -> Option<&'a str> {
         match self {
             Self::Text(text) => Some(text),
-            Self::Blank => Some(""),
             Self::Error(error) => Some(error.sentinel()),
-            Self::Number(_) | Self::Bool(_) => None,
+            Self::Blank | Self::Number(_) | Self::Bool(_) => None,
         }
     }
 }
