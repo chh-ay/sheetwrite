@@ -179,6 +179,7 @@ impl ComponentWalk<'_> {
     }
 }
 
+#[inline(never)]
 pub(in crate::eval) fn circular_components(
     sheets: &[SheetData],
     slots: &FormulaStore,

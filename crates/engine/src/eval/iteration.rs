@@ -199,31 +199,36 @@ impl CellStore {
         cached_formula_value(sheet, &self.strings, index, error)
     }
 
-    /// The circular references among the formulas that show one, each as
-    /// its cells in row-major order. A formula that only reads a loop is in
-    /// none of them.
-    pub(crate) fn circular_loops(&mut self) -> Vec<Vec<AbsCellKey>> {
+    /// The circular references among the formulas that show one, as one
+    /// run per loop: its cell count, then each cell's sheet, row and column,
+    /// in row-major order. A formula that only reads a loop is in none of them.
+    pub(crate) fn circular_loops(&mut self) -> Vec<u32> {
+        let mut runs = Vec::new();
         if self.circular.is_empty() {
-            return Vec::new();
+            return runs;
         }
+        // Removed formulas leave the set before their ids are freed.
         let mut cyclic: Vec<AbsCellKey> = self
             .circular
             .ids()
-            .filter(|&id| self.formula_slots.get(id).is_some())
             .filter_map(|id| self.formula_slots.location(id))
             .collect();
         sort_cells_row_major(&mut cyclic);
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
-        let components = circular_components(&self.sheets, &self.formula_slots, index, &cyclic);
-        components
-            .iter()
-            .filter(|&(_, circular)| circular)
-            .map(|(members, _)| {
-                let mut cells = members.to_vec();
-                sort_cells_row_major(&mut cells);
-                cells
-            })
-            .collect()
+        for (members, circular) in
+            circular_components(&self.sheets, &self.formula_slots, index, &cyclic).iter()
+        {
+            if !circular {
+                continue;
+            }
+            let mut cells = members.to_vec();
+            sort_cells_row_major(&mut cells);
+            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
+            for cell in cells {
+                runs.extend([cell.sheet.raw(), cell.row, cell.column]);
+            }
+        }
+        runs
     }
 
     /// Whether the formula's result is one value. A spilling formula keeps

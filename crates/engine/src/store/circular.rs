@@ -44,14 +44,7 @@ impl CellStore {
     /// column, in row-major order. Empty when no formula shows one.
     #[wasm_bindgen(js_name = circularReferences)]
     pub fn circular_references(&mut self) -> Vec<u32> {
-        let mut runs = Vec::new();
-        for cells in self.circular_loops() {
-            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
-            for cell in cells {
-                runs.extend([cell.sheet.raw(), cell.row, cell.column]);
-            }
-        }
-        runs
+        self.circular_loops()
     }
 
     /// Changes each time a formula starts or stops showing a circular
