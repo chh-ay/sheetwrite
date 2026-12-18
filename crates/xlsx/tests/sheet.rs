@@ -233,7 +233,8 @@ fn each_cell_type_reads_as_its_value() {
         r#"<c r="E1" t="inlineStr"><is><t>a &lt;b&gt; &amp; &#x63;</t></is></c>"#,
         r#"<c r="F1" t="inlineStr"><is><r><rPr><b/></rPr><t>ri</t></r><r><t>ch</t></r></is></c>"#,
         r#"<c r="G1" t="str"><v>tab_x0009_end</v></c><c r="H1" t="e"><v>#N/A</v></c>"#,
-        r#"<c r="I1" t="d"><v>2024-02-29T12:00:00</v></c><c r="J1" s="3"/></row>"#,
+        r#"<c r="I1" t="d"><v>2024-02-29T12:00:00</v></c><c r="J1" s="3"/>"#,
+        "<c r=\"K1\" t=\"str\"><v>a\r\nb\rc&amp;\r\nd_x000D_&#13;e</v></c></row>",
     ));
     let styled = Cell {
         style: Some(3),
@@ -252,6 +253,7 @@ fn each_cell_type_reads_as_its_value() {
             cell(0, 7, Value::Error("#N/A")),
             cell(0, 8, Value::Date("2024-02-29T12:00:00")),
             styled,
+            cell(0, 10, Value::Text("a\nb\nc&\nd\r\re")),
         ],
     );
 }

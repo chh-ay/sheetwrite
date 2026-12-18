@@ -1,6 +1,7 @@
 //! Opens a workbook package: reads the workbook part and its relationships,
 //! then hands out one streamed reader per sheet.
 
+use super::external::{read_link, ExternalBook};
 use super::{CopiedPart, DefinedName, SheetInfo, Visibility, Workbook};
 use crate::convert::usize_from_u32;
 use crate::error::{FormatFault, Limit, Result, ZipFault};
@@ -30,6 +31,8 @@ pub struct WorkbookReader<R> {
     workbook: Workbook,
     /// For each sheet, the entry of its worksheet part; `None` for a chart or macro sheet.
     sheet_entries: Vec<Option<usize>>,
+    /// For each `<externalReference>`, the entry of its link part, if the package has it.
+    link_entries: Vec<Option<usize>>,
     relationships: Vec<Relationship>,
 }
 
@@ -37,6 +40,14 @@ pub struct WorkbookReader<R> {
 struct ListedSheet {
     info: SheetInfo,
     relationship_id: String,
+}
+
+/// What the workbook part lists, before its relationships are resolved.
+#[derive(Default)]
+struct Listed {
+    sheets: Vec<ListedSheet>,
+    /// The `r:id` of each `<externalReference>`, in order.
+    links: Vec<String>,
 }
 
 impl<R: RandomAccess> WorkbookReader<R> {
@@ -57,8 +68,20 @@ impl<R: RandomAccess> WorkbookReader<R> {
         let listed =
             read_workbook(&mut xml, &mut workbook, &limits).map_err(|error| xml.locate(error))?;
 
-        let mut sheet_entries = Vec::with_capacity(listed.len());
-        for sheet in listed {
+        let link_entries = listed
+            .links
+            .iter()
+            .map(|id| {
+                let related = relationships
+                    .iter()
+                    .find(|relationship| relationship.id == *id);
+                related
+                    .filter(|relationship| relationship.is("externalLink"))
+                    .and_then(|relationship| archive.find(&relationship.target))
+            })
+            .collect();
+        let mut sheet_entries = Vec::with_capacity(listed.sheets.len());
+        for sheet in listed.sheets {
             let relationship = relationships
                 .iter()
                 .find(|relationship| relationship.id == sheet.relationship_id)
@@ -76,8 +99,29 @@ impl<R: RandomAccess> WorkbookReader<R> {
             limits,
             workbook,
             sheet_entries,
+            link_entries,
             relationships,
         })
+    }
+
+    /// The linked workbooks, in the order formulas number them from 1
+    /// (`[1]Annual!C10`); `None` for a link that is not to a workbook, such
+    /// as a DDE link, or whose part is missing.
+    pub fn external_links(&mut self) -> Result<Vec<Option<ExternalBook>>> {
+        let mut books = Vec::with_capacity(self.link_entries.len());
+        for &listed in &self.link_entries {
+            let Some(entry) = listed else {
+                books.push(None);
+                continue;
+            };
+            let part = self.archive.entries()[entry].name().to_owned();
+            let relationships = read_part_relationships(&mut self.archive, &part, &self.limits)?;
+            let mut xml = XmlReader::new(self.archive.read(entry)?, &part, &self.limits);
+            let book = read_link(&mut xml, &relationships, &self.limits)
+                .map_err(|error| xml.locate(error))?;
+            books.push(book);
+        }
+        Ok(books)
     }
 
     /// The sheet list, the defined names and the date system.
@@ -150,6 +194,7 @@ enum Place {
     Document,
     Workbook,
     Sheets,
+    ExternalReferences,
     DefinedNames,
     DefinedName,
 }
@@ -158,9 +203,9 @@ fn read_workbook<I: Input>(
     xml: &mut XmlReader<I>,
     workbook: &mut Workbook,
     limits: &Limits,
-) -> Result<Vec<ListedSheet>> {
+) -> Result<Listed> {
     let mut place = Place::Document;
-    let mut listed = Vec::new();
+    let mut listed = Listed::default();
     loop {
         let token = xml.next()?;
         let (name, raw) = match token {
@@ -192,12 +237,25 @@ fn read_workbook<I: Input>(
             (Place::Document, ..) => return Err(FormatFault::Root.into()),
             (Place::Workbook, 2, b"workbookPr") => workbook.date_1904 = parse_date_1904(raw),
             (Place::Workbook, 2, b"sheets") => place = Place::Sheets,
-            (Place::Workbook, 2, b"definedNames") => place = Place::DefinedNames,
-            (Place::Sheets, 3, b"sheet") => {
-                if listed.len() >= usize_from_u32(limits.sheets_max) {
+            (Place::Workbook, 2, b"externalReferences") => place = Place::ExternalReferences,
+            (Place::ExternalReferences, 3, b"externalReference") => {
+                if listed.links.len() >= usize_from_u32(limits.sheets_max) {
                     return Err(Limit::Sheets.into());
                 }
-                listed.push(parse_sheet(raw)?);
+                let id = raw
+                    .clone()
+                    .find(|attribute| local_name(attribute.name) == b"id");
+                listed.links.push(match id {
+                    Some(attribute) => attribute_text(attribute.value)?,
+                    None => String::new(),
+                });
+            }
+            (Place::Workbook, 2, b"definedNames") => place = Place::DefinedNames,
+            (Place::Sheets, 3, b"sheet") => {
+                if listed.sheets.len() >= usize_from_u32(limits.sheets_max) {
+                    return Err(Limit::Sheets.into());
+                }
+                listed.sheets.push(parse_sheet(raw)?);
             }
             (Place::DefinedNames, 3, b"definedName") => {
                 if workbook.defined_names.len() >= usize_from_u32(limits.defined_names_max) {
@@ -226,7 +284,7 @@ fn close(place: Place, depth: usize, workbook: &mut Workbook) -> Place {
             }
             Place::DefinedNames
         }
-        (Place::Sheets | Place::DefinedNames, 1) => Place::Workbook,
+        (Place::Sheets | Place::ExternalReferences | Place::DefinedNames, 1) => Place::Workbook,
         (Place::Workbook, 0) => Place::Document,
         (inside, _) => inside,
     }

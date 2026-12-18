@@ -3,16 +3,20 @@
 //! cell goes from the store to the worksheet's XML with no JavaScript copy:
 //! its value, or its formula with the result the store calculated.
 //!
+//! The store's link sheets go out as the file's links to other workbooks,
+//! with their values, and formulas name a linked book by its number.
+//!
 //! Not written yet: styles, column widths, merges, names and the other
 //! parts of a workbook.
 
 use super::*;
+use crate::calc::is_external_sheet;
 use crate::convert::u32_from_usize;
-use crate::formula_xlsx::cell_formula_to_xlsx;
+use crate::formula_xlsx::{cell_formula_to_xlsx, changed_books};
 use sheetwrite_xlsx::{
-    Cell, CellAddress, CellRange, Formula, FormulaKind, SheetEvent, SheetInfo, SheetSink,
-    StringTable, Value as FileValue, Visibility, WorkbookWriter, WriteOptions,
-    DYNAMIC_ARRAY_CELL_METADATA,
+    Cell, CellAddress, CellRange, ExternalBook, ExternalCell, ExternalSheet, ExternalValue,
+    Formula, FormulaKind, SheetEvent, SheetInfo, SheetSink, StringTable, Value as FileValue,
+    Visibility, WorkbookWriter, WriteOptions, DYNAMIC_ARRAY_CELL_METADATA,
 };
 
 /// The deflate level when the caller asks for none.
@@ -48,6 +52,7 @@ impl CellStore {
             by_pool_id: vec![UNSHARED; self.strings.len()],
             formula: String::new(),
             dynamic_arrays: false,
+            links: self.linked_books(),
         };
         for &raw in sheets {
             let handle = SheetHandle::from_raw(raw);
@@ -66,7 +71,74 @@ impl CellStore {
         if shared.dynamic_arrays {
             writer.dynamic_array_metadata()?;
         }
+        for book in &shared.links.books {
+            writer.external_link(&self.external_book(book))?;
+        }
         writer.finish()
+    }
+
+    /// The books of the store's link sheets, each with its sheets, in the
+    /// order the sheets were added.
+    fn linked_books(&self) -> LinkedBooks {
+        let mut links = LinkedBooks::default();
+        for (handle, _) in SheetHandle::enumerate(self.sheets.iter()) {
+            let name = &self.sheet_names[handle];
+            if !self.sheet_alive[handle] || !is_external_sheet(name) {
+                continue;
+            }
+            if let Some((book, sheet)) =
+                name.strip_prefix('[').and_then(|rest| rest.split_once(']'))
+            {
+                let (index, at) = links.place(book, sheet);
+                links.books[index].sheets[at].handle = Some(handle);
+            }
+        }
+        links
+    }
+
+    /// A linked book as the file saves it: its sheets with their values.
+    fn external_book(&self, book: &LinkedBook) -> ExternalBook {
+        let sheets = book.sheets.iter().map(|linked| ExternalSheet {
+            name: linked.name.clone(),
+            cells: linked
+                .handle
+                .and_then(|sheet| self.sheets.get(sheet.index()))
+                .map(|data| self.external_cells(data))
+                .unwrap_or_default(),
+        });
+        ExternalBook {
+            target: book.name.clone(),
+            sheets: sheets.collect(),
+        }
+    }
+
+    /// The values of a link sheet, row by row.
+    fn external_cells(&self, data: &SheetData) -> Vec<ExternalCell> {
+        let mut cells = Vec::new();
+        for row in 0..data.cells.row_count() {
+            for column in 0..data.cells.n_cols() {
+                let (kind, payload) = data.cells.source_at(data.cells.index(row, column));
+                let value = match kind {
+                    KIND_NUMBER => ExternalValue::Number(payload_num(payload)),
+                    KIND_BOOL => ExternalValue::Boolean(payload_num(payload) != 0.0),
+                    KIND_STRING => match self.strings.get(payload_str_id(payload)) {
+                        Some(text) => ExternalValue::Text(text.to_owned()),
+                        None => continue,
+                    },
+                    KIND_ERROR => match FormulaError::from_slot(payload) {
+                        Some(error) => ExternalValue::Error(error.sentinel().to_owned()),
+                        None => continue,
+                    },
+                    _ => continue,
+                };
+                let address = CellAddress {
+                    row: u32_from_usize(row),
+                    column: u32_from_usize(column),
+                };
+                cells.push(ExternalCell { address, value });
+            }
+        }
+        cells
     }
 
     /// Every cell of `data` with a value or a formula, row by row.
@@ -114,8 +186,8 @@ impl CellStore {
                 (value, None)
             }
             (KIND_FORMULA, Some(key)) => {
-                let Some((text, dynamic)) = self.xlsx_formula(data, key, &mut shared.formula)
-                else {
+                let found = self.xlsx_formula(data, key, &mut shared.formula, &mut shared.links);
+                let Some((text, dynamic)) = found else {
                     return Ok(());
                 };
                 // A blocked spill covers only its anchor: a range over the
@@ -164,12 +236,14 @@ impl CellStore {
 
     /// The formula of the cell at `key` in the file's spelling, without its
     /// `=`, left in `text`, and whether Excel must read it as a dynamic
-    /// array; `None` for a cell whose entry holds no formula.
+    /// array; `None` for a cell whose entry holds no formula. A linked book
+    /// it names that `links` lacks joins them.
     fn xlsx_formula<'t>(
         &self,
         data: &SheetData,
         key: CellKey,
         text: &'t mut String,
+        links: &mut LinkedBooks,
     ) -> Option<(&'t str, bool)> {
         let entry = data.formulas.get(key, &self.formula_slots)?;
         if !entry.is_formula() {
@@ -177,8 +251,13 @@ impl CellStore {
         }
         let source = entry.source(&self.written_names());
         let (changed, dynamic) = cell_formula_to_xlsx(&source);
+        let spelled = changed.as_deref().unwrap_or(&source);
+        let numbered = changed_books(spelled, |book, sheet| {
+            let (index, _) = links.place(book, sheet);
+            Some((index + 1).to_string())
+        });
         text.clear();
-        text.push_str(changed.as_deref().unwrap_or(&source));
+        text.push_str(numbered.as_deref().unwrap_or(spelled));
         Some((text.strip_prefix('=').unwrap_or(text), dynamic))
     }
 
@@ -234,6 +313,54 @@ struct SharedText {
     formula: String,
     /// Whether a dynamic array was written, so the file needs its metadata.
     dynamic_arrays: bool,
+    links: LinkedBooks,
+}
+
+/// The workbooks the file links to; a formula names one by its place here, plus one.
+#[derive(Default)]
+struct LinkedBooks {
+    books: Vec<LinkedBook>,
+}
+
+/// A linked workbook: its file name and its sheets.
+struct LinkedBook {
+    name: String,
+    sheets: Vec<LinkedSheet>,
+}
+
+/// A sheet of a linked workbook, with the store's link sheet that holds its
+/// values: `None` for a sheet a formula names that the store lacks.
+struct LinkedSheet {
+    name: String,
+    handle: Option<SheetHandle>,
+}
+
+impl LinkedBooks {
+    /// The places of `book` and of its `sheet`, both added when missing.
+    /// Excel compares both names without case.
+    fn place(&mut self, book: &str, sheet: &str) -> (usize, usize) {
+        let same = |known: &str, name: &str| known.to_lowercase() == name.to_lowercase();
+        let found = self.books.iter().position(|known| same(&known.name, book));
+        let index = found.unwrap_or_else(|| {
+            self.books.push(LinkedBook {
+                name: book.to_owned(),
+                sheets: Vec::new(),
+            });
+            self.books.len() - 1
+        });
+        let sheets = &mut self.books[index].sheets;
+        let at = sheets
+            .iter()
+            .position(|known| same(&known.name, sheet))
+            .unwrap_or_else(|| {
+                sheets.push(LinkedSheet {
+                    name: sheet.to_owned(),
+                    handle: None,
+                });
+                sheets.len() - 1
+            });
+        (index, at)
+    }
 }
 
 /// The shared string index of pool string `id`, whose text is `text`.

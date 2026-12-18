@@ -3,6 +3,7 @@
 //! part, the relationships and the content types) come last, once every part
 //! is known.
 
+use super::external::{push_link, ExternalBook};
 use super::{CopiedPart, DefinedName, SheetInfo, Visibility, Workbook};
 use crate::error::{Limit, Result};
 use crate::io::{Input, Output};
@@ -90,11 +91,16 @@ const DYNAMIC_ARRAY_METADATA: &str = concat!(
 /// [`WorkbookWriter::dynamic_array_metadata`] written.
 pub const DYNAMIC_ARRAY_CELL_METADATA: u32 = 1;
 
+const EXTERNAL_LINK_CONTENT: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
+
 /// A workbook package being written to an [`Output`].
 pub struct WorkbookWriter<O> {
     zip: ZipWriter<O>,
     workbook: Workbook,
     related: Vec<Related>,
+    /// The links written so far; formulas number them from 1.
+    external_links: usize,
 }
 
 impl<O> std::fmt::Debug for WorkbookWriter<O> {
@@ -113,6 +119,7 @@ impl<O: Output> WorkbookWriter<O> {
             zip: ZipWriter::new(output, options.compression_level),
             workbook: Workbook::default(),
             related: Vec::new(),
+            external_links: 0,
         }
     }
 
@@ -163,6 +170,17 @@ impl<O: Output> WorkbookWriter<O> {
         Ok(())
     }
 
+    /// Writes the next linked workbook: formulas name the first one written
+    /// `[1]`, the second `[2]`, and so on.
+    pub fn external_link(&mut self, book: &ExternalBook) -> Result<()> {
+        self.external_links += 1;
+        let part = link_part(self.external_links);
+        let (mut xml, mut relationships) = (Vec::new(), Vec::new());
+        push_link(&mut xml, &mut relationships, book)?;
+        self.write_part(&part, &mut xml)?;
+        self.write_part(&relationships_part(&part), &mut relationships)
+    }
+
     /// Adds a defined name to the workbook part.
     pub fn defined_name(&mut self, name: DefinedName) {
         self.workbook.defined_names.push(name);
@@ -181,16 +199,25 @@ impl<O: Output> WorkbookWriter<O> {
             return Err(Limit::Sheets.into());
         }
         let mut xml = Vec::new();
-        push_workbook(&mut xml, &self.workbook);
+        push_workbook(&mut xml, &self.workbook, self.external_links);
         self.write_part(WORKBOOK_PART, &mut xml)?;
 
+        // The links' relationships follow the sheets', as `push_workbook` numbers them.
         let sheet_targets: Vec<String> = (1..=sheet_count)
             .map(|number| format!("worksheets/sheet{number}.xml"))
+            .collect();
+        let link_targets: Vec<String> = (1..=self.external_links)
+            .map(|number| format!("externalLinks/externalLink{number}.xml"))
             .collect();
         let mut relationships: Vec<(&str, &str)> = sheet_targets
             .iter()
             .map(|target| ("worksheet", target.as_str()))
             .collect();
+        relationships.extend(
+            link_targets
+                .iter()
+                .map(|target| ("externalLink", target.as_str())),
+        );
         let related_parts = self.related.iter();
         relationships.extend(related_parts.map(|related| (related.kind, related.target)));
         push_relationships(&mut xml, &relationships);
@@ -201,6 +228,9 @@ impl<O: Output> WorkbookWriter<O> {
 
         let mut parts = vec![(WORKBOOK_PART.to_owned(), WORKBOOK_CONTENT)];
         parts.extend((1..=sheet_count).map(|number| (sheet_part(number), WORKSHEET_CONTENT)));
+        parts.extend(
+            (1..=self.external_links).map(|number| (link_part(number), EXTERNAL_LINK_CONTENT)),
+        );
         let related_parts = self.related.iter();
         parts.extend(related_parts.map(|related| (related.part.to_owned(), related.content_type)));
         push_content_types(&mut xml, &parts);
@@ -222,7 +252,13 @@ fn sheet_part(number: usize) -> String {
     format!("xl/worksheets/sheet{number}.xml")
 }
 
-fn push_workbook(xml: &mut Vec<u8>, workbook: &Workbook) {
+/// The part of the `number`th link, counted from 1.
+fn link_part(number: usize) -> String {
+    format!("xl/externalLinks/externalLink{number}.xml")
+}
+
+/// The workbook part; its `links` links take the relationships after the sheets'.
+fn push_workbook(xml: &mut Vec<u8>, workbook: &Workbook, links: usize) {
     xml.extend_from_slice(XML_DECLARATION.as_bytes());
     xml.extend_from_slice(b"<workbook xmlns=\"");
     xml.extend_from_slice(MAIN_NAMESPACE.as_bytes());
@@ -249,6 +285,16 @@ fn push_workbook(xml: &mut Vec<u8>, workbook: &Workbook) {
         xml.extend_from_slice(b"\"/>");
     }
     xml.extend_from_slice(b"</sheets>");
+    if links > 0 {
+        xml.extend_from_slice(b"<externalReferences>");
+        let sheets = u64::try_from(workbook.sheets.len()).unwrap_or(u64::MAX);
+        for number in (1..).take(links) {
+            xml.extend_from_slice(b"<externalReference r:id=\"rId");
+            push_whole(xml, sheets.saturating_add(number));
+            xml.extend_from_slice(b"\"/>");
+        }
+        xml.extend_from_slice(b"</externalReferences>");
+    }
     if !workbook.defined_names.is_empty() {
         xml.extend_from_slice(b"<definedNames>");
         for defined in &workbook.defined_names {

@@ -3,9 +3,10 @@
 use std::io::Cursor;
 
 use sheetwrite_xlsx::{
-    Cell, CellAddress, CellRange, DefinedName, ErrorKind, FormatFault, Formula, FormulaKind,
-    Limits, Row, Seekable, SheetEvent, SheetInfo, SheetSink, SheetSource, StringTable, Value,
-    Visibility, Workbook, WorkbookReader, WorkbookWriter, WriteOptions,
+    Cell, CellAddress, CellRange, DefinedName, ErrorKind, ExternalBook, ExternalCell,
+    ExternalSheet, ExternalValue, FormatFault, Formula, FormulaKind, Limits, Row, Seekable,
+    SheetEvent, SheetInfo, SheetSink, SheetSource, StringTable, Value, Visibility, Workbook,
+    WorkbookReader, WorkbookWriter, WriteOptions,
 };
 
 const fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
@@ -90,7 +91,7 @@ fn every_value_reads_back_as_written() {
         SheetEvent::Cell(cell(
             0,
             0,
-            Value::InlineString(" <a> & \"b\" \u{1}_x0041_ \u{1f600} "),
+            Value::InlineString(" <a> & \"b\" \u{1}_x0041_ \u{1f600} \r\n "),
         )),
         SheetEvent::Cell(cell(0, 1, Value::Boolean(false))),
         SheetEvent::Cell(cell(0, 16_383, Value::Error("#DIV/0!"))),
@@ -162,6 +163,10 @@ fn workbook_parts_read_back_as_written() {
         writer.defined_name(name.clone());
     }
     writer.set_date_1904(true);
+    let links = linked_books();
+    for book in &links {
+        writer.external_link(book).unwrap();
+    }
     let package = writer.finish().unwrap();
 
     let file = Seekable::new(Cursor::new(package)).unwrap();
@@ -177,6 +182,47 @@ fn workbook_parts_read_back_as_written() {
         [strings.get(0), strings.get(1), strings.get(2)],
         [Some("x"), Some("y & z"), None]
     );
+    let read: Vec<ExternalBook> = reader
+        .external_links()
+        .unwrap()
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(read, links);
+    assert_eq!(read[1].file_name(), "Q&A 2024.xlsx");
+}
+
+/// Two linked books: one with saved values of every kind on its second
+/// sheet, one known only by name, in a folder and with an escaped space.
+fn linked_books() -> [ExternalBook; 2] {
+    let at = |row, column| CellAddress { row, column };
+    let values = [
+        (at(0, 0), ExternalValue::Number(1.5)),
+        (at(0, 2), ExternalValue::Boolean(true)),
+        (at(4, 1), ExternalValue::Text("a & <b>\nc".to_owned())),
+        (at(4, 3), ExternalValue::Error("#N/A".to_owned())),
+    ];
+    let saved = ExternalSheet {
+        name: "Annual".to_owned(),
+        cells: values
+            .into_iter()
+            .map(|(address, value)| ExternalCell { address, value })
+            .collect(),
+    };
+    let empty = ExternalSheet {
+        name: "Notes".to_owned(),
+        cells: Vec::new(),
+    };
+    [
+        ExternalBook {
+            target: "Budget.xlsx".to_owned(),
+            sheets: vec![empty.clone(), saved],
+        },
+        ExternalBook {
+            target: "file:///C:\\Reports\\Q&A%202024.xlsx".to_owned(),
+            sheets: vec![empty],
+        },
+    ]
 }
 
 /// A writer refuses what it cannot write as a valid sheet: a row or a cell

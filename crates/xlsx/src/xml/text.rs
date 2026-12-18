@@ -12,27 +12,47 @@ const ESCAPE_BYTES: usize = 7;
 const UNDERSCORE_UNIT: u16 = 0x5f;
 
 /// Appends the text of `raw` character data to `target`, with the five
-/// predefined entities and character references resolved.
+/// predefined entities and character references resolved, and line ends
+/// read as XML reads them: `\r\n` and a lone `\r` are `\n`. Excel saves a
+/// line break in text as a raw `\r\n`, and a carriage return in the value
+/// as `_x000D_`.
 #[inline]
 pub(crate) fn decode_text(raw: &[u8], target: &mut String) -> Result<(), XmlFault> {
-    if raw.contains(&b'&') {
+    if raw.iter().any(|byte| matches!(byte, b'&' | b'\r')) {
         decode_references(raw, target)
     } else {
         push_utf8(raw, target)
     }
 }
 
-/// The body of [`decode_text`] for text that holds a reference: most text holds none.
+/// The body of [`decode_text`] for text that holds a reference or a
+/// carriage return: most text holds neither.
 #[cold]
 #[inline(never)]
 fn decode_references(raw: &[u8], target: &mut String) -> Result<(), XmlFault> {
     let mut rest = raw;
     while let Some((plain, character, after)) = next_reference(rest)? {
-        push_utf8(plain, target)?;
+        push_line_ends(plain, target)?;
         target.push(character);
         rest = after;
     }
-    push_utf8(rest, target)
+    push_line_ends(rest, target)
+}
+
+/// Appends `raw` to `target` with each `\r\n` or lone `\r` read as `\n`. A
+/// character reference such as `&#13;` stays a carriage return: it does not
+/// come through here.
+fn push_line_ends(raw: &[u8], target: &mut String) -> Result<(), XmlFault> {
+    let text = std::str::from_utf8(raw).map_err(|_error| XmlFault::Encoding)?;
+    let mut lines = text.split('\r');
+    if let Some(first) = lines.next() {
+        target.push_str(first);
+    }
+    for line in lines {
+        target.push('\n');
+        target.push_str(line.strip_prefix('\n').unwrap_or(line));
+    }
+    Ok(())
 }
 
 /// The UTF-8 bytes `raw` character data takes once its references are
@@ -177,7 +197,8 @@ pub(crate) fn push_escaped(target: &mut Vec<u8>, text: &str) {
             b'>' => b"&gt;",
             b'"' => b"&quot;",
             b'_' if escape_at_tail(&bytes[index + 1..]) => b"_x005F_",
-            0..=8 | 11 | 12 | 14..=31 => {
+            // A raw carriage return would read back as a line feed.
+            0..=8 | 11..=31 => {
                 target.extend_from_slice(&bytes[copied..index]);
                 push_unit_escape(target, u16::from(*byte));
                 copied = index + 1;

@@ -5,19 +5,23 @@
 //! formulas expand through the engine's copy rule; a sheet grows as cells
 //! arrive past its size.
 //!
+//! Linked workbooks come in as the store's link sheets, with the values the
+//! file saved, and formulas name them by file name.
+//!
 //! Not read here, unlike today's TypeScript import: styles (a cell keeps the
-//! file's style index), merges, column widths, defined names, tables and the
-//! other parts of a workbook.
+//! file's style index), merges, column widths, defined names (a link's own
+//! included), tables and the other parts of a workbook.
 
 use super::*;
 use crate::calc::translate_relative_refs;
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::rewrite_references;
-use crate::formula_xlsx::cell_formula_from_xlsx;
+use crate::formula_xlsx::{cell_formula_from_xlsx, changed_books};
 use sheetwrite_xlsx::{
-    Cell, CellAddress, CellRange, ErrorKind, FormulaKind, Limits, SheetEvent, SheetSource,
-    Value as FileValue, WorkbookReader,
+    Cell, CellAddress, CellRange, ErrorKind, ExternalBook, ExternalCell, ExternalSheet,
+    ExternalValue, FormulaKind, Limits, SheetEvent, SheetSource, Value as FileValue,
+    WorkbookReader,
 };
 
 /// Rows of one block written at once: a block's cells stay a few MiB for a
@@ -25,6 +29,11 @@ use sheetwrite_xlsx::{
 const BLOCK_ROWS: usize = 1024;
 /// The size a sheet starts at when its file declares none.
 const INITIAL_COLUMNS: usize = 16;
+/// The saved values of linked workbooks a file may bring, all links
+/// together, and the area one linked sheet's values may spread over: today's
+/// import's limits.
+const LINK_CELLS_MAX: usize = 1_000_000;
+const LINK_SHEET_AREA_MAX: usize = 5_000_000;
 /// Excel's sheet edges, which a sheet never grows past.
 const ROWS_MAX: usize = 1_048_576;
 const COLUMNS_MAX: usize = 16_384;
@@ -59,6 +68,12 @@ impl CellStore {
             pool_ids.push(self.intern(piece));
             start = usize_from_u32(end);
         }
+        let links = reader.external_links().map_err(code)?;
+        let mut tables = ImportTables {
+            pool_ids,
+            books: Vec::new(),
+        };
+        tables.books = self.import_external_links(&links, &tables)?;
         // Every sheet is named before any formula is read, so a reference to a later sheet binds.
         let mut handles = Vec::with_capacity(reader.workbook().sheets.len());
         for info in &reader.workbook().sheets {
@@ -70,7 +85,7 @@ impl CellStore {
             let Some(mut source) = reader.sheet(u32_from_usize(index)).map_err(code)? else {
                 continue;
             };
-            let mut sink = StoreSink::new(self, handle, &pool_ids);
+            let mut sink = StoreSink::new(self, handle, &tables);
             while let Some(event) = source.next_event().map_err(code)? {
                 sink.event(&event)?;
             }
@@ -80,6 +95,75 @@ impl CellStore {
             self.recompute(handle.raw());
         }
         Ok(handles.iter().map(|handle| handle.raw()).collect())
+    }
+
+    /// Adds the sheets of the workbooks `links` names, with their saved
+    /// values, and gives each link's book name by its place in `links`:
+    /// `None` for a link that is not to a workbook, or a second link to a
+    /// file name, which formulas then cannot reach, as in today's import.
+    fn import_external_links(
+        &mut self,
+        links: &[Option<ExternalBook>],
+        tables: &ImportTables,
+    ) -> Result<BookNames, ImportError> {
+        let mut books: BookNames = Vec::with_capacity(links.len());
+        let mut saved_cells = 0;
+        for link in links {
+            let Some(book) = link else {
+                books.push(None);
+                continue;
+            };
+            let name = book.file_name();
+            let known = books
+                .iter()
+                .flatten()
+                .any(|other| other.eq_ignore_ascii_case(&name));
+            saved_cells += book
+                .sheets
+                .iter()
+                .map(|sheet| sheet.cells.len())
+                .sum::<usize>();
+            if known || saved_cells > LINK_CELLS_MAX {
+                books.push(None);
+                continue;
+            }
+            for sheet in book.sheets.iter().filter(|sheet| !sheet.name.is_empty()) {
+                self.import_external_sheet(&name, sheet, tables)?;
+            }
+            books.push(Some(name));
+        }
+        Ok(books)
+    }
+
+    /// Adds `sheet` of the linked workbook `book` with its saved values. The
+    /// sheet ends at its last saved row and column, as today's import sizes
+    /// it: a reference past them is `#REF!`, as Excel shows a link it could
+    /// not read (`refreshError`), which saves no values.
+    fn import_external_sheet(
+        &mut self,
+        book: &str,
+        sheet: &ExternalSheet,
+        tables: &ImportTables,
+    ) -> Result<(), ImportError> {
+        let extent = sheet.cells.iter().fold((1, 1), |(rows, columns), cell| {
+            (
+                rows.max(usize_from_u32(cell.address.row) + 1),
+                columns.max(usize_from_u32(cell.address.column) + 1),
+            )
+        });
+        // Values spread over a larger area are dropped, as today's import drops them.
+        let kept = extent.0.saturating_mul(extent.1) <= LINK_SHEET_AREA_MAX;
+        let ((rows, columns), cells) = if kept {
+            (extent, sheet.cells.as_slice())
+        } else {
+            ((1, 1), &[][..])
+        };
+        let raw = self.add_external_sheet(book, &sheet.name, columns, rows);
+        let mut sink = StoreSink::new(self, SheetHandle::from_raw(raw), tables);
+        for cell in cells {
+            sink.event(&SheetEvent::Cell(linked_cell(cell)))?;
+        }
+        sink.flush()
     }
 
     /// Names a sheet the import added, as `setSheetName` does for a new sheet
@@ -147,11 +231,41 @@ struct SharedMaster {
     entry: FormulaEntry,
 }
 
+/// The book name of each link of a file, by the number formulas name it
+/// with, less one; `None` for a link that was not read.
+type BookNames = Vec<Option<String>>;
+
+/// What every sheet of a file reads its cells against.
+struct ImportTables {
+    /// The store's pool id of each shared string.
+    pool_ids: Vec<u32>,
+    books: BookNames,
+}
+
+/// A saved value of a linked sheet as a cell of the file's own sheets.
+fn linked_cell(cell: &ExternalCell) -> Cell<'_> {
+    let value = match &cell.value {
+        ExternalValue::Number(number) => FileValue::Number(*number),
+        ExternalValue::Boolean(truth) => FileValue::Boolean(*truth),
+        ExternalValue::Text(text) => FileValue::Text(text),
+        ExternalValue::Error(text) => FileValue::Error(text),
+    };
+    Cell {
+        address: cell.address,
+        style: None,
+        value,
+        formula: None,
+        cell_metadata: 0,
+        value_metadata: 0,
+    }
+}
+
 /// Fills one sheet a block of rows at a time through the store's range writer.
 struct StoreSink<'a> {
     store: &'a mut CellStore,
     sheet: SheetHandle,
     pool_ids: &'a [u32],
+    books: &'a [Option<String>],
     /// The block's first row, its rows in use and its width: the sheet's columns.
     start_row: usize,
     rows_used: usize,
@@ -226,12 +340,13 @@ impl SpillAreas {
 }
 
 impl<'a> StoreSink<'a> {
-    fn new(store: &'a mut CellStore, sheet: SheetHandle, pool_ids: &'a [u32]) -> Self {
+    fn new(store: &'a mut CellStore, sheet: SheetHandle, tables: &'a ImportTables) -> Self {
         let columns = store.sheets[sheet].cells.n_cols();
         Self {
             store,
             sheet,
-            pool_ids,
+            pool_ids: &tables.pool_ids,
+            books: &tables.books,
             start_row: 0,
             rows_used: 0,
             columns,
@@ -329,11 +444,11 @@ impl<'a> StoreSink<'a> {
         }
         let entry = match kind {
             FormulaKind::Normal | FormulaKind::Array => {
-                self.parse(&editor_spelling(text, dynamic_array), at)
+                self.parse(&editor_spelling(text, dynamic_array, self.books), at)
             }
             FormulaKind::Shared(group) if text.is_empty() => self.member(group, at)?,
             FormulaKind::Shared(group) => {
-                let spelled = editor_spelling(text, false);
+                let spelled = editor_spelling(text, false, self.books);
                 let entry = self.parse(&spelled, at);
                 let index = usize_from_u32(group);
                 if self.shared.len() <= index {
@@ -457,10 +572,27 @@ fn grown_edge(have: usize, needed: usize, max: usize) -> usize {
     }
 }
 
-/// `=` and the editor spelling of an XLSX formula's text.
-fn editor_spelling(text: &str, dynamic_array: bool) -> String {
-    let spelled = cell_formula_from_xlsx(text, dynamic_array);
-    format!("={}", spelled.as_deref().unwrap_or(text))
+/// `=` and the editor spelling of an XLSX formula's text: functions as the
+/// editor names them, and linked workbooks by file name instead of by
+/// their number in `books`.
+fn editor_spelling(text: &str, dynamic_array: bool, books: &[Option<String>]) -> String {
+    let linked = if books.is_empty() {
+        None
+    } else {
+        changed_books(text, |number, _sheet| book_by_number(books, number))
+    };
+    let file = linked.as_deref().unwrap_or(text);
+    let spelled = cell_formula_from_xlsx(file, dynamic_array);
+    format!("={}", spelled.as_deref().unwrap_or(file))
+}
+
+/// The book a file's formula names as `[number]`, if that link was read.
+fn book_by_number(books: &[Option<String>], number: &str) -> Option<String> {
+    if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let index = number.parse::<usize>().ok()?.checked_sub(1)?;
+    books.get(index)?.clone()
 }
 
 /// The error value an error cell's text names, or the text when it names none.

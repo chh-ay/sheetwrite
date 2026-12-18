@@ -2,8 +2,8 @@
 
 use super::*;
 use sheetwrite_xlsx::{
-    Cell, CellAddress, SheetEvent, SheetInfo, SheetSink, Value, Visibility, WorkbookWriter,
-    WriteOptions,
+    Cell, CellAddress, ExternalBook, ExternalCell, ExternalSheet, ExternalValue, Formula,
+    FormulaKind, SheetEvent, SheetInfo, SheetSink, Value, Visibility, WorkbookWriter, WriteOptions,
 };
 
 /// A one-sheet file whose rows hold the numbers of `rows`, with no `<dimension>`.
@@ -35,25 +35,94 @@ fn file_of_numbers(rows: &[&[f64]]) -> Vec<u8> {
     writer.finish().unwrap()
 }
 
+/// A file whose one sheet holds the formulas `formulas` in column A, as a
+/// file spells them, and which links to `Budget 2024.xlsx`, whose sheet
+/// `Annual` saved 1,200 in C10 and 300 in C11.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test fixture: a failed write is a failed test"
+)]
+fn file_with_link(formulas: &[&str]) -> Vec<u8> {
+    let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
+    let info = SheetInfo {
+        name: "Report".to_owned(),
+        visibility: Visibility::Visible,
+    };
+    let mut sheet = writer.sheet(info).unwrap();
+    for (row, &text) in (0_u32..).zip(formulas) {
+        let cell = Cell {
+            address: CellAddress { row, column: 0 },
+            style: None,
+            value: Value::Blank,
+            formula: Some(Formula {
+                text,
+                kind: FormulaKind::Normal,
+                range: None,
+            }),
+            cell_metadata: 0,
+            value_metadata: 0,
+        };
+        sheet.event(&SheetEvent::Cell(cell)).unwrap();
+    }
+    sheet.finish().unwrap();
+    let saved = |row, number| ExternalCell {
+        address: CellAddress { row, column: 2 },
+        value: ExternalValue::Number(number),
+    };
+    let book = ExternalBook {
+        target: "file:///C:/Reports/Budget%202024.xlsx".to_owned(),
+        sheets: vec![ExternalSheet {
+            name: "Annual".to_owned(),
+            cells: vec![saved(9, 1200.0), saved(10, 300.0)],
+        }],
+    };
+    writer.external_link(&book).unwrap();
+    writer.finish().unwrap()
+}
+
+/// A formula that reads a linked workbook shows the value the file saved
+/// for it, names the book by its file name, and is written back with the
+/// link, so it reads the same again.
 #[test]
-#[expect(clippy::unwrap_used, reason = "a failed import is a failed test")]
+fn a_linked_workbook_reads_its_saved_values_and_writes_back() {
+    let file = file_with_link(&["[1]Annual!C10", "SUM('[1]Annual'!C10:C11)", "\"[1]\"&A1"]);
+    let mut store = CellStore::new();
+    let sheets = store.import_xlsx_cells(&file).ok().unwrap();
+    let check = |store: &CellStore, sheet: u32| {
+        assert_eq!(
+            formula_text(store, sheet, 0, 0),
+            "=[Budget 2024.xlsx]Annual!C10"
+        );
+        assert_eq!(number(store, sheet, 0, 0), 1200.0);
+        assert_eq!(
+            formula_text(store, sheet, 1, 0),
+            "=SUM('[Budget 2024.xlsx]Annual'!C10:C11)"
+        );
+        assert_eq!(number(store, sheet, 1, 0), 1500.0);
+        assert_eq!(formula_text(store, sheet, 2, 0), "=\"[1]\"&A1");
+    };
+    check(&store, sheets[0]);
+
+    let written = store.export_xlsx_cells(&sheets, 4).ok().unwrap();
+    let mut again = CellStore::new();
+    let read = again.import_xlsx_cells(&written).ok().unwrap();
+    check(&again, read[0]);
+}
+
+#[test]
 fn a_row_wider_than_the_sheet_keeps_every_cell() {
     let wide: Vec<f64> = (0..40).map(f64::from).collect();
     let file = file_of_numbers(&[&[1.0], &wide, &[2.0]]);
     let mut store = CellStore::new();
     let sheets = store.import_xlsx_cells(&file).ok().unwrap();
     assert_eq!(number(&store, sheets[0], 0, 0), 1.0);
-    for column in 0..40 {
-        assert_eq!(number(&store, sheets[0], 1, column), wide[column]);
+    for (column, &expected) in wide.iter().enumerate() {
+        assert_eq!(number(&store, sheets[0], 1, column), expected);
     }
     assert_eq!(number(&store, sheets[0], 2, 0), 2.0);
 }
 
 #[test]
-#[expect(
-    clippy::unwrap_used,
-    reason = "a failed export or import is a failed test"
-)]
 fn a_written_file_reads_back_with_its_formulas_and_spills() {
     let mut store = CellStore::new();
     let sheets = store

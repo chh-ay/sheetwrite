@@ -16,8 +16,13 @@ use wasm_bindgen::prelude::wasm_bindgen;
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
+#[cfg(feature = "xlsx-import")]
+mod books;
 mod prefixes;
 mod trim_refs;
+
+#[cfg(feature = "xlsx-import")]
+pub(crate) use books::changed_books;
 
 use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
 use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};

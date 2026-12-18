@@ -1,6 +1,7 @@
 //! The workbook part: which sheets the file has, its defined names and its
 //! date system. Small, so it is held whole; the sheets are streamed.
 
+pub(crate) mod external;
 pub(crate) mod reader;
 pub(crate) mod writer;
 

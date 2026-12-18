@@ -53,7 +53,7 @@ pub(crate) fn part_name(raw: &[u8]) -> Result<String> {
     Ok(name)
 }
 
-fn percent_decoded(raw: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn percent_decoded(raw: &[u8]) -> Result<Vec<u8>> {
     let mut decoded = Vec::with_capacity(raw.len());
     let mut bytes = raw.iter().copied();
     while let Some(byte) = bytes.next() {

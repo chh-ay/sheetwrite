@@ -13,7 +13,7 @@ describe("XML text encoding", () => {
       ["_X00aF_", "_x005F_X00aF_"],
       ["__x0000_", "__x005F_x0000_"],
       ["a_x004", "a_x004"],
-      ["\t\n\r\u000b\u001f", "\t\n\r_x000B__x001F_"],
+      ["\t\n\r\u000b\u001f", "\t\n_x000D__x000B__x001F_"],
       ["\ufffe\uffff", "_xFFFE__xFFFF_"],
       ["\ud800", "_xD800_"],
       ["\udc00x", "_xDC00_x"],
