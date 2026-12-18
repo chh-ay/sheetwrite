@@ -168,6 +168,11 @@ export class SheetTabs {
   private focused_id: SheetId | null = null;
   private editing: RenameState | null = null;
   private menu_sheet_id: SheetId | null = null;
+  /**
+   * Where focus goes as the menu opens. As in Excel, a mouse opens it with no
+   * row highlighted (the menu holds focus) and the keyboard on its first row.
+   */
+  private menu_start: "menu" | "first" | "last" = "first";
   /** A panel shown in place of the open menu's items. */
   private menu_panel: HTMLElement | null = null;
   /** Viewport position of the options trigger when the open menu was placed. */
@@ -435,7 +440,11 @@ export class SheetTabs {
       this.scroll_into_view(edited_input);
     } else if (menu) {
       this.position_menu(menu);
-      this.focus_menu_item(0);
+      if (this.menu_start === "menu" && menu.getAttribute("role") === "menu") {
+        menu.focus({ preventScroll: true });
+      } else {
+        this.focus_menu_item(this.menu_start === "last" ? -1 : 0);
+      }
     } else if (restore_focus && focus_button) {
       this.set_roving_focus(focus_button);
       focus_button.focus({ preventScroll: true });
@@ -487,7 +496,12 @@ export class SheetTabs {
         this.focused_id = sheet.id;
         this.feedback = null;
         if (sheet.id !== this.active_id) this.on_activate(sheet.id);
-        this.open_menu(sheet.id);
+        // Shift+F10 and the menu key send a contextmenu with no pointer type;
+        // WebKit sends a plain MouseEvent, from the keyboard not button 2.
+        const opener: MouseEvent = event;
+        const by_keyboard =
+          opener instanceof PointerEvent ? opener.pointerType === "" : opener.button !== 2;
+        this.open_menu(sheet.id, by_keyboard ? "first" : "menu");
       });
     }
 
@@ -601,16 +615,17 @@ export class SheetTabs {
     trigger.setAttribute("aria-expanded", String(this.menu_sheet_id === sheet.id));
     trigger.setAttribute("aria-controls", this.menu_id);
     trigger.appendChild(tab_icon("M4 10h.01M10 10h.01M16 10h.01"));
-    trigger.addEventListener("click", () => {
+    trigger.addEventListener("click", (event) => {
       if (this.menu_sheet_id === sheet.id) this.closeMenu(true);
-      else this.open_menu(sheet.id);
+      // Enter and Space send a click with no press count.
+      else this.open_menu(sheet.id, event.detail === 0 ? "first" : "menu");
     });
 
     trigger.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
       event.stopPropagation();
-      this.open_menu(sheet.id, event.key === "ArrowUp");
+      this.open_menu(sheet.id, event.key === "ArrowUp" ? "last" : "first");
     });
 
     options.appendChild(trigger);
@@ -627,6 +642,7 @@ export class SheetTabs {
       class: "sheetwrite-menu sheetwrite-tab-menu",
       role: "menu",
       "aria-label": `${sheet.name} sheet options`,
+      tabIndex: -1,
     });
     // WebKit does not focus a pressed button, so a press would move focus out
     // of the menu and close it before the click; keep focus where it is.
@@ -920,12 +936,12 @@ export class SheetTabs {
     this.render(true);
   }
 
-  private open_menu(id: SheetId, focus_last = false): void {
+  private open_menu(id: SheetId, start: "menu" | "first" | "last"): void {
     if (this.destroyed || this.read_only || id !== this.active_id) return;
     if (!this.visible_sheets().some(({ sheet }) => sheet.id === id)) return;
     this.menu_sheet_id = id;
+    this.menu_start = start;
     this.render();
-    if (focus_last) this.focus_menu_item(-1);
     this.add_menu_dismiss_listeners();
   }
 
@@ -1389,13 +1405,19 @@ export class SheetTabs {
         return;
       }
 
-      if (active instanceof HTMLButtonElement && active.getAttribute("role") === "menuitem") {
+      // From the menu itself, as a mouse opens it, an arrow reaches a row.
+      const menu = this.host.querySelector<HTMLElement>(TAB_MENU_SELECTOR);
+      if (
+        (active instanceof HTMLButtonElement && active.getAttribute("role") === "menuitem") ||
+        (active !== null && active === menu)
+      ) {
         const items = [
           ...this.host.querySelectorAll<HTMLButtonElement>(
             `${TAB_MENU_SELECTOR} [role="menuitem"]`,
           ),
         ];
-        const next = listStep(event.key, items.indexOf(active), items.length, { wrap: true });
+        const current = items.findIndex((item) => item === active);
+        const next = listStep(event.key, current, items.length, { wrap: true });
         if (next !== null) {
           event.preventDefault();
           event.stopPropagation();
