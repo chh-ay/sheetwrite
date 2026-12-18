@@ -19,22 +19,20 @@ const FIXTURE_BUILD_COMMAND = "bun run --filter @sheetwrite/docs build:test";
 /**
  * The `@fixture` tests visit the /test/ pages, which only a test build
  * (`build:test`) prerenders. Against a plain build they would time out, so a
- * local run leaves them out and says how to build them; CI must run them.
+ * local run leaves them out and says how to build them. CI always runs them.
  */
-const fixture_pages_built = existsSync(
-  resolve(REPOSITORY_ROOT, process.env.DOCS_OUTPUT_DIR ?? "docs/dist/client", "test"),
-);
-if (!fixture_pages_built) {
-  const message = `The docs build has no /test/ fixture pages, so the @fixture tests cannot run. Build them with \`${FIXTURE_BUILD_COMMAND}\`.`;
-  if (process.env.CI) throw new Error(message);
-  // Each worker loads this config again; only the runner says it.
-  if (process.env.TEST_WORKER_INDEX === undefined) {
-    console.warn(`${message} Leaving the @fixture tests out of this run.`);
-  }
+const leave_out_fixtures =
+  !process.env.CI &&
+  !existsSync(resolve(REPOSITORY_ROOT, process.env.DOCS_OUTPUT_DIR ?? "docs/dist/client", "test"));
+// Each worker loads this config again; only the runner says it.
+if (leave_out_fixtures && process.env.TEST_WORKER_INDEX === undefined) {
+  console.warn(
+    `The docs build has no /test/ fixture pages, so this run leaves out the @fixture tests. Build them with \`${FIXTURE_BUILD_COMMAND}\`.`,
+  );
 }
 /** Leaves the @fixture tests out of a project when the build has no fixture pages. */
 const without_missing_fixtures = (patterns: readonly RegExp[]): RegExp[] =>
-  fixture_pages_built ? [...patterns] : [...patterns, /@fixture/];
+  leave_out_fixtures ? [...patterns, /@fixture/] : [...patterns];
 
 export function siteUrl(path = "/"): string {
   return `http://localhost:${SITE_PORT}${path.startsWith("/") ? path : `/${path}`}`;
