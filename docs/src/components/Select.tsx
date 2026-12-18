@@ -23,6 +23,11 @@ interface SelectProps {
   readonly options: readonly SelectOption[];
   readonly onChange: (value: string) => void;
   readonly class?: string;
+  /**
+   * Out of the tab order and closed, as a disabled button is: a showcase's
+   * controls wait for its grid, and a choice made before it would be lost.
+   */
+  readonly disabled?: boolean;
 }
 
 /** Typed characters within this long of each other search as one string. */
@@ -167,6 +172,10 @@ export function Select(props: SelectProps) {
     }
   };
 
+  createEffect(() => {
+    if (props.disabled) close();
+  });
+
   // The active option stays in view while the reader moves through a long list.
   createEffect(() => {
     if (!open()) return;
@@ -197,12 +206,14 @@ export function Select(props: SelectProps) {
         <div
           aria-activedescendant={open() ? option_id(active()) : undefined}
           aria-controls={`${props.id}-listbox`}
+          aria-disabled={props.disabled ? "true" : undefined}
           aria-expanded={open() ? "true" : "false"}
           aria-haspopup="listbox"
           aria-labelledby={`${props.id}-label`}
           class="sw-select__trigger"
           id={`${props.id}-combobox`}
           onClick={() => {
+            if (props.disabled) return;
             // A replayed click (islands/client.tsx) arrives without the press that focuses.
             combobox?.focus();
             if (open()) close();
@@ -211,12 +222,14 @@ export function Select(props: SelectProps) {
           onFocusOut={(event) => {
             if (!root?.contains(event.relatedTarget as Node | null)) close();
           }}
-          onKeyDown={on_key_down}
+          onKeyDown={(event) => {
+            if (!props.disabled) on_key_down(event);
+          }}
           ref={(element) => {
             combobox = element;
           }}
           role="combobox"
-          tabIndex={0}
+          tabIndex={props.disabled ? -1 : 0}
         >
           <span class="sw-select__value">{props.options[selected_index()]?.label}</span>
           <Icon class="sw-select__icon" name="chevron-down" />

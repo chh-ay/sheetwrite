@@ -153,6 +153,7 @@ export function FormulasStage(props: FormulasStageProps) {
             title="Jump to a formula"
           >
             <Select
+              disabled={!ready()}
               id="formulas-recipe"
               label="Formula"
               onChange={show_panel}

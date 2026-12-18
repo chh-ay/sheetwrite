@@ -107,7 +107,9 @@ export function StoryReel() {
     }),
   );
   onMount(() => {
-    if (tab_list !== undefined) onCleanup(watchSidewaysRail(tab_list));
+    if (tab_list === undefined) return;
+    onCleanup(watchSidewaysRail(tab_list));
+    delete tab_list.dataset.moreGuess;
   });
   const index = createMemo(() => STORIES.findIndex((story) => story.id === active()));
   const story = createMemo(() => STORIES[index()] ?? (STORIES[0] as Story));
@@ -131,6 +133,12 @@ export function StoryReel() {
       <div
         aria-label="Stories"
         class="sw-reel__tabs"
+        // The reel hydrates when it scrolls into view, so until then nothing
+        // measures the row: it starts marked as hiding tabs at its end, as a
+        // guess (site-shell.css fades it only where the tabs cannot fit), and
+        // lib/sideways-rail.ts replaces the guess with the measured mark.
+        data-more="end"
+        data-more-guess=""
         onKeyDown={(event) => onTabListKey(event, STORY_IDS, active(), select, story_tab_id)}
         ref={(element) => {
           tab_list = element;

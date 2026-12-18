@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       docs_required: ${{ steps.paths.outputs.docs_required }}
+      rust_required: ${{ steps.paths.outputs.rust_required }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +63,7 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
-      - name: Classify documentation impact
+      - name: Classify documentation and Rust impact
         id: paths
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -242,6 +243,10 @@ jobs:
 
   rust-coverage:
     name: Rust Tests & Coverage
+    # Skipped only when scripts/ci-paths.ts proves that no changed path is one
+    # the crates or this job read, such as a docs-only change.
+    needs: preflight
+    if: needs.preflight.outputs.rust_required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -742,7 +747,7 @@ jobs:
           key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
 
   browser-smoke:
-    name: Browser Smoke (${{ matrix.shard }}/3)
+    name: Browser Smoke (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [artifact-build, docs-build]
     runs-on: ubuntu-latest
     # The image ships the browsers and their system libraries. Installing them
@@ -755,7 +760,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -766,12 +771,9 @@ jobs:
           npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
           echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
           test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
-      - name: Cache Bun downloads
-        id: bun-downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+      # No Bun download cache in the Playwright image: the runner's entry
+      # unpacks outside the container's writable home and fails to restore,
+      # and the install takes about two seconds without it.
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download production docs
@@ -791,12 +793,27 @@ jobs:
         run: |
           test -n "$ARTIFACT_DIGEST"
           bun scripts/hydrate-release-artifacts.ts test-results/release-artifacts
+      # Each shard runs the spec files whose times in
+      # test/browser/shard-timings.json add up to an equal share of the suite;
+      # every spec file of every project runs in exactly one shard.
+      # The github reporter annotates each failure with its spec as it
+      # happens, so a job cancelled at its time limit still names them.
       - name: Exercise production site
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
-        # The github reporter annotates each failure with its spec as it
-        # happens, so a job cancelled at its time limit still names them.
-        run: bun run test:browser --workers=2 --shard=${{ matrix.shard }}/3 --reporter=dot,github
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-timings.json
+        run: |
+          bun scripts/browser-shards.ts ${{ matrix.shard }}/${{ strategy.job-total }} test-results/browser-shard.txt
+          bun run test:browser --workers=2 --test-list test-results/browser-shard.txt --reporter=dot,github,json
+      # `bun scripts/browser-shards.ts --record` reads these to refresh the times.
+      - name: Upload test timings
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-timings-${{ matrix.shard }}
+          path: test-results/browser-timings.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload browser evidence on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -806,12 +823,6 @@ jobs:
             test-results/playwright/
             playwright-report/
           if-no-files-found: warn
-      - name: Save Bun downloads cache
-        if: env.SAVE_CACHE == 'true' && steps.bun-downloads.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
 
   ui-sweep:
     # The geometry gate for the chrome (scripts/ui-sweep/README.md): the
@@ -834,26 +845,32 @@ jobs:
             phase: states
             engine: chromium
             widths: "320"
+            workers: 3
           - part: states 390
             phase: states
             engine: chromium
             widths: "390"
+            workers: 3
           - part: states 768
             phase: states
             engine: chromium
             widths: "768"
+            workers: 3
           - part: states 1440
             phase: states
             engine: chromium
             widths: "1440"
+            workers: 3
           - part: page checks
             phase: checks
             engine: chromium
             widths: "320,390,768,1440"
+            workers: 2
           - part: states 390 webkit
             phase: states
             engine: webkit
             widths: "390"
+            workers: 3
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -862,11 +879,6 @@ jobs:
           npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
           echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
           test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
-      - name: Cache Bun downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download production docs
@@ -874,13 +886,15 @@ jobs:
         with:
           name: production-docs
           path: .vercel/output
+      # A states run takes its next flow in whichever of its browsers frees
+      # up first. The page checks split the pages among theirs.
       - name: Sweep
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
           SWEEP_CHECKS_ONLY: "1"
         run: >-
           node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines ${{ matrix.engine }}
-          --widths ${{ matrix.widths }} --workers 2 --pages scripts/ui-sweep/ci-pages.txt
+          --widths ${{ matrix.widths }} --workers ${{ matrix.workers }} --pages scripts/ui-sweep/ci-pages.txt
       - name: Gate on known findings
         run: node scripts/ui-sweep/gate.mjs ${{ matrix.phase }}
       # The logs list every finding by place, check and element, as
@@ -929,11 +943,11 @@ jobs:
           BROWSER: ${{ needs.browser-smoke.result }}
           SWEEP: ${{ needs.ui-sweep.result }}
           DOCS_REQUIRED: ${{ needs.preflight.outputs.docs_required }}
+          RUST_REQUIRED: ${{ needs.preflight.outputs.rust_required }}
         run: |
           test "$PREFLIGHT" = success
           test "$UNIT_COVERAGE" = success
           test "$UNIT" = success
-          test "$RUST" = success
           test "$STATIC" = success
           test "$BENCH" = success
           test "$ARTIFACT_BUILD" = success
@@ -949,4 +963,10 @@ jobs:
             test "$DOCS" = skipped
             test "$BROWSER" = skipped
             test "$SWEEP" = skipped
+          fi
+          if [ "$RUST_REQUIRED" = "true" ]; then
+            test "$RUST" = success
+          else
+            test "$RUST_REQUIRED" = "false"
+            test "$RUST" = skipped
           fi

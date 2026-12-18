@@ -97,6 +97,7 @@ export function FunctionsStage(props: FunctionsStageProps) {
             title="Pick a category"
           >
             <Select
+              disabled={live.scenario() === null}
               id="functions-family"
               label="Category"
               onChange={(value) =>

@@ -513,30 +513,45 @@ details[open] > summary > .sw-disclosure-icon {
     transparent
   );
 }
-/* The same for a row of tabs that scrolls sideways on a phone:
-   lib/sideways-rail.ts marks the end that hides tabs. */
-.sw-reel__tabs[data-more="end"] {
-  mask-image: linear-gradient(
-    to right,
-    var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
-    transparent
-  );
+/* The same for the story reel's row of tabs, which scrolls sideways only
+   on a phone (story-reel.css): lib/sideways-rail.ts marks the end that hides
+   tabs. Wider, the tabs share the row and nothing fades. */
+@media (max-width: 32rem) {
+  .sw-reel__tabs[data-more="end"]:not([data-more-guess]) {
+    mask-image: linear-gradient(
+      to right,
+      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
+      transparent
+    );
+  }
+  .sw-reel__tabs[data-more="start"] {
+    mask-image: linear-gradient(
+      to left,
+      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
+      transparent
+    );
+  }
+  .sw-reel__tabs[data-more="start end"] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--sw-mask-opaque) var(--sw-scroll-cover),
+      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
+      transparent
+    );
+  }
 }
-.sw-reel__tabs[data-more="start"] {
-  mask-image: linear-gradient(
-    to left,
-    var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
-    transparent
-  );
-}
-.sw-reel__tabs[data-more="start end"] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    var(--sw-mask-opaque) var(--sw-scroll-cover),
-    var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
-    transparent
-  );
+/* Before the reel starts, its end is faded where the four tabs cannot fit:
+   they fit from 465 px with the site's fonts and 472 px with the fallback,
+   so the guess fades up to 471 px. */
+@media (max-width: 29.4375rem) {
+  .sw-reel__tabs[data-more-guess] {
+    mask-image: linear-gradient(
+      to right,
+      var(--sw-mask-opaque) calc(100% - var(--sw-scroll-cover)),
+      transparent
+    );
+  }
 }
 .sw-toc li[data-depth="1"],
 .sw-toc-inline li[data-depth="1"] {

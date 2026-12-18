@@ -46,8 +46,14 @@
     border-color: var(--sw-accent);
   }
 
+  /* As components.css draws a disabled control. */
+  .sw-select__trigger[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: var(--sw-disabled-opacity);
+  }
+
   @media (hover: hover) {
-    .sw-select__trigger:hover {
+    .sw-select__trigger:hover:not([aria-disabled="true"]) {
       border-color: var(--sw-accent);
     }
   }

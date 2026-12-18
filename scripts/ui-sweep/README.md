@@ -30,6 +30,11 @@ purpose. Output goes to `test-results/ui-sweep/`
 machine that may take a long browser job: the full matrix is about 14,000
 page captures, roughly 30 minutes with 8 workers.
 
+`--workers` (4 unset) is the number of browsers that run at once. The `pages`
+and `checks` phases split the page list among them; the `states` phase shares
+them out among its engine and width runs, and each browser of a run takes the
+next flow and theme when it finishes one.
+
 ## Phases
 
 | Phase | Script | What it captures |

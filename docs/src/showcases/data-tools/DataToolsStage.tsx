@@ -177,6 +177,7 @@ export function DataToolsStage(props: DataToolsStageProps) {
           >
             <div class="sw-showcase__try-form">
               <Select
+                disabled={disabled()}
                 id="data-region"
                 label="Region"
                 onChange={(value) => filter(value, customer())}
