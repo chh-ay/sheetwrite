@@ -1,12 +1,17 @@
 import { storeEngine } from "../store/engine-registry.js";
 import type { Store } from "../types/store.js";
-import type { BuiltInFunctionTable, FormulaFunctionMetadata } from "./types.js";
+import type {
+  BuiltInFunctionMetadata,
+  BuiltInFunctionTable,
+  FormulaFunctionMetadata,
+} from "./types.js";
 
 // Formula help reads this list in every grid; the host function registry, which
 // only `@sheetwrite/core/functions` needs, stays out of this module's imports.
 
-/** Row flag bit; `scripts/formula-docs.ts` writes the same bit. */
+/** Row flag bits; `scripts/formula-docs.ts` writes the same bits. */
 const FUNCTION_FLAG_VOLATILE = 1;
+const FUNCTION_FLAG_ANY_ARGUMENT_COUNT = 2;
 
 /**
  * The engine's built-in functions. A static import would put the table in
@@ -14,7 +19,7 @@ const FUNCTION_FLAG_VOLATILE = 1;
  * bundlers split it into its own chunk, with the values Excel's Formula
  * AutoComplete lists for some arguments.
  */
-async function built_in_functions(): Promise<FormulaFunctionMetadata[]> {
+async function built_in_functions(): Promise<BuiltInFunctionMetadata[]> {
   const { BUILT_IN_FUNCTIONS, ARGUMENT_CHOICES } =
     await import("../generated/function-metadata.js");
   // The decoder reads the declared row layout, not whatever the generated module infers.
@@ -41,6 +46,7 @@ async function built_in_functions(): Promise<FormulaFunctionMetadata[]> {
         returnKind: signature.returnKind,
         examples: [],
         volatile: (flags & FUNCTION_FLAG_VOLATILE) !== 0,
+        ...((flags & FUNCTION_FLAG_ANY_ARGUMENT_COUNT) === 0 ? {} : { anyArgumentCount: true }),
       },
     ];
   });

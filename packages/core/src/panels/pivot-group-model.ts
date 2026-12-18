@@ -221,44 +221,31 @@ function grouped_fields(source: number, old: ReadonlySet<number>): Set<number> {
 
 /**
  * Excel's Grouping dialog on a date field: one grouped field per checked
- * part, largest first, in place of the field on its axis. As Excel names
- * them, the smallest part keeps the field's name and the others are
- * "Years", "Quarters", and so on, unless a field already has that name.
- * A new grouping replaces the field's earlier date grouping.
+ * part, largest first, in place of the field on its axis, each with Excel's
+ * default caption ("Months (Date)"). The field itself stays a field of its
+ * own, off the axis (verified in Excel 16.0.20625). A new grouping replaces
+ * the field's earlier date grouping.
  */
 export function withDateGroups(
   pivot: PivotDefinition,
   field: number,
   grouping: DateGrouping,
-  headers: readonly string[],
 ): PivotDefinition {
   const source = sourceFieldOf(pivot, field);
   const parts = PART_ORDER.filter((part) => grouping.parts.includes(part));
   if (parts.length === 0) return pivot;
   const old = range_groups(pivot, source);
-  const taken = new Set(headers.map((header) => header.toLowerCase()));
-  const finest = parts.length - 1;
-  const added = parts.map((by, at): PivotFieldGroup => {
-    const label = DATE_PARTS.find(([part]) => part === by)?.[1] ?? by;
-    const name =
-      at === finest
-        ? (headers[source] ?? label)
-        : taken.has(label.toLowerCase())
-          ? undefined
-          : label;
-    return {
-      field: source,
-      ...(name === undefined ? {} : { name }),
-      dates: {
-        by,
-        ...(by === "days" && parts.length === 1 && (grouping.days ?? 1) > 1
-          ? { days: grouping.days }
-          : {}),
-        ...(grouping.start === undefined ? {} : { start: grouping.start }),
-        ...(grouping.end === undefined ? {} : { end: grouping.end }),
-      },
-    };
-  });
+  const added = parts.map((by): PivotFieldGroup => ({
+    field: source,
+    dates: {
+      by,
+      ...(by === "days" && parts.length === 1 && (grouping.days ?? 1) > 1
+        ? { days: grouping.days }
+        : {}),
+      ...(grouping.start === undefined ? {} : { start: grouping.start }),
+      ...(grouping.end === undefined ? {} : { end: grouping.end }),
+    },
+  }));
   return with_range_groups(pivot, source, old, added);
 }
 
