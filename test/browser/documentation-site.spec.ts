@@ -266,8 +266,8 @@ test("every page starts with a skip link, and a phone's one-row header reaches e
     "aria-current",
     "page",
   );
-  await expect(menu.getByRole("link", { name: /^Version .* releases$/ })).toBeVisible();
-  await expect(menu.getByRole("link", { name: "Source GitHub", exact: true })).toBeVisible();
+  await expect(menu.getByRole("link", { name: /^Release notes v\d/ })).toBeVisible();
+  await expect(menu.getByRole("link", { name: /^Source code on GitHub/ })).toBeVisible();
   await expect(menu.getByRole("button", { name: /theme/i })).toBeVisible();
   await sections.getByRole("link", { name: "Showcases", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/showcases/"));

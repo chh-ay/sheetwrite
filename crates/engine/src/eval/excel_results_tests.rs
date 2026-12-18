@@ -368,7 +368,7 @@ fn group_and_pivot_functions() {
                 "#VALUE!",
             ),
             (
-                "=PIVOTBY(SEQUENCE(1001),SEQUENCE(1001),SEQUENCE(1001),SUM,0,0,,0)",
+                "=PIVOTBY(SEQUENCE(1025),SEQUENCE(1025),SEQUENCE(1025),SUM,0,0,,0)",
                 "#NUM!",
             ),
             ("=GROUPBY(A1:A3,C1:C4,SUM)", "#VALUE!"),

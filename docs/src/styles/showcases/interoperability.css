@@ -392,7 +392,7 @@
 
   .sw-si-warnings ul {
     display: grid;
-    gap: var(--sw-space-1-5);
+    gap: var(--sw-space-inside);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -419,7 +419,7 @@
 
   .sw-si-warncode {
     flex: none;
-    padding: var(--sw-space-0-5) var(--sw-space-1-5);
+    padding: var(--sw-space-1) var(--sw-space-2);
     border-radius: var(--sw-radius-inner);
     background: color-mix(in srgb, var(--sw-warning) 16%, transparent);
     color: var(--sw-code-number);
@@ -535,7 +535,7 @@
 .sw-labs__tile {
   display: grid;
   align-content: start;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   min-height: 7.5rem;
   padding: var(--sw-space-3) var(--sw-space-4);
   border: var(--sw-hairline) solid var(--sw-border);
@@ -690,7 +690,7 @@
 .sw-lab-figure {
   display: grid;
   gap: var(--sw-space-2);
-  padding: var(--sw-space-5) var(--sw-space-6);
+  padding: var(--sw-space-card) var(--sw-space-6);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-2);
 }
@@ -833,7 +833,7 @@
 .sw-lab-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1258,7 +1258,7 @@
 
 .sw-vault-detail {
   min-width: 0;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border-left: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-1);
 }
@@ -1481,7 +1481,7 @@
 .sw-vault-record {
   display: grid;
   gap: var(--sw-space-3);
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
@@ -1631,7 +1631,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
 }
 
 .sw-attack-message {
@@ -1688,7 +1688,7 @@
   align-content: start;
   gap: var(--sw-space-3);
   min-width: 0;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
@@ -1739,7 +1739,7 @@
 .sw-delimited-probe {
   display: grid;
   gap: var(--sw-space-3);
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-2);
 }
@@ -1782,7 +1782,7 @@
 .sw-runtime-handoff li {
   display: grid;
   align-content: start;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   padding: var(--sw-space-4);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius);
@@ -1867,16 +1867,16 @@
   }
 
   .sw-labs__panel {
-    padding: var(--sw-space-5) var(--sw-space-4);
+    padding: var(--sw-space-card) var(--sw-space-4);
     border-radius: var(--sw-radius);
   }
 
   .sw-lab-body {
-    gap: var(--sw-space-5);
+    gap: var(--sw-space-related);
   }
 
   .sw-lab-answer {
-    gap: var(--sw-space-5);
+    gap: var(--sw-space-related);
   }
 
   .sw-lab-answer h3 {
@@ -1905,7 +1905,7 @@
 
   .sw-vault-kinds button {
     grid-template-columns: 1fr;
-    gap: var(--sw-space-0-5);
+    gap: var(--sw-space-1);
     padding: var(--sw-space-2) var(--sw-space-3);
   }
 

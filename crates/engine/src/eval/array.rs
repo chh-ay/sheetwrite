@@ -25,7 +25,7 @@ use super::matrix::{
 };
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
-use super::shape::ArrayShape;
+use super::shape::{ArrayShape, Extent};
 use super::value::{bool_from_value, compare_values, number_from_value};
 use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 
@@ -48,11 +48,7 @@ fn sequence_shape(arguments: &[Ast]) -> FormulaResult<ArrayShape> {
     }
     let requested_rows = static_integer(optional_ast(arguments, 0)).ok_or(FormulaError::Value)?;
     let requested_cols = static_integer(optional_ast(arguments, 1)).unwrap_or(1);
-    if requested_rows <= 0 || requested_cols <= 0 {
-        return Err(FormulaError::Value);
-    }
-    let rows = usize::try_from(requested_rows)?;
-    let columns = usize::try_from(requested_cols)?;
+    let Extent { rows, columns } = Extent::requested(requested_rows, requested_cols)?;
     ArrayShape::of(rows, columns)
 }
 
@@ -228,7 +224,7 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Parameter { depth, index, .. } => {
                 let frame = pass.results.call_frame();
-                let super::shape::Extent { rows, columns } =
+                let Extent { rows, columns } =
                     super::analysis::lambda::parameter_shape(frame, *depth, *index)?;
                 Some(EvalMatrix::validate_shape(rows, columns, 1, 0))
             }
@@ -739,7 +735,7 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Parameter { depth, index, .. } => {
                 let frame = pass.results.call_frame();
-                if let Some(super::shape::Extent { rows, columns }) =
+                if let Some(Extent { rows, columns }) =
                     super::analysis::lambda::parameter_shape(frame, *depth, *index)
                 {
                     return ArrayShape::of(rows, columns);
@@ -1342,11 +1338,8 @@ impl CellStore {
         };
         let requested_rows = integer_arg(&scalar(0, Value::Number(1.0), pass))?;
         let requested_cols = integer_arg(&scalar(1, Value::Number(1.0), pass))?;
-        if requested_rows <= 0 || requested_cols <= 0 {
-            return Err(FormulaError::Value);
-        }
-        let rows = usize::try_from(requested_rows)?;
-        let columns = usize::try_from(requested_cols)?;
+        let Extent { rows, columns } =
+            Extent::requested(i64::from(requested_rows), i64::from(requested_cols))?;
         let cells = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
         let start = number_from_value(&scalar(2, Value::Number(1.0), pass))?;
         let step = number_from_value(&scalar(3, Value::Number(1.0), pass))?;
@@ -1702,10 +1695,12 @@ mod tests {
     #[test]
     fn rejected_static_array_shapes_allocate_no_matrices() {
         let mut store = CellStore::new();
-        let sheet = store.add_paged_sheet(2, 1_000_001, 256, 1_000_000, 1_000_000);
-        store.set_formula(sheet, 0, 1, "=SEQUENCE(1000001,1)", 0);
+        let sheet = store.add_paged_sheet(2, 1_048_576, 256, 1_000_000, 1_000_000);
+        store.set_formula(sheet, 0, 0, "=SEQUENCE(1048577)", 0);
+        store.set_formula(sheet, 0, 1, "=SEQUENCE(1048576,2)", 0);
         reset_matrix_resource_stats();
         store.recompute(sheet);
+        assert_eq!(text(&store, sheet, 0, 0).as_deref(), Some("#VALUE!"));
         assert_eq!(text(&store, sheet, 0, 1).as_deref(), Some("#NUM!"));
         assert_eq!(matrix_resource_stats(), [0, 0, 0]);
 
