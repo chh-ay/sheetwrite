@@ -10,7 +10,7 @@ use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
 use super::number_locale::Shown;
-use super::value::{number_from_text, number_from_value};
+use super::value::{number_from_text, number_from_value, read_date_time};
 
 const UNIX_EPOCH_SERIAL: i64 = 25_569;
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -163,84 +163,6 @@ pub(super) fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
     }
     let serial = date_serial(year, month, day).ok()?;
     (date_parts(serial) == Some(YearMonthDay { year, month, day })).then_some(serial)
-}
-
-/// The date at the start of `text`, before any time after a space or `T`, as
-/// `DATEVALUE` reads it.
-pub(super) fn parse_date_value(text: &str) -> Option<f64> {
-    parse_date(text.trim().split(['T', ' ']).next()?)
-}
-
-/// A date that is the whole of `date` (`2024-01-31`, `1/31/2024`, `31/1/2024`).
-pub(super) fn parse_date(date: &str) -> Option<f64> {
-    if let Some((year, rest)) = date.split_once('-') {
-        let (month, day) = rest.split_once('-')?;
-        return exact_date(year.parse().ok()?, month.parse().ok()?, day.parse().ok()?);
-    }
-    let mut parts = date.split('/');
-    let first: i64 = parts.next()?.parse().ok()?;
-    let second: i64 = parts.next()?.parse().ok()?;
-    let year: i64 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    let (month, day) = if first > 12 && second <= 12 {
-        (second, first)
-    } else if first <= 12 {
-        (first, second)
-    } else {
-        return None;
-    };
-    exact_date(year, month, day)
-}
-
-/// A time (`13:30`, `1:30:15 PM`), alone or after a date and a space or `T`,
-/// as a fraction of a day.
-pub(super) fn parse_time_with_date(text: &str) -> Option<f64> {
-    let mut raw = text.trim();
-    let mut meridiem = None;
-    if raw.len() >= 2 {
-        if let Some(suffix) = raw.get(raw.len() - 2..) {
-            if suffix.eq_ignore_ascii_case("am") || suffix.eq_ignore_ascii_case("pm") {
-                meridiem = Some(suffix.eq_ignore_ascii_case("pm"));
-                raw = raw.get(..raw.len() - 2)?.trim_end();
-            }
-        }
-    }
-    let time = if let Some(separator) = raw.rfind(['T', ' ']) {
-        let prefix = raw.get(..separator)?.trim();
-        if prefix.is_empty() || prefix.contains('T') || prefix.chars().any(char::is_whitespace) {
-            return None;
-        }
-        parse_date(prefix)?;
-        raw.get(separator + 1..)?.trim_start()
-    } else {
-        raw
-    };
-    let mut parts = time.split(':');
-    let mut hour: i64 = parts.next()?.parse().ok()?;
-    let minute: i64 = parts.next()?.parse().ok()?;
-    let second: f64 = match parts.next() {
-        Some(second) => second.parse().ok()?,
-        None => 0.0,
-    };
-    if parts.next().is_some() || !(0..60).contains(&minute) || !(0.0..60.0).contains(&second) {
-        return None;
-    }
-    match meridiem {
-        Some(pm) => {
-            if !(1..=12).contains(&hour) {
-                return None;
-            }
-            hour = rem_floor_nonnegative(hour, 12);
-            if pm {
-                hour += 12;
-            }
-        }
-        None if !(0..24).contains(&hour) => return None,
-        None => {}
-    }
-    Some((hour as f64 * 3_600.0 + minute as f64 * 60.0 + second) / SECONDS_PER_DAY as f64)
 }
 
 fn temporal_serial(value: &Value) -> Result<f64, FormulaError> {
@@ -1069,18 +991,25 @@ fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok(serial)
 }
 
-/// DATEVALUE(text).
+/// DATEVALUE(text): the day of a date, or of a date and a time (a time
+/// past 24 hours moves it on: `1/31/2024 25:00` is February 1).
 fn date_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let text = text_arg(values, 0, None)?;
-    parse_date_value(&text).ok_or(FormulaError::Value)
+    read_date_time(&text)
+        .map(f64::floor)
+        .ok_or(FormulaError::Value)
 }
 
-/// TIMEVALUE(text): the time of day, dropping any date in the text.
+/// TIMEVALUE(text): the time of day of a time, a date (0), or a date and
+/// a time. Excel subtracts the day from the serial, so its result carries
+/// the serial's rounding (`2024-06-01 14:00` is 0.5833333333357587).
 fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let text = text_arg(values, 0, None)?;
-    parse_time_with_date(&text).ok_or(FormulaError::Value)
+    read_date_time(&text)
+        .map(|serial| serial - serial.floor())
+        .ok_or(FormulaError::Value)
 }
 
 /// `WEEKDAY(serial, [return_type])`.

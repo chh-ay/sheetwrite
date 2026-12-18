@@ -269,7 +269,7 @@ Dates are numbers: whole days since the spreadsheet epoch, with a fractional day
 - serial `60` is retained as the compatibility-only, non-Gregorian date `1900-02-29`
 - `DATE(1900,3,1) = 61`
 - `DATE` treats 1900 as a leap year for this serial boundary and normalizes month/day overflow; `DATE(2024,13,1)` is 2025-01-01
-- `DATEVALUE` is locale-neutral: it accepts the documented ISO `yyyy-mm-dd` form and fixed slash-delimited numeric forms; it never consults the host locale
+- `DATEVALUE` and `TIMEVALUE` read the dates and times that [numeric text](#values-type-conversion-and-errors) reads, as Excel (English, United States) does, and never consult the host locale. `DATEVALUE` gives the date's whole day: `DATEVALUE("1/31/2024 13:30")` is 45322, and a time alone is 0. `TIMEVALUE` gives the part after the day: `TIMEVALUE("1/31/2024 13:30")` is 0.5625, and a date alone is 0. A number, an amount or a fraction is `#VALUE!` for both, so `DATEVALUE("45000")` is `#VALUE!`.
 
 `TEXT` takes the same format codes as cell number formats, such as `yyyy-mm-dd` or `hh:mm:ss`; see [Number formats](/docs/features/formatting/number-formats/).
 
