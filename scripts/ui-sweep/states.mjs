@@ -743,23 +743,23 @@ const FLOWS = {
       ...(touch
         ? []
         : [
-          [
-            "picture-menu-keyboard",
-            async () => {
-              await escape(page);
-              await picture.focus();
-              await page.keyboard.press("Shift+F10");
-            },
-            async () => {
-              await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
-              // The keyboard's menu starts on its first row, with the focus ring.
-              const row = await page.evaluate(
-                () => document.activeElement?.matches(".sheetwrite-row:focus-visible") ?? false,
-              );
-              if (!row) throw new Error("the keyboard's menu has no focused first row");
-            },
-          ],
-        ]),
+            [
+              "picture-menu-keyboard",
+              async () => {
+                await escape(page);
+                await picture.focus();
+                await page.keyboard.press("Shift+F10");
+              },
+              async () => {
+                await shown_menu.waitFor({ timeout: STEP_TIMEOUT_MS });
+                // The keyboard's menu starts on its first row, with the focus ring.
+                const row = await page.evaluate(
+                  () => document.activeElement?.matches(".sheetwrite-row:focus-visible") ?? false,
+                );
+                if (!row) throw new Error("the keyboard's menu has no focused first row");
+              },
+            ],
+          ]),
     ]);
   },
 
