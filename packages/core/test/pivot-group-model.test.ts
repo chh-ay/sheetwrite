@@ -33,30 +33,29 @@ const pivot = (overrides: Partial<PivotDefinition> = {}): PivotDefinition => ({
 });
 
 describe("Grouping dialog › dates", () => {
-  it("puts one grouped field per checked part in the field's place, largest first, the smallest keeping its name", () => {
+  it("puts one grouped field per checked part in the field's place, largest first, each with Excel's default caption", () => {
     const next = withDateGroups(
       pivot({ sort: [{ axis: "rows", field: DATE, descending: true }] }),
       DATE,
       { parts: ["months", "years"], start: 45292 },
-      HEADERS,
     );
     expect(next.groups).toEqual([
-      { field: DATE, name: "Years", dates: { by: "years", start: 45292 } },
-      { field: DATE, name: "Date", dates: { by: "months", start: 45292 } },
+      { field: DATE, dates: { by: "years", start: 45292 } },
+      { field: DATE, dates: { by: "months", start: 45292 } },
     ]);
     expect(next.rows).toEqual([REGION, G, G + 1]);
     expect(next.sort).toEqual([{ axis: "rows", field: G + 1, descending: true }]);
   });
 
   it("keeps a number of days only when Days is the one part, and regrouping replaces the old grouping", () => {
-    const by_days = withDateGroups(pivot(), DATE, { parts: ["days"], days: 7 }, HEADERS);
-    expect(by_days.groups).toEqual([{ field: DATE, name: "Date", dates: { by: "days", days: 7 } }]);
+    const by_days = withDateGroups(pivot(), DATE, { parts: ["days"], days: 7 });
+    expect(by_days.groups).toEqual([{ field: DATE, dates: { by: "days", days: 7 } }]);
     expect(by_days.rows).toEqual([REGION, G]);
 
-    const regrouped = withDateGroups(by_days, G, { parts: ["quarters", "days"], days: 7 }, HEADERS);
+    const regrouped = withDateGroups(by_days, G, { parts: ["quarters", "days"], days: 7 });
     expect(regrouped.groups).toEqual([
-      { field: DATE, name: "Quarters", dates: { by: "quarters" } },
-      { field: DATE, name: "Date", dates: { by: "days" } },
+      { field: DATE, dates: { by: "quarters" } },
+      { field: DATE, dates: { by: "days" } },
     ]);
     expect(regrouped.rows).toEqual([REGION, G, G + 1]);
   });
