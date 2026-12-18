@@ -636,6 +636,15 @@
   height: auto;
 }
 
+/* The caret follows the label with no gap: under a two-line name, the icon,
+   the two lines and a gapped caret overrun the three rows. */
+.sheetwrite-ribbon:not([data-mode="compact"])
+  .sheetwrite-ribbon-group[data-size="collapsed"]
+  > .sheetwrite-ribbon-group-button
+  > .sheetwrite-chevron {
+  margin-block-start: calc(-1 * var(--sheetwrite-space-xs));
+}
+
 /* A large split button, as in Excel: the face shows the icon, and the arrow
    half under it shows the label over the caret, where a large button shows
    its label, so it is at least the pointer's target tall (WCAG 2.5.8). Anywhere else the face keeps its label and the
