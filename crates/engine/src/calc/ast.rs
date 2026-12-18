@@ -470,13 +470,11 @@ impl Ast {
     }
 }
 
-/// A test of one node of a formula tree.
 pub(crate) type NodeTest<'t> = dyn FnMut(&Ast) -> bool + 't;
 
 /// A visit of one node that may rewrite it, and says whether it did.
 pub(crate) type NodeRewrite<'v> = dyn FnMut(&mut Ast) -> bool + 'v;
 
-/// A visit of one node of a formula tree.
 pub(crate) type NodeVisit<'v> = dyn FnMut(&Ast) + 'v;
 
 impl Ast {

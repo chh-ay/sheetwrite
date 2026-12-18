@@ -9,13 +9,8 @@ import { DataEvents } from "../showcases/data-tools/DataEvents.js";
 import { DataToolsStage } from "../showcases/data-tools/DataToolsStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
-import {
-  DATA_COLUMNS,
-  DATA_ROWS,
-  DATA_RULES,
-  probeValue,
-} from "../showcases/scenarios/data-tools.js";
-import { FORMULA_COUNT, ORDER_COUNT, SORTS } from "../showcases/scenarios/sort.js";
+import { DATA_ROWS, DATA_RULES, probeValue } from "../showcases/scenarios/data-tools.js";
+import { ORDER_COUNT, SORTS } from "../showcases/scenarios/sort.js";
 import DataToolsSnippet from "../showcases/snippets/data-tools.mdx";
 import DataToolsSnippetSource from "../showcases/snippets/data-tools.mdx?source";
 import SortSnippet from "../showcases/snippets/sort.mdx";
@@ -65,18 +60,12 @@ function DataToolsShowcase() {
           {
             id: "filter",
             label: "Filter and validate",
-            title: "Filter the orders, check what goes in",
             task: (
               <>
                 Filter {DATA_ROWS.toLocaleString("en")} delivery orders, then group and hide rows.
                 Then try edits that a rule stops, warns about, notes or locks.
               </>
             ),
-            facts: [
-              { label: "Orders", value: DATA_ROWS.toLocaleString("en") },
-              { label: "Columns", value: DATA_COLUMNS.length.toLocaleString("en") },
-              { label: "Rules", value: RULE_PROBES.length.toLocaleString("en") },
-            ],
             stage: (
               <Island
                 component={DataToolsStage}
@@ -128,18 +117,12 @@ function DataToolsShowcase() {
           {
             id: "sort",
             label: "Sort",
-            title: "Sort the cells, or just the view",
             task: (
               <>
                 Sort {ORDER_COUNT} orders in the cells, as Excel does, or only on screen. The
                 formulas on the Watch sheet show the difference.
               </>
             ),
-            facts: [
-              { label: "Orders", value: ORDER_COUNT.toLocaleString("en") },
-              { label: "Formulas", value: FORMULA_COUNT.toLocaleString("en") },
-              { label: "Engine", value: "@sheetwrite/wasm", code: true },
-            ],
             stage: (
               <>
                 <Island

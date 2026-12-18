@@ -1,8 +1,6 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import {
-  ORDER_ROWS,
   PENDING_SNAPSHOT,
-  RELATIONSHIPS,
   ROW_FIELDS,
   type RowFieldId,
   SHARE_MEASURE,
@@ -85,12 +83,6 @@ function DataModelShowcase() {
             </ul>
           </ShowcaseSection>
         }
-        eyebrow="Data Model"
-        facts={[
-          { label: "Orders", value: ORDER_ROWS.toLocaleString("en") },
-          { label: "Tables", value: "3" },
-          { label: "Relationships", value: RELATIONSHIPS.length.toLocaleString("en") },
-        ]}
         guide={{ href: "/docs/features/analysis/data-model/", label: "Read the data model guide" }}
         id="data-model"
         stage={
@@ -129,7 +121,6 @@ function DataModelShowcase() {
             what the pivot shows.
           </>
         }
-        title="One pivot across related tables"
       />
     </NoHydration>
   );

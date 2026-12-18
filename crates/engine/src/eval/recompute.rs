@@ -4,9 +4,9 @@
 //! settle the spilling anchors first, round after round, and then evaluate
 //! the rest, writing each result back to its cell.
 //!
-//! The steps of the pass are functions for reading, not for the compiled
-//! engine: each is called from one place and marked `#[inline(always)]`, so
-//! the pass compiles to one function as before.
+//! The steps of the pass are split for reading, not for the compiled engine:
+//! the ones `recompute_formulas` calls are `#[inline(always)]`, so the pass
+//! stays one WebAssembly function.
 
 use super::place::FormulaOriginGuard;
 use super::*;
@@ -37,7 +37,6 @@ struct SpillSettle {
     runtime_readers: FxHashMap<AbsCellKey, RuntimeReads>,
     /// The spill each anchor held before it runs again, reused by every anchor.
     vacated_spill: VacatedSpill,
-    /// What the current round changed.
     round: RoundChanges,
 }
 
@@ -384,7 +383,7 @@ impl CellStore {
 
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
     /// settle's `spill_work` budget, or `#CYCLE!` for a cyclic anchor. The
-    /// bound is taken first, also for a cyclic anchor, as the pass always did.
+    /// bound is taken first, also for a cyclic anchor.
     #[inline(always)]
     fn evaluate_anchor(
         &self,
@@ -476,7 +475,7 @@ impl CellStore {
         let installed_range = self.sheets[output_sheet].spill.installed(local);
 
         // Attempts blocked by the vacated range may spill now. A spill that
-        // comes back over the same range blocks them exactly as before, and a
+        // comes back over the same range still blocks them, and a
         // one-cell spill vacates only its anchor, which keeps its formula;
         // skipping the scan then keeps recalculating many volatile spills
         // (OFFSET, INDIRECT) linear.

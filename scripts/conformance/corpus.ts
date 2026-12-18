@@ -45,15 +45,20 @@ export async function loadCorpus(
     path === undefined
       ? JSON.parse(canonicalJson(await withRecordedObservations(generated.corpus, paths.captures)))
       : await readCorpusJson(path);
-  const structural_issues = validateCorpus(
-    value,
-    manifest,
-    inventory,
-    declared_artifact_hashes(value),
-  );
+  const declared = declared_artifact_hashes(value);
+  const structural_issues = validateCorpus(value, manifest, inventory, declared);
   if (structural_issues.length > 0) throw new Error(structural_issues.join("\n"));
   const corpus = value as ConformanceCorpus;
   const artifacts = await verifyCaptureArtifacts(corpus, paths.captures);
+  // The validation reads the artifacts only to ask whether each is verified: with
+  // every declared one verified, it would find again what it found above.
+  if (
+    artifacts.issues.length === 0 &&
+    artifacts.verified.size === declared.size &&
+    [...declared].every((hash) => artifacts.verified.has(hash))
+  ) {
+    return corpus;
+  }
   const issues = [
     ...artifacts.issues,
     ...validateCorpus(corpus, manifest, inventory, artifacts.verified),

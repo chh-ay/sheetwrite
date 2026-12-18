@@ -16,7 +16,6 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
 
 impl<C: CellFilter> Evaluator<'_, '_, C> {
-    /// Evaluates `id` as a table.
     pub(crate) fn table(
         &mut self,
         id: ExprId,
@@ -66,7 +65,6 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }
     }
 
-    /// A call of a table function.
     pub(crate) fn table_call(
         &mut self,
         function: TableFunction,
@@ -124,7 +122,6 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         }
     }
 
-    /// Whether `table`'s blank row is visible in `context`.
     fn blank_row_visible(
         &self,
         table: TableIndex,

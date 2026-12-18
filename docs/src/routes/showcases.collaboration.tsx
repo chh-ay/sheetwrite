@@ -89,19 +89,10 @@ const COLLABORATION_PAGE: ProofPageContent = {
   boundaryLede:
     "Everything moving on this page is the real sync code, running in your browser tab. The server is a stand-in: the jobs listed below stay with your server, never Sheetwrite.",
   description,
-  facts: [
-    {
-      label: "Clients",
-      value: COLLABORATION_ACTORS.map((actor) => actor.displayName).join(" and "),
-    },
-    { label: "Order", value: "Set by the server" },
-    { label: "Conflicts", value: "Shown, never guessed" },
-  ],
   guideHref: "/docs/features/collaboration/",
   guideLabel: "Read the collaboration guide",
   slug: "collaboration",
   tabLabel: "Two clients",
-  title: "Two people, one sheet, no lost edits.",
   verification: [
     {
       title: "Both clients end the same",
@@ -168,16 +159,10 @@ const DATABASE_PAGE: ProofPageContent = {
   boundaryLede:
     "This showcase saves to and reloads from a real browser database, so you can inspect every step. The parts your product must own stay yours.",
   description: database_description,
-  facts: [
-    { label: "Storage", value: "Browser IndexedDB" },
-    { label: "Saves", value: "Each change added, none rewritten" },
-    { label: "On reload", value: "Unsent edits come back" },
-  ],
   guideHref: "/docs/features/data/persistence/",
   guideLabel: "Read the persistence guide",
   slug: "database",
   tabLabel: "Durable storage",
-  title: "Edit, reload, and nothing is lost.",
   verification: [
     {
       title: "No lost updates",
@@ -252,7 +237,7 @@ function CollaborationShowcase() {
                 hydrate="open"
                 name="showcase-collaboration"
                 props={{
-                  demoLabel: `${COLLABORATION_PAGE.title} live scenario`,
+                  demoLabel: `${COLLABORATION_PAGE.tabLabel} live scenario`,
                   actors: COLLABORATION_ACTORS,
                 }}
               />
@@ -289,7 +274,7 @@ function CollaborationShowcase() {
                 component={DatabaseStage}
                 hydrate="open"
                 name="showcase-database"
-                props={{ demoLabel: `${DATABASE_PAGE.title} live scenario` }}
+                props={{ demoLabel: `${DATABASE_PAGE.tabLabel} live scenario` }}
               />
             ),
           }),

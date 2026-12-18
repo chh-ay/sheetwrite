@@ -1,6 +1,7 @@
 import { installCharts } from "@docs/lib/addons.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import { whenStylesReady } from "@docs/lib/styles-ready.js";
+import { frameOnStart } from "@docs/showcases/lib/first-view.js";
 import { fitColumnsToHost } from "@docs/showcases/lib/grid-view.js";
 import {
   buildStoryOrders,
@@ -95,6 +96,12 @@ const SUMMARY_COLUMN_LABELS_WIDTH = 112;
 const CHART_GAP_PX = 12;
 const CHART_WIDTH = 400;
 const CHART_HEIGHT = 340;
+/**
+ * Clear cells right of the chart, where a selected chart shows its own
+ * buttons (Chart Elements, 46 px with its margin, at any zoom): 96 px of sheet
+ * holds them at the 60% the sheet may open at, clear of the slicer.
+ */
+const CHART_TOOLS_ROOM_PX = 96;
 /** Default grid row height, which places the slicers below the chart. */
 const SUMMARY_ROW_PX = 20;
 const SLICER_WIDTH = 180;
@@ -262,7 +269,7 @@ export function revenueChart(result: PivotResultView): ChartDefinition {
   return {
     id: CHART_ID,
     kind: "line",
-    title: "Monthly revenue by region",
+    title: "Revenue by region",
     axes: { yTitle: "Revenue" },
     legend: "bottom",
     anchor: {
@@ -361,7 +368,7 @@ export function revenueSlicers(result: PivotResultView, hostWidth: number): Shee
     : {
         row: result.anchor.row,
         col: result.anchor.col + result.cols,
-        offsetX: CHART_GAP_PX * 2 + CHART_WIDTH,
+        offsetX: CHART_GAP_PX + CHART_WIDTH + CHART_TOOLS_ROOM_PX,
         offsetY: 0,
       };
   const timeline_anchor = { ...slicer_anchor, row: slicer_anchor.row + slicer_rows };
@@ -394,6 +401,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
   let shell: SpreadsheetShell | null = null;
   let dip_order: CellAddress | null = null;
   let disposed = false;
+  let stop_framing: (() => void) | undefined;
 
   const ready = (async () => {
     // The chart reads the pivot as soon as it is placed, so the pivot family
@@ -424,6 +432,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
       },
     });
     const { grid } = shell;
+    stop_framing = frameOnStart(grid, host);
 
     const pivot = revenuePivot(orders);
     require_applied(grid.setPivot(pivot, SUMMARY_SHEET), "The revenue pivot");
@@ -466,6 +475,7 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
       shell ? pivot_value(shell.grid, iso_serial(PRICE_CHANGE_MONTH), DIP_REGION) : null,
     dispose() {
       disposed = true;
+      stop_framing?.();
       stop_theme();
       shell?.destroy();
       shell = null;

@@ -10,6 +10,7 @@ use super::super::value::{aggregate_number, bool_from_value};
 use super::super::{EvalAt, EvalPass};
 use super::arguments::number_arg;
 use super::descriptive;
+use super::strict_number;
 use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
@@ -429,16 +430,6 @@ pub(crate) fn evaluate_array(
         x_matrix
     };
     fit.predict(&predictions, options)
-}
-
-/// Regression inputs must be numbers: blank cells, text and logical values
-/// give #VALUE!, as in Excel.
-const fn strict_number(value: &Value) -> Result<f64, FormulaError> {
-    match value {
-        Value::Number(number) => Ok(*number),
-        Value::Error(error) => Err(*error),
-        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
-    }
 }
 
 fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {

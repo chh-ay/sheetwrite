@@ -5,7 +5,6 @@
 
 use super::DaxError;
 
-/// One operator of the DAX syntax.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Operator {
     Plus,
@@ -24,7 +23,6 @@ pub(crate) enum Operator {
     Or,
 }
 
-/// One token of a DAX formula.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Token {
     Number(f64),
@@ -143,7 +141,6 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    /// A one-character token.
     const fn punctuation(&mut self, token: Token) -> Token {
         self.position += 1;
         token

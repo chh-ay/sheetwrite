@@ -50,12 +50,10 @@ impl SheetHandle {
         self.0 == u32::MAX
     }
 
-    /// The handles of every entry of the per-sheet vector `sheets`, in order.
     pub(crate) fn all<T>(sheets: &[T]) -> impl Iterator<Item = Self> {
         (0..u32_from_usize(sheets.len())).map(Self)
     }
 
-    /// The entries of a per-sheet iterator, each with its handle.
     pub(crate) fn enumerate<I: Iterator>(sheets: I) -> impl Iterator<Item = (Self, I::Item)> {
         (0..).map(Self).zip(sheets)
     }

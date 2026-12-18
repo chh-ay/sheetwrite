@@ -26,6 +26,7 @@ import {
   type ShellPiece,
 } from "@sheetwrite/core/shell";
 
+import { frameOnStart } from "../lib/first-view.js";
 import {
   ADVERSARIAL_FIXTURES,
   type InteropFixture,
@@ -201,6 +202,7 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
     let mounted: Grid | null = null;
     const pieces: ShellPiece[] = [];
     let unsubscribe_change: (() => void) | null = null;
+    let stop_framing: (() => void) | null = null;
     let previous_model: AnalyticalReadout | null = null;
 
     void initSheetwrite()
@@ -256,6 +258,7 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
         );
         grid = live;
         window.__sheetwriteInteropGrid = live;
+        stop_framing = frameOnStart(live, hosts.grid);
         previous_model = read_analytical_model(live);
         setModelReadout(previous_model);
         setModelChange(null);
@@ -287,6 +290,7 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
 
     unmount = () => {
       unsubscribe_change?.();
+      stop_framing?.();
       setGridReady(false);
       for (const piece of pieces) piece.destroy();
       if (grid === mounted) {

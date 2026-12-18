@@ -319,6 +319,15 @@
   border-radius: var(--sw-radius);
 }
 
+/* Beside their steps the two clients end at the first screen's foot where it
+   is tall enough: 31rem is what stands over and under a client's grid plus a
+   margin. */
+@media (min-width: 72rem) {
+  .sw-clb__grid {
+    height: clamp(20rem, calc(100dvh - 31rem), 34rem);
+  }
+}
+
 .sw-clb__client-action {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

@@ -167,6 +167,29 @@ test("the category picker follows the select-only combobox pattern: state, keys,
   await expect.poll(() => in_view(FIRST_FAMILY)).toBe(true);
 });
 
+test("the picker waits for the showcase's engine, so a choice made while it loads is not lost", async ({
+  page,
+}) => {
+  // Hold the engine until the field has been seen waiting for it.
+  const { promise: engine_held, resolve: release_engine } = Promise.withResolvers<void>();
+  await page.route(/\.wasm$/, async (route) => {
+    await engine_held;
+    await route.continue();
+  });
+  await page.goto(FUNCTIONS_PAGE);
+  await waitForHydration(page);
+  const { field, list, result, option } = family_select(page);
+  await expect(field).toBeDisabled();
+  await field.click({ force: true });
+  await expect(list).toBeHidden();
+
+  release_engine();
+  await field.click();
+  await option(LAST_FAMILY).click();
+  await expect(field).toHaveText(LAST_FAMILY);
+  await expect(result).toHaveText(CALCULATED, { timeout: FIRST_CALCULATION_MS });
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

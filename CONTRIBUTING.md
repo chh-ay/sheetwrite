@@ -95,17 +95,8 @@ lead approves it; a growth without one fails. Pull requests never edit
 `ceilings`; one `bun scripts/check-ts-file-size.ts --update` after each merge
 batch sets each ceiling to the file's size then and clears the raises.
 
-Four rules the formatters cannot check:
+Three rules the formatters cannot check, besides [Comments](#comments):
 
-- **Keep explanations, not narration.** Keep comments that explain design, data
-  layout, invariants, safety arguments, non-obvious trade-offs, or why an
-  approach was chosen, at whatever length they need. Delete only history or
-  change narration ("before…", "now…", "exactly as before", issue/plan labels),
-  comments that restate the next line or a name, and commented-out code.
-  When code changes, update its comments in the same commit; a comment that
-  no longer matches the code is worse than none.
-  Doc comments (`/** */`, `///`, `//!`) stay doc comments; never downgrade
-  them to `//`.
 - **Separate the steps.** Put one blank line between the logical steps of a
   function (setup, the main work, the result), after a block that closes in the
   middle of a function, and between declarations and members. A function body
@@ -127,6 +118,44 @@ Four rules the formatters cannot check:
   ordering, partial failure) or measures slower, and say why in a comment.
   A faster engine path that TypeScript does not call does not make the
   product faster.
+
+## Comments
+
+This rule covers every language in the repo. A comment says what the code
+can't:
+
+- the reason for the approach, and the alternative it rejected;
+- its payoff and its tradeoff;
+- the invariant it relies on, or the Excel or file-format rule it follows;
+- the measurement behind a choice.
+
+Leave out everything else:
+
+- **Narration.** What the next lines do, what the name already says, or what
+  an assertion checks.
+- **History.** "As before", "now", "no longer", "used to", the story of a bug
+  and how it was found. These belong in the commit message. An issue number
+  that holds a design decision may be cited; one that tells a bug's story may
+  not.
+- **Pull request and issue narratives.** What a change did, which review asked
+  for it, what is planned next.
+- **Justification of something else.** A comment explains the code it sits on,
+  not a neighbouring choice or another module.
+
+A comment is one to three lines; a module's design note may be longer. A doc
+comment on a shared item says what the item is for and what it expects, and is
+left out when the name already says both. When code changes, its comments
+change in the same commit: a comment that no longer matches the code is worse
+than none. Doc comments (`/** */`, `///`, `//!`) stay doc comments, and
+commented-out code is deleted.
+
+Tests follow the same rule. A test's name says what it checks, so no comment
+restates it. A comment in a test says what the name can't, such as where the
+expected values come from (an Excel recording, a published table) or why the
+test is built the way it is.
+
+[Rust code](docs/contributing/rust.md#comments) shows the rule on examples from
+the crates.
 
 ## Building UI
 

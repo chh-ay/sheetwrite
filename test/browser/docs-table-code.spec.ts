@@ -63,6 +63,10 @@ function pages_to_check(paths: readonly string[]): string[] {
   });
 }
 
+// Each width walks every table page in a context of its own, a minute or more
+// in Firefox and WebKit: the widths run side by side in a shard's workers.
+test.describe.configure({ mode: "parallel" });
+
 for (const width of WIDTHS) {
   test(`table code breaks only between words, and narrow tables fit, at ${width} px @portability`, async ({
     browser,

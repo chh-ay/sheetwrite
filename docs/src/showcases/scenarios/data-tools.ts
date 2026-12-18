@@ -1,4 +1,5 @@
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
+import { frameOnStart } from "@docs/showcases/lib/first-view.js";
 import { fitColumnsToHost, openAtTopLeft } from "@docs/showcases/lib/grid-view.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
@@ -311,6 +312,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
         config: { toolbar: true, ribbon: { mode: "auto" }, tabs: false },
       });
       openAtTopLeft(grid);
+      unsubscribes.push(frameOnStart(grid, host));
       const range = (col: number) => ({
         sheet: DATA_SHEET,
         start: { row: FIRST_ORDER, col },

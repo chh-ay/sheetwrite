@@ -365,7 +365,7 @@ fn matrix_functions() {
     );
 }
 
-/// GROUPBY and PIVOTBY as Excel 16.0.20625 lays them out: a blank, 0 and
+/// GROUPBY and PIVOTBY as Excel lays them out: a blank, 0 and
 /// FALSE are three keys (the blank last, however the keys sort), headers show
 /// only for `field_headers` 2 or 3, totals are the grand total alone unless
 /// `total_depth` asks for subtotals (then `Grand Total`, and a subtotal's

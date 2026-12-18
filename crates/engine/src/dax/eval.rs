@@ -35,7 +35,6 @@ pub(crate) enum TableValue {
 }
 
 impl TableValue {
-    /// The number of rows.
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Rows { rows, .. } => rows.len(),
@@ -46,19 +45,15 @@ impl TableValue {
     }
 }
 
-/// A variable's value.
 #[derive(Clone, Debug)]
 pub(crate) enum Item {
     Scalar(Value),
     Table(Rc<TableValue>),
 }
 
-/// One row context.
 #[derive(Debug)]
 pub(crate) enum RowFrame {
-    /// A row of a model table.
     Row { table: TableIndex, row: u32 },
-    /// Tuple `index` of a tuple table.
     Tuple { table: Rc<TableValue>, index: usize },
 }
 
@@ -113,7 +108,6 @@ struct AggregateKey {
 /// context transition from a row of that table.
 #[derive(Debug)]
 pub(crate) struct DuplicateRows {
-    /// The group of each row.
     pub(crate) group: Vec<u32>,
     /// The rows of each group, ascending.
     pub(crate) members: Vec<Rc<[u32]>>,
@@ -168,7 +162,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
-    /// The rows of `table` visible in `context`.
     pub(crate) fn visible(
         &mut self,
         table: TableIndex,
@@ -190,7 +183,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         Ok(rows)
     }
 
-    /// Evaluates `id` as a scalar.
     pub(crate) fn scalar(&mut self, id: ExprId, context: &Context) -> Value {
         self.depth += 1;
         let value = if self.depth > MAX_DEPTH {
@@ -270,7 +262,6 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         result
     }
 
-    /// Whether `id` names a variable that holds a table.
     pub(crate) fn is_table_variable(&self, id: ExprId) -> bool {
         match self.program.expression(id) {
             Expr::Variable(slot) => matches!(

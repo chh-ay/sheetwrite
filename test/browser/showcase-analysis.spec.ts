@@ -54,9 +54,8 @@ function charts(page: Page) {
   return page.evaluate((sheet) => window.__sheetwriteAnalysisGrid?.getCharts(sheet) ?? [], SUMMARY);
 }
 
-const chart = (page: Page) => page.getByRole("group", { name: /Monthly revenue by region/ });
-const chart_image = (page: Page) =>
-  chart(page).getByRole("img", { name: /Monthly revenue by region/ });
+const chart = (page: Page) => page.getByRole("group", { name: /Revenue by region/ });
+const chart_image = (page: Page) => chart(page).getByRole("img", { name: /Revenue by region/ });
 const chart_objects = (page: Page) => page.locator('[aria-roledescription="chart"]');
 
 test("editing an order moves its pivot total and redraws the chart", async ({ page }) => {
@@ -335,6 +334,14 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
   const frame = page.locator(`[data-chart-id="${CHART}"]`);
   // `open` waits for the story's controls, which can come before the grid draws its PivotChart.
   await expect(frame.locator(".sheetwrite-chart-field").first()).toBeAttached();
+  // The page fits the sheet to its window until the reader first works in
+  // it, and would fit it again around the chart moved below: a scroll over
+  // the cells ends that.
+  const cells = await page.locator(".sw-showcase__demo canvas").first().boundingBox();
+  if (!cells) throw new Error("The grid has no canvas");
+  await page.mouse.move(cells.x + 60, cells.y + 60);
+  await page.mouse.wheel(0, 1);
+  await nextFrames(page);
   // The pane the chart is in at row 0, column 0; each step measures it, not the chart's element.
   const pane_name = await frame.evaluate((element) => element.parentElement?.dataset.pane);
   const pane = page.locator(`.sheetwrite-object-pane[data-pane="${pane_name}"]`);
@@ -354,10 +361,13 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
         const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
         if (!grid || !current) throw new Error(`Chart ${id} is missing`);
         grid.scrollToCell({ sheet, row: 0, col: 0 });
+        // An anchor is in the sheet's pixels and the pane in the screen's:
+        // the showcase opens zoomed out to fit its sheet.
+        const zoom = grid.getZoom();
         const anchor =
           edge === "right"
-            ? { row: 0, col: 0, offsetX: width - strip, offsetY: 0 }
-            : { row: 0, col: 0, offsetX: 0, offsetY: height - strip };
+            ? { row: 0, col: 0, offsetX: (width - strip) / zoom, offsetY: 0 }
+            : { row: 0, col: 0, offsetX: 0, offsetY: (height - strip) / zoom };
         grid.setChart({ ...current, anchor: { ...current.anchor, ...anchor } }, sheet);
       },
       [SUMMARY, CHART, side, shown, size] as const,
@@ -495,7 +505,7 @@ test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page })
     },
     [SUMMARY, CHART, PIVOT, WIDE_CHART] as const,
   );
-  const image = page.getByRole("img", { name: /Monthly revenue by region \(Bar chart\)/ });
+  const image = page.getByRole("img", { name: /Revenue by region \(Bar chart\)/ });
   await expect(image.locator(".sheetwrite-chart-bar").first()).toBeAttached();
 
   const labels = await image.locator(".sheetwrite-chart-value-axis text").evaluateAll((nodes) =>
@@ -603,7 +613,11 @@ test("the note card and context menu that load after a theme switch keep the gri
   ]);
   release.resolve();
   await arrived;
-  await page.locator(".sheetwrite-scroller").first().click({ button: "right" });
+  // On a cell of the pivot: the sheet opens zoomed to fit, with the chart over the grid's centre.
+  await page
+    .locator(".sheetwrite-scroller")
+    .first()
+    .click({ button: "right", position: { x: 150, y: 80 } });
   await expect(page.locator(".sheetwrite-context-menu").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await nextFrames(page);
