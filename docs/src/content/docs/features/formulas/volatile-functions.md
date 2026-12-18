@@ -62,7 +62,7 @@ grid.store.recalculateVolatile(new Date("2026-07-13T18:00:00.000Z"));
 
 ## Recalculation and clock
 
-`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile, and so is a [custom function](/docs/features/formulas/custom-functions/) with `volatile: true`. Each edit recalculates them and their dependents, as in Excel. A transaction without source changes recalculates nothing. `TODAY` and `NOW` read the clock once per recalculation, never during paint or a dependency read, so every formula in one recalculation sees the same time. To recalculate without an edit, or to use a fixed time, call `store.recalculateVolatile(date)` with that time:
+`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `RANDARRAY`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile, and so is a [custom function](/docs/features/formulas/custom-functions/) with `volatile: true`. Each edit recalculates them and their dependents, as in Excel. A transaction without source changes recalculates nothing. `TODAY` and `NOW` read the clock once per recalculation, never during paint or a dependency read, so every formula in one recalculation sees the same time. To recalculate without an edit, or to use a fixed time, call `store.recalculateVolatile(date)` with that time:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 store.recalculateVolatile(new Date("2026-07-13T18:00:00.000Z"));
@@ -70,7 +70,7 @@ store.recalculateVolatile(new Date("2026-07-13T18:00:00.000Z"));
 
 The default uses `new Date()`. The instant is converted to a UTC serial, so a fixed `Date` gives the same results in every time zone. The next edit reads the clock again. `TODAY` returns its whole-day component; `NOW` retains the fraction.
 
-`RAND()` returns a number in `[0, 1)`. `RANDBETWEEN(bottom, top)` returns an integer in `[bottom, top]`. It rounds `bottom` up and `top` down; if the result is an empty interval, it returns `#NUM!`, and a non-numeric bound returns `#VALUE!`. Each engine instance seeds its own generator. The generator is not cryptographic.
+`RAND()` returns a number in `[0, 1)`. `RANDBETWEEN(bottom, top)` returns an integer in `[bottom, top]`. It rounds `bottom` up and `top` down; if the result is an empty interval, it returns `#NUM!`, and a non-numeric bound returns `#VALUE!`. `RANDARRAY(rows, columns, min, max, whole_number)` spills `rows` by `columns` numbers from the same generator, from `min` up to `max`, or whole numbers from `min` to `max` when `whole_number` is TRUE; the counts default to 1 and the bounds to 0 and 1. A count below 1 is `#CALC!`, a negative count, more than 1,048,576 rows, `min` above `max` or a fraction as a bound of whole numbers is `#VALUE!`, and more than 16,384 columns is `#SPILL!`. A name that `LET` binds to `RANDARRAY` keeps one draw for each recalculation, as in Excel. Each engine instance seeds its own generator. The generator is not cryptographic.
 
 ## Work and limits
 

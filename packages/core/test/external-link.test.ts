@@ -62,7 +62,6 @@ describe("external formula text", () => {
       "DDE",
       "RTD",
       "WEBSERVICE",
-      "FILTERXML",
       "CUBEMEMBER",
       "CUBEVALUE",
       "CUBESET",
@@ -80,6 +79,8 @@ describe("external formula text", () => {
       ['RTD"x"(1)', true, true],
       ["'[1]Sheet 1'!A1", true, false],
       ["[Book.xlsx]Sheet1!A1", true, false],
+      ['FILTERXML(WEBSERVICE("https://host.example"),"//a")', true, true],
+      ['_xlfn.FILTERXML("<a>1</a>","/a")', false, false],
       ...live.flatMap((name): [string, boolean, boolean][] => [
         [`IF(1,_xlfn.${name.toLowerCase()} ("a"),0)`, true, true],
         [`"${name}(1)"&A1`, false, false],

@@ -29,7 +29,7 @@ describe("Excel function coverage", () => {
     const inventory = await loadFormulaContractInventory(ROOT);
     const page = renderExcelCoveragePage(
       inventory,
-      catalog(["SUM", "FORECAST", "REGEXTEST", "CELL", "FORECAST.ETS", "EUROCONVERT", "CUBEVALUE"]),
+      catalog(["SUM", "FORECAST", "REGEXTEST", "CELL", "FORECAST.ETS", "REGISTER.ID", "CUBEVALUE"]),
       AGREEMENT,
     );
     const rows = page.content.split("\n").filter((line) => line.startsWith("| [`"));
@@ -46,7 +46,7 @@ describe("Excel function coverage", () => {
     expect(cell).toContain("Other info types return #VALUE!");
     const ets = rows.find((row) => row.startsWith("| [`FORECAST.ETS`]"));
     expect(ets).toContain("| Partly supported |");
-    expect(rows.find((row) => row.startsWith("| [`EUROCONVERT`]"))).toContain(
+    expect(rows.find((row) => row.startsWith("| [`REGISTER.ID`]"))).toContain(
       "| Not supported | Not registered.",
     );
     expect(rows.find((row) => row.startsWith("| [`CUBEVALUE`]"))).toContain(
