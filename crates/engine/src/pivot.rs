@@ -22,6 +22,7 @@
 pub(crate) mod calc;
 mod cell_path;
 mod exact_sum;
+mod getpivotdata;
 pub(crate) mod grouping;
 mod layout;
 pub(crate) mod show_as;
@@ -2813,97 +2814,6 @@ impl PivotCache {
         start.eq_ignore_ascii_case(aggregation)
             && of.eq_ignore_ascii_case(CAPTION_JOIN)
             && end.eq_ignore_ascii_case(&field)
-    }
-
-    /// `GETPIVOTDATA`: the value cell of `data_field` in the row and column
-    /// groups that `items` name. `data_field` is a value field's caption, or
-    /// the source field it aggregates. Each item names a row or column field
-    /// and one of its keys; the fields named on each axis must be its outer
-    /// levels, so they name a group the output shows. Anything the output
-    /// does not show is `#REF!`, as in Excel. Names compare without case.
-    /// The cache holds no measure values, so `measure_value(offset)` reads
-    /// the written output cell of a measure.
-    pub(crate) fn data_value(
-        &self,
-        layout: &PivotLayout,
-        data_field: &str,
-        items: &[(String, Value)],
-        measure_value: &dyn Fn(usize) -> Value,
-    ) -> Result<Value, FormulaError> {
-        let definition = &self.definition;
-        let slot = (0..self.outputs.len())
-            .find(|&slot| {
-                let value = &self.outputs[slot];
-                self.caption_is(slot, data_field)
-                    || (value.measure.is_none()
-                        && same_name(
-                            &field_name_ref(&self.headers[value.field], value.field),
-                            data_field,
-                        ))
-            })
-            .ok_or(FormulaError::Ref)?;
-
-        let row_group = self.named_group(true, items)?;
-        let col_group = self.named_group(false, items)?;
-        let named = items.iter().filter(|(field, _)| {
-            let on = |fields: &[usize]| {
-                fields
-                    .iter()
-                    .any(|&index| same_name(&field_name_ref(&self.headers[index], index), field))
-            };
-            on(&definition.rows) || on(&definition.columns)
-        });
-        if named.count() != items.len() {
-            return Err(FormulaError::Ref);
-        }
-
-        let offset = layout
-            .value_offset(row_group, col_group, slot)
-            .ok_or(FormulaError::Ref)?;
-        let value = if self.outputs[slot].measure.is_some() {
-            measure_value(offset)
-        } else {
-            self.cell(layout, offset)
-        };
-        match value {
-            Value::Blank => Err(FormulaError::Ref),
-            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => Ok(value),
-        }
-    }
-
-    /// The group of the row (`on_rows`) or column axis that `items` name on
-    /// its fields: the root when they name none, else the group of the named
-    /// outer levels. A grouped field's item is named by its text.
-    fn named_group(&self, on_rows: bool, items: &[(String, Value)]) -> Result<u32, FormulaError> {
-        let (axis, fields) = if on_rows {
-            (&self.row_axis, &self.definition.rows)
-        } else {
-            (&self.col_axis, &self.definition.columns)
-        };
-        let mut group = ROOT;
-        let mut ended = false;
-        for (level, &field) in fields.iter().enumerate() {
-            let name = field_name_ref(&self.headers[field], field);
-            let mut matching = items
-                .iter()
-                .filter(|(item_field, _)| same_name(&name, item_field));
-            let Some((_, item)) = matching.next() else {
-                ended = true;
-                continue;
-            };
-            if ended || matching.next().is_some() {
-                return Err(FormulaError::Ref);
-            }
-
-            let found = if field >= self.source_width {
-                self.child_shown_as(on_rows, group, level, item)
-            } else {
-                let part = key_part(item).ok();
-                part.and_then(|key| axis.find(group, key_hash(group, &key), item))
-            };
-            group = found.ok_or(FormulaError::Ref)?;
-        }
-        Ok(group)
     }
 
     /// Forgets the changes since the last call, for a caller that lays the

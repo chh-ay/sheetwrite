@@ -16,5 +16,23 @@
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Sunday, Monday, Tuesday, Wednesday, Thur\"",
     "why": "Custom Lists cuts a long list with an ellipsis in its one-line row, as Excel's box does; the whole list shows only once picked, in List entries."
+  },
+  {
+    "where": "site/menu",
+    "check": "overlay-sliver",
+    "element": "dialog.sw-nav-dialog \"Menu\"",
+    "why": "The phone menu is a side panel that leaves a 48 px strip of the page beside it."
+  },
+  {
+    "where": "site/search",
+    "check": "touch-target<44",
+    "element": "button \"Close search\"",
+    "why": "On touch the search field is 26 px tall and its close button 42 px wide."
+  },
+  {
+    "where": "site/search",
+    "check": "touch-target<44",
+    "element": "input[role=combobox] \"\"",
+    "why": "On touch the search field is 26 px tall and its close button 42 px wide."
   }
 ]

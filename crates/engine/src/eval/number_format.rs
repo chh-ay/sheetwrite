@@ -17,6 +17,8 @@ const SIGNIFICANT_DIGITS: u32 = 15;
 /// General writes a number in plain decimal form when its decimal exponent is
 /// in this range, and in scientific form otherwise (`1E+15`, `1E-10`).
 const PLAIN_EXPONENTS: std::ops::Range<i32> = -9..15;
+/// The longest number, sign aside, that [`coerced_text`] writes out in full.
+const MAX_PLAIN_CHARS: usize = 20;
 /// Scientific General output shows at least two exponent digits.
 const MIN_EXPONENT_DIGITS: usize = 2;
 /// Whole numbers below this have at most 15 digits, all significant and
@@ -147,6 +149,19 @@ impl Decimal {
         text
     }
 
+    /// The length of [`push_plain`]'s text, without building it.
+    const fn plain_length(&self) -> usize {
+        let digit_count = self.digits.len();
+        let point = usize_from_u32(self.point.unsigned_abs());
+        if self.point <= 0 {
+            "0.".len() + point + digit_count
+        } else if digit_count > point {
+            digit_count + ".".len()
+        } else {
+            point
+        }
+    }
+
     /// The digits after the decimal point, without trailing zeros.
     fn fraction_digits(&self) -> String {
         let point = usize::try_from(self.point).unwrap_or_default();
@@ -271,8 +286,8 @@ const fn with_sign(magnitude: f64, number: f64) -> f64 {
 /// number: 15 significant digits, in scientific notation outside
 /// [`PLAIN_EXPONENTS`].
 pub(super) fn general_text(number: f64) -> String {
-    if number.fract() == 0.0 && number.abs() < PLAIN_INTEGER_LIMIT {
-        return (number as i64).to_string();
+    if let Some(integer) = small_integer_text(number) {
+        return integer;
     }
     let decimal = Decimal::of(number);
     if decimal.is_zero() {
@@ -290,6 +305,38 @@ pub(super) fn general_text(number: f64) -> String {
         push_scientific(&decimal, exponent, &mut text);
     }
     text
+}
+
+/// The text `&` and the text functions give a number: 15 significant digits,
+/// written out when that takes at most [`MAX_PLAIN_CHARS`] characters, sign
+/// aside, as 0.00000000015 and 99999999999999900000 are, and in scientific
+/// notation otherwise, as 1E+20 and 1.23456789012345E-05 are.
+pub(super) fn coerced_text(number: f64) -> String {
+    if let Some(integer) = small_integer_text(number) {
+        return integer;
+    }
+    let decimal = Decimal::of(number);
+    if decimal.is_zero() {
+        return "0".into();
+    }
+
+    let mut text = String::new();
+    if decimal.negative {
+        text.push('-');
+    }
+    if decimal.plain_length() <= MAX_PLAIN_CHARS {
+        push_plain(&decimal, &mut text);
+    } else {
+        push_scientific(&decimal, decimal.point - 1, &mut text);
+    }
+    text
+}
+
+/// A whole number below [`PLAIN_INTEGER_LIMIT`], which both General forms
+/// write as its digits.
+fn small_integer_text(number: f64) -> Option<String> {
+    (number.fract() == 0.0 && number.abs() < PLAIN_INTEGER_LIMIT)
+        .then(|| (number as i64).to_string())
 }
 
 fn push_plain(decimal: &Decimal, text: &mut String) {

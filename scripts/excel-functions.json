@@ -2110,6 +2110,10 @@
           "url": "https://support.microsoft.com/en-us/excel/functions/upper-function"
         },
         {
+          "name": "USDOLLAR",
+          "url": "https://support.microsoft.com/en-us/office/usdollar-function-cf756103-59e4-40a8-a78e-994c4e4243ad"
+        },
+        {
           "name": "VALUE",
           "url": "https://support.microsoft.com/en-us/excel/functions/value-function"
         },

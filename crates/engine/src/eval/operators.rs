@@ -45,7 +45,7 @@ pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
                 let mut output = String::with_capacity(left.len() + right_text.len());
                 output.push_str(&left);
                 output.push_str(&right_text);
-                Value::text(output)
+                super::text::truncated_text(output)
             }
             Err(error) => Value::Error(error),
         };

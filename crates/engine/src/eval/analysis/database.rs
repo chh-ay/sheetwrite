@@ -2,12 +2,15 @@
 //! aggregates one field of the database records that match a criteria range.
 //! The first row of the database and of the criteria range holds field names.
 
-use crate::calc::Ast;
+use crate::calc::{Ast, RangeFlags, RefFlags, SheetRef};
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::types::{cell_key, CellRange, FormulaError, Value};
 
 use super::super::criteria::Criterion;
-use super::super::matrix::EvalMatrix;
+use super::super::matrix::{range_from_ast, EvalMatrix};
+use super::super::place::FormulaOriginGuard;
 use super::super::value::{compare_text_case_insensitive, plain_number};
 use super::super::{EvalAt, EvalPass, EvalResult};
 
@@ -28,7 +31,33 @@ family_functions! {
 }
 
 const ARGUMENT_COUNT: usize = 3;
-type CriteriaRows = Vec<Vec<(usize, Criterion)>>;
+type CriteriaRows<'a> = Vec<Vec<Condition<'a>>>;
+
+/// One condition of a criteria row. A criterion under a blank header or one
+/// that names no field is a test of each record: a formula
+/// ([`RecordFrame`]), or a constant. A number other than 0 or TRUE passes;
+/// text, an error or anything else does not (verified in Excel 16.0.20625).
+enum Condition<'a> {
+    /// The value in a database column meets a criterion.
+    Field(usize, Criterion),
+    /// A constant test, which every record passes or none does.
+    Constant(bool),
+    /// A formula test.
+    Formula {
+        ast: &'a Ast,
+        /// The criteria cell that holds the formula.
+        at: CellRange,
+    },
+}
+
+/// Whether a record test's value passes.
+const fn passes(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => *number != 0.0,
+        Value::Bool(passed) => *passed,
+        Value::Text(_) | Value::Blank | Value::Error(_) => false,
+    }
+}
 
 pub(crate) fn evaluate_ast(
     store: &CellStore,
@@ -62,11 +91,148 @@ pub(crate) fn evaluate_ast(
         Ok(matrix) => matrix,
         Err(error) => return Value::Error(error),
     };
-    let rows = match compile_criteria(&database, &criteria) {
+    // Array or union criteria are #VALUE! (verified in Excel 16.0.20625).
+    if matches!(
+        &arguments[2],
+        Ast::Array(_) | Ast::Func(crate::calc::Func::Union, ..)
+    ) {
+        return Value::Error(FormulaError::Value);
+    }
+    let cells = CriteriaCells {
+        store,
+        range: range_from_ast(&arguments[2], store.name_scope(sheet)),
+    };
+    let rows = match compile_criteria(&database, &criteria, &cells) {
         Ok(rows) => rows,
         Err(error) => return Value::Error(error),
     };
-    aggregate(function, &database, column, &rows)
+    let mut records = Records {
+        store,
+        pass,
+        depth,
+        database: range_from_ast(&arguments[0], store.name_scope(sheet)),
+    };
+    records.aggregate(function, &database, column, &rows)
+}
+
+/// Where a formula criterion reads for one record, as Excel places it
+/// (verified in Excel 16.0.20625). References on the criteria's sheet or
+/// the database's read the database's sheet, their relative rows moved down
+/// from the first record to this one: `=B2>6` over a database whose first
+/// record is row 2 tests B3 for the second record. A moved cell outside the
+/// records, as the header row is, is `#REF!`; references to other sheets
+/// stay as written.
+#[derive(Clone, Copy)]
+struct RecordFrame {
+    criteria_sheet: SheetHandle,
+    database: CellRange,
+    /// The record's index from the first record.
+    index: u32,
+}
+
+impl RecordFrame {
+    /// Places every reference of `node` and its children; whether any moved.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "Ast has variants that exist only with the analysis feature; every other node is placed through its children"
+    )]
+    fn place(self, node: &mut Ast) -> bool {
+        let placed = match node {
+            Ast::Cell(row, column, flags) => self.cell(*row, *column, *flags),
+            Ast::AbsCell(sheet, row, column, flags) if self.reads(sheet.handle) => {
+                self.cell(*row, *column, *flags)
+            }
+            Ast::Range(row_start, col_start, row_end, col_end, flags) => {
+                Some(self.range((*row_start, *col_start), (*row_end, *col_end), *flags))
+            }
+            Ast::AbsRange(sheet, row_start, col_start, row_end, col_end, flags)
+                if self.reads(sheet.handle) =>
+            {
+                Some(self.range((*row_start, *col_start), (*row_end, *col_end), *flags))
+            }
+            _ => None,
+        };
+        match placed {
+            Some(reference) => {
+                *node = reference;
+                true
+            }
+            None => node.fold_children_mut(&mut |child| self.place(child)),
+        }
+    }
+
+    fn reads(self, sheet: SheetHandle) -> bool {
+        sheet == self.criteria_sheet || sheet == self.database.sheet
+    }
+
+    const fn row(self, row: u32, flags: RefFlags) -> u32 {
+        if flags.row_abs() {
+            row
+        } else {
+            row.saturating_add(self.index)
+        }
+    }
+
+    fn cell(self, row: u32, column: u32, flags: RefFlags) -> Option<Ast> {
+        let database = self.database;
+        let placed_row = self.row(row, flags);
+        let outside = (!flags.row_abs()
+            && !(database.row_start + 1..=database.row_end).contains(&placed_row))
+            || (!flags.col_abs() && !(database.col_start..=database.col_end).contains(&column));
+        Some(if outside {
+            Ast::Error(FormulaError::Ref)
+        } else {
+            Ast::AbsCell(
+                SheetRef {
+                    handle: database.sheet,
+                },
+                placed_row,
+                column,
+                flags,
+            )
+        })
+    }
+
+    const fn range(self, start: (u32, u32), end: (u32, u32), flags: RangeFlags) -> Ast {
+        Ast::AbsRange(
+            SheetRef {
+                handle: self.database.sheet,
+            },
+            self.row(start.0, flags.start),
+            start.1,
+            self.row(end.0, flags.end),
+            end.1,
+            flags,
+        )
+    }
+}
+
+/// Where the criteria range is, to find the formulas in it.
+struct CriteriaCells<'a> {
+    store: &'a CellStore,
+    /// `None` for criteria such as OFFSET's, whose formulas are not looked up.
+    range: Option<CellRange>,
+}
+
+impl<'a> CriteriaCells<'a> {
+    /// The formula in the criteria cell at `row` and `column` from the
+    /// range's top-left cell, with that cell.
+    fn formula(&self, row: usize, column: usize) -> Option<(&'a Ast, CellRange)> {
+        let range = self.range?;
+        let cell_row = range.row_start + u32_from_usize(row);
+        let cell_column = range.col_start + u32_from_usize(column);
+        let ast = cell_key(usize_from_u32(cell_row), usize_from_u32(cell_column))
+            .and_then(|key| {
+                self.store.sheets[range.sheet]
+                    .formulas
+                    .get(key, &self.store.formula_slots)
+            })
+            .filter(|entry| entry.is_formula())?
+            .ast
+            .as_ref()?;
+        let at = CellRange::new(range.sheet, cell_row, cell_column, cell_row, cell_column);
+        Some((ast, at))
+    }
 }
 
 fn field_column(headers: &[Value], field: &Value) -> Result<usize, FormulaError> {
@@ -81,41 +247,73 @@ fn field_column(headers: &[Value], field: &Value) -> Result<usize, FormulaError>
     }
 }
 
-fn compile_criteria(
+/// The database column a criteria header names: `None` for a blank header
+/// or text that names no field.
+fn header_column(headers: &[Value], header: &Value) -> Result<Option<usize>, FormulaError> {
+    match field_column(headers, header) {
+        Ok(column) => Ok(Some(column)),
+        Err(_) if matches!(header, Value::Blank | Value::Text(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn compile_criteria<'a>(
     database: &EvalMatrix,
     criteria: &EvalMatrix,
-) -> Result<CriteriaRows, FormulaError> {
+    cells: &CriteriaCells<'a>,
+) -> Result<CriteriaRows<'a>, FormulaError> {
     if criteria.rows < 2 {
         return Err(FormulaError::Value);
     }
     let headers = &database.values[..database.columns];
     let mut rows = Vec::with_capacity(criteria.rows - 1);
-    let mut columns = vec![None; criteria.columns];
-    for cells in criteria.values[criteria.columns..].chunks_exact(criteria.columns) {
+    for (row, values) in criteria.values[criteria.columns..]
+        .chunks_exact(criteria.columns)
+        .enumerate()
+    {
         let mut conditions = Vec::new();
-        for (column, value) in cells.iter().enumerate() {
-            // A blank criterion matches every record. It is skipped before its header
-            // is looked up, so a header that names no database field is no error.
-            if matches!(value, Value::Blank)
-                || matches!(value, Value::Text(text) if text.is_empty())
-            {
-                continue;
+        for (column, value) in values.iter().enumerate() {
+            let formula = || cells.formula(row + 1, column);
+            if let Some(condition) = condition(headers, &criteria.values[column], value, formula)? {
+                conditions.push(condition);
             }
-            if let Value::Error(error) = value {
-                return Err(*error);
-            }
-            let database_column = if let Some(database_column) = columns[column] {
-                database_column
-            } else {
-                let database_column = field_column(headers, &criteria.values[column])?;
-                columns[column] = Some(database_column);
-                database_column
-            };
-            conditions.push((database_column, database_criterion(value)?));
         }
         rows.push(conditions);
     }
     Ok(rows)
+}
+
+/// The condition of criterion `value` under `header`, whose cell holds the
+/// formula `formula` gives, if any. A blank criterion matches every record
+/// and gives none. It is skipped before its header is looked up, so a header
+/// that is an error is no error, unless a formula left it blank under a
+/// header that names no field: that formula tests each record.
+fn condition<'a>(
+    headers: &[Value],
+    header: &Value,
+    value: &Value,
+    formula: impl FnOnce() -> Option<(&'a Ast, CellRange)>,
+) -> Result<Option<Condition<'a>>, FormulaError> {
+    let formula_condition = |(ast, at)| Condition::Formula { ast, at };
+    if matches!(value, Value::Blank) || matches!(value, Value::Text(text) if text.is_empty()) {
+        return Ok(match header_column(headers, header) {
+            Ok(None) => formula().map(formula_condition),
+            Ok(Some(_)) | Err(_) => None,
+        });
+    }
+    let Some(database_column) = header_column(headers, header)? else {
+        return Ok(Some(formula().map_or_else(
+            || Condition::Constant(passes(value)),
+            formula_condition,
+        )));
+    };
+    if let Value::Error(error) = value {
+        return Err(*error);
+    }
+    Ok(Some(Condition::Field(
+        database_column,
+        database_criterion(value)?,
+    )))
 }
 
 fn database_criterion(value: &Value) -> Result<Criterion, FormulaError> {
@@ -134,30 +332,81 @@ fn database_criterion(value: &Value) -> Result<Criterion, FormulaError> {
     Criterion::parse(value.clone())
 }
 
-fn aggregate(
-    function: Function,
-    database: &EvalMatrix,
-    column: Option<usize>,
-    criteria: &CriteriaRows,
-) -> Value {
-    let mut tally = DatabaseTally::new();
-    for record in database.values[database.columns..].chunks_exact(database.columns) {
-        if !criteria.iter().any(|conditions| {
-            conditions
+/// What testing records needs beyond their values: the store and the pass
+/// that evaluate a formula criterion, the function's depth, and the
+/// database range a formula criterion reads, `None` when it is no range.
+struct Records<'s, 'p, 'q> {
+    store: &'s CellStore,
+    pass: &'p mut EvalPass<'q>,
+    depth: usize,
+    database: Option<CellRange>,
+}
+
+impl Records<'_, '_, '_> {
+    fn aggregate(
+        &mut self,
+        function: Function,
+        database: &EvalMatrix,
+        column: Option<usize>,
+        criteria: &CriteriaRows<'_>,
+    ) -> Value {
+        let mut tally = DatabaseTally::new();
+        let records = database.values[database.columns..].chunks_exact(database.columns);
+        for (index, record) in records.enumerate() {
+            if !criteria
                 .iter()
-                .all(|(column, criterion)| criterion.matches(&record[*column]))
-        }) {
-            continue;
+                .any(|conditions| self.meets(conditions, record, index))
+            {
+                continue;
+            }
+            let Some(field) = column else {
+                tally.count += 1;
+                continue;
+            };
+            if let Err(error) = tally.add(function, &record[field]) {
+                return Value::Error(error);
+            }
         }
-        let Some(field) = column else {
-            tally.count += 1;
-            continue;
+        tally.finish(function)
+    }
+
+    /// Whether record `index`, whose values are `record`, meets every one
+    /// of `conditions`.
+    fn meets(&mut self, conditions: &[Condition<'_>], record: &[Value], index: usize) -> bool {
+        conditions.iter().all(|condition| match condition {
+            Condition::Field(column, criterion) => criterion.matches(&record[*column]),
+            Condition::Constant(passed) => *passed,
+            Condition::Formula { ast, at } => passes(&self.formula_value(ast, *at, index)),
+        })
+    }
+
+    /// The value of the formula criterion `ast` in cell `at` for record
+    /// `index`; an array gives its top-left value.
+    fn formula_value(&mut self, ast: &Ast, at: CellRange, index: usize) -> Value {
+        let _origin = FormulaOriginGuard::push((at.row_start, at.col_start));
+        let mut placed = ast.clone();
+        let sheet = match self.database {
+            Some(database) => {
+                let frame = RecordFrame {
+                    criteria_sheet: at.sheet,
+                    database,
+                    index: u32_from_usize(index),
+                };
+                frame.place(&mut placed);
+                database.sheet
+            }
+            None => at.sheet,
         };
-        if let Err(error) = tally.add(function, &record[field]) {
-            return Value::Error(error);
+        let depth = self.depth + 1;
+        match self
+            .store
+            .eval_dynamic_array(&placed, sheet, self.pass, depth)
+        {
+            Some(Ok(matrix)) => matrix.values.first().cloned().unwrap_or(Value::Blank),
+            Some(Err(error)) => Value::Error(error),
+            None => self.store.eval_ast(&placed, sheet, self.pass, depth),
         }
     }
-    tally.finish(function)
 }
 
 /// DGET's value: a blank field reads as 0.

@@ -1990,5 +1990,25 @@
   "GETPIVOTDATA": {
     "summary": "A value from a pivot table, by field and item names.",
     "syntax": "GETPIVOTDATA(data_field, pivot_table, [field1, item1, field2, item2], …)"
+  },
+  "RANDARRAY": {
+    "summary": "An array of random numbers, new on every recalculation.",
+    "syntax": "RANDARRAY([rows], [columns], [min], [max], [whole_number])"
+  },
+  "ENCODEURL": {
+    "summary": "Text encoded for use in a URL.",
+    "syntax": "ENCODEURL(text)"
+  },
+  "FILTERXML": {
+    "summary": "The values an XPath expression selects from XML text.",
+    "syntax": "FILTERXML(xml, xpath)"
+  },
+  "PHONETIC": {
+    "summary": "The furigana of Japanese text in a cell.",
+    "syntax": "PHONETIC(reference)"
+  },
+  "EUROCONVERT": {
+    "summary": "Converts between the euro and the currencies it replaced, at their fixed rates.",
+    "syntax": "EUROCONVERT(number, source, target, [full_precision], [triangulation_precision])"
   }
 }

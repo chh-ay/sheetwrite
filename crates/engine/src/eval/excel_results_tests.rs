@@ -15,6 +15,8 @@ use crate::tests::support::{
 #[cfg(feature = "analysis")]
 mod array_tests;
 #[cfg(feature = "analysis")]
+mod database_tests;
+#[cfg(feature = "analysis")]
 mod engineering_tests;
 #[cfg(feature = "analysis")]
 mod finance_tests;
@@ -23,6 +25,8 @@ mod math_tests;
 #[cfg(feature = "analysis")]
 mod statistics_tests;
 mod text_date_tests;
+#[cfg(feature = "analysis")]
+mod workbook_cases;
 
 /// The distribution examples, which `distributions.rs` checks cover every
 /// function of the family.
@@ -218,6 +222,22 @@ const RESULTS: &[ResultsRow<'static>] = &[
             ("=MATCH(\"b\",{1,\"a\",2,\"c\"},1)", "2"),
             ("=VLOOKUP(\"z\",{1,\"one\";2,\"two\"},2)", "#N/A"),
             ("=MATCH(1,{1,1,1},1)", "3"),
+            // Exact MATCH, VLOOKUP and HLOOKUP read text with `*`, `?` or `~` as
+            // a pattern against text only, without case; `~` makes any character
+            // literal and a final `~` is dropped.
+            ("=MATCH(\"c*\",{\"ab\",\"cd\"},0)", "2"),
+            ("=MATCH(\"1*\",{12,\"12\"},0)", "2"),
+            ("=MATCH(\"*\",{\"\",1},0)", "1"),
+            ("=MATCH(\"ab*\",{\"AB\",\"ab\"},0)", "1"),
+            ("=MATCH(\"??\",{\"😀\"},0)", "1"),
+            ("=MATCH(\"~a\",{\"~a\",\"a\"},0)", "2"),
+            ("=MATCH(\"*~\",{\"x~\"},0)", "1"),
+            ("=MATCH(\"x~\",{\"x\"},0)", "1"),
+            ("=MATCH(\"~\",{\"~\"},0)", "#N/A"),
+            ("=MATCH(\"~*\",{\"*\",\"a\"},0)", "1"),
+            ("=MATCH(\"~?\",{\"a\",\"?\"},0)", "2"),
+            ("=VLOOKUP(\"*\",{\"x\";\"ab\"},1,FALSE)", "x"),
+            ("=HLOOKUP(\"c*\",{\"ab\",\"cd\";1,2},2,FALSE)", "2"),
         ],
     ),
     // RANDBETWEEN rounds its bounds inward and refuses an empty interval.
@@ -255,9 +275,10 @@ const RESULTS: &[ResultsRow<'static>] = &[
             ("=CONCAT(0.1+0.2,\"!\")", "0.3!"),
             ("=-1.5&\"\"", "-1.5"),
             ("=123456789012345&\"\"", "123456789012345"),
-            ("=1E+15&\"\"", "1E+15"),
+            ("=1E+15&\"\"", "1000000000000000"),
+            ("=100000000000000000000&\"\"", "1E+20"),
             ("=0.000001&\"\"", "0.000001"),
-            ("=1E-10&\"\"", "1E-10"),
+            ("=0.00000000015&\"\"", "0.00000000015"),
         ],
     ),
     (
@@ -533,150 +554,6 @@ fn subtotal_function_rules() {
         ],
     );
 }
-
-/// The orchard table of the database function pages: criteria `A1:F3`
-/// ask for apple trees from 10 to 16 high, or pear trees.
-#[cfg(feature = "analysis")]
-const ORCHARD: &[&[&str]] = &[
-    &["Tree", "Height", "Age", "Yield", "Profit", "Height"],
-    &["'=Apple", ">10", "<16", "", "", "<16"],
-    &["'=Pear"],
-    &["Tree", "Height", "Age", "Yield", "Profit"],
-    &["Apple", "18", "20", "14", "105"],
-    &["Pear", "12", "12", "10", "96"],
-    &["Cherry", "13", "14", "9", "105"],
-    &["Apple", "14", "15", "10", "75"],
-    &["Pear", "9", "8", "8", "77"],
-    &["Apple", "8", "9", "6", "45"],
-];
-
-/// One input written over [`ORCHARD`], at a row and column from 0.
-#[cfg(feature = "analysis")]
-struct CellEdit {
-    row: usize,
-    column: usize,
-    input: &'static str,
-}
-
-#[cfg(feature = "analysis")]
-impl CellEdit {
-    const fn new(row: usize, column: usize, input: &'static str) -> Self {
-        Self { row, column, input }
-    }
-}
-
-/// [`ORCHARD`] with `edits` applied.
-#[cfg(feature = "analysis")]
-fn orchard_with(edits: &[CellEdit]) -> Vec<Vec<&'static str>> {
-    const ROWS: usize = 16;
-    const COLS: usize = 6;
-    let mut grid = vec![vec![""; COLS]; ROWS];
-    for (row, cells) in ORCHARD.iter().enumerate() {
-        grid[row][..cells.len()].copy_from_slice(cells);
-    }
-    for edit in edits {
-        grid[edit.row][edit.column] = edit.input;
-    }
-    grid
-}
-
-#[cfg(feature = "analysis")]
-fn rows<'a>(grid: &'a [Vec<&'a str>]) -> Vec<&'a [&'a str]> {
-    grid.iter().map(Vec::as_slice).collect()
-}
-
-/// The D-function examples, numeric and non-empty counts, DGET, field and
-/// criteria errors, and error, empty and text fields.
-#[cfg(feature = "analysis")]
-#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
-#[test]
-fn database_functions() {
-    let examples = orchard_with(&[
-        CellEdit::new(2, 1, ">12"),
-        CellEdit::new(12, 0, "Tree"),
-        CellEdit::new(13, 0, "'=Absent"),
-    ]);
-    assert_results_on(
-        &rows(&orchard_with(&[])),
-        &[
-            ("=DAVERAGE(A4:E10,\"Yield\",A1:B2)", "~12.000000000000"),
-            ("=DAVERAGE(A4:E10,3,A4:E10)", "~13.000000000000"),
-            ("=DSUM(A4:E10,\"Profit\",A1:A2)", "~225.000000000000"),
-            ("=DSUM(A4:E10,\"Profit\",A1:F3)", "~248.000000000000"),
-            ("=DPRODUCT(A4:E10,\"Yield\",A1:F3)", "~800.000000000000"),
-            ("=DMAX(A4:E10,\"Profit\",A1:F3)", "~96.000000000000"),
-            ("=DMIN(A4:E10,\"Profit\",A1:F3)", "~75.000000000000"),
-            ("=DVAR(A4:E10,\"Yield\",A1:A3)", "~8.800000000000"),
-            ("=DVARP(A4:E10,\"Yield\",A1:A3)", "~7.040000000000"),
-            ("=DSTDEV(A4:E10,\"Yield\",A1:A3)", "~2.96648"),
-            ("=DSTDEVP(A4:E10,\"Yield\",A1:A3)", "~2.6533"),
-            ("=DCOUNTA(A4:E10,\"Profit\",A1:F2)", "1"),
-        ],
-    );
-    // Filter height, not age, so the counts can tell text ages apart.
-    assert_results_on(
-        &rows(&orchard_with(&[
-            CellEdit::new(1, 2, ""),
-            CellEdit::new(7, 2, "N/A"),
-            CellEdit::new(9, 1, "12"),
-            CellEdit::new(9, 2, "11"),
-        ])),
-        &[
-            ("=DCOUNT(A4:E10,\"Age\",A1:F2)", "1"),
-            ("=DCOUNTA(A4:E10,\"Age\",A1:F2)", "2"),
-            ("=DCOUNT(A4:E10,,A1:F2)", "2"),
-            ("=DCOUNTA(A4:E10,\"\",A1:F2)", "2"),
-        ],
-    );
-    // https://support.microsoft.com/en-us/excel/functions/dget-function
-    assert_results_on(
-        &rows(&examples),
-        &[
-            ("=DGET(A4:E10,\"Yield\",A1:F3)", "10"),
-            ("=DGET(A4:E10,\"Yield\",A1:A3)", "#NUM!"),
-            ("=DGET(A4:E10,\"Yield\",A13:A14)", "#VALUE!"),
-            ("=DSUM(A4:E10,0,A1:A2)", "#VALUE!"),
-            ("=DSUM(A4:E10,6,A1:A2)", "#VALUE!"),
-            ("=DSUM(A4:E10,1.5,A1:A2)", "#VALUE!"),
-            ("=DSUM(A4:E10,\"Unknown\",A1:A2)", "#VALUE!"),
-            ("=DSUM(A4:E10,1,A1:A1)", "#VALUE!"),
-            ("=DAVERAGE(A4:E10,4,A13:A14)", "#DIV/0!"),
-            ("=DVAR(A4:E10,4,A1:F3)", "#DIV/0!"),
-            ("=DSTDEV(A4:E10,4,A1:F3)", "#DIV/0!"),
-            ("=DVARP(A4:E10,4,A13:A14)", "#DIV/0!"),
-            ("=DSTDEVP(A4:E10,4,A13:A14)", "#DIV/0!"),
-            ("=DSUM(A4:E10,4)", "#VALUE!"),
-        ],
-    );
-    let fields = orchard_with(&[
-        CellEdit::new(12, 0, "Tree"),
-        CellEdit::new(13, 0, "'=Cherry"),
-        CellEdit::new(6, 3, "=1/0"),
-        CellEdit::new(14, 0, "Tree"),
-        CellEdit::new(15, 0, "'=Absent"),
-        CellEdit::new(3, 5, "Optional"),
-    ]);
-    assert_results_on(
-        &rows(&fields),
-        &[
-            ("=DSUM(A4:E10,4,A1:A2)", "30"),
-            ("=DSUM(A4:E10,4,A13:A14)", "#DIV/0!"),
-            ("=DGET(A4:E10,4,A13:A14)", "#DIV/0!"),
-            ("=DCOUNT(A4:E10,4,A13:A14)", "0"),
-            ("=DCOUNTA(A4:E10,4,A13:A14)", "1"),
-            ("=DGET(A4:E10,1,A13:A14)", "Cherry"),
-            ("=DSUM(A4:E10,4,A15:A16)", "0"),
-            ("=DMAX(A4:E10,4,A15:A16)", "0"),
-            ("=DMIN(A4:E10,4,A15:A16)", "0"),
-            ("=DPRODUCT(A4:E10,4,A15:A16)", "0"),
-            ("=DGET(A4:F10,6,A13:A14)", "0"),
-            ("=DCOUNTA(A4:F10,6,A13:A14)", "0"),
-            ("=DSUM(A4:E10,1,A13:A14)", "0"),
-            ("=DVAR(A4:E10,1,A13:A14)", "#DIV/0!"),
-        ],
-    );
-}
-
 /// The AGGREGATE example (errors in A1 and A4), each function number
 /// against its named function, and options for errors and nested
 /// subtotals.
@@ -797,7 +674,7 @@ fn group_and_pivot_functions() {
                 "#VALUE!",
             ),
             (
-                "=PIVOTBY(SEQUENCE(1001),SEQUENCE(1001),SEQUENCE(1001),SUM,0,0,,0)",
+                "=PIVOTBY(SEQUENCE(1025),SEQUENCE(1025),SEQUENCE(1025),SUM,0,0,,0)",
                 "#NUM!",
             ),
             ("=GROUPBY(A1:A3,C1:C4,SUM)", "#VALUE!"),
@@ -878,11 +755,32 @@ fn byte_width_and_baht_functions() {
 
 /// The examples of the IS, SHEET, SHEETS, INFO, FORMULATEXT, ISFORMULA,
 /// HYPERLINK and CELL pages.
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn information_functions() {
     assert_results(&[
-        // The reference is a dependency, so a self-reference is a cycle.
-        ("=FORMULATEXT(A1)", "#CYCLE!"),
+        // Each case sits in Report!A{n}, its row: these read their own cell.
+        ("=FORMULATEXT(A1)", "=FORMULATEXT(A1)"),
+        ("=ISFORMULA(A2)", "TRUE"),
+        ("=CELL(\"address\",A3)", "$A$3"),
+        ("=ROW(A4)+COLUMN(A4)", "5"),
+        ("=CELL(\"contents\",A5)", "#CYCLE!"),
+        ("=FORMULATEXT((A6,A7))", "=FORMULATEXT((A6,A7))"),
+        ("=ISFORMULA(OFFSET(A7,1,0))", "TRUE"),
+        ("=ROWS(A:A)", "1048576"),
+        ("=CELL(\"row\",A1:A20)", "1"),
+        ("=ROWS((A10,A11))", "#REF!"),
+        (
+            "=FORMULATEXT(OFFSET(A11,0,0))",
+            "=FORMULATEXT(OFFSET(A11,0,0))",
+        ),
+        ("=OFFSET(A12,0,0)+1", "#CYCLE!"),
+        ("=ISREF(A13)", "TRUE"),
+        ("=COLUMNS(A$1:A14)", "1"),
+        ("=SUM(A15)+ROW(A15)", "#CYCLE!"),
+        ("=CELL(\"type\",A16)", "#CYCLE!"),
+        ("=ISFORMULA((A17,A18))", "TRUE"),
+        ("=ROW(A18)&FORMULATEXT(A18)", "18=ROW(A18)&FORMULATEXT(A18)"),
         ("=ISEVEN(-1)", "FALSE"),
         ("=ISEVEN(0)", "TRUE"),
         ("=ISEVEN(DATE(2011,12,23))", "TRUE"),
@@ -911,12 +809,21 @@ fn information_functions() {
         ("=FORMULATEXT(Data!F1)", "#N/A"),
         ("=FORMULATEXT(1)", "#VALUE!"),
         ("=FORMULATEXT(1/0)", "#VALUE!"),
-        ("=FORMULATEXT(Data!E3:E4)", "=D1*2"),
+        // A range gives one result for each cell.
+        ("=INDEX(FORMULATEXT(Data!E3:E4),1)", "=D1*2"),
+        ("=ROWS(FORMULATEXT(Data!E3:E4))", "2"),
         ("=ISFORMULA(\"A1\")", "#VALUE!"),
         ("=ISFORMULA(Data!E3)", "TRUE"),
         ("=ISFORMULA(Data!D1)", "FALSE"),
         ("=ISFORMULA(Data!F1)", "FALSE"),
-        ("=ISFORMULA(Data!E3:E4)", "TRUE"),
+        ("=INDEX(ISFORMULA(Data!E3:E4),1)", "TRUE"),
+        ("=COLUMNS(ISFORMULA(Data!E3:F3))", "2"),
+        // `A1#` of a formula that spills nothing is its cell; of a value,
+        // `#REF!`.
+        ("=FORMULATEXT(Data!E3#)", "=D1*2"),
+        ("=ROWS(Data!E3#)", "1"),
+        ("=ISREF(Data!E3#)", "TRUE"),
+        ("=ROWS(Data!D1#)", "#REF!"),
         ("=HYPERLINK(1/0,\"Docs\")", "#DIV/0!"),
         ("=HYPERLINK()", "#VALUE!"),
         ("=HYPERLINK(\"https://example.com\",Data!D1)", "5"),

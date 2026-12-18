@@ -377,6 +377,35 @@ const NOTICES_AND_PROGRESS = `
 `;
 
 const FLOWS = {
+  /** The site's own overlays: the menu (where the header has one) and search. */
+  async site(info, page) {
+    await page.goto("/docs/start/first-grid/");
+    const menu = page.locator("button[aria-controls=sw-docs-navigation]").locator("visible=true");
+    const dialog = page.locator(".sw-nav-dialog[open]");
+    const steps = [];
+    if ((await menu.count()) > 0)
+      steps.push(
+        [
+          "menu",
+          () => press(menu.first()),
+          // The drawer is in place once its slide has ended.
+          () =>
+            dialog.evaluate((element) =>
+              Promise.all(element.getAnimations().map((animation) => animation.finished)),
+            ),
+        ],
+        ["menu-closed", () => escape(page), () => dialog.waitFor({ state: "detached" })],
+      );
+    steps.push([
+      "search",
+      async () => {
+        await press(page.locator(".sw-search-button").locator("visible=true").first());
+        await page.keyboard.type("sum");
+      },
+      () => page.locator(".sw-search-results a").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+    ]);
+    await flow(info, page, "site", steps);
+  },
   async notices(info, page) {
     await open_showcase(page, ...SPREADSHEET);
     await flow(info, page, "notices", [

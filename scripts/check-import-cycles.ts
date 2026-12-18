@@ -32,6 +32,10 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/coordinates.ts",
     "../types/document.ts",
     "../types/pivot.ts",
+    // A transaction's pending list edits, copied once rather than per operation.
+    "list-drafts.ts",
+    // Protected ranges by row, so a write is checked only against those on its rows.
+    "protection-index.ts",
     "ranges.ts",
     "sheet-registry.ts",
     // What a data validation rule accepts, shared with the grid's error alert.

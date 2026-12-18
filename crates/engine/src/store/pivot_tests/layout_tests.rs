@@ -237,22 +237,33 @@ fn pivot_values_on_rows_list_each_value_under_its_item() {
     );
 }
 
-/// A report filter's kept years, its caption and the grand total.
-type PageCase = (&'static [f64], &'static str, &'static str);
+/// A report filter's kept years, its caption, the grand total, and what
+/// GETPIVOTDATA returns for the year 2024.
+type PageCase = (&'static [f64], &'static str, &'static str, &'static str);
 
 /// A field in the Filters area shows as a report filter row above the
 /// report, with "(All)", its one selected item, or "(Multiple Items)", and
 /// a blank row below
 /// (<https://support.microsoft.com/en-us/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ddfafe79fa8f>).
+/// GETPIVOTDATA finds a report filter's item only when the filter shows
+/// that one item (verified in Excel 16.0.20625).
 #[test]
 fn pivot_report_filters_show_their_selection_above_the_report() {
     let cases: [PageCase; 3] = [
-        (&[2023.0, 2024.0, 2025.0], "(All)", "65"),
-        (&[2024.0], "2024", "25"),
-        (&[2023.0, 2024.0], "(Multiple Items)", "35"),
+        (&[2023.0, 2024.0, 2025.0], "(All)", "65", "#REF!"),
+        (&[2024.0], "2024", "25", "25"),
+        (&[2023.0, 2024.0], "(Multiple Items)", "35", "#REF!"),
     ];
     let (mut store, source, output) = layout_store();
-    for (keep, caption, total) in cases {
+    let (reader_row, reader_col) = (20, 10);
+    store.set_formula(
+        output,
+        reader_row,
+        reader_col,
+        "=GETPIVOTDATA(\"Sales\",A3,\"Year\",2024)",
+        0,
+    );
+    for (keep, caption, total, year_sales) in cases {
         let filters = [(LAYOUT_YEAR, keep)];
         let payload = PivotPayload {
             filters: &filters,
@@ -270,6 +281,10 @@ fn pivot_report_filters_show_their_selection_above_the_report() {
         assert_eq!(
             shown.last(),
             Some(&vec!["Grand Total".to_owned(), total.to_owned()])
+        );
+        assert_eq!(
+            crate::tests::support::shown(&store, output, reader_row, reader_col),
+            year_sales
         );
     }
 

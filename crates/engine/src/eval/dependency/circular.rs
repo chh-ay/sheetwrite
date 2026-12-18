@@ -75,7 +75,11 @@ impl ComponentWalk<'_> {
     fn walk(&mut self, root: DependencyNode, output: &mut CircularComponents) {
         self.enter(root);
         while let Some(frame) = self.stack.last_mut() {
-            let Some(dependency) = frame.edges.next_dependency(self.index, &self.formulas) else {
+            let Some(dependency) =
+                frame
+                    .edges
+                    .next_dependency(self.slots, self.index, &self.formulas)
+            else {
                 self.finish_frame(output);
                 continue;
             };

@@ -161,6 +161,7 @@ mod descriptive;
 mod discrete;
 mod distributions;
 mod engineering;
+mod euro;
 mod finance;
 mod forecast_ets;
 mod groupby;
@@ -170,12 +171,15 @@ pub(crate) use pivot_data::ast_calls_pivot_data;
 pub(crate) mod lambda;
 pub(super) mod math;
 mod matrices;
+mod phonetic;
 mod pivot_data;
+mod random_array;
 mod regression;
 mod reshape;
 mod securities;
 mod text;
 mod units;
+mod web;
 
 use crate::calc::{profile_of, Ast};
 use crate::families::Module;
@@ -420,6 +424,15 @@ const FAMILIES: &[Family] = &[
         array: None,
     },
     Family {
+        names: euro::NAMES,
+        module: Module::Finance,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: NO_VALUE_ARGS,
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(euro_ast: euro::evaluate_ast)),
+        array: None,
+    },
+    Family {
         names: depreciation::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
@@ -456,6 +469,15 @@ const FAMILIES: &[Family] = &[
         array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix)),
     },
     Family {
+        names: random_array::NAMES,
+        module: Module::Math,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: EVERY_ARGUMENT,
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(random_array_ast: random_array::evaluate_ast)),
+        array: Some(array_hooks!(random_array_array: random_array::evaluate_matrix)),
+    },
+    Family {
         names: regression::NAMES,
         module: Module::Stats,
         reference_cells: |id| regression::reads_cells_as_references(regression::Function::of(id)),
@@ -474,6 +496,24 @@ const FAMILIES: &[Family] = &[
         array: Some(array_hooks!(text_array: text::evaluate_matrix)),
     },
     Family {
+        names: web::NAMES,
+        module: Module::Text,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: |id| web::value_args(web::Function::of(id)),
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(web_ast: web::evaluate_ast)),
+        array: Some(array_hooks!(web_array: web::evaluate_matrix)),
+    },
+    Family {
+        names: phonetic::NAMES,
+        module: Module::Text,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: NO_VALUE_ARGS,
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(phonetic_ast: phonetic::evaluate_ast)),
+        array: None,
+    },
+    Family {
         names: reshape::NAMES,
         module: Module::Array,
         reference_cells: NO_REFERENCE_CELLS,
@@ -486,7 +526,7 @@ const FAMILIES: &[Family] = &[
         names: pivot_data::NAMES,
         module: Module::Pivot,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |_| pivot_data::VALUE_ARGS,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(pivot_data_ast: pivot_data::evaluate_ast)),
         array: None,
@@ -619,6 +659,8 @@ pub(crate) const SUMX2MY2_ID: u16 = known_id("SUMX2MY2");
 pub(crate) const SUMX2PY2_ID: u16 = known_id("SUMX2PY2");
 pub(crate) const SUMXMY2_ID: u16 = known_id("SUMXMY2");
 pub(crate) const LAMBDA_ID: u16 = known_id("LAMBDA");
+/// RANDARRAY draws from the store's generator, so it is volatile like RAND.
+pub(crate) const RANDARRAY_ID: u16 = known_id("RANDARRAY");
 /// `GETPIVOTDATA` reads pivot output through no reference; a pivot update
 /// recalculates it (see `CellStore::settle_pivots`).
 pub(crate) const GETPIVOTDATA_ID: u16 = known_id("GETPIVOTDATA");

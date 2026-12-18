@@ -1065,7 +1065,7 @@ impl PivotCache {
 
     /// A report filter row: the field's caption, then "(All)", its one kept
     /// item, or "(Multiple Items)". The row after the last is blank.
-    fn page_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
+    pub(super) fn page_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let Some(&index) = layout.pages.get(row) else {
             return Value::Blank;
         };

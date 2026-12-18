@@ -97,6 +97,7 @@ interface LoadSample {
   readonly coverRemovedMs: number | null;
   readonly phases: readonly PhaseSpan[];
   readonly longTasks: readonly LongTask[];
+  readonly layoutShift: number;
   readonly bytes: Readonly<Record<AssetKind, KindBytes>>;
   /** When the HTML, the first script, the last script before values and the engine arrived. */
   readonly responses: Readonly<Record<string, number>>;
@@ -404,6 +405,7 @@ function load_sample(report: PageLoadReport): LoadSample {
     coverRemovedMs: report.coverRemovedMs,
     phases: report.phases,
     longTasks: report.longTasks,
+    layoutShift: report.layoutShift,
     bytes,
     responses,
     domNodes: report.domNodes,
@@ -491,13 +493,14 @@ function kind_total(
   return kinds.reduce((total, kind) => total + load_sample_value.bytes[kind][field], 0);
 }
 
-type Unit = "ms" | "KiB" | "MiB" | "count" | "fps";
+type Unit = "ms" | "KiB" | "MiB" | "count" | "fps" | "score";
 type MetricRow = readonly [label: string, unit: Unit, pick: (sample: RoundSample) => number];
 
 const METRICS: readonly MetricRow[] = [
   ["First frame with values, cold", "ms", (sample) => sample.cold.firstValuesFrameMs],
   ["First frame with values, warm", "ms", (sample) => sample.warm.firstValuesFrameMs],
   ["Loading cover gone, cold", "ms", (sample) => sample.cold.coverRemovedMs ?? Number.NaN],
+  ["Layout shift until settled, cold", "score", (sample) => sample.cold.layoutShift],
   [
     "Blocking time until values show, cold",
     "ms",
@@ -574,6 +577,7 @@ function format_value(value: number, unit: Unit): string {
   if (unit === "count") {
     return Number.isInteger(value) ? value.toLocaleString("en-US") : value.toFixed(1);
   }
+  if (unit === "score") return value.toFixed(3);
   return value.toLocaleString("en-US", {
     minimumFractionDigits: unit === "KiB" ? 0 : 1,
     maximumFractionDigits: unit === "KiB" ? 0 : 1,
@@ -582,7 +586,7 @@ function format_value(value: number, unit: Unit): string {
 
 function format_spread(stat: Spread | null, unit: Unit): string {
   if (stat === null) return "—";
-  const suffix = unit === "count" ? "" : ` ${unit}`;
+  const suffix = unit === "count" || unit === "score" ? "" : ` ${unit}`;
   if (stat.min === stat.max) return `${format_value(stat.median, unit)}${suffix}`;
   return `${format_value(stat.median, unit)}${suffix} (${format_value(stat.min, unit)}–${format_value(stat.max, unit)}, MAD ${format_value(stat.mad, unit)})`;
 }

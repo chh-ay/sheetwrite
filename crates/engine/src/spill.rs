@@ -9,7 +9,9 @@ use rustc_hash::FxHashMap;
 
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::calc::SHEET_COLS;
+use crate::calc::SHEET_ROWS;
 use crate::cells::CellStorage;
+use crate::convert::usize_from_u32;
 use crate::graph::{DirtyRect, SheetFormulas};
 use crate::memory::{StoreMemoryStats, SPILL_BLOCKERS, SPILL_OWNERS, SPILL_RANGES};
 use crate::transfer::Writer;
@@ -17,8 +19,10 @@ use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaError, KIND_EMPTY};
 
-pub(crate) const MAX_SPILL_OWNER_CELLS: usize = 1_000_000;
-const MAX_SPILL_OWNER_BYTES: usize = 64 * 1024 * 1024;
+/// Two full columns: one spill can fill a column while the store's other
+/// spills still hold as much again.
+pub(crate) const MAX_SPILL_OWNER_CELLS: usize = 2 * usize_from_u32(SHEET_ROWS);
+const MAX_SPILL_OWNER_BYTES: usize = 128 * 1024 * 1024;
 // Bytes charged per owned cell: its share of the ownership metadata and its
 // calculated value.
 const SPILL_OWNER_ENTRY_BYTES: usize = 64;

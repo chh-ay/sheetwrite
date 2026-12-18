@@ -116,7 +116,7 @@ pub(super) fn find_match<L: SearchList>(
     }
 
     let search_reverse = search_mode < 0;
-    if match_mode == 2 {
+    if match_mode == WILDCARD_MATCH {
         return wildcard_scan(list, key, search_reverse);
     }
     if let Some(found) = exact_match(list, key, search_reverse, use_index.then_some(&mut *state))? {

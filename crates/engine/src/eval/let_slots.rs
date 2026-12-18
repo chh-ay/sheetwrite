@@ -16,6 +16,7 @@
 //! takes.
 
 use std::ptr;
+use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
 use crate::convert::usize_from_u32;
@@ -23,8 +24,10 @@ use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{ast_with_names_is_volatile, EvalResult, FormulaError, Value};
 
+use super::array::ArrayResult;
+use super::matrix::EvalMatrix;
 use super::reference::ast_contains_runtime_ref;
 use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalPass};
 
@@ -299,12 +302,23 @@ fn resolve_uses(ast: &mut Ast, bindings: &mut Vec<Binding>, next: &mut u32) {
 #[derive(Default)]
 pub(crate) struct LetFrame {
     values: Vec<Option<EvalResult>>,
+    /// The arrays of expanded slots whose binding is volatile, which must
+    /// give every use the same draw.
+    arrays: Vec<Option<SharedArray>>,
     bindings: Vec<*const Ast>,
     /// Where the resolved slots of the formula being evaluated start, once
     /// its outermost resolved LET has opened them.
     resolved_base: Option<usize>,
     /// Where the slots of the expanded LET being evaluated start.
     expanded_base: usize,
+}
+
+/// An array a LET binding evaluated to, shared by each use of the binding.
+#[derive(Clone)]
+pub(crate) struct SharedArray {
+    pub(crate) rows: usize,
+    pub(crate) columns: usize,
+    pub(crate) values: Rc<[Value]>,
 }
 
 /// Which resolved slots a LET opened: its own, above those of the formula
@@ -325,6 +339,7 @@ impl LetFrame {
         self.expanded_base = self.values.len();
         let length = self.expanded_base + usize_from_u32(slots);
         self.values.resize(length, None);
+        self.arrays.resize_with(length, || None);
         self.bindings.resize(length, ptr::null());
         enclosing
     }
@@ -341,6 +356,23 @@ impl LetFrame {
             .get(self.expanded_base + usize_from_u32(slot))
             .cloned()
             .flatten()
+    }
+
+    /// The array of `slot` of the expanded LET being evaluated, once kept.
+    pub(crate) fn expanded_array(&self, slot: u32) -> Option<&SharedArray> {
+        self.arrays
+            .get(self.expanded_base + usize_from_u32(slot))?
+            .as_ref()
+    }
+
+    /// Keeps the array of `slot` of the expanded LET being evaluated.
+    pub(crate) fn remember_expanded_array(&mut self, slot: u32, array: SharedArray) {
+        if let Some(entry) = self
+            .arrays
+            .get_mut(self.expanded_base + usize_from_u32(slot))
+        {
+            *entry = Some(array);
+        }
     }
 
     /// Keeps the value of `slot` of the expanded LET being evaluated.
@@ -428,11 +460,13 @@ impl LetFrame {
 
     fn truncate(&mut self, length: usize) {
         self.values.truncate(length);
+        self.arrays.truncate(length);
         self.bindings.truncate(length);
     }
 
     pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
         stats.add_vec::<Option<EvalResult>>(self.values.len(), self.values.capacity());
+        stats.add_vec::<Option<SharedArray>>(self.arrays.len(), self.arrays.capacity());
         stats.add_vec::<*const Ast>(self.bindings.len(), self.bindings.capacity());
     }
 }
@@ -495,6 +529,57 @@ impl CellStore {
             frame.remember_resolved(slot, value.clone());
         }
         value
+    }
+
+    /// The array of an expanded LET binding's use. A volatile binding is
+    /// evaluated once and every use shares its array, as Excel draws
+    /// `LET(r,RANDARRAY(9),SUM(r)-SUM(r))` once; any other binding gives
+    /// each use the same values anyway, so it is evaluated per use.
+    pub(super) fn eval_let_slot_array<T: ArrayResult>(
+        &self,
+        (slot, expression): (u32, &Ast),
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Option<Result<T, FormulaError>> {
+        if !ast_with_names_is_volatile(expression, self.name_scope(sheet)) {
+            return self.eval_array(expression, sheet, pass, depth);
+        }
+        let shared = self.shared_let_array((slot, expression), sheet, pass, depth)?;
+        Some(shared.and_then(|array| T::shared(array.rows, array.columns, &array.values)))
+    }
+
+    /// The array of a volatile binding, evaluated at its first use. Apart
+    /// from the generic dispatch, so that each result form does not carry a
+    /// copy of it.
+    #[inline(never)]
+    fn shared_let_array(
+        &self,
+        (slot, expression): (u32, &Ast),
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Option<Result<SharedArray, FormulaError>> {
+        if let Some(array) = pass
+            .results
+            .let_frame()
+            .and_then(|frame| frame.expanded_array(slot))
+        {
+            return Some(Ok(array.clone()));
+        }
+        let mut matrix = match self.eval_array::<EvalMatrix>(expression, sheet, pass, depth)? {
+            Ok(matrix) => matrix,
+            Err(error) => return Some(Err(error)),
+        };
+        let array = SharedArray {
+            rows: matrix.rows,
+            columns: matrix.columns,
+            values: std::mem::take(&mut matrix.values).into(),
+        };
+        if let Some(frame) = pass.results.existing_let_frame_mut() {
+            frame.remember_expanded_array(slot, array.clone());
+        }
+        Some(Ok(array))
     }
 }
 

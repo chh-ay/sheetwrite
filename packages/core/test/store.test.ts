@@ -746,6 +746,36 @@ describe("SheetwriteStore", () => {
     expect(shown).toEqual([bold, italic, {}, bold, bold, italic]);
     store.dispose();
   });
+
+  it("writes consecutive cell sets with one engine write, each keeping its style, the later of two writes last", () => {
+    const store = new SheetwriteStore(makeWorkbook(20));
+    const bold = { bold: true };
+    expect(store.applyTransaction({ patches: [set_literal(addr(5, 2), 0, bold)] }).status).toBe(
+      "applied",
+    );
+    store.resetRangeMutationAllocationStats();
+
+    const result = store.applyTransaction({
+      patches: [
+        set_literal(addr(0, 0), "first"),
+        set_literal(addr(5, 2), 7),
+        set_formula(addr(19, 1), "=C6*2"),
+        // A second write to a cell starts a new engine write, so it lands last;
+        // a cell past the sheet is skipped and ends that write.
+        set_literal(addr(0, 0), "second"),
+        set_literal(addr(25, 0), "past the last row"),
+        set_literal(addr(1, 0), "after a refused cell"),
+      ],
+    });
+
+    expect(result.status).toBe("applied");
+    expect(store.getRangeMutationAllocationStats().ffiCalls).toBe(3);
+    expect(store.getCell(addr(0, 0)).resolved).toBe("second");
+    expect(store.getCell(addr(5, 2))).toMatchObject({ resolved: 7, style: bold });
+    expect(store.getCell(addr(19, 1)).resolved).toBe(14);
+    expect(store.getCell(addr(1, 0)).resolved).toBe("after a refused cell");
+    store.dispose();
+  });
 });
 
 describe("datasource row hydration", () => {

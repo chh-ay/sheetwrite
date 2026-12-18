@@ -25,6 +25,15 @@ pub(crate) struct Criterion {
 }
 
 impl Criterion {
+    /// Parses the criterion argument of the `*IF` and `*IFS` functions,
+    /// which Excel refuses as long text with `#VALUE!`.
+    pub(crate) fn parse_argument(value: Value) -> Result<Self, FormulaError> {
+        if matches!(&value, Value::Text(text) if super::text::is_long_text(text)) {
+            return Err(FormulaError::Value);
+        }
+        Self::parse(value)
+    }
+
     /// Parses a criterion, or fails with `#NUM!` when its wildcard pattern
     /// cannot be allocated.
     pub(crate) fn parse(value: Value) -> Result<Self, FormulaError> {
@@ -210,9 +219,10 @@ pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellR
     CellRange::new(sum.sheet, sum.row_start, sum.col_start, row_end, col_end)
 }
 
-/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2), parsed once and
-/// matched against many candidates. A key without wildcards matches its
-/// literal text, with the same case rule.
+/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2, and `MATCH`,
+/// `VLOOKUP` and `HLOOKUP` exact match of text with `*`, `?` or `~`), parsed
+/// once and matched against many candidates. A key without wildcards matches
+/// its literal text, with the same case rule.
 pub(super) struct WildcardPattern {
     wildcard: Wildcard,
 }
@@ -220,7 +230,7 @@ pub(super) struct WildcardPattern {
 impl WildcardPattern {
     pub(super) fn new(pattern: &str) -> Result<Self, FormulaError> {
         Ok(Self {
-            wildcard: Wildcard::parse(pattern)?,
+            wildcard: Wildcard::parse_lookup(pattern)?,
         })
     }
 
@@ -229,14 +239,14 @@ impl WildcardPattern {
     }
 }
 
-/// The text a wildcard sees in a candidate cell: numbers and booleans never
-/// match a pattern, and an error matches its sentinel such as `#N/A`.
+/// The text a wildcard sees in a candidate cell: empty cells, numbers and
+/// booleans never match a pattern, even `*` (Excel 16.0.20625), and an error
+/// matches its sentinel such as `#N/A`.
 fn criterion_text(value: &Value) -> Option<&str> {
     match value {
         Value::Text(text) => Some(text),
-        Value::Blank => Some(""),
         Value::Error(error) => Some(error.sentinel()),
-        Value::Number(_) | Value::Bool(_) => None,
+        Value::Blank | Value::Number(_) | Value::Bool(_) => None,
     }
 }
 
@@ -426,7 +436,7 @@ impl CellStore {
         if let Value::Error(error) = value {
             return Err(error);
         }
-        Criterion::parse(value)
+        Criterion::parse_argument(value)
     }
 
     /// Walks the criteria functions over their ranges instead of

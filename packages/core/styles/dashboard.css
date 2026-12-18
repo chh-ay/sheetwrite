@@ -13,7 +13,7 @@
   inset: 0;
   z-index: var(--sheetwrite-z-dashboard);
   overflow: auto;
-  padding: var(--sheetwrite-space-lg);
+  padding: var(--sheetwrite-space-md);
   box-sizing: border-box;
   background: var(--sheetwrite-color-surface-subtle);
   color: var(--sheetwrite-color-text);
@@ -76,7 +76,7 @@
   align-items: center;
   gap: var(--sheetwrite-gap);
   min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
-  padding-inline: var(--sheetwrite-space-md) var(--sheetwrite-space-xs);
+  padding-inline: var(--sheetwrite-space-sm) var(--sheetwrite-space-xs);
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   font-weight: var(--sheetwrite-weight-strong);
   cursor: grab;
@@ -99,7 +99,7 @@
   min-height: 0;
   overflow: auto;
   contain: size;
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
 }
 
 /* A KPI card shows one value, large, in the middle of its box. */
@@ -162,9 +162,9 @@
    compact row label moves one indent step in per level. */
 .sheetwrite-dashboard-pivot th,
 .sheetwrite-dashboard-pivot td {
-  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
   padding-inline-start: calc(
-    var(--sheetwrite-space-md) + var(--sheetwrite-pivot-indent, 0) * var(--sheetwrite-indent-step)
+    var(--sheetwrite-space-sm) + var(--sheetwrite-pivot-indent, 0) * var(--sheetwrite-indent-step)
   );
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   font-weight: normal;

@@ -145,10 +145,8 @@ fn same_across_row(ast: &Ast) -> bool {
             reference.flags.start.col_abs() && reference.flags.end.col_abs()
         }
         Ast::SheetSpan(span) => span.flags.start.col_abs() && span.flags.end.col_abs(),
-        Ast::Func(
-            Func::Column | Func::Cell | Func::Indirect | Func::Rand | Func::RandBetween,
-            ..,
-        ) => false,
+        Ast::Func(Func::Column | Func::Cell | Func::Indirect, ..) => false,
+        Ast::Func(func, ..) if func.draws_random() => false,
         Ast::Func(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)

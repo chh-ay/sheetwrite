@@ -16,6 +16,7 @@ use crate::types::{
 };
 
 mod circular;
+mod direct_reads;
 mod dirty_walk;
 mod node_states;
 
@@ -1449,11 +1450,12 @@ impl<'a> EdgeCursor<'a> {
     /// formulas, every indexed range read, and the members of a range.
     fn next_dependency(
         &mut self,
+        slots: &FormulaStore,
         index: &DepIndex,
         formulas: &WalkFormulas,
     ) -> Option<DependencyNode> {
         let Some(range) = self.range else {
-            return self.next_direct_read(index, formulas);
+            return self.next_direct_read(slots, index, formulas);
         };
 
         // Members are contiguous per column, so rows outside the range and the
@@ -1476,28 +1478,6 @@ impl<'a> EdgeCursor<'a> {
                 let node = self.next;
                 self.next += 1;
                 return Some(DependencyNode::Formula(node));
-            }
-        }
-        None
-    }
-
-    /// The next direct read of a formula that leads on in the walked graph.
-    /// Only walked formulas can extend a path; other direct reads are values.
-    fn next_direct_read(
-        &mut self,
-        index: &DepIndex,
-        formulas: &WalkFormulas,
-    ) -> Option<DependencyNode> {
-        while let Some(&cell) = self.cells.get(self.next) {
-            self.next += 1;
-            if let Some(node) = formulas.node(cell) {
-                return Some(DependencyNode::Formula(node));
-            }
-        }
-        while let Some(&range) = self.ranges.get(self.next - self.cells.len()) {
-            self.next += 1;
-            if let Ok(group) = index.find_range_group(range) {
-                return Some(DependencyNode::Range(group));
             }
         }
         None
@@ -1624,7 +1604,9 @@ impl<'a> DependencyDepthWalk<'a> {
         let mut finished = Ok(0);
         while let Some(frame) = self.stack.last_mut() {
             let pending = if frame.deepest.is_ok() {
-                frame.edges.next_dependency(self.index, &self.formulas)
+                frame
+                    .edges
+                    .next_dependency(self.slots, self.index, &self.formulas)
             } else {
                 None
             };

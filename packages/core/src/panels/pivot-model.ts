@@ -70,6 +70,40 @@ export function pivotFieldCaption(
   return "numbers" in group ? base : `${base}2`;
 }
 
+/** One field of the field list: the field it ticks and places, and the source field it reads. */
+export interface ListedField {
+  readonly field: number;
+  readonly source: number;
+}
+
+/**
+ * The fields Excel's field list shows for `pivot`: each of `sources`, then
+ * each grouped field, such as `Months (Date)`, in the order the cache holds
+ * them. A date or number grouping captioned as its source field, which is off
+ * every area, is written onto that field's own cache field (Group Field on
+ * numbers), so Excel lists one field and the source's entry stands for both.
+ */
+export function listedFields(
+  pivot: PivotDefinition,
+  sources: readonly number[],
+  header: (source: number) => string,
+): ListedField[] {
+  const placed = new Set(PIVOT_AREAS.flatMap(([area]) => areaFields(pivot, area)));
+  const own = new Map<number, number>();
+  const grouped: ListedField[] = [];
+  for (const [index, group] of (pivot.groups ?? []).entries()) {
+    const field = PIVOT_GROUP_FIELD_BASE + index;
+    const is_own =
+      !("items" in group) &&
+      !placed.has(group.field) &&
+      !own.has(group.field) &&
+      pivotFieldCaption(pivot, field, header) === header(group.field);
+    if (is_own) own.set(group.field, field);
+    else grouped.push({ field, source: group.field });
+  }
+  return [...sources.map((source) => ({ field: own.get(source) ?? source, source })), ...grouped];
+}
+
 /** The source fields of one area, in area order; a measure value shows as `-1`. */
 export function areaFields(pivot: PivotDefinition, area: PivotArea): number[] {
   switch (area) {
