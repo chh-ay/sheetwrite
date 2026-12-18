@@ -298,7 +298,9 @@ test.describe("on a touch phone", () => {
     expect((await status.boundingBox())?.width ?? 0).toBeLessThan(1);
     await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.beginEdit(1, 1));
     await expect(status).toContainText("Edit");
-    expect((await status.boundingBox())?.width ?? 0).toBeGreaterThan(20);
+    // The status sets the least width the tabs leave it in the frame after its
+    // text changes (selection-status.ts); until then the tabs may squeeze it.
+    await expect.poll(async () => (await status.boundingBox())?.width ?? 0).toBeGreaterThan(20);
   });
 
   test("the selected tab shows whole between the arrows once the page has loaded, and after each activation", async ({
