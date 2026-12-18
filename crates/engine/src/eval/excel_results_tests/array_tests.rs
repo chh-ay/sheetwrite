@@ -283,9 +283,10 @@ fn regression_functions() {
             ("=PROB(A1:A3,C1:C3,1)", "#NUM!"),
             ("=RANK(8,A1:A3)", "#N/A"),
             ("=PERCENTILE(A1:A3,2)", "#NUM!"),
-            ("=FREQUENCY(A1:A3,SEQUENCE(1000000))", "#NUM!"),
+            ("=FREQUENCY(A1:A3,SEQUENCE(1048576))", "#NUM!"),
             ("=LINEST(SEQUENCE(300000))", "#NUM!"),
-            ("=TREND(B1:B3,B1:B3,SEQUENCE(1000001))", "#NUM!"),
+            ("=ROWS(TREND(B1:B3,B1:B3,SEQUENCE(1048576)))", "1048576"),
+            ("=TREND(B1:B3,B1:B3,SEQUENCE(1048577))", "#VALUE!"),
         ],
     );
     assert_results_on(

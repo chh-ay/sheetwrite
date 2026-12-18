@@ -117,10 +117,13 @@ fn dynamic_array_errors_and_resource_caps_fail_closed() {
     assert_eq!(string(&store, sheet, 2, 2).as_deref(), Some("#VALUE!"));
     assert_eq!(string(&store, sheet, 3, 2).as_deref(), Some("#SPILL!"));
 
-    let paged = store.add_paged_sheet(2, 1_000_001, 256, 1_000_000, 1_000_000);
-    store.set_formula(paged, 0, 1, "=SORT(A1:A1000001)", 0);
-    store.recompute(paged);
-    assert_eq!(string(&store, paged, 0, 1).as_deref(), Some("#NUM!"));
+    let full = store.add_sheet(4, 1_048_576);
+    store.set_number(full, 1_048_575, 0, 7.0, 0);
+    store.set_formula(full, 0, 2, "=A1:A1048576", 0);
+    store.set_formula(full, 0, 3, "=A1:B1048576", 0);
+    store.recompute(full);
+    assert_eq!(store.get_cell(full, 1_048_575, 2).num(), 7.0);
+    assert_eq!(string(&store, full, 0, 3).as_deref(), Some("#NUM!"));
 }
 
 #[test]

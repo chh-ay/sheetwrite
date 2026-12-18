@@ -1652,7 +1652,7 @@ mod tests {
             ("=BYROW(A1:C2,LAMBDA(a,a))", "#CALC!"),
             ("=MAKEARRAY(0,3,LAMBDA(r,c,r*c))", "#VALUE!"),
             ("=MAKEARRAY(3,3,LAMBDA(r,r))", "#VALUE!"),
-            ("=MAKEARRAY(1001,1000,LAMBDA(r,c,r*c))", "#NUM!"),
+            ("=MAKEARRAY(1025,1024,LAMBDA(r,c,r*c))", "#NUM!"),
             ("=ISOMITTED()", "#VALUE!"),
             ("=LAMBDA(x,x)()", "#VALUE!"),
             ("=LAMBDA(f,f)(LAMBDA(x,x))", "#CALC!"),

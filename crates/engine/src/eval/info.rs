@@ -4,14 +4,15 @@
 //! CELL and ISREF describe a referenced cell instead of computing with its
 //! value.
 
-use super::matrix::{optional_ast, range_from_ast};
+use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
+use super::reference::is_runtime_reference;
 use super::{address_text, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{cell_key, AbsCellKey, EvalResult, FormulaError, Value};
+use crate::types::{cell_key, AbsCellKey, CellRange, EvalResult, FormulaError, Value};
 
 /// Excel returns `#N/A` from FORMULATEXT for formulas longer than its
 /// formula-length limit, in characters.
@@ -111,15 +112,19 @@ impl CellStore {
     ) -> Result<Value, FormulaError> {
         let EvalAt { sheet, depth } = at;
         let cell = self.reference_cell(reference, sheet, pass, depth)?;
+        self.formula_at_cell(func, cell)
+    }
+
+    /// FORMULATEXT or ISFORMULA of one cell, which may lie past the sheet's
+    /// cells and then holds no formula.
+    fn formula_at_cell(&self, func: Func, cell: AbsCellKey) -> Result<Value, FormulaError> {
         let data = &self.sheets[cell.sheet];
-        if !data
-            .cells
-            .is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.column))
-        {
+        let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
+        if data.cells.contains_cell(row, column) && !data.cells.is_loaded(row, column) {
             return Err(FormulaError::Loading);
         }
 
-        let source = cell_key(usize_from_u32(cell.row), usize_from_u32(cell.column))
+        let source = cell_key(row, column)
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
             .filter(|entry| entry.is_formula())
             .map(|entry| entry.source(&self.written_names()));
@@ -132,6 +137,74 @@ impl CellStore {
                 Ok(Value::text(&*formula_text))
             }
             _ => Err(FormulaError::Na),
+        }
+    }
+
+    /// FORMULATEXT or ISFORMULA of a reference to several cells: one result
+    /// for each cell, as Excel spills them. A union gives its first area
+    /// (verified in Excel 16.0.20625).
+    pub(super) fn formula_info_matrix(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let [reference] = arguments else {
+            return Err(FormulaError::Value);
+        };
+        let area = self.formula_info_area(reference, at, pass)?;
+        if !self.is_live(area.sheet) {
+            return Err(FormulaError::Ref);
+        }
+        let rows = usize_from_u32(area.row_end - area.row_start) + 1;
+        let columns = usize_from_u32(area.col_end - area.col_start) + 1;
+        let cells = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
+        let mut bytes = 0_usize;
+        let mut values = Vec::with_capacity(cells);
+        for row in area.row_start..=area.row_end {
+            for column in area.col_start..=area.col_end {
+                let cell = AbsCellKey {
+                    sheet: area.sheet,
+                    row,
+                    column,
+                };
+                let value = self
+                    .formula_at_cell(func, cell)
+                    .unwrap_or_else(Value::Error);
+                add_text_bytes(&mut bytes, &value)?;
+                values.push(value);
+            }
+        }
+        Ok(EvalMatrix::new(rows, columns, values))
+    }
+
+    /// The area FORMULATEXT and ISFORMULA read: a reference, the first area
+    /// of a union, or the range of `A1#`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "three Ast variants exist only with the analysis feature, so a full list differs by build; the last arm hands every other expression to range_from_ast, which finds no range in a non-reference"
+    )]
+    fn formula_info_area(
+        &self,
+        reference: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<CellRange, FormulaError> {
+        match reference {
+            Ast::Func(Func::Union, areas, _) => {
+                self.formula_info_area(areas.first().ok_or(FormulaError::Value)?, at, pass)
+            }
+            Ast::Func(Func::AnchorArray, anchor, _) => {
+                self.formula_info_area(&self.spill_reference(anchor, at.sheet), at, pass)
+            }
+            Ast::Func(func, call_args, _) if is_runtime_reference(*func) => {
+                self.runtime_range(*func, call_args, at.deeper(), pass)
+            }
+            Ast::InvalidRef | Ast::SheetCell(..) | Ast::SheetRange(..) => Err(FormulaError::Ref),
+            expression => {
+                range_from_ast(expression, self.name_scope(at.sheet)).ok_or(FormulaError::Value)
+            }
         }
     }
 
