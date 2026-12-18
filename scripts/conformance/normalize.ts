@@ -8,13 +8,19 @@ export function isNonemptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** Canonical JSON used for immutable result and capture fingerprints. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+/**
+ * Canonical JSON used for immutable result and capture fingerprints. `known`
+ * holds encodings already made of some of the values inside, such as each case
+ * of a corpus, so the corpus's encoding reuses them instead of encoding again.
+ */
+export function canonicalJson(value: unknown, known?: ReadonlyMap<unknown, string>): string {
+  const encoded_before = known?.get(value);
+  if (encoded_before !== undefined) return encoded_before;
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item, known)).join(",")}]`;
   if (isObject(value)) {
     return `{${Object.keys(value)
       .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key], known)}`)
       .join(",")}}`;
   }
   if (typeof value === "number") {
@@ -27,6 +33,7 @@ export function canonicalJson(value: unknown): string {
   return encoded;
 }
 
+/** The SHA-256 of `value`'s canonical JSON; a string counts as that JSON already. */
 export function sha256(value: unknown): string {
   return createHash("sha256")
     .update(typeof value === "string" ? value : canonicalJson(value))
