@@ -2123,6 +2123,15 @@ function validate_cell_shape(
   check_index(cell, path, errors, "rowOffset", "index");
   check_index(cell, path, errors, "colOffset", "index");
   validate_cell_value_shape(ownValue(cell, "value"), `${path}.value`, errors);
+  const saved = ownValue(cell, "saved");
+  if (saved !== undefined) {
+    const kind = recordAt(saved, `${path}.saved`, errors)?.kind;
+    if (kind === "literal" || kind === "error") {
+      validate_cell_value_shape(saved, `${path}.saved`, errors);
+    } else {
+      invalid(errors, `${path}.saved.kind`, "A saved value must be a literal or an error");
+    }
+  }
   const style = ownValue(cell, "style");
   if (style === undefined || valid_styles?.has(style)) return;
   const error_count = errors.length;

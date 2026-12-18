@@ -30,6 +30,7 @@ import {
   sanitizeChartDefinition,
   sheetChartsFit,
 } from "../chart-definition.js";
+import { circularLoopsFromPacked } from "../circular-references.js";
 import { capturedClearCells } from "../clear-capture.js";
 import {
   preloadConditionalModules,
@@ -815,6 +816,10 @@ export class StoreDataEngine {
   private chart_recalculation_tracked = false;
   /** Rectangles the last engine commit reported; -1 asks for a conservative refresh. */
   private recalculated_rect_count = -1;
+  /** The engine and revision `circular_loops` was read at. */
+  private circular_engine: unknown = null;
+  private circular_revision = 0;
+  private circular_loops: readonly (readonly CellAddress[])[] = [];
   /** Epoch of the commit whose report {@link chart_recalculation} holds. */
   private chart_recalculation_epoch: number | undefined;
   /** That commit's rectangles; null when it must refresh conservatively. */
@@ -2662,6 +2667,23 @@ export class StoreDataEngine {
     return cells;
   }
 
+  /**
+   * Each circular reference's cells, in row-major order, while iteration is
+   * off. Read again from the engine only after a formula started or stopped
+   * showing one.
+   */
+  circularReferences(): readonly (readonly CellAddress[])[] {
+    const revision = this.wasm.circularRevision();
+    if (revision === this.circular_revision && this.circular_engine === this.wasm) {
+      return this.circular_loops;
+    }
+    this.circular_revision = revision;
+    this.circular_engine = this.wasm;
+    const loops = circularLoopsFromPacked(this.wasm.circularReferences(), this.sheets.idsByHandle);
+    this.circular_loops = loops;
+    return loops;
+  }
+
   /** Plain-reference target at `addr`, or null when the cell is not a ref. */
   getRefTarget(addr: CellAddress): CellAddress | null {
     return referenceTargetFromPacked(
@@ -3670,7 +3692,14 @@ export class StoreDataEngine {
 
   private write_sparse_block(
     bounds: Range,
-    cells: readonly { offset: number; value: CellValue; style?: CellStyle; styleId?: number }[],
+    cells: readonly {
+      offset: number;
+      value: CellValue;
+      style?: CellStyle;
+      styleId?: number;
+      /** A loaded formula's saved value, which the engine shows until it calculates the formula. */
+      saved?: SnapshotCell["saved"];
+    }[],
   ): boolean {
     const offsets = new Uint32Array(cells.length);
     const kinds = new Uint8Array(cells.length);
@@ -3690,6 +3719,12 @@ export class StoreDataEngine {
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);
         formula_sources.push(cell.value.src);
+        const saved = cell.saved;
+        if (saved?.kind === "error") write_error_wire(kinds, numbers, index, saved.error);
+        else if (saved !== undefined) {
+          write_scalar_wire(kinds, numbers, index, saved.value);
+          if (typeof saved.value === "string") literal_texts.push(saved.value);
+        }
       } else if (cell.value.kind === "ref") {
         const target_handle = this.sheets.handles.get(cell.value.target.sheet);
         if (target_handle === undefined || !this.is_cell_in_bounds(cell.value.target)) return false;
@@ -6250,6 +6285,7 @@ export class StoreDataEngine {
             offset: cell.rowOffset * block.colCount + cell.colOffset,
             value: cell.value,
             style: cell.style,
+            saved: cell.saved,
           }));
 
           if (!this.write_sparse_block(bounds, cells)) {

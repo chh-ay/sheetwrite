@@ -8,8 +8,10 @@
 //! the ones `recompute_formulas` calls are `#[inline(always)]`, so the pass
 //! stays one WebAssembly function.
 
+use super::dependency::DepthWalkInputs;
 use super::place::FormulaOriginGuard;
 use super::*;
+use crate::convert::usize_from_u32;
 
 /// The state of one dynamic-array settle: which anchors ran and when, which
 /// readers came back, and the work spent on spills. Dropped with the pass.
@@ -73,6 +75,9 @@ impl CellStore {
         let _iteration_pass = IterationPassGuard::begin(self.iteration.is_some());
 
         let mut memo = self.formula_results.take().unwrap_or_default();
+        if !self.circular.is_empty() {
+            self.forget_removed_circular_formulas();
+        }
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
         self.formula_slots.release_retired();
         let mut affected = collect_affected_formulas(
@@ -91,15 +96,10 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self.graph.index().is_some_and(|index| {
-            seed_dependency_depth_errors(
-                &self.sheets,
-                &self.formula_slots,
-                &affected,
-                index,
-                &mut memo,
-            )
-        });
+        let found_cycle = self
+            .graph
+            .index()
+            .is_some_and(|index| self.seed_depth_errors(index, &affected, &mut memo, false));
 
         if self
             .graph
@@ -131,15 +131,18 @@ impl CellStore {
         if !self.settle_dynamic_arrays(&mut affected, &mut memo, &mut settle) {
             // The dependency index went away during the settle.
             self.flush_pulled(&mut memo);
+            if !self.circular.is_empty() {
+                self.show_circular_as_0();
+            }
             memo.finish(affected);
             self.formula_results = Some(memo);
             return;
         }
 
-        let found_cycle = self
-            .graph
-            .index()
-            .is_some_and(|index| self.seed_depth_errors(index, &affected, &mut memo));
+        let found_cycle = self.graph.index().is_some_and(|index| {
+            let additional = self.iteration.is_some();
+            self.seed_depth_errors(index, &affected, &mut memo, additional)
+        });
         self.evaluate_selected(&affected, &mut memo, found_cycle);
 
         self.finish_recompute(settle.seeded_sheets.iter().copied(), Some(&affected));
@@ -177,7 +180,7 @@ impl CellStore {
         }
     }
 
-    /// Seeds the depth errors of `affected`: with iteration on, only the
+    /// Seeds the depth errors of `affected`: with `additional`, only the
     /// formulas the last seeding did not reach. Returns whether a cycle was
     /// found.
     #[inline(always)]
@@ -186,11 +189,19 @@ impl CellStore {
         index: &DepIndex,
         affected: &FormulaWork,
         memo: &mut FormulaResults,
+        additional: bool,
     ) -> bool {
-        if self.iteration.is_some() {
-            seed_additional_depth_errors(&self.sheets, &self.formula_slots, affected, index, memo)
+        let inputs = DepthWalkInputs {
+            sheets: &self.sheets,
+            slots: &self.formula_slots,
+            affected,
+            index,
+            circular: &self.circular,
+        };
+        if additional {
+            seed_additional_depth_errors(inputs, memo)
         } else {
-            seed_dependency_depth_errors(&self.sheets, &self.formula_slots, affected, index, memo)
+            seed_dependency_depth_errors(inputs, memo)
         }
     }
 
@@ -237,7 +248,7 @@ impl CellStore {
                 round.spill_changes,
                 settle,
             );
-            self.seed_depth_errors(index, affected, memo);
+            self.seed_depth_errors(index, affected, memo, self.iteration.is_some());
             self.flush_seeded(memo);
         }
     }
@@ -382,7 +393,7 @@ impl CellStore {
     }
 
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
-    /// settle's `spill_work` budget, or `#CYCLE!` for a cyclic anchor. The
+    /// settle's `spill_work` budget, or `Circular` for a cyclic anchor. The
     /// bound is taken first, also for a cyclic anchor.
     #[inline(always)]
     fn evaluate_anchor(
@@ -399,7 +410,7 @@ impl CellStore {
         let output_sheet = key.sheet;
         let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
         if settle.cyclic.contains(&key) {
-            return Err(FormulaError::Cycle);
+            return Err(FormulaError::Circular);
         }
         let spill_work = &mut settle.spill_work;
         match array_bound {
@@ -610,6 +621,15 @@ impl CellStore {
         self.recompute_seed_sheets(&live);
     }
 
+    /// Runs `recalculate`, a recalculation that no edit started: circular
+    /// formulas keep the values they hold, as in Excel, which recalculates
+    /// no circular reference then.
+    pub(crate) fn keeping_circular_values(&mut self, recalculate: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.keep_circular_values, true);
+        recalculate(self);
+        self.keep_circular_values = outer;
+    }
+
     /// Recomputes the `seeds` sheets and every sheet with a volatile formula.
     /// Adding, renaming, removing or reordering sheets changes results that
     /// no static read records: INDIRECT text names a sheet, and SHEET and
@@ -661,7 +681,7 @@ impl CellStore {
         #[cfg(not(feature = "host-functions"))]
         let seeds = volatile_sheets;
 
-        self.recompute_at_volatile_serial(&seeds);
+        self.keeping_circular_values(|store| store.recompute_at_volatile_serial(&seeds));
     }
 
     /// Recalculates the formulas that the dirty cells of the `seeds` sheets
@@ -723,6 +743,9 @@ impl CellStore {
     where
         I: IntoIterator<Item = SheetHandle> + Clone,
     {
+        if !self.circular.is_empty() {
+            self.show_circular_as_0();
+        }
         if let (Some(changes), Some(work)) = (self.recalculation.as_deref_mut(), affected) {
             for key in work.keys(&self.formula_slots) {
                 changes.cell(key.sheet, key.row, key.column);
@@ -756,6 +779,10 @@ impl CellStore {
         self.graph.invalidate();
         self.formula_slots = FormulaStore::default();
         self.formula_results = None;
+        if !self.circular.is_empty() {
+            self.circular = crate::formula_slots::FormulaBits::default();
+            self.circular_revision = self.circular_revision.wrapping_add(1);
+        }
     }
 
     fn install_spill_result(
@@ -838,12 +865,21 @@ impl CellStore {
     /// Evaluates each selected formula once and writes its result to storage
     /// at once: no pass result table, active-call bits or second write loop.
     fn evaluate_independent_pass(&mut self, affected: &FormulaWork, memo: &mut FormulaResults) {
+        // No formula here reads another, so none shows a circular reference:
+        // they leave the circular formulas once, here, and the loop never asks.
+        if !self.circular.is_empty() {
+            self.forget_circular_formulas_in(affected);
+        }
         for id in affected.ids() {
             let mut pass = EvalPass {
                 affected,
                 results: memo,
             };
             let result = self.eval_formula_body(id, &mut pass, 0);
+            debug_assert!(
+                !matches!(result, Value::Error(FormulaError::Circular)),
+                "a formula that reads no formula shows no circular reference"
+            );
             self.store_formula_result(id, result);
         }
     }
@@ -864,7 +900,7 @@ impl CellStore {
         }
     }
 
-    /// Writes the errors the depth walk seeded. With iteration on, `#CYCLE!`
+    /// Writes the errors the depth walk seeded. With iteration on, circular
     /// results wait in the pulled list: the component pass replaces them and
     /// starts from the values the cells held before this pass.
     fn flush_seeded(&mut self, results: &mut FormulaResults) {
@@ -878,7 +914,7 @@ impl CellStore {
         let mut seeded = std::mem::take(&mut results.seeded);
         let iterating = self.iteration.is_some();
         for &(id, error) in &seeded {
-            if iterating && error == FormulaError::Cycle {
+            if iterating && error == FormulaError::Circular {
                 results.pull(id, Value::Error(error));
             } else {
                 self.settle_result(id, Value::Error(error), results);
@@ -956,7 +992,15 @@ impl CellStore {
         result: EvalResult,
         results: &mut FormulaResults,
     ) {
-        self.store_formula_result(id, result);
+        // The check stays out of `store_formula_result`, which the independent
+        // pass inlines into its loop: with the check inside it was not inlined,
+        // and an edit that 100,000 formulas read took 8% longer.
+        let circular = matches!(result, Value::Error(FormulaError::Circular));
+        let keeps_value =
+            (circular || !self.circular.is_empty()) && self.note_circular(id, circular);
+        if !keeps_value {
+            self.store_formula_result(id, result);
+        }
         results.settle(id);
     }
 
@@ -991,6 +1035,7 @@ impl CellStore {
             Value::Text(_) => (KIND_STRING, interned.map_or(0, encode_str_id)),
             Value::Bool(value) => (KIND_BOOL, encode_num(f64::from(value))),
             Value::Blank => (KIND_EMPTY, 0),
+            // Marked until the pass ends; see `show_circular_as_0`.
             Value::Error(error) => (KIND_ERROR, error.slot() as u64),
         };
 
@@ -998,5 +1043,97 @@ impl CellStore {
             data.cells.set_derived(index, kind, payload),
             "calculated overlay allocation failed"
         );
+    }
+
+    /// Drops the circular formulas an edit removed, before their ids can
+    /// name new formulas.
+    #[cold]
+    #[inline(never)]
+    fn forget_removed_circular_formulas(&mut self) {
+        let removed: Vec<FormulaId> = self
+            .circular
+            .ids()
+            .filter(|&id| self.formula_slots.get(id).is_none())
+            .collect();
+        self.forget_circular_formulas(removed);
+    }
+
+    /// Drops the circular formulas among `affected`, a pass that recalculates
+    /// them without a circular reference.
+    #[cold]
+    #[inline(never)]
+    fn forget_circular_formulas_in(&mut self, affected: &FormulaWork) {
+        let recalculated: Vec<FormulaId> = self
+            .circular
+            .ids()
+            .filter(|&id| affected.contains(id))
+            .collect();
+        self.forget_circular_formulas(recalculated);
+    }
+
+    fn forget_circular_formulas(&mut self, ids: Vec<FormulaId>) {
+        if ids.is_empty() {
+            return;
+        }
+        for id in ids {
+            self.circular.remove(id);
+        }
+        self.circular_revision = self.circular_revision.wrapping_add(1);
+    }
+
+    /// Writes 0 over each circular formula's mark, the value Excel shows.
+    /// The mark kept the pass's later readers circular.
+    #[cold]
+    #[inline(never)]
+    fn show_circular_as_0(&mut self) {
+        let mark = (KIND_ERROR, FormulaError::CIRCULAR_PAYLOAD);
+        for id in self.circular.ids() {
+            let Some(key) = self.formula_slots.location(id) else {
+                continue;
+            };
+            let Some(data) = self.sheets.get_mut(key.sheet.index()) else {
+                continue;
+            };
+            let (row, column) = (usize_from_u32(key.row), usize_from_u32(key.column));
+            if !data.cells.contains_cell(row, column) {
+                continue;
+            }
+            let index = data.cells.index(row, column);
+            if data.cells.calculated_cell_at(index) == Some(mark) {
+                data.cells.set_derived(index, KIND_NUMBER, encode_num(0.0));
+            }
+        }
+    }
+
+    /// Records whether formula `id` shows a circular reference after its
+    /// result, `circular` when it does. Returns `true` when its cell keeps the
+    /// value it holds: a pass that keeps circular values leaves a calculated
+    /// value in place.
+    #[cold]
+    #[inline(never)]
+    fn note_circular(&mut self, id: FormulaId, circular: bool) -> bool {
+        if self.formula_slots.get(id).is_none() {
+            return false;
+        }
+        if !circular {
+            if self.circular.remove(id) {
+                self.circular_revision = self.circular_revision.wrapping_add(1);
+            }
+            return false;
+        }
+        if self.circular.insert(id) {
+            self.circular_revision = self.circular_revision.wrapping_add(1);
+        }
+        self.keep_circular_values
+            && self.formula_slots.location(id).is_some_and(|key| {
+                self.sheets.get(key.sheet.index()).is_some_and(|data| {
+                    let (row, column) = (usize_from_u32(key.row), usize_from_u32(key.column));
+                    data.cells.contains_cell(row, column)
+                        && data
+                            .cells
+                            .calculated_cell_at(data.cells.index(row, column))
+                            .is_some()
+                })
+            })
     }
 }

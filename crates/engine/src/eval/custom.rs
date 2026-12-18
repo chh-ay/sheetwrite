@@ -561,7 +561,7 @@ mod javascript {
         pub fn recalculate_host_callers(&mut self, names: &str) {
             let functions: Vec<String> = names.lines().map(str::to_owned).collect();
             self.reset_recalculation();
-            self.recompute_custom_callers(&functions);
+            self.keeping_circular_values(|store| store.recompute_custom_callers(&functions));
         }
     }
 }

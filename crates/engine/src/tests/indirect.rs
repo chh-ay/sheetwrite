@@ -131,7 +131,8 @@ fn offset_indirect_runtime_self_cycles_fail_and_recover_when_the_target_changes(
         store.set_string(sheet, 0, 2, initial_target, 0);
         store.set_formula(sheet, 0, 0, formula, 0);
         store.recompute(sheet);
-        assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#CYCLE!"));
+        // A circular reference shows 0, as in Excel.
+        assert_close(number(&store, sheet, 0, 0), 0.0);
         store.set_string(sheet, 0, 2, recovered_target, 0);
         store.recompute(sheet);
         assert_close(number(&store, sheet, 0, 0), 7.0);
@@ -142,7 +143,7 @@ fn offset_indirect_runtime_self_cycles_fail_and_recover_when_the_target_changes(
     store.set_number(sheet, 0, 2, -1.0, 0);
     store.set_formula(sheet, 0, 0, "=OFFSET(B1,0,C1)", 0);
     store.recompute(sheet);
-    assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#CYCLE!"));
+    assert_close(number(&store, sheet, 0, 0), 0.0);
     store.set_number(sheet, 0, 2, 0.0, 0);
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 0), 7.0);
@@ -157,7 +158,7 @@ fn offset_indirect_runtime_mutual_cycles_propagate_and_recover() {
     store.set_formula(sheet, 0, 3, "=A1+1", 0);
     store.recompute(sheet);
     for column in [0, 1, 3] {
-        assert_eq!(string(&store, sheet, 0, column).as_deref(), Some("#CYCLE!"));
+        assert_close(number(&store, sheet, 0, column), 0.0);
     }
     store.set_number(sheet, 0, 1, 7.0, 0);
     store.recompute(sheet);
@@ -197,8 +198,8 @@ fn offset_indirect_runtime_cycles_across_sheets_recover_after_source_edits() {
     store.set_formula(second, 0, 0, "=OFFSET(First!B1,0,-1)", 0);
     store.recompute(first);
     store.recompute(second);
-    assert_eq!(string(&store, first, 0, 0).as_deref(), Some("#CYCLE!"));
-    assert_eq!(string(&store, second, 0, 0).as_deref(), Some("#CYCLE!"));
+    assert_close(number(&store, first, 0, 0), 0.0);
+    assert_close(number(&store, second, 0, 0), 0.0);
     store.set_number(second, 0, 0, 13.0, 0);
     store.recompute(first);
     assert_close(number(&store, first, 0, 0), 13.0);

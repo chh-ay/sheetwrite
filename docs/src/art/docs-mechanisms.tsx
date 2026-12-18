@@ -366,7 +366,7 @@ export function IterationDiagram() {
       steps={[
         {
           title: "Start",
-          lines: ["From the values shown;", "#CYCLE! starts at 0"],
+          lines: ["From the values shown;", "a loop left off shows 0"],
           tone: "accent",
         },
         {
@@ -386,7 +386,7 @@ export function IterationDiagram() {
       text={{
         title: "How a cycle calculates with iteration on",
         description:
-          "Each recalculation starts from the values the cells show now; a cell that showed #CYCLE! starts at 0. The engine calculates the cycle's cells in row order, each reading the newest values, and stops after maxIterations passes or after the first pass in which no value changes by more than maxChange. Formulas that read the cycle calculate once, after it settles.",
+          "Each recalculation starts from the values the cells show now, 0 for a circular reference iteration left off. The engine calculates the cycle's cells in row order, each reading the newest values, and stops after maxIterations passes or after the first pass in which no value changes by more than maxChange. Formulas that read the cycle calculate once, after it settles.",
       }}
     />
   );

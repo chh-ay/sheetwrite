@@ -1948,6 +1948,7 @@ interface Grid
     getCellText(addr: CellAddress): string;
     getSelection(): Selection | null;
     getCellMode(): CellMode;
+    getCircularReference(): CellAddress | null;
     setSelection(sel: Selection | null): void;
     notify(options: NoticeOptions): Notice;
     progress(options: ProgressOptions): ProgressTask;
@@ -2313,6 +2314,10 @@ interface GridEvents
       lists: string[][]
     };
     "row-selection-change": RowSelectionChange;
+    "circular-reference": {
+      cell: CellAddress;
+      loops: readonly (readonly CellAddress[])[];
+    };
   }
 
 interface GridOptions
@@ -3583,9 +3588,6 @@ type QueryStep
     };
   };
 
-variable REF_CYCLE
-  "#CYCLE!"
-
 variable RUNTIME_RESOURCE_SCHEMA_VERSION
   2
 
@@ -4645,6 +4647,7 @@ class SheetwriteStore
       readonly col: number;
       readonly value: CellScalar;
     }, undefined>;
+    circularReferences: () => readonly (readonly CellAddress[])[];
     clearView: (sheet: SheetId) => ApplyTransactionResult;
     columnFilters: (sheet: SheetId) => ReadonlyMap<number, ColumnFilter>;
     dataEdge: (sheet: SheetId, row: number, col: number, dRow: number, dCol: number) => number;
@@ -4801,6 +4804,10 @@ interface SnapshotCell
     colOffset: number;
     value: CellValue;
     style?: CellStyle;
+    saved?: Extract<CellValue, {
+      kind: "literal"
+        | "error"
+    }>;
   }
 
 type SnapshotGridOptions
@@ -4862,6 +4869,7 @@ interface Store
     getFormula(addr: CellAddress): string | null;
     getSpillAnchor(addr: CellAddress): CellAddress | null;
     getRefTarget(addr: CellAddress): CellAddress | null;
+    circularReferences(): readonly (readonly CellAddress[])[];
     recalculateVolatile(now?: Date): void;
     getVisibleWindow( sheet: SheetId, rows: {
       start: number;

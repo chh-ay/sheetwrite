@@ -211,7 +211,7 @@ export interface RowGroup {
  * A workbook without this record uses the defaults.
  */
 export interface CalculationSettings {
-  /** Recalculate circular references iteratively instead of showing `#CYCLE!`; Excel default `false`. */
+  /** Recalculate circular references iteratively instead of showing 0; Excel default `false`. */
   iterate: boolean;
   /** Most passes over each circular reference; an integer from 1 to 32,767, Excel default 100. */
   maxIterations: number;
@@ -626,6 +626,15 @@ export interface SnapshotCell {
   value: CellValue;
   /** The cell's own style, over its column's default. */
   style?: CellStyle;
+  /**
+   * For a formula, the value a file saved as its result. While a circular
+   * reference keeps the formula from calculating, the cell shows this value,
+   * as Excel does when it opens the file, until an edit reaches the loop;
+   * otherwise the formula's own result replaces it. XLSX import keeps it for
+   * the formulas the file marks as calculated always, among them every
+   * circular reference.
+   */
+  saved?: Extract<CellValue, { kind: "literal" | "error" }>;
 }
 /**
  * Dense row-major mutation payload. Primitive arrays keep large paste/fill

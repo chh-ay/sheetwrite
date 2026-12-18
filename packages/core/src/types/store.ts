@@ -181,6 +181,24 @@ export interface Store {
   /** Plain-reference target at `addr`, or null when the cell is not a ref. */
   getRefTarget(addr: CellAddress): CellAddress | null;
   /**
+   * The circular references of the workbook: each loop's cells, sheet by
+   * sheet in row-major order. A formula on a loop, or one that reads a loop,
+   * shows 0 while iterative calculation is off, as in Excel; a formula that
+   * only reads a loop is in none of them. Empty when there is none.
+   *
+   * @example
+   * ```ts
+   * import type { Store } from "@sheetwrite/core";
+   *
+   * function describeLoops(store: Store): string[] {
+   *   return store
+   *     .circularReferences()
+   *     .map((cells) => cells.map((cell) => `${cell.sheet}!R${cell.row + 1}C${cell.col + 1}`).join(", "));
+   * }
+   * ```
+   */
+  circularReferences(): readonly (readonly CellAddress[])[];
+  /**
    * Recompute volatile formulas (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`, `RANDARRAY`,
    * `OFFSET`, `INDIRECT`) from one captured instant. The supplied Date is interpreted as an absolute UTC instant.
    * Edits already recompute volatile formulas and read the clock once per
