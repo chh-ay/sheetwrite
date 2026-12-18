@@ -1680,6 +1680,25 @@
   display: none;
 }
 
+/* Move Up's and Move Down's names, visually hidden in a hairline box at the
+   arrow button's start. They wrap a letter a line there, so their text,
+   though clipped, stays inside the button instead of running past it. */
+.sheetwrite-rules-arrow {
+  position: relative;
+}
+
+.sheetwrite-rules-arrow-name {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .sheetwrite-rules-hidden {
   position: absolute;
   width: var(--sheetwrite-hairline);

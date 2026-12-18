@@ -1049,13 +1049,13 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
   const arrow_button = (label: string, icon: IconName): HTMLButtonElement =>
     h(
       "button",
-      { type: "button", class: "sheetwrite-icon-button", title: label },
+      { type: "button", class: "sheetwrite-icon-button sheetwrite-rules-arrow", title: label },
       h(
         "span",
         { class: "sheetwrite-icon-slot", "aria-hidden": "true" },
         iconNode(icon, context.host.icons()),
       ),
-      h("span", "sheetwrite-rules-hidden", label),
+      h("span", "sheetwrite-rules-arrow-name", label),
     );
   const move_up = arrow_button("Move Up", "moveUp");
   const move_down = arrow_button("Move Down", "moveDown");
