@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { ColumnarData, Workbook } from "../src/types.js";
+import type { ColumnarData, Theme, Workbook } from "../src/types.js";
 
 // A 40-row sheet whose odd data rows match "hit" and whose rank column reverses
 // the view order when sorted ascending. The expectations below are derived from
@@ -79,7 +79,11 @@ function body_top(row: number, content_top: number): number {
   return HEADER_HEIGHT + row * ROW_HEIGHT - content_top;
 }
 
-function mount_grid(): { grid: GridImpl; host: HTMLDivElement; scroller: HTMLDivElement } {
+function mount_grid(theme?: Partial<Theme>): {
+  grid: GridImpl;
+  host: HTMLDivElement;
+  scroller: HTMLDivElement;
+} {
   const { workbook, data } = fixture();
   const host = document.createElement("div");
   Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
@@ -89,6 +93,7 @@ function mount_grid(): { grid: GridImpl; host: HTMLDivElement; scroller: HTMLDiv
     workbook,
     data,
     overscan: 0,
+    ...(theme ? { theme } : {}),
     config: { toolbar: false, contextMenu: false, find: false },
   });
   const scroller = host.querySelector(".sheetwrite-scroller");
@@ -130,6 +135,19 @@ describe("note indicators follow the active view", () => {
     grid.refresh();
 
     expect(tops_of(host)).toEqual([HEADER_HEIGHT, body_top(20, 19 * ROW_HEIGHT)]);
+    grid.destroy();
+  });
+});
+
+describe("the fill handle follows the theme", () => {
+  it("paints in fillHandle when the theme sets it", () => {
+    const { grid, host } = mount_grid({ fillHandle: "#dc2626" });
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 0 } });
+    grid.refresh();
+
+    const handle = host.querySelector(".sheetwrite-fill-handle");
+    if (!(handle instanceof HTMLElement)) throw new Error("expected the fill handle");
+    expect([handle.style.background, handle.style.outlineColor]).toEqual(["#dc2626", "#dc2626"]);
     grid.destroy();
   });
 });
