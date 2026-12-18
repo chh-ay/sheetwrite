@@ -1,5 +1,6 @@
 // Captures the 0.8.0 surfaces in their interactive states, at each width and
 // theme in one engine. Usage: node states.mjs <engine> <width> [flow…]
+// `SWEEP_STATE_BROWSERS=N` runs the flows in N browsers at once (1 unset).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -1357,30 +1358,42 @@ const FLOWS = {
   },
 };
 
-const selected = only.length ? only : Object.keys(FLOWS);
-const browser = await launch(engine);
-for (const theme of THEMES) {
-  for (const name of selected) {
-    const context = await open_context(browser, width, theme);
-    const page = await context.newPage();
-    page.setDefaultTimeout(STEP_TIMEOUT_MS);
-    const errors = watch_errors(page);
-    try {
-      await FLOWS[name]({ theme, errors }, page);
-    } catch (error) {
-      record("states", {
-        phase: "states",
-        surface: name,
-        state: "setup",
-        theme,
-        width: Number(width),
-        engine,
-        status: "failed",
-        error: error.message.split("\n")[0],
-        errors: errors.take(),
-      });
-    }
-    await context.close();
+/** Runs one flow in one theme in a context of its own. */
+async function run_flow(browser, theme, name) {
+  const context = await open_context(browser, width, theme);
+  const page = await context.newPage();
+  page.setDefaultTimeout(STEP_TIMEOUT_MS);
+  const errors = watch_errors(page);
+  try {
+    await FLOWS[name]({ theme, errors }, page);
+  } catch (error) {
+    record("states", {
+      phase: "states",
+      surface: name,
+      state: "setup",
+      theme,
+      width: Number(width),
+      engine,
+      status: "failed",
+      error: error.message.split("\n")[0],
+      errors: errors.take(),
+    });
   }
+  await context.close();
 }
-await browser.close();
+
+const selected = only.length ? only : Object.keys(FLOWS);
+const pending = THEMES.flatMap((theme) => selected.map((name) => ({ theme, name })));
+// Each browser takes the next flow when it finishes one, so a long flow does
+// not hold up the others. A browser of its own keeps a flow's focus and input
+// apart from the flows beside it.
+const browser_count = Math.min(Number(process.env.SWEEP_STATE_BROWSERS ?? 1), pending.length);
+await Promise.all(
+  Array.from({ length: browser_count }, async () => {
+    const browser = await launch(engine);
+    for (let next = pending.shift(); next; next = pending.shift()) {
+      await run_flow(browser, next.theme, next.name);
+    }
+    await browser.close();
+  }),
+);

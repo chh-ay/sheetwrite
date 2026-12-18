@@ -804,12 +804,9 @@ jobs:
           npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
           echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
           test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
-      - name: Cache Bun downloads
-        id: bun-downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+      # No Bun download cache in the Playwright image: the runner's entry
+      # unpacks outside the container's writable home and fails to restore,
+      # and the install takes about two seconds without it.
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download production docs
@@ -844,12 +841,6 @@ jobs:
             test-results/playwright/
             playwright-report/
           if-no-files-found: warn
-      - name: Save Bun downloads cache
-        if: env.SAVE_CACHE == 'true' && steps.bun-downloads.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
 
   ui-sweep:
     # The geometry gate for the chrome (scripts/ui-sweep/README.md): the
@@ -900,11 +891,6 @@ jobs:
           npm install --prefix "$HOME/.bun-npm" --no-save "bun@$BUN_VERSION"
           echo "$HOME/.bun-npm/node_modules/.bin" >> "$GITHUB_PATH"
           test "$("$HOME/.bun-npm/node_modules/.bin/bun" --version)" = "$BUN_VERSION"
-      - name: Cache Bun downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download production docs
@@ -912,13 +898,15 @@ jobs:
         with:
           name: production-docs
           path: .vercel/output
+      # Three browsers at once on the runner's four cores; each states run
+      # takes the next flow as a browser frees up.
       - name: Sweep
         env:
           DOCS_OUTPUT_DIR: .vercel/output/static
           SWEEP_CHECKS_ONLY: "1"
         run: >-
           node scripts/ui-sweep/run.mjs ${{ matrix.phase }} --engines ${{ matrix.engine }}
-          --widths ${{ matrix.widths }} --workers 2 --pages scripts/ui-sweep/ci-pages.txt
+          --widths ${{ matrix.widths }} --workers 3 --pages scripts/ui-sweep/ci-pages.txt
       - name: Gate on known findings
         run: node scripts/ui-sweep/gate.mjs ${{ matrix.phase }}
       # The logs list every finding by place, check and element, as
