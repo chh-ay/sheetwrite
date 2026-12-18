@@ -189,7 +189,7 @@
 .sw-dbx__report,
 .sw-clb__batch {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   padding: var(--sw-space-3);
   border: 1px solid color-mix(in srgb, var(--sw-accent) 35%, var(--sw-border));
   border-radius: var(--sw-radius);
@@ -293,7 +293,7 @@
 }
 
 .sw-clb__connection {
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   border-radius: var(--sw-radius-round);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
 }
@@ -358,7 +358,7 @@
 
 .sw-clb__stats dd {
   min-width: 0;
-  margin: var(--sw-space-0-5) 0 0;
+  margin: var(--sw-space-1) 0 0;
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-small) var(--sw-font-mono);
   font-variant-numeric: tabular-nums;
@@ -504,7 +504,7 @@
 }
 
 .sw-dbx__counters dd {
-  margin: var(--sw-space-0-5) 0 0;
+  margin: var(--sw-space-1) 0 0;
   color: var(--sw-fg-strong);
   font-family: var(--sw-font-mono);
   font-size: var(--sw-text-small);

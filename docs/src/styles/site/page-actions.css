@@ -5,5 +5,5 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sw-space-2);
-  margin: var(--sw-space-5) 0 0;
+  margin: var(--sw-space-6) 0 0;
 }

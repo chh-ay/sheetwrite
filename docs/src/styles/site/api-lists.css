@@ -98,14 +98,20 @@
   line-height: 1.8;
 }
 
-/* The names: plain links in the line, not the generic member index's pills. */
+/* A run of names, set apart by space alone. */
+.sw-prose :is(.api-package__entries, .api-member-index--tasks dd) {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sw-space-3);
+}
+
+/* The names: links in the line, in the link colour. */
 .sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a {
   padding: 0;
   border: 0;
   border-radius: 0;
-  color: var(--sw-fg);
+  color: var(--sw-accent-strong);
   text-decoration: none;
-  transition: color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 .sw-prose :is(.api-package__entries, .api-member-index--tasks) code {
@@ -116,14 +122,9 @@
   white-space: nowrap;
 }
 
-.sw-prose .api-dot {
-  color: var(--sw-fg-muted);
-}
-
 @media (hover: hover) {
   .sw-prose .api-package__name:hover,
-  .sw-prose .api-package__name:hover .sw-glyph,
-  .sw-prose :is(.api-package__entries, .api-member-index--tasks dd) a:hover {
+  .sw-prose .api-package__name:hover .sw-glyph {
     color: var(--sw-accent-strong);
   }
 

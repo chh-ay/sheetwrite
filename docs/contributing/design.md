@@ -57,6 +57,16 @@ sibling cards closer, card padding and page padding larger.
 - Dense is fine when the hierarchy is clear: blur the screen, and the first
   thing you see should be the most important.
 - Every colour, shadow and gradient has a reason.
+- Colour carries meaning, so taking away pills, stripes and boxes must not
+  leave a grey page: a chip that becomes plain text keeps its colour. Every
+  screen keeps some colour:
+  - the brand green marks what you can act on and where you are: links, the
+    current item, step numbers, the primary action and focus;
+  - text that points into the sheet uses the sheet's own colours: a step
+    that names B7 marks B7, and a step about a series uses that series'
+    colour;
+  - state uses the state colours (done, error, changed), as the colour of
+    text or an icon first, and as a light tint only when an area needs it.
 - Test with real content: the longest and shortest names, zero items and a
   thousand.
 - Never use coloured side stripes, strikethrough, boxed or pill labels, a box

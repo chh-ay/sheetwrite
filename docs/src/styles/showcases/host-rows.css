@@ -93,7 +93,7 @@
 
 .host-row-stage-pill {
   display: inline-block;
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   border: 1px solid currentcolor;
   border-radius: var(--sw-radius-round);
   color: var(--sw-fg-muted);

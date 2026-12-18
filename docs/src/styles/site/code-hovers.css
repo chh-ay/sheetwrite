@@ -160,7 +160,7 @@
 
 .sw-code-popover__tags {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
 }
@@ -171,7 +171,7 @@
 
 /* Tag labels and the "See also" lead-in read as body text, one weight up. */
 .sw-code-popover__tag-name {
-  margin-inline-end: var(--sw-space-1-5);
+  margin-inline-end: var(--sw-space-inside);
   color: var(--sw-fg);
   font-weight: var(--sw-weight-semibold);
 }
@@ -198,7 +198,7 @@
 .sw-code-popover__link {
   display: flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   padding: var(--sw-space-2) var(--sw-space-4);
   border-top: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-0);
@@ -225,7 +225,7 @@
 
 @media (hover: hover) {
   .sw-code-popover__link:hover::after {
-    transform: translateX(var(--sw-space-0-5));
+    transform: translateX(var(--sw-nudge));
   }
 }
 
