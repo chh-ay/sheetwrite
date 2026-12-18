@@ -165,7 +165,7 @@ impl RelatedFixture {
     }
 
     fn install(&mut self, value_field: usize, aggregations: &[u32]) {
-        let payload = PivotPayload {
+        let flat = PivotPayload {
             source: self.flat,
             last_row: self.keys.len(),
             last_col: 3,
@@ -174,20 +174,22 @@ impl RelatedFixture {
             value_field,
             aggregations,
             ..PivotPayload::default()
-        }
-        .numbers();
+        };
+        let payload = flat.numbers();
         assert!(
             self.store
                 .set_pivots(self.flat_output, &payload, vec!["flat".into()]),
             "the flat pivot installs"
         );
 
-        // Model source: kind 3, base table, field count, then table/column pairs.
-        let mut model = payload;
-        model.splice(
-            1..7,
-            [3.0, 1.0, 4.0, 2.0, 3.0, 4.0, 5.0, 1.0, 6.0, 1.0, 7.0],
-        );
+        let model = PivotPayload {
+            model: Some(ModelSource {
+                table: 1,
+                fields: &[(2, 3), (4, 5), (1, 6), (1, 7)],
+            }),
+            ..flat
+        }
+        .numbers();
         assert!(
             self.store.set_pivots(
                 self.model_output,
@@ -317,10 +319,11 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
     fixture.assert_equal();
 
     // Malformed field indices must not access memory outside the virtual source.
-    let payload = PivotPayload {
-        source: fixture.flat,
-        last_row: 31,
-        last_col: 3,
+    let model = PivotPayload {
+        model: Some(ModelSource {
+            table: 1,
+            fields: &[(2, 3)],
+        }),
         anchor: (1, 0),
         rows: &[0],
         value_field: 2,
@@ -328,8 +331,6 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
         ..PivotPayload::default()
     }
     .numbers();
-    let mut model = payload;
-    model.splice(1..7, [3.0, 1.0, 1.0, 2.0, 3.0]);
     assert!(fixture.store.set_pivots(
         fixture.regions,
         &model,
@@ -346,10 +347,11 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
 #[test]
 fn related_pivot_output_over_a_related_table_spills() {
     let mut fixture = RelatedFixture::new(31);
-    let payload = PivotPayload {
-        source: fixture.flat,
-        last_row: 31,
-        last_col: 3,
+    let model = PivotPayload {
+        model: Some(ModelSource {
+            table: 1,
+            fields: &[(2, 3), (4, 5)],
+        }),
         anchor: (2, 1),
         rows: &[0],
         value_field: 1,
@@ -357,8 +359,6 @@ fn related_pivot_output_over_a_related_table_spills() {
         ..PivotPayload::default()
     }
     .numbers();
-    let mut model = payload;
-    model.splice(1..7, [3.0, 1.0, 2.0, 2.0, 3.0, 4.0, 5.0]);
     let strings = ["related", "orders", "regions", "name", "orders", "amount"];
     assert!(fixture
         .store

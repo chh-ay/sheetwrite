@@ -243,7 +243,6 @@ fn bessel_functions() {
     ]);
 }
 
-/// The CONVERT examples.
 #[cfg(feature = "analysis")]
 #[test]
 fn convert_function() {

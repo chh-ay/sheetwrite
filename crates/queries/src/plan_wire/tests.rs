@@ -1,10 +1,5 @@
 //! Malformed plan lanes must fail as definitions or limits, never as panics or partial plans.
 
-#![allow(
-    clippy::indexing_slicing,
-    reason = "a fixture index past the end fails the test, which is what it should do"
-)]
-
 use super::*;
 use crate::buffers::TextParts;
 use crate::plan::ColumnType;
@@ -91,6 +86,10 @@ const EVERY_STEP: [u32; 49] = [
 ];
 
 #[test]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a fixture index past the end fails the test"
+)]
 fn every_step_kind_decodes_from_typed_lanes() {
     let plan = decode(&EVERY_STEP, &[2.5], &STRINGS).unwrap();
 

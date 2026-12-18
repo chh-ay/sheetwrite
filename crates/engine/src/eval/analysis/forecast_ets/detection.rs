@@ -159,7 +159,6 @@ fn detrended(values: &[f64]) -> Detrended {
     }
 }
 
-/// A complex number as the transform uses it.
 #[derive(Clone, Copy, Debug)]
 struct Complex {
     real: f64,
@@ -457,7 +456,6 @@ struct Point {
     value: f64,
 }
 
-/// A least-squares line.
 #[derive(Clone, Copy, Debug)]
 struct Line {
     slope: f64,
@@ -502,7 +500,6 @@ fn rises_then_falls(left: &[Point], right: &[Point]) -> bool {
     fitted_line(left).slope > 0.0 && fitted_line(right).slope < 0.0
 }
 
-/// The lags searched for a candidate period.
 #[derive(Clone, Copy, Debug)]
 struct LagRange {
     low: usize,

@@ -464,7 +464,6 @@ fn condition(expression: &Expr, schema: &Schema) -> Outcome<Predicate> {
     predicate(body, schema)
 }
 
-/// The engine join kind for an M `JoinKind.*` name.
 fn join_kind(kind: &Expr) -> Outcome<JoinKind> {
     let Expr::Identifier(name) = kind else {
         return fail("step", "Table.Join");

@@ -647,9 +647,7 @@ mod tests {
         "=LET(x,C3+1,x*2)",
         "=LET(x,2,y,x*3,SUM(A1:A3)*y)",
         "=LET(total,A1+A2+A3,total*total)",
-        // Aggregates.
         "=LET(s,SUM(A1:A3),a,AVERAGE(A1:A3),c,COUNTIF(A1:A3,\">1\"),s*a+c)",
-        // Rounding and maths, and calls over earlier bindings.
         "=LET(r,ROUND(A2/3,2),m,MOD(A3,2),r+m)",
         "=LET(x,A1*2,y,ROUND(x/3,2),z,MAX(x,y),x+y+z)",
         "=LET(x,ROUND(A1,0)*2+LEN(B2),x*x)",
@@ -659,13 +657,10 @@ mod tests {
         "=LET(v,XLOOKUP(2,A1:A3,A1:C3),v)",
         "=LET(v,XLOOKUP(2,A1:A3,A1:C3),SUM(v))",
         "=LET(v,VLOOKUP(3,A1:C3,1,FALSE),m,MATCH(2,A1:A3,0),v+m)",
-        // Conditionals.
         "=LET(c,IF(A1>1,A2,A3),e,IFERROR(1/0,7),c+e)",
-        // Text.
         "=LET(n,LEN(B1),t,TEXT(A3,\"0.0\"),j,CONCAT(B1,B2),n&t&j)",
         // A volatile binding is evaluated once per evaluation of its LET.
         "=LET(r,RAND(),r-r)",
-        // Errors.
         "=LET(e,SQRT(-1),IFERROR(e,5)+ISERROR(e))",
         "=LET(e,1/0,n,ROUND(e,1),IFERROR(n,3))",
         // Bindings used where arrays are evaluated.

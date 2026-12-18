@@ -15,7 +15,6 @@ struct LetBinding<'a> {
     expression: &'a Ast,
     /// How many earlier bindings its expression can see.
     visible: usize,
-    /// The slot its value is kept in.
     slot: u32,
     /// How many LAMBDAs enclose it inside the expansion.
     bound_in: u16,
@@ -29,15 +28,12 @@ struct LetExpansion<'a> {
     next_slot: u32,
 }
 
-/// A LET call expanded into one expression tree.
 pub(super) struct ExpandedLet {
     /// The tree, where every binding use carries the slot its value is kept in.
     pub(super) ast: Ast,
-    /// How many slots the tree holds.
     pub(super) slots: u32,
 }
 
-/// Expands a LET call into one expression tree.
 pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
     let mut expansion = LetExpansion::with_capacity(arguments.len().div_euclid(2))?;
     let ast = expansion.expand_args(arguments, 0)?;
@@ -232,7 +228,6 @@ impl<'a> LetExpansion<'a> {
             .collect()
     }
 
-    /// `ast` with each child expanded.
     fn expand_children(&mut self, ast: &'a Ast, lambdas: u16) -> Result<Ast, FormulaError> {
         Ok(match ast {
             // The body sits one LAMBDA deeper; the expansion is this tree's own

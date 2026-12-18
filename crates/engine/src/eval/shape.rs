@@ -13,7 +13,6 @@ pub(in crate::eval) struct ArrayShape {
 }
 
 impl ArrayShape {
-    /// The shape of a single value.
     pub(in crate::eval) const CELL: Self = Self {
         rows: 1,
         columns: 1,
@@ -31,7 +30,6 @@ impl ArrayShape {
     }
 }
 
-/// The rows and columns of an array or an area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::eval) struct Extent {
     pub(in crate::eval) rows: usize,
@@ -39,7 +37,6 @@ pub(in crate::eval) struct Extent {
 }
 
 impl Extent {
-    /// The extent of a single value.
     pub(in crate::eval) const CELL: Self = Self {
         rows: 1,
         columns: 1,

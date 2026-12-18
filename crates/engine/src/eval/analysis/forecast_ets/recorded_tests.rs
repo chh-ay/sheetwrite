@@ -5,11 +5,16 @@
 //! returns it.
 
 use crate::store::CellStore;
-use crate::tests::support::{assert_formulas, write_cells};
-
+use crate::tests::support::{formula_mismatches, write_cells};
 /// Runs `cases` in column D beside `timeline` in column A and `values` in
 /// column B, with column C blank and room for a case to spill.
 pub(super) fn assert_series(timeline: &[&str], values: &[&str], cases: &[(&str, &str)]) {
+    let mismatches = series_mismatches(timeline, values, cases);
+    assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
+}
+
+/// What [`assert_series`] reports for `cases`, one line per mismatch.
+fn series_mismatches(timeline: &[&str], values: &[&str], cases: &[(&str, &str)]) -> Vec<String> {
     const CASE_COLUMN: usize = 3;
     const SPILL_ROOM: usize = 3;
     let rows: Vec<[&str; 2]> = timeline
@@ -21,7 +26,47 @@ pub(super) fn assert_series(timeline: &[&str], values: &[&str], cases: &[(&str, 
     let mut store = CellStore::new();
     let sheet = store.add_sheet(CASE_COLUMN + SPILL_ROOM, data.len().max(cases.len()));
     write_cells(&mut store, sheet, &data);
-    assert_formulas(&mut store, sheet, CASE_COLUMN, cases);
+    formula_mismatches(&mut store, sheet, CASE_COLUMN, cases)
+}
+
+pub(super) enum Timeline {
+    Cells(&'static [&'static str]),
+    /// 1 to the number of values.
+    OneTo,
+}
+
+/// One row of a series table: a series and the formulas run beside it, with
+/// the text Excel shows for each.
+pub(super) struct SeriesCase {
+    pub(super) name: &'static str,
+    pub(super) timeline: Timeline,
+    pub(super) values: &'static [&'static str],
+    pub(super) cases: &'static [(&'static str, &'static str)],
+}
+
+/// Runs every row of `rows` as [`assert_series`] does and reports every
+/// mismatch at once, each after its row's name.
+pub(super) fn assert_series_table(rows: &[SeriesCase]) {
+    let mismatches: Vec<String> = rows
+        .iter()
+        .flat_map(|row| {
+            let numbered: Vec<String>;
+            let timeline: Vec<&str> = match row.timeline {
+                Timeline::Cells(cells) => cells.to_vec(),
+                Timeline::OneTo => {
+                    numbered = (1..=row.values.len())
+                        .map(|position| position.to_string())
+                        .collect();
+                    numbered.iter().map(String::as_str).collect()
+                }
+            };
+            series_mismatches(&timeline, row.values, row.cases)
+                .into_iter()
+                .map(|mismatch| format!("{}: {mismatch}", row.name))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
 }
 
 /// The timeline 1 to 13.
@@ -94,7 +139,6 @@ const EVEN_NUMBERS: [&str; 13] = [
     "2", "4", "6", "8", "10", "12", "14", "16", "18", "20", "22", "24", "26",
 ];
 
-/// The timeline 1 to 30.
 const ONE_TO_30: [&str; 30] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
     "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30",
@@ -143,13 +187,13 @@ const AIRLINE: [&str; 57] = [
     "3781168",
 ];
 
-/// A straight line, 10 to 34 in steps of 2.
-#[test]
-fn linear_series() {
-    assert_series(
-        &ONE_TO_13,
-        &LINEAR,
-        &[
+/// Every recorded series, with the formulas Excel computed on it.
+const RECORDED: &[SeriesCase] = &[
+    SeriesCase {
+        name: "linear_series",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &LINEAR,
+        cases: &[
             ("=FORECAST.ETS(14,B1:B13,A1:A13)", "36"),
             ("=FORECAST.ETS(16,B1:B13,A1:A13)", "40"),
             ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13)", "0"),
@@ -170,16 +214,12 @@ fn linear_series() {
             ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "36"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "36"),
         ],
-    );
-}
-
-/// The constant 5.
-#[test]
-fn constant_series() {
-    assert_series(
-        &ONE_TO_13,
-        &CONSTANT,
-        &[
+    },
+    SeriesCase {
+        name: "constant_series",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &CONSTANT,
+        cases: &[
             ("=FORECAST.ETS(14,B1:B13,A1:A13)", "5"),
             ("=FORECAST.ETS(16,B1:B13,A1:A13)", "5"),
             ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13)", "0"),
@@ -200,16 +240,12 @@ fn constant_series() {
             ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "5"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "5"),
         ],
-    );
-}
-
-/// A rising season of four.
-#[test]
-fn season_of_four() {
-    assert_series(
-        &ONE_TO_13,
-        &SEASON_OF_FOUR,
-        &[
+    },
+    SeriesCase {
+        name: "season_of_four",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &SEASON_OF_FOUR,
+        cases: &[
             ("=FORECAST.ETS(14,B1:B13,A1:A13)", "18.444672130041614"),
             ("=FORECAST.ETS(16,B1:B13,A1:A13)", "19.332352095542966"),
             (
@@ -233,16 +269,12 @@ fn season_of_four() {
             ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "20"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "15.917203970037088"),
         ],
-    );
-}
-
-/// The noisy series: forecasts, intervals and statistics.
-#[test]
-fn noisy_series() {
-    assert_series(
-        &ONE_TO_13,
-        &NOISY,
-        &[
+    },
+    SeriesCase {
+        name: "noisy_series",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS(14,B1:B13,A1:A13)", "13.799388542229378"),
             ("=FORECAST.ETS(16,B1:B13,A1:A13)", "14.87821254467215"),
             (
@@ -266,17 +298,14 @@ fn noisy_series() {
             ("=FORECAST.ETS(14,B1:B13,A1:A13,4)", "13.597933668016475"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,0)", "11.361884635608263"),
         ],
-    );
-}
-
-/// The noisy series under each seasonality, completion, aggregation,
-/// statistic and confidence argument.
-#[test]
-fn noisy_series_arguments() {
-    assert_series(
-        &ONE_TO_13,
-        &NOISY,
-        &[
+    },
+    // The noisy series under each seasonality, completion, aggregation, statistic and
+    // confidence argument.
+    SeriesCase {
+        name: "noisy_series_arguments",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS({14,15},B1:B13,A1:A13)", "13.799388542229378"),
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,{0,4})",
@@ -304,17 +333,14 @@ fn noisy_series_arguments() {
             ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13,-0.1)", "#NUM!"),
             ("=FORECAST.ETS.CONFINT(14,B1:B13,A1:A13,C1)", "0"),
         ],
-    );
-}
-
-/// The noisy series at targets inside, between and after its steps, on
-/// short and mismatched ranges, and spilling arrays.
-#[test]
-fn noisy_series_targets() {
-    assert_series(
-        &ONE_TO_13,
-        &NOISY,
-        &[
+    },
+    // The noisy series at targets inside, between and after its steps, on short and
+    // mismatched ranges, and spilling arrays.
+    SeriesCase {
+        name: "noisy_series_targets",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS.CONFINT(13,B1:B13,A1:A13)", "#NUM!"),
             (
                 "=FORECAST.ETS.CONFINT(13.5,B1:B13,A1:A13)",
@@ -349,31 +375,24 @@ fn noisy_series_targets() {
                 "0.25",
             ),
         ],
-    );
-}
-
-/// The season of four with its fifth value blank.
-#[test]
-fn season_of_four_with_a_blank() {
-    assert_series(
-        &ONE_TO_13,
-        &SEASON_OF_FOUR_WITH_A_BLANK,
-        &[
+    },
+    SeriesCase {
+        name: "season_of_four_with_a_blank",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &SEASON_OF_FOUR_WITH_A_BLANK,
+        cases: &[
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1)", "15.664154546482365"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1,0)", "21.585637815471248"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13)", "15.664154546482365"),
             ("=FORECAST.ETS.SEASONALITY(B1:B13,A1:A13)", "0"),
         ],
-    );
-}
-
-/// The noisy series with its last two values on one date, for each aggregation.
-#[test]
-fn duplicate_last_date() {
-    assert_series(
-        &LAST_DATE_TWICE,
-        &NOISY,
-        &[
+    },
+    // The noisy series with its last two values on one date, for each aggregation.
+    SeriesCase {
+        name: "duplicate_last_date",
+        timeline: Timeline::Cells(&LAST_DATE_TWICE),
+        values: &NOISY,
+        cases: &[
             (
                 "=FORECAST.ETS(14,B1:B13,A1:A13,1,1,1)",
                 "12.873712216594445",
@@ -402,92 +421,62 @@ fn duplicate_last_date() {
             // the last point along the starting trend.
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1,1,7)", "23.82167832167832"),
         ],
-    );
-}
-
-/// The noisy series with an error for its third value.
-#[test]
-fn error_value() {
-    assert_series(
-        &ONE_TO_13,
-        &VALUE_ERROR,
-        &[("=FORECAST.ETS(14,B1:B13,A1:A13)", "#DIV/0!")],
-    );
-}
-
-/// The noisy series with text for its third value.
-#[test]
-fn text_value() {
-    assert_series(
-        &ONE_TO_13,
-        &TEXT_VALUE,
-        &[
+    },
+    SeriesCase {
+        name: "error_value",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &VALUE_ERROR,
+        cases: &[("=FORECAST.ETS(14,B1:B13,A1:A13)", "#DIV/0!")],
+    },
+    SeriesCase {
+        name: "text_value",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &TEXT_VALUE,
+        cases: &[
             ("=FORECAST.ETS(14,B1:B13,A1:A13)", "13.72670566512214"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1,1,3)", "1"),
         ],
-    );
-}
-
-/// The noisy series with TRUE for its third value.
-#[test]
-fn logical_value() {
-    assert_series(
-        &ONE_TO_13,
-        &LOGICAL_VALUE,
-        &[("=FORECAST.ETS(14,B1:B13,A1:A13)", "13.72670566512214")],
-    );
-}
-
-/// The noisy series with its first two dates swapped.
-#[test]
-fn unsorted_timeline() {
-    assert_series(
-        &SWAPPED_DATES,
-        &NOISY,
-        &[("=FORECAST.ETS(14,B1:B13,A1:A13)", "13.863137946235806")],
-    );
-}
-
-/// The noisy series with step 7 missing from its timeline.
-#[test]
-fn missing_step() {
-    assert_series(
-        &SKIPS_SEVEN,
-        &NOISY,
-        &[
+    },
+    SeriesCase {
+        name: "logical_value",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &LOGICAL_VALUE,
+        cases: &[("=FORECAST.ETS(14,B1:B13,A1:A13)", "13.72670566512214")],
+    },
+    SeriesCase {
+        name: "unsorted_timeline",
+        timeline: Timeline::Cells(&SWAPPED_DATES),
+        values: &NOISY,
+        cases: &[("=FORECAST.ETS(14,B1:B13,A1:A13)", "13.863137946235806")],
+    },
+    SeriesCase {
+        name: "missing_step",
+        timeline: Timeline::Cells(&SKIPS_SEVEN),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS(15,B1:B13,A1:A13)", "13.786763289761652"),
             ("=FORECAST.ETS(15,B1:B13,A1:A13,1,0)", "12.929679236822828"),
         ],
-    );
-}
-
-/// The noisy series on a timeline too irregular to fill.
-#[test]
-fn irregular_timeline() {
-    assert_series(
-        &IRREGULAR_DATES,
-        &NOISY,
-        &[("=FORECAST.ETS(30,B1:B13,A1:A13)", "#NUM!")],
-    );
-}
-
-/// The noisy series on a timeline in steps of 2.
-#[test]
-fn step_of_two() {
-    assert_series(
-        &EVEN_NUMBERS,
-        &NOISY,
-        &[("=FORECAST.ETS.STAT(B1:B13,A1:A13,8)", "2")],
-    );
-}
-
-/// Thirty points with a season of 6 and noise.
-#[test]
-fn thirty_points() {
-    assert_series(
-        &ONE_TO_30,
-        &THIRTY_POINTS,
-        &[
+    },
+    // The noisy series on a timeline too irregular to fill.
+    SeriesCase {
+        name: "irregular_timeline",
+        timeline: Timeline::Cells(&IRREGULAR_DATES),
+        values: &NOISY,
+        cases: &[("=FORECAST.ETS(30,B1:B13,A1:A13)", "#NUM!")],
+    },
+    SeriesCase {
+        name: "step_of_two",
+        timeline: Timeline::Cells(&EVEN_NUMBERS),
+        values: &NOISY,
+        cases: &[("=FORECAST.ETS.STAT(B1:B13,A1:A13,8)", "2")],
+    },
+    // Thirty points with a season of 6 and noise.
+    SeriesCase {
+        name: "thirty_points",
+        timeline: Timeline::Cells(&ONE_TO_30),
+        values: &THIRTY_POINTS,
+        cases: &[
             ("=FORECAST.ETS(31,B1:B30,A1:A30)", "78.83826349453415"),
             ("=FORECAST.ETS(36,B1:B30,A1:A30)", "74.76733947810168"),
             (
@@ -506,16 +495,13 @@ fn thirty_points() {
             ("=FORECAST.ETS(31,B1:B30,A1:A30,6)", "78.7612979777302"),
             ("=FORECAST.ETS(31,B1:B30,A1:A30,12)", "79.06866694953213"),
         ],
-    );
-}
-
-/// Two years of monthly values on first-of-month dates.
-#[test]
-fn monthly_dates() {
-    assert_series(
-        &MONTH_STARTS,
-        &MONTHLY,
-        &[
+    },
+    // Two years of monthly values on first-of-month dates.
+    SeriesCase {
+        name: "monthly_dates",
+        timeline: Timeline::Cells(&MONTH_STARTS),
+        values: &MONTHLY,
+        cases: &[
             ("=FORECAST.ETS(45658,B1:B24,A1:A24)", "159.9887095173321"),
             ("=FORECAST.ETS(45717,B1:B24,A1:A24)", "147.05598398822178"),
             ("=FORECAST.ETS(45672,B1:B24,A1:A24)", "157.8616852245057"),
@@ -528,19 +514,15 @@ fn monthly_dates() {
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,1)", "0.126"),
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,7)", "1.2870029784145052"),
         ],
-    );
-}
-
-/// Microsoft's sample workbook: 57 months of airline passengers. Its late
-/// trend is unsteady, so Excel forecasts from the last point along the
-/// starting trend and shows β = 0.001. These are its forecasts and
-/// intervals from October 2013 to March 2014.
-#[test]
-fn airline_sample_first_half_year() {
-    assert_series(
-        &AIRLINE_MONTHS,
-        &AIRLINE,
-        &[
+    },
+    // Microsoft's sample workbook: 57 months of airline passengers. Its late trend is
+    // unsteady, so Excel forecasts from the last point along the starting trend and shows
+    // β = 0.001. These are its forecasts and intervals from October 2013 to March 2014.
+    SeriesCase {
+        name: "airline_sample_first_half_year",
+        timeline: Timeline::Cells(&AIRLINE_MONTHS),
+        values: &AIRLINE,
+        cases: &[
             ("=FORECAST.ETS(41548,B1:B57,A1:A57)", "3858196.3569040108"),
             (
                 "=FORECAST.ETS.CONFINT(41548,B1:B57,A1:A57)",
@@ -572,17 +554,13 @@ fn airline_sample_first_half_year() {
                 "186731.03187402512",
             ),
         ],
-    );
-}
-
-/// The airline sample's forecasts and intervals from April to September
-/// 2014.
-#[test]
-fn airline_sample_second_half_year() {
-    assert_series(
-        &AIRLINE_MONTHS,
-        &AIRLINE,
-        &[
+    },
+    // The airline sample's forecasts and intervals from April to September 2014.
+    SeriesCase {
+        name: "airline_sample_second_half_year",
+        timeline: Timeline::Cells(&AIRLINE_MONTHS),
+        values: &AIRLINE,
+        cases: &[
             ("=FORECAST.ETS(41730,B1:B57,A1:A57)", "3666432.117738775"),
             (
                 "=FORECAST.ETS.CONFINT(41730,B1:B57,A1:A57)",
@@ -614,16 +592,12 @@ fn airline_sample_second_half_year() {
                 "213356.51577996762",
             ),
         ],
-    );
-}
-
-/// The airline sample's statistics.
-#[test]
-fn airline_sample_statistics() {
-    assert_series(
-        &AIRLINE_MONTHS,
-        &AIRLINE,
-        &[
+    },
+    SeriesCase {
+        name: "airline_sample_statistics",
+        timeline: Timeline::Cells(&AIRLINE_MONTHS),
+        values: &AIRLINE,
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B57,A1:A57,1)", "0.251"),
             ("=FORECAST.ETS.STAT(B1:B57,A1:A57,2)", "0.001"),
             ("=FORECAST.ETS.STAT(B1:B57,A1:A57,3)", "0.001"),
@@ -637,5 +611,10 @@ fn airline_sample_statistics() {
             ("=FORECAST.ETS.STAT(B1:B57,A1:A57,8)", "31"),
             ("=FORECAST.ETS.SEASONALITY(B1:B57,A1:A57)", "12"),
         ],
-    );
+    },
+];
+
+#[test]
+fn recorded_series_match_excel() {
+    assert_series_table(RECORDED);
 }

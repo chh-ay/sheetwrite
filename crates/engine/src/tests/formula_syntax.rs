@@ -7,7 +7,6 @@ use crate::sheet_handle::SheetHandle;
 
 const SHEET: SheetHandle = SheetHandle::from_raw(0);
 
-#[expect(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn round_trip(source: &str) -> String {
     let ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
     let written = serialize(&ast);
@@ -15,14 +14,12 @@ fn round_trip(source: &str) -> String {
     written
 }
 
-#[expect(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn after_row_edit(source: &str, at: u32, delta: i64) -> String {
     let mut ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
     shift_rows(&mut ast, at, delta, SHEET, SHEET);
     serialize(&ast)
 }
 
-#[expect(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn after_col_edit(source: &str, at: u32, delta: i64) -> String {
     let mut ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
     shift_cols(&mut ast, at, delta, SHEET, SHEET);
@@ -90,7 +87,7 @@ fn an_at_sign_takes_the_operand_after_it() {
 }
 
 /// `:` between references that are not the two ends of one written range,
-/// and the trim references `:.`, `.:` and `.:.`, as Excel 16.0.20625 reads
+/// and the trim references `:.`, `.:` and `.:.`, as Excel reads
 /// and writes them. A written range's two ends are one operand, ordered
 /// top-left first, so `A5:A4:A3:A2` is `A4:A5:A2:A3`.
 #[test]

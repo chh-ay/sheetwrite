@@ -182,7 +182,6 @@ impl Series {
     }
 }
 
-/// A whole number of steps as a double.
 fn steps_as_number(steps: i64) -> FormulaResult<f64> {
     let narrow = i32::try_from(steps).map_err(|_too_many| FormulaError::Num)?;
     Ok(f64::from(narrow))
@@ -309,7 +308,6 @@ fn month_number(serial: f64) -> Option<i64> {
 
 /// Dates a whole number of calendar months apart.
 struct MonthSteps {
-    /// The months per step.
     months: i64,
     /// Each date's [`month_number`].
     numbers: Vec<i64>,
