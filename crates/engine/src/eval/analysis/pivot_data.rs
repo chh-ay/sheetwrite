@@ -9,6 +9,7 @@ use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
+use super::super::lift::ValueArgs;
 use super::super::matrix::range_from_ast;
 use super::super::value::text_from_value;
 use super::super::{EvalAt, EvalPass, EvalResult};
@@ -36,6 +37,11 @@ pub(crate) fn ast_calls_pivot_data(ast: &Ast, names: NameScope<'_>) -> bool {
 const FIXED_ARGUMENTS: usize = 2;
 /// Excel takes at most 126 field and item pairs.
 const MAX_PAIRS: usize = 126;
+/// Every argument but the pivot reference takes one value, so an array or a
+/// range of data fields, fields or items gives one value for each element:
+/// `GETPIVOTDATA("Sales",A3,"Region",{"East","West"})` returns both regions'
+/// sales side by side (verified in Excel 16.0.20625).
+pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::ALL.without(1);
 
 pub(crate) fn evaluate_ast(
     store: &CellStore,
@@ -85,8 +91,9 @@ fn pivot_data(
     let (pairs, _) = arguments[FIXED_ARGUMENTS..].as_chunks::<2>();
     for [field_ast, item_ast] in pairs {
         let field = text(field_ast, pass)?;
+        // An error, a union included, names no item (verified in Excel 16.0.20625).
         let item = match store.eval_ast(item_ast, sheet, pass, depth + 1) {
-            Value::Error(error) => return Err(error),
+            Value::Error(_) => return Err(FormulaError::Ref),
             item @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => item,
         };
         items.push((field, item));

@@ -48,6 +48,20 @@ fn getpivotdata_reads_the_value_cell_of_the_named_items() {
             "=GETPIVOTDATA(\"Sales\",Output!A1,\"Quarter\",2,\"Region\",1)",
             16.0,
         ),
+        // A list of items gives one value for each: 36 + 42.
+        (
+            "=SUM(GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",{0,1}))",
+            78.0,
+        ),
+        (
+            "=SUM(GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",{0;1},\"Quarter\",{0,1,2}))",
+            78.0,
+        ),
+        ("=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",\"1\")", 36.0),
+        (
+            "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",1,\"region\",\"1\")",
+            36.0,
+        ),
         // A date item is its serial: 1900-01-02 is 2, so quarter 2 is
         // 2 + 5 + 8 + 11.
         (
@@ -65,6 +79,23 @@ fn getpivotdata_reads_the_value_cell_of_the_named_items() {
     }
 }
 
+/// Moves rows 6 and 12, the only ones in region 0 and quarter 0, to quarter
+/// 1, so the pivot shows that pair with an empty value cell.
+#[test]
+fn getpivotdata_reads_an_empty_value_cell_as_0() {
+    let (mut store, source, _, report) = pivot_data_fixture();
+    for row in [6, 12] {
+        store.set_number(source, row, QUARTER, 1.0, 0);
+    }
+    store.recompute(source);
+    let cell = report_cell(
+        &mut store,
+        report,
+        "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",0,\"Quarter\",0)",
+    );
+    assert_eq!((cell.string(), cell.num()), (None, 0.0));
+}
+
 /// Microsoft's page: a pivot reference that holds no pivot, an item or
 /// field the pivot does not show, and an unknown data field are `#REF!`.
 #[test]
@@ -77,6 +108,13 @@ fn getpivotdata_shows_ref_for_what_the_pivot_does_not_show() {
         "=GETPIVOTDATA(\"Units\",Output!A1)",
         "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",7)",
         "=GETPIVOTDATA(\"Sales\",Output!A1,\"Sales\",1)",
+        "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",\"1.0\")",
+        "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",\" 1\")",
+        "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",TRUE)",
+        "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",1/0)",
+        "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",(Output!A1,Output!A2))",
+        "=GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",1,\"Region\",0)",
+        "=INDEX(GETPIVOTDATA(\"Sales\",Output!A1,\"Region\",{0,1},\"Quarter\",{0,1,2}),1,3)",
     ] {
         assert_eq!(
             report_cell(&mut store, report, formula).string().as_deref(),

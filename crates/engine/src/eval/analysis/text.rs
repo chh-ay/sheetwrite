@@ -12,6 +12,7 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::shape::ArrayShape;
+use super::super::text::limited_text;
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
@@ -505,7 +506,7 @@ fn to_text(
             &context.scalar(arguments, 0, Value::Blank),
             strict,
         )?;
-        return text_value(output);
+        return written_text(output);
     }
     let matrix = array_to_text_source(context, &arguments[0])?;
     let mut output = String::new();
@@ -526,15 +527,23 @@ fn to_text(
                 &matrix.values[row * matrix.columns + column],
                 strict,
             )?;
+            // Past this many bytes the text is past Excel's limit already.
             if output.len() > MAX_TEXT_BYTES {
-                return Err(FormulaError::Value);
+                return Err(FormulaError::Calc);
             }
         }
     }
     if strict {
         output.push('}');
     }
-    text_value(output)
+    written_text(output)
+}
+
+/// The text VALUETOTEXT or ARRAYTOTEXT writes, `#CALC!` past Excel's longest
+/// text ([`limited_text`]).
+fn written_text(text: String) -> Result<Value, FormulaError> {
+    super::super::preview_limits::text(text.len())?;
+    Ok(limited_text(text, FormulaError::Calc))
 }
 
 /// The values ARRAYTOTEXT writes. A single value, or a single cell, gives

@@ -10,6 +10,64 @@ use super::wildcard::Wildcard;
 
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SEARCH_STEPS: usize = 4_000_000;
+/// The longest text a function returns in Excel, in UTF-16 units: an emoji
+/// counts two (verified in Excel 16.0.20625).
+const MAX_RESULT_UNITS: usize = 32_767;
+
+/// Text longer than this many UTF-16 units is long text to Excel's older
+/// functions: REPT refuses it as its text, TYPE says 64, ERROR.TYPE 3, and N
+/// and T return `#VALUE!` for it (verified in Excel 16.0.20625).
+const MAX_SHORT_TEXT_UNITS: usize = 255;
+
+/// Whether `text` is long text ([`MAX_SHORT_TEXT_UNITS`]).
+pub(super) fn is_long_text(text: &str) -> bool {
+    text.len() > MAX_SHORT_TEXT_UNITS && text.encode_utf16().count() > MAX_SHORT_TEXT_UNITS
+}
+
+/// Whether `text` is longer than Excel's longest text result. Text of no
+/// more bytes than that fits, since no character takes fewer UTF-8 bytes
+/// than UTF-16 units, so only a long text is counted.
+fn exceeds_text_limit(text: &str) -> bool {
+    text.len() > MAX_RESULT_UNITS && text.encode_utf16().count() > MAX_RESULT_UNITS
+}
+
+/// `text` as a result, or `error` when it is longer than Excel's longest
+/// text result: REPT, SUBSTITUTE and REPLACE return `#VALUE!`, CONCAT,
+/// TEXTJOIN, VALUETOTEXT and ARRAYTOTEXT `#CALC!` (verified in Excel
+/// 16.0.20625).
+pub(super) fn limited_text(text: String, error: FormulaError) -> Value {
+    if exceeds_text_limit(&text) {
+        Value::Error(error)
+    } else {
+        Value::text(text)
+    }
+}
+
+/// `text` cut to Excel's longest text result, as `&` and CONCATENATE cut
+/// theirs (verified in Excel 16.0.20625). Inline: every `&` asks.
+#[inline]
+pub(super) fn truncated_text(text: String) -> Value {
+    if text.len() > MAX_RESULT_UNITS {
+        return cut_text(text);
+    }
+    Value::text(text)
+}
+
+/// The first [`MAX_RESULT_UNITS`] UTF-16 units of `text`, whole characters.
+#[cold]
+#[inline(never)]
+fn cut_text(mut text: String) -> Value {
+    let mut units = 0;
+    let end = text
+        .char_indices()
+        .find(|(_, character)| {
+            units += character.len_utf16();
+            units > MAX_RESULT_UNITS
+        })
+        .map_or(text.len(), |(offset, _)| offset);
+    text.truncate(end);
+    Value::text(text)
+}
 
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -23,7 +81,11 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Left => left_right(values, false),
         Func::Right => left_right(values, true),
         Func::Mid => mid(values),
-        Func::Concat | Func::Concatenate => concat(values),
+        Func::Concat => match concat(values) {
+            Ok(text) => limited_text(text, FormulaError::Calc),
+            Err(error) => Value::Error(error),
+        },
+        Func::Concatenate => concat(values).map_or_else(Value::Error, truncated_text),
         Func::Upper => unary_text(values, |text| change_case(text, true)),
         Func::Lower => unary_text(values, |text| change_case(text, false)),
         // Excel's TRIM removes only the space character (U+0020); line feeds,
@@ -236,21 +298,15 @@ fn code_point_suffix(text: &str, count: usize) -> usize {
         .map_or(0, |(offset, _)| offset)
 }
 
-fn concat(values: &FuncAccumulator) -> Value {
+fn concat(values: &FuncAccumulator) -> Result<String, FormulaError> {
     if values.arg_count() == 0 {
-        return Value::Error(FormulaError::Value);
+        return Err(FormulaError::Value);
     }
     let mut output = String::new();
     for entry in values.entries() {
-        let text = match text_from_value(&entry.value) {
-            Ok(text) => text,
-            Err(error) => return Value::Error(error),
-        };
-        if let Err(error) = checked_push(&mut output, &text) {
-            return Value::Error(error);
-        }
+        checked_push(&mut output, &text_from_value(&entry.value)?)?;
     }
-    Value::text(output)
+    Ok(output)
 }
 
 /// The longest text TEXT returns, in UTF-16 units; a longer result is
@@ -318,7 +374,7 @@ fn text_join(values: &FuncAccumulator) -> Value {
         }
         wrote = true;
     }
-    Value::text(output)
+    limited_text(output, FormulaError::Calc)
 }
 
 fn substitute(values: &FuncAccumulator) -> Value {
@@ -370,7 +426,7 @@ fn substitute(values: &FuncAccumulator) -> Value {
     if let Err(error) = checked_push(&mut output, &text[cursor..]) {
         return Value::Error(error);
     }
-    Value::text(output)
+    limited_text(output, FormulaError::Value)
 }
 
 fn replace(values: &FuncAccumulator) -> Value {
@@ -409,7 +465,7 @@ fn replace(values: &FuncAccumulator) -> Value {
     {
         return Value::Error(error);
     }
-    Value::text(output)
+    limited_text(output, FormulaError::Value)
 }
 
 fn code_point_byte_offset(text: &str, index: usize) -> Option<usize> {
@@ -561,17 +617,22 @@ fn repeat(values: &FuncAccumulator) -> Value {
         Ok(_) => return Value::Error(FormulaError::Value),
         Err(error) => return Value::Error(error),
     };
+    if is_long_text(&text) {
+        return Value::Error(FormulaError::Value);
+    }
     if text.is_empty() || requested == 0 {
         return Value::text("");
     }
-    let count = match usize::try_from(requested) {
-        Ok(value) => value,
-        Err(_) => return Value::Error(FormulaError::Num),
+    // A result past Excel's longest text is #VALUE!, so the result's size
+    // is known before it is built.
+    let units = text.encode_utf16().count();
+    let Some(count) = usize::try_from(requested)
+        .ok()
+        .filter(|&count| units.saturating_mul(count) <= MAX_RESULT_UNITS)
+    else {
+        return Value::Error(FormulaError::Value);
     };
-    let length = match text.len().checked_mul(count) {
-        Some(length) if length <= MAX_TEXT_OUTPUT_BYTES => length,
-        _ => return Value::Error(FormulaError::Num),
-    };
+    let length = text.len().saturating_mul(count);
     if let Err(error) = preview_limits::text(length) {
         return Value::Error(error);
     }

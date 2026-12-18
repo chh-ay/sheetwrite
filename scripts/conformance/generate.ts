@@ -215,6 +215,7 @@ const CATEGORY_ASSERTIONS_BY_OPERATOR: Readonly<
     boundary: "AND(C1:XFD1 C1:C1048576=0,ROWS(C1:C1048576 A1:XFD1)=1)",
     "range-array": "AND(SUM(C1:C2 C1:D2)=3,ROWS(C1:C2 C1:D9)=2)",
   },
+  concatenate: { boundary: 'AND(C1&"b"="0b",LEN(REPT("a",32767)&"b")=32767)' },
   // Unary plus returns its operand unchanged: text stays text (Excel 16.0.20625).
   "unary-plus": {
     mixed: 'AND(ISTEXT(+C1),+C1="2")',
@@ -281,7 +282,29 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   ISERROR: { error: "ISERROR(1/0)=TRUE" },
   ISERR: { error: "ISERR(1/0)=TRUE" },
   ISNA: { error: "ISNA(1/0)=FALSE" },
-  TYPE: { error: "TYPE(1/0)=16" },
+  // Text past 255 UTF-16 units is long text to TYPE, ERROR.TYPE, N, T and
+  // REPT's text; past 32,767 units REPT, SUBSTITUTE and REPLACE are #VALUE!,
+  // CONCAT and TEXTJOIN #CALC!, and & and CONCATENATE cut it (Excel 16.0.20625).
+  TYPE: {
+    error: "TYPE(1/0)=16",
+    boundary: 'AND(TYPE(C1)=1,TYPE(REPT("a",255))=2,TYPE(REPT("a",256))=64)',
+  },
+  REPT: {
+    boundary:
+      'AND(REPT(C1,2)="00",ERROR.TYPE(REPT("ab",20000))=3,LEN(REPT("a",32767))=32767,ISERROR(REPT(REPT("a",256),1)))',
+  },
+  SUBSTITUTE: {
+    boundary: 'AND(SUBSTITUTE(C1,"0","x")="x",ERROR.TYPE(SUBSTITUTE(REPT("a",20000),"a","bb"))=3)',
+  },
+  REPLACE: {
+    boundary: 'AND(REPLACE(C1,1,1,"x")="x",ERROR.TYPE(REPLACE(REPT("a",32767),1,0,"b"))=3)',
+  },
+  CONCAT: { boundary: 'AND(CONCAT(C1,"b")="0b",ERROR.TYPE(CONCAT(REPT("a",32767),"b"))=14)' },
+  TEXTJOIN: {
+    boundary:
+      'AND(TEXTJOIN(",",TRUE,C1,"b")="0,b",ERROR.TYPE(TEXTJOIN(",",TRUE,REPT("a",32767),"b"))=14)',
+  },
+  CONCATENATE: { boundary: 'LEN(CONCATENATE(REPT("a",32767),"b"))=32767' },
   ISBLANK: { empty: "ISBLANK(C1)", error: "NOT(ISBLANK(1/0))" },
   ISNUMBER: { empty: "NOT(ISNUMBER(C1))", error: "NOT(ISNUMBER(1/0))" },
   ISTEXT: { error: "NOT(ISTEXT(1/0))" },
@@ -398,8 +421,14 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     "range-array": "AREAS((C1:C2,C1:C2,C1))=3",
   },
   // N and T read the top-left cell of a range: 1, which T shows as "".
-  N: { "range-array": "N(C1:C2)=1" },
-  T: { "range-array": 'T(C1:C2)=""' },
+  N: {
+    "range-array": "N(C1:C2)=1",
+    boundary: 'AND(N(C1)=0,ISERROR(N(REPT("a",256))))',
+  },
+  T: {
+    "range-array": 'T(C1:C2)=""',
+    boundary: 'AND(T(C1)="",ISERROR(T(REPT("a",256))))',
+  },
   // SEQUENCE and HYPERLINK lift over a range; each SEQUENCE element keeps
   // the top-left value of its own sequence, 1.
   SEQUENCE: { "range-array": "AND(ROWS(SEQUENCE(C1:C2,2))=2,SUM(SEQUENCE(C1:C2,2))=2)" },
@@ -435,14 +464,15 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     empty: "ISNA(FORMULATEXT(C1))",
     mixed: "ISNA(FORMULATEXT(C1))",
     error: "ISERROR(FORMULATEXT(OFFSET(A1,1/0,0)))",
-    boundary: "ISNA(FORMULATEXT(C1))",
+    // D4 is the check's own cell, which it reads without a circular reference.
+    boundary: 'AND(ISNA(FORMULATEXT(C1)),ISNUMBER(SEARCH("FORMULATEXT(D4)",FORMULATEXT(D4))))',
     "range-array": "ISNA(FORMULATEXT(C1:C2))",
   },
   ISFORMULA: {
     empty: "ISFORMULA(C1)=FALSE",
     mixed: "ISFORMULA(C1)=FALSE",
     error: "ISERROR(ISFORMULA(OFFSET(A1,1/0,0)))",
-    boundary: "ISFORMULA(C1)=FALSE",
+    boundary: "AND(ISFORMULA(C1)=FALSE,ISFORMULA(D4))",
     "range-array": "ISFORMULA(C1:C2)=FALSE",
   },
   // A LAMBDA parameter is a name: Excel refuses `LAMBDA(1/0,…)`,
@@ -458,7 +488,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   CELL: {
     empty: 'CELL("type",C1)="b"',
     mixed: 'CELL("type",C1)="l"',
-    boundary: 'CELL("contents",C1)=0',
+    boundary: 'AND(CELL("contents",C1)=0,CELL("address",D4)="$D$4")',
     "range-array": 'CELL("row",C1:C2)=1',
   },
   // A function that takes no argument has none to vary, so each category
