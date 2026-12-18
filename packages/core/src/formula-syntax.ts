@@ -7,7 +7,11 @@
 
 import { getEngine } from "./engine.js";
 import { ENGINE_KINDS, type RawKind, TOKEN_FIELDS } from "./formula-token-kinds.js";
-import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "./functions/types.js";
+import type {
+  BuiltInFunctionMetadata,
+  FormulaArgumentMetadata,
+  FormulaFunctionMetadata,
+} from "./functions/types.js";
 
 /** A problem in a formula, with the span of text it marks. */
 export interface FormulaDiagnostic {
@@ -391,6 +395,7 @@ function call_problems(
       );
     }
 
+    if ((fn as BuiltInFunctionMetadata).anyArgumentCount === true) continue;
     const count = call.empty ? 0 : call.commas + 1;
     const { min, max, pairsOffset: pairs_offset } = arity(fn.arguments);
     if (count < min) {

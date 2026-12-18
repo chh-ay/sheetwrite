@@ -439,7 +439,7 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
-    fn eval_array<T: ArrayResult>(
+    pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -528,8 +528,8 @@ impl CellStore {
                         .and_then(|shape| T::shared(shape.rows, shape.columns, values)),
                 );
             }
-            Ast::LetSlot { expression, .. } => {
-                return self.eval_array(expression, sheet, pass, depth)
+            Ast::LetSlot { slot, expression } => {
+                return self.eval_let_slot_array((*slot, expression), sheet, pass, depth)
             }
             Ast::DefinedName(id, _) => {
                 let read = self.name_scope(sheet).read(*id);
@@ -1505,7 +1505,7 @@ impl CellStore {
 /// The form an array dispatch returns, each checked against the array byte
 /// budget: a matrix for callers that read every value, a spill included, or
 /// rows of one base for a row step's argument.
-trait ArrayResult: Sized {
+pub(super) trait ArrayResult: Sized {
     /// A matrix a function computed.
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.

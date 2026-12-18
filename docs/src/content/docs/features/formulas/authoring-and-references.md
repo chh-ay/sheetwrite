@@ -280,7 +280,7 @@ Cells inside a spilled range and host-linked reference cells hold no formula. As
 
 ## Unsupported categories
 
-A formula reads no data over the network: the only download it can start is the engine's own [function family](/docs/start/engine-families/), from the page's assets, the first time it needs one. Formula evaluation runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). `RANDARRAY`, network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook.
+A formula reads no data over the network: the only download it can start is the engine's own [function family](/docs/start/engine-families/), from the page's assets, the first time it needs one. Formula evaluation runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). Network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook.
 
 Unsupported names evaluate to `#NAME?` while preserving source for snapshots and interchange. There is no compatibility shim or side-effecting fallback. [Unsupported functions](/docs/reference/formula-functions/#unsupported-functions) lists each group, why it is unsupported, and what its cells show.
 

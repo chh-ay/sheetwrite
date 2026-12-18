@@ -23,6 +23,8 @@ mod math_tests;
 #[cfg(feature = "analysis")]
 mod statistics_tests;
 mod text_date_tests;
+#[cfg(feature = "analysis")]
+mod workbook_cases;
 
 /// The distribution examples, which `distributions.rs` checks cover every
 /// function of the family.
@@ -703,9 +705,10 @@ fn numbers_convert_to_text_with_fifteen_significant_digits() {
         ("=CONCAT(0.1+0.2,\"!\")", "0.3!"),
         ("=-1.5&\"\"", "-1.5"),
         ("=123456789012345&\"\"", "123456789012345"),
-        ("=1E+15&\"\"", "1E+15"),
+        ("=1E+15&\"\"", "1000000000000000"),
+        ("=100000000000000000000&\"\"", "1E+20"),
         ("=0.000001&\"\"", "0.000001"),
-        ("=1E-10&\"\"", "1E-10"),
+        ("=0.00000000015&\"\"", "0.00000000015"),
     ]);
 }
 

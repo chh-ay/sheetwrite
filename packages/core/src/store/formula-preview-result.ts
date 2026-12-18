@@ -8,7 +8,7 @@ export type FormulaPreviewValue = number | string | boolean | null | { readonly 
 
 /** Why a formula has no preview. */
 export type FormulaPreviewUnavailable =
-  /** The formula calls RAND, RANDBETWEEN or a host function, which are never run for a preview. */
+  /** The formula calls RAND, RANDBETWEEN, RANDARRAY or a host function, which are never run for a preview. */
   | "unsafe-function"
   /** The formula reads or builds more than a preview allows. */
   | "cost-limit"

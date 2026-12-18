@@ -108,6 +108,12 @@ export type CancelableFormulaFunction = (
   ...arguments_: readonly FormulaArgument[]
 ) => FormulaResult | PromiseLike<FormulaResult>;
 
+/** A built-in function's metadata, with what formula entry checks of its calls. */
+export interface BuiltInFunctionMetadata extends FormulaFunctionMetadata {
+  /** Excel enters a call with any number of arguments, as for an add-in function such as `EUROCONVERT`. */
+  readonly anyArgumentCount?: true;
+}
+
 /** Compact generated rows keep repeated descriptions and signatures out of the lazy chunk. */
 export interface BuiltInFunctionTable {
   readonly families: readonly string[];
