@@ -5,7 +5,7 @@
 use super::{Cell, Formula, FormulaKind, Row, SheetEvent, SheetSink, Value};
 use crate::error::{FormatFault, Result};
 use crate::io::Output;
-use crate::number::{push_number, push_whole};
+use crate::number::{push_number, push_whole, NumberText};
 use crate::reference::{push_cell, push_range, CellRange};
 use crate::schema::{MAIN_NAMESPACE, XML_DECLARATION};
 use crate::xml::text::push_escaped;
@@ -25,6 +25,7 @@ pub struct SheetWriter<'a, O> {
     /// The first row and, in the open row, the first column still to write.
     next_row: u32,
     next_column: u32,
+    number_text: NumberText,
 }
 
 impl<O> std::fmt::Debug for SheetWriter<'_, O> {
@@ -37,8 +38,9 @@ impl<O> std::fmt::Debug for SheetWriter<'_, O> {
 }
 
 impl<'a, O: Output> SheetWriter<'a, O> {
-    /// Starts the worksheet in the entry `zip` has open.
-    pub(crate) fn new(zip: &'a mut ZipWriter<O>) -> Self {
+    /// Starts the worksheet in the entry `zip` has open; numbers that are
+    /// not whole are spelled by `number_text`.
+    pub(crate) fn new(zip: &'a mut ZipWriter<O>, number_text: NumberText) -> Self {
         let mut xml = Vec::with_capacity(FLUSH_BYTES + FLUSH_BYTES);
         xml.extend_from_slice(XML_DECLARATION.as_bytes());
         xml.extend_from_slice(b"<worksheet xmlns=\"");
@@ -51,6 +53,7 @@ impl<'a, O: Output> SheetWriter<'a, O> {
             open_row: None,
             next_row: 0,
             next_column: 0,
+            number_text,
         }
     }
 
@@ -99,7 +102,7 @@ impl<'a, O: Output> SheetWriter<'a, O> {
         self.open_row = Some(row.index);
         self.next_row = row.index.saturating_add(1);
         self.next_column = 0;
-        push_row_tag(&mut self.xml, row)
+        push_row_tag(&mut self.xml, row, self.number_text)
     }
 }
 
@@ -125,7 +128,7 @@ impl<O: Output> SheetWriter<'_, O> {
             return Err(FormatFault::Order.into());
         }
         self.next_column = cell.address.column.saturating_add(1);
-        push_cell_element(&mut self.xml, cell)
+        push_cell_element(&mut self.xml, cell, self.number_text)
     }
 }
 
@@ -135,7 +138,7 @@ fn push_attribute(xml: &mut Vec<u8>, name: &[u8], value: u32) {
     xml.push(b'"');
 }
 
-fn push_row_tag(xml: &mut Vec<u8>, row: &Row) -> Result<()> {
+fn push_row_tag(xml: &mut Vec<u8>, row: &Row, number_text: NumberText) -> Result<()> {
     xml.extend_from_slice(b"<row r=\"");
     push_whole(xml, u64::from(row.index) + 1);
     xml.push(b'"');
@@ -147,7 +150,7 @@ fn push_row_tag(xml: &mut Vec<u8>, row: &Row) -> Result<()> {
     }
     if let Some(height) = row.height {
         xml.extend_from_slice(b" ht=\"");
-        push_number(xml, height)?;
+        push_number(xml, height, number_text)?;
         xml.push(b'"');
     }
     if row.custom_height {
@@ -166,7 +169,7 @@ fn push_row_tag(xml: &mut Vec<u8>, row: &Row) -> Result<()> {
     Ok(())
 }
 
-fn push_cell_element(xml: &mut Vec<u8>, cell: &Cell<'_>) -> Result<()> {
+fn push_cell_element(xml: &mut Vec<u8>, cell: &Cell<'_>, number_text: NumberText) -> Result<()> {
     xml.extend_from_slice(b"<c r=\"");
     push_cell(xml, cell.address);
     xml.push(b'"');
@@ -197,7 +200,7 @@ fn push_cell_element(xml: &mut Vec<u8>, cell: &Cell<'_>) -> Result<()> {
     if let Some(formula) = &cell.formula {
         push_formula(xml, formula);
     }
-    push_value(xml, &cell.value)?;
+    push_value(xml, &cell.value, number_text)?;
     xml.extend_from_slice(b"</c>");
     Ok(())
 }
@@ -228,7 +231,7 @@ fn push_formula(xml: &mut Vec<u8>, formula: &Formula<'_>) {
     }
 }
 
-fn push_value(xml: &mut Vec<u8>, value: &Value<'_>) -> Result<()> {
+fn push_value(xml: &mut Vec<u8>, value: &Value<'_>, number_text: NumberText) -> Result<()> {
     let text = match *value {
         Value::Blank => return Ok(()),
         Value::InlineString(text) => {
@@ -239,7 +242,7 @@ fn push_value(xml: &mut Vec<u8>, value: &Value<'_>) -> Result<()> {
         }
         Value::Number(number) => {
             xml.extend_from_slice(b"<v>");
-            push_number(xml, number)?;
+            push_number(xml, number, number_text)?;
             ""
         }
         Value::Boolean(boolean) => {

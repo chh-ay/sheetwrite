@@ -8,7 +8,7 @@ use crate::convert::usize_from_u32;
 use crate::error::{Limit, Result};
 use crate::io::Input;
 use crate::limits::Limits;
-use crate::number::{parse_index, parse_number, push_number, push_whole};
+use crate::number::{parse_index, parse_number, push_number, push_whole, NumberText};
 use crate::opc::{attribute_text, Relationship};
 use crate::reference::{parse_cell, push_cell, CellAddress};
 use crate::schema::{MAIN_NAMESPACE, MAIN_NAMESPACES, RELATIONSHIPS, XML_DECLARATION};
@@ -277,6 +277,7 @@ pub(crate) fn push_link(
     xml: &mut Vec<u8>,
     relationships: &mut Vec<u8>,
     book: &ExternalBook,
+    number_text: NumberText,
 ) -> Result<()> {
     xml.extend_from_slice(XML_DECLARATION.as_bytes());
     xml.extend_from_slice(b"<externalLink xmlns=\"");
@@ -293,7 +294,7 @@ pub(crate) fn push_link(
     if book.sheets.iter().any(|sheet| !sheet.cells.is_empty()) {
         xml.extend_from_slice(b"<sheetDataSet>");
         for (id, sheet) in (0_u64..).zip(&book.sheets) {
-            push_sheet_data(xml, id, sheet)?;
+            push_sheet_data(xml, (id, sheet), number_text)?;
         }
         xml.extend_from_slice(b"</sheetDataSet>");
     }
@@ -316,8 +317,13 @@ pub(crate) fn push_link(
     Ok(())
 }
 
-/// The `<sheetData>` of one linked sheet, whose cells are in row order.
-fn push_sheet_data(xml: &mut Vec<u8>, id: u64, sheet: &ExternalSheet) -> Result<()> {
+/// The `<sheetData>` of one linked sheet, numbered `id`, whose cells are in
+/// row order.
+fn push_sheet_data(
+    xml: &mut Vec<u8>,
+    (id, sheet): (u64, &ExternalSheet),
+    number_text: NumberText,
+) -> Result<()> {
     if sheet.cells.is_empty() {
         return Ok(());
     }
@@ -345,7 +351,7 @@ fn push_sheet_data(xml: &mut Vec<u8>, id: u64, sheet: &ExternalSheet) -> Result<
         };
         xml.extend_from_slice(kind);
         match &cell.value {
-            ExternalValue::Number(number) => push_number(xml, *number)?,
+            ExternalValue::Number(number) => push_number(xml, *number, number_text)?,
             ExternalValue::Boolean(truth) => xml.push(if *truth { b'1' } else { b'0' }),
             ExternalValue::Text(text) | ExternalValue::Error(text) => push_escaped(xml, text),
         }

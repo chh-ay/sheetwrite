@@ -58,6 +58,8 @@ pub use io::Output;
 pub use io::RandomAccess;
 pub use io::Seekable;
 pub use limits::Limits;
+pub use number::number_text;
+pub use number::NumberText;
 pub use problem::Problem;
 pub use problem::ProblemCode;
 pub use problem::Severity;

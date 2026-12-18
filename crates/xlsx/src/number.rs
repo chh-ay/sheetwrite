@@ -100,17 +100,18 @@ pub(crate) fn parse_unsigned(text: &[u8]) -> Option<u64> {
     })
 }
 
-/// Appends the shortest text that reads back as `value`.
-pub(crate) fn push_number(target: &mut Vec<u8>, value: f64) -> Result<()> {
-    if let Some(whole) = whole_from_f64(value.abs()) {
-        if value < 0.0 {
-            target.push(b'-');
-        }
-        push_whole(target, whole);
-        return Ok(());
-    }
+/// Appends the shortest text that reads back as a number that is not
+/// whole, as XML spells a double; `false`, with nothing appended, for one
+/// that is not finite. A writer takes one in its options: the default,
+/// [`number_text`], uses `core`'s float formatting, which a program with
+/// its own can leave unlinked.
+pub type NumberText = fn(f64, &mut Vec<u8>) -> bool;
+
+/// The default [`NumberText`]: an exponent outside `[1e-7, 1e21)`, as
+/// JavaScript writes numbers.
+pub fn number_text(value: f64, target: &mut Vec<u8>) -> bool {
     if !value.is_finite() {
-        return Err(FormatFault::Number.into());
+        return false;
     }
     let magnitude = value.abs();
     let written = if (EXPONENT_BELOW..EXPONENT_FROM).contains(&magnitude) {
@@ -118,7 +119,24 @@ pub(crate) fn push_number(target: &mut Vec<u8>, value: f64) -> Result<()> {
     } else {
         write!(target, "{value:e}")
     };
-    Ok(written?)
+    written.is_ok()
+}
+
+/// Appends the shortest text that reads back as `value`: a whole number
+/// directly, any other through `text`.
+pub(crate) fn push_number(target: &mut Vec<u8>, value: f64, text: NumberText) -> Result<()> {
+    if let Some(whole) = whole_from_f64(value.abs()) {
+        if value < 0.0 {
+            target.push(b'-');
+        }
+        push_whole(target, whole);
+        return Ok(());
+    }
+    if text(value, target) {
+        Ok(())
+    } else {
+        Err(FormatFault::Number.into())
+    }
 }
 
 /// Appends `whole` in decimal digits.

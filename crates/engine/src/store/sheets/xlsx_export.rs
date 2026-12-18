@@ -12,6 +12,7 @@
 use super::*;
 use crate::calc::is_external_sheet;
 use crate::convert::u32_from_usize;
+use crate::float_text::{shortest_digits, NumberText};
 use crate::formula_xlsx::{cell_formula_to_xlsx, changed_books};
 use sheetwrite_xlsx::{
     Cell, CellAddress, CellRange, ExternalBook, ExternalCell, ExternalSheet, ExternalValue,
@@ -35,7 +36,11 @@ impl CellStore {
     #[wasm_bindgen(js_name = exportXlsxCells)]
     pub fn export_xlsx_cells(&self, sheets: &[u32], level: u8) -> Result<Vec<u8>, JsError> {
         let compression_level = if level <= 10 { level } else { LEVEL_DEFAULT };
-        self.export_xlsx(sheets, WriteOptions { compression_level })
+        let options = WriteOptions {
+            compression_level,
+            number_text,
+        };
+        self.export_xlsx(sheets, options)
             .map_err(|error| JsError::new(failure_code(&error)))
     }
 }
@@ -385,6 +390,44 @@ impl LinkedBooks {
             });
         (index, at)
     }
+}
+
+/// Excel's spelling of numbers below and from these magnitudes has an exponent.
+const EXPONENT_BELOW: f64 = 1e-7;
+const EXPONENT_FROM: f64 = 1e21;
+
+/// The writer's text of a number that is not whole, from the engine's own
+/// digits: the writer's default spells it with `core`'s float formatting,
+/// which would land in the always-loaded module (21 KB). As `f64::to_string`
+/// writes it inside `[1e-7, 1e21)`, with an exponent outside.
+fn number_text(number: f64, target: &mut Vec<u8>) -> bool {
+    if !number.is_finite() {
+        return false;
+    }
+    let magnitude = number.abs();
+    if (EXPONENT_BELOW..EXPONENT_FROM).contains(&magnitude) {
+        target.extend_from_slice(NumberText::of(number).as_str().as_bytes());
+        return true;
+    }
+    if number.is_sign_negative() {
+        target.push(b'-');
+    }
+    let digits = shortest_digits(magnitude);
+    let mut text = Vec::with_capacity(20);
+    let mut rest = digits.digits;
+    while rest > 0 || text.is_empty() {
+        text.push(b'0' + u8::try_from(rest % 10).unwrap_or(0));
+        rest /= 10;
+    }
+    text.reverse();
+    target.push(text[0]);
+    if text.len() > 1 {
+        target.push(b'.');
+        target.extend_from_slice(&text[1..]);
+    }
+    target.push(b'E');
+    target.extend_from_slice(digits.exponent.to_string().as_bytes());
+    true
 }
 
 /// The shared string index of pool string `id`, whose text is `text`.

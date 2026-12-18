@@ -109,6 +109,37 @@ fn a_linked_workbook_reads_its_saved_values_and_writes_back() {
     check(&again, read[0]);
 }
 
+/// Numbers that are not whole are written with the engine's own digits,
+/// with an exponent outside `[1e-7, 1e21)`, and read back to the same double.
+#[test]
+fn numbers_read_back_as_written() {
+    let numbers = [
+        0.1,
+        -2.5,
+        1.0 / 3.0,
+        123_456.789,
+        -1.5e-8,
+        2.2250738585072014e-308,
+        5e-324,
+        1.2345e25,
+        -f64::MAX,
+    ];
+    let mut store = CellStore::new();
+    let sheets = store
+        .import_xlsx_cells(&file_of_numbers(&[&numbers]))
+        .ok()
+        .unwrap();
+    let written = store.export_xlsx_cells(&sheets, 4).ok().unwrap();
+    let mut again = CellStore::new();
+    let read = again.import_xlsx_cells(&written).ok().unwrap();
+    for (column, &expected) in numbers.iter().enumerate() {
+        assert_eq!(
+            number(&again, read[0], 0, column).to_bits(),
+            expected.to_bits()
+        );
+    }
+}
+
 #[test]
 fn a_row_wider_than_the_sheet_keeps_every_cell() {
     let wide: Vec<f64> = (0..40).map(f64::from).collect();

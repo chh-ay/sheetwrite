@@ -7,7 +7,7 @@ use super::external::{push_link, ExternalBook};
 use super::{CopiedPart, DefinedName, SheetInfo, Visibility, Workbook};
 use crate::error::{Limit, Result};
 use crate::io::{Input, Output};
-use crate::number::push_whole;
+use crate::number::{number_text, push_whole, NumberText};
 use crate::opc::{push_content_types, push_relationships, relationships_part};
 use crate::schema::{
     MAIN_NAMESPACE, RELATIONSHIPS, SHARED_STRINGS_CONTENT, SHARED_STRINGS_PART, STYLES_CONTENT,
@@ -22,10 +22,12 @@ use crate::zip::writer::ZipWriter;
 const COPY_BYTES: usize = 64 * 1024;
 
 /// How a workbook is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct WriteOptions {
     /// The deflate level, 0 to 10.
     pub compression_level: u8,
+    /// How numbers that are not whole are spelled.
+    pub number_text: NumberText,
 }
 
 impl WriteOptions {
@@ -36,6 +38,7 @@ impl WriteOptions {
     /// in Node, level 4 in 1.24 s for a file 6 % smaller, level 6 in 2.30 s.
     pub const DEFAULT: Self = Self {
         compression_level: 3,
+        number_text,
     };
 }
 
@@ -104,6 +107,7 @@ pub struct WorkbookWriter<O> {
     related: Vec<Related>,
     /// The links written so far; formulas number them from 1.
     external_links: usize,
+    number_text: NumberText,
 }
 
 impl<O> std::fmt::Debug for WorkbookWriter<O> {
@@ -123,6 +127,7 @@ impl<O: Output> WorkbookWriter<O> {
             workbook: Workbook::default(),
             related: Vec::new(),
             external_links: 0,
+            number_text: options.number_text,
         }
     }
 
@@ -131,7 +136,7 @@ impl<O: Output> WorkbookWriter<O> {
         self.workbook.sheets.push(info);
         let part = sheet_part(self.workbook.sheets.len());
         self.zip.begin(&part)?;
-        Ok(SheetWriter::new(&mut self.zip))
+        Ok(SheetWriter::new(&mut self.zip, self.number_text))
     }
 
     /// Writes the table that the cells' shared string indexes point into.
@@ -179,7 +184,7 @@ impl<O: Output> WorkbookWriter<O> {
         self.external_links += 1;
         let part = link_part(self.external_links);
         let (mut xml, mut relationships) = (Vec::new(), Vec::new());
-        push_link(&mut xml, &mut relationships, book)?;
+        push_link(&mut xml, &mut relationships, book, self.number_text)?;
         self.write_part(&part, &mut xml)?;
         self.write_part(&relationships_part(&part), &mut relationships)
     }
