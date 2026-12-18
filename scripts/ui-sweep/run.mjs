@@ -103,9 +103,17 @@ try {
             run_node("pages.mjs", [engine, String(shard), String(shards), pages_file], env),
           );
     } else if (phase === "states") {
+      const state_widths = widths ?? CAPTURE_WIDTHS;
+      // The workers are shared out among the engine and width runs.
+      const browsers = Math.max(1, Math.floor(workers / (engines.length * state_widths.length)));
       for (const engine of engines)
-        for (const width of widths ?? CAPTURE_WIDTHS)
-          jobs.push(run_node("states.mjs", [engine, width], site_env));
+        for (const width of state_widths)
+          jobs.push(
+            run_node("states.mjs", [engine, width], {
+              ...site_env,
+              SWEEP_STATE_BROWSERS: String(browsers),
+            }),
+          );
     } else throw new Error(`unknown phase ${phase}: pages, states or checks`);
     await Promise.all(jobs);
     process.stdout.write(`${phase}: ${join(OUT, `${phase}.jsonl`)}\n`);
