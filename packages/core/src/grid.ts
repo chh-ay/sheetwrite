@@ -2501,12 +2501,17 @@ export class GridImpl implements Grid {
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
-    if (sheetTabsModule.loaded && !this.is_first_frame_drawn) {
-      // Building the tabs took 8 of the 38 ms `createGrid` spent on a
-      // 2,000-row sheet, so they fill the bar right after the first frame.
-      // The empty bar keeps their height, so nothing moves, and a pointer or
-      // focus that reaches the grid sooner fills it at once, so nobody
-      // reaches it empty.
+    const sheet_count = this.store.getWorkbook().sheets.length;
+    if (
+      sheetTabsModule.loaded &&
+      !this.is_first_frame_drawn &&
+      !tabsShowAtOnce(sheet_count, this.config?.tabs)
+    ) {
+      // A single sheet's tabs may follow its cells (`tabsShowAtOnce`), and
+      // building them took 8 of the 38 ms `createGrid` spent on a 2,000-row
+      // sheet, so they fill the bar right after the first frame. The empty
+      // bar keeps their height, so nothing moves, and a pointer or focus that
+      // reaches the grid sooner fills it at once, so nobody reaches it empty.
       this.sync_tab_bar_theme();
       schedulePreload(this.host, this.lifetime.signal, () => this.mount_lazy_ui(), {
         idle: false,

@@ -41,8 +41,6 @@ beforeEach(() => {
   store = new SheetwriteStore(workbook);
   host = mountHost();
   grid = new GridImpl(host, { workbook }, store);
-  // A pointer that reaches the grid fills its tab bar, as before a click.
-  host.dispatchEvent(new Event("pointerover"));
 });
 
 afterEach(() => {
