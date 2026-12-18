@@ -334,6 +334,14 @@ test("a PivotChart at the edge of the cells shown keeps its field buttons whole 
   const frame = page.locator(`[data-chart-id="${CHART}"]`);
   // The chart is drawn a frame or two after the sheet is ready.
   await expect(frame).toBeVisible();
+  // The page fits the sheet to its window until the reader first works in
+  // it, and would fit it again around the chart moved below: a scroll over
+  // the cells ends that.
+  const cells = await page.locator(".sw-showcase__demo canvas").first().boundingBox();
+  if (!cells) throw new Error("The grid has no canvas");
+  await page.mouse.move(cells.x + 60, cells.y + 60);
+  await page.mouse.wheel(0, 1);
+  await nextFrames(page);
   // How far of the chart the pane shows past its left or top: a strip
   // narrower than its field buttons, as a docked PivotTable Fields pane
   // leaves it at 1440 px, or none.

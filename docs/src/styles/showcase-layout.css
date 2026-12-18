@@ -183,7 +183,7 @@
   }
 
   .sw-showcase__tabs .sheetwrite-dialog-tabs {
-    margin-inline-start: calc(-1 * var(--sheetwrite-space-md));
+    margin-inline-start: calc(-1 * var(--sheetwrite-space-sm));
   }
 }
 
