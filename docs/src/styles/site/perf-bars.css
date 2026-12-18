@@ -14,7 +14,7 @@
 
   container: perf-bars / inline-size;
   margin: var(--sw-space-8) 0;
-  padding: var(--sw-space-5) var(--sw-space-6) var(--sw-space-4);
+  padding: var(--sw-space-card) var(--sw-space-6) var(--sw-space-4);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -54,7 +54,7 @@
 .perf-bars__key {
   display: inline-flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
 }
 
 .perf-bars__key i {
@@ -100,8 +100,8 @@
 .machine-switch label {
   display: inline-flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
-  padding: var(--sw-space-1-5) var(--sw-space-4);
+  gap: var(--sw-space-inside);
+  padding: var(--sw-space-2) var(--sw-space-4);
   border-radius: var(--sw-radius-round);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
@@ -175,7 +175,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sw-space-0-5) var(--sw-space-2);
+  gap: var(--sw-space-1) var(--sw-space-2);
   margin-bottom: var(--sw-space-2);
   color: var(--sw-fg-strong);
   font-size: var(--sw-text-small);
@@ -263,7 +263,7 @@
 .sw-prose .perf-bars__row,
 .perf-bars__row {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin: 0 calc(var(--sw-space-2) * -1);
   padding: var(--sw-space-3) var(--sw-space-2);
   transition: background-color var(--sw-motion-fast, 120ms) ease;
@@ -314,7 +314,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   padding: 0.125rem var(--sw-space-3) 0.125rem var(--sw-space-2);
   border: 1px solid currentcolor;
   border-radius: var(--sw-radius-round);
@@ -551,7 +551,7 @@
 /* The prose table style sets eyebrow headers; data headers read as plain labels here. */
 .sw-prose .perf-bars__table :is(th, td),
 .perf-bars__table :is(th, td) {
-  padding: var(--sw-space-1-5) var(--sw-space-3);
+  padding: var(--sw-space-2) var(--sw-space-3);
   border-bottom: 1px solid var(--sw-border);
   color: var(--sw-fg);
   font: 400 var(--sw-text-caption) / 1.45 var(--sw-font-body, inherit);
@@ -618,7 +618,7 @@
   }
 
   .perf-bars__value small {
-    margin-left: var(--sw-space-1-5);
+    margin-left: var(--sw-space-inside);
   }
 
   .perf-bars__missing {

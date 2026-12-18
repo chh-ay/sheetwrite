@@ -11,7 +11,7 @@
 .sw-formula-filter label {
   display: grid;
   flex: 1 1 12rem;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   font-size: var(--sw-text-caption);
   color: var(--sw-fg-muted);
 }
@@ -80,19 +80,19 @@
 }
 .sw-prose .sw-formula-table small {
   display: block;
-  margin-top: var(--sw-space-0-5);
+  margin-top: var(--sw-space-1);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
 }
 .sw-prose .sw-formula-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin-top: var(--sw-space-1);
 }
 .sw-prose .sw-formula-differs {
   display: inline-block;
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   border-radius: var(--sw-radius-inner);
   font-size: var(--sw-text-eyebrow);
   line-height: 1.4;
@@ -119,7 +119,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
   gap: var(--sw-space-3);
-  margin: var(--sw-space-5) 0;
+  margin: var(--sw-space-6) 0;
   padding: 0;
   list-style: none;
 }
@@ -202,7 +202,7 @@
 .sw-prose .sw-function-index ul {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-  gap: 0 var(--sw-space-5);
+  gap: 0 var(--sw-space-related);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -329,7 +329,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sw-space-6);
-  margin: var(--sw-space-5) 0;
+  margin: var(--sw-space-6) 0;
   padding: var(--sw-space-6);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
@@ -343,7 +343,7 @@
 .sw-prose .sw-key-preview p {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin: var(--sw-space-3) 0 0;
 }
 .sw-prose .sw-key-preview kbd {
@@ -369,7 +369,7 @@
   gap: 1px;
   overflow: hidden;
   padding: 0;
-  margin: var(--sw-space-5) 0;
+  margin: var(--sw-space-6) 0;
   list-style: none;
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
@@ -381,7 +381,7 @@
   align-items: flex-start;
   gap: var(--sw-space-3);
   margin: 0;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   background: var(--sw-surface-1);
 }
 .sw-prose .sw-command-states__button,
@@ -427,7 +427,7 @@
     border-bottom: var(--sw-hairline) solid var(--sw-border);
   }
   .sw-prose .sw-formula-table td {
-    padding: var(--sw-space-0-5) 0;
+    padding: var(--sw-space-1) 0;
     border: 0;
   }
 }

@@ -62,7 +62,7 @@
 
   .sw-demo-product > div {
     display: grid;
-    gap: var(--sw-space-0-5);
+    gap: var(--sw-space-1);
   }
 
   .sw-demo-product strong {
@@ -338,7 +338,7 @@
   .sw-showcase-stage__prompt {
     min-height: 3.5rem;
     gap: var(--sw-space-4);
-    padding: var(--sw-space-4) var(--sw-space-5);
+    padding: var(--sw-space-4) var(--sw-space-card);
     border-top: 1px solid var(--sw-border);
   }
 
@@ -365,7 +365,7 @@
   .sw-showcase-page__proof,
   .sw-showcase-page__panels {
     padding: clamp(var(--sw-space-16), 7vw, var(--sw-space-section)) 0
-      clamp(var(--sw-space-8), 3vw, var(--sw-space-10));
+      clamp(var(--sw-space-8), 3vw, var(--sw-space-8));
   }
 
   :is(.sw-showcase-page__proof, .sw-showcase-page__panels) > header {
@@ -453,8 +453,8 @@
   .sw-showcase-page__footer-install {
     display: grid;
     align-content: start;
-    gap: var(--sw-space-1-5);
-    padding: clamp(var(--sw-space-6), 3vw, var(--sw-space-10));
+    gap: var(--sw-space-inside);
+    padding: clamp(var(--sw-space-6), 3vw, var(--sw-space-8));
     background: var(--sw-surface-1);
   }
 
@@ -506,7 +506,7 @@
 
   .sw-showcase-page__footer-links a strong {
     display: inline-flex;
-    gap: var(--sw-space-1-5);
+    gap: var(--sw-space-inside);
     align-items: center;
     color: var(--sw-fg-strong);
     font: var(--sw-weight-semibold) var(--sw-text-body) / 1.35 var(--sw-font-body);
@@ -742,7 +742,7 @@
 
   .sw-demo-controlbar__identity > div {
     display: grid;
-    gap: var(--sw-space-0-5);
+    gap: var(--sw-space-1);
   }
 
   .sw-demo-controlbar__identity h2 {

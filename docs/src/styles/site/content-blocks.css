@@ -121,7 +121,7 @@
 /* A framed shell, with package-manager tabs in its header. It matches the
    Expressive Code frames: same border, radius, code background and type. */
 .sw-terminal {
-  margin: var(--sw-space-5) 0;
+  margin: var(--sw-space-6) 0;
   min-width: 0;
   overflow: hidden;
   border: var(--sw-hairline) solid var(--sw-border);
@@ -135,7 +135,6 @@
   gap: var(--sw-space-4);
   padding: 0 var(--sw-space-2) 0 var(--sw-space-4);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-2);
 }
 .sw-terminal__icon {
   color: var(--sw-fg-muted);
@@ -164,14 +163,12 @@
   border-bottom-color: var(--sw-accent);
 }
 /* The same button as the Expressive Code copy button on the code blocks
-   (base.css): an icon button in a bordered square, the label for screen
-   readers. That icon is a one-colour mask, so this one draws its accent part
-   in the icon's colour too. */
+   (base.css): a bare icon button, the label for screen readers. That icon is
+   a one-colour mask, so this one draws its accent part in the icon's colour
+   too. */
 .sw-terminal__copy {
   --sw-icon-accent: currentColor;
   margin-left: auto;
-  border-color: var(--sw-border-strong);
-  background: var(--sw-surface-1);
 }
 @media (hover: hover) {
   .sw-terminal__copy:hover {
@@ -182,7 +179,7 @@
 .sw-prose .sw-terminal__body,
 .sw-terminal__body {
   margin: 0;
-  padding: var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-4);
   overflow-x: auto;
   border: 0;
   border-radius: 0;
@@ -203,7 +200,7 @@
 }
 .sw-terminal__note {
   margin: 0;
-  padding: 0 var(--sw-space-5) var(--sw-space-4);
+  padding: 0 var(--sw-space-4) var(--sw-space-4);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
   line-height: var(--sw-leading-body);

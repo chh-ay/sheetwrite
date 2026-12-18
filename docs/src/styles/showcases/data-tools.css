@@ -14,7 +14,7 @@
 
 .sw-data-rules li {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
 }
 
 .sw-data-rules strong {
@@ -122,7 +122,7 @@
 .sw-data-events li {
   display: grid;
   grid-template-columns: var(--sw-space-2) minmax(0, 1fr);
-  gap: var(--sw-space-0-5) var(--sw-space-3);
+  gap: var(--sw-space-1) var(--sw-space-3);
   padding: var(--sw-space-3) 0;
   border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
