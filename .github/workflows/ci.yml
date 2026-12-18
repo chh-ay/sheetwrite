@@ -854,8 +854,8 @@ jobs:
   ui-sweep:
     # The geometry gate for the chrome (scripts/ui-sweep/README.md): the
     # sweep's states and the checks of the showcases and workbench pages, in
-    # Chromium at 390 and 1440, light and dark, and the states at 390 in
-    # WebKit too, for Safari's phone layout. A finding that
+    # Chromium at 320, 390, 768 and 1440, light and dark, and the states at
+    # 390 in WebKit too, for Safari's phone layout. A finding that
     # scripts/ui-sweep/known-findings.json does not list fails the job.
     name: UI Sweep (${{ matrix.part }})
     needs: [artifact-build, docs-build]
@@ -868,10 +868,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - part: states 320
+            phase: states
+            engine: chromium
+            widths: "320"
           - part: states 390
             phase: states
             engine: chromium
             widths: "390"
+          - part: states 768
+            phase: states
+            engine: chromium
+            widths: "768"
           - part: states 1440
             phase: states
             engine: chromium
@@ -879,7 +887,7 @@ jobs:
           - part: page checks
             phase: checks
             engine: chromium
-            widths: "390,1440"
+            widths: "320,390,768,1440"
           - part: states 390 webkit
             phase: states
             engine: webkit

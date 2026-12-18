@@ -16,5 +16,149 @@
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Sunday, Monday, Tuesday, Wednesday, Thur\"",
     "why": "Custom Lists cuts a long list with an ellipsis in its one-line row, as Excel's box does; the whole list shows only once picked, in List entries."
+  },
+  {
+    "where": "/showcases/analysis/",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "date-picker/date",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Today\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "date-picker/date",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "date-picker/date-calendar-focused",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Today\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "date-picker/date-calendar-focused",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "date-picker/datetime-24-hour",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Today\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "date-picker/datetime-24-hour",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "date-picker/time-12-hour",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Now\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "date-picker/time-12-hour",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-button.sheetwrite-date-picker-action \"Type\"",
+    "why": "At 320 px the date picker's footer buttons are wider than the picker, which cuts their labels at its sides."
+  },
+  {
+    "where": "pivots/calculated-field",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/collapsed-item",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Month, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/design-tab",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/expand-buttons",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Month, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/field-list-toggled-off",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/field-settings",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/fields-items-sets",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/options-dialog",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/pivot-styles",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/report-layout",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "pivots/row-label-filter",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Month, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
+  },
+  {
+    "where": "site/menu",
+    "check": "overlay-sliver",
+    "element": "dialog.sw-nav-dialog \"Menu\"",
+    "why": "The phone menu is a side panel that leaves a 48 px strip of the page beside it."
+  },
+  {
+    "where": "site/search",
+    "check": "touch-target<44",
+    "element": "button \"Close search\"",
+    "why": "On touch the search field is 26 px tall and its close button 42 px wide."
+  },
+  {
+    "where": "site/search",
+    "check": "touch-target<44",
+    "element": "input[role=combobox] \"\"",
+    "why": "On touch the search field is 26 px tall and its close button 42 px wide."
+  },
+  {
+    "where": "slicers/slicer-and-timeline",
+    "check": "label-clipped",
+    "element": "button.sheetwrite-chart-field \"Region, field button\"",
+    "why": "The PivotChart's field buttons reach past the chart's edge, which cuts their labels."
   }
 ]
