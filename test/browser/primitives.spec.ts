@@ -81,8 +81,8 @@ function changed(
 }
 
 // Each foundation input reaches every primitive it shapes. The exceptions are
-// by design: a radio and a switch are always round and a chip is always a
-// pill; a swatch shows its own colour and a resting row has no fill.
+// by design: a radio and a switch are always round; a swatch shows its own
+// colour and a resting row has no fill.
 test.describe("CSS primitives @portability", () => {
   const cases: readonly {
     input: string;
@@ -96,7 +96,7 @@ test.describe("CSS primitives @portability", () => {
       input: "radius",
       value: "2",
       aspect: "radius",
-      unaffected: ["sheetwrite-radio", "sheetwrite-switch", "sheetwrite-chip"],
+      unaffected: ["sheetwrite-radio", "sheetwrite-switch"],
     },
     {
       input: "surface",

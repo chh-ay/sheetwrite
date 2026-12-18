@@ -34,8 +34,10 @@ use crate::types::{
     CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT,
 };
 
+mod accumulate;
 mod resolve;
 
+use accumulate::{reduce, reduce_produces_array, scan};
 pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
 
@@ -485,7 +487,8 @@ pub(crate) fn produces_array(
             | Function::MAKEARRAY,
         ) => true,
         Invocation::Call => call_produces_array(arguments, shapes),
-        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => false,
+        Invocation::Helper(Function::REDUCE) => reduce_produces_array(arguments, shapes),
+        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA) => false,
     }
 }
 
@@ -512,8 +515,7 @@ fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
         }
         deciding = scope.caller;
     }
-    let LambdaDefinition { parameters, body } = callee;
-    if parameters.len() != supplied.len() {
+    if callee.parameters.len() != supplied.len() {
         return false;
     }
     let kinds: Vec<Kind<'a>> = supplied
@@ -526,14 +528,24 @@ fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
             }
         })
         .collect();
+    body_produces_array(callee, created, &kinds, shapes)
+}
+
+/// Whether `callee`'s body produces an array with parameters of `kinds`.
+fn body_produces_array<'a>(
+    callee: &'a LambdaDefinition,
+    created: Shapes<'a>,
+    kinds: &[Kind<'a>],
+    shapes: Shapes<'a>,
+) -> bool {
     let scope = ShapeScope {
-        kinds: &kinds,
+        kinds,
         outer: created,
         callee,
         caller: shapes.scope,
     };
     ast_produces_array(
-        body,
+        &callee.body,
         Shapes {
             frame: shapes.frame,
             call: shapes.call,
@@ -653,7 +665,13 @@ fn helper_shape(
                 (1, columns)
             }
         }
-        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => {
+        // Each element can change the accumulator's size, so only the
+        // evaluation sizes the result.
+        Invocation::Helper(Function::REDUCE) => {
+            let matrix = reduce(context, arguments)?;
+            (matrix.rows, matrix.columns)
+        }
+        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA) => {
             return Err(FormulaError::Value)
         }
     };
@@ -1100,7 +1118,7 @@ fn evaluate_family(
             Ok(Value::Bool(context.is_omitted(&arguments[0])))
         }
         Function::ISOMITTED => Err(FormulaError::Value),
-        Function::REDUCE => reduce(&mut context, arguments, false).map(EvalMatrix::into_first),
+        Function::REDUCE => reduce(&mut context, arguments).map(EvalMatrix::into_first),
         Function::BYCOL
         | Function::BYROW
         | Function::MAKEARRAY
@@ -1154,34 +1172,6 @@ fn evaluate_matrix_family(
     result
 }
 
-fn reduce(
-    context: &mut Context<'_, '_>,
-    arguments: &[Ast],
-    scan: bool,
-) -> Result<EvalMatrix, FormulaError> {
-    if arguments.len() != 3 {
-        return Err(FormulaError::Value);
-    }
-    let array = context.source(&arguments[1])?;
-    let mut accumulator = context.scalar(&arguments[0]);
-    let callee = context.callee(&arguments[2])?;
-    let mut results = Vec::with_capacity(if scan { array.values.len() } else { 0 });
-    let mut slots = Vec::with_capacity(2);
-    for value in &array.values {
-        slots.push(Slot::element(accumulator));
-        slots.push(Slot::element(value.clone()));
-        accumulator = context.invoke(&callee, &mut slots)?;
-        if scan {
-            results.push(accumulator.clone());
-        }
-    }
-    if scan {
-        Ok(EvalMatrix::new(array.rows, array.columns, results))
-    } else {
-        Ok(EvalMatrix::new(1, 1, vec![accumulator]))
-    }
-}
-
 fn evaluate_with_context(
     context: &mut Context<'_, '_>,
     invocation: Invocation,
@@ -1189,15 +1179,14 @@ fn evaluate_with_context(
 ) -> Result<EvalMatrix, FormulaError> {
     match invocation {
         Invocation::Call => context.call_matrix(arguments),
-        Invocation::Helper(Function::SCAN) => reduce(context, arguments, true),
+        Invocation::Helper(Function::SCAN) => scan(context, arguments),
+        Invocation::Helper(Function::REDUCE) => reduce(context, arguments),
         Invocation::Helper(Function::MAKEARRAY) => make_array(context, arguments),
         Invocation::Helper(Function::MAP) => map(context, arguments),
         Invocation::Helper(helper @ (Function::BYROW | Function::BYCOL)) => {
             by_line(context, arguments, helper == Function::BYROW)
         }
-        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => {
-            Err(FormulaError::Value)
-        }
+        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA) => Err(FormulaError::Value),
     }
 }
 
@@ -1576,7 +1565,7 @@ mod tests {
             ("=BYROW(A1:C2,LAMBDA(a,a))", "#CALC!"),
             ("=MAKEARRAY(0,3,LAMBDA(r,c,r*c))", "#VALUE!"),
             ("=MAKEARRAY(3,3,LAMBDA(r,r))", "#VALUE!"),
-            ("=MAKEARRAY(1001,1000,LAMBDA(r,c,r*c))", "#NUM!"),
+            ("=MAKEARRAY(1025,1024,LAMBDA(r,c,r*c))", "#NUM!"),
             ("=ISOMITTED()", "#VALUE!"),
             ("=LAMBDA(x,x)()", "#VALUE!"),
             ("=LAMBDA(f,f)(LAMBDA(x,x))", "#CALC!"),

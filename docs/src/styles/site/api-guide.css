@@ -11,7 +11,7 @@
 .sw-prose table.api-choose {
   display: table;
   table-layout: fixed;
-  margin: var(--sw-space-4) 0 var(--sw-space-10);
+  margin: var(--sw-space-4) 0 var(--sw-space-group);
   border: 0;
   border-radius: 0;
 }
@@ -67,6 +67,14 @@
 
 .sw-prose .api-choose a {
   color: var(--sw-accent-strong);
+  text-decoration: none;
+}
+
+/* A task's names, set apart by space alone. */
+.sw-prose .api-names {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sw-space-3);
 }
 
 /* The guide opens the article: its first heading starts at the page head's
@@ -82,7 +90,7 @@
 
 /* Start here: one row per name, its kind, the name and why to open it. */
 .sw-prose .api-start {
-  margin: var(--sw-space-4) 0 var(--sw-space-10);
+  margin: var(--sw-space-4) 0 var(--sw-space-group);
   padding: 0;
   border-top: var(--sw-hairline) solid var(--sw-border);
   list-style: none;
@@ -117,10 +125,9 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--sw-fg-strong);
+  color: var(--sw-accent-strong);
   font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-mono);
   overflow-wrap: anywhere;
-  transition: color var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 @media (hover: hover) {
@@ -129,7 +136,9 @@
   }
 
   .sw-prose .api-start a:hover code {
-    color: var(--sw-accent-strong);
+    text-decoration: underline;
+    text-decoration-thickness: var(--sw-hairline);
+    text-underline-offset: var(--sw-underline-offset);
   }
 
   .sw-prose .api-choose a:hover {
@@ -201,5 +210,20 @@
 
   .sw-prose .api-choose td a::after {
     content: none;
+  }
+
+  /* A run of names wraps into ragged 44 px lines; one name a row reads as a
+     list instead. */
+  .sw-prose .api-names {
+    display: grid;
+  }
+}
+
+/* Stacked, the guide link loses its column's header, so it says what it is. */
+@media (max-width: 36rem) {
+  .sw-prose .api-choose--tasks td:last-child::before {
+    margin-inline-end: var(--sw-space-2);
+    color: var(--sw-fg-muted);
+    content: "Guide:";
   }
 }

@@ -310,6 +310,10 @@ constant, an operator such as `K1:L4+0`, or a function such as `VSTACK` or
 | `=MDETERM({4,7;2,6})` | 10 |
 | `=SUMSQ(C1:C3)` | 152 |
 
+`MMULT`, `MINVERSE` and `MDETERM` work on matrices up to 1,024 × 1,024, the
+largest square one array holds. A larger matrix returns `#NUM!`, where Excel
+still computes it (Excel was checked up to 3,000 × 3,000).
+
 ## Aggregates that skip rows
 
 `AGGREGATE` applies one of 19 functions and can skip values as its options

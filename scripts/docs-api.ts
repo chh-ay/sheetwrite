@@ -1178,7 +1178,7 @@ function render_members(
       const links = task.members.map(
         (name) => cards.find((card) => card.name === name && card.link !== "")?.link ?? "",
       );
-      return `<div><dt>${html(task.task)}</dt><dd>${links.join(NAME_DOT)}</dd></div>`;
+      return `<div><dt>${html(task.task)}</dt><dd>${links.join(" ")}</dd></div>`;
     });
     const task_groups = tasks.flatMap((task) => [
       `<h3 class="api-member-group" id="members-${anchor(task.task)}">${html(task.task)}</h3>`,
@@ -1471,12 +1471,6 @@ function entry_name_link(pkg: ApiPackage, entry: ApiEntryPoint, name: string): s
     : `<a href="${symbol_route(pkg, entry, item)}"><code>${html(name)}</code></a>`;
 }
 
-/**
- * Between names in a run of links: a middot screen readers skip. It stays on
- * the line of the name before it, so a line never starts with a dot.
- */
-const NAME_DOT = '<span class="api-dot" aria-hidden="true">&nbsp;· </span>';
-
 /** Links joined as a list, leaving out names the API does not have (apiGuideIssues reports them). */
 function link_list(links: readonly (string | undefined)[]): string {
   return links.filter((link) => link !== undefined).join(", ");
@@ -1585,7 +1579,12 @@ function render_entry_guide(
   });
   const task_rows = (guide.tasks ?? []).map(
     (task) =>
-      `<tr><th scope="row">${html(task.job)}</th><td>${link_list(task.names.map((name) => entry_name_link(pkg, entry, name)))}</td><td><a href="${task.guide.href}">${html(task.guide.label)}</a></td></tr>`,
+      `<tr><th scope="row">${html(task.job)}</th><td><span class="api-names">${task.names
+        .map((name) => entry_name_link(pkg, entry, name))
+        .filter((link) => link !== undefined)
+        .join(
+          " ",
+        )}</span></td><td><a href="${task.guide.href}">${html(task.guide.label)}</a></td></tr>`,
   );
   const by_task =
     task_rows.length === 0
@@ -1618,9 +1617,10 @@ export function renderEntryPage(
   routes: DocumentationLinkRoutes = new Map(),
 ): string {
   const label = entryLabel(pkg, entry);
+  // A supported entry point needs no label; the others say what they are for.
   const status =
     entry.classification === "supported"
-      ? "Supported public entry point"
+      ? undefined
       : entry.classification === "internal"
         ? "Internal/transitive entry point; application code normally does not import it directly"
         : entry.classification === "test-only"
@@ -1639,18 +1639,16 @@ export function renderEntryPage(
           `${kind_counts(entry)}.`,
           "",
         ]),
-    `<span class="api-status" data-status="${entry.classification}">${entry.classification}</span>`,
+    `${status === undefined ? "" : `**${status}.** `}Import this entry point as \`${label}\`.`,
     "",
-    `**${status}.** Import this entry point as \`${label}\`.`,
-    "",
-    '<dl class="api-metadata" data-pagefind-ignore>',
-    `<div><dt>Declaration target</dt><dd><code>${html(entry.target)}</code></dd></div>`,
-    `<div><dt>Exports</dt><dd>${entry.exports.length}</dd></div>`,
     ...(entry.source === undefined
       ? []
-      : [source_row(package_source_path(pkg.name, entry.source))]),
-    "</dl>",
-    "",
+      : [
+          '<dl class="api-metadata" data-pagefind-ignore>',
+          source_row(package_source_path(pkg.name, entry.source)),
+          "</dl>",
+          "",
+        ]),
   ];
   if (entry.kind === "asset") {
     body.push(
@@ -1756,7 +1754,7 @@ export function renderApiIndex(manifest: PublicApiManifest): string {
         '<li class="api-package">',
         `<a class="api-package__name" href="${entry_route(pkg, root)}">${glyph_html(guide.glyph)}<code>${html(name)}</code></a>`,
         `<p class="api-package__purpose">${purpose}</p>`,
-        entries.length === 0 ? "" : `<p class="api-package__entries">${entries.join(NAME_DOT)}</p>`,
+        entries.length === 0 ? "" : `<p class="api-package__entries">${entries.join(" ")}</p>`,
         "</li>",
       ].join(""),
     ];

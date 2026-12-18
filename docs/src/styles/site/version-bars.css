@@ -10,7 +10,7 @@
   --version-new: var(--sw-accent);
 
   margin: var(--sw-space-8) 0;
-  padding: var(--sw-space-5) var(--sw-space-6) var(--sw-space-4);
+  padding: var(--sw-space-card) var(--sw-space-6) var(--sw-space-4);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
@@ -49,7 +49,7 @@
 .version-bars__key {
   display: inline-flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
 }
 
 .version-bars__key i {

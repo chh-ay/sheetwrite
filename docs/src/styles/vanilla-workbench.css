@@ -359,7 +359,7 @@
 .sw-vw-readout,
 .sw-vw-paged {
   display: grid;
-  gap: var(--sw-space-0-5);
+  gap: var(--sw-space-1);
   justify-items: start;
 }
 
