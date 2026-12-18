@@ -333,6 +333,9 @@
   color: var(--sw-fg-strong);
   font: var(--sw-weight-semibold) var(--sw-text-h3) / var(--sw-leading-heading)
     var(--sw-font-display);
+  /* A title that starts with a long API name breaks inside it on a phone
+     rather than run past the column. */
+  overflow-wrap: anywhere;
 }
 
 .sw-prose .sw-change__who {

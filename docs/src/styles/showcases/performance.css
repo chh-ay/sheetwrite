@@ -130,11 +130,13 @@
   border-top-color: var(--sw-state-pending);
 }
 
-/* Window bar: the Grid's status beside its zoom. */
+/* Window bar: the Grid's status beside its zoom. The column gap is wider
+   than the zoom-out button's hang (below), so on one line the button's
+   target stays clear of the status text. */
 .sw-sp-window-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-2);
+  gap: var(--sw-space-2) var(--sw-space-6);
   align-items: center;
 }
 
@@ -145,6 +147,20 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* The zoom-out glyph sits in its quiet button by the button's padding and
+   border, or centred in a 44 px target on a touch screen. The button hangs
+   out by that much, so when the row wraps the glyph lines up with the
+   status text above it. */
+.sw-sp-zoom > .sheetwrite-button:first-child {
+  margin-inline-start: calc(-1 * (var(--sheetwrite-pad-inline) + var(--sw-hairline)));
+}
+
+@media (pointer: coarse) {
+  .sw-sp-zoom > .sheetwrite-button:first-child {
+    margin-inline-start: calc((var(--sw-target-coarse) - 1rem) / -2);
+  }
 }
 
 .sw-sp-zoom output {

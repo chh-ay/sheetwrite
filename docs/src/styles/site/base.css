@@ -230,7 +230,12 @@ a {
   font-size: var(--sw-text-body);
 }
 
-/* Esc: a dense control. */
+/* The close button is the dialog's one control beside the field: no clear button. */
+.sw-search-dialog input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+/* Esc: a dense key cap. */
 .sw-search-dialog form > button {
   --sw-target-fine: var(--sw-target-dense);
   border-color: var(--sw-border);
@@ -238,6 +243,28 @@ a {
   background: var(--sw-surface-2);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-control)
     var(--sw-font-mono);
+}
+
+.sw-search-dialog form > button > .sw-icon {
+  display: none;
+}
+
+/* A touch screen has no Esc key: a bare close glyph at the target's size. */
+@media (pointer: coarse) {
+  .sw-search-dialog form > button {
+    min-width: var(--sw-target-coarse);
+    border-color: transparent;
+    background: transparent;
+  }
+  .sw-search-dialog input {
+    min-height: var(--sw-target-coarse);
+  }
+  .sw-search-dialog form > button > .sw-icon {
+    display: block;
+  }
+  .sw-search-dialog__key {
+    display: none;
+  }
 }
 
 .sw-search-results {
@@ -293,11 +320,7 @@ a {
 .sw-search-results a strong code {
   overflow: hidden;
   flex: 0 1 auto;
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-inner);
-  padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--sw-fg-muted);
-  background: var(--sw-surface-2);
   font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-control)
     var(--sw-font-mono);
   text-overflow: ellipsis;
