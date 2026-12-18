@@ -237,7 +237,7 @@
     },
     {
       "file": "packages/core/src/document-controller.ts",
-      "lines": 2009,
+      "lines": 2010,
       "reason": "undo covers only the rows protection let a write change"
     },
     {

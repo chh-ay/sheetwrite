@@ -33,6 +33,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     "../types/pivot.ts",
     "ranges.ts",
+    // Row slices of a write that a resolver answered "retry-rows", shared with history.
+    "row-slices.ts",
     "sheet-registry.ts",
     // What a data validation rule accepts, shared with the grid's error alert.
     "../validation-rule.ts",
@@ -42,6 +44,12 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/coordinates.ts",
     "../types/document.ts",
     "autofilter.ts",
+  ],
+  "row-slices.ts": [
+    "../types/cell.ts",
+    "../types/coordinates.ts",
+    "../types/document.ts",
+    "ranges.ts",
   ],
   "sheet-registry.ts": ["../errors.ts", "../types/coordinates.ts", "../types/document.ts"],
   "snapshot-codec.ts": [
@@ -413,6 +421,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "NamedRangeSnapshot",
       "PackedCellBlock",
       "ProtectedRange",
+      "ProtectionDecision",
       "ProtectionRequest",
       "ProtectionResolver",
       "SheetLifecycleIssueCode",

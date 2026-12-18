@@ -34,6 +34,7 @@ import {
   withAdmittedTransactionResources,
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
+import { sliceInverse } from "./history-slices.js";
 import {
   type AxisResize,
   type HistoryAction,
@@ -63,7 +64,7 @@ import type { CompactRangeHistory } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
 import { rangesIntersect } from "./store/ranges.js";
-import { rowSlicesBySource, sliceInverse } from "./store/row-slices.js";
+import { rowSlicesBySource } from "./store/row-slices.js";
 import {
   type GridTransactionAdmissionDecision,
   setTransactionReplayRollback,
