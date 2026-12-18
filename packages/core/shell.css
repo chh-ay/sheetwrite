@@ -171,13 +171,45 @@
   margin-inline-end: var(--sheetwrite-space-xs);
 }
 
-/* There the active sheet tab keeps its whole name ahead of the cell mode, or
-   the circular reference in its place, which ends in an ellipsis instead. */
+/* There the active sheet tab keeps its whole name ahead of the cell mode,
+   which ends in an ellipsis instead. */
 .sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The circular reference in the mode's place is a glyph and a cell, short
+   enough to stay whole; the parts after it drop first. It needs no padding:
+   the + button's hit area spaces it from the tabs and the row's padding from
+   the edge, and the 8 px saved keep a short active sheet name whole beside
+   it on a 320 px row. */
+.sheetwrite-shell-status[data-narrow]:has(> .sheetwrite-shell-mode > .sheetwrite-shell-circular) {
+  padding-inline: 0;
+}
+
+.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode:has(> .sheetwrite-shell-circular) {
+  flex: none;
+}
+
+.sheetwrite-shell-circular {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-xs);
+  vertical-align: top;
+}
+
+.sheetwrite-shell-circular-icon {
+  display: inline-flex;
+  color: color-mix(in srgb, var(--sheetwrite-color-warning) 72%, var(--sheetwrite-color-text));
+}
+
+/* Smaller than the notices' icon, so the glyph sits within the text's line
+   and a 320 px row keeps room for a short active sheet name. */
+.sheetwrite-shell-circular-icon > * {
+  width: calc(var(--sheetwrite-unit-length) * 3.5);
+  height: calc(var(--sheetwrite-unit-length) * 3.5);
 }
 
 .sheetwrite-shell-status[data-narrow][data-idle]:not(:focus-visible) {

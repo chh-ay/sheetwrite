@@ -8,6 +8,7 @@
 
 import { colToA1 } from "../a1.js";
 import { h } from "../dom.js";
+import { iconNode } from "../icons/resolve.js";
 import { formatNumber } from "../number-format.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
 import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
@@ -96,22 +97,33 @@ function range_a1({ start, end }: Range): string {
   return first === last ? first : `${first}:${last}`;
 }
 
+/** The circular reference's cell, "A1", while its sheet is the active one; else empty. */
+function circular_cell_a1(cell: CellAddress | null, active: SheetId): string {
+  return cell !== null && cell.sheet === active ? `${colToA1(cell.col)}${cell.row + 1}` : "";
+}
+
 /**
  * Excel's "Circular References: A1", with the cell only while its sheet is
  * the active one; empty without a circular reference.
  */
-function describe_circular_reference(
-  cell: CellAddress | null,
-  active: SheetId,
-  label = "Circular References",
-): string {
+function describe_circular_reference(cell: CellAddress | null, active: SheetId): string {
   if (cell === null) return "";
-  if (cell.sheet !== active) return label;
-  return `${label}: ${colToA1(cell.col)}${cell.row + 1}`;
+  const a1 = circular_cell_a1(cell, active);
+  return a1 === "" ? "Circular References" : `Circular References: ${a1}`;
 }
 
-/** The circular reference's shorter label on a phone-width row, where the sheet tabs need the room. */
-const NARROW_CIRCULAR_LABEL = "Circular";
+/**
+ * The circular reference on a phone-width row: the warning glyph and the
+ * cell, short enough to stay whole beside the sheet tabs.
+ */
+function circular_mark(cell_a1: string): HTMLElement {
+  return h(
+    "span",
+    "sheetwrite-shell-circular",
+    h("span", "sheetwrite-shell-circular-icon", iconNode("noticeWarning")),
+    cell_a1,
+  );
+}
 
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
 function describe_history_step({ direction, step, range }: GridEvents["history-step"]): string {
@@ -179,10 +191,10 @@ const NARROW_ROW_WIDTH = 600;
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
  * undo step, then Count, then Average, then Sum, the total people read most.
- * The cell mode and a circular reference are never dropped; on a row narrower than a
- * tablet's the circular reference, "Circular: A1", takes Ready's place, and
- * the active sheet tab keeps its whole name ahead of the line. There
- * an idle line, one that only says Ready, takes no room, so the sheet tabs
+ * The cell mode and a circular reference are never dropped; on a row narrower
+ * than a tablet's the circular reference shows as the warning glyph and its
+ * cell, in Ready's place, and the active sheet tab keeps its whole name ahead
+ * of the line. There an idle line, one that only says Ready, takes no room, so the sheet tabs
  * beside it get the width; Enter, Edit, Point and any other part bring it
  * back. Screen readers still hear every part.
  *
@@ -226,7 +238,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
 
   let records = "";
   let circular = "";
-  let circular_narrow = "";
+  let circular_cell = "";
   let geometry = "";
   let totals = NO_TOTALS;
   // The last undo or redo, shown until the selection changes again.
@@ -245,22 +257,29 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     // On a phone's row a circular reference takes Ready's place, as Excel
     // shows its message where Ready is; screen readers read it from `text`.
     const replaces_mode = is_narrow && current_mode === "ready" && circular !== "";
-    mode.textContent = replaces_mode ? circular_narrow : MODE_LABELS[current_mode];
+    if (replaces_mode) mode.replaceChildren(circular_mark(circular_cell));
+    else mode.textContent = MODE_LABELS[current_mode];
     if (replaces_mode) mode.setAttribute("aria-hidden", "true");
     else mode.removeAttribute("aria-hidden");
-    circular_part.textContent = is_narrow ? circular_narrow : circular;
+    if (is_narrow && circular !== "") circular_part.replaceChildren(circular_mark(circular_cell));
+    else circular_part.textContent = circular;
     circular_part.hidden = circular === "" || replaces_mode;
-    // On a wider row the line may narrow to its cell mode and its end
-    // padding, and no further, so the tab strip beside it narrows and scrolls
-    // before the mode is cut. On a phone's row the active sheet tab keeps its
-    // whole name ahead of the line, which ends in an ellipsis instead; its
-    // title and `text` keep it whole. The width is set on the host, where the
-    // strip reads it too.
+    // The line may narrow to its cell mode, or the circular reference in its
+    // place, and its end padding, and no further, so the tab strip beside it
+    // narrows and scrolls before either is cut. On a phone's row any other
+    // mode gives way instead, so the active sheet tab keeps its whole name;
+    // the line ends in an ellipsis, and its title and `text` keep it whole.
+    // The width is set on the host, where the strip reads it too; it counts
+    // the row's gap before the line, which the strip's room leaves out.
     let least = 0;
-    if (!is_narrow) {
+    if (!is_narrow || replaces_mode) {
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
+      const row_gap = Number.parseFloat(getComputedStyle(host).columnGap) || 0;
       least = Math.ceil(
-        mode.getBoundingClientRect().right - output.getBoundingClientRect().left + end_padding,
+        mode.getBoundingClientRect().right -
+          output.getBoundingClientRect().left +
+          end_padding +
+          row_gap,
       );
     }
     host.style.setProperty(STATUS_LEAST_WIDTH, `${least}px`);
@@ -371,7 +390,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     const cell = grid.getCircularReference();
     const active = grid.getActiveSheet();
     circular = describe_circular_reference(cell, active);
-    circular_narrow = describe_circular_reference(cell, active, NARROW_CIRCULAR_LABEL);
+    circular_cell = circular_cell_a1(cell, active);
   };
   const show_circular = (): void => {
     read_circular();
