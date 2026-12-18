@@ -130,6 +130,9 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             .iter()
             .any(|argument| ast_produces_array(argument, _shapes)),
         Ast::Func(Func::Index, arguments, _) => index_selects_whole_axis(arguments),
+        Ast::Func(Func::FormulaText | Func::IsFormula, arguments, _) => arguments
+            .first()
+            .is_some_and(|reference| ast_produces_array(first_area(reference), _shapes)),
         // A selecting argument that is an array lifts the call; an array in
         // another argument is what the call can return.
         Ast::Func(
@@ -213,6 +216,15 @@ pub(crate) fn node_shape(ast: &Ast) -> Shape {
     }
 }
 
+/// The first area of a union, or `reference` itself.
+pub(in crate::eval) fn first_area(reference: &Ast) -> &Ast {
+    if let Ast::Func(Func::Union, areas, _) = reference {
+        areas.first().map_or(reference, first_area)
+    } else {
+        reference
+    }
+}
+
 pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     match ast? {
         Ast::Num(value)
@@ -285,6 +297,11 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
         Func::Index => Shape::Scalar,
+        // One result for each cell of the reference, or of a union's first
+        // area.
+        Func::FormulaText | Func::IsFormula => arguments
+            .first()
+            .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
         _ => {
             let value_args = crate::eval::lift::value_args(func);
             Shape::any(

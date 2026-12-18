@@ -120,7 +120,7 @@ The keys the browser or the operating system keeps:
 
 Chromium passes its reserved keys to the page in full screen and in installed-app windows, but the panel still refuses them, because they don't work in an ordinary tab. Safari publishes no list of reserved keys; the panel refuses its tab and address-bar keys and the macOS keys.
 
-Excel's own defaults stay, even where they never arrive. A key the browser keeps is struck through in its row, with the reason under it, and the user can add other keys. On a Mac, ⌘⇧3 takes a screenshot, so the Date row says so. Excel opens Create Table with Ctrl+L or Ctrl+T (Ctrl+T or ⌘T on a Mac): Chrome, Edge and Firefox keep Ctrl+T and ⌘T for a new tab and pass Ctrl+L to the page, so the Table row strikes through Ctrl+T and Ctrl+L works, as in Excel for the web.
+Excel's own defaults stay, even where they never arrive. A key the browser keeps is dimmed in its row, with the reason under it, and the user can add other keys. On a Mac, ⌘⇧3 takes a screenshot, so the Date row says so. Excel opens Create Table with Ctrl+L or Ctrl+T (Ctrl+T or ⌘T on a Mac): Chrome, Edge and Firefox keep Ctrl+T and ⌘T for a new tab and pass Ctrl+L to the page, so the Table row dims Ctrl+T and Ctrl+L works, as in Excel for the web.
 
 ## Lock commands
 
