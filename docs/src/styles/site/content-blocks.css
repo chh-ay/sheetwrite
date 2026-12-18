@@ -135,7 +135,6 @@
   gap: var(--sw-space-4);
   padding: 0 var(--sw-space-2) 0 var(--sw-space-4);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-2);
 }
 .sw-terminal__icon {
   color: var(--sw-fg-muted);
@@ -164,14 +163,12 @@
   border-bottom-color: var(--sw-accent);
 }
 /* The same button as the Expressive Code copy button on the code blocks
-   (base.css): an icon button in a bordered square, the label for screen
-   readers. That icon is a one-colour mask, so this one draws its accent part
-   in the icon's colour too. */
+   (base.css): a bare icon button, the label for screen readers. That icon is
+   a one-colour mask, so this one draws its accent part in the icon's colour
+   too. */
 .sw-terminal__copy {
   --sw-icon-accent: currentColor;
   margin-left: auto;
-  border-color: var(--sw-border-strong);
-  background: var(--sw-surface-1);
 }
 @media (hover: hover) {
   .sw-terminal__copy:hover {

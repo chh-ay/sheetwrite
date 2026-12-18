@@ -34,11 +34,7 @@
   }
 }
 .sw-release-strip__latest {
-  border-radius: var(--sw-radius-round);
-  padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--sw-accent-strong);
-  background: color-mix(in srgb, var(--sw-accent) 12%, transparent);
-  font-size: var(--sw-text-eyebrow);
   font-weight: var(--sw-weight-semibold);
 }
 /* Layout: a full-height sidebar beside one column that holds the top bar and
@@ -171,6 +167,10 @@ html[data-nav-reveal="pending"] .sw-sidebar__nav {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* "New" follows its page's name, not the row's far edge. */
+.sw-sidebar__nav a > span:first-of-type:has(+ .sw-nav-badge) {
+  flex-grow: 0;
+}
 @media (hover: hover) {
   .sw-sidebar__nav a:hover:not([aria-current]),
   .sw-nav-subgroup > summary:hover {
@@ -226,27 +226,15 @@ details[open] > summary > .sw-disclosure-icon {
   padding-left: var(--sw-space-1);
   border-left: var(--sw-hairline) solid var(--sw-border);
 }
-/* One quiet badge for pages new in the current release: tinted at rest, so
-   it never outweighs the current page's highlight. A pill from its own line,
-   centred on the label's first line: its block margins make it one label
-   line tall. */
+/* "New" on pages new in the current release: a quiet word in the accent
+   colour, centred on the label's first line (its block margins make it one
+   label line tall). */
 .sw-nav-badge {
-  --sw-py: 0em;
-  --sw-px: 0.5em;
   flex: 0 0 auto;
   margin-block: calc((var(--sw-text-small) * var(--sw-leading-ui) - 1lh) / 2);
-  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2);
-  padding: var(--sw-py) var(--sw-px);
-  background: var(--sw-accent-soft);
   color: var(--sw-accent-strong);
   font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-control)
     var(--sw-font-body);
-}
-/* On the current page's band (the badge's own tint) and on a focused row the
-   badge fills, so it keeps its shape. */
-.sw-sidebar__nav a:is([aria-current="page"], :focus-visible) > .sw-nav-badge {
-  background: var(--sw-accent-strong);
-  color: var(--sw-accent-ink);
 }
 
 /* The top bar over the reading column: the site's sections left; search, the
@@ -500,23 +488,24 @@ details[open] > summary > .sw-disclosure-icon {
   border-left-color: var(--sw-accent);
   color: var(--sw-accent-strong);
 }
-/* A long outline scrolls in its column; lib/shell.ts marks an end that hides
-   entries, and that edge fades, because overlay scroll bars show nothing. */
-.sw-toc[data-more="end"] {
+/* A long outline scrolls in its column, and the menu's pages in the menu;
+   lib/shell.ts marks an end that hides entries, and that edge fades, because
+   overlay scroll bars show nothing. */
+:is(.sw-toc, .sw-nav-dialog__body)[data-more="end"] {
   mask-image: linear-gradient(
     to bottom,
     var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
     transparent
   );
 }
-.sw-toc[data-more="start"] {
+:is(.sw-toc, .sw-nav-dialog__body)[data-more="start"] {
   mask-image: linear-gradient(
     to top,
     var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
     transparent
   );
 }
-.sw-toc[data-more="start end"] {
+:is(.sw-toc, .sw-nav-dialog__body)[data-more="start end"] {
   mask-image: linear-gradient(
     transparent,
     var(--sw-mask-opaque) var(--sw-space-12),
@@ -575,6 +564,10 @@ details[open] > summary > .sw-disclosure-icon {
 }
 .sw-toc-inline ul {
   margin-top: var(--sw-space-3);
+}
+/* Rows start on the summary's edge: no band marks them, so no inset either. */
+.sw-toc-inline a {
+  padding-inline: 0;
 }
 
 /* An index reads as a searchable catalogue; a symbol reads as a set of explicit disclosures. */
@@ -643,13 +636,7 @@ details[open] > summary > .sw-disclosure-icon {
   font-size: var(--sw-text-caption);
 }
 .sw-docs .api-symbol-grid {
-  gap: var(--sw-space-3);
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.sw-docs .api-symbol-card {
-  padding: var(--sw-space-4);
-  border-radius: var(--sw-radius-surface);
-  background: var(--sw-surface-0);
 }
 .sw-docs .api-symbol-card__desc {
   font-size: var(--sw-text-caption);
@@ -667,7 +654,6 @@ details[open] > summary > .sw-disclosure-icon {
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   padding: var(--sw-space-4);
-  background: var(--sw-surface-0);
   text-decoration: none;
 }
 @media (hover: hover) {
@@ -688,119 +674,240 @@ details[open] > summary > .sw-disclosure-icon {
   text-align: right;
 }
 
+/* The menu opens from the edge its button sits on (the inline end: right,
+   or left in a right-to-left page) and closes back to it. Below 600 px it is
+   the whole screen; from there up, a panel over the dimmed page. Under
+   reduced motion the durations are 0, so it appears in place. */
 .sw-nav-dialog {
-  width: min(var(--sw-nav-drawer-width), 100vw - var(--sw-space-12));
-  max-width: none;
+  --sw-menu-from: 1;
+  inset-block: 0;
+  inset-inline: auto 0;
+  width: var(--sw-nav-drawer-width);
+  max-width: 100vw;
   height: 100dvh;
   max-height: 100dvh;
   margin: 0;
   border: 0;
-  border-right: var(--sw-hairline) solid var(--sw-border);
+  border-inline-start: var(--sw-hairline) solid var(--sw-border);
   border-radius: 0;
   padding: 0;
   color: var(--sw-fg);
   background: var(--sw-surface-1);
+  translate: calc(var(--sw-menu-from) * 100%) 0;
+  transition:
+    translate var(--sw-motion-base) var(--sw-motion-decelerate),
+    overlay var(--sw-motion-base) allow-discrete,
+    display var(--sw-motion-base) allow-discrete;
+}
+.sw-nav-dialog:dir(rtl) {
+  --sw-menu-from: -1;
 }
 .sw-nav-dialog[open] {
   display: flex;
   flex-direction: column;
+  translate: 0 0;
+}
+@starting-style {
+  .sw-nav-dialog[open] {
+    translate: calc(var(--sw-menu-from) * 100%) 0;
+  }
+}
+@media (max-width: 37.5rem) {
+  .sw-nav-dialog {
+    width: 100vw;
+    border-inline-start: 0;
+  }
 }
 .sw-nav-dialog::backdrop {
   background: var(--sw-backdrop);
+  opacity: 0;
+  transition:
+    opacity var(--sw-motion-base) var(--sw-motion-standard),
+    overlay var(--sw-motion-base) allow-discrete,
+    display var(--sw-motion-base) allow-discrete;
 }
+.sw-nav-dialog[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .sw-nav-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+/* The open menu stops the page scrolling and gives up the scroll bar's
+   gutter, which would otherwise stay beside the panel as a strip the
+   backdrop does not dim. */
 html:has(.sw-nav-dialog[open]) {
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
-/* The menu (components/SiteMenu.tsx): its head; a body that scrolls, with the
-   site's sections and, in the documentation, the section's pages; and the
-   settings at its foot. Every line of text in it starts on one edge, the
-   drawer's inset plus a row's own, and every row is a touch target's height,
-   current or not. */
+/* The menu (components/SiteMenu.tsx): its head, the section tabs in the
+   documentation, then one list that scrolls. Every line of text starts on
+   the page's edge. Two sizes: rows in the interface size, group names in
+   the caption size. Space separates the groups; the head's rule is the page
+   header's. */
 .sw-nav-dialog {
-  --sw-drawer-inset: var(--sw-space-4);
+  /* Text starts on the page's edge (the header's brand and the page's
+     content start there too): the inset and a row's own add up to it. */
   --sw-drawer-row-inset: calc(0.75 * var(--sw-text-small));
+  --sw-drawer-inset: calc(var(--sw-page-gutter) - var(--sw-drawer-row-inset));
+  /* Until lib/shell.ts measures the page header: the phone header's. */
+  --sw-menu-head-height: var(--sw-header-height-compact);
+  --sw-menu-brand-start: var(--sw-page-gutter);
+  --sw-menu-brand-top: 0px;
+  --sw-menu-brand-height: var(--sw-header-height-compact);
+  --sw-menu-toggle-top: var(--sw-space-2);
+  --sw-menu-toggle-end: var(--sw-space-3);
+  --sw-menu-toggle-size: var(--sw-target-coarse);
 }
+/* The page header's row again: its brand where it was, the theme beside the
+   close button, and the close button where the menu button was, at its
+   size, so the one seems to turn into the other. */
 .sw-nav-dialog__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  position: relative;
   flex: none;
-  padding: var(--sw-space-3) calc(var(--sw-drawer-inset) + var(--sw-drawer-row-inset));
+  box-sizing: border-box;
+  height: var(--sw-menu-head-height);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
-/* The close and theme glyphs end on the edge the settings' values end on: a
-   button's box runs past that edge by the space around its glyph. */
-.sw-nav-dialog :is(.sw-nav-dialog__head, .sw-nav-dialog__settings) .sw-icon-button {
-  margin-inline-end: calc((var(--sw-lh) - var(--sw-control-height)) / 2);
+/* Three classes: the menu sits in the page's header bar, whose phone rule
+   positions the bar's links and icon buttons itself. */
+.sw-nav-dialog > .sw-nav-dialog__head > .sw-nav-dialog__brand {
+  position: absolute;
+  inset-block-start: var(--sw-menu-brand-top);
+  inset-inline-start: var(--sw-menu-brand-start);
+  height: var(--sw-menu-brand-height);
+  margin: 0;
 }
-.sw-nav-dialog__title {
-  font: var(--sw-weight-bold) var(--sw-text-body) / 1 var(--sw-font-display);
-  color: var(--sw-fg-strong);
+.sw-nav-dialog > .sw-nav-dialog__head > .sw-icon-button {
+  position: absolute;
+  inset-block-start: var(--sw-menu-toggle-top);
+  inset-inline-end: var(--sw-menu-toggle-end);
+  width: var(--sw-menu-toggle-size);
+  height: var(--sw-menu-toggle-size);
+}
+.sw-nav-dialog > .sw-nav-dialog__head > [data-theme-toggle] {
+  inset-inline-end: calc(
+    var(--sw-menu-toggle-end) + var(--sw-menu-toggle-size) + var(--sw-space-2)
+  );
 }
 .sw-nav-dialog__body {
   flex: 1 1 auto;
   min-height: 0;
+  padding-block: var(--sw-space-2) var(--sw-space-8);
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
+/* Outside the documentation the site's sections are the list. */
 .sw-nav-dialog__sections {
   display: grid;
-  padding: var(--sw-space-3) var(--sw-drawer-inset);
+  padding-inline: var(--sw-drawer-inset);
 }
+.sw-nav-dialog__sections a {
+  display: flex;
+  align-items: center;
+  min-height: var(--sw-target-coarse);
+  padding-inline: var(--sw-drawer-row-inset);
+  color: var(--sw-fg);
+  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* The current section: colour and weight, no fill. */
+.sw-nav-dialog__sections a[aria-current] {
+  color: var(--sw-accent-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+/* In the documentation the sections are one row of tabs to switch to, over
+   the section's pages. The five fit from 375 px; narrower, the row scrolls
+   sideways and lib/sideways-rail.ts marks the edge that hides some, which
+   fades wide enough to read as "more". */
+.sw-nav-dialog__sections--row {
+  display: flex;
+  flex: none;
+  gap: var(--sw-space-3);
+  padding-block: var(--sw-space-1);
+  padding-inline: var(--sw-page-gutter);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sw-nav-dialog__sections--row a {
+  padding-inline: 0;
+}
+.sw-nav-dialog__sections--row::-webkit-scrollbar {
+  display: none;
+}
+.sw-nav-dialog__sections--row[data-more="end"] {
+  mask-image: linear-gradient(
+    to right,
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+    transparent
+  );
+}
+.sw-nav-dialog__sections--row[data-more="start"] {
+  mask-image: linear-gradient(
+    to left,
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+    transparent
+  );
+}
+.sw-nav-dialog__sections--row[data-more="start end"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--sw-mask-opaque) var(--sw-space-12),
+    var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+    transparent
+  );
+}
+/* The section's pages: rows touch inside a group, groups stand a clear gap
+   apart, and a group's name sits close over its pages. */
 .sw-nav-dialog .sw-sidebar__nav {
-  padding: var(--sw-space-4) var(--sw-drawer-inset);
-  border-top: var(--sw-hairline) solid var(--sw-border);
+  gap: var(--sw-space-8);
+  padding: var(--sw-space-6) var(--sw-drawer-inset) 0;
 }
-.sw-nav-dialog :is(.sw-nav-dialog__sections a, .sw-sidebar__nav a, .sw-nav-subgroup > summary) {
+.sw-nav-dialog .sw-nav-section__label {
+  margin-bottom: var(--sw-space-1);
+}
+/* The sidebar's group glyphs stay out of the menu: names alone, as in the tabs. */
+.sw-nav-dialog .sw-sidebar__nav .sw-glyph {
+  display: none;
+}
+.sw-nav-dialog :is(.sw-sidebar__nav a, .sw-nav-subgroup > summary) {
   box-sizing: border-box;
   min-height: var(--sw-target-coarse);
   padding-block: 0;
   padding-inline: var(--sw-drawer-row-inset);
   align-items: center;
 }
-.sw-nav-dialog__sections a {
-  display: flex;
-  color: var(--sw-fg);
-  font-size: var(--sw-text-body);
-  font-weight: var(--sw-weight-medium);
-  text-decoration: none;
+/* The current page: colour and weight, as the current section is. */
+.sw-nav-dialog .sw-sidebar__nav a[aria-current="page"]::before {
+  content: none;
 }
-/* The current section: a band from one edge of the drawer to the other, as
-   the current page's is (above). */
-.sw-nav-dialog__sections a[aria-current] {
-  position: relative;
-  isolation: isolate;
-  border-radius: 0;
-  color: var(--sw-accent-strong);
-  font-weight: var(--sw-weight-semibold);
+/* Release notes and the source close the list, apart from the pages. */
+.sw-nav-dialog__more {
+  display: grid;
+  padding: var(--sw-space-8) var(--sw-drawer-inset) 0;
 }
-.sw-nav-dialog__sections a[aria-current]::before {
-  position: absolute;
-  inset: 0 -100vw;
-  z-index: var(--sw-z-behind);
-  background: var(--sw-accent-soft);
-  content: "";
-}
-/* The settings: the version, the source and the theme, each with its name. */
-.sw-nav-dialog__settings {
-  flex: none;
-  padding: var(--sw-space-2) var(--sw-drawer-inset) var(--sw-space-3);
-  border-top: var(--sw-hairline) solid var(--sw-border);
-}
-.sw-nav-dialog__settings > * {
+.sw-nav-dialog__more a {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--sw-space-4);
+  gap: var(--sw-space-2);
   min-height: var(--sw-target-coarse);
   padding-inline: var(--sw-drawer-row-inset);
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-small);
+  color: var(--sw-fg);
+  font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
   text-decoration: none;
 }
-.sw-nav-dialog__settings strong {
-  color: var(--sw-fg-strong);
-  font-weight: var(--sw-weight-medium);
+.sw-nav-dialog__more a > :last-child {
+  color: var(--sw-fg-muted);
+  font-weight: var(--sw-weight-regular);
+}
+/* A side panel (600 px and up) leaves the page's brand in view beside it. */
+@media (min-width: 37.5625rem) {
+  .sw-nav-dialog > .sw-nav-dialog__head > .sw-nav-dialog__brand {
+    display: none;
+  }
 }
 /* A screen too short for the three parts: the whole drawer scrolls. */
 @media (max-height: 30rem) {
@@ -898,9 +1005,13 @@ html:has(.sw-nav-dialog[open]) {
    header does the same over the widths where its row is full. */
 @media (min-width: 64rem) and (max-width: 87.999rem), (max-width: 42rem) {
   /* Icon only: the icon is the first and last visible child, so both its
-     edges pull out and the button comes out square and concentric. */
+     edges pull out and the button comes out square and concentric. Bare, as
+     the menu and theme buttons beside it are. */
   :is(.sw-docs, .sw-header) .sw-search-button {
     width: auto;
+    border-color: transparent;
+    color: var(--sw-fg);
+    background: transparent;
   }
   :is(.sw-docs, .sw-header) .sw-search-button > .sw-icon {
     margin-inline: var(--sw-edge-icon);
@@ -1049,16 +1160,10 @@ html:has(.sw-nav-dialog[open]) {
   .sw-docs .api-symbol-grid {
     gap: 0;
     margin-block: var(--sw-space-2) var(--sw-space-8);
-    border-top: var(--sw-hairline) solid var(--sw-border);
   }
   .sw-docs .api-symbol-card {
     min-height: var(--sw-target-coarse);
     justify-content: center;
-    padding: var(--sw-space-1) var(--sw-space-2);
-    border: 0;
-    border-bottom: var(--sw-hairline) solid var(--sw-border);
-    border-radius: 0;
-    background: transparent;
   }
   .sw-docs .api-symbol-card__desc {
     display: none;
