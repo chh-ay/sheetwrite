@@ -101,6 +101,7 @@ interface Theme {
   accent: string;            // primary buttons, checked boxes, pressed toggles, focus rings
   selection: string;
   selectionBorder: string;
+  fillHandle?: string;       // the fill handle; selectionBorder when unset
   rowHeight: number;
   headerHeight: number;
   rowHeaderWidth: number; // 0 hides the left row-number gutter
@@ -123,6 +124,7 @@ interface Theme {
 | `accent` | `"#00744f"` (the stylesheet's dark variant: `"#3edc9b"`) |
 | `selection` | `"#2563eb22"` |
 | `selectionBorder` | `"#2563eb"` |
+| `fillHandle` | none: the handle takes `selectionBorder` |
 | `rowHeight` | `28` |
 | `headerHeight` | `32` |
 | `rowHeaderWidth` | `48` |
@@ -254,6 +256,7 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-accent` | `accent` |
 | `--sheetwrite-selection` | `selection` |
 | `--sheetwrite-selection-border` | `selectionBorder` |
+| `--sheetwrite-fill-handle` | `fillHandle` |
 | `--sheetwrite-row-height` | `rowHeight` (parsed as a number) |
 | `--sheetwrite-search-match` | `searchMatch` |
 | `--sheetwrite-search-active` | `searchActiveMatch` |

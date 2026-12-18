@@ -1738,10 +1738,11 @@ export class OverlayPainter {
       handle.hidden = false;
       this.fill_handle_shown = true;
     }
-    if (this.fill_handle_color !== theme.selectionBorder) {
-      this.fill_handle_color = theme.selectionBorder;
-      handle.style.background = theme.selectionBorder;
-      handle.style.outlineColor = theme.selectionBorder;
+    const color = theme.fillHandle || theme.selectionBorder;
+    if (this.fill_handle_color !== color) {
+      this.fill_handle_color = color;
+      handle.style.background = color;
+      handle.style.outlineColor = color;
     }
     if (this.fill_handle_x !== fill_handle.x || this.fill_handle_y !== fill_handle.y) {
       this.fill_handle_x = fill_handle.x;
