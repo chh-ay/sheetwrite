@@ -5,7 +5,13 @@ import { basename, dirname, join } from "node:path";
 
 import { runInherited } from "./script-io.js";
 import { pinnedBinaryenDirectory } from "./wasm-opt-cache.js";
-import { BINARYEN_VERSION, MBX_VERSION, WASM_PACK_VERSION } from "./workspace-tooling.js";
+import {
+  BINARYEN_VERSION,
+  CARGO_AUDIT_VERSION,
+  CARGO_LLVM_COV_VERSION,
+  MBX_VERSION,
+  WASM_PACK_VERSION,
+} from "./workspace-tooling.js";
 
 /**
  * Installs the reviewed tools that builds and checks run:
@@ -15,6 +21,10 @@ import { BINARYEN_VERSION, MBX_VERSION, WASM_PACK_VERSION } from "./workspace-to
  *                                              `bun scripts/rust-lint.ts` runs, into the same place
  *   bun scripts/install-tools.ts mbx           checksum-pinned mbx (mr boxington), the Cargo
  *                                              compiler cache CI runs, into the same place
+ *   bun scripts/install-tools.ts cargo-audit   checksum-pinned cargo-audit, into the same place
+ *   bun scripts/install-tools.ts cargo-llvm-cov
+ *                                              checksum-pinned cargo-llvm-cov, which the Rust
+ *                                              coverage run needs, into the same place
  *   bun scripts/install-tools.ts chromium      the locked Playwright Chromium
  *   bun scripts/install-tools.ts wasm-opt      checksum-pinned binaryen, where the wasm-opt cache
  *                                              runs it (it also installs it on first use)
@@ -27,6 +37,8 @@ interface ToolRelease {
    * For binaryen, the release's top directory, which is unpacked whole.
    */
   readonly member: string;
+  /** What the installed executable runs to print its version; `--version` when absent. */
+  readonly versionArguments?: readonly string[];
 }
 
 /** Releases by `${process.platform}-${process.arch}`. */
@@ -110,6 +122,45 @@ const CARGO_DENY: ToolReleases = {
   ),
 };
 
+const cargo_audit_release = (target: string, sha256: string): ToolRelease => {
+  const name = `cargo-audit-${target}-v${CARGO_AUDIT_VERSION}`;
+  return {
+    url: `https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/${name}.tgz`,
+    sha256,
+    member: `${name}/cargo-audit`,
+  };
+};
+
+const CARGO_AUDIT: ToolReleases = {
+  "darwin-arm64": cargo_audit_release(
+    "aarch64-apple-darwin",
+    "84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056",
+  ),
+  "linux-x64": cargo_audit_release(
+    "x86_64-unknown-linux-musl",
+    "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811",
+  ),
+};
+
+const cargo_llvm_cov_release = (target: string, sha256: string): ToolRelease => ({
+  url: `https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${CARGO_LLVM_COV_VERSION}/cargo-llvm-cov-${target}.tar.gz`,
+  sha256,
+  member: "cargo-llvm-cov",
+  // Run on its own, the executable expects Cargo's subcommand name first.
+  versionArguments: ["llvm-cov", "--version"],
+});
+
+const CARGO_LLVM_COV: ToolReleases = {
+  "darwin-arm64": cargo_llvm_cov_release(
+    "aarch64-apple-darwin",
+    "9e913b05b0c9760dd1149be824af3f57aa2f5123d546f6a15f200bd24f48ae21",
+  ),
+  "linux-x64": cargo_llvm_cov_release(
+    "x86_64-unknown-linux-musl",
+    "bbb821cd0a04d712d80a667724b86139373fdf534e51cdbf158ece6d90613267",
+  ),
+};
+
 const mbx_release = (target: string, sha256: string): ToolRelease => ({
   url: `https://github.com/jdx/mr-boxington/releases/download/v${MBX_VERSION}/mbx-${target}.tar.gz`,
   sha256,
@@ -189,7 +240,7 @@ async function install_binary(name: string, releases: ToolReleases): Promise<voi
     const destination = join(cargo_bin, basename(release.member));
     await copyFile(join(temporary_root, release.member), destination);
     if (process.platform !== "win32") await chmod(destination, 0o755);
-    await runInherited([destination, "--version"]);
+    await runInherited([destination, ...(release.versionArguments ?? ["--version"])]);
   } finally {
     await rm(temporary_root, { recursive: true, force: true });
   }
@@ -274,6 +325,8 @@ const INSTALLERS: Readonly<Record<string, () => Promise<void>>> = {
     await install_binary("cargo-deny", CARGO_DENY);
   },
   mbx: () => install_binary("mbx", MBX),
+  "cargo-audit": () => install_binary("cargo-audit", CARGO_AUDIT),
+  "cargo-llvm-cov": () => install_binary("cargo-llvm-cov", CARGO_LLVM_COV),
   chromium: install_chromium,
   "wasm-opt": installBinaryen,
 };
