@@ -378,7 +378,8 @@
   gap: 0;
 }
 
-.sheetwrite-ribbon-row > .sheetwrite-ribbon-combo + * {
+/* A popup lays its fields out with its own gaps (below). */
+.sheetwrite-ribbon-row:not(.sheetwrite-ribbon-popup *) > .sheetwrite-ribbon-combo + * {
   margin-inline-start: var(--sheetwrite-space-xs);
 }
 
@@ -776,10 +777,12 @@
   position: relative;
 }
 
+/* It covers the glyph's empty bottom rows and hangs a hairline below, so
+   the icon and its bar stay centred on the row with the plain icons. */
 .sheetwrite-ribbon-color-bar {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: calc(-1 * var(--sheetwrite-space-xs));
+  inset-block-end: calc(-1 * var(--sheetwrite-hairline));
   height: var(--sheetwrite-tone-width);
 }
 
