@@ -368,10 +368,18 @@
   height: var(--sheetwrite-size-control);
 }
 
+/* Small buttons in a row sit edge to edge, as Excel's do, their hover fill
+   telling them apart; a field keeps the inside space from what follows it.
+   With a gap between every button the Home tab's Font group alone grows 12
+   px and the ribbon folds Styles and Cells a width earlier. */
 .sheetwrite-ribbon-row {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-space-xs);
+  gap: 0;
+}
+
+.sheetwrite-ribbon-row > .sheetwrite-ribbon-combo + * {
+  margin-inline-start: var(--sheetwrite-space-xs);
 }
 
 /* Qualified by the group so it outranks the button primitive's display. */
