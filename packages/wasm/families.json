@@ -102,6 +102,7 @@
     "paths": [
       "formula_xlsx::",
       "store::sheets::xlsx_import::",
+      "store::sheets::xlsx_export::",
       "sheetwrite_xlsx::",
       "miniz_oxide::"
     ],
@@ -110,7 +111,9 @@
       "^exportXlsxFormulas",
       "^xlsxArrayFormulas",
       "^cellstore_importXlsxCells\\b",
+      "^cellstore_exportXlsxCells\\b",
       "xlsx_import::",
+      "xlsx_export::",
       "sheetwrite_xlsx::"
     ],
     "bit": 10

@@ -4,6 +4,8 @@
 use super::*;
 
 #[cfg(feature = "xlsx-import")]
+mod xlsx_export;
+#[cfg(feature = "xlsx-import")]
 mod xlsx_import;
 
 #[wasm_bindgen]

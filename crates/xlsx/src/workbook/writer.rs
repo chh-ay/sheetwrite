@@ -64,6 +64,31 @@ const THEME: Related = Related {
     part: "xl/theme/theme1.xml",
     content_type: THEME_CONTENT,
 };
+const METADATA: Related = Related {
+    kind: "sheetMetadata",
+    target: "metadata.xml",
+    part: "xl/metadata.xml",
+    content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml",
+};
+
+/// The cell metadata part as Excel writes it for dynamic arrays: one block,
+/// whose `fDynamic` makes a formula cell with `cm="1"` spill. Without it,
+/// Excel reads the formula as a legacy one and shows `=@SEQUENCE(3)`.
+const DYNAMIC_ARRAY_METADATA: &str = concat!(
+    "<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" ",
+    "xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">",
+    "<metadataTypes count=\"1\"><metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" ",
+    "copy=\"1\" pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" ",
+    "clearFormats=\"1\" clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/></metadataTypes>",
+    "<futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst>",
+    "<ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\">",
+    "<xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata>",
+    "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>",
+);
+
+/// The `cm` of a formula cell that is a dynamic array, with
+/// [`WorkbookWriter::dynamic_array_metadata`] written.
+pub const DYNAMIC_ARRAY_CELL_METADATA: u32 = 1;
 
 /// A workbook package being written to an [`Output`].
 pub struct WorkbookWriter<O> {
@@ -125,6 +150,16 @@ impl<O: Output> WorkbookWriter<O> {
         }
         self.zip.end()?;
         self.related.push(related);
+        Ok(())
+    }
+
+    /// Writes the cell metadata that marks a formula cell with `cm` of
+    /// [`DYNAMIC_ARRAY_CELL_METADATA`] as a dynamic array.
+    pub fn dynamic_array_metadata(&mut self) -> Result<()> {
+        let mut xml = XML_DECLARATION.as_bytes().to_vec();
+        xml.extend_from_slice(DYNAMIC_ARRAY_METADATA.as_bytes());
+        self.write_part(METADATA.part, &mut xml)?;
+        self.related.push(METADATA);
         Ok(())
     }
 

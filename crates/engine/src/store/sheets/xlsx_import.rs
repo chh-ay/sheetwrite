@@ -258,16 +258,24 @@ impl<'a> StoreSink<'a> {
         }
     }
 
-    /// Grows the sheet to `rows` by `columns`; a wider sheet takes a wider block.
+    /// Grows the sheet to `rows` by `columns`. A wider sheet takes a wider
+    /// block, with the rows read so far moved over: flushing them instead
+    /// would let the next flush of the same rows, written from column 0,
+    /// empty the cells the first one wrote.
     fn reshape(&mut self, rows: usize, columns: usize) -> Result<(), ImportError> {
-        if columns > self.columns {
-            self.flush()?;
-        }
         self.store.grow_sheet(self.sheet, rows, columns)?;
         let width = self.store.sheets[self.sheet].cells.n_cols();
         if width != self.columns {
+            let mut wider = vec![StyledCell::EMPTY; BLOCK_ROWS * width];
+            let old = self.columns;
+            for (from, to) in self.cells[..self.rows_used * old]
+                .chunks_exact(old)
+                .zip(wider.chunks_exact_mut(width))
+            {
+                to[..old].copy_from_slice(from);
+            }
             self.columns = width;
-            self.cells = vec![StyledCell::EMPTY; BLOCK_ROWS * width];
+            self.cells = wider;
         }
         Ok(())
     }

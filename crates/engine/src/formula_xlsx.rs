@@ -794,6 +794,16 @@ pub(crate) fn cell_formula_from_xlsx(source: &str, dynamic_array: bool) -> Optio
     changed_formula_from_legacy_xlsx(source, shapes)
 }
 
+/// A cell formula in editor spelling as an XLSX file writes it, `None` when
+/// the text stays, and whether Excel must read it as a dynamic array: what
+/// `exportXlsxFormulas` gives for it, read without a workbook as there.
+#[cfg(feature = "xlsx-import")]
+pub(crate) fn cell_formula_to_xlsx(source: &str) -> (Option<String>, bool) {
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    export_formula(source, shapes)
+}
+
 /// The prefixes and spill references of [`changed_formula_from_xlsx`].
 fn changed_names_from_xlsx(source: &str) -> Option<String> {
     let tokens = lex_tolerant(source);

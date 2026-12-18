@@ -80,6 +80,7 @@ pub use workbook::reader::PartSheetReader;
 pub use workbook::reader::WorkbookReader;
 pub use workbook::writer::WorkbookWriter;
 pub use workbook::writer::WriteOptions;
+pub use workbook::writer::DYNAMIC_ARRAY_CELL_METADATA;
 pub use workbook::CopiedPart;
 pub use workbook::DefinedName;
 pub use workbook::SheetInfo;
