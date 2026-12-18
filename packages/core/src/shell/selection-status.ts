@@ -112,16 +112,13 @@ function describe_circular_reference(cell: CellAddress | null, active: SheetId):
   return a1 === "" ? "Circular References" : `Circular References: ${a1}`;
 }
 
-/**
- * The circular reference on a phone-width row: the warning glyph and the
- * cell, short enough to stay whole beside the sheet tabs.
- */
+/** The circular reference on a phone-width row: the warning glyph, then the cell. */
 function circular_mark(cell_a1: string): HTMLElement {
   return h(
     "span",
     "sheetwrite-shell-circular",
     h("span", "sheetwrite-shell-circular-icon", iconNode("noticeWarning")),
-    cell_a1,
+    h("span", "sheetwrite-shell-circular-cell", cell_a1),
   );
 }
 
@@ -193,7 +190,8 @@ const NARROW_ROW_WIDTH = 600;
  * undo step, then Count, then Average, then Sum, the total people read most.
  * The cell mode and a circular reference are never dropped; on a row narrower
  * than a tablet's the circular reference shows as the warning glyph and its
- * cell, in Ready's place. There an idle line, one that only says Ready, takes
+ * cell in Ready's place, or as the glyph alone where the active sheet tab
+ * needs the cell's room. There an idle line, one that only says Ready, takes
  * no room, so the sheet tabs
  * beside it get the width; Enter, Edit, Point and any other part bring it
  * back. Screen readers still hear every part.
@@ -256,32 +254,47 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
     // On a phone's row a circular reference takes Ready's place, as Excel
     // shows its message where Ready is; screen readers read it from `text`.
-    const replaces_mode = is_narrow && current_mode === "ready" && circular !== "";
-    if (replaces_mode) mode.replaceChildren(circular_mark(circular_cell));
+    const mark =
+      is_narrow && current_mode === "ready" && circular !== ""
+        ? circular_mark(circular_cell)
+        : null;
+    const replaces_mode = mark !== null;
+    if (mark) mode.replaceChildren(mark);
     else mode.textContent = MODE_LABELS[current_mode];
     if (replaces_mode) mode.setAttribute("aria-hidden", "true");
     else mode.removeAttribute("aria-hidden");
     if (is_narrow && circular !== "") circular_part.replaceChildren(circular_mark(circular_cell));
     else circular_part.textContent = circular;
     circular_part.hidden = circular === "" || replaces_mode;
-    // The line may narrow to its cell mode, or the circular reference in its
-    // place, and its end padding, and no further, so the tab strip beside it
-    // narrows and scrolls before either is cut; an idle line on a narrow row
-    // takes no room at all. The width is set on the host, where the strip
-    // reads it too; it counts the row's gap before the line, which the
+    // The line may narrow to its cell mode, or the circular reference's glyph
+    // in its place, and its end padding, and no further, so the tab strip
+    // beside it narrows and scrolls before either is cut; an idle line on a
+    // narrow row takes no room at all. The width is set on the host, where the
+    // strip reads it too; it counts the row's gap before the line, which the
     // strip's room leaves out.
     let least = 0;
     if (!(is_narrow && output.hasAttribute("data-idle"))) {
+      const end = mark?.firstElementChild ?? mode;
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
       const row_gap = Number.parseFloat(getComputedStyle(host).columnGap) || 0;
       least = Math.ceil(
-        mode.getBoundingClientRect().right -
+        end.getBoundingClientRect().right -
           output.getBoundingClientRect().left +
           end_padding +
           row_gap,
       );
     }
     host.style.setProperty(STATUS_LEAST_WIDTH, `${least}px`);
+    // The cell gives way before the active sheet tab's name: where the strip
+    // leaves the line only the glyph's room, the glyph shows alone, and the
+    // title and `text` still name the cell.
+    const mark_cell = mark?.lastElementChild;
+    if (
+      mark_cell instanceof HTMLElement &&
+      mark_cell.getBoundingClientRect().right > output.getBoundingClientRect().right
+    ) {
+      mark_cell.hidden = true;
+    }
     for (const element of drop_order) {
       if (parts.scrollWidth <= parts.clientWidth) break;
       if (!element.hidden) element.classList.add("sheetwrite-shell-status-dropped");

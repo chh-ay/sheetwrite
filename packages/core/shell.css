@@ -179,11 +179,17 @@
   padding-inline: 0;
 }
 
+/* Centred in the line's box, so the glyph alone sits on the tabs' centre line
+   as the glyph and cell do. */
+.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode:has(> .sheetwrite-shell-circular) {
+  display: flex;
+  align-items: center;
+}
+
 .sheetwrite-shell-circular {
   display: inline-flex;
   align-items: center;
   gap: var(--sheetwrite-space-xs);
-  vertical-align: top;
 }
 
 .sheetwrite-shell-circular-icon {
