@@ -2,7 +2,7 @@
 "@sheetwrite/core": patch
 ---
 
-Menus, dialogs, panes and the ribbon space their parts on one 4-point scale: 4, 8, 12, 16, 24 and 32 px at the default unit. A control's side padding is 12 px, the space between an icon and its label 8 px, and a dialog's sides 24 px. The ribbon, the toolbar and the sheet tab bar take each space one step smaller (4, 4, 8, 12, 16, 24), and `--sheetwrite-unit` still scales every step together.
+Menus, dialogs, panes and the ribbon space their parts on one 4-point scale: 4, 8, 12, 16, 24 and 32 px at the default unit. A control's side padding is 12 px, the space between an icon and its label 8 px, and a dialog's sides 24 px. The ribbon, the toolbar and the sheet tab bar take each space one step smaller (4, 4, 8, 12, 16, 24), and `--sheetwrite-unit` still scales every step together. A ribbon row's small buttons sit edge to edge, as in Excel. On a 320 px phone, a 12-hour time's fields in the date picker move under the Time label, and Format Cells' border buttons span the dialog, so neither runs past the screen's edge.
 
 CSS that reads the derived space tokens gets the new values:
 
