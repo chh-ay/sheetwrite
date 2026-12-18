@@ -326,7 +326,7 @@ test.describe("on a touch phone", () => {
     }
   });
 
-  test("a selected tab wider than the room between the arrows shortens its name, and no tab shows beside the arrows or +", async ({
+  test("a selected tab wider than its strip's room shortens its name, arrows show only with tabs to scroll to, and no tab shows beside them or +", async ({
     page,
   }) => {
     // Each grid's selected tab is wider than its strip's room at these widths.
@@ -349,7 +349,18 @@ test.describe("on a touch phone", () => {
       expect(await bars.count(), where).toBeGreaterThan(0);
       for (const bar of await bars.all()) {
         await bar.scrollIntoViewIfNeeded();
-        await expect(bar.getByRole("button", { name: "Show earlier sheets" }), where).toBeVisible();
+        // A lone tab has nowhere to scroll: arrows would only take its name's room.
+        // A demo may add its later sheets after it reports ready.
+        await expect
+          .poll(
+            () =>
+              bar.evaluate((host) => {
+                const previous = host.querySelector<HTMLElement>(".sheetwrite-tab-scroll-previous");
+                return previous?.hidden === host.querySelectorAll("[role=tab]").length < 2;
+              }),
+            { message: where },
+          )
+          .toBe(true);
         expect(await active_tab_whole(bar), where).toBe(true);
         const beside = await beside_arrows(page, bar);
         await bar.locator(".sheetwrite-tablist").evaluate((list) => {
@@ -366,14 +377,20 @@ const PHONE_PX = 390;
 const PHONE_HEIGHT_PX = 844;
 const SHOWCASE_READY_MS = 30_000;
 
-/** Whether the bar's selected tab lies whole between its leading arrow and its trailing arrow and +. */
+/**
+ * Whether the bar's selected tab lies whole between its leading arrow (or,
+ * with the arrows hidden, the bar's padding) and its trailing arrow and +.
+ */
 function active_tab_whole(bar: Locator): Promise<boolean> {
   return bar.evaluate((host) => {
     const tab = host.querySelector(".sheetwrite-tab-active")?.getBoundingClientRect();
-    const previous = host.querySelector(".sheetwrite-tab-scroll-previous")?.getBoundingClientRect();
+    const previous = host.querySelector<HTMLElement>(".sheetwrite-tab-scroll-previous");
     const end = host.querySelector(".sheetwrite-tab-end")?.getBoundingClientRect();
     if (!tab || !previous || !end) return false;
-    return tab.left >= previous.right - 1 && tab.right <= end.left + 1;
+    const start = previous.hidden
+      ? host.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(host).paddingLeft)
+      : previous.getBoundingClientRect().right;
+    return tab.left >= start - 1 && tab.right <= end.left + 1;
   });
 }
 
@@ -385,11 +402,14 @@ function active_tab_whole(bar: Locator): Promise<boolean> {
 async function beside_arrows(page: Page, bar: Locator): Promise<string[]> {
   const gaps = await bar.evaluate((host) => {
     const box = host.getBoundingClientRect();
-    const previous = host.querySelector(".sheetwrite-tab-scroll-previous")?.getBoundingClientRect();
+    const previous = host.querySelector<HTMLElement>(".sheetwrite-tab-scroll-previous");
     const end = host.querySelector(".sheetwrite-tab-end")?.getBoundingClientRect();
     if (!previous || !end) return [];
+    const start = previous.hidden
+      ? box.left + Number.parseFloat(getComputedStyle(host).paddingLeft)
+      : previous.getBoundingClientRect().left;
     return [
-      { from: box.left, to: previous.left },
+      { from: box.left, to: start },
       { from: end.right, to: box.right },
     ].map(({ from, to }) => ({
       x: Math.ceil(from),

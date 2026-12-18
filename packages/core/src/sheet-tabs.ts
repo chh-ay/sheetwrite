@@ -4,6 +4,7 @@ import { iconNode } from "./icons/resolve.js";
 import { listStep } from "./list-step.js";
 import { fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { menuRow } from "./menu.js";
+import { revealTab, tabViewEdges, tabsOverflow } from "./sheet-tab-geometry.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { IconOverrides, SheetLifecycleResult } from "./types/grid.js";
@@ -437,7 +438,7 @@ export class SheetTabs {
     if (edited_input) {
       edited_input.focus({ preventScroll: true });
       edited_input.setSelectionRange(0, edited_input.value.length);
-      this.scroll_into_view(edited_input);
+      revealTab(this.host, edited_input);
     } else if (menu) {
       this.position_menu(menu);
       if (this.menu_start === "menu" && menu.getAttribute("role") === "menu") {
@@ -448,12 +449,12 @@ export class SheetTabs {
     } else if (restore_focus && focus_button) {
       this.set_roving_focus(focus_button);
       focus_button.focus({ preventScroll: true });
-      this.scroll_into_view(focus_button);
+      revealTab(this.host, focus_button);
     }
 
     const active_button = this.button_for(this.active_id);
-    if (active_button && active_button !== focus_button) this.scroll_into_view(active_button);
-    if (!edited_input && focus_button) this.scroll_into_view(focus_button);
+    if (active_button && active_button !== focus_button) revealTab(this.host, active_button);
+    if (!edited_input && focus_button) revealTab(this.host, focus_button);
     this.update_overflow();
   }
 
@@ -477,7 +478,7 @@ export class SheetTabs {
     tab.addEventListener("focus", () => {
       this.focused_id = sheet.id;
       this.set_roving_focus(tab);
-      this.scroll_into_view(tab);
+      revealTab(this.host, tab);
     });
 
     tab.addEventListener("click", (event) => {
@@ -1082,29 +1083,6 @@ export class SheetTabs {
     for (const button of this.buttons) button.tabIndex = button === target ? 0 : -1;
   }
 
-  /**
-   * The part of the strip where a tab is in view, in viewport px: between the
-   * leading scroll arrow and the trailing arrow and + button, which stay at
-   * the strip's edges when the tabs overflow.
-   */
-  private view_edges(): { left: number; right: number } {
-    const strip = this.host.getBoundingClientRect();
-    const previous = this.host.querySelector<HTMLElement>(".sheetwrite-tab-scroll-previous");
-    const end = this.host.querySelector<HTMLElement>(".sheetwrite-tab-end");
-    const left = previous && !previous.hidden ? previous.getBoundingClientRect().right : strip.left;
-    const end_left = end?.getBoundingClientRect().left ?? strip.right;
-    return { left: Math.max(strip.left, left), right: Math.min(strip.right, end_left) };
-  }
-
-  private scroll_into_view(element: HTMLElement): void {
-    // Only reveal the tab horizontally; the workbook may sit below the page fold.
-    if (element.closest(".sheetwrite-tab-end") !== null) return;
-    const { left, right } = this.view_edges();
-    const tab_rect = element.getBoundingClientRect();
-    if (tab_rect.left < left) this.host.scrollLeft += tab_rect.left - left;
-    else if (tab_rect.right > right) this.host.scrollLeft += tab_rect.right - right;
-  }
-
   /** An arrow at one edge of the strip: shown while the tabs overflow, it scrolls by a sheet. */
   private create_scroll_arrow(direction: "previous" | "next"): HTMLButtonElement {
     const arrow = bar_button(
@@ -1184,25 +1162,25 @@ export class SheetTabs {
     const previous = this.host.querySelector<HTMLButtonElement>(".sheetwrite-tab-scroll-previous");
     const next = this.host.querySelector<HTMLButtonElement>(".sheetwrite-tab-scroll-next");
     if (!previous || !next) return;
-    const { scrollWidth: scroll_width, clientWidth: client_width } = this.host;
+    const tabstrip = this.host.querySelector<HTMLElement>(".sheetwrite-tabstrip");
+    if (!tabstrip) return;
     const active_tab = this.button_for(this.active_id);
-    // The tabs overflow by the active tab's whole name, not the one shortened
-    // to fit between the arrows, so the arrows that shortened it stay.
-    const label = active_tab?.firstElementChild;
-    const shortened_by = label ? label.scrollWidth - label.clientWidth : 0;
-    const overflow = scroll_width + shortened_by > client_width + 1;
-    if (previous.hidden === overflow) {
-      previous.hidden = !overflow;
-      next.hidden = !overflow;
+    const overflow = tabsOverflow(this.host, tabstrip, next, active_tab);
+    // One tab has nowhere to scroll: it shortens to the room beside the +,
+    // and arrows would only take that room from its name.
+    const arrows = overflow && this.buttons.length > 1;
+    if (previous.hidden === arrows) {
+      previous.hidden = !arrows;
+      next.hidden = !arrows;
       // The arrows take room at the strip's edges, over the active tab's end.
-      this.reveal_active ||= overflow;
+      this.reveal_active ||= arrows;
     }
-    const edges = this.view_edges();
+    const edges = tabViewEdges(this.host);
     // As in Excel, the active tab stays whole while the strip's layout settles:
     // no wider than the room between the arrows, its name ends in an ellipsis.
     const room = overflow ? `${edges.right - edges.left}px` : "none";
     this.host.style.setProperty("--sheetwrite-tab-active-max-width", room);
-    if (this.reveal_active && active_tab) this.scroll_into_view(active_tab);
+    if (this.reveal_active && active_tab) revealTab(this.host, active_tab);
     this.reveal_active = false;
     const at_start = !overflow || this.host.scrollLeft <= 1;
     // The last tab in view, not the scroll range: tabs are fractional pixels
@@ -1227,7 +1205,7 @@ export class SheetTabs {
     TAB_EDGE_MARKS.forEach((mark, index) => this.host.toggleAttribute(mark, marks[index]));
     this.host.style.setProperty("--sheetwrite-tab-cover-width", `${Math.ceil(cover_start)}px`);
     this.host.style.setProperty("--sheetwrite-tab-cover-end-width", `${Math.ceil(cover_end)}px`);
-    if (!overflow) return;
+    if (!arrows) return;
     previous.setAttribute("aria-disabled", String(at_start));
     next.setAttribute("aria-disabled", String(at_end));
   }
@@ -1254,7 +1232,7 @@ export class SheetTabs {
 
   /** Brings the next sheet that is out of view on that side fully into view, as Excel's arrows do. */
   private scroll_by_sheet(direction: "previous" | "next"): void {
-    const { left, right } = this.view_edges();
+    const { left, right } = tabViewEdges(this.host);
     const tabs = this.buttons.map((tab) => tab.getBoundingClientRect());
     if (direction === "next") {
       const target = tabs.find((rect) => rect.right > right + 1);
@@ -1514,6 +1492,6 @@ export class SheetTabs {
     this.focused_id = this.button_ids[next]!;
     this.set_roving_focus(target);
     target.focus({ preventScroll: true });
-    this.scroll_into_view(target);
+    revealTab(this.host, target);
   };
 }
