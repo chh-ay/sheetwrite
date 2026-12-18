@@ -255,4 +255,18 @@ export interface OfflineConformanceResult {
    * run, so the published results list them.
    */
   differences: string[];
+  /** Sheetwrite's results against every reviewed Excel result, bit for bit. */
+  excelAgreement: ExcelAgreementCounts;
+}
+
+/**
+ * Reviewed Excel results by how Sheetwrite's result compares with them,
+ * whatever tolerance the check allows: the same, within `closeUlps` units in
+ * the last place, or different.
+ */
+export interface ExcelAgreementCounts {
+  identical: number;
+  close: number;
+  different: number;
+  closeUlps: number;
 }

@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
+import { CLOSE_ULPS, ulpDistance } from "./compare.js";
 import { authoredAssertions, DOCUMENTED_EXAMPLES } from "./formula-evidence.js";
 import { sha256 } from "./normalize.js";
 import type {
   ConformanceCase,
   ConformanceCorpus,
   ConformanceManifest,
+  ConformanceResult,
   FormulaInventory,
   FormulaInventoryFunction,
   FormulaInventoryOperator,
@@ -215,6 +217,7 @@ const CATEGORY_ASSERTIONS_BY_OPERATOR: Readonly<
     boundary: "AND(C1:XFD1 C1:C1048576=0,ROWS(C1:C1048576 A1:XFD1)=1)",
     "range-array": "AND(SUM(C1:C2 C1:D2)=3,ROWS(C1:C2 C1:D9)=2)",
   },
+  concatenate: { boundary: 'AND(C1&"b"="0b",LEN(REPT("a",32767)&"b")=32767)' },
   // Unary plus returns its operand unchanged: text stays text (Excel 16.0.20625).
   "unary-plus": {
     mixed: 'AND(ISTEXT(+C1),+C1="2")',
@@ -281,7 +284,29 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   ISERROR: { error: "ISERROR(1/0)=TRUE" },
   ISERR: { error: "ISERR(1/0)=TRUE" },
   ISNA: { error: "ISNA(1/0)=FALSE" },
-  TYPE: { error: "TYPE(1/0)=16" },
+  // Text past 255 UTF-16 units is long text to TYPE, ERROR.TYPE, N, T and
+  // REPT's text; past 32,767 units REPT, SUBSTITUTE and REPLACE are #VALUE!,
+  // CONCAT and TEXTJOIN #CALC!, and & and CONCATENATE cut it (Excel 16.0.20625).
+  TYPE: {
+    error: "TYPE(1/0)=16",
+    boundary: 'AND(TYPE(C1)=1,TYPE(REPT("a",255))=2,TYPE(REPT("a",256))=64)',
+  },
+  REPT: {
+    boundary:
+      'AND(REPT(C1,2)="00",ERROR.TYPE(REPT("ab",20000))=3,LEN(REPT("a",32767))=32767,ISERROR(REPT(REPT("a",256),1)))',
+  },
+  SUBSTITUTE: {
+    boundary: 'AND(SUBSTITUTE(C1,"0","x")="x",ERROR.TYPE(SUBSTITUTE(REPT("a",20000),"a","bb"))=3)',
+  },
+  REPLACE: {
+    boundary: 'AND(REPLACE(C1,1,1,"x")="x",ERROR.TYPE(REPLACE(REPT("a",32767),1,0,"b"))=3)',
+  },
+  CONCAT: { boundary: 'AND(CONCAT(C1,"b")="0b",ERROR.TYPE(CONCAT(REPT("a",32767),"b"))=14)' },
+  TEXTJOIN: {
+    boundary:
+      'AND(TEXTJOIN(",",TRUE,C1,"b")="0,b",ERROR.TYPE(TEXTJOIN(",",TRUE,REPT("a",32767),"b"))=14)',
+  },
+  CONCATENATE: { boundary: 'LEN(CONCATENATE(REPT("a",32767),"b"))=32767' },
   ISBLANK: { empty: "ISBLANK(C1)", error: "NOT(ISBLANK(1/0))" },
   ISNUMBER: { empty: "NOT(ISNUMBER(C1))", error: "NOT(ISNUMBER(1/0))" },
   ISTEXT: { error: "NOT(ISTEXT(1/0))" },
@@ -296,6 +321,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   LOOKUP: {
     mixed: "ISNA(LOOKUP(C1,A1:A3,B1:B3))",
     "range-array": "ISERROR(LOOKUP(C1:C2,A1:A3,B1:B3))=ISERROR(VLOOKUP(C1:C2,A1:B3,2))",
+    boundary: 'AND(LOOKUP(C1,{0,1})=0,ERROR.TYPE(LOOKUP(REPT("a",256),{"a"}))=3)',
   },
   "ERROR.TYPE": {
     error: "ERROR.TYPE(1/0)=2",
@@ -366,10 +392,31 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   SMALL: { mixed: "ERROR.TYPE(SMALL(C1,1))=6" },
   "PERCENTILE.INC": { mixed: "ERROR.TYPE(PERCENTILE.INC(C1,0.5))=6" },
   "QUARTILE.INC": { mixed: "ERROR.TYPE(QUARTILE.INC(C1,2))=6" },
-  COUNTIF: { boundary: 'COUNTIF(C1,">1")=0' },
-  COUNTIFS: { boundary: 'COUNTIFS(C1,">1")=0' },
+  // A criterion, or the lookup value of MATCH, LOOKUP, VLOOKUP and HLOOKUP,
+  // past 255 UTF-16 units is #VALUE!, as is SEARCH's text to find; FIND,
+  // XLOOKUP and XMATCH take longer text (Excel 16.0.20625).
+  COUNTIF: {
+    boundary:
+      'AND(COUNTIF(C1,">1")=0,ERROR.TYPE(COUNTIF(C1,REPT("a",256)))=3,COUNTIF(C1,"<>"&REPT("a",253))=1)',
+  },
+  COUNTIFS: { boundary: 'AND(COUNTIFS(C1,">1")=0,ERROR.TYPE(COUNTIFS(C1,"*"&REPT("a",255)))=3)' },
   // The sum range takes its size from the one-cell criteria range, so only B1 is summed.
-  SUMIF: { boundary: 'SUMIF(C1,"<1",B1:B3)=1' },
+  SUMIF: { boundary: 'AND(SUMIF(C1,"<1",B1:B3)=1,ERROR.TYPE(SUMIF(C1,REPT("a",256)))=3)' },
+  MAXIFS: { boundary: 'AND(MAXIFS(C1,C1,0)=0,ERROR.TYPE(MAXIFS(C1,C1,REPT("a",256)))=3)' },
+  SEARCH: {
+    boundary:
+      'AND(SEARCH(C1,"10")=2,SEARCH(REPT("a",255),REPT("a",300))=1,ERROR.TYPE(SEARCH(REPT("a",256),REPT("a",300)))=3)',
+  },
+  FIND: { boundary: 'AND(FIND(C1,"10")=2,FIND(REPT("a",300),REPT("a",301))=1)' },
+  MATCH: { boundary: 'AND(MATCH(C1,{1,0},0)=2,ERROR.TYPE(MATCH(REPT("a",256),{"a"},0))=3)' },
+  VLOOKUP: {
+    boundary: 'AND(VLOOKUP(C1,{0,5},2,FALSE)=5,ERROR.TYPE(VLOOKUP(REPT("a",256),{"a"},1,FALSE))=3)',
+  },
+  XLOOKUP: {
+    boundary:
+      'AND(XLOOKUP(C1,{0,1},{5,6})=5,XLOOKUP("*"&REPT("a",300),HSTACK("b","x"&REPT("a",300)),{1,2},,2)=2)',
+  },
+  XMATCH: { boundary: 'AND(XMATCH(C1,{1,0})=2,XMATCH(REPT("a",300),HSTACK("b",REPT("a",300)))=2)' },
   INDEX: { boundary: "INDEX(C1,1,1)=0" },
   ROW: { boundary: "ROW(C1)=1" },
   ROWS: { boundary: "ROWS(C1)=1" },
@@ -398,8 +445,14 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     "range-array": "AREAS((C1:C2,C1:C2,C1))=3",
   },
   // N and T read the top-left cell of a range: 1, which T shows as "".
-  N: { "range-array": "N(C1:C2)=1" },
-  T: { "range-array": 'T(C1:C2)=""' },
+  N: {
+    "range-array": "N(C1:C2)=1",
+    boundary: 'AND(N(C1)=0,ISERROR(N(REPT("a",256))))',
+  },
+  T: {
+    "range-array": 'T(C1:C2)=""',
+    boundary: 'AND(T(C1)="",ISERROR(T(REPT("a",256))))',
+  },
   // SEQUENCE and HYPERLINK lift over a range; each SEQUENCE element keeps
   // the top-left value of its own sequence, 1.
   SEQUENCE: { "range-array": "AND(ROWS(SEQUENCE(C1:C2,2))=2,SUM(SEQUENCE(C1:C2,2))=2)" },
@@ -427,7 +480,10 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   CHOOSE: {
     "range-array": 'AND(ROWS(CHOOSE(C1:C2,"a","b"))=2,NOT(ISERROR(CHOOSE(C1:C2,"a","b"))))',
   },
-  HLOOKUP: { "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2" },
+  HLOOKUP: {
+    "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2",
+    boundary: 'AND(HLOOKUP(C1,{0;5},2,FALSE)=5,ERROR.TYPE(HLOOKUP(REPT("a",256),{"a"},1,FALSE))=3)',
+  },
   // FORMULATEXT and ISFORMULA describe the referenced cell, never its value,
   // and corpus inputs are literals. Each takes only a reference, so the error
   // reaches it through OFFSET: Excel refuses `ISFORMULA(1/0)` at entry.
@@ -435,14 +491,15 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     empty: "ISNA(FORMULATEXT(C1))",
     mixed: "ISNA(FORMULATEXT(C1))",
     error: "ISERROR(FORMULATEXT(OFFSET(A1,1/0,0)))",
-    boundary: "ISNA(FORMULATEXT(C1))",
+    // D4 is the check's own cell, which it reads without a circular reference.
+    boundary: 'AND(ISNA(FORMULATEXT(C1)),ISNUMBER(SEARCH("FORMULATEXT(D4)",FORMULATEXT(D4))))',
     "range-array": "ISNA(FORMULATEXT(C1:C2))",
   },
   ISFORMULA: {
     empty: "ISFORMULA(C1)=FALSE",
     mixed: "ISFORMULA(C1)=FALSE",
     error: "ISERROR(ISFORMULA(OFFSET(A1,1/0,0)))",
-    boundary: "ISFORMULA(C1)=FALSE",
+    boundary: "AND(ISFORMULA(C1)=FALSE,ISFORMULA(D4))",
     "range-array": "ISFORMULA(C1:C2)=FALSE",
   },
   // A LAMBDA parameter is a name: Excel refuses `LAMBDA(1/0,…)`,
@@ -458,7 +515,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   CELL: {
     empty: 'CELL("type",C1)="b"',
     mixed: 'CELL("type",C1)="l"',
-    boundary: 'CELL("contents",C1)=0',
+    boundary: 'AND(CELL("contents",C1)=0,CELL("address",D4)="$D$4")',
     "range-array": 'CELL("row",C1:C2)=1',
   },
   // A function that takes no argument has none to vary, so each category
@@ -1570,6 +1627,99 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
     );
 }
 
+/** Edge and adversarial inputs to the functions most likely to differ from Excel in the last digits. */
+const EXCEL_PRECISION_CASES_URL = new URL(
+  "../../test/conformance/excel-precision-cases.json",
+  import.meta.url,
+);
+
+/**
+ * One recorded check: Excel's exact result and, where Sheetwrite's is not
+ * the same, Sheetwrite's and the key of the reason in `reasons`.
+ */
+interface ExcelPrecisionRow {
+  readonly subject: FormulaSubject;
+  readonly formula: string;
+  readonly inputs: FormulaInputs;
+  readonly excel: ConformanceResult;
+  readonly sheetwrite?: ConformanceResult;
+  readonly reason?: string;
+}
+
+function excel_precision_expectation(
+  { excel, sheetwrite }: ExcelPrecisionRow,
+  reason: string | undefined,
+): Pick<ConformanceCase, "expected" | "tolerance" | "knownDivergence"> | undefined {
+  if (sheetwrite === undefined) return { expected: excel, tolerance: { kind: "exact" } };
+  if (
+    excel.type === "number" &&
+    sheetwrite.type === "number" &&
+    ulpDistance(excel.value, sheetwrite.value) <= CLOSE_ULPS
+  ) {
+    const tolerance = { kind: "ulp", value: CLOSE_ULPS } as const;
+    return { expected: { ...excel, tolerance }, tolerance };
+  }
+  if (reason === undefined) return undefined;
+  return {
+    expected: sheetwrite,
+    tolerance: { kind: "exact" },
+    knownDivergence: { reason, producers: ["excel-desktop"], alternate: excel },
+  };
+}
+
+/**
+ * Checks whose expectation is Excel's own exact result, recorded from the
+ * file Excel saved. A result within `CLOSE_ULPS` units in the last place of
+ * Excel's passes with that tolerance; a farther one expects Sheetwrite's
+ * result and declares Excel's as a known difference with its reason.
+ */
+function excel_precision_cases(inventory: FormulaInventory): ConformanceCase[] {
+  const subjects = new Map(
+    supportedInventorySubjects(inventory).map((entry) => [
+      `${entry.subject.kind}:${entry.subject.name}`,
+      entry,
+    ]),
+  );
+  const fixture = JSON.parse(readFileSync(EXCEL_PRECISION_CASES_URL, "utf8")) as {
+    reasons: Readonly<Record<string, string>>;
+    cases: readonly ExcelPrecisionRow[];
+  };
+  return fixture.cases.map((row) => {
+    const subject = subjects.get(`${row.subject.kind}:${row.subject.name}`);
+    if (!subject) throw new Error(`Subject ${row.subject.kind}:${row.subject.name} is absent`);
+    const id = `formula.excel-precision.${row.subject.name.toLowerCase().replaceAll(".", "-")}.${sha256([row.formula, row.inputs]).slice(0, 12)}`;
+    const expectation = excel_precision_expectation(
+      row,
+      row.reason === undefined ? undefined : fixture.reasons[row.reason],
+    );
+    if (expectation === undefined) {
+      throw new Error(`${id}: Sheetwrite's result differs from Excel's without a known reason`);
+    }
+    return finalized_case({
+      id,
+      area: "formula",
+      dialect: "excel",
+      category: "normal",
+      family: subject.family,
+      kind: "formula",
+      subject: subject.subject,
+      source: subject.source,
+      // A pinned observation would make the generated checks invalid without
+      // the captures beside them; the capture still records the same result.
+      evidence: {
+        kind: "property",
+        basis: "documented-semantics",
+        oracle: "Excel desktop's own result for this input, read from the file it saved.",
+      },
+      inputs: row.inputs,
+      formula: row.formula,
+      target: "E1",
+      ...expectation,
+      observations: [],
+    });
+  });
+}
+
 export function supportedNamesChecksum(inventory: FormulaInventory): string {
   const names = supportedInventorySubjects(inventory)
     .map(({ subject }) => `${subject.kind}:${subject.name}`)
@@ -1586,6 +1736,7 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
   const workbook_canaries = canaries.filter((entry) => entry.area === "workbook").length;
   const circular = circular_reference_cases(inventory);
   const number_formats = number_format_cases(inventory);
+  const excel_precision = excel_precision_cases(inventory);
   const generated_formulas = generated_formula_cases(
     inventory,
     REQUIRED_COUNTS.formula - formula_canaries - circular.length - number_formats.length,
@@ -1599,6 +1750,7 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
       ...canaries,
       ...circular,
       ...number_formats,
+      ...excel_precision,
       ...generated_formulas,
       ...mutations,
       ...workbooks,

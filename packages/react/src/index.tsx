@@ -88,7 +88,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   style?: CSSProperties;
   /**
    * Content that covers the grid while WASM loads and until the grid's first
-   * frame is painted, then fades out; also shown when initialization fails.
+   * frame is painted, then removed; also shown when initialization fails.
    * Without it the adapter shows the built-in skeleton.
    */
   fallback?: ReactNode;

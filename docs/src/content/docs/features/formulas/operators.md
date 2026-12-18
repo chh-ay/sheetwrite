@@ -156,7 +156,7 @@ A defined name can refer to a union. In a name's formula a comma needs no parent
 
 A 3-D reference reads the same cell or range on a span of sheets: `=SUM(Jan:Mar!B2)` or `=SUM(Jan:Mar!B2:C5)`. If a sheet name needs quotes, quote the full span: `='Sheet 1:Sheet 3'!A1`. The span includes every sheet from the first endpoint to the last endpoint, in workbook tab order.
 
-These functions accept a 3-D reference: `SUM`, `AVERAGE`, `COUNT`, `COUNTA`, `MAX`, `MIN`, `PRODUCT`, `STDEV.S`, `STDEV.P`, `VAR.S` and `VAR.P`. A 3-D reference in other positions returns `#VALUE!`. On a sheet with a smaller grid, cells outside that grid are blank.
+These functions accept a 3-D reference: `SUM`, `AVERAGE`, `COUNT`, `COUNTA`, `MAX`, `MIN`, `PRODUCT`, `STDEV.S`, `STDEV.P`, `VAR.S` and `VAR.P`. `HSTACK` and `VSTACK` stack its range from each sheet in tab order. A 3-D reference in other positions returns `#VALUE!`. On a sheet with a smaller grid, cells outside that grid are blank.
 
 ### Sheet edits
 

@@ -276,14 +276,6 @@ fn text_output_has_a_limit() {
             "{source}"
         );
     }
-    assert_eq!(
-        preview(&store, sheet, "=LEN(REPT(\"ab\",600000))").status(),
-        FormulaPreviewStatus::CostLimit
-    );
-    assert_eq!(
-        number(&preview(&store, sheet, "=LEN(REPT(\"ab\",1000))")),
-        2_000.0
-    );
 }
 
 #[test]

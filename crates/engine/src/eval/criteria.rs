@@ -25,6 +25,15 @@ pub(crate) struct Criterion {
 }
 
 impl Criterion {
+    /// Parses the criterion argument of the `*IF` and `*IFS` functions,
+    /// which Excel refuses as long text with `#VALUE!`.
+    pub(crate) fn parse_argument(value: Value) -> Result<Self, FormulaError> {
+        if matches!(&value, Value::Text(text) if super::text::is_long_text(text)) {
+            return Err(FormulaError::Value);
+        }
+        Self::parse(value)
+    }
+
     /// Parses a criterion, or fails with `#NUM!` when its wildcard pattern
     /// cannot be allocated.
     pub(crate) fn parse(value: Value) -> Result<Self, FormulaError> {
@@ -427,7 +436,7 @@ impl CellStore {
         if let Value::Error(error) = value {
             return Err(error);
         }
-        Criterion::parse(value)
+        Criterion::parse_argument(value)
     }
 
     /// Walks the criteria functions over their ranges instead of

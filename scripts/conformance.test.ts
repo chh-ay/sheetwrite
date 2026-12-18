@@ -439,7 +439,7 @@ describe("captures and the offline run", () => {
       bound("formula.function.info.normal.1", { type: "boolean", value: false }),
     ]);
     expect([stale, missing]).toEqual([[], []]);
-    const differences = await excelDifferences(corpus, artifact);
+    const { differences } = await excelDifferences(corpus, artifact);
     expect(differences.map((difference) => difference.entry.id)).toEqual([
       "formula.function.info.normal.1",
     ]);
@@ -472,6 +472,7 @@ describe("captures and the offline run", () => {
     };
     const matching = check("canary.if.lazy-error-branch");
     const differing = check("canary.arithmetic.1-plus-1");
+    const close = check("canary.date.serial-60");
     const changed = check("canary.lookup.not-found");
     const artifact = {
       protocol: 1 as const,
@@ -484,6 +485,11 @@ describe("captures and the offline run", () => {
           caseId: differing.id,
           result: { type: "number" as const, value: 3 },
           checkSha256: checkSha256(differing),
+        },
+        {
+          caseId: close.id,
+          result: { type: "number" as const, value: 60 + 2 ** -47, displayedText: "1900-02-29" },
+          checkSha256: checkSha256(close),
         },
         { caseId: changed.id, result: changed.expected, checkSha256: "0".repeat(64) },
       ],
@@ -507,10 +513,12 @@ describe("captures and the offline run", () => {
       expect(observations(changed.id)).toEqual([]);
 
       const result = await runOffline(published, { captures: directory });
-      expect(result.reviewed).toBe(2);
+      expect(result.reviewed).toBe(3);
       expect(result.differences).toEqual([
         `${differing.id} excel-desktop: value: expected 2, received 3`,
+        `${close.id} excel-desktop: value: expected 60, received ${60 + 2 ** -47}`,
       ]);
+      expect(result.excelAgreement).toEqual({ identical: 1, close: 1, different: 1, closeUlps: 4 });
       expect(result.status).toBe("blocked");
     } finally {
       await rm(directory, { recursive: true, force: true });

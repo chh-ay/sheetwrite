@@ -35,8 +35,8 @@ page captures, roughly 30 minutes with 8 workers.
 | Phase | Script | What it captures |
 |---|---|---|
 | `pages` | `pages.mjs` | every built page, scrolled through so islands load, as a full-page JPEG up to 8,000 px |
-| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, pictures (one inserted through Insert › Pictures, its menu and Alt Text, failing when the picture loses its aspect ratio or shows no image, or its menu touches the window's edge, opens from a pointer with a row focused, or on touch covers the picture), alignment (with a Format Cells dropdown open), the cell's context menu, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
-| `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures, at the capture widths and at 320 px, the narrowest phone |
+| `states` | `states.mjs` | the flows in `FLOWS`: the site's menu and search, Conditional Formatting, tables, charts, pictures (one inserted through Insert › Pictures, its menu and Alt Text, failing when the picture loses its aspect ratio or shows no image, or its menu touches the window's edge, opens from a pointer with a row focused, or on touch covers the picture), alignment (with a Format Cells dropdown open), the cell's context menu, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
+| `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures, at the capture widths and at 320 and 375 px, small phones (`--widths 375` asks the other phases for 375) |
 
 A state flow stops at its first step that fails and records it; the shot of
 the failure is `<state>.failed-…png`. Add a flow by adding a function to
@@ -51,7 +51,7 @@ flow or the product is fixed.
 
 The `UI Sweep` job of `ci.yml` runs the `states` phase and the `checks` phase
 on the pages in `ci-pages.txt` (the showcases, the workbenches and the home
-page), in Chromium at 390 and 1440, light and dark, and the `states` phase
+page), in Chromium at 320, 390, 768 and 1440, light and dark, and the `states` phase
 again in WebKit at 390, for Safari's phone layout, with
 `SWEEP_CHECKS_ONLY=1`, which records the checks without images. Then
 `gate.mjs` fails the job on any finding, failed step or state not reached
@@ -59,7 +59,7 @@ that `known-findings.json` does not list. Run the same on a machine:
 
 ```sh
 export SWEEP_CHECKS_ONLY=1
-node scripts/ui-sweep/run.mjs states checks --engines chromium --widths 390,1440 --pages scripts/ui-sweep/ci-pages.txt
+node scripts/ui-sweep/run.mjs states checks --engines chromium --widths 320,390,768,1440 --pages scripts/ui-sweep/ci-pages.txt
 node scripts/ui-sweep/gate.mjs
 node scripts/ui-sweep/run.mjs states --engines webkit --widths 390 --pages scripts/ui-sweep/ci-pages.txt
 node scripts/ui-sweep/gate.mjs states
@@ -119,6 +119,22 @@ It also reports what a list or a control does when it runs out of room:
   inside a control, with no scroll button beside it and no faded edge (a
   `data-more` mark that names the end; code blocks and tables are exempt).
 - `text-at-edge`: text flush against the window's edge.
+- `cut-by-window`: text, a picture or a drawing partly past the window's
+  side, outside any scroller; in a fixed layer (a dialog, a popover, a fixed
+  bar), past its top or bottom too. A control past the edge is
+  `control-off-screen`.
+- `overlay-sliver`: an open dialog or popover as tall as the window that
+  leaves a strip of page narrower than a quarter of the window beside it. It
+  either covers the window or leaves a backdrop a reader takes for one.
+- `clamped-label`: a heading, label, button or menu item cut by a line
+  clamp.
+- `label-clipped`: a heading, label, button or menu item whose text a
+  clipping ancestor cuts, part shown and part hidden, where no scroller
+  shows the rest.
+
+The last two, and `truncated-label` and `clipped-text`, leave out user data:
+table cells, grid cells, list options and the spreadsheet's rows, which can
+hold text longer than any row shows.
 
 `alignment_checks` in `alignment.mjs` runs after them and reports what is
 out of line:

@@ -81,6 +81,11 @@ impl CellStore {
             Ast::InvalidRef | Ast::SheetCell(..) | Ast::SheetRange(..) => {
                 return Err(FormulaError::Ref)
             }
+            // A union's first area, as Excel reads `FORMULATEXT((A1,B1))`.
+            Ast::Func(Func::Union, areas, _) => {
+                let first = areas.first().ok_or(FormulaError::Value)?;
+                return self.reference_cell(first, sheet, pass, depth + 1);
+            }
             expression => match range_from_ast(expression, self.name_scope(sheet)) {
                 Some(range) => range,
                 None => {
@@ -351,6 +356,128 @@ impl CellStore {
     }
 }
 
+/// Whether the formula `ast` in cell `own` may read the value of its own
+/// cell. A reference that FORMULATEXT, ISFORMULA, ROW, COLUMN, ROWS,
+/// COLUMNS, ISREF or AREAS takes, or that CELL takes for an `address`,
+/// `row` or `col`, reads only positions or formulas, so `=FORMULATEXT(A1)`
+/// in A1 or `=ROWS(A:A)` in column A is no circular reference (verified in
+/// Excel 16.0.20625). A defined name or a LET name may stand for the cell,
+/// so either counts as a read.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "Ast has variants that exist only with the analysis feature, so a full list differs by build; every other node is checked through its children"
+)]
+pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
+    match ast {
+        Ast::Cell(row, column, _) => covers(own, own.sheet, (*row, *column), (*row, *column)),
+        Ast::AbsCell(sheet, row, column, _) => {
+            covers(own, sheet.handle, (*row, *column), (*row, *column))
+        }
+        Ast::Range(row_start, col_start, row_end, col_end, _) => covers(
+            own,
+            own.sheet,
+            (*row_start, *col_start),
+            (*row_end, *col_end),
+        ),
+        Ast::AbsRange(sheet, row_start, col_start, row_end, col_end, _) => covers(
+            own,
+            sheet.handle,
+            (*row_start, *col_start),
+            (*row_end, *col_end),
+        ),
+        Ast::Structured(reference) => covers(
+            own,
+            reference.sheet,
+            (reference.row_start, reference.column),
+            (reference.row_end, reference.column),
+        ),
+        Ast::SheetSpan(span) => span.sheets.iter().any(|&sheet| {
+            covers(
+                own,
+                sheet,
+                (span.row_start, span.col_start),
+                (span.row_end, span.col_end),
+            )
+        }),
+        Ast::DefinedName(..) | Ast::LetName { .. } => true,
+        Ast::Func(func, arguments, _) => {
+            let position = position_argument(*func, arguments);
+            arguments.iter().enumerate().any(|(index, argument)| {
+                if Some(index) == position {
+                    reference_reads_own_value(argument, own)
+                } else {
+                    reads_own_value(argument, own)
+                }
+            })
+        }
+        _ => ast.any_child(&mut |child| reads_own_value(child, own)),
+    }
+}
+
+/// [`reads_own_value`] of an argument read only as a position: a reference,
+/// a union of them, or OFFSET of one reads no cell value, while OFFSET's
+/// other arguments and any other expression do.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "Ast has variants that exist only with the analysis feature; every other expression is read for its value"
+)]
+fn reference_reads_own_value(argument: &Ast, own: AbsCellKey) -> bool {
+    match argument {
+        Ast::Cell(..)
+        | Ast::AbsCell(..)
+        | Ast::Range(..)
+        | Ast::AbsRange(..)
+        | Ast::Structured(_)
+        | Ast::SheetSpan(_) => false,
+        Ast::Func(Func::Union, references, _) => references
+            .iter()
+            .any(|reference| reference_reads_own_value(reference, own)),
+        Ast::Func(Func::Offset, offset_arguments, _) => {
+            offset_arguments.split_first().is_some_and(|(base, moves)| {
+                reference_reads_own_value(base, own)
+                    || moves.iter().any(|value| reads_own_value(value, own))
+            })
+        }
+        _ => reads_own_value(argument, own),
+    }
+}
+
+/// Whether the cell or range from `start` to `end` on `sheet` holds `own`.
+fn covers(own: AbsCellKey, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)) -> bool {
+    sheet == own.sheet
+        && (start.0.min(end.0)..=start.0.max(end.0)).contains(&own.row)
+        && (start.1.min(end.1)..=start.1.max(end.1)).contains(&own.column)
+}
+
+/// The argument of a call of `func` that it reads only as a position.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the functions that read a reference's position are listed; every other function reads its arguments' values"
+)]
+fn position_argument(func: Func, arguments: &[Ast]) -> Option<usize> {
+    match func {
+        Func::FormulaText
+        | Func::IsFormula
+        | Func::Row
+        | Func::Column
+        | Func::Rows
+        | Func::Columns
+        | Func::IsRef
+        | Func::Areas => Some(0),
+        Func::Cell => match arguments.first() {
+            Some(Ast::Str(info_type))
+                if ["address", "row", "col"]
+                    .iter()
+                    .any(|name| info_type.eq_ignore_ascii_case(name)) =>
+            {
+                Some(1)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// ERROR.TYPE and ISNONTEXT read error values instead of passing them on.
 /// ERROR.TYPE numbers errors as Excel does; a value that is not an error,
 /// or an error Excel does not number, is `#N/A`.
@@ -370,6 +497,7 @@ fn value_information(func: Func, value: Value) -> Value {
         Value::Error(FormulaError::Loading) => 8.0,
         Value::Error(FormulaError::Spill) => 9.0,
         Value::Error(FormulaError::Calc) => 14.0,
+        Value::Text(text) if super::text::is_long_text(&text) => 3.0,
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
             return Value::Error(FormulaError::Na)
         }
@@ -442,6 +570,7 @@ impl CellStore {
                 Func::IsNa => Value::Bool(value == Value::Error(FormulaError::Na)),
                 Func::Type => Value::number(match value {
                     Value::Number(_) | Value::Blank => 1.0,
+                    Value::Text(text) if super::text::is_long_text(&text) => 64.0,
                     Value::Text(_) => 2.0,
                     Value::Bool(_) => 4.0,
                     Value::Error(_) => 16.0,
@@ -450,9 +579,15 @@ impl CellStore {
                     Value::Number(number) => Value::number(number),
                     Value::Bool(flag) => Value::number(if flag { 1.0 } else { 0.0 }),
                     Value::Error(error) => Value::Error(error),
+                    Value::Text(text) if super::text::is_long_text(&text) => {
+                        Value::Error(FormulaError::Value)
+                    }
                     Value::Text(_) | Value::Blank => Value::Number(0.0),
                 },
                 Func::ToText => match value {
+                    Value::Text(text) if super::text::is_long_text(&text) => {
+                        Value::Error(FormulaError::Value)
+                    }
                     Value::Text(text) => Value::Text(text),
                     Value::Error(error) => Value::Error(error),
                     Value::Number(_) | Value::Bool(_) | Value::Blank => Value::text(""),

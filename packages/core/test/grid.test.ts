@@ -1920,6 +1920,37 @@ describe("undo and redo selection", () => {
     store.dispose();
   });
 
+  it("fills a single sheet's tab bar after the first frame, at once when a pointer or focus reaches the grid first", async () => {
+    const workbook = makeWorkbook(20);
+    const store = new SheetwriteStore(workbook);
+    const mount = (config?: { tabs: false }): HTMLDivElement => {
+      const host = mountHost();
+      grids.push(new GridImpl(host, { workbook, config }, store));
+      return host;
+    };
+    const grids: GridImpl[] = [];
+    const painted = mount();
+    const pointed = mount();
+    const focused = mount();
+    const without_tabs = mount({ tabs: false });
+    expect(painted.querySelector('[role="tab"]')).toBeNull();
+
+    pointed.dispatchEvent(new Event("pointerover"));
+    focused.dispatchEvent(new FocusEvent("focusin"));
+    expect(pointed.querySelector('[role="tab"]')).not.toBeNull();
+    expect(focused.querySelector('[role="tab"]')).not.toBeNull();
+
+    // The task after the next frame, the one the grid fills its bar in.
+    const after_frame = Promise.withResolvers<void>();
+    requestAnimationFrame(() => setTimeout(after_frame.resolve, 0));
+    await after_frame.promise;
+    expect(painted.querySelector('[role="tab"]')).not.toBeNull();
+    expect(without_tabs.querySelector(".sheetwrite-tabbar")).toBeNull();
+
+    for (const grid of grids) grid.destroy();
+    store.dispose();
+  });
+
   it.each(["spreadsheet", "data-grid"] as const)(
     "opens a %s on an active cell, the saved one or A1, without taking the focus, and saves the one it has",
     (presentation) => {

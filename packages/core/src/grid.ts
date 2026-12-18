@@ -46,7 +46,6 @@ import {
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
-import { fadeOutCover } from "./cover.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -2416,7 +2415,8 @@ export class GridImpl implements Grid {
 
   /**
    * The first frame is on screen: release the adapters waiting for it, and
-   * fade the skeleton off the host.
+   * take the skeleton off the host at once, so the sheet looks ready as soon
+   * as its values show.
    */
   private first_frame_painted(): void {
     this.is_first_frame_drawn = true;
@@ -2425,8 +2425,7 @@ export class GridImpl implements Grid {
     if (!waiters) return;
 
     first_frame_waiters.delete(this);
-    const skeleton = this.skeleton;
-    if (skeleton) fadeOutCover(skeleton, () => this.remove_skeleton());
+    this.remove_skeleton();
     for (const waiter of waiters) waiter();
   }
 
@@ -2503,6 +2502,24 @@ export class GridImpl implements Grid {
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
+    const sheet_count = this.store.getWorkbook().sheets.length;
+    if (
+      sheetTabsModule.loaded &&
+      !this.is_first_frame_drawn &&
+      !tabsShowAtOnce(sheet_count, this.config?.tabs)
+    ) {
+      // A single sheet's tabs may follow its cells (`tabsShowAtOnce`), and
+      // building them took 8 of the 38 ms `createGrid` spent on a 2,000-row
+      // sheet, so they fill the bar right after the first frame. The empty
+      // bar keeps their height, so nothing moves, and a pointer or focus that
+      // reaches the grid sooner fills it at once, so nobody reaches it empty.
+      this.sync_tab_bar_theme();
+      schedulePreload(this.host, this.lifetime.signal, () => this.mount_lazy_ui(), {
+        idle: false,
+      });
+      return;
+    }
+
     const tabs = sheetTabsModule.loaded;
     if (tabs) this.mount_tabs(tabs.SheetTabs);
     this.sync_tab_bar_theme();

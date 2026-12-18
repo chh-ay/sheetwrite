@@ -8,9 +8,15 @@ use super::value::aggregate_number;
 
 const ROOT_BRACKET_STEPS: usize = 14;
 const ROOT_SOLVE_STEPS: usize = 100;
-const ROOT_VALUE_REL_TOLERANCE: f64 = 1e-12;
-const ROOT_X_ABS_TOLERANCE: f64 = 1e-12;
-const ROOT_X_REL_TOLERANCE: f64 = 1e-12;
+/// A root is accepted once the cashflows cancel to a few roundings of their
+/// size, so the rate is right to its last digits, as Excel's usually is.
+const ROOT_VALUE_REL_TOLERANCE: f64 = 8.0 * f64::EPSILON;
+/// When the bracket is this narrow and the cashflows still do not cancel that
+/// closely, rounding noise has the last word: the midpoint is accepted if they
+/// cancel within this.
+const ROOT_VALUE_ACCEPTED_TOLERANCE: f64 = 1e-12;
+const ROOT_X_ABS_TOLERANCE: f64 = 1e-18;
+const ROOT_X_REL_TOLERANCE: f64 = 4.0 * f64::EPSILON;
 const ROOT_X_MIN: f64 = -36.0;
 const ROOT_X_MAX: f64 = 700.0;
 
@@ -348,10 +354,14 @@ impl RootSample {
     }
 
     fn converged(self) -> bool {
+        self.within(ROOT_VALUE_REL_TOLERANCE)
+    }
+
+    fn within(self, tolerance: f64) -> bool {
         self.value.is_finite()
             && self.scale.is_finite()
             && self.scale > 0.0
-            && (self.value == 0.0 || self.value.abs() <= ROOT_VALUE_REL_TOLERANCE * self.scale)
+            && (self.value == 0.0 || self.value.abs() <= tolerance * self.scale)
     }
 }
 
@@ -422,8 +432,9 @@ fn solve_root(
     guess: f64,
     mut sample: impl FnMut(f64) -> Result<RootSample, FormulaError>,
 ) -> Result<f64, FormulaError> {
+    // Excel 16 answers #VALUE! for IRR's and RATE's guess at or below -1.
     if guess <= -1.0 {
-        return Err(FormulaError::Num);
+        return Err(FormulaError::Value);
     }
     let initial_x = guess.ln_1p();
     if !initial_x.is_finite() || !(ROOT_X_MIN..=ROOT_X_MAX).contains(&initial_x) {
@@ -523,7 +534,7 @@ fn solve_bracket(
             + ROOT_X_REL_TOLERANCE * bracket.low_x.abs().max(bracket.high_x.abs());
         if width <= tolerance {
             let midpoint = (bracket.low_x + bracket.high_x) * 0.5;
-            if sample(midpoint)?.converged() {
+            if sample(midpoint)?.within(ROOT_VALUE_ACCEPTED_TOLERANCE) {
                 return rate_from_x(midpoint);
             }
             return Err(FormulaError::Num);
