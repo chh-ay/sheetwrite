@@ -136,12 +136,6 @@ impl EvalMatrix {
         }
         Ok(cells)
     }
-    /// One copy's [`Self::validate_copies`]: what the full engine's array
-    /// functions check before returning a matrix.
-    #[cfg(feature = "analysis")]
-    pub(super) fn validate_bytes(&self) -> Result<(), FormulaError> {
-        self.validate_copies(1)
-    }
 
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
         let base = self

@@ -245,7 +245,6 @@ impl AnyDelimiter {
     }
 }
 
-/// The length of the first of `delimiters` that `text` starts with.
 fn first_delimiter_length(
     text: &str,
     delimiters: &[String],
@@ -731,7 +730,7 @@ fn checked_matrix(
 ) -> Result<EvalMatrix, FormulaError> {
     EvalMatrix::validate_shape(rows, columns, 1, 0)?;
     let matrix = EvalMatrix::new(rows, columns, values);
-    matrix.validate_bytes()?;
+    matrix.validate_copies(1)?;
     Ok(matrix)
 }
 

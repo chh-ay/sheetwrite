@@ -100,7 +100,6 @@ struct FindKey {
 /// A Find scan's matches, kept for the next query.
 struct FindMemo {
     key: FindKey,
-    /// The searched columns, as the scan kept them.
     columns: Vec<u32>,
     /// The plain text searched for, as compared (lowercased when the
     /// search ignores case).
@@ -131,8 +130,8 @@ impl FindMemo {
 /// One Find scan over a sheet's columns: each column, in the order asked
 /// for, marks its matching rows in a bitset, then the matches are written
 /// row by row, so the list comes out row-major without a sort. Columns are
-/// read in the order asked for, as before, so paged storage sees the same
-/// page accesses.
+/// read in the order the host asks for, which is the order paged storage
+/// loads them in.
 struct FindScan<'a> {
     store: &'a CellStore,
     data: &'a SheetData,
@@ -142,8 +141,7 @@ struct FindScan<'a> {
     /// The number formats of the sheet's cells and columns, when the host
     /// sent them; a number in one is compared by the text it shows.
     formats: Option<&'a FindFormats>,
-    /// The searched columns that the sheet has, in the order asked for. A
-    /// column listed twice is searched and listed twice, as before.
+    /// The searched columns that the sheet has, in the order asked for.
     columns: Vec<u32>,
     /// Each pool string's answer, read once per scan.
     string_hits: Vec<u8>,

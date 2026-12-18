@@ -217,7 +217,6 @@ pub(super) struct Fit {
     seasonal: bool,
     /// The seasons of the model: the season length, or 2 without seasons.
     period: usize,
-    /// The trend the recursion started from.
     start_trend: f64,
     state: State,
     /// The one-step forecast of each point of the series.

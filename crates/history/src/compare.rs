@@ -22,7 +22,6 @@ pub(crate) fn style(table: &[u32], id: u32) -> u32 {
     table.get(usize_from_u32(id)).copied().unwrap_or(id)
 }
 
-/// One cell of a decoded block.
 #[derive(Clone, Copy)]
 pub(crate) struct Cell<'a> {
     pub block: &'a Block,

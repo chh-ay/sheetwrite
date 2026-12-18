@@ -17,11 +17,13 @@ use crate::types::{
 
 mod circular;
 mod dirty_walk;
+mod node_states;
 
 pub(super) use circular::circular_components;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(super) use dirty_walk::direct_readers;
+use node_states::NodeStates;
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
@@ -1542,10 +1544,7 @@ struct DependencyDepthWalk<'a> {
     slots: &'a FormulaStore,
     index: &'a DepIndex,
     formulas: WalkFormulas,
-    formula_states: Vec<NodeDepth>,
-    ranges: &'a mut GroupMarks,
-    /// Parallel to `ranges.members`.
-    range_states: Vec<NodeDepth>,
+    states: NodeStates<'a, NodeDepth>,
     stack: Vec<DependencyFrame<'a>>,
     /// Formulas that finished without an error, each after the formulas it reads.
     order: Vec<FormulaId>,
@@ -1579,44 +1578,14 @@ impl<'a> DependencyDepthWalk<'a> {
                 })
                 .collect(),
         );
-        let formula_states = vec![NodeDepth::Pending; formulas.len()];
+        let states = NodeStates::new(NodeDepth::Pending, formulas.len(), ranges);
         Self {
             slots,
             index,
             formulas,
-            formula_states,
-            ranges,
-            range_states: Vec::new(),
+            states,
             stack: Vec::new(),
             order: Vec::new(),
-        }
-    }
-
-    fn state(&self, node: DependencyNode) -> Option<NodeDepth> {
-        match node {
-            DependencyNode::Formula(position) => self.formula_states.get(position).copied(),
-            DependencyNode::Range(group) => self
-                .ranges
-                .position(group)
-                .and_then(|slot| self.range_states.get(slot).copied()),
-        }
-    }
-
-    fn set_state(&mut self, node: DependencyNode, state: NodeDepth) {
-        match node {
-            DependencyNode::Formula(position) => {
-                if let Some(stored) = self.formula_states.get_mut(position) {
-                    *stored = state;
-                }
-            }
-            DependencyNode::Range(group) => match self.ranges.position(group) {
-                Some(slot) => self.range_states[slot] = state,
-                None => {
-                    if self.ranges.insert(group).is_some() {
-                        self.range_states.push(state);
-                    }
-                }
-            },
         }
     }
 
@@ -1624,7 +1593,7 @@ impl<'a> DependencyDepthWalk<'a> {
     /// one still on the stack is a cycle, and any other is walked next.
     #[inline]
     fn visit(&mut self, dependency: DependencyNode) {
-        match self.state(dependency) {
+        match self.states.get(dependency) {
             Some(NodeDepth::Done(result)) => {
                 if let Some(frame) = self.stack.last_mut() {
                     frame.include(result);
@@ -1645,7 +1614,7 @@ impl<'a> DependencyDepthWalk<'a> {
     /// limit, so a cycle beyond it still reports `Cycle`.
     fn depth(&mut self, node: usize) -> Result<usize, FormulaError> {
         let root = DependencyNode::Formula(node);
-        match self.state(root) {
+        match self.states.get(root) {
             None => return Ok(1),
             Some(NodeDepth::Done(result)) => return result,
             Some(NodeDepth::Pending | NodeDepth::Visiting) => self.enter(root),
@@ -1670,7 +1639,7 @@ impl<'a> DependencyDepthWalk<'a> {
             if let (DependencyNode::Formula(position), Ok(_)) = (node, finished) {
                 self.order.push(self.formulas[position].1);
             }
-            self.set_state(node, NodeDepth::Done(finished));
+            self.states.set(node, NodeDepth::Done(finished));
             if let Some(parent) = self.stack.last_mut() {
                 parent.include(finished);
             }
@@ -1679,7 +1648,7 @@ impl<'a> DependencyDepthWalk<'a> {
     }
 
     fn enter(&mut self, node: DependencyNode) {
-        self.set_state(node, NodeDepth::Visiting);
+        self.states.set(node, NodeDepth::Visiting);
         self.stack.push(DependencyFrame {
             edges: EdgeCursor::new(self.slots, self.index, &self.formulas, node),
             deepest: Ok(0),

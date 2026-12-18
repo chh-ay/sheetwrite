@@ -179,7 +179,6 @@ const FUTURE_FUNCTIONS: &[&str] = &[
     "Z.TEST",
 ];
 
-/// `name` without its XLSX prefixes.
 pub(super) fn strip_prefix(name: &str) -> &str {
     let mut bare = name;
     for prefix in ["_xlfn.", "_xlws.", "_xlpm.", "_xleta."] {

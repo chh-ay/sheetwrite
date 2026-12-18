@@ -2,7 +2,7 @@
 //! random suites (R16 to R27 in the experiment log on #384): each case fails
 //! when its rule is switched off.
 
-use super::recorded_tests::assert_series;
+use super::recorded_tests::{assert_series, assert_series_table, SeriesCase, Timeline};
 
 /// The timeline 1 to `count`, as cell text.
 fn one_to(count: usize) -> Vec<String> {
@@ -16,17 +16,18 @@ fn assert_numbered(values: &[&str], cases: &[(&str, &str)]) {
     assert_series(&timeline, values, cases);
 }
 
-/// R20: the weight lists include sixths and twelfths. Excel picks
-/// α = 0.666667 here (a late trend this unsteady also takes the drift
-/// fallback, so β shows 0.001).
-#[test]
-fn weights_in_sixths() {
-    assert_numbered(
-        &[
+/// One case per verified rule.
+const VERIFIED_CASES: &[SeriesCase] = &[
+    // R20: the weight lists include sixths and twelfths. Excel picks α = 0.666667 here (a
+    // late trend this unsteady also takes the drift fallback, so β shows 0.001).
+    SeriesCase {
+        name: "weights_in_sixths",
+        timeline: Timeline::OneTo,
+        values: &[
             "50.79", "49.45", "47.37", "46.9", "47.31", "46.58", "47.11", "47.92", "47.47",
             "47.41", "46.67", "47.75", "49.52", "50.02",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B14,A1:A14,1,0)", "0.666667"),
             ("=FORECAST.ETS.STAT(B1:B14,A1:A14,2,0)", "0.001"),
             (
@@ -40,19 +41,17 @@ fn weights_in_sixths() {
             ("=FORECAST.ETS(15,B1:B14,A1:A14,0)", "50.012417582417584"),
             ("=FORECAST.ETS(17,B1:B14,A1:A14,0)", "49.997252747252745"),
         ],
-    );
-}
-
-/// R21: when the trend after the middle of the series varies more than its
-/// mean, Excel forecasts from the last point along the starting trend and
-/// shows β = 0.001, while the errors keep the chosen β.
-#[test]
-fn unsteady_late_trend_drifts_from_the_last_point() {
-    assert_numbered(
-        &[
+    },
+    // R21: when the trend after the middle of the series varies more than its mean, Excel
+    // forecasts from the last point along the starting trend and shows β = 0.001, while
+    // the errors keep the chosen β.
+    SeriesCase {
+        name: "unsteady_late_trend_drifts_from_the_last_point",
+        timeline: Timeline::OneTo,
+        values: &[
             "50.93", "50.47", "52.42", "51.29", "52.43", "53.25", "53.12", "52.29", "52.2", "50.07",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B10,A1:A10,1,0)", "0.5"),
             ("=FORECAST.ETS.STAT(B1:B10,A1:A10,2,0)", "0.001"),
             (
@@ -66,19 +65,17 @@ fn unsteady_late_trend_drifts_from_the_last_point() {
             ("=FORECAST.ETS(11,B1:B10,A1:A10,0)", "50.13078787878788"),
             ("=FORECAST.ETS(13,B1:B10,A1:A10,0)", "50.252363636363626"),
         ],
-    );
-}
-
-/// R17: each step moves the level by `α·e + trend` added to the level, an
-/// order that changes the last digit of these results.
-#[test]
-fn level_step_order() {
-    assert_numbered(
-        &[
+    },
+    // R17: each step moves the level by `α·e + trend` added to the level, an order that
+    // changes the last digit of these results.
+    SeriesCase {
+        name: "level_step_order",
+        timeline: Timeline::OneTo,
+        values: &[
             "50.16", "48.62", "49.31", "50.4", "50.41", "50.28", "49.57", "51.6", "50.87", "51.1",
             "51.14",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B11,A1:A11,1,0)", "0.25"),
             (
                 "=FORECAST.ETS.STAT(B1:B11,A1:A11,6,0)",
@@ -91,49 +88,43 @@ fn level_step_order() {
             ("=FORECAST.ETS(12,B1:B11,A1:A11,0)", "51.48531302322996"),
             ("=FORECAST.ETS(14,B1:B11,A1:A11,0)", "51.862183285782486"),
         ],
-    );
-}
-
-/// R16: a series without seasons is fitted with two hidden seasons that
-/// move by γ = ε; they change the last digit of this MAE.
-#[test]
-fn hidden_seasons_without_a_season() {
-    assert_numbered(
-        &[
+    },
+    // R16: a series without seasons is fitted with two hidden seasons that move by γ = ε;
+    // they change the last digit of this MAE.
+    SeriesCase {
+        name: "hidden_seasons_without_a_season",
+        timeline: Timeline::OneTo,
+        values: &[
             "12.635", "12.459", "11.928", "16.544", "16.457", "16.955", "15.321", "15.32",
             "15.457", "15.269", "12.968", "12.899", "17.338", "16.504", "17.013", "16.786",
         ],
-        &[(
+        cases: &[(
             "=FORECAST.ETS.STAT(B1:B16,A1:A16,6,0)",
             "1.4189052054851892",
         )],
-    );
-}
-
-/// R18: before forecasting, the seasons' mean moves into the level.
-#[test]
-fn seasons_centered_before_forecasting() {
-    assert_numbered(
-        &[
+    },
+    // R18: before forecasting, the seasons' mean moves into the level.
+    SeriesCase {
+        name: "seasons_centered_before_forecasting",
+        timeline: Timeline::OneTo,
+        values: &[
             "10.664", "10.914", "11.264", "7.903", "8.429", "7.758", "7.521",
         ],
-        &[("=FORECAST.ETS(14,B1:B7,A1:A7,0)", "2.3903172753485618")],
-    );
-}
-
-/// R22: the holdout is at least two periods: 12 of these 43 points, where a
-/// fifth would be 10.
-#[test]
-fn holdout_of_two_periods() {
-    assert_numbered(
-        &[
+        cases: &[("=FORECAST.ETS(14,B1:B7,A1:A7,0)", "2.3903172753485618")],
+    },
+    // R22: the holdout is at least two periods: 12 of these 43 points, where a fifth would
+    // be 10.
+    SeriesCase {
+        name: "holdout_of_two_periods",
+        timeline: Timeline::OneTo,
+        values: &[
             "38.74", "38.24", "44.88", "37.84", "34.99", "36.96", "38.63", "40.34", "47.76",
             "39.29", "38.36", "41.84", "41.26", "42.56", "49.2", "41.06", "39.13", "41.7", "43.54",
             "42.42", "50.73", "44.78", "41.51", "43.11", "45.24", "45.02", "52.52", "43.94",
             "42.96", "45.26", "46.61", "48.05", "53.72", "47.07", "43.42", "45.65", "49.23",
             "48.82", "56.95", "47.71", "45.04", "48.76", "50.49",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B43,A1:A43,1,6)", "0.501"),
             ("=FORECAST.ETS.STAT(B1:B43,A1:A43,3,6)", "0.001"),
             (
@@ -143,46 +134,38 @@ fn holdout_of_two_periods() {
             ("=FORECAST.ETS.STAT(B1:B43,A1:A43,7,6)", "1.106882041354534"),
             ("=FORECAST.ETS(44,B1:B43,A1:A43,6)", "50.595795604730334"),
         ],
-    );
-}
-
-/// R23: a forecast within 3e-7 of zero and at least a thousand times smaller
-/// than the starting trend shows as 0.
-#[test]
-fn tiny_forecast_shows_zero() {
-    assert_numbered(
-        &[
+    },
+    // R23: a forecast within 3e-7 of zero and at least a thousand times smaller than the
+    // starting trend shows as 0.
+    SeriesCase {
+        name: "tiny_forecast_shows_zero",
+        timeline: Timeline::OneTo,
+        values: &[
             "3.6", "3.3", "3", "2.7", "2.4", "2.1", "1.8", "1.5", "1.2", "0.9", "0.6", "0.3",
         ],
-        &[("=FORECAST.ETS(13,B1:B12,A1:A12,0)", "0")],
-    );
-}
-
-/// R24: of equally common gaps, the step is the smallest.
-#[test]
-fn tied_gaps_take_the_smallest_step() {
-    assert_series(
-        &["37680", "37708", "37739", "37769", "37800", "37830"],
-        &["82.569", "84.357", "84.886", "81.387", "82.774", "83.785"],
-        &[("=FORECAST.ETS.STAT(B1:B6,A1:A6,8,0)", "30")],
-    );
-}
-
-/// R25: a missing step is interpolated in timeline units,
-/// `low + (high - low)·elapsed / span`, which changes the last digits here.
-#[test]
-fn interpolation_in_timeline_units() {
-    assert_series(
-        &[
+        cases: &[("=FORECAST.ETS(13,B1:B12,A1:A12,0)", "0")],
+    },
+    // R24: of equally common gaps, the step is the smallest.
+    SeriesCase {
+        name: "tied_gaps_take_the_smallest_step",
+        timeline: Timeline::Cells(&["37680", "37708", "37739", "37769", "37800", "37830"]),
+        values: &["82.569", "84.357", "84.886", "81.387", "82.774", "83.785"],
+        cases: &[("=FORECAST.ETS.STAT(B1:B6,A1:A6,8,0)", "30")],
+    },
+    // R25: a missing step is interpolated in timeline units, `low + (high - low)·elapsed /
+    // span`, which changes the last digits here.
+    SeriesCase {
+        name: "interpolation_in_timeline_units",
+        timeline: Timeline::Cells(&[
             "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55", "60", "65", "70",
             "75", "80", "90", "95", "105",
-        ],
-        &[
+        ]),
+        values: &[
             "65.453", "53.665", "49.766", "61.47", "65.607", "53.035", "50.1", "60.085", "64.749",
             "51.886", "50.052", "59.314", "64.208", "52.333", "49.651", "60.612", "50.554",
             "50.249", "65.184",
         ],
-        &[
+        cases: &[
             (
                 "=FORECAST.ETS.STAT(B1:B19,A1:A19,4,4)",
                 "0.3144120979860084",
@@ -193,7 +176,22 @@ fn interpolation_in_timeline_units() {
             ),
             ("=FORECAST.ETS.STAT(B1:B19,A1:A19,6,4)", "2.372160676279937"),
         ],
-    );
+    },
+    // R28: each period the long stage finds carries the power of the bin whose frequency
+    // is nearest `1 / period` (the lower bin on an exact tie). Here 8, the autocorrelation
+    // peak, ties between bins 12 and 13 and takes bin 12, not the strongest bin 13, so the
+    // 7 found at lag 15 outranks it.
+    SeriesCase {
+        name: "found_periods_carry_their_own_bin_power",
+        timeline: Timeline::OneTo,
+        values: &SINE_PERIOD_7_56,
+        cases: &[("=FORECAST.ETS.SEASONALITY(B1:B100,A1:A100)", "7")],
+    },
+];
+
+#[test]
+fn each_verified_rule_matches_excel() {
+    assert_series_table(VERIFIED_CASES);
 }
 
 /// A sinusoid of period 4.6 sampled at 40 points.
@@ -527,15 +525,3 @@ const SINE_PERIOD_7_56: [&str; 100] = [
     "11.68996",
     "12.970106",
 ];
-
-/// R28: each period the long stage finds carries the power of the bin whose
-/// frequency is nearest `1 / period` (the lower bin on an exact tie). Here 8,
-/// the autocorrelation peak, ties between bins 12 and 13 and takes bin 12, not
-/// the strongest bin 13, so the 7 found at lag 15 outranks it.
-#[test]
-fn found_periods_carry_their_own_bin_power() {
-    assert_numbered(
-        &SINE_PERIOD_7_56,
-        &[("=FORECAST.ETS.SEASONALITY(B1:B100,A1:A100)", "7")],
-    );
-}

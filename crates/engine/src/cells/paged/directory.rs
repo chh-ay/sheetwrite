@@ -21,7 +21,6 @@ const LEAF_IDS: usize = 1 << LEAF_SHIFT;
 pub(super) struct Directory {
     pub(super) columns: Vec<Vec<u32>>,
     pub(super) leaves: Vec<u32>,
-    /// Live ids per leaf.
     pub(super) leaf_ids: Vec<u32>,
     pub(super) free_leaves: Vec<u32>,
 }
@@ -89,7 +88,6 @@ impl Directory {
         }
     }
 
-    /// Adds the directory's vectors to `owner`.
     pub(super) fn add_memory_stats(&self, owner: &mut MemoryOwnerStats) {
         owner.add_vec::<Vec<u32>>(self.columns.len(), self.columns.capacity());
         for leaves in &self.columns {

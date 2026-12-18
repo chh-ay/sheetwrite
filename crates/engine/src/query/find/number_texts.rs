@@ -46,7 +46,7 @@ pub(super) fn char_mask(text: &[u8]) -> u16 {
 const BLOCK_ROWS: usize = 64;
 /// A row's length when its text is not kept: a cell that is no literal
 /// number, or one in a run with edits or calculated values, which a search
-/// reads as before. A number's text is never empty.
+/// reads from the cell itself. A number's text is never empty.
 const NOT_KEPT: usize = 0;
 
 thread_local! {

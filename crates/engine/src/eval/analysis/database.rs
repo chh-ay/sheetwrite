@@ -257,7 +257,6 @@ impl DatabaseTally {
         }
     }
 
-    /// The function's result over everything added.
     fn finish(self, function: Function) -> Value {
         let result = match function {
             Function::DGET => {

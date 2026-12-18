@@ -15,6 +15,7 @@ use super::super::shape::ArrayShape;
 use super::super::value::number_from_value;
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
+use super::strict_number;
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -67,7 +68,7 @@ impl Context<'_, '_> {
             return Ok(NumberMatrix {
                 rows: 1,
                 columns: 1,
-                numbers: vec![matrix_number(&value)?],
+                numbers: vec![strict_number(&value)?],
             });
         }
         let matrix = self
@@ -76,7 +77,7 @@ impl Context<'_, '_> {
         let mut numbers = Vec::new();
         numbers.try_reserve_exact(matrix.values.len())?;
         for value in &matrix.values {
-            numbers.push(matrix_number(value)?);
+            numbers.push(strict_number(value)?);
         }
         Ok(NumberMatrix {
             rows: matrix.rows,
@@ -91,15 +92,6 @@ struct NumberMatrix {
     rows: usize,
     columns: usize,
     numbers: Vec<f64>,
-}
-
-/// A matrix cell as a number: text, logical values and blanks are `#VALUE!`.
-const fn matrix_number(value: &Value) -> Result<f64, FormulaError> {
-    match value {
-        Value::Number(number) => Ok(*number),
-        Value::Error(error) => Err(*error),
-        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
-    }
 }
 
 pub(crate) fn evaluate_ast(

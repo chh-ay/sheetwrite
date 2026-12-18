@@ -239,7 +239,6 @@ impl OwnedRun {
     }
 }
 
-/// The runs of one column that holds owned cells.
 #[derive(Debug)]
 struct ColumnRuns {
     column: u32,
@@ -339,7 +338,6 @@ impl OwnerRuns {
         column_runs.get(first..last).unwrap_or_default()
     }
 
-    /// Whether a live run owns any cell of `range`.
     fn owns_any_of(&self, range: SpillRange) -> bool {
         (range.anchor.1..=range.col_end).any(|column| {
             self.runs_meeting(column, range.anchor.0, range.row_end)
@@ -604,7 +602,6 @@ impl SpillState {
             return true;
         }
 
-        // Column by column, as before: the first owner outside answers.
         let cells = (c0..=c1).flat_map(|column| (r0..=r1).map(move |row| (row, column)));
         cells
             .filter_map(|(row, column)| self.owner((row as u32, column as u32)))

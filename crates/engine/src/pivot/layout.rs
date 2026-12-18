@@ -58,7 +58,6 @@ pub(crate) struct LevelOptions {
     /// Repeat the item's label on every line of its block (outline and
     /// tabular form).
     pub(crate) repeat_labels: bool,
-    /// A blank line after each item's block.
     pub(crate) blank_after: bool,
 }
 
@@ -120,7 +119,6 @@ pub(crate) struct Collapsed {
 }
 
 impl Collapsed {
-    /// Whether the item labelled `label` is collapsed.
     pub(super) fn collapses(&self, label: &Value) -> bool {
         self.all != self.items.iter().any(|item| same_item(item, label))
     }
@@ -262,7 +260,6 @@ pub(super) enum Level {
     Values,
 }
 
-/// What one output line shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineKind {
     /// An item's own line, with its values.
@@ -292,7 +289,6 @@ const PAGE_COLS: usize = 2;
 const ALL_ITEMS_CAPTION: &str = "(All)";
 /// The caption of a report filter that keeps several items.
 const MULTIPLE_ITEMS_CAPTION: &str = "(Multiple Items)";
-/// The caption of the Σ Values field.
 const VALUES_CAPTION: &str = "Values";
 
 /// One data row (row axis) or value column (column axis) of the output.
@@ -557,7 +553,6 @@ pub(crate) struct PivotLayout {
     pub(super) col_header_levels: Vec<u16>,
     /// Whether Σ Values' captions show as a level on the column axis.
     pub(super) values_shown_on_columns: bool,
-    /// Σ Values is on the row axis.
     pub(super) values_on_rows: bool,
     /// Value slots that index the positions of each axis.
     row_slots: usize,
@@ -728,7 +723,6 @@ fn line_positions(lines: &[Line], groups: usize, slots: usize) -> Vec<u32> {
     positions
 }
 
-/// The output's rows and columns.
 type OutputSize = (usize, usize);
 
 /// The label column of each row level, and the deepest level of each

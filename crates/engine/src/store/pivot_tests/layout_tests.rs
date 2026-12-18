@@ -92,7 +92,6 @@ fn grid(rows: &[&[&str]]) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// An expected output, row by row.
 type Grid = &'static [&'static [&'static str]];
 
 const COMPACT_TOP: u32 = LEVEL_SUBTOTAL | LEVEL_SUBTOTAL_TOP;

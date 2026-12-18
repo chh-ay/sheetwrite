@@ -45,7 +45,6 @@ fn cover(covered: Option<CellRange>, range: CellRange) -> Result<CellRange, Form
     }
 }
 
-/// The index of the first position in `positions` where `filled` holds.
 fn first_filled(
     positions: impl Iterator<Item = usize>,
     mut filled: impl FnMut(usize) -> Result<bool, FormulaError>,

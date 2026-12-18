@@ -12,7 +12,7 @@ use crate::types::{FormulaError, Value};
 pub(crate) const TOTAL_LABEL: &str = "Total";
 
 /// A hash bucket for a group key. A blank, zero, `FALSE` and empty text are
-/// four keys, as Excel 16.0.20625 groups them; [`compare_group_values`] then
+/// four keys, as Excel groups them; [`compare_group_values`] then
 /// separates unequal keys inside a bucket (text without case).
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum KeyPart {

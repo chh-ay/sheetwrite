@@ -2,6 +2,7 @@
 //! marks, and the range statistics and value counts the rules compare with.
 
 use super::*;
+use crate::sorting::number_key;
 
 /// A window's conditional-format result: the rules that reach it, each
 /// cell's matches among them, and the resolved thresholds of its scales.
@@ -340,15 +341,6 @@ impl ValueCounts {
             _ => None,
         }
         .unwrap_or_default()
-    }
-}
-
-/// A number's key for counting: its bits, with -0 counted as 0.
-fn number_key(number: f64) -> u64 {
-    if number == 0.0 {
-        0
-    } else {
-        number.to_bits()
     }
 }
 

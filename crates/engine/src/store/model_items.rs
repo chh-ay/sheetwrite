@@ -16,9 +16,9 @@ use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::pivot::PivotDefinition;
 use crate::types::Value;
 
-/// Combinations past this many are not listed: the pivot then lists the
-/// items its base rows reach, as before Excel's rule. Each combination is a
-/// source row whose measures every update evaluates.
+/// Past this many combinations, the pivot lists only the items its base rows
+/// reach: each combination is a source row whose measures every update
+/// evaluates.
 const MAX_ITEM_COMBINATIONS: usize = 1 << 15;
 
 /// A model field as the item search reads it: its column, its table and
@@ -61,12 +61,10 @@ pub(super) struct ModelItems {
 }
 
 impl ModelItems {
-    /// The number of combinations.
     pub(super) fn rows(&self) -> usize {
         crate::convert::div_floor(self.values.len(), self.width.max(1))
     }
 
-    /// Field `field` of combination `row`.
     pub(super) fn value(&self, row: usize, field: usize) -> Value {
         self.positions
             .get(field)

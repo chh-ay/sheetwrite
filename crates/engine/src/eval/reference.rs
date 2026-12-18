@@ -72,7 +72,6 @@ impl RewriteAt {
         }
     }
 
-    /// A node one call deeper in `scope`.
     const fn deeper_in(self, scope: RewriteScope) -> Self {
         Self {
             at: self.at.deeper(),

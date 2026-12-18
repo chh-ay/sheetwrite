@@ -3,7 +3,7 @@
 use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-use super::super::functions::{number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{ensure, number_arg, require_arity, FuncAccumulator};
 
 /// COT, CSC, SEC, COTH, CSCH and SECH need an absolute value below 2^27,
 /// as their Microsoft Support pages say; SIN, COS and TAN do too in Excel 16,
@@ -28,14 +28,6 @@ pub(in crate::eval) fn apply(func: Func, values: &FuncAccumulator) -> EvalResult
 
 /// See `Func::Atanh` in `unary`.
 const ATANH_LINEAR_LIMIT: f64 = 1.490_116_119_384_765_6e-8;
-
-const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
-    if is_valid {
-        Ok(())
-    } else {
-        Err(FormulaError::Num)
-    }
-}
 
 #[expect(
     clippy::wildcard_enum_match_arm,

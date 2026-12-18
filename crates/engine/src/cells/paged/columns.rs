@@ -93,7 +93,6 @@ impl PagedStorage {
         }
     }
 
-    /// Frees the dirty slots and blocks of `deleted` columns.
     fn drop_column_edits(&mut self, deleted: &std::ops::Range<usize>) {
         for id in SlabId::all(&self.slots) {
             let slot = self.slots[id];
@@ -122,7 +121,6 @@ impl PagedStorage {
         }
     }
 
-    /// Renumbers the column of every live page record and dirty block.
     fn renumber_columns(&mut self, renumber: impl Fn(usize) -> usize) {
         for record in &mut self.records {
             if record.state != PageState::Free {

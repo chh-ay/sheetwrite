@@ -14,6 +14,27 @@ use super::date::{parse_date, parse_time_with_date, DateAndTime};
 use super::number_format::{format_number, general_text};
 use super::text::{parse_number, InnerSpaces};
 
+/// The one letter whose lowercase depends on its neighbors: `to_lowercase`
+/// folds it to a final sigma at the end of a word.
+const CAPITAL_SIGMA: char = 'Σ';
+
+/// Appends the case fold of `text` to `folded`: `text.to_lowercase()`, the
+/// fold lookups, pivot keys and Data Model keys all compare by, without a
+/// new allocation. ASCII text, the common case, folds byte by byte.
+pub(crate) fn fold_case_into(text: &str, folded: &mut String) {
+    if text.is_ascii() {
+        let start = folded.len();
+        folded.push_str(text);
+        folded[start..].make_ascii_lowercase();
+    } else if text.contains(CAPITAL_SIGMA) {
+        // Only the whole-string mapping knows a sigma's context; every other
+        // letter folds the same one at a time.
+        folded.push_str(&text.to_lowercase());
+    } else {
+        folded.extend(text.chars().flat_map(char::to_lowercase));
+    }
+}
+
 pub(super) fn cached_formula_value(
     sheet: &SheetData,
     strings: &StringStorage,
@@ -34,13 +55,13 @@ pub(super) fn cached_formula_value(
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_EMPTY => Value::Blank,
         KIND_NUMBER => Value::number(payload_num(payload)),
-        // A calculated error is stored as `KIND_ERROR` with its slot (#1460).
         KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => unreachable!("unsupported calculated scalar kind: {kind}"),
     }
 }
 
-const fn bool_text(value: bool) -> &'static str {
+/// The text Excel shows for a boolean.
+pub(crate) const fn boolean_text(value: bool) -> &'static str {
     if value {
         "TRUE"
     } else {
@@ -123,7 +144,7 @@ pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
         Value::Number(number) if number.is_finite() => Ok(Cow::Owned(general_text(*number))),
         Value::Number(_) => Err(FormulaError::Num),
         Value::Text(text) => Ok(Cow::Borrowed(text)),
-        Value::Bool(flag) => Ok(Cow::Borrowed(bool_text(*flag))),
+        Value::Bool(flag) => Ok(Cow::Borrowed(boolean_text(*flag))),
         Value::Error(error) => Err(*error),
         Value::Blank => Ok(Cow::Borrowed("")),
     }

@@ -237,7 +237,6 @@ impl TableSlots {
         self.release_if_empty();
     }
 
-    /// Free the slot list once no table is left.
     fn release_if_empty(&mut self) {
         if self.slots.iter().all(Option::is_none) {
             self.slots = Vec::new();

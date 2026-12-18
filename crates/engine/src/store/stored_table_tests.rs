@@ -3,7 +3,7 @@
 //! related to a workbook table.
 
 use super::dax_measure_tests::{install_table, settled};
-use super::pivot_tests::output_options;
+use super::pivot_tests::{ModelSource, PivotPayload};
 use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::types::Value;
@@ -145,7 +145,7 @@ fn install(formula: &str) -> (CellStore, u32) {
     );
     // Model source over the sales with one field, managers down, the measure.
     assert!(
-        store.set_pivots(output, &pivot_numbers(&[2.0, 3.0]), pivot_strings()),
+        store.set_pivots(output, &pivot_numbers(&[(2, 3)]), pivot_strings()),
         "the pivot installs"
     );
     store.recompute_changed();
@@ -161,16 +161,14 @@ fn pivot_strings() -> Vec<String> {
 
 /// The numbers of a model pivot over the sales whose fields are the
 /// (table, column) string pairs `fields`, the first field down, the measure.
-fn pivot_numbers(fields: &[f64]) -> Vec<f64> {
-    let mut numbers = vec![0.0, 3.0, 1.0, (fields.len() / 2) as f64];
-    numbers.extend(fields);
-    numbers.extend([0.0, 0.0, 1.0, 0.0, 0.0]);
-    numbers.extend([1.0, 4.0, 7.0, -1.0]);
-    let totals = 0b11;
-    numbers.extend([0.0, 0.0, f64::from(totals)]);
-    numbers.extend([0.0; 7]);
-    numbers.extend(output_options(1, 0, totals));
-    numbers
+fn pivot_numbers(fields: &[(usize, usize)]) -> Vec<f64> {
+    PivotPayload {
+        model: Some(ModelSource { table: 1, fields }),
+        rows: &[0],
+        measures: &[4],
+        ..PivotPayload::default()
+    }
+    .numbers()
 }
 
 fn output_grid(store: &CellStore, output: u32) -> Vec<Vec<Value>> {
@@ -246,7 +244,7 @@ fn a_calculated_column_computes_over_stored_rows() {
 fn a_model_field_lists_its_column_distinct_values() {
     let (mut store, output) = install("=SUM(Sales[Units])");
     // Fields: Regions[Manager], then Sales[Region].
-    let numbers = pivot_numbers(&[2.0, 3.0, 1.0, 5.0]);
+    let numbers = pivot_numbers(&[(2, 3), (1, 5)]);
     assert!(
         store.set_pivots(output, &numbers, pivot_strings()),
         "the pivot with the stored field installs"
@@ -261,7 +259,6 @@ fn a_model_field_lists_its_column_distinct_values() {
     assert_eq!(first.take_texts(), ["East", "West"]);
 }
 
-/// Replacing a stored column rebuilds the pivots that read it.
 #[test]
 fn a_replaced_stored_column_rebuilds_the_pivot() {
     let (mut store, output) = install("=SUM(Sales[Units])");

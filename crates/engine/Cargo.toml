@@ -11,19 +11,23 @@ crate-type = ["cdylib", "rlib"]
 name = "sheetwrite_wasm"
 
 [features]
-default = ["formula-engine"]
-formula-engine = []
-analysis = ["formula-engine", "host-functions", "dep:regex-lite"]
+analysis = ["host-functions", "dep:regex-lite"]
 # Formulas that call JavaScript functions the host registers. The published
 # engine is built with `analysis`, so it carries them.
-host-functions = ["formula-engine"]
+host-functions = []
 
 [dependencies]
+# The JavaScript exports: `#[wasm_bindgen]` on `CellStore` and the `store/` modules.
 wasm-bindgen = "0.2"
+# REGEXTEST, REGEXEXTRACT and REGEXREPLACE (`eval/regex_patterns.rs`), with
+# the per-pass pattern cache in `formula_slots.rs`.
 regex-lite = { version = "0.1.9", optional = true, default-features = false, features = ["std", "string"] }
+# `FxHashMap` and `FxHashSet` wherever a hash map is justified.
 rustc-hash = "2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Transfer buffers (`transfer.rs`), the clock for TODAY and NOW (`eval/date.rs`),
+# RAND's seed (`eval/random.rs`) and host-function callbacks (`eval/custom.rs`).
 js-sys = "=0.3.107"
 
 # wasm-opt inlines every function that has one caller, after LLVM and its

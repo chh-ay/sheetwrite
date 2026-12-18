@@ -320,7 +320,6 @@ pub(super) struct IfExtreme {
     maximum: bool,
 }
 
-/// The larger of `current` and `number` when `maximum`, else the smaller.
 #[inline]
 const fn extreme(maximum: bool, current: f64, number: f64) -> f64 {
     if maximum {
@@ -785,8 +784,8 @@ impl CellStore {
         }
         let criteria_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
-        let value_range = match arguments.get(2) {
-            Some(ast) => match range_from_ast(ast, self.name_scope(sheet)) {
+        let sum_range = match arguments.get(2) {
+            Some(ast) => Some(match range_from_ast(ast, self.name_scope(sheet)) {
                 Some(range) => {
                     let (rows, columns) =
                         match range_from_ast(&arguments[0], self.name_scope(sheet)) {
@@ -796,22 +795,21 @@ impl CellStore {
                             ),
                             None => (criteria_range.rows as u32, criteria_range.columns as u32),
                         };
-                    let sum_range = sum_range_extent(range, rows, columns);
-                    self.eval_range_matrix(sum_range, pass, depth + 1)?
+                    let extent = sum_range_extent(range, rows, columns);
+                    self.eval_range_matrix(extent, pass, depth + 1)?
                 }
                 None => self.eval_matrix_arg(ast, sheet, pass, depth + 1)?,
-            },
-            None => EvalMatrix::new(
-                criteria_range.rows,
-                criteria_range.columns,
-                criteria_range.values.clone(),
-            ),
+            }),
+            None => None,
         };
-        if !criteria_range.same_shape(&value_range) {
+        // Without a sum range the criteria range is summed: borrowed, not
+        // copied, so a text cell costs no reference count.
+        let value_range = sum_range.as_ref().unwrap_or(&criteria_range);
+        if !criteria_range.same_shape(value_range) {
             return Err(FormulaError::Value);
         }
         Ok(aggregate_if(
-            &value_range,
+            value_range,
             &[(&criteria_range, &criterion)],
             is_average,
         ))

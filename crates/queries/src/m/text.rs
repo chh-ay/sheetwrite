@@ -51,11 +51,6 @@ pub(crate) fn field(out: &mut String, name: &str) {
     out.push(']');
 }
 
-/// A finite number literal. Negative values use the unary minus operator.
-pub(crate) fn number(out: &mut String, value: f64) {
-    crate::column::number_text_family(out, value);
-}
-
 /// Section member names must not contain `.`, `"`, tabs or line breaks, nor
 /// leading or trailing blanks ([MS-QDEFF] 2.3.2). Such characters become `_`
 /// and blanks are trimmed; a name with nothing left becomes `Query`.

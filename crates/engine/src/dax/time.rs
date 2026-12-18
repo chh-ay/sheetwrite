@@ -120,7 +120,6 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
     }
 }
 
-/// The month and day a year ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct YearEnd {
     month: i64,
@@ -257,7 +256,6 @@ fn within(calendar: &[i64], first: i64, last: i64) -> Vec<i64> {
         .map_or_else(Vec::new, <[i64]>::to_vec)
 }
 
-/// The first day of the period that holds `date`.
 fn period_start(date: i64, period: Period, year_end: YearEnd) -> Option<i64> {
     let parts = parts_of(date)?;
     match period {
@@ -284,7 +282,6 @@ fn year_end_in(year: i64, year_end: YearEnd) -> Option<i64> {
     Some((first + year_end.day - 1).min(last))
 }
 
-/// The months a period spans.
 const fn period_months(period: Period) -> i64 {
     match period {
         Period::Month => 1,
@@ -300,7 +297,6 @@ fn add_months(first: i64, months: i64) -> Option<i64> {
     serial_of(parts.year, parts.month + months, 1)
 }
 
-/// The last day of the month that holds `date`.
 fn month_end(date: i64) -> Option<i64> {
     let parts = parts_of(date)?;
     serial_of(parts.year, parts.month + 1, 1).map(|next| next - 1)
