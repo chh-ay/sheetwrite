@@ -102,7 +102,9 @@ const ARGUMENTS_BY_SIGNATURE: Record<string, string> = {
   "date-offset": "DATE(2020,1,15),1",
   "date-pair": "DATE(2020,1,2),DATE(2020,1,1)",
   "date-three": "2020,1,2",
+  "euro-convert": '1000,"DEM","EUR"',
   filter: "A1:A3,B1:B3>2",
+  "filter-xml": '"<r><a>1</a></r>","//a"',
   "find-search": '"a","cat"',
   hyperlink: '"https://example.com","Docs"',
   if: "TRUE,1,0",
@@ -138,6 +140,7 @@ const ARGUMENTS_BY_SIGNATURE: Record<string, string> = {
   percentile: "A1:A3,0.5",
   "period-payment": "0.1,1,10,1000",
   "pv-fv-pmt": "0.1,10,-100",
+  "random-array": "2,2",
   "random-between": "1,6",
   rank: "60,A1:A3,0",
   rate: "1,0,-100,110",
@@ -667,6 +670,36 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   MDETERM: {
     boundary: "MDETERM(C1)=0",
   },
+  // RANDARRAY draws new numbers for each call, so its properties are of
+  // shapes and errors: an empty array is #CALC! (ERROR.TYPE 14), and a range
+  // of counts runs it once for each cell (verified in Excel 16.0.20625).
+  RANDARRAY: {
+    empty: "ERROR.TYPE(RANDARRAY(C1))=14",
+    mixed: "ROWS(RANDARRAY(C1))=2",
+    boundary: "ERROR.TYPE(RANDARRAY(C1))=14",
+    "range-array": "ROWS(RANDARRAY(C1:C2))=2",
+  },
+  // Text that is not XML is #VALUE!, and a range runs FILTERXML once for
+  // each cell (verified in Excel 16.0.20625).
+  FILTERXML: {
+    empty: 'ISERROR(FILTERXML(C1,"//a"))',
+    mixed: 'ISERROR(FILTERXML(C1,"//a"))',
+    boundary: 'ISERROR(FILTERXML(C1,"//a"))',
+    "range-array": 'ROWS(FILTERXML(C1:C2,"//a"))=2',
+  },
+  // Excel returns #N/A for every reference to cells without furigana
+  // (verified in Excel 16.0.20625).
+  PHONETIC: {
+    empty: "ISNA(PHONETIC(C1))",
+    mixed: "ISNA(PHONETIC(C1))",
+    boundary: "ISNA(PHONETIC(C1))",
+    "range-array": "ISNA(PHONETIC(C1:C2))",
+  },
+  // The Euro Currency Tools add-in refuses a range of more than one cell
+  // with #VALUE! (verified in Excel 16.0.20625).
+  EUROCONVERT: {
+    "range-array": 'ISERROR(EUROCONVERT(C1:C2,"DEM","EUR"))',
+  },
   "T.INV.2T": {
     "range-array": "NOT(ISERROR(INDEX(T.INV.2T(C1:C2,60),1)))",
   },
@@ -713,7 +746,7 @@ const REFUSED_ARGUMENT_CATEGORY: Readonly<
  */
 const REFUSED_REFERENCE_ARGUMENT: ReadonlySet<string> = new Set(
   [
-    "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS",
+    "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS PHONETIC",
     "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP",
   ]
     .join(" ")

@@ -505,6 +505,52 @@ describe("raw spec-authored OOXML fidelity", () => {
         names,
       );
     });
+
+    // Excel 16 calls the Euro Currency Tools add-in's function through a link
+    // to the add-in; a plain EUROCONVERT( in the file is #NAME? there.
+    it("reads the add-in's EUROCONVERT as the function and writes its link back", async () => {
+      const library =
+        "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlLibrary";
+      const add_in_part = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><externalLink xmlns="${TRANSITIONAL_MAIN}" xmlns:r="${TRANSITIONAL_REL}"><externalBook r:id="rId1"><sheetNames><sheetName val="1033"/></sheetNames></externalBook></externalLink>`;
+      const imported = await backend.fromXlsxWorkbook(
+        one_sheet(
+          '<sheetData><row r="1"><c r="A1"><f>[1]!EUROCONVERT(1,"DEM","EUR")</f></c>' +
+            '<c r="B1"><f>"EUROCONVERT("&amp;[1]!EUROCONVERT(2,"DEM","EUR",TRUE)</f></c></row></sheetData>',
+          {
+            workbookExtra:
+              '<externalReferences><externalReference r:id="rId9"/></externalReferences>',
+            workbookRelationships: `<Relationship Id="rId9" Type="${TRANSITIONAL_REL}/externalLink" Target="externalLinks/externalLink1.xml"/>`,
+            extraOverrides: [
+              '<Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/>',
+            ],
+            extraFiles: {
+              [LINK_PART]: add_in_part,
+              "xl/externalLinks/_rels/externalLink1.xml.rels": `<?xml version="1.0"?><Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${library}" Target="EUROTOOL.XLAM" TargetMode="External"/></Relationships>`,
+            },
+          },
+        ),
+      );
+      expect(imported.workbook.externalLinks ?? []).toEqual([]);
+      expect(valuesOf(imported)).toEqual([
+        formula('=EUROCONVERT(1,"DEM","EUR")'),
+        formula('="EUROCONVERT("&EUROCONVERT(2,"DEM","EUR",TRUE)'),
+      ]);
+
+      const written = await backend.toXlsxWorkbook(imported);
+      expect(partText(written, SHEET_PART)).toContain(
+        "<f>[1]!EUROCONVERT(1,&quot;DEM&quot;,&quot;EUR&quot;)</f>",
+      );
+      expect(partText(written, SHEET_PART)).toContain(
+        "<f>&quot;EUROCONVERT(&quot;&amp;[1]!EUROCONVERT(2,&quot;DEM&quot;,&quot;EUR&quot;,TRUE)</f>",
+      );
+      expect(partText(written, "xl/externalLinks/_rels/sheetwriteLink1.xml.rels")).toContain(
+        `Type="${library}" Target="EUROTOOL.XLAM"`,
+      );
+      expect(partText(written, "xl/externalLinks/sheetwriteLink1.xml")).not.toContain(
+        "<sheetNames></sheetNames>",
+      );
+      expect(valuesOf(await backend.fromXlsxWorkbook(written))).toEqual(valuesOf(imported));
+    });
   });
 
   it("converts date1904 serials, preserves serial 60, and parses t=d as UTC wall time", async () => {
