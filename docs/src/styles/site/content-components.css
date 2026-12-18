@@ -152,7 +152,7 @@
   display: block;
   position: relative;
   box-sizing: content-box;
-  padding: var(--sw-space-0-5);
+  padding: calc(2 * var(--sw-hairline));
   outline: calc(2 * var(--sw-hairline)) solid var(--sw-callout-tone);
   outline-offset: calc(-1 * var(--sw-hairline));
 }
@@ -163,9 +163,9 @@
 
 /* The fill handle: a small square on the selected cell's corner. */
 .sw-callout[data-tone="excel"] .sw-callout__gutter::after {
-  width: var(--sw-space-1-5);
-  height: var(--sw-space-1-5);
-  margin: calc(var(--sw-icon-md) + var(--sw-space-0-5)) 0 0 calc(-1 * var(--sw-space-1));
+  width: var(--sw-fill-handle);
+  height: var(--sw-fill-handle);
+  margin: calc(var(--sw-icon-md) + calc(2 * var(--sw-hairline))) 0 0 calc(-1 * var(--sw-space-1));
   border: var(--sw-hairline) solid var(--sw-surface-0);
   background: var(--sw-callout-tone);
   content: "";
@@ -200,10 +200,12 @@
 }
 
 /* ── Cards and card groups ─────────────────────────────────────────────── */
+/* Cards are entries without a frame: space alone sets them apart, wider
+   between cards than inside one. */
 .sw-card-group {
   display: grid;
   grid-template-columns: repeat(var(--sw-card-cols, 2), minmax(0, 1fr));
-  gap: var(--sw-space-4);
+  gap: var(--sw-space-8) var(--sw-space-6);
   margin: var(--sw-space-6) 0;
 }
 
@@ -223,22 +225,14 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--sw-space-1-5);
-  padding: var(--sw-space-5);
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
-  background: var(--sw-surface-1);
+  gap: var(--sw-space-inside);
   color: var(--sw-fg);
   text-decoration: none;
-  transition:
-    border-color var(--sw-motion-fast) var(--sw-motion-standard),
-    box-shadow var(--sw-motion-fast) var(--sw-motion-standard);
 }
 
 @media (hover: hover) {
-  .sw-prose a.sw-doc-card:hover {
-    border-color: color-mix(in srgb, var(--sw-accent) 55%, var(--sw-border));
-    box-shadow: var(--sw-shadow-sm);
+  .sw-prose a.sw-doc-card:hover .sw-card__title {
+    color: var(--sw-accent-strong);
   }
 }
 
@@ -253,7 +247,7 @@
   --sw-icon-accent: var(--sw-accent);
 }
 
-/* The illustration fills the top of the card, edge to edge. Illustrations
+/* The card's picture, over its title. Illustrations
    (public/figures/illustrations) draw in these colours, so they follow the
    theme. */
 .sw-card__art {
@@ -266,23 +260,21 @@
   --sw-art-on-accent: var(--sw-accent-ink);
   --sw-art-dot: var(--sw-border);
   display: block;
-  width: calc(100% + 2 * var(--sw-space-5));
+  width: 100%;
   height: auto;
   aspect-ratio: 2 / 1;
-  margin: calc(var(--sw-space-5) * -1) calc(var(--sw-space-5) * -1) var(--sw-space-3);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg) var(--sw-radius-lg) 0 0;
+  margin-bottom: var(--sw-space-2);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-2);
 }
 
-/* A screenshot across the top of a card, edge to edge, cropped to the card's frame. */
+/* A screenshot over a card's title, cropped to the picture's box. */
 .sw-card__shot {
   display: block;
   overflow: hidden;
   aspect-ratio: 2 / 1;
-  margin: calc(var(--sw-space-5) * -1) calc(var(--sw-space-5) * -1) var(--sw-space-3);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg) var(--sw-radius-lg) 0 0;
+  margin-bottom: var(--sw-space-2);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-2);
 }
 
@@ -376,7 +368,7 @@ a.sw-tooltip__term {
   display: grid;
   width: max-content;
   max-width: min(18rem, 80vw);
-  gap: var(--sw-space-0-5);
+  gap: var(--sw-space-1);
   padding: var(--sw-space-2) var(--sw-space-3);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-inverse);
@@ -437,7 +429,7 @@ a.sw-tooltip__term {
 
 /* ── Related: the pages to read next, as rows of an index ──────────────── */
 .sw-prose .sw-related {
-  margin: var(--sw-space-10) 0 var(--sw-space-6);
+  margin: var(--sw-space-group) 0 var(--sw-space-6);
 }
 
 .sw-prose .sw-related__label {
@@ -573,7 +565,7 @@ a.sw-tooltip__term {
   gap: var(--sw-space-3);
   align-items: center;
   margin: 0;
-  padding: var(--sw-space-1-5) var(--sw-space-3);
+  padding: var(--sw-space-2) var(--sw-space-3);
   border: var(--sw-hairline) solid var(--sw-border);
   border-bottom: 0;
   border-radius: var(--sw-radius-surface) var(--sw-radius-surface) 0 0;
@@ -585,7 +577,7 @@ a.sw-tooltip__term {
 .sw-live-grid__live {
   display: inline-flex;
   flex: none;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: center;
   color: var(--sw-accent-strong);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-ui) var(--sw-font-mono);

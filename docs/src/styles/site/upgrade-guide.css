@@ -3,7 +3,7 @@
 .sw-prose ol.sw-upgrade {
   display: grid;
   gap: var(--sw-space-3);
-  margin: var(--sw-space-5) 0 0;
+  margin: var(--sw-space-6) 0 0;
   padding: 0;
   list-style: none;
   counter-reset: upgrade-step;
@@ -11,7 +11,7 @@
 .sw-prose .sw-upgrade__step {
   position: relative;
   margin: 0;
-  padding: var(--sw-space-4) var(--sw-space-5) var(--sw-space-4) var(--sw-space-16);
+  padding: var(--sw-space-4) var(--sw-space-card) var(--sw-space-4) var(--sw-space-16);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -58,7 +58,7 @@
 }
 .sw-prose .sw-upgrade__step > p + p,
 .sw-prose .sw-upgrade__step > p + div {
-  margin-top: var(--sw-space-1-5);
+  margin-top: var(--sw-space-inside);
 }
 .sw-prose .sw-upgrade__meta {
   display: flex;
@@ -71,7 +71,7 @@
 .sw-prose .sw-upgrade__impact {
   border: 1px solid color-mix(in srgb, var(--step-hue) 40%, var(--sw-border));
   border-radius: var(--sw-radius-round);
-  padding: var(--sw-space-0-5) var(--sw-space-2);
+  padding: var(--sw-space-1) var(--sw-space-2);
   color: var(--step-hue);
   background: color-mix(in srgb, var(--step-hue) 8%, transparent);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.6 var(--sw-font-mono);
@@ -90,11 +90,11 @@
 .sw-prose .sw-upgrade__packages {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
 }
 .sw-prose .sw-upgrade__compare {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   margin-top: var(--sw-space-2);
   padding: var(--sw-space-3) var(--sw-space-3);
   border-radius: var(--sw-radius);

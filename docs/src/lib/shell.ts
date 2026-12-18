@@ -10,6 +10,7 @@ import { iconHref } from "@docs/icons/icon-href.js";
 import { writePreference } from "@docs/lib/preference-storage.js";
 
 import { NAVIGATION_DIALOG_ID } from "./shell-ids.js";
+import { revealInRail, watchSidewaysRail } from "./sideways-rail.js";
 
 /** Keep the sidebar only when it fits beside the reading panel; smaller viewports use the drawer. */
 const RAIL_VIEWPORT_QUERY = "(min-width: 64rem)";
@@ -49,6 +50,9 @@ function install_theme_toggle(): void {
   }
 }
 
+/** How far the menu's faded scroll edges reach (site-shell.css: 3rem). */
+const MENU_FADE_PX = 48;
+
 /**
  * The documentation menu: its button opens the drawer as a modal dialog,
  * which brings the focus trap, Escape and focus restore; the backdrop and the
@@ -58,14 +62,72 @@ function install_navigation_menu(): void {
   const dialog = document.getElementById(NAVIGATION_DIALOG_ID);
   const toggle = document.querySelector<HTMLElement>(`[aria-controls="${NAVIGATION_DIALOG_ID}"]`);
   if (!(dialog instanceof HTMLDialogElement) || toggle === null) return;
+  const body = dialog.querySelector<HTMLElement>(".sw-nav-dialog__body");
+  const mark_body = (): void => {
+    if (body !== null) mark_rail_edges(body);
+  };
+  body?.addEventListener("scroll", mark_body, { passive: true });
+  // The drawer's head is the page header's row again: the header's own brand
+  // (a copy, so it keeps the header's type) in its place, and the close
+  // button in the menu button's place and size. Measured after the dialog
+  // opens, when the page has dropped its scroll bar.
+  const head = dialog.querySelector<HTMLElement>(".sw-nav-dialog__head");
+  const header = toggle.closest("header");
+  const brand = header?.querySelector<HTMLElement>(":scope > a[href='/']");
+  if (head !== null && brand !== null && brand !== undefined) {
+    const copy = brand.cloneNode(true);
+    if (copy instanceof HTMLElement) {
+      copy.classList.add("sw-nav-dialog__brand");
+      head.prepend(copy);
+    }
+  }
+  const place_head = (): void => {
+    const right_to_left = getComputedStyle(dialog).direction === "rtl";
+    // The panel's place without its slide: offsets ignore the transform.
+    const panel_left = dialog.offsetLeft;
+    const panel_right = panel_left + dialog.offsetWidth;
+    const start_of = (box: DOMRect): number =>
+      right_to_left ? panel_right - box.right : box.left - panel_left;
+    const end_of = (box: DOMRect): number =>
+      right_to_left ? box.left - panel_left : panel_right - box.right;
+    const set = (name: string, value: number): void => dialog.style.setProperty(name, `${value}px`);
+    if (header !== null) set("--sw-menu-head-height", header.getBoundingClientRect().height);
+    if (brand !== null && brand !== undefined) {
+      const box = brand.getBoundingClientRect();
+      set("--sw-menu-brand-start", start_of(box));
+      set("--sw-menu-brand-top", box.top);
+      set("--sw-menu-brand-height", box.height);
+    }
+    const close = toggle.getBoundingClientRect();
+    set("--sw-menu-toggle-top", close.top);
+    set("--sw-menu-toggle-end", end_of(close));
+    set("--sw-menu-toggle-size", close.height);
+  };
+  // The site's sections as one row of tabs over the section's pages: it
+  // scrolls sideways on a narrow screen, with the current section in view.
+  const sections = dialog.querySelector<HTMLElement>(".sw-nav-dialog__sections--row");
+  if (sections !== null) watchSidewaysRail(sections);
   toggle.addEventListener("click", () => {
     dialog.showModal();
+    place_head();
     toggle.setAttribute("aria-expanded", "true");
-    // The current page can sit far down a long section list.
+    const section = sections?.querySelector<HTMLElement>("[aria-current]");
+    if (sections !== null && section !== null && section !== undefined)
+      revealInRail(sections, section);
+    // The current page can sit far down a long section list, or under a
+    // faded edge: then it moves to the middle. Otherwise the list stays at
+    // its top, with the site's sections in view.
     requestAnimationFrame(() => {
-      dialog
-        .querySelector<HTMLElement>('a[aria-current="page"]')
-        ?.scrollIntoView({ block: "nearest" });
+      const current = dialog.querySelector<HTMLElement>('a[aria-current="page"]');
+      if (body !== null && current !== null) {
+        const body_box = body.getBoundingClientRect();
+        const box = current.getBoundingClientRect();
+        const clear =
+          box.top >= body_box.top + MENU_FADE_PX && box.bottom <= body_box.bottom - MENU_FADE_PX;
+        if (!clear)
+          body.scrollTop += box.top + box.height / 2 - (body_box.top + body_box.height / 2);
+      }
+      mark_body();
     });
   });
   dialog.addEventListener("close", () => toggle.setAttribute("aria-expanded", "false"));
@@ -73,9 +135,7 @@ function install_navigation_menu(): void {
     // Only the backdrop targets the dialog itself: its children fill it.
     if (event.target === dialog) dialog.close();
   });
-  dialog
-    .querySelector(".sw-nav-dialog__head button")
-    ?.addEventListener("click", () => dialog.close());
+  dialog.querySelector(".sw-nav-dialog__close")?.addEventListener("click", () => dialog.close());
   window.matchMedia(RAIL_VIEWPORT_QUERY).addEventListener("change", (event) => {
     if (event.matches) dialog.close();
   });

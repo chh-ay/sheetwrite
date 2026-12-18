@@ -4,8 +4,8 @@
    Sheetwrite's bar and the other library's median as a tick. */
 
 .cmp-rows {
-  --cmp-label: minmax(calc(2 * var(--sw-space-20)), calc(2.8 * var(--sw-space-20)));
-  --cmp-value: calc(1.25 * var(--sw-space-20));
+  --cmp-label: minmax(calc(10 * var(--sw-space-4)), calc(14 * var(--sw-space-4)));
+  --cmp-value: calc(6.25 * var(--sw-space-4));
   --cmp-bar: var(--sw-space-1);
   --cmp-measured: var(--sw-accent);
   --cmp-base: var(--sw-fg-muted);
@@ -18,7 +18,7 @@
 }
 
 .cmp-rows[data-style="tick"] {
-  --cmp-value: calc(2.2 * var(--sw-space-20));
+  --cmp-value: calc(11 * var(--sw-space-4));
   --cmp-bar: calc(1.5 * var(--sw-space-1));
 }
 
@@ -45,7 +45,7 @@
 .cmp-rows__key span {
   display: inline-flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   white-space: nowrap;
 }
 
@@ -87,7 +87,7 @@
 }
 
 .cmp-rows__axis {
-  padding-bottom: var(--sw-space-1-5);
+  padding-bottom: var(--sw-space-2);
   border-bottom: var(--sw-hairline) solid var(--sw-border-strong);
 }
 
@@ -134,7 +134,7 @@
 
 .cmp-rows__row {
   min-height: calc(7.5 * var(--sw-space-1));
-  padding-block: var(--sw-space-0-5);
+  padding-block: var(--sw-space-1);
 }
 
 .cmp-rows__label {
@@ -178,7 +178,7 @@
 .cmp-rows__whisker {
   position: absolute;
   top: 50%;
-  height: calc(var(--cmp-bar) + 2 * var(--sw-space-0-5));
+  height: calc(var(--cmp-bar) + var(--sw-space-1));
   border-inline: var(--sw-hairline) solid color-mix(in srgb, var(--sw-fg-strong) 55%, transparent);
   background: linear-gradient(
       color-mix(in srgb, var(--sw-fg-strong) 55%, transparent),

@@ -1125,7 +1125,8 @@ function update(node: ContentNode): ContentNode {
               tags.map((tag) =>
                 element("span", [text(tag)], {
                   className: ["sw-badge"],
-                  dataTone: "neutral",
+                  // A breaking change is the one tag a reader must act on.
+                  dataTone: tag === "Breaking" ? "warning" : "accent",
                   dataSize: "sm",
                 }),
               ),

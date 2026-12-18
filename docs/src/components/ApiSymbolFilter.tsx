@@ -115,7 +115,7 @@ export function ApiSymbolFilter(props: {
           onKeyDown={(event) => {
             if (event.key === "Escape") set_query("");
           }}
-          placeholder="incremental, camelCase, or a word from the summary"
+          placeholder="Filter by name or summary"
           type="search"
           value={query()}
         />

@@ -13,7 +13,7 @@
   flex-wrap: wrap;
   gap: var(--sw-space-3) var(--sw-space-4);
   align-items: center;
-  padding: var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-card);
   min-height: 4.5rem;
   background: var(--sw-stage-bg);
   color: var(--sw-stage-fg);
@@ -92,7 +92,7 @@
   gap: var(--sw-space-2);
   align-content: start;
   margin: 0;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -130,7 +130,7 @@
 
 /* The code behind the workbench, between its panels and its proof. */
 .sw-showcase-page > .sw-showcase__code-row {
-  padding-top: clamp(var(--sw-space-8), 3vw, var(--sw-space-10));
+  padding-top: clamp(var(--sw-space-8), 3vw, var(--sw-space-8));
 }
 
 /* The stage keeps the height each React, Vue and Svelte workbench takes once
