@@ -327,6 +327,18 @@ fn matrix_functions() {
             ("=BYCOL(3,LAMBDA(c,SUM(c)))", "3"),
             ("=REDUCE(1,5,LAMBDA(a,b,a+b))", "6"),
             ("=SCAN(1,5,LAMBDA(a,b,a+b))", "6"),
+            // REDUCE's accumulator can be an array of any size, and an error
+            // is passed on as a value.
+            ("=ROWS(REDUCE(1,{1,2,3},LAMBDA(a,b,SEQUENCE(b))))", "3"),
+            ("=SUM(REDUCE(1,{1,2,3},LAMBDA(a,b,SEQUENCE(b))))", "6"),
+            ("=REDUCE(0,{1,2},LAMBDA(a,b,IF(b=1,{1,2},SUM(a)+b)))", "5"),
+            ("=ROWS(REDUCE(0,SEQUENCE(5),LAMBDA(a,b,VSTACK(a,b))))", "6"),
+            ("=SUM(REDUCE({1,2},{1,2},LAMBDA(a,b,a+b)))", "9"),
+            ("=REDUCE(0,{1,2},LAMBDA(a,b,IF(b=1,1/0,5)))", "5"),
+            ("=REDUCE(0,{1,2},LAMBDA(a,b,IFERROR(a,7)+b))", "3"),
+            ("=REDUCE(1/0,{1,2},LAMBDA(a,b,b))", "2"),
+            ("=REDUCE(,{1,2},LAMBDA(a,b,ISOMITTED(a)))", "FALSE"),
+            ("=SCAN(0,{1,2},LAMBDA(a,b,{1,2}))", "#CALC!"),
             ("=SUMXMY2(MINVERSE({4,-1;2,0}),{0,0.5;-1,2})<1E-18", "TRUE"),
             (
                 "=SUMXMY2(MINVERSE({1,2,1;3,4,-1;0,2,0}),{0.25,0.25,-0.75;0,0,0.5;0.75,-0.25,-0.25})<1E-18",
@@ -342,6 +354,13 @@ fn matrix_functions() {
             ("=MMULT(A1:B2,C1:D2)", "#VALUE!"),
             ("=MUNIT(0)", "#VALUE!"),
             ("=MUNIT(2000)", "#NUM!"),
+            (
+                "=SUM(MMULT(SEQUENCE(1000,1000,1,0),SEQUENCE(1000,1000,1,0)))",
+                "1000000000",
+            ),
+            ("=MDETERM(MUNIT(1000))", "1"),
+            ("=MDETERM(MUNIT(1000)*2)=2^1000", "TRUE"),
+            ("=SUM(MINVERSE(MUNIT(1000)))", "1000"),
         ],
     );
 }
