@@ -39,15 +39,42 @@ fn text_functions() {
             ("=SUBSTITUTE(\"abc\",\"a\",\"x\",0)", "#VALUE!"),
             ("=FIND(\"😀\",\"é😀z\")", "2"),
             ("=SEARCH(\"BAR\",\"xxBarista\")", "3"),
-            ("=SEARCH(\"a?c\",\"--A😀C--\")", "3"),
+            // `?` is one UTF-16 unit, so an emoji takes two.
+            ("=SEARCH(\"a?c\",\"--A😀C--\")", "#VALUE!"),
+            ("=SEARCH(\"a??c\",\"--A😀C--\")", "3"),
+            ("=SEARCH(\"??a\",\"😀a\")", "1"),
             ("=SEARCH(\"~*\",\"a*b\")", "2"),
+            // SEARCH's `~` makes any character literal and a final `~` is dropped.
+            ("=SEARCH(\"x~y\",\"xy\")", "1"),
+            ("=SEARCH(\"~a\",\"b~a\")", "3"),
+            ("=SEARCH(\"~\",\"a~\")", "1"),
+            // SEARCH finds nothing from past the last character; FIND finds "".
+            ("=SEARCH(\"\",\"abc\",4)", "#VALUE!"),
+            ("=SEARCH(\"*\",\"\")", "#VALUE!"),
             ("=SEARCH(\"b*r\",\"xxBarista\")", "3"),
             ("=FIND(\"a\",\"abc\",5)", "#VALUE!"),
             ("=FIND(\"\",\"abc\",4)", "4"),
             ("=FIND(\"bar\",\"Bar\")", "#VALUE!"),
             ("=FIND(\"abcdef\",\"abc\")", "#VALUE!"),
-            // 2,000 x 2,001 comparisons is past the search budget.
-            ("=FIND(REPT(\"b\",2000),REPT(\"a\",2001))", "#NUM!"),
+            // Long searches run to their answer.
+            ("=FIND(REPT(\"b\",2000),REPT(\"a\",2001))", "#VALUE!"),
+            (
+                "=FIND(REPT(\"a\",3000)&\"b\",REPT(\"a\",30000)&\"b\")",
+                "27001",
+            ),
+            ("=FIND(REPT(\"ab\",8000),REPT(\"ab\",16383),2)", "3"),
+            (
+                "=SEARCH(REPT(\"?\",254)&\"b\",REPT(\"a\",32766)&\"b\")",
+                "32513",
+            ),
+            (
+                "=SEARCH(\"*\"&REPT(\"a\",253)&\"b\",REPT(\"a\",32766)&\"b\")",
+                "1",
+            ),
+            (
+                "=SEARCH(REPT(\"a*\",127)&\"b\",REPT(\"a\",32767))",
+                "#VALUE!",
+            ),
             ("=VALUE(\"1,234.5%\")", "12.345±1.2345E-11"),
             (
                 "=NUMBERVALUE(\" 1.234,5 %% \",\",\",\".\")",

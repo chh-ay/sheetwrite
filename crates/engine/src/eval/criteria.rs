@@ -219,9 +219,10 @@ pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellR
     CellRange::new(sum.sheet, sum.row_start, sum.col_start, row_end, col_end)
 }
 
-/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2), parsed once and
-/// matched against many candidates. A key without wildcards matches its
-/// literal text, with the same case rule.
+/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2, and `MATCH`,
+/// `VLOOKUP` and `HLOOKUP` exact match of text with `*`, `?` or `~`), parsed
+/// once and matched against many candidates. A key without wildcards matches
+/// its literal text, with the same case rule.
 pub(super) struct WildcardPattern {
     wildcard: Wildcard,
 }
@@ -229,7 +230,7 @@ pub(super) struct WildcardPattern {
 impl WildcardPattern {
     pub(super) fn new(pattern: &str) -> Result<Self, FormulaError> {
         Ok(Self {
-            wildcard: Wildcard::parse(pattern)?,
+            wildcard: Wildcard::parse_lookup(pattern)?,
         })
     }
 
@@ -238,14 +239,14 @@ impl WildcardPattern {
     }
 }
 
-/// The text a wildcard sees in a candidate cell: numbers and booleans never
-/// match a pattern, and an error matches its sentinel such as `#N/A`.
+/// The text a wildcard sees in a candidate cell: empty cells, numbers and
+/// booleans never match a pattern, even `*` (Excel 16.0.20625), and an error
+/// matches its sentinel such as `#N/A`.
 fn criterion_text(value: &Value) -> Option<&str> {
     match value {
         Value::Text(text) => Some(text),
-        Value::Blank => Some(""),
         Value::Error(error) => Some(error.sentinel()),
-        Value::Number(_) | Value::Bool(_) => None,
+        Value::Blank | Value::Number(_) | Value::Bool(_) => None,
     }
 }
 
