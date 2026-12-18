@@ -500,8 +500,10 @@
     var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-sm),
     var(--sheetwrite-target, var(--sheetwrite-size-compact))
   );
-  /* py on every side, so the icon's inset from the top equals its inset from the sides. */
-  padding: var(--sheetwrite-space-sm);
+  /* py at the top and the sides, so the icon's inset from the top equals its
+     inset from the sides; none under the label, whose two lines and the
+     icon's gap take the rest of the three rows. */
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm) 0;
   /* Two label lines and the icon fit three rows. */
   line-height: 1.15;
   text-align: center;
