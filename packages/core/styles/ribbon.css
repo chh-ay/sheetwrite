@@ -1284,7 +1284,9 @@
 @media (max-width: 37.5em) {
   /* The size box's text field and its list button are each a whole target. */
   .sheetwrite-ribbon-more-section:not(:has(.sheetwrite-ribbon-field)) {
-    --sheetwrite-more-size-box: calc(2 * var(--sheetwrite-size-touch) + var(--sheetwrite-space-2xl));
+    --sheetwrite-more-size-box: calc(
+      2 * var(--sheetwrite-size-touch) + var(--sheetwrite-space-2xl)
+    );
   }
 
   .sheetwrite-ribbon-more-section:not(:has(.sheetwrite-ribbon-field))
