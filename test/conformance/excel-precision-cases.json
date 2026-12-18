@@ -7,7 +7,8 @@
     "financial-iteration": "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
     "yield": "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ; with one coupon period left and basis 2 it counts the period in actual days, and the results differ by about 2E-5.",
     "math-library": "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place.",
-    "atan2-overflow": "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2."
+    "atan2-overflow": "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2.",
+    "array-work": "Sheetwrite bounds one array result at 1,048,576 cells, one full column, and the array work of one calculation at 2,000,000 cell operations, so a larger array, or one that takes more work to build, such as a sorted full column, is #NUM! where Excel returns it."
   },
   "cases": [
     {
@@ -7264,6 +7265,247 @@
         "value": 1.0000000000166668e-5
       },
       "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=ROWS(SEQUENCE(1048576))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=SUM(SEQUENCE(1048576))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 549756338176
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=ROWS(SEQUENCE(1048576.5))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=SEQUENCE(1048577)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=SEQUENCE(1,1048577)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=SEQUENCE(-1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=ROWS(SEQUENCE(1048576,2))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      },
+      "sheetwrite": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "reason": "array-work"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEQUENCE"
+      },
+      "formula": "=COLUMNS(SEQUENCE(1,1048576))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      },
+      "sheetwrite": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "reason": "array-work"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TREND"
+      },
+      "formula": "=ROWS(TREND({1;2;3},{1;2;3},SEQUENCE(1048576)))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TREND"
+      },
+      "formula": "=TREND({1;2;3},{1;2;3},SEQUENCE(1048577))",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FREQUENCY"
+      },
+      "formula": "=ROWS(FREQUENCY({1;2;3},SEQUENCE(1048575)))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      },
+      "sheetwrite": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "reason": "array-work"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SORT"
+      },
+      "formula": "=ROWS(SORT(SEQUENCE(1048576)))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      },
+      "sheetwrite": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "reason": "array-work"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "EXPAND"
+      },
+      "formula": "=ROWS(EXPAND(1,1048576))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "EXPAND"
+      },
+      "formula": "=EXPAND(1,1048577)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "VSTACK"
+      },
+      "formula": "=VSTACK(SEQUENCE(1048576),1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TOCOL"
+      },
+      "formula": "=ROWS(TOCOL(SEQUENCE(1024,1024)))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      },
+      "sheetwrite": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "reason": "array-work"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TOCOL"
+      },
+      "formula": "=TOCOL(SEQUENCE(1024,1025))",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "MAKEARRAY"
+      },
+      "formula": "=ROWS(MAKEARRAY(1048576,1,LAMBDA(r,c,r)))",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1048576
+      }
     }
   ]
 }

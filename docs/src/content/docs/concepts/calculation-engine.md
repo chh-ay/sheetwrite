@@ -129,7 +129,7 @@ it returns an error, usually `#NUM!`, and never a partial result:
   4,194,304 cells, four whole columns at Excel's 1,048,576-row limit. `SUM`,
   `COUNT`, `COUNTIF`, `SUMIFS` and the other aggregates read cells in place
   and, as in Excel, have no range limit;
-- one spill can hold at most 1,000,000 cells and 64 MiB;
+- one spill can hold at most 1,048,576 cells, one full column, and 64 MiB;
 - one dynamic-array calculation can do at most 2,000,000 cell operations;
 - dependencies and nested expressions can be at most 256 levels deep.
 

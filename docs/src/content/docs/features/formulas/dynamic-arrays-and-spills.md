@@ -180,10 +180,12 @@ spill ownership, and formula references unchanged and support undo and redo.
 
 ## Spill limits
 
-Each array dimension is capped at Excel's row/column limits, one spill is capped at 1,000,000
-cells and 64 MiB of bounded value/intermediate storage, and one dynamic recompute pass is
-capped at 2,000,000 cell operations. Materialized spill ownership across the complete store is
-also capped at 1,000,000 cells and 64 MiB, including per-child error metadata. Installation
+Each array dimension is capped at Excel's row/column limits, one spill is capped at 1,048,576
+cells (one full column) and 64 MiB of bounded value/intermediate storage, and one dynamic
+recompute pass is capped at 2,000,000 cell operations. As in Excel, `SEQUENCE` returns `#VALUE!`
+when asked for more than 1,048,576 rows or columns. Materialized spill ownership
+across the complete store is also capped at 2,097,152 cells and 128 MiB, including per-child
+error metadata. Installation
 checks that cumulative budget atomically; clearing, shrinking, or removing a spill releases its
 ownership. Oversized work returns stable `#NUM!` without partial children, while unstable or
 colliding shapes return an explicit error rather than truncating.
