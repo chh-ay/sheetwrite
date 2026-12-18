@@ -283,7 +283,7 @@ function render_engine_download(engine: SizeReport["engine"] | undefined): strin
   return [
     "### Engine download",
     "",
-    "A page loads the primary engine module with Sheetwrite. Each family module loads the first time a formula calls one of its functions, or when the application preloads it. Sizes are Brotli-compressed, as browsers fetch them, from the packed `@sheetwrite/wasm`.",
+    "A page loads the primary engine module with Sheetwrite. Each other module holds a group of functions and loads the first time a formula calls one of them, or when the application preloads it. Sizes are Brotli-compressed, as browsers fetch them, from the packed `@sheetwrite/wasm`.",
     "",
     "| Module | Holds | Brotli |",
     "| --- | --- | ---: |",
@@ -1162,7 +1162,9 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
       throw new Error(`${directory} holds an engine comparison whose captures do not validate`);
     }
     base_name = manifest.base.version;
-    candidate_name = `commit ${manifest.candidate.commit.slice(0, 7)}`;
+    // The commit is the measurement's provenance: it stays in each machine's
+    // method line, not in the figure's title.
+    candidate_name = "The engine in development";
     const workloads = candidate.evidence.workloads.flatMap((measured) => {
       const before = base.evidence.workloads.find(
         (workload) => workload.id === measured.id && workload.size === measured.size,
@@ -1204,7 +1206,7 @@ async function render_engine_change(machines: readonly CaptureMachine[]): Promis
   return [
     `### Engine changes since ${base_name}`,
     "",
-    `A development build of the formula engine (${candidate_name}), measured against ${base_name} on the same machine and CPUs. It is not a release; "Every workload" below is the result for the release. A workload is faster or slower only when its run ranges (fastest to p95 run) do not overlap.`,
+    `The formula engine in development, measured against ${base_name} on the same machine and CPUs. It is not a release: "Every workload" below is the release's result. A workload counts as faster or slower only when its run ranges (fastest to p95 run) do not overlap.`,
     "",
     releaseChange({
       id: "engine-change",
@@ -1736,7 +1738,7 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
   {
     slug: "formula-engine",
     title: "Formula engine performance",
-    description: "Recalculation timings by dependency shape, and the engine's download by family.",
+    description: "Recalculation timings by dependency shape, and the engine's download size.",
     sections: ["Formula engine benchmark"],
   },
   {
@@ -1782,8 +1784,7 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
 /** How many of the latest releases the Delivery size figure draws. */
 const SIZE_FIGURE_RELEASES = 4;
 
-const PERFORMANCE_INTRO =
-  "These pages show measured results for each release, and how to repeat them. A run that did not finish shows as a failure, not as a time.";
+const PERFORMANCE_INTRO = "A run that did not finish shows as a failure, not as a time.";
 
 /** A Markdown code fence line: up to 3 spaces, then 3 or more backticks or tildes. */
 const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -1930,13 +1931,10 @@ export function splitPerformancePages(
     ).trimEnd(),
     PERFORMANCE_INTRO,
     "",
-    "Each page shows the results first, then the method and the command that reproduces them.",
-    "",
     `## Results measured on ${releases.measured}`,
     "",
     [
-      measured_on(releases),
-      "The Render page includes charts that follow their source cells, and the Data engine page includes pivots that recalculate only what changed.",
+      ...(releases.measured === releases.current ? [] : [measured_on(releases)]),
       ...(releases.comparison === undefined
         ? []
         : [

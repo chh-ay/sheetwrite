@@ -26,13 +26,13 @@
 
   display: grid;
   gap: var(--sw-space-6);
-  padding: var(--sw-space-5) var(--sw-page-inset) var(--sw-space-section);
+  padding: var(--sw-space-card) var(--sw-page-inset) var(--sw-space-section);
 }
 
 /* The way back to the list of showcases. */
 .sw-showcase__back {
   display: inline-flex;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: center;
   justify-self: start;
   margin-bottom: calc(-1 * var(--sw-space-3));
@@ -160,7 +160,7 @@
 .sw-showcase__fact {
   display: grid;
   flex: 1 1 var(--sw-fact-min);
-  gap: var(--sw-space-0-5);
+  gap: var(--sw-space-1);
   min-width: 0;
   padding: var(--sw-space-2) var(--sw-space-4);
 }
@@ -278,7 +278,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--sw-space-4);
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -418,7 +418,7 @@
   display: grid;
   gap: var(--sw-space-3);
   align-content: start;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -442,7 +442,7 @@
 .sw-showcase__call {
   position: relative;
   display: grid;
-  gap: var(--sw-space-0-5);
+  gap: var(--sw-space-1);
   padding: var(--sw-space-2);
   border-radius: var(--sw-radius);
   transition: background-color var(--sw-motion-fast) var(--sw-motion-standard);
@@ -597,7 +597,7 @@ a.sw-showcase__call-name::after {
 @media (min-width: 52rem) {
   .sw-showcase__controls {
     grid-template-columns: repeat(auto-fit, minmax(var(--sw-control-group-min), 1fr));
-    gap: var(--sw-space-5) var(--sw-space-8);
+    gap: var(--sw-space-related) var(--sw-space-8);
   }
 
   .sw-showcase__control-group + .sw-showcase__control-group {
@@ -685,7 +685,7 @@ a.sw-showcase__call-name::after {
 .sw-showcase__try-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--sw-space-1-5) var(--sw-space-3);
+  gap: var(--sw-space-inside) var(--sw-space-3);
   justify-items: start;
   min-width: 0;
 }
@@ -730,7 +730,7 @@ a.sw-showcase__call-name::after {
 }
 
 .sw-showcase__try-result {
-  padding: var(--sw-space-0-5) var(--sw-space-1-5);
+  padding: var(--sw-space-1) var(--sw-space-2);
   border-radius: var(--sw-radius-inner);
   color: var(--sw-fg-strong);
   background: var(--sw-surface-2);
@@ -1074,7 +1074,7 @@ a.sw-showcase__call-name::after {
   display: flex;
   gap: var(--sw-space-3);
   justify-content: space-between;
-  padding: var(--sw-space-1-5) 0;
+  padding: var(--sw-space-2) 0;
   border-bottom: var(--sw-hairline) dashed var(--sw-border);
 }
 
@@ -1186,13 +1186,13 @@ a.sw-showcase__call-name::after {
 
 .sw-showcase__step-result {
   display: flex;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: flex-start;
   color: var(--sw-fg-muted);
 }
 
 .sw-showcase__step-result .sw-icon {
-  margin-top: var(--sw-space-0-5);
+  margin-top: var(--sw-space-1);
   color: var(--sw-icon-accent);
 }
 
@@ -1201,7 +1201,7 @@ a.sw-showcase__call-name::after {
 .sw-showcase__control-group:has(> .sw-showcase__control-body > .sw-showcase__keys) {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-2) var(--sw-space-5);
+  gap: var(--sw-space-2) var(--sw-space-related);
   align-items: center;
   padding-top: var(--sw-space-4);
   border-top: var(--sw-hairline) solid var(--sw-border);
@@ -1215,7 +1215,7 @@ a.sw-showcase__call-name::after {
 .sw-showcase__keys {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sw-space-2) var(--sw-space-5);
+  gap: var(--sw-space-2) var(--sw-space-related);
   margin: 0;
   font-size: var(--sw-text-small);
 }
@@ -1238,9 +1238,9 @@ a.sw-showcase__call-name::after {
 }
 
 .sw-showcase kbd {
-  padding: var(--sw-space-0-5) var(--sw-space-1-5);
+  padding: var(--sw-space-1) var(--sw-space-2);
   border: var(--sw-hairline) solid var(--sw-border-strong);
-  border-bottom-width: var(--sw-space-0-5);
+  border-bottom-width: calc(2 * var(--sw-hairline));
   border-radius: var(--sw-radius-inner);
   color: var(--sw-fg-strong);
   background: var(--sw-surface-1);

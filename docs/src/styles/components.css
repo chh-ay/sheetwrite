@@ -250,7 +250,7 @@ body {
 /* ── Links ──────────────────────────────────────────────────────────────── */
 .sw-link-arrow {
   display: inline-flex;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: center;
   color: var(--sw-accent);
   font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
@@ -271,55 +271,43 @@ body {
 
 @media (hover: hover) {
   .sw-link-arrow:hover .sw-icon:last-child {
-    transform: translateX(var(--sw-space-0-5));
+    transform: translateX(var(--sw-nudge));
   }
 }
 
-/* ── Badges: a pill sized by its own text ─────────────────────────────────
-   The padding inputs are the badge's; its pill and gap derive from them. */
+/* ── Badges: a short status word ("New", "Latest") in its tone's colour ──
+   Plain text, never a pill: the colour and weight mark it. */
 .sw-badge {
-  --sw-py: 0.15em;
-  --sw-px: 0.6em;
   display: inline-flex;
-  gap: var(--sw-gap);
+  gap: var(--sw-space-1);
   align-items: center;
-  padding: var(--sw-py) var(--sw-px);
-  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2);
-  background: var(--sw-surface-2);
-  color: var(--sw-fg);
+  color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-control)
     var(--sw-font-body);
   white-space: nowrap;
 }
 
 .sw-badge[data-tone="accent"] {
-  background: var(--sw-accent-soft);
   color: var(--sw-accent-strong);
 }
 
 .sw-badge[data-tone="info"] {
-  background: var(--sw-info-soft);
   color: var(--sw-info);
 }
 
 .sw-badge[data-tone="warning"] {
-  background: var(--sw-warning-soft);
   color: var(--sw-warning);
 }
 
 .sw-badge[data-tone="danger"] {
-  background: var(--sw-danger-soft);
   color: var(--sw-danger);
 }
 
 .sw-badge[data-tone="violet"] {
-  background: var(--sw-violet-soft);
   color: var(--sw-violet);
 }
 
 .sw-badge[data-size="sm"] {
-  --sw-py: 0.1em;
-  --sw-px: 0.5em;
   font-size: var(--sw-text-eyebrow);
 }
 
@@ -328,7 +316,7 @@ body {
   display: grid;
   gap: var(--sw-space-3);
   align-content: start;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -347,7 +335,7 @@ a.sw-card {
   a.sw-card:hover {
     border-color: var(--sw-accent);
     box-shadow: var(--sw-shadow-md);
-    transform: translateY(calc(var(--sw-space-0-5) * -1));
+    transform: translateY(calc(var(--sw-nudge) * -1));
   }
 }
 
