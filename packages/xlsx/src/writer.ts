@@ -18,8 +18,9 @@ import {
   validateSheetName,
 } from "@sheetwrite/core/codec";
 
-import { type DrawingObject, type PivotChartData } from "./chart-write.js";
+import type { PivotChartData, writeCharts } from "./chart-write.js";
 import { staticDashboard, warnStaticDashboards } from "./dashboard.js";
+import type { DrawingObject } from "./drawing-write.js";
 import { SHEET_METADATA_CONTENT, SHEET_METADATA_REL, sheetMetadataXml } from "./dynamic-array.js";
 import {
   EXTERNAL_LINK_CONTENT,
@@ -502,10 +503,28 @@ function worksheet_pivot_charts(
   return charts;
 }
 
+/**
+ * The chart writer when the export writes a chart: one on a worksheet, or one
+ * on a dashboard written as a worksheet. It loads only then, so exporting a
+ * workbook without charts never loads the chart code.
+ */
+async function load_chart_writer(
+  snapshot: WorkbookSnapshot,
+  content: EngineContent | undefined,
+): Promise<typeof writeCharts | undefined> {
+  const has_charts =
+    snapshot.sheets.some((sheet) => (sheet.charts?.length ?? 0) > 0) ||
+    content?.dashboards?.some((dashboard) =>
+      dashboard.items.some((item) => item.chart !== undefined),
+    ) === true;
+  return has_charts ? (await import("./chart-write.js")).writeCharts : undefined;
+}
+
 /** Yield worksheet data before constructing later parts, bounded by the XML/ZIP chunk windows. */
 function* write_workbook_parts(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
+  write_charts: typeof writeCharts | undefined,
   resolve_hook?: WorkbookWriteHookResolver,
   content: EngineContent = {},
 ): Generator<ZipPart> {
@@ -583,12 +602,17 @@ function* write_workbook_parts(
         sheet_table_id,
         hook,
         pivots?.sheetRelationships(export_sheet.id),
-        dashboard?.charts ?? worksheet_pivot_charts(sheet, content, pivots?.nativeIds),
+        write_charts &&
+          ((kept_parts) =>
+            write_charts(snapshot, export_sheet, number, kept_parts, context, {
+              pivotCharts:
+                dashboard?.charts ?? worksheet_pivot_charts(sheet, content, pivots?.nativeIds),
+              cellCharts: content.chartViews?.get(sheet.id),
+            })),
         content.filteredRows?.get(sheet.id),
         content.spills?.get(sheet.id),
         content.formulaValues?.get(sheet.id),
         slicers?.sheet(sheet.id),
-        content.chartViews?.get(sheet.id),
         pictures.sheet(export_sheet),
       );
     }
@@ -804,15 +828,15 @@ export async function writeWorkbook(
   hook?: WorkbookWriteHookResolver,
   content?: EngineContent,
 ): Promise<Uint8Array> {
-  const {
-    formulas,
-    arrayFormulas: array_formulas,
-    refusedFormulas: refused_formulas,
-  } = await exportWorkbookFormulas(snapshot);
+  const [
+    { formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
+    write_charts,
+  ] = await Promise.all([exportWorkbookFormulas(snapshot), load_chart_writer(snapshot, content)]);
   return writeZip(
     write_workbook_parts(
       snapshot,
       { ...context, formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
+      write_charts,
       hook,
       content,
     ),
@@ -826,11 +850,15 @@ export async function* streamWorkbook(
   hook?: WorkbookWriteHookResolver,
   content?: EngineContent,
 ): AsyncGenerator<Uint8Array> {
-  const { formulas, arrayFormulas: array_formulas } = await exportWorkbookFormulas(snapshot);
+  const [{ formulas, arrayFormulas: array_formulas }, write_charts] = await Promise.all([
+    exportWorkbookFormulas(snapshot),
+    load_chart_writer(snapshot, content),
+  ]);
   yield* zipChunks(
     write_workbook_parts(
       snapshot,
       { ...context, formulas, arrayFormulas: array_formulas },
+      write_charts,
       hook,
       content,
     ),
