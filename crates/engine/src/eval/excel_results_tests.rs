@@ -516,6 +516,7 @@ fn byte_width_and_baht_functions() {
 
 /// The examples of the IS, SHEET, SHEETS, INFO, FORMULATEXT, ISFORMULA,
 /// HYPERLINK and CELL pages.
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn information_functions() {
     assert_results(&[
@@ -569,12 +570,21 @@ fn information_functions() {
         ("=FORMULATEXT(Data!F1)", "#N/A"),
         ("=FORMULATEXT(1)", "#VALUE!"),
         ("=FORMULATEXT(1/0)", "#VALUE!"),
-        ("=FORMULATEXT(Data!E3:E4)", "=D1*2"),
+        // A range gives one result for each cell.
+        ("=INDEX(FORMULATEXT(Data!E3:E4),1)", "=D1*2"),
+        ("=ROWS(FORMULATEXT(Data!E3:E4))", "2"),
         ("=ISFORMULA(\"A1\")", "#VALUE!"),
         ("=ISFORMULA(Data!E3)", "TRUE"),
         ("=ISFORMULA(Data!D1)", "FALSE"),
         ("=ISFORMULA(Data!F1)", "FALSE"),
-        ("=ISFORMULA(Data!E3:E4)", "TRUE"),
+        ("=INDEX(ISFORMULA(Data!E3:E4),1)", "TRUE"),
+        ("=COLUMNS(ISFORMULA(Data!E3:F3))", "2"),
+        // `A1#` of a formula that spills nothing is its cell; of a value,
+        // `#REF!`.
+        ("=FORMULATEXT(Data!E3#)", "=D1*2"),
+        ("=ROWS(Data!E3#)", "1"),
+        ("=ISREF(Data!E3#)", "TRUE"),
+        ("=ROWS(Data!D1#)", "#REF!"),
         ("=HYPERLINK(1/0,\"Docs\")", "#DIV/0!"),
         ("=HYPERLINK()", "#VALUE!"),
         ("=HYPERLINK(\"https://example.com\",Data!D1)", "5"),

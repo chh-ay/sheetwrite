@@ -7163,7 +7163,6 @@
         "CELL without a reference describes the cell that holds the formula. Excel describes the cell that is selected when it calculates.",
         "As in Excel, FORMULATEXT, ISFORMULA, ROW, ROWS, COLUMN, COLUMNS, ISREF and CELL(\"address\"), CELL(\"row\") or CELL(\"col\") can read the formula's own cell. A formula that reads its own cell's value, as CELL(\"contents\") does, returns #CYCLE!, where Excel warns of a circular reference and shows 0.",
         "A formula that reaches its own cell through a LET name, a defined name, INDEX or an IF branch it does not take returns #CYCLE!, and so do two formulas that read each other's formula text; Excel calculates them.",
-        "FORMULATEXT and ISFORMULA of a range return one result for its first cell; Excel returns one result for each cell.",
         "Cells filled by a spill, and cells whose value the host app links to another cell, hold no formula: FORMULATEXT returns #N/A and ISFORMULA returns FALSE for them."
       ]
     },
