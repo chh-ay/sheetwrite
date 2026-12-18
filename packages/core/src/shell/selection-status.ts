@@ -271,13 +271,14 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     // in its place, and its end padding, and no further, so the tab strip
     // beside it narrows and scrolls before either is cut; on a narrow row
     // Ready, the mode with nothing to say, keeps no room. The width is set on
-    // the host, where the strip reads it too; it counts the row's gap before
-    // the line, which the strip's room leaves out.
+    // the host, where the strip reads it too. For the circular reference,
+    // which drops the line's padding, it counts the row's gap before the
+    // line too, so the glyph stays inside the row's own padding.
     let least = 0;
     if (!(is_narrow && current_mode === "ready" && !mark)) {
       const end = mark?.firstElementChild ?? mode;
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
-      const row_gap = Number.parseFloat(getComputedStyle(host).columnGap) || 0;
+      const row_gap = mark ? Number.parseFloat(getComputedStyle(host).columnGap) || 0 : 0;
       least = Math.ceil(
         end.getBoundingClientRect().right -
           output.getBoundingClientRect().left +
