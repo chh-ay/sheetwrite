@@ -212,7 +212,7 @@ assert_size!(Option<EvalResult>, wasm32: 16, native: 24);
 impl Value {
     pub(crate) const fn number(value: f64) -> Self {
         if value.is_finite() {
-            Self::Number(value)
+            Self::Number(crate::convert::flush_subnormal(value))
         } else {
             Self::Error(FormulaError::Num)
         }

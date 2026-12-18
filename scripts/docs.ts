@@ -422,7 +422,11 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
   const excel_catalog: unknown = JSON.parse(
     await readFile(join(repositoryRoot, "scripts/excel-functions.json"), "utf8"),
   );
-  const excel_coverage = renderExcelCoveragePage(formula_inventory, excel_catalog);
+  const excel_coverage = renderExcelCoveragePage(
+    formula_inventory,
+    excel_catalog,
+    published_compatibility_results.testSet.excelAgreement,
+  );
   const files: ExpectedFile[] = [
     ...api_files,
     {
@@ -516,6 +520,34 @@ async function expected_generated_files(manifest: PublicApiManifest): Promise<Ex
     );
   }
   return files.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/** The root README's bold function count; the formula inventory owns the number. */
+const README_FUNCTION_COUNT = /\*\*\d+ functions\*\*/u;
+const README_PATH = join(repositoryRoot, "README.md");
+
+/** The function count the generated formula summary carries. */
+function inventory_function_count(expected: readonly ExpectedFile[]): number {
+  const summary_path = join(generatedDataRoot, "formula-summary.json");
+  const summary: unknown = JSON.parse(
+    expected.find((file) => file.path === summary_path)?.content ?? "null",
+  );
+  if (
+    typeof summary !== "object" ||
+    summary === null ||
+    !("functionCount" in summary) ||
+    typeof summary.functionCount !== "number"
+  ) {
+    throw new Error(`${posix(relative(repositoryRoot, summary_path))} has no function count`);
+  }
+  return summary.functionCount;
+}
+
+function readme_with_function_count(readme: string, count: number): string {
+  if (!README_FUNCTION_COUNT.test(readme)) {
+    throw new Error("README.md has no bold function count (**N functions**)");
+  }
+  return readme.replace(README_FUNCTION_COUNT, `**${count} functions**`);
 }
 
 /** Every file under `root`, recursively; empty when `root` does not exist. */
@@ -644,6 +676,14 @@ async function check_docs(
   for (const term of REQUIRED_SEARCH_TERMS) {
     if (!searched_text.includes(term)) failures.push(`required search term is absent: ${term}`);
   }
+  const readme = await readFile(README_PATH, "utf8");
+  const function_count = inventory_function_count(expected);
+  if (readme_with_function_count(readme, function_count) !== readme) {
+    failures.push(
+      `README.md's function count is not the formula inventory's ${function_count}: run bun run docs:generate`,
+    );
+  }
+
   const all_documentation = [...documents, ...(await readReadmes())];
   const removed_directory = ["examples", "site"].join("/");
   const removed_package = ["@sheetwrite", "example-site"].join("/");
@@ -767,6 +807,13 @@ export async function generateDocs(analysis: PublicApiAnalysis): Promise<string>
   const expected = await expected_generated_files(analysis.manifest);
   await remove_stale_generated_files(expected);
   for (const file of expected) await writeIfChanged(file.path, file.content);
+  await writeIfChanged(
+    README_PATH,
+    readme_with_function_count(
+      await readFile(README_PATH, "utf8"),
+      inventory_function_count(expected),
+    ),
+  );
   const entry_count = analysis.manifest.packages.reduce(
     (count, pkg) => count + pkg.entryPoints.length,
     0,

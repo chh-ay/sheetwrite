@@ -6,8 +6,9 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use super::super::functions::{number_arg, require_arity, FuncAccumulator};
 
 /// COT, CSC, SEC, COTH, CSCH and SECH need an absolute value below 2^27,
-/// as their Microsoft Support pages say.
-const RECIPROCAL_LIMIT: f64 = 134_217_728.0;
+/// as their Microsoft Support pages say; SIN, COS and TAN do too in Excel 16,
+/// which answers `#NUM!` from `SIN(134217728)` on.
+const ANGLE_LIMIT: f64 = 134_217_728.0;
 
 pub(in crate::eval) fn apply(func: Func, values: &FuncAccumulator) -> EvalResult {
     let result = if func == Func::Atan2 {
@@ -25,6 +26,9 @@ pub(in crate::eval) fn apply(func: Func, values: &FuncAccumulator) -> EvalResult
     }
 }
 
+/// See `Func::Atanh` in `unary`.
+const ATANH_LINEAR_LIMIT: f64 = 1.490_116_119_384_765_6e-8;
+
 const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
     if is_valid {
         Ok(())
@@ -39,14 +43,28 @@ const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
 )]
 fn unary(func: Func, number: f64) -> FormulaResult<f64> {
     match func {
-        Func::Sin => Ok(number.sin()),
-        Func::Cos => Ok(number.cos()),
-        Func::Tan => Ok(number.tan()),
-        Func::Asin | Func::Acos => {
+        Func::Sin | Func::Cos | Func::Tan => {
+            ensure(number.abs() < ANGLE_LIMIT)?;
+
+            Ok(match func {
+                Func::Sin => number.sin(),
+                Func::Cos => number.cos(),
+                _ => number.tan(),
+            })
+        }
+        Func::Asin => {
             ensure((-1.0..=1.0).contains(&number))?;
 
-            Ok(if func == Func::Asin {
-                number.asin()
+            Ok(number.asin())
+        }
+        // Excel's arccosine near ±1 is pi/2 - ASIN(x), as its results there
+        // show: ACOS(0.99999999999) is 4.472136139854754E-06, 190,000 units in
+        // the last place from the correctly rounded 4.472136140016396E-06.
+        Func::Acos => {
+            ensure((-1.0..=1.0).contains(&number))?;
+
+            Ok(if number.abs() > 0.5 {
+                std::f64::consts::FRAC_PI_2 - number.asin()
             } else {
                 number.acos()
             })
@@ -54,19 +72,36 @@ fn unary(func: Func, number: f64) -> FormulaResult<f64> {
         Func::Atan => Ok(number.atan()),
         // The arccotangent is between 0 and pi.
         Func::Acot => Ok(std::f64::consts::FRAC_PI_2 - number.atan()),
-        Func::Sinh => Ok(number.sinh()),
-        Func::Cosh => Ok(number.cosh()),
+        // Excel's hyperbolic functions are their textbook formulas, so they
+        // overflow where those do: SINH(710) and ASINH(1E155) are #NUM! in
+        // Excel 16, and ASINH(1E-8) carries the rounding of ln(1 + 1E-8).
+        Func::Sinh => {
+            ensure(number.abs().exp().is_finite())?;
+
+            Ok(number.sinh())
+        }
+        Func::Cosh => Ok((number.exp() + (-number).exp()) / 2.0),
         Func::Tanh => Ok(number.tanh()),
-        Func::Asinh => Ok(number.asinh()),
+        Func::Asinh => {
+            let magnitude = (number.abs() + (number * number + 1.0).sqrt()).ln();
+            // Adding 0 turns the -0 of a tiny negative number into Excel's 0.
+            Ok(magnitude.copysign(number) + 0.0)
+        }
         Func::Acosh => {
             ensure(number >= 1.0)?;
 
-            Ok(number.acosh())
+            Ok((number + (number * number - 1.0).sqrt()).ln())
         }
         Func::Atanh => {
             ensure(number.abs() < 1.0)?;
 
-            Ok(number.atanh())
+            // Below 2^-26 the x^3/3 term is under half a unit in the last
+            // place, and Excel answers x itself (ATANH(1E-10) is 1E-10).
+            Ok(if number.abs() < ATANH_LINEAR_LIMIT {
+                number
+            } else {
+                ((1.0 + number) / (1.0 - number)).ln() / 2.0
+            })
         }
         Func::Acoth => {
             ensure(number.abs() > 1.0)?;
@@ -88,7 +123,7 @@ fn unary(func: Func, number: f64) -> FormulaResult<f64> {
     reason = "the last function of the group takes the fallback arm; listing the 200 other Func variants adds nothing"
 )]
 fn reciprocal(func: Func, number: f64) -> FormulaResult<f64> {
-    ensure(number.abs() < RECIPROCAL_LIMIT)?;
+    ensure(number.abs() < ANGLE_LIMIT)?;
 
     let denominator = match func {
         Func::Cot => number.tan(),
