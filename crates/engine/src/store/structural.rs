@@ -143,7 +143,12 @@ impl CellStore {
     /// detaches spills and drops calculated values, which the edit moves.
     /// Returns `false`, changing nothing, when the new size passes the
     /// local-cell limit or the move to local pages fails.
-    fn begin_structural_edit(&mut self, sheet: SheetHandle, rows: usize, columns: usize) -> bool {
+    pub(super) fn begin_structural_edit(
+        &mut self,
+        sheet: SheetHandle,
+        rows: usize,
+        columns: usize,
+    ) -> bool {
         let cells = rows.saturating_mul(columns);
         let data = &self.sheets[sheet];
         // Dense sheets share the dense-cell limit across the workbook; a

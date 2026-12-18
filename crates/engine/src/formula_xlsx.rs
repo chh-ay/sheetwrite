@@ -781,6 +781,19 @@ fn changed_formula_from_legacy_xlsx(source: &str, shapes: Shapes<'_>) -> Option<
         .or(spelled)
 }
 
+/// A cell formula of an XLSX file in editor spelling, `None` when the text
+/// stays: as [`changed_formula_from_xlsx`] for one Excel marks as a dynamic
+/// array, else as [`changed_formula_from_legacy_xlsx`] reads it.
+#[cfg(feature = "xlsx-import")]
+pub(crate) fn cell_formula_from_xlsx(source: &str, dynamic_array: bool) -> Option<String> {
+    if dynamic_array {
+        return changed_formula_from_xlsx(source);
+    }
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    changed_formula_from_legacy_xlsx(source, shapes)
+}
+
 /// The prefixes and spill references of [`changed_formula_from_xlsx`].
 fn changed_names_from_xlsx(source: &str) -> Option<String> {
     let tokens = lex_tolerant(source);

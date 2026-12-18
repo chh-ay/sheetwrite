@@ -40,6 +40,7 @@ const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "wasm", args: ["--all-targets", "--features", "analysis"] },
   { crate: "wasm", args: WASM_TARGET },
   { crate: "wasm", args: [...WASM_TARGET, "--features", "analysis"] },
+  { crate: "wasm", args: [...WASM_TARGET, "--features", "analysis,xlsx-import"] },
   { crate: "history", args: ["--all-targets"] },
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },

@@ -55,13 +55,21 @@ function load_module(): Promise<Bindings> {
   return bindings;
 }
 
+/** What the module loader uses of Node and Bun, which browsers lack. */
+interface FileHost {
+  readonly process?: {
+    getBuiltinModule?(id: "node:fs"): { readFileSync(path: URL): Uint8Array } | undefined;
+  };
+}
+
 async function instantiate(): Promise<Bindings> {
   // Dynamic, so the glue and the module load only for an import that takes this path.
   const glue = await import("../pkg/sheetwrite_xlsx_wasm.js");
   const url = new URL("../pkg/sheetwrite_xlsx_wasm_bg.wasm", import.meta.url);
   // Node's fetch takes no file URL; Node and Bun read the file, a browser fetches it.
-  const fs =
-    url.protocol === "file:" ? globalThis.process?.getBuiltinModule?.("node:fs") : undefined;
+  // Typed by hand: the package builds without Node's types, and a browser has no `process`.
+  const node_process: FileHost["process"] = Reflect.get(globalThis, "process");
+  const fs = url.protocol === "file:" ? node_process?.getBuiltinModule?.("node:fs") : undefined;
   if (fs) glue.initSync({ module: fs.readFileSync(url) });
   else await glue.default({ module_or_path: url });
   return glue;
