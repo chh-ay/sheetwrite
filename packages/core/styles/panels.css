@@ -88,7 +88,9 @@
 
 /* The title starts on the body's inset; the close button sits the small
    space from the header's top and end. On the panel's own surface, one
-   divider separates the header from the body. */
+   divider separates the header from the body. With no fill to mark it, the
+   title takes a dialog title's size and weight in the full text colour, so
+   it is the strongest text in the pane. */
 .sheetwrite-panel-header {
   display: flex;
   flex: none;
@@ -103,7 +105,8 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: var(--sheetwrite-text-subtitle);
+  color: var(--sheetwrite-color-text);
+  font-size: var(--sheetwrite-text-title);
   font-weight: var(--sheetwrite-weight-strong);
   overflow-wrap: anywhere;
 }
