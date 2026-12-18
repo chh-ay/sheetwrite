@@ -535,6 +535,7 @@ interface InitOutput
       number];
     readonly renameStructuredReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
       number];
+    readonly setFamilyStack: (a: number, b: number, c: number) => void;
     readonly setResidentFamilies: (a: number) => void;
     readonly shiftFormulaAxis: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
