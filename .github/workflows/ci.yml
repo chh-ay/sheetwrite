@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       docs_required: ${{ steps.paths.outputs.docs_required }}
+      rust_required: ${{ steps.paths.outputs.rust_required }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +63,7 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
-      - name: Classify documentation impact
+      - name: Classify documentation and Rust impact
         id: paths
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -242,6 +243,10 @@ jobs:
 
   rust-coverage:
     name: Rust Tests & Coverage
+    # Skipped only when scripts/ci-paths.ts proves that no changed path is one
+    # the crates or this job read, such as a docs-only change.
+    needs: preflight
+    if: needs.preflight.outputs.rust_required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -938,11 +943,11 @@ jobs:
           BROWSER: ${{ needs.browser-smoke.result }}
           SWEEP: ${{ needs.ui-sweep.result }}
           DOCS_REQUIRED: ${{ needs.preflight.outputs.docs_required }}
+          RUST_REQUIRED: ${{ needs.preflight.outputs.rust_required }}
         run: |
           test "$PREFLIGHT" = success
           test "$UNIT_COVERAGE" = success
           test "$UNIT" = success
-          test "$RUST" = success
           test "$STATIC" = success
           test "$BENCH" = success
           test "$ARTIFACT_BUILD" = success
@@ -958,4 +963,10 @@ jobs:
             test "$DOCS" = skipped
             test "$BROWSER" = skipped
             test "$SWEEP" = skipped
+          fi
+          if [ "$RUST_REQUIRED" = "true" ]; then
+            test "$RUST" = success
+          else
+            test "$RUST_REQUIRED" = "false"
+            test "$RUST" = skipped
           fi
