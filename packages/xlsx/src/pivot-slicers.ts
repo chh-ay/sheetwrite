@@ -12,9 +12,9 @@ import type {
 } from "@sheetwrite/core";
 import { serialToDate } from "@sheetwrite/core/codec";
 
-import type { DrawingObject } from "./chart-write.js";
 import { EMU_PER_PIXEL, SPREADSHEET_DRAWING_NS } from "./chart-xml.js";
 import { readDrawingAnchor } from "./drawing-anchor.js";
+import type { DrawingObject } from "./drawing-write.js";
 import { DRAWINGML_NS, MAIN_NS } from "./format.js";
 import type { ContentTypeOverride, OpcPackage } from "./opc.js";
 import { relationshipTypeMatches } from "./opc.js";

@@ -1,6 +1,5 @@
 import type {
   CellValue,
-  ChartView,
   DataValidationOperand,
   DataValidationRule,
   Range,
@@ -10,14 +9,9 @@ import type {
 import { CELL_ERROR_CODES, cellA1, rangeA1 } from "@sheetwrite/core/codec";
 
 import { areaA1 } from "./cell-reference.js";
-import {
-  type DrawingObject,
-  drawingParts,
-  freePartName,
-  type PivotChartData,
-  writeCharts,
-} from "./chart-write.js";
+import type { SheetCharts } from "./chart-write.js";
 import { DRAWING_REL } from "./chart-xml.js";
+import { type DrawingObject, drawingParts, freePartName } from "./drawing-write.js";
 import {
   columnWidthCharacters,
   FULL_ZOOM_PERCENT,
@@ -75,6 +69,13 @@ export interface SheetWriteResult {
   /** Whether a cell was written as a dynamic array, which needs `xl/metadata.xml`. */
   readonly dynamicArrays: boolean;
 }
+
+/**
+ * The chart parts of a worksheet, given the names of the parts the export
+ * keeps. The chart writer loads only for workbooks with charts, so a sheet of
+ * a workbook without them has none.
+ */
+export type SheetChartWriter = (keptParts: ReadonlySet<string>) => SheetCharts | undefined;
 
 const COMMENTS_REL = `${RELATIONSHIPS_NS}/comments`;
 const VML_REL = `${RELATIONSHIPS_NS}/vmlDrawing`;
@@ -524,8 +525,7 @@ function append_sheet_relationships(
   table_start_id: number,
   hook: WorkbookWriteHook | undefined,
   pivot_relationships: readonly ExtraRelationship[],
-  pivot_charts: ReadonlyMap<string, PivotChartData> | undefined,
-  cell_charts: ReadonlyMap<string, ChartView> | undefined,
+  write_charts: SheetChartWriter | undefined,
   slicers: SheetSlicerWrite | undefined,
   pictures: readonly DrawingObject[],
 ): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
@@ -615,10 +615,7 @@ function append_sheet_relationships(
       ? (hook?.contentTypeOverrides ?? []).map((override) => override.part.toLowerCase())
       : [],
   );
-  const charts = writeCharts(snapshot, sheet, sheet_number, kept_parts, context, {
-    pivotCharts: pivot_charts,
-    cellCharts: cell_charts,
-  });
+  const charts = write_charts?.(kept_parts);
   const chart_parts: ZipPart[] = charts?.parts ?? [];
   const chart_overrides: ContentTypeOverride[] = charts?.overrides ?? [];
   // Pictures, charts and slicer and timeline shapes share one drawing, in
@@ -706,7 +703,8 @@ export function* writeSheet(
   tableStartId: number,
   hook?: WorkbookWriteHook,
   pivotRelationships: readonly ExtraRelationship[] = [],
-  pivotCharts?: ReadonlyMap<string, PivotChartData>,
+  /** Writes the sheet's charts, with the points of each chart cached in its part. */
+  writeCharts?: SheetChartWriter,
   filteredRows: readonly number[] = [],
   /** The sheet's installed spills, whose values the export writes in the covered cells. */
   spills: readonly SpillOutput[] = [],
@@ -714,8 +712,6 @@ export function* writeSheet(
   formulaValues: readonly FormulaValue[] = [],
   /** The sheet's slicers and timelines written as Excel parts. */
   slicers?: SheetSlicerWrite,
-  /** The resolved view of each chart over cells, whose points the chart part caches. */
-  cellCharts?: ReadonlyMap<string, ChartView>,
   /** The sheet's pictures, in drawing order, drawn under its charts. */
   pictures: readonly DrawingObject[] = [],
 ): Generator<Uint8Array, SheetWriteResult> {
@@ -768,8 +764,7 @@ export function* writeSheet(
     tableStartId,
     hook,
     pivotRelationships,
-    pivotCharts,
-    cellCharts,
+    writeCharts,
     slicers,
     pictures,
   );

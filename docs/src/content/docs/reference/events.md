@@ -87,6 +87,9 @@ sync.destroy();
 
 - Persist only `change` events with `source: "local"`. Remote input is observable but never belongs in outgoing local persistence.
 - `changes` is empty for commits that only change metadata.
+- Some operations add their cells to `changes` only while detailed change capture is on: packed writes (`setBlock`, `restoreBlock`), content clears (`clearRange`), cell moves (`moveCells`), row and column moves (`moveRows`, `moveColumns`) and row permutations (`permuteRows`). With capture off they add nothing, and `transaction.patches` still holds them. `set` and `setRange` always add their cells. In a transaction that mixes operations, each operation follows its own rule.
+- Undo and redo follow the operations they replay. Paste is not one operation: a rectangular paste writes `setBlock`, and a sparse paste can write `setRange`.
+- Capture is on when the grid has a row bridge: the `Sheetwrite` component with `getRowId`, or `SheetwriteGrid` with `rowBridge`. Without a bridge it is off, for every component and for `createGrid`. Call `grid.store.setDetailedChangeCapture(true)` to turn it on. It is off by default because it reads each cell before the write.
 - Loading a snapshot and loading data source pages emit no change event.
 
 ## See also

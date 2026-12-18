@@ -7,8 +7,8 @@ import type {
   WorkbookSnapshot,
 } from "@sheetwrite/core";
 
-import type { DrawingObject } from "./chart-write.js";
 import { EMU_PER_PIXEL, SPREADSHEET_DRAWING_NS } from "./chart-xml.js";
+import type { DrawingObject } from "./drawing-write.js";
 import { DRAWINGML_NS, RELATIONSHIPS_NS } from "./format.js";
 import type { ContentTypeOverride } from "./opc.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
