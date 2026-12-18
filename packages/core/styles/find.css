@@ -200,15 +200,15 @@
 }
 
 /* Eight dense rows under the header before it scrolls (the list is a dense
-   scope), framed as the list anatomy's lists (primitives.css): no inset,
-   the rows full width at the list cell padding. */
+   scope). No frame of its own: the list runs to the bar's edges under a
+   divider, its rows full width at the list cell padding, so the bar holds
+   no box inside its box. */
 .sheetwrite-find-results-list {
   max-block-size: calc(9 * var(--sheetwrite-size-row));
+  margin-inline: calc(-1 * var(--sheetwrite-space-sm));
+  border-width: var(--sheetwrite-hairline) 0 0;
   border-color: var(--sheetwrite-color-divider);
-  border-radius: var(
-    --sheetwrite-list-radius,
-    var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md))
-  );
+  border-radius: 0;
   box-shadow: none;
 }
 
@@ -258,7 +258,7 @@
 
 .sheetwrite-find-results-list:focus-visible {
   outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
-  outline-offset: var(--sheetwrite-focus-offset);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
 }
 
 .sheetwrite-find-results-status {
