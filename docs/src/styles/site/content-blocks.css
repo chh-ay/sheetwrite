@@ -121,7 +121,7 @@
 /* A framed shell, with package-manager tabs in its header. It matches the
    Expressive Code frames: same border, radius, code background and type. */
 .sw-terminal {
-  margin: var(--sw-space-5) 0;
+  margin: var(--sw-space-6) 0;
   min-width: 0;
   overflow: hidden;
   border: var(--sw-hairline) solid var(--sw-border);
@@ -182,7 +182,7 @@
 .sw-prose .sw-terminal__body,
 .sw-terminal__body {
   margin: 0;
-  padding: var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-4);
   overflow-x: auto;
   border: 0;
   border-radius: 0;
@@ -203,7 +203,7 @@
 }
 .sw-terminal__note {
   margin: 0;
-  padding: 0 var(--sw-space-5) var(--sw-space-4);
+  padding: 0 var(--sw-space-4) var(--sw-space-4);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
   line-height: var(--sw-leading-body);

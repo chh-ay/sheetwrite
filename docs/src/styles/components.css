@@ -250,7 +250,7 @@ body {
 /* ── Links ──────────────────────────────────────────────────────────────── */
 .sw-link-arrow {
   display: inline-flex;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: center;
   color: var(--sw-accent);
   font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
@@ -271,7 +271,7 @@ body {
 
 @media (hover: hover) {
   .sw-link-arrow:hover .sw-icon:last-child {
-    transform: translateX(var(--sw-space-0-5));
+    transform: translateX(var(--sw-nudge));
   }
 }
 
@@ -328,7 +328,7 @@ body {
   display: grid;
   gap: var(--sw-space-3);
   align-content: start;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -347,7 +347,7 @@ a.sw-card {
   a.sw-card:hover {
     border-color: var(--sw-accent);
     box-shadow: var(--sw-shadow-md);
-    transform: translateY(calc(var(--sw-space-0-5) * -1));
+    transform: translateY(calc(var(--sw-nudge) * -1));
   }
 }
 

@@ -31,7 +31,7 @@
 
 .speed-story__panel {
   display: none;
-  margin-top: var(--sw-space-5);
+  margin-top: var(--sw-space-6);
 }
 
 .speed-story:has(input[value="linux"]:checked) .speed-story__panel[data-machine="linux"],
@@ -90,7 +90,7 @@
 .speed-story__kicker {
   display: flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   color: var(--sw-fg-muted);
   font: 600 var(--sw-text-eyebrow) / 1.4 var(--sw-font-mono);
   letter-spacing: 0.06em;
@@ -102,7 +102,7 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 0 var(--sw-space-1-5);
+  gap: 0 var(--sw-space-inside);
   margin-top: var(--sw-space-2);
   color: var(--sw-accent);
   font-size: var(--sw-text-small);

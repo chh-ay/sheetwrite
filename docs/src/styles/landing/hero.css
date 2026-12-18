@@ -210,7 +210,7 @@
   display: flex;
   align-items: center;
   gap: var(--sw-space-2);
-  padding-inline: var(--sw-space-1-5);
+  padding-inline: var(--sw-space-2);
   border-bottom: 1px solid var(--sw-border);
 }
 
@@ -299,7 +299,7 @@
 
 .sw-hero-still tbody td {
   overflow: hidden;
-  padding-inline: var(--sw-space-1-5);
+  padding-inline: var(--sw-space-2);
   border: solid var(--sw-border);
   border-width: 0 1px 1px 0;
   text-align: right;
@@ -350,7 +350,7 @@
 .sw-hero-still__plot {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   font-size: 0.6875rem;
 }
 

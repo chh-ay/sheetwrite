@@ -30,7 +30,7 @@
   display: grid;
   grid-template-columns: auto auto 1fr;
   align-items: center;
-  column-gap: var(--sw-space-1-5);
+  column-gap: var(--sw-space-inside);
   color: var(--sw-fg-strong);
   font-size: var(--sw-text-small);
 }
@@ -46,7 +46,7 @@
 }
 
 .machines__axis-title {
-  margin-top: var(--sw-space-5) !important;
+  margin-top: var(--sw-space-6) !important;
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
 }
@@ -61,7 +61,7 @@
 
 .machines__axis {
   margin-top: var(--sw-space-1);
-  padding-bottom: var(--sw-space-1-5);
+  padding-bottom: var(--sw-space-2);
   border-bottom: 1px solid var(--sw-border-strong);
 }
 
@@ -113,14 +113,14 @@
 
 .machines__values {
   display: grid;
-  gap: var(--sw-space-0-5);
+  gap: var(--sw-space-1);
   font-size: var(--sw-text-caption);
 }
 
 .machines__values span {
   display: flex;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   color: var(--sw-fg-muted);
   white-space: nowrap;
 }
@@ -322,7 +322,7 @@
    column is wider and its lines wrap. */
 .sw-prose .machines--words,
 .machines--words {
-  margin: var(--sw-space-5) 0 var(--sw-space-6);
+  margin: var(--sw-space-6) 0 var(--sw-space-6);
 }
 
 /* Past `.sw-prose .machines :is(p, ul)`, which clears the margins. */
