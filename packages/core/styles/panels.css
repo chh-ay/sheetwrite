@@ -93,7 +93,7 @@
   align-items: center;
   gap: var(--sheetwrite-gap);
   padding: var(--sheetwrite-space-sm);
-  padding-inline-start: var(--sheetwrite-space-lg);
+  padding-inline-start: var(--sheetwrite-space-md);
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background: var(--sheetwrite-toolbar-bg, var(--sheetwrite-color-surface-subtle));
   color: var(--sheetwrite-toolbar-fg, var(--sheetwrite-color-text));
@@ -120,13 +120,13 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
   min-height: 0;
-  padding: var(--sheetwrite-space-lg);
+  padding: var(--sheetwrite-space-md);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  scroll-padding-block: var(--sheetwrite-space-lg);
+  scroll-padding-block: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-panel-body > * {
@@ -137,13 +137,13 @@
 .sheetwrite-panel-section,
 .sheetwrite-panel-form {
   display: grid;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
   min-width: 0;
   margin: 0;
 }
 
 .sheetwrite-panel-section + .sheetwrite-panel-section {
-  padding-top: var(--sheetwrite-space-lg);
+  padding-top: var(--sheetwrite-space-md);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
@@ -177,7 +177,7 @@
   display: grid;
   gap: var(--sheetwrite-space-xs);
   margin: 0;
-  padding-inline-start: var(--sheetwrite-space-lg);
+  padding-inline-start: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-explain-reference {
@@ -232,11 +232,11 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
    is in the flow. */
 .sheetwrite-panel-body > .sheetwrite-panel-form > .sheetwrite-panel-actions:last-child {
   position: sticky;
-  bottom: calc(-1 * var(--sheetwrite-space-lg));
+  bottom: calc(-1 * var(--sheetwrite-space-md));
   z-index: var(--sheetwrite-z-overlay);
-  margin-inline: calc(-1 * var(--sheetwrite-space-lg));
-  margin-block-end: calc(-1 * var(--sheetwrite-space-lg));
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg) var(--sheetwrite-space-lg);
+  margin-inline: calc(-1 * var(--sheetwrite-space-md));
+  margin-block-end: calc(-1 * var(--sheetwrite-space-md));
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md) var(--sheetwrite-space-md);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background-color: var(--sheetwrite-color-surface);
 }
@@ -337,8 +337,8 @@ button.sheetwrite-panel-card {
 /* An inline question before a step that needs a second click. */
 .sheetwrite-panel-confirm {
   display: grid;
-  gap: var(--sheetwrite-space-md);
-  padding: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-sm);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-accent);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   background: var(--sheetwrite-color-fill-selected);
@@ -414,7 +414,7 @@ button.sheetwrite-panel-card {
   display: grid;
   gap: var(--sheetwrite-space-sm);
   margin: 0;
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md) var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
 }
@@ -441,7 +441,7 @@ button.sheetwrite-panel-card {
   /* Each list keeps its rows; the pane scrolls instead of shrinking a list to its border. */
   grid-auto-rows: max-content;
   align-content: start;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
   min-height: calc(var(--sheetwrite-size-control) * 4);
   overflow: auto;
   overscroll-behavior: contain;
@@ -509,8 +509,8 @@ button.sheetwrite-panel-card {
 .sheetwrite-pivot-areas {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sheetwrite-space-md);
-  padding-top: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-sm);
+  padding-top: var(--sheetwrite-space-md);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
@@ -642,7 +642,7 @@ button.sheetwrite-panel-card {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
   min-height: 0;
 }
 
@@ -650,7 +650,7 @@ button.sheetwrite-panel-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
 }
 
 .sheetwrite-keys-search {
@@ -932,7 +932,7 @@ button.sheetwrite-panel-card {
     grid-template-columns: 1fr auto;
     align-items: center;
     gap: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
-    padding: var(--sheetwrite-space-md) var(--sheetwrite-list-cell-inline);
+    padding: var(--sheetwrite-space-sm) var(--sheetwrite-list-cell-inline);
     border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   }
 
@@ -965,6 +965,6 @@ button.sheetwrite-panel-card {
   height: calc(var(--sheetwrite-size-control) * 6);
   background: repeating-linear-gradient(
     var(--sheetwrite-skeleton) 0 var(--sheetwrite-size-compact),
-    transparent 0 calc(var(--sheetwrite-size-compact) + var(--sheetwrite-space-lg))
+    transparent 0 calc(var(--sheetwrite-size-compact) + var(--sheetwrite-space-md))
   );
 }

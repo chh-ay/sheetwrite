@@ -87,6 +87,12 @@ variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
 variable DEFAULT_XLSX_RESOURCE_LIMITS
   Readonly<XlsxResourceLimits>
 
+interface GroupItem
+  export interface GroupItem {
+    readonly key: CellScalar;
+    readonly label: CellScalar;
+  }
+
 variable MAX_ALT_TEXT
   4096
 
@@ -134,6 +140,14 @@ variable PIVOT_CALCULATED_FIELD_BASE
 
 variable PIVOT_GROUP_FIELD_BASE
   16384
+
+type RangeRule
+  export type RangeRule = {
+    dates: DateRule
+  }
+    | {
+    numbers: NumberRule
+  };
 
 class SheetwriteError
   class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
@@ -367,6 +381,16 @@ function predicateFormula
 
 function rangeA1
   (a: CellRef, b: CellRef): string
+
+function rangeBounds
+  (rule: RangeRule, smallest: number, largest: number): {
+    start: number;
+    end: number;
+  }
+
+function rangeGroupItems
+  (rule: RangeRule, start: number, end: number, wholeValues: boolean): GroupItem[]
+    | undefined
 
 function readImageHeader
   (bytes: Uint8Array): ImageHeader

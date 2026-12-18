@@ -20,13 +20,13 @@
   );
 }
 
-/* The grid's tab bar and the shell's bottom row: dense token scopes, at half
-   the spacing with a tab's wide side padding (the compact tier comes from
-   their data-density). grid.ts seeds the --sheetwrite-tab-* colours and
+/* The grid's tab bar and the shell's bottom row: dense token scopes, each
+   space a step down the scale, with a tab's wide side padding (the compact
+   tier comes from their data-density). grid.ts seeds the --sheetwrite-tab-* colours and
    reads the height back. */
 .sheetwrite-tabbar,
 .sheetwrite-shell-bottom-row {
-  --sheetwrite-tier-space: 0.5;
+  --sheetwrite-tier-step: 1;
   --sheetwrite-tier-pad: calc(var(--sheetwrite-unit-length) * 3);
   --sheetwrite-surface: var(--sheetwrite-tab-bg);
   --sheetwrite-ink: var(--sheetwrite-tab-fg);
@@ -135,11 +135,13 @@
 }
 
 /* The active tab leaves room at its inline end for the ⋯ button, a square of
-   the tab's height laid over it: the glyph sits the optical gap after the
-   label. */
+   the tab's height laid over it: the glyph sits the related space after the
+   label, and the square never reaches over the label, so a tap on a short
+   name on a touch screen selects the tab instead of opening its menu. */
 .sheetwrite-tab-item-with-options > .sheetwrite-tab-active {
-  padding-inline-end: calc(
-    var(--sheetwrite-gap) + var(--sheetwrite-pill) + var(--sheetwrite-icon-size) / 2
+  padding-inline-end: max(
+    calc(var(--sheetwrite-space-md) + var(--sheetwrite-pill) + var(--sheetwrite-icon-size) / 2),
+    calc(2 * var(--sheetwrite-pill))
   );
 }
 
@@ -258,7 +260,7 @@
   content: "";
   position: absolute;
   inset-block: 0;
-  width: calc(var(--sheetwrite-space-3xl) + var(--sheetwrite-space-xs));
+  width: calc(var(--sheetwrite-space-xl) + var(--sheetwrite-space-xs));
   pointer-events: none;
 }
 
@@ -267,7 +269,7 @@
   background: linear-gradient(
     to left,
     transparent,
-    var(--sheetwrite-color-surface) var(--sheetwrite-space-3xl)
+    var(--sheetwrite-color-surface) var(--sheetwrite-space-xl)
   );
 }
 
@@ -276,7 +278,7 @@
   background: linear-gradient(
     to right,
     transparent,
-    var(--sheetwrite-color-surface) var(--sheetwrite-space-3xl)
+    var(--sheetwrite-color-surface) var(--sheetwrite-space-xl)
   );
 }
 

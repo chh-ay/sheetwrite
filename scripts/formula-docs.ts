@@ -30,6 +30,8 @@ interface FormulaArgument {
 interface SignatureProfile {
   readonly arguments: readonly FormulaArgument[];
   readonly returns: string;
+  /** `false` for an add-in function, which Excel enters with any arguments. */
+  readonly entryChecked: boolean;
 }
 
 interface FormulaRecord {
@@ -112,7 +114,11 @@ function parse_signature_profiles(value: unknown): Record<string, SignatureProfi
       });
       return [
         id,
-        { arguments: args, returns: string(raw.returns, `signatureProfiles.${id}.returns`) },
+        {
+          arguments: args,
+          returns: string(raw.returns, `signatureProfiles.${id}.returns`),
+          entryChecked: raw.entryChecked !== false,
+        },
       ];
     }),
   );
@@ -202,8 +208,9 @@ function parse_functions(value: unknown): FormulaRecord[] {
   });
 }
 
-/** Flag bit of one generated built-in function row; core reads the same bit. */
+/** Flag bits of one generated built-in function row; core reads the same bits. */
 const FUNCTION_FLAG_VOLATILE = 1;
+const FUNCTION_FLAG_ANY_ARGUMENT_COUNT = 2;
 
 /** An argument name from a part of a syntax line: `[sum_range]` is `sum_range`; a repeating `number1` is `number`. */
 function excel_argument_name(part: string, repeating: boolean): string {
@@ -281,7 +288,9 @@ export function renderFunctionMetadata(
     const names_index = argument_names.get(names) ?? argument_names.size;
     argument_names.set(names, names_index);
 
-    const flags = volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0;
+    const flags =
+      (volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0) |
+      (profile.entryChecked ? 0 : FUNCTION_FLAG_ANY_ARGUMENT_COUNT);
 
     return [formula.canonical, ...formula.aliases].map((name) =>
       JSON.stringify([name, family_index, profile_index, flags, names_index]),
@@ -537,7 +546,7 @@ export function renderFormulaFunctionPages(
     "",
     "## Bounded evaluation contract",
     "",
-    "- Parsing and dependency evaluation are each capped at 256 recursive levels. Range and matrix work is capped at 1,000,000 cells, 1,048,576 rows, 16,384 columns, and 64 MiB of value/intermediate storage; excess work returns an explicit formula error rather than truncating.",
+    "- Parsing and dependency evaluation are each capped at 256 recursive levels. Range and matrix work is capped at 1,048,576 cells (one full column), 1,048,576 rows, 16,384 columns, and 64 MiB of value/intermediate storage; excess work returns an explicit formula error rather than truncating.",
     "- One dynamic-array recompute pass is capped at 2,000,000 cell operations. Spill installation is atomic and collision-checked; see [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/) for admission rules.",
     "- `LET` permits at most 126 bindings and 16,384 expanded AST nodes. Bindings are lexical, shadow outer bindings, and are expanded lazily, so unused reads, errors, and volatility do not become dependencies.",
     "- Generated text is capped at 16 MiB and bounded searches at 4,000,000 steps. Text case conversion and parsing are Unicode-aware and host-locale independent; `NUMBERVALUE` defaults to `.` decimal and `,` grouping separators unless supplied explicitly.",

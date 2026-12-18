@@ -1174,7 +1174,7 @@ tr.sheetwrite-row > th {
     "lead detail end" auto
     ". editor editor" auto / auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0 var(--sheetwrite-space-md);
+  gap: 0 var(--sheetwrite-space-sm);
   min-height: var(--sheetwrite-list-row-height, var(--sheetwrite-size-row));
   padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
   line-height: var(--sheetwrite-leading-tight);
@@ -1252,7 +1252,7 @@ tr.sheetwrite-row > th {
   position: relative;
   grid-area: 1 / 1 / 3 / 3;
   align-self: stretch;
-  margin: calc(-1 * var(--sheetwrite-list-cell-block)) calc(-0.5 * var(--sheetwrite-space-md))
+  margin: calc(-1 * var(--sheetwrite-list-cell-block)) calc(-0.5 * var(--sheetwrite-space-sm))
     calc(-1 * var(--sheetwrite-list-cell-block)) calc(-1 * var(--sheetwrite-list-cell-inline));
   padding: 0;
   border: 0;
@@ -1295,12 +1295,12 @@ tr.sheetwrite-row > th {
 @media (max-width: 37.5em) {
   .sheetwrite-list-row {
     min-height: var(--sheetwrite-size-touch);
-    padding-block: var(--sheetwrite-space-md);
+    padding-block: var(--sheetwrite-space-sm);
   }
 
   /* The pick still spans the row's whole height, a whole target. */
   .sheetwrite-list-pick {
-    margin-block: calc(-1 * var(--sheetwrite-space-md));
+    margin-block: calc(-1 * var(--sheetwrite-space-sm));
   }
 }
 

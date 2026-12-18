@@ -11,7 +11,7 @@ use crate::types::{
 };
 
 use super::date::{parse_date, parse_time_with_date, DateAndTime};
-use super::number_format::{format_number, general_text};
+use super::number_format::{coerced_text, format_number, general_text};
 use super::text::{parse_number, InnerSpaces};
 
 pub(super) fn cached_formula_value(
@@ -81,8 +81,28 @@ pub(crate) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
     if let Some(DateAndTime { date, time }) = parse_time_with_date(trimmed) {
         return Ok(date.map_or(time, |day| day.floor() + time));
     }
+    if !whole_groups(trimmed) {
+        return Err(FormulaError::Value);
+    }
     parse_number(trimmed, '.', Some(','), InnerSpaces::Reject)
 }
+
+/// Whether each `,` before the decimal point follows a digit and comes before
+/// at least three digits, as Excel needs to read it as a group separator:
+/// `1,500` and `1,5000` are numbers, `1,5` and `12,34,567` are text.
+fn whole_groups(text: &str) -> bool {
+    let integer = text.split_once('.').map_or(text, |(whole, _)| whole);
+    let mut groups = integer.split(',');
+    let first_ends_in_digit = groups
+        .next()
+        .is_some_and(|first| first.ends_with(|character: char| character.is_ascii_digit()));
+    let rest_are_whole =
+        groups.all(|group| group.bytes().take_while(u8::is_ascii_digit).count() >= GROUP_DIGITS);
+    !integer.contains(',') || (first_ends_in_digit && rest_are_whole)
+}
+
+/// The fewest digits after a group separator.
+const GROUP_DIGITS: usize = 3;
 
 /// Arithmetic's rule for one operand. Empty or blank text is text that is
 /// not a number, so `=""+1` is `#VALUE!`, as in Excel; only an empty cell
@@ -120,7 +140,7 @@ pub(super) fn bool_from_value(value: &Value) -> Result<bool, FormulaError> {
 
 pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaError> {
     match value {
-        Value::Number(number) if number.is_finite() => Ok(Cow::Owned(general_text(*number))),
+        Value::Number(number) if number.is_finite() => Ok(Cow::Owned(coerced_text(*number))),
         Value::Number(_) => Err(FormulaError::Num),
         Value::Text(text) => Ok(Cow::Borrowed(text)),
         Value::Bool(flag) => Ok(Cow::Borrowed(bool_text(*flag))),
