@@ -86,6 +86,6 @@
   "devDependencies": {
     "@sveltejs/ts-content-mapper": "0.2.0",
     "svelte-check": "4.8.0",
-    "typescript": "7.1.1-rc"
+    "typescript": "7.1.2"
   }
 }
