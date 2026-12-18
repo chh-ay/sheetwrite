@@ -64,13 +64,10 @@ impl CellStore {
         result.unwrap_or_else(Value::Error)
     }
 
-    /// The top-left cell of a reference argument. A deleted reference is
-    /// `#REF!`; any other value is `#VALUE!`, after its own error, as Excel
-    /// reports a non-reference argument.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "three Ast variants exist only with the analysis feature, so a full list differs by build; the last arm hands every other expression to range_from_ast, which finds no range in a non-reference"
-    )]
+    /// The top-left cell of a reference argument, or of the reference a call
+    /// such as INDEX returns. A deleted reference is `#REF!`; any other value
+    /// is `#VALUE!`, after its own error, as Excel reports a non-reference
+    /// argument.
     fn reference_cell(
         &self,
         reference: &Ast,
@@ -78,27 +75,12 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<AbsCellKey, FormulaError> {
-        let range = match reference {
-            Ast::InvalidRef | Ast::SheetCell(..) | Ast::SheetRange(..) => {
-                return Err(FormulaError::Ref)
-            }
-            // A union's first area, as Excel reads `FORMULATEXT((A1,B1))`.
-            Ast::Func(Func::Union, areas, _) => {
-                let first = areas.first().ok_or(FormulaError::Value)?;
-                return self.reference_cell(first, sheet, pass, depth + 1);
-            }
-            expression => match range_from_ast(expression, self.name_scope(sheet)) {
-                Some(range) => range,
-                None => {
-                    return match self.eval_ast(reference, sheet, pass, depth + 1) {
-                        Value::Error(error) => Err(error),
-                        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                            Err(FormulaError::Value)
-                        }
-                    }
-                }
-            },
-        };
+        // A union's first area, as Excel reads `FORMULATEXT((A1,B1))`.
+        if let Ast::Func(Func::Union, areas, _) = reference {
+            let first = areas.first().ok_or(FormulaError::Value)?;
+            return self.reference_cell(first, sheet, pass, depth + 1);
+        }
+        let range = self.operand_reference(reference, EvalAt::new(sheet, depth + 1), pass)?;
 
         let target = range.sheet;
         let in_bounds = self.is_live(target)
@@ -316,8 +298,13 @@ impl CellStore {
         }
     }
 
-    /// ISREF: a cell, range, 3-D, union or intersection reference, or an
-    /// OFFSET or INDIRECT call that resolves to one.
+    /// ISREF: a cell, range, union or intersection reference, or a call that
+    /// returns one (OFFSET, INDIRECT, INDEX, XLOOKUP, IF, CHOOSE, LET, TAKE,
+    /// DROP). As in Excel, a 3-D reference and `A1#` are not.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is a reference only when the area count or the range operator's operand rule finds one; listing the other Ast variants adds nothing"
+    )]
     fn is_reference(
         &self,
         value: &Ast,
@@ -325,7 +312,18 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> bool {
-        matches!(value, Ast::SheetSpan(_)) || self.area_count(value, sheet, pass, depth + 1).is_ok()
+        match value {
+            Ast::SheetSpan(_) | Ast::Func(Func::AnchorArray, ..) => false,
+            Ast::Func(Func::Take | Func::Drop, arguments, _) => arguments
+                .first()
+                .is_some_and(|array| self.is_reference(array, sheet, pass, depth + 1)),
+            _ => {
+                self.area_count(value, sheet, pass, depth + 1).is_ok()
+                    || self
+                        .operand_reference(value, EvalAt::new(sheet, depth + 1), pass)
+                        .is_ok()
+            }
+        }
     }
 
     /// SHEET([value]): the tab position of the formula's sheet, of a

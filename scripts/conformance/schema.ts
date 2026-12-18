@@ -523,6 +523,9 @@ function validate_manifest(
       issues.push(`manifest.${key}: canonical checksum required`);
     }
   }
+  // The corpus's checksum and drift check encode each case again: reuse each
+  // case's encoding.
+  const known = new Map<unknown, string>();
   if (!Array.isArray(value.caseSha256)) {
     issues.push("manifest.caseSha256: per-record canonical checksums required");
   } else {
@@ -533,9 +536,11 @@ function validate_manifest(
     }
     cases.forEach((entry, index) => {
       try {
+        const json = canonicalJson(entry);
+        known.set(entry, json);
         if (
           !SHA256_PATTERN.test(String(case_checksums[index] ?? "")) ||
-          case_checksums[index] !== sha256(entry)
+          case_checksums[index] !== sha256(json)
         ) {
           issues.push(`manifest.caseSha256[${index}]: altered record or unstable checksum`);
         }
@@ -545,7 +550,8 @@ function validate_manifest(
     });
   }
   try {
-    if (value.corpusSha256 !== sha256(corpus)) {
+    const corpus_sha256 = sha256(canonicalJson(corpus, known));
+    if (value.corpusSha256 !== corpus_sha256) {
       issues.push("manifest.corpusSha256: altered corpus expectation/checksum binding");
     }
     if (denominator.inventory) {
@@ -590,7 +596,8 @@ function validate_manifest(
     }
     if (denominator.inventory) {
       const generated = generateConformanceEvidence(denominator.inventory);
-      if (canonicalJson(corpus) !== canonicalJson(generated.corpus)) {
+      // The generator's manifest holds the SHA-256 of its corpus's encoding.
+      if (corpus_sha256 !== generated.manifest.corpusSha256) {
         issues.push("corpus: deterministic generator output drift");
       }
       if (canonicalJson(value) !== canonicalJson(generated.manifest)) {
