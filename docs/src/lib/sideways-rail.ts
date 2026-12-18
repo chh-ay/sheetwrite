@@ -22,8 +22,10 @@ function mark_hidden_ends(rail: HTMLElement): void {
 /** Keeps `rail`'s hidden ends marked as it scrolls and resizes; returns the function that stops. */
 export function watchSidewaysRail(rail: HTMLElement): () => void {
   const mark = (): void => mark_hidden_ends(rail);
+  // Marked now, not at the observer's first report a frame later, so a mark
+  // the page shipped with is never shown corrected late.
+  mark();
   rail.addEventListener("scroll", mark, { passive: true });
-  // Observing reports the first size too, which sets the first mark.
   const sizes = new ResizeObserver(mark);
   sizes.observe(rail);
   return () => {

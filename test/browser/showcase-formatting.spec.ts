@@ -177,6 +177,65 @@ test("a sideways scroll over bordered cells paints what a full repaint paints", 
   }
 });
 
+// At a zoom other than 100% the column edges fall between pixels; the frame a
+// sideways scroll shifts must still be the frame a full repaint draws.
+for (const zoom of [0.75, 0.9, 1, 1.25]) {
+  test(`a sideways scroll at ${zoom * 100}% paints what a full repaint paints`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await page.goto("/showcases/formatting/");
+    await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+    await hold_at_full_size(page);
+    await page.evaluate((scale) => {
+      const grid = window.__sheetwriteFormattingGrid;
+      if (!grid) throw new Error("Formatting grid missing");
+      const sheet = grid.store.getWorkbook().sheets[0];
+      if (!sheet) throw new Error("Formatting sheet missing");
+      grid.applyTransaction({
+        patches: [
+          ...sheet.columns.map((_, col) => ({
+            op: "setColumn" as const,
+            sheet: sheet.id,
+            col,
+            patch: { width: col % 2 === 0 ? 157 : 131 },
+          })),
+          ...Array.from({ length: sheet.rowCount }, (_, row) => row).flatMap((row) =>
+            sheet.columns.map((_, col) => ({
+              op: "set" as const,
+              addr: { sheet: sheet.id, row, col },
+              value: { kind: "literal" as const, value: row * 10 + col },
+            })),
+          ),
+        ],
+      });
+      grid.setSelection({ kind: "cell", addr: { sheet: sheet.id, row: 0, col: 0 } });
+      grid.setFrozen(0, 0);
+      grid.setZoom(scale);
+    }, zoom);
+    const canvas = page.locator(".sw-showcase__demo canvas").first();
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("Grid canvas missing");
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await nextFrames(page);
+    for (const step of [3, -3]) {
+      for (let count = 0; count < 50; count++) {
+        await page.mouse.wheel(step, 0);
+        await nextFrames(page);
+      }
+      const shifted = await canvas.screenshot();
+      await page.evaluate(() => {
+        const grid = window.__sheetwriteFormattingGrid;
+        if (!grid) throw new Error("Formatting grid missing");
+        grid.replaceTheme(grid.getTheme());
+      });
+      await nextFrames(page);
+      expect((await canvas.screenshot()).equals(shifted), `after steps of ${step} px`).toBe(true);
+    }
+  });
+}
+
 // Where a sideways scroll leaves a number's last glyph ending on the row
 // gutter's edge, the shifted frame keeps the faint edge of its ink that
 // subpixel text rendering leaves on the body's first pixel; a full repaint

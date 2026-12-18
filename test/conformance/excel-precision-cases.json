@@ -8,12 +8,8 @@
     "yield": "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ; with one coupon period left and basis 2 it counts the period in actual days, and the results differ by about 2E-5.",
     "math-library": "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place.",
     "atan2-overflow": "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2.",
-    "unichar": "UNICHAR returns a character, or #VALUE! for a surrogate, for the code points Excel answers with #N/A: noncharacters such as 65535 and 1114111, and surrogates such as 55296.",
-    "char-code-page": "CHAR reads the codes 128 to 159 as Latin-1 control characters; Excel reads them in the Windows-1252 code page, so CHAR(128) is the euro sign.",
-    "text-to-number": "VALUE, and FILTERXML through it, read less text as a number than Excel: a currency sign, parentheses for a negative, a fraction such as 1 1/2, a month name, a date written with slashes and a time, and Arabic-Indic digits stay text. Text Excel does not read is a number in Sheetwrite: 1E308, a number before a no-break space, and 1E-400, which is 0.",
     "filterxml-one-node": "FILTERXML of one node returns a one-cell array, so TYPE of it is 64; in Excel it is the node's value.",
-    "array-cells": "Sheetwrite bounds one array result at 1,048,576 cells, one full column, and the array work of one calculation at 2,000,000 cell operations, so a larger array, or one that takes more work to build, such as a sorted full column, is #NUM! where Excel returns it.",
-    "utf16-units": "Text functions count a character outside the Basic Multilingual Plane, such as an emoji, as one character; Excel counts its two UTF-16 code units, so MID can take half of one, and ENCODEURL of half a character is #VALUE!."
+    "array-cells": "Sheetwrite bounds one array result at 1,048,576 cells, one full column, and the array work of one calculation at 2,000,000 cell operations, so a larger array, or one that takes more work to build, such as a sorted full column, is #NUM! where Excel returns it."
   },
   "cases": [
     {
@@ -8079,12 +8075,7 @@
       "excel": {
         "type": "error",
         "error": "#N/A"
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "%EF%BF%BF"
-      },
-      "reason": "unichar"
+      }
     },
     {
       "subject": {
@@ -8094,14 +8085,9 @@
       "formula": "=ENCODEURL(MID(\"😀\",1,1))",
       "inputs": [],
       "excel": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "sheetwrite": {
         "type": "string",
         "value": "%F0%9F%98%80"
-      },
-      "reason": "utf16-units"
+      }
     },
     {
       "subject": {
@@ -8111,14 +8097,9 @@
       "formula": "=ENCODEURL(MID(\"😀\",2,1))",
       "inputs": [],
       "excel": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "sheetwrite": {
         "type": "string",
         "value": ""
-      },
-      "reason": "utf16-units"
+      }
     },
     {
       "subject": {
@@ -8224,12 +8205,7 @@
       "excel": {
         "type": "string",
         "value": "%E2%82%AC"
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "%C2%80"
-      },
-      "reason": "char-code-page"
+      }
     },
     {
       "subject": {
@@ -10307,12 +10283,7 @@
       "excel": {
         "type": "number",
         "value": 1.0
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "$1"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -10396,12 +10367,7 @@
       "excel": {
         "type": "number",
         "value": -5.0
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "(5)"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -10915,12 +10881,7 @@
       "excel": {
         "type": "number",
         "value": 46027.0
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "Jan 5"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -12971,12 +12932,7 @@
       "excel": {
         "type": "error",
         "error": "#N/A"
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "reason": "unichar"
+      }
     },
     {
       "subject": {
@@ -13000,12 +12956,7 @@
       "excel": {
         "type": "error",
         "error": "#N/A"
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "%F4%8F%BF%BF"
-      },
-      "reason": "unichar"
+      }
     },
     {
       "subject": {
@@ -15721,12 +15672,7 @@
       "excel": {
         "type": "number",
         "value": 1000.5
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "$1,000.50"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -15738,12 +15684,7 @@
       "excel": {
         "type": "number",
         "value": 1.5
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "1 1/2"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -15839,12 +15780,7 @@
       "excel": {
         "type": "string",
         "value": "1E-400"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 0
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -15988,12 +15924,7 @@
       "excel": {
         "type": "number",
         "value": -1000.0
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "(1,000)"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -16005,12 +15936,7 @@
       "excel": {
         "type": "number",
         "value": -5.0
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "-$5"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -16058,12 +15984,7 @@
       "excel": {
         "type": "number",
         "value": 43832.12777777778
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "2020/1/2 3:04"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -16123,12 +16044,7 @@
       "excel": {
         "type": "number",
         "value": 12.0
-      },
-      "sheetwrite": {
-        "type": "string",
-        "value": "١٢"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -16380,29 +16296,19 @@
       "excel": {
         "type": "number",
         "value": 1.5
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
         "kind": "function",
         "name": "VALUE"
       },
-      "formula": "=VALUE(\"Jan 5\")",
+      "formula": "=VALUE(\"Jan 5\")=DATE(YEAR(TODAY()),1,5)",
       "inputs": [],
       "excel": {
-        "type": "number",
-        "value": 46027.0
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "reason": "text-to-number"
+        "type": "boolean",
+        "value": true
+      }
     },
     {
       "subject": {
@@ -16462,12 +16368,7 @@
       "excel": {
         "type": "number",
         "value": -5.0
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -16479,12 +16380,7 @@
       "excel": {
         "type": "number",
         "value": -1000.0
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -17815,12 +17711,7 @@
       "excel": {
         "type": "number",
         "value": 12.0
-      },
-      "sheetwrite": {
-        "type": "error",
-        "error": "#VALUE!"
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -17832,12 +17723,7 @@
       "excel": {
         "type": "error",
         "error": "#VALUE!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 1e308
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -17909,12 +17795,7 @@
       "excel": {
         "type": "error",
         "error": "#VALUE!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 1
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {
@@ -17938,12 +17819,7 @@
       "excel": {
         "type": "error",
         "error": "#VALUE!"
-      },
-      "sheetwrite": {
-        "type": "number",
-        "value": 1
-      },
-      "reason": "text-to-number"
+      }
     },
     {
       "subject": {

@@ -4,6 +4,7 @@ import { h } from "./dom.js";
 import { dropdown, type Dropdown } from "./dropdown.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
+import { leave, stay } from "./motion.js";
 import { searchMatchAt, searchMatchCount, searchMatchIndex } from "./search-controller.js";
 import { checkStylePart } from "./style-parts.js";
 import type {
@@ -332,6 +333,7 @@ export class FindBar {
   open(opts: { replace?: boolean } = {}): void {
     this.session?.openSession();
     const elements = this.elements ?? this.build();
+    stay(elements.el);
     elements.el.hidden = false;
     this.fit_layout(elements.el);
     this._open = true;
@@ -347,7 +349,10 @@ export class FindBar {
   close(): void {
     clearTimeout(this.preview_timer);
     if (this.elements) {
-      this.elements.el.hidden = true;
+      const { el } = this.elements;
+      leave(el, () => {
+        el.hidden = true;
+      });
       this.elements.findAll.el.hidden = true;
       if (this.elements.preview) this.elements.preview.el.hidden = true;
     }
@@ -401,6 +406,8 @@ export class FindBar {
       class: "sheetwrite-popover sheetwrite-find",
       role: "search",
       hidden: true,
+      // It grows out of the grid's top end corner, where it sits (find.css).
+      "data-motion": "grow",
     });
 
     const find_row = h("div", "sheetwrite-find-row");

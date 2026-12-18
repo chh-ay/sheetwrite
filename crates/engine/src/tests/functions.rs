@@ -155,12 +155,13 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             ("=\"50%\"*2", "1"),
             ("=VALUE(\"2024-01-31\")", "45322"),
             ("=\"2024-01-31\"+0", "45322"),
-            // A date must be the whole text; a time may follow it, or stand alone.
+            // A date must be the whole text; a time may follow it after a
+            // space, or stand alone.
             ("=\"2024-01-31 notes\"+0", "#VALUE!"),
             ("=VALUE(\"2024-01-31 notes\")", "#VALUE!"),
             ("=DAY(\"2024-01-31 notes\")", "#VALUE!"),
             ("=\"2024-01-31 12:00\"+0", "45322.5"),
-            ("=VALUE(\"2024-01-31T06:00\")", "45322.25"),
+            ("=VALUE(\"2024-01-31T06:00\")", "#VALUE!"),
             ("=\"12:00\"*2", "1"),
             // A space inside a number is text, as in Excel's VALUE.
             ("=VALUE(\"1 234\")", "#VALUE!"),

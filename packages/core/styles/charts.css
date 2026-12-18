@@ -502,7 +502,8 @@
 }
 
 /* Excel's PivotChart field buttons: axis fields at the bottom left, legend
-   fields at the top right, each opening its pivot field's dropdown. */
+   fields at the top right, each opening its pivot field's dropdown. A
+   border on the chart's own surface marks each, not a fill as well. */
 .sheetwrite-chart-fields > [data-zone] {
   position: absolute;
   display: flex;
@@ -528,7 +529,7 @@
   padding: 0 var(--sheetwrite-space-sm);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
-  background: var(--sheetwrite-color-surface-subtle);
+  background: var(--sheetwrite-color-surface);
   color: var(--sheetwrite-color-text);
   font: inherit;
   font-size: var(--sheetwrite-text-caption);

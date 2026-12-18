@@ -1,6 +1,7 @@
 import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
+import { leave } from "./motion.js";
 import type { Scope } from "./scope.js";
 import type { Grid, IconOverrides } from "./types/grid.js";
 import type {
@@ -212,7 +213,12 @@ export class NoticeCenter {
     const icons = this.options.icons();
     const element = h(
       "div",
-      { class: "sheetwrite-toast sheetwrite-notice", "data-kind": kind, role: "group" },
+      {
+        class: "sheetwrite-toast sheetwrite-notice",
+        "data-kind": kind,
+        "data-motion": "rise",
+        role: "group",
+      },
       h(
         "span",
         { class: "sheetwrite-notice-icon", "aria-hidden": "true" },
@@ -289,7 +295,6 @@ export class NoticeCenter {
     const index = this.shown.indexOf(entry);
     if (index === -1) return;
     this.shown.splice(index, 1);
-    entry.element.remove();
     // The newest waiting notice takes the freed place, above the shown ones.
     const next = this.waiting.pop();
     if (next) {
@@ -297,7 +302,11 @@ export class NoticeCenter {
       this.stack.prepend(next.element);
       this.fit();
     }
-    if (this.shown.length === 0) this.stack.hidden = true;
+    const { element } = entry;
+    leave(element, () => {
+      element.remove();
+      if (this.shown.length === 0) this.stack.hidden = true;
+    });
   }
 
   /** Moves the oldest shown notice to the waiting ones; its time starts again when it shows. */

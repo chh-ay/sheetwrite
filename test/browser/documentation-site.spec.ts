@@ -175,6 +175,21 @@ test("on the narrowest phone the landing's workbook shows its revenue total, not
   expect(drawn.filter((text) => /^#+$/.test(text))).toEqual([]);
 });
 
+test("on a phone the story reel's tab row fades the end that hides tabs, before and after it starts", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: NARROW_PHONE_PX, height: NARROW_PHONE_HEIGHT_PX });
+  await page.goto("/");
+  const row = page.getByRole("tablist", { name: "Stories" });
+  const fades = () => row.evaluate((element) => getComputedStyle(element).maskImage !== "none");
+  // Below the fold the reel has not started, and nothing has measured the row.
+  expect(await fades()).toBe(true);
+  await row.scrollIntoViewIfNeeded();
+  await expect(page.locator(".sw-reel__timer")).toHaveCount(1);
+  await expect(row).toHaveAttribute("data-more", "end");
+  expect(await fades()).toBe(true);
+});
+
 const NARROW_PHONE_PX = 320;
 const NARROW_PHONE_HEIGHT_PX = 693;
 /** The plan's starting revenue total, as its `$#,##0` cell shows it. */

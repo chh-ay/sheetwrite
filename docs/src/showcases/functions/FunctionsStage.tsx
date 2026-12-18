@@ -101,7 +101,7 @@ export function FunctionsStage(props: FunctionsStageProps) {
               id="functions-family"
               label="Category"
               onChange={(value) =>
-                void action.run("The family", (current) => current.showFamily(value as FamilyId))
+                void action.choose("The family", (current) => current.showFamily(value as FamilyId))
               }
               options={props.families.map((entry) => ({ label: entry.label, value: entry.id }))}
               value={family().id}

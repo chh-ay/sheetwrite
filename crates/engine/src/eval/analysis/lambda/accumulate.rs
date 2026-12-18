@@ -49,12 +49,25 @@ pub(super) fn reduce(
         return Err(FormulaError::Value);
     }
     let mut slots = Vec::with_capacity(2);
+    // A body's shape depends only on its parameters' kinds, so for two
+    // one-value parameters it is decided once: walking it for each element
+    // cost the reduce-lambda gate rows 14%.
+    let mut scalar_call_is_array = None;
     for value in &array.values {
+        let element = Slot::element(value.clone());
+        let is_scalar_call = matches!((&accumulator, &element), (Slot::Value(_), Slot::Value(_)));
         slots.push(accumulator);
-        slots.push(Slot::element(value.clone()));
+        slots.push(element);
         context.enter_call(&callee, &mut slots)?;
         let body = &callee.definition.body;
-        let result = if ast_produces_array(body, context.shapes()) {
+        let is_array = match (is_scalar_call, scalar_call_is_array) {
+            (true, Some(decided)) => decided,
+            (true, None) => {
+                *scalar_call_is_array.insert(ast_produces_array(body, context.shapes()))
+            }
+            (false, _) => ast_produces_array(body, context.shapes()),
+        };
+        let result = if is_array {
             context
                 .body_matrix(body)
                 .map(|matrix| Slot::array(matrix, None))
