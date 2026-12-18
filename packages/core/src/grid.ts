@@ -46,7 +46,6 @@ import {
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
-import { fadeOutCover } from "./cover.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -131,6 +130,7 @@ import {
   showChartElements,
   showFormatChart,
 } from "./panels/panel-loader.js";
+import { patchColumnReach } from "./patch-columns.js";
 import type { PictureInput } from "./picture-input.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
@@ -2415,7 +2415,8 @@ export class GridImpl implements Grid {
 
   /**
    * The first frame is on screen: release the adapters waiting for it, and
-   * fade the skeleton off the host.
+   * take the skeleton off the host at once, so the sheet looks ready as soon
+   * as its values show.
    */
   private first_frame_painted(): void {
     this.is_first_frame_drawn = true;
@@ -2424,8 +2425,7 @@ export class GridImpl implements Grid {
     if (!waiters) return;
 
     first_frame_waiters.delete(this);
-    const skeleton = this.skeleton;
-    if (skeleton) fadeOutCover(skeleton, () => this.remove_skeleton());
+    this.remove_skeleton();
     for (const waiter of waiters) waiter();
   }
 
@@ -2502,6 +2502,24 @@ export class GridImpl implements Grid {
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
+    const sheet_count = this.store.getWorkbook().sheets.length;
+    if (
+      sheetTabsModule.loaded &&
+      !this.is_first_frame_drawn &&
+      !tabsShowAtOnce(sheet_count, this.config?.tabs)
+    ) {
+      // A single sheet's tabs may follow its cells (`tabsShowAtOnce`), and
+      // building them took 8 of the 38 ms `createGrid` spent on a 2,000-row
+      // sheet, so they fill the bar right after the first frame. The empty
+      // bar keeps their height, so nothing moves, and a pointer or focus that
+      // reaches the grid sooner fills it at once, so nobody reaches it empty.
+      this.sync_tab_bar_theme();
+      schedulePreload(this.host, this.lifetime.signal, () => this.mount_lazy_ui(), {
+        idle: false,
+      });
+      return;
+    }
+
     const tabs = sheetTabsModule.loaded;
     if (tabs) this.mount_tabs(tabs.SheetTabs);
     this.sync_tab_bar_theme();
@@ -5803,38 +5821,21 @@ export class GridImpl implements Grid {
     };
 
     for (const patch of patches) {
-      let sheet: SheetId | null = null;
-      let col = -1;
       if (patch.op === "addColumns" || patch.op === "removeColumns") {
         const width = width_of(patch.sheet);
         if (width !== null) {
           const delta = patch.op === "addColumns" ? patch.columns.length : -patch.count;
           width_by_sheet.set(patch.sheet, width + delta);
         }
-      } else if (patch.op === "set") {
-        sheet = patch.addr.sheet;
-        col = patch.addr.col;
-      } else if (
-        patch.op === "setRange" ||
-        patch.op === "setBlock" ||
-        patch.op === "restoreBlock" ||
-        patch.op === "setRangeStyle" ||
-        patch.op === "clearRange"
-      ) {
-        sheet = patch.range.sheet;
-        col = Math.max(patch.range.start.col, patch.range.end.col);
-      } else if (patch.op === "setColumn") {
-        sheet = patch.sheet;
-        col = patch.col;
-      } else if (patch.op === "addMerge" || patch.op === "removeMerge") {
-        sheet = patch.sheet;
-        col = Math.max(patch.merge.c0, patch.merge.c1);
+        continue;
       }
-      if (sheet === null) continue;
+      const reach = patchColumnReach(patch);
+      if (reach === null) continue;
 
-      const width = width_of(sheet);
+      const width = width_of(reach.sheet);
       if (width === null) continue;
-      missing_by_sheet.set(sheet, Math.max(missing_by_sheet.get(sheet) ?? 0, col + 1 - width));
+      const missing = Math.max(missing_by_sheet.get(reach.sheet) ?? 0, reach.col + 1 - width);
+      missing_by_sheet.set(reach.sheet, missing);
     }
 
     const additions: DocumentOp[] = [];

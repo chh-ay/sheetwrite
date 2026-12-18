@@ -153,8 +153,7 @@ async function start(): Promise<void> {
     const canvas = host.querySelector("canvas.sheetwrite-canvas");
     if (!(canvas instanceof HTMLCanvasElement)) return false;
     if (!canvas.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
-    const skeleton = host.querySelector(".sheetwrite-skeleton");
-    if (skeleton && !skeleton.classList.contains("sheetwrite-cover-out")) return false;
+    if (host.querySelector(".sheetwrite-skeleton")) return false;
     return shows_text(canvas, probe);
   });
 

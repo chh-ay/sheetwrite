@@ -1,4 +1,3 @@
-import { fadeOutCover } from "./cover.js";
 import type { EngineSource } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
@@ -498,20 +497,14 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       // a slow renderer start never shows an empty box.
       whenFirstFramePainted(created.grid, uncover);
     }
-    /** Fades the cover off the painted grid, then lets the framework remove it. */
+    /** Lets the framework remove the cover from the painted grid. */
     function uncover(): void {
       if (attachment.closed || owned !== created) return;
-      const show_grid = (): void => {
-        if (attachment.closed || owned !== created) return;
-        try {
-          set_initialization_state("ready");
-        } catch (error) {
-          publication.reportConsumerFailure(error);
-        }
-      };
-      const cover = host?.querySelector<HTMLElement>(":scope > .sheetwrite-fallback");
-      if (cover) fadeOutCover(cover, show_grid);
-      else show_grid();
+      try {
+        set_initialization_state("ready");
+      } catch (error) {
+        publication.reportConsumerFailure(error);
+      }
     }
     try {
       const pending = publication.publish(created.grid);
