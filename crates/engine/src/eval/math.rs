@@ -107,8 +107,8 @@ fn excel_log10(value: f64) -> Result<f64, FormulaError> {
     }
 }
 
-/// MROUND: 0 when either argument is 0, `#NUM!` when their signs differ, and
-/// the number itself when the quotient overflows.
+/// MROUND: 0 when either argument is 0, and `#NUM!` when their signs differ
+/// or the quotient overflows (`MROUND(9E307,1E-300)` in Excel 16).
 fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
     if number == 0.0 || multiple == 0.0 {
         return Ok(0.0);
@@ -116,12 +116,7 @@ fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
     if number.is_sign_negative() != multiple.is_sign_negative() {
         return Err(FormulaError::Num);
     }
-    let quotient = number / multiple;
-    if quotient.is_finite() {
-        finite(quotient.round() * multiple)
-    } else {
-        Ok(number)
-    }
+    finite(finite(number / multiple)?.round() * multiple)
 }
 
 /// QUOTIENT: the integer part of the division, `#DIV/0!` for a zero

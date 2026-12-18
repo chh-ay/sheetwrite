@@ -53,10 +53,7 @@ const fn bool_text(value: bool) -> &'static str {
 /// criteria compare text cells as text. Rust's float syntax also reads `inf`
 /// and `NaN`, which are text to Excel, so non-finite results are rejected.
 pub(super) fn plain_number(text: &str) -> Option<f64> {
-    text.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
+    crate::convert::excel_decimal(text.trim()).filter(|value| value.is_finite())
 }
 
 /// Excel's rule for reading text as a number: a plain number, a date

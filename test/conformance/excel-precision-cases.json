@@ -1,0 +1,7269 @@
+{
+  "reasons": {
+    "distribution": "Excel and Sheetwrite compute this distribution with different approximations and, for an inverse, different iterations, so the last digits differ; far in a tail, or with huge degrees of freedom or shape parameters, the gap grows.",
+    "gamma": "Sheetwrite approximates the gamma function differently from Excel, so the last digits differ; GAMMALN(1) is -8.9E-16 where Excel's is 0.",
+    "regression": "Sheetwrite solves the least-squares fit with a different decomposition and summation order from Excel's, so the last digits of the coefficients and statistics differ; with values near 1E300 the intercept differs entirely.",
+    "correlation": "Sheetwrite sums the deviations in a different order from Excel, so the last digit can differ.",
+    "financial-iteration": "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
+    "yield": "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ; with one coupon period left and basis 2 it counts the period in actual days, and the results differ by about 2E-5.",
+    "math-library": "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place.",
+    "atan2-overflow": "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2."
+  },
+  "cases": [
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.975)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.9599639845400536
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.025)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.9599639845400538
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.5244005127080409
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.5244005127080407
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.8413447460685429)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999999999999971
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9999999999999963
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.02425)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.9729610513118845
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.97575)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.9729610513118847
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.090232306167813
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -6.361340902404056
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(1E-100)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -21.27345356096532
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -37.0470962993612
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(2.2250738585072014E-308)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.9999999999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 7.941444487415977
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0.99999999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 7.650730905155641
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(-0.1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(1.1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(\"0.975\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.9599639845400536
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(NA())",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#N/A"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(1/0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV({0.1,0.975})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[-1.2815515655446006, 1.9599639845400536]],
+        "rows": 1,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [[-1.2815515655446008, 1.9599639845400536]],
+        "rows": 1,
+        "columns": 2
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(A1)",
+      "inputs": [
+        {
+          "cell": "A1",
+          "value": "0.975"
+        }
+      ],
+      "excel": {
+        "type": "number",
+        "value": 1.9599639845400536
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(B1)",
+      "inputs": [
+        {
+          "cell": "B1",
+          "value": true
+        }
+      ],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.INV"
+      },
+      "formula": "=NORM.S.INV(B9)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORMSINV"
+      },
+      "formula": "=NORMSINV(0.975)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.9599639845400536
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORMSINV"
+      },
+      "formula": "=NORMSINV(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -37.0470962993612
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORMSINV"
+      },
+      "formula": "=NORMSINV(0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(0.975,10,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 13.919927969080106
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(1E-200,0,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -30.205594179579634
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(0.5,1E300,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e300
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(0.9,0,1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.2815515655446006e-300
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.2815515655446008e-300
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(0.5,0,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(0.5,0,-1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(NA(),1/0,1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#N/A"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(1/0,NA(),1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.INV"
+      },
+      "formula": "=NORM.INV(0.3,-5,1E10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -5244005132.080409
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -5244005132.080407
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORMINV"
+      },
+      "formula": "=NORMINV(0.975,10,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 13.919927969080106
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-40,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-38.5,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-37.5,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.605353009581954e-308
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 4.605353009582184e-308
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-37,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 5.7255712225239266e-300
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 5.725571222524535e-300
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-10,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 7.619853024160475e-24
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 7.619853024160498e-24
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-1.959963984540054,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.025000000000000244
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.025000000000000213
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-0.5,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3085375387259869
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.3085375387259868
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(0,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(1E-300,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.841344746068543
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(8,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999999999999993
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(8.3,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(9,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(38,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(1E10,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(\"1\",TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.841344746068543
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(0,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3989422804014327
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(1,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.24197072451914337
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(38,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(39,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.S.DIST"
+      },
+      "formula": "=NORM.S.DIST(-1E-300,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3989422804014327
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORMSDIST"
+      },
+      "formula": "=NORMSDIST(-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 7.619853024160475e-24
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 7.619853024160498e-24
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORMSDIST"
+      },
+      "formula": "=NORMSDIST(1.96)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9750021048517795
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9750021048517796
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.DIST"
+      },
+      "formula": "=NORM.DIST(42,40,1.5,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9087887802741321
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9087887802741322
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.DIST"
+      },
+      "formula": "=NORM.DIST(1E300,0,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.DIST"
+      },
+      "formula": "=NORM.DIST(-1E300,0,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.DIST"
+      },
+      "formula": "=NORM.DIST(1,0,1E-300,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.DIST"
+      },
+      "formula": "=NORM.DIST(0,0,0,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORM.DIST"
+      },
+      "formula": "=NORM.DIST(0.1,0,1E-5,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "NORMDIST"
+      },
+      "formula": "=NORMDIST(42,40,1.5,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.10934004978399575
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.10934004978399577
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.INV"
+      },
+      "formula": "=LOGNORM.INV(0.975,0,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 7.0990713842313315
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.INV"
+      },
+      "formula": "=LOGNORM.INV(1E-12,1,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.1096939875267933e-6
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.INV"
+      },
+      "formula": "=LOGNORM.INV(0.5,0,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.INV"
+      },
+      "formula": "=LOGNORM.INV(0.999,700,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.2295035625174083e305
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.INV"
+      },
+      "formula": "=LOGNORM.INV(0,0,1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.INV"
+      },
+      "formula": "=LOGNORM.INV(0.5,0,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGINV"
+      },
+      "formula": "=LOGINV(0.3,2,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 5.684821587280813
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 5.684821587280814
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.DIST"
+      },
+      "formula": "=LOGNORM.DIST(4,3.5,1.2,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.03908355570680048
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.03908355570680046
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.DIST"
+      },
+      "formula": "=LOGNORM.DIST(1E-300,0,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.DIST"
+      },
+      "formula": "=LOGNORM.DIST(0,0,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.DIST"
+      },
+      "formula": "=LOGNORM.DIST(-1,0,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.DIST"
+      },
+      "formula": "=LOGNORM.DIST(1E300,0,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.DIST"
+      },
+      "formula": "=LOGNORM.DIST(4,3.5,1.2,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.01761759668181922
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.017617596681819232
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORM.DIST"
+      },
+      "formula": "=LOGNORM.DIST(1E-10,0,1,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.9624799253488154e-106
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.962479925348818e-106
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGNORMDIST"
+      },
+      "formula": "=LOGNORMDIST(4,3.5,1.2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.03908355570680048
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.03908355570680046
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 12.706204736174694
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.302652729749462
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 4.302652729749466
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.1824463052837078
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 3.1824463052837073
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.776445105197793
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.776445105197795
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,30)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.0422724563012378
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.0422724563012418
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,1E10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.9599644086169044
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.9599609375000004
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.999999,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 318309.88617359026
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 318309.88617359067
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(1E-10,5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -156.8255927088943
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -156.82559270889436
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.5,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,1.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 12.706204736174694
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,1E7)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.9599642216881958
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.9599642230882082
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.9999999999,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2225.769223296075
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2225.7692232960753
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.6,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.32491969623290634
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.32491969623290606
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0.975,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(0,3)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV"
+      },
+      "formula": "=T.INV(1,3)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(0.05,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.2281388519862744
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.2281388519862757
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(1,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(1E-15,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 31622776.60168377
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 31622776.601683877
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(2,10)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(0.05,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 12.706204736174707
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 12.706204736174701
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(0.05,2.9)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.302652729749464
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 4.302652729749466
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(0.5,1E6)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.6744899955123773
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.6744899954041246
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.INV.2T"
+      },
+      "formula": "=T.INV.2T(1E-300,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.366197723675814e299
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.3407807929942594e154
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TINV"
+      },
+      "formula": "=TINV(0.05,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.2281388519862744
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.2281388519862757
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TINV"
+      },
+      "formula": "=TINV(1E-10,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6366197723.675813
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 6366197723.675814
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(-3,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.10241638234956675
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.10241638234956667
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(1E-10,3,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(100,2,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999500074987502
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(1E10,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.999999999968169
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(2,1E10,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.977249868038323
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9772500387593711
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(0,1,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3183098861837907
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.31830988618379064
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(-40,3,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.7190340394579273e-5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.7190340394579256e-5
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(1,0.5,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST"
+      },
+      "formula": "=T.DIST(30,7,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.3658848797196167e-9
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.3658848797196156e-9
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.2T"
+      },
+      "formula": "=T.DIST.2T(1.96,1E6)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.04999606758526982
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.049996067596055675
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.2T"
+      },
+      "formula": "=T.DIST.2T(-1,5)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.2T"
+      },
+      "formula": "=T.DIST.2T(0,5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.2T"
+      },
+      "formula": "=T.DIST.2T(1E-10,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.2T"
+      },
+      "formula": "=T.DIST.2T(50,4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.574453656969701e-7
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 9.574453656969737e-7
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.RT"
+      },
+      "formula": "=T.DIST.RT(40,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.7190340394579273e-5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.7190340394579256e-5
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.RT"
+      },
+      "formula": "=T.DIST.RT(-2,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9303370157205784
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "T.DIST.RT"
+      },
+      "formula": "=T.DIST.RT(1E-12,30)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TDIST"
+      },
+      "formula": "=TDIST(2,10,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.0366940173853702
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.036694017385370294
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TDIST"
+      },
+      "formula": "=TDIST(2,10,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.0733880347707404
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.07338803477074059
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TDIST"
+      },
+      "formula": "=TDIST(-1,10,1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0.95,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.8414588206941236
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 3.8414588206941263
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0.95,1E6)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1002327.310781219
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1002327.3107808426
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(1E-10,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.0000000001e-10
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.0000000000999977e-10
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0.5,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0.999999999,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 44.841275388361254
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 44.84127538836127
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0.5,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.4549364231195729
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.45493642311957194
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(1E-300,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0.95,1E10)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV"
+      },
+      "formula": "=CHISQ.INV(0.5,1.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.4549364231195729
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.45493642311957194
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV.RT"
+      },
+      "formula": "=CHISQ.INV.RT(0.05,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 18.307038053275146
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 18.307038053275157
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV.RT"
+      },
+      "formula": "=CHISQ.INV.RT(1E-300,1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1373.872631222394
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV.RT"
+      },
+      "formula": "=CHISQ.INV.RT(1,5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.INV.RT"
+      },
+      "formula": "=CHISQ.INV.RT(0.999999,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.000001000058178e-6
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.0000010000581773e-6
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHIINV"
+      },
+      "formula": "=CHIINV(0.05,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 18.307038053275146
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 18.307038053275157
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(0.5,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5204998778130465
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.5204998778130469
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(1E-10,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 7.978845607895675e-6
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 7.978845607895697e-6
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(1000,3,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(3,1E6,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(0,2,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(0,1,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(2,3,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.20755374871029736
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.20755374871029728
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST"
+      },
+      "formula": "=CHISQ.DIST(1E-300,0.5,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST.RT"
+      },
+      "formula": "=CHISQ.DIST.RT(100,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5541594313896074e-21
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.554159431389603e-21
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST.RT"
+      },
+      "formula": "=CHISQ.DIST.RT(1E-5,1E5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHISQ.DIST.RT"
+      },
+      "formula": "=CHISQ.DIST.RT(1500,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CHIDIST"
+      },
+      "formula": "=CHIDIST(18.307,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.05000058909139811
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.05000058909139822
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(0.95,5,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.3258345304130126
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 3.3258345304130144
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(0.01,1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.0002467807028240947
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.000246780702824094
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(0.99,1E6,1E6)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.004663539619797
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.0046635396192145
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(0.5,1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999999999999999
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.0000000000000013
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(1E-10,3,4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5594763824033157e-7
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.5594763824033144e-7
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(0.999999,2,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 999998.9999712439
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 999998.9999157332
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(0.5,1E10,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.198110953542527
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.1980707223630427
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV"
+      },
+      "formula": "=F.INV(0,2,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV.RT"
+      },
+      "formula": "=F.INV.RT(0.05,5,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.325834530413013
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 3.325834530413018
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV.RT"
+      },
+      "formula": "=F.INV.RT(1E-12,1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.052847345693513e23
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 4.0528473456934974e23
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.INV.RT"
+      },
+      "formula": "=F.INV.RT(0.9999,30,30)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.2410098241836903
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.2410098241836766
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FINV"
+      },
+      "formula": "=FINV(0.05,5,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.325834530413013
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 3.325834530413018
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST"
+      },
+      "formula": "=F.DIST(2.5,5,10,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.8979977233557301
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.8979977233557299
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST"
+      },
+      "formula": "=F.DIST(1E-10,5,10,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.147346998700056e-25
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 4.147346998700074e-25
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST"
+      },
+      "formula": "=F.DIST(1E10,5,10,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST"
+      },
+      "formula": "=F.DIST(2.5,5,10,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.09359475444968557
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.09359475444968593
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST"
+      },
+      "formula": "=F.DIST(0,2,3,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST"
+      },
+      "formula": "=F.DIST(0,1,3,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST"
+      },
+      "formula": "=F.DIST(1,1E6,1E6,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.5000000003829407
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST.RT"
+      },
+      "formula": "=F.DIST.RT(100,1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.06345103486110715
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.06345103486110716
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST.RT"
+      },
+      "formula": "=F.DIST.RT(1E-8,4,4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999999999999998
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9999999999999997
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "F.DIST.RT"
+      },
+      "formula": "=F.DIST.RT(1000,10,10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.2495493272492494e-13
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.2495493272492617e-13
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FDIST"
+      },
+      "formula": "=FDIST(15,6,4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.010258047605980798
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.010258047605980772
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0.5,2,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3857275681323895
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.3857275681323905
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0.975,0.5,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.998458666866564
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(1E-10,0.001,0.001)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0.5,1E5,1E5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.5000000000008769
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0.5,2,3,-1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.22854486373522098
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.22854486373521898
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0.99,1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.99
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0,2,3)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(1,2,3)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0.3,0.01,5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.462784897212375e-54
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 6.462784897212567e-54
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.INV"
+      },
+      "formula": "=BETA.INV(0.999999,50,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999999999999842
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETAINV"
+      },
+      "formula": "=BETAINV(0.685470581,8,10,1,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.9999999999631426
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.9999999999631428
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(0.3,2,3,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.34829999999999994
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.34829999999999894
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(0.999,0.5,0.5,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9798649583666226
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9798649583666225
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(1E-10,0.01,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.7943282347242815
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.7943282347242826
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(0.5,2,3,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.4999999999999964
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(0,2,3,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(0.3,1E4,1E4,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(0.5,1E4,1E4,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 112.83650624440828
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 112.83650624454329
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETA.DIST"
+      },
+      "formula": "=BETA.DIST(0,0.5,0.5,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BETADIST"
+      },
+      "formula": "=BETADIST(2,8,10,1,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.6854705810546873
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.INV"
+      },
+      "formula": "=GAMMA.INV(0.95,9,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 28.869299430392626
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 28.869299430392623
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.INV"
+      },
+      "formula": "=GAMMA.INV(1E-10,0.1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.073048362407847e-101
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 6.073048362408105e-101
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.INV"
+      },
+      "formula": "=GAMMA.INV(0.5,1E5,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 99999.6666668642
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 99999.6666668904
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.INV"
+      },
+      "formula": "=GAMMA.INV(0.99,0.01,1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.2650525502515467
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.INV"
+      },
+      "formula": "=GAMMA.INV(0,2,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.INV"
+      },
+      "formula": "=GAMMA.INV(0.999999999,1,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 20.723265865228342
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 20.72326586522835
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.INV"
+      },
+      "formula": "=GAMMA.INV(0.5,1,1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.931471805599453e-301
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 6.931471805599447e-301
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMAINV"
+      },
+      "formula": "=GAMMAINV(0.068094,9,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 10.00001119143718
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 10.000011191437185
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.DIST"
+      },
+      "formula": "=GAMMA.DIST(10,9,2,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.06809363472184855
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.06809363472184829
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.DIST"
+      },
+      "formula": "=GAMMA.DIST(1E-10,0.5,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.1283791670579e-5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.1283791670578994e-5
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.DIST"
+      },
+      "formula": "=GAMMA.DIST(1000,2,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.DIST"
+      },
+      "formula": "=GAMMA.DIST(10,9,2,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.032639019674079374
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.03263901967407927
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.DIST"
+      },
+      "formula": "=GAMMA.DIST(0,1,1,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.DIST"
+      },
+      "formula": "=GAMMA.DIST(0,0.5,1,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA.DIST"
+      },
+      "formula": "=GAMMA.DIST(1E5,1E5,1,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5004205221103651
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.500420522182742
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMADIST"
+      },
+      "formula": "=GAMMADIST(10,9,2,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.06809363472184855
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.06809363472184829
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.772453850905516
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.772453850905515
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(-1.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.3632718012073544
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.3632718012073504
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(171.6)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5858969096672508e308
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.5858969096668977e308
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(171.7)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.999999999999999e299
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 9.999999999999763e299
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(-1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(-170.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -3.3127395215386064e-308
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -3.312739521539056e-308
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMA"
+      },
+      "formula": "=GAMMA(30.3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.444285029154256e31
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.444285029154239e31
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN"
+      },
+      "formula": "=GAMMALN(1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.897755278982137e302
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN"
+      },
+      "formula": "=GAMMALN(0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5723649429247001
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.5723649429246995
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN"
+      },
+      "formula": "=GAMMALN(1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -8.881784197001252e-16
+      },
+      "reason": "gamma"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN"
+      },
+      "formula": "=GAMMALN(2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN"
+      },
+      "formula": "=GAMMALN(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 690.7755278982137
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN"
+      },
+      "formula": "=GAMMALN(0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN.PRECISE"
+      },
+      "formula": "=GAMMALN.PRECISE(4.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.4537365708424423
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GAMMALN.PRECISE"
+      },
+      "formula": "=GAMMALN.PRECISE(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 690.7755278982137
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(6,0.5,0.75)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(1000,0.001,0.999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(1E6,0.5,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 500000
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(10,0,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(10,1,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(10,0.5,1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(10.9,0.5,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(10,0.5,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.INV"
+      },
+      "formula": "=BINOM.INV(1E9,0.3,0.01)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 299966288
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CRITBINOM"
+      },
+      "formula": "=CRITBINOM(6,0.5,0.75)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST"
+      },
+      "formula": "=BINOM.DIST(500,1000,0.5,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.025225018178360807
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.025225018178357553
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST"
+      },
+      "formula": "=BINOM.DIST(0,1000,0.999,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST"
+      },
+      "formula": "=BINOM.DIST(3.7,10,0.3,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.6496107184
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.6496107183999997
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST"
+      },
+      "formula": "=BINOM.DIST(1E5,2E5,0.5,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5008920609429994
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.5008920606116971
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST"
+      },
+      "formula": "=BINOM.DIST(10,10,1,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST"
+      },
+      "formula": "=BINOM.DIST(0,10,0,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST"
+      },
+      "formula": "=BINOM.DIST(1,1E9,1E-9,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3678794413553821
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.36787831929493403
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOMDIST"
+      },
+      "formula": "=BINOMDIST(6,10,0.5,FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.20507812500000006
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.2050781250000006
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST.RANGE"
+      },
+      "formula": "=BINOM.DIST.RANGE(60,0.75,48)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.0839749674290475
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.08397496742904914
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST.RANGE"
+      },
+      "formula": "=BINOM.DIST.RANGE(1000,0.5,400,600)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999999998198317
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "BINOM.DIST.RANGE"
+      },
+      "formula": "=BINOM.DIST.RANGE(1E6,0.5,0,500000)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5003989421806658
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.5003989425631954
+      },
+      "reason": "distribution"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[0.9899999999999999, 0.15000000000000036]],
+        "rows": 1,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},TRUE,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [
+          [0.9899999999999999, 0.15000000000000036],
+          [0.0538516480713451, 0.1786057109949177],
+          [0.9912014563106797, 0.1702938636592642],
+          [337.9655172413785, 3],
+          [9.800999999999998, 0.08700000000000019]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [
+          [0.9899999999999999, 0.15000000000000036],
+          [0.05385164807134504, 0.1786057109949175],
+          [0.9912014563106797, 0.17029386365926402],
+          [337.96551724137925, 3],
+          [9.800999999999998, 0.08700000000000001]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},FALSE,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [
+          [1.030909090909091, 0],
+          [0.02210044687480586, "#N/A"],
+          [0.9981650521609539, 0.16390130067707326],
+          [2175.898477157359, 4],
+          [58.45254545454545, 0.10745454545454551]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [
+          [1.0309090909090908, 0],
+          [0.022100446874805862, "#N/A"],
+          [0.9981650521609539, 0.16390130067707329],
+          [2175.8984771573587, 4],
+          [58.45254545454545, 0.10745454545454554]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[0.9899999999999999, -98999999.84999998]],
+        "rows": 1,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005},TRUE,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [
+          [0.9899999999999999, -98999999.84999998],
+          [0.0538516480713451, 5385164.968689454],
+          [0.9912014563106797, 0.1702938636592642],
+          [337.9655172413785, 3],
+          [9.800999999999998, 0.08700000000000019]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [
+          [0.9899999999999999, -98999999.84999998],
+          [0.05385164807134504, 5385164.968689449],
+          [0.9912014563106797, 0.17029386365926402],
+          [337.96551724137925, 3],
+          [9.800999999999998, 0.08700000000000001]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({2,4,6,8},{1,2,3,4},TRUE,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [
+          [2, 0],
+          [0, 0],
+          [1, 0],
+          ["#NUM!", 2],
+          [20, 0]
+        ],
+        "rows": 5,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1,2,3},{1,1,1})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[0, 2]],
+        "rows": 1,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({5})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[0, 5]],
+        "rows": 1,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1,2,3,4,5},{1,2;2,4;3,6;4,8;5,10})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#REF!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({3;5;8;9;12},{1,4;2,3;3,7;4,1;5,6},TRUE,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [
+          [0.18749999999999997, 2.1625, 0.12499999999999978],
+          [0.01670382761952653, 0.025222226592545617, 0.10242593142642854],
+          [0.9997459349593495, 0.07905694150420953, "#N/A"],
+          [3934.9999999999955, 2, "#N/A"],
+          [49.1875, 0.012500000000000015, "#N/A"]
+        ],
+        "rows": 5,
+        "columns": 3
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [
+          [0.18750000000000003, 2.1625, 0.12499999999999911],
+          [0.016703827619526573, 0.02522222659254567, 0.10242593142642877],
+          [0.9997459349593495, 0.07905694150420971, "#N/A"],
+          [3934.9999999999773, 2, "#N/A"],
+          [49.1875, 0.012500000000000072, "#N/A"]
+        ],
+        "rows": 5,
+        "columns": 3
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1E-300,2E-300,3.5E-300},{1,2,3})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[1.2499999999999998e-300, -3.3333333333333318e-301]],
+        "rows": 1,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LINEST"
+      },
+      "formula": "=LINEST({1E300,2E300,3E300},{1,2,3})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[1.0000000000000002e300, -2.974033816955566e284]],
+        "rows": 1,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [[9.999999999999998e299, 5.948067633911132e284]],
+        "rows": 1,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGEST"
+      },
+      "formula": "=LOGEST({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[1.4434031329963108, 0.9143335719753671]],
+        "rows": 1,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [[1.4434031329963108, 0.9143335719753674]],
+        "rows": 1,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGEST"
+      },
+      "formula": "=LOGEST({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},TRUE,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [
+          [1.4434031329963108, 0.9143335719753671],
+          [0.05423423555854476, 0.17987461013944384],
+          [0.9385150446302418, 0.17150371152309563],
+          [45.792423804467404, 3],
+          [1.3469165138297798, 0.0882405691985916]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [
+          [1.4434031329963108, 0.9143335719753674],
+          [0.05423423555854474, 0.1798746101394438],
+          [0.938515044630242, 0.17150371152309557],
+          [45.79242380446743, 3],
+          [1.34691651382978, 0.08824056919859156]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGEST"
+      },
+      "formula": "=LOGEST({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[1.4085745110592944, 1]],
+        "rows": 1,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGEST"
+      },
+      "formula": "=LOGEST({1,-2,3},{1,2,3})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGEST"
+      },
+      "formula": "=LOGEST({1,2,4,8,16},{1,2,3,4,5},TRUE,TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [
+          [1.9999999999999998, 0.5000000000000002],
+          [5.067451620406765e-17, 1.6806835668167715e-16],
+          [1, 1.6024689053196368e-16],
+          [1.8709910061308e32, 3],
+          [4.804530139182014, 7.703719777548943e-32]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [
+          [2, 0.49999999999999994],
+          [8.357455313457786e-17, 2.7718543476901547e-16],
+          [1, 2.642859423360307e-16],
+          [6.878643404892648e31, 3],
+          [4.804530139182014, 2.0954117794933126e-31]
+        ],
+        "rows": 5,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "LOGEST"
+      },
+      "formula": "=LOGEST({1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[1.4434031329963108, 0]],
+        "rows": 1,
+        "columns": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TREND"
+      },
+      "formula": "=TREND({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},{6,7,1E10})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[6.09, 7.079999999999999, 9900000000.149998]],
+        "rows": 1,
+        "columns": 3
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TREND"
+      },
+      "formula": "=TREND({1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005},{100000006})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.090000003576279
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TREND"
+      },
+      "formula": "=TREND({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},{6},FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.1854545454545455
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 6.185454545454545
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TREND"
+      },
+      "formula": "=TREND({1,2,3},{1,1,1},{2})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TREND"
+      },
+      "formula": "=TREND({1.1,2.3,2.9,4.2,5.1})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[1.1400000000000001, 2.13, 3.12, 4.109999999999999, 5.1]],
+        "rows": 1,
+        "columns": 5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GROWTH"
+      },
+      "formula": "=GROWTH({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},{6,7})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[8.268572295979022, 11.934883157422615]],
+        "rows": 1,
+        "columns": 2
+      },
+      "sheetwrite": {
+        "type": "array",
+        "value": [[8.268572295979022, 11.934883157422618]],
+        "rows": 1,
+        "columns": 2
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GROWTH"
+      },
+      "formula": "=GROWTH({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},{6},FALSE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 7.8105020723207765
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GROWTH"
+      },
+      "formula": "=GROWTH({1,0,3},{1,2,3},{4})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "GROWTH"
+      },
+      "formula": "=GROWTH({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5},{700})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.4076517454526133e111
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 3.407651745452641e111
+      },
+      "reason": "regression"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.LINEAR"
+      },
+      "formula": "=FORECAST.LINEAR(6,{1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.09
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.LINEAR"
+      },
+      "formula": "=FORECAST.LINEAR(100000006,{1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.090000003576279
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.LINEAR"
+      },
+      "formula": "=FORECAST.LINEAR(2,{1,2,3},{1,1,1})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.LINEAR"
+      },
+      "formula": "=FORECAST.LINEAR(1E15,{1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 990000000000000
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.LINEAR"
+      },
+      "formula": "=FORECAST.LINEAR(-0.3,{1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.14699999999999958
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SLOPE"
+      },
+      "formula": "=SLOPE({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9899999999999999
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SLOPE"
+      },
+      "formula": "=SLOPE({1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9899999999999999
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "INTERCEPT"
+      },
+      "formula": "=INTERCEPT({1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -98999999.84999998
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RSQ"
+      },
+      "formula": "=RSQ({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9912014563106795
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "STEYX"
+      },
+      "formula": "=STEYX({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.17029386365926377
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PEARSON"
+      },
+      "formula": "=PEARSON({1.1,2.3,2.9,4.2,5.1},{100000001,100000002,100000003,100000004,100000005})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.995591008552548
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9955910085525479
+      },
+      "reason": "correlation"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CORREL"
+      },
+      "formula": "=CORREL({1.1,2.3,2.9,4.2,5.1},{1,2,3,4,5})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.995591008552548
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.9955910085525479
+      },
+      "reason": "correlation"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.ETS"
+      },
+      "formula": "=FORECAST.ETS(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 13.799388542229378
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.ETS"
+      },
+      "formula": "=FORECAST.ETS(20,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 17.035860549557697
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.ETS"
+      },
+      "formula": "=FORECAST.ETS(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},0)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 11.361884635608263
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.ETS.CONFINT"
+      },
+      "formula": "=FORECAST.ETS.CONFINT(14,{3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.1271598203656787
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.ETS.STAT"
+      },
+      "formula": "=FORECAST.ETS.STAT({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.002
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.ETS.STAT"
+      },
+      "formula": "=FORECAST.ETS.STAT({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13},8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "FORECAST.ETS.SEASONALITY"
+      },
+      "formula": "=FORECAST.ETS.SEASONALITY({3,7,4,8,6,9,5,11,7,12,8,13,9},{1,2,3,4,5,6,7,8,9,10,11,12,13})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1306623862918075
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.13066238629180743
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,230,-132})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.10000000000000009
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.1
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,230,-132},0.15)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.19999999999999862
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.10000000000004358
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({100,60,60})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-1E6,1,1,1})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.98996633233786
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,0,0,0,0,0,0,0,0,0,101})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.000995528293258996
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.0009955282949736784
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,1E10})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 99999998.99999982
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,99.99999})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.0000000005838672e-7
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -1.0000000009564553e-7
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-70000,12000,15000,18000,21000,26000})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.08663094803652216
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.08663094803653161
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},-0.99)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1306623862918075
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.1306623862918076
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},-1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1000000})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3182567385564061
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.3182567385564071
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({-10000,2750,4250,3250,2750},{39448,39508,39751,39859,39904})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3733625352382659
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.37336253351883164
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({-100,110},{45000,45365})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.09999999403953552
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.09999999999999985
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({-100,110},{45000,45001})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1283305579426611.5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1283305580313280
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({100,110},{45000,45365})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({-100,1E6},{45000,45365})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9998.99990234375
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 9999
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({-100,50,60},{45000,44000,45365})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({-100,230,-132},{45000,45365,45730})",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.10000000000000173
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "XIRR"
+      },
+      "formula": "=XIRR({-100,110},{45000.9,45365.2})",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.09999999403953552
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.09999999999999985
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(10,-100,1000)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.963351707292562e-10
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -2.955990386421429e-18
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(360,-1000,150000)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.005850253376759637
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.005850253376759661
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(1,0,-100,110)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(10,-100,10000)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.28778801311799057
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.2877880131180892
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(10,100,1000)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(10,-100,1000,0,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.487997633973174e-9
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -1.7047774564010932e-17
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(10,-100,1000,0,0,0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.7291650632818369e-9
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.574725733829023e-17
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(1E4,-1,9000)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 2.1453579419783928e-5
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(0.5,-100,50)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -6.718535751025569e-9
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 6.944034293746847e-17
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RATE"
+      },
+      "formula": "=RATE(48,-200,8000,0,0,-0.9)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.007701472488202037
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2008,2,15),DATE(2016,11,15),0.0575,95.04287,100,2,0)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.06500000688073143
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.06500000688075472
+      },
+      "reason": "yield"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2020,1,31),DATE(2030,7,31),0.05,101,100,4,1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.04877733377045874
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.04877733377045859
+      },
+      "reason": "yield"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2020,2,29),DATE(2021,2,28),0.03,99,100,1,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.04040404040404044
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2020,1,1),DATE(2020,3,1),0.1,99.99,100,2,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.09735345649251284
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.09733195117169394
+      },
+      "reason": "yield"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2020,1,1),DATE(2050,1,1),0.01,200,100,2,4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.015887960484424955
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.015887960466276885
+      },
+      "reason": "yield"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2020,1,1),DATE(2050,1,1),0,50,100,1,0)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.023373891996774723
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.023373891996774924
+      },
+      "reason": "yield"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2020,1,1),DATE(2020,1,1),0.05,100,100,2,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "YIELD"
+      },
+      "formula": "=YIELD(DATE(2020,1,1),DATE(2120,1,1),0.5,1,100,2,0)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 50.000000000000014
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 49.99999999999999
+      },
+      "reason": "yield"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PRICE"
+      },
+      "formula": "=PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,0)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 94.63436162132213
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PRICE"
+      },
+      "formula": "=PRICE(DATE(2020,1,31),DATE(2030,7,31),0.05,-0.01,100,4,1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PRICE"
+      },
+      "formula": "=PRICE(DATE(2020,2,29),DATE(2021,2,28),0.03,0.03,100,1,3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 100
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PRICE"
+      },
+      "formula": "=PRICE(DATE(2020,1,1),DATE(2120,1,1),0.05,2,100,2,4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.5
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PRICE"
+      },
+      "formula": "=PRICE(DATE(2020,1,1),DATE(2020,1,2),0.05,0.04,100,2,2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 99.99251139268644
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PRICE"
+      },
+      "formula": "=PRICE(DATE(2020,1,1),DATE(2050,1,1),0.05,-1,100,2,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "PRICE"
+      },
+      "formula": "=PRICE(DATE(2020,1,1),DATE(2050,1,1),0.05,-0.5,100,2,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(1E8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.931639027109726
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(1E15)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(134217727)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.9559933287732995
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(134217728)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(134217727.99999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.7634038736760022
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(-134217728)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-300
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(2.2250738585072014E-308)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(PI())",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.2246467991473532e-16
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(\"1E8\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.931639027109726
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN({1E8;1E9})",
+      "inputs": [],
+      "excel": {
+        "type": "array",
+        "value": [[0.931639027109726], ["#NUM!"]],
+        "rows": 2,
+        "columns": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(1E8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.3633850893556906
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.3633850893556905
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(1E15)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(134217727)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.2933884035556727
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(134217728)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(PI()/2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.123233995736766e-17
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(PI())",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(1.5707963267948966)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.722570487708307e-15
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(PI()/2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 16331239353195370
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(1.5707963267948966)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 148752623989353.72
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(1.5707963267948968)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 148752623989353.72
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(1E8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -2.5637789067283774
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(134217727)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.2584564256367834
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 3.258456425636783
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(134217728)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-300
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(PI()/4)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9999999999999999
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COT"
+      },
+      "formula": "=COT(0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COT"
+      },
+      "formula": "=COT(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.999999999999999e299
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COT"
+      },
+      "formula": "=COT(PI()/2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 6.123233995736766e-17
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COT"
+      },
+      "formula": "=COT(134217728)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COT"
+      },
+      "formula": "=COT(1E8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.39004923450130646
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSC"
+      },
+      "formula": "=CSC(PI())",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 8165619676597685
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSC"
+      },
+      "formula": "=CSC(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.999999999999999e299
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSC"
+      },
+      "formula": "=CSC(0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSC"
+      },
+      "formula": "=CSC(1E8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.073377103042102
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEC"
+      },
+      "formula": "=SEC(PI()/2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 16331239353195370
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEC"
+      },
+      "formula": "=SEC(1E8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -2.7519015757445526
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -2.751901575744553
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SEC"
+      },
+      "formula": "=SEC(134217728)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASIN"
+      },
+      "formula": "=ASIN(1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASIN"
+      },
+      "formula": "=ASIN(1.0000000000000002)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASIN"
+      },
+      "formula": "=ASIN(0.9999999999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.570796282091413
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASIN"
+      },
+      "formula": "=ASIN(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-300
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASIN"
+      },
+      "formula": "=ASIN(-0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.5235987755982989
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(-1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.141592653589793
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(0.99999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.472136139854754e-6
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(0.9999999999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.470348358154297e-8
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(1E-17)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(-1.0000000000000002)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.141592653589793
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN"
+      },
+      "formula": "=ATAN(9.99E307)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN"
+      },
+      "formula": "=ATAN(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-300
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN"
+      },
+      "formula": "=ATAN(-1E16)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN"
+      },
+      "formula": "=ATAN(1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.7853981633974483
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN2"
+      },
+      "formula": "=ATAN2(0,0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN2"
+      },
+      "formula": "=ATAN2(-1,-1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -3.141592653589793
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN2"
+      },
+      "formula": "=ATAN2(-1,0)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.141592653589793
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN2"
+      },
+      "formula": "=ATAN2(1E-300,1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.5707963267948966
+      },
+      "reason": "atan2-overflow"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN2"
+      },
+      "formula": "=ATAN2(9.99E307,9.99E307)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.7853981633974483
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATAN2"
+      },
+      "formula": "=ATAN2(-(2^-1060),1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOT"
+      },
+      "formula": "=ACOT(0)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOT"
+      },
+      "formula": "=ACOT(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOT"
+      },
+      "formula": "=ACOT(-1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.141592653589793
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOT"
+      },
+      "formula": "=ACOT(-1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.356194490192345
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SINH"
+      },
+      "formula": "=SINH(710)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SINH"
+      },
+      "formula": "=SINH(709)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 4.109203730777486e307
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SINH"
+      },
+      "formula": "=SINH(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-10
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SINH"
+      },
+      "formula": "=SINH(-711)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SINH"
+      },
+      "formula": "=SINH(0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.5210953054937474
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COSH"
+      },
+      "formula": "=COSH(1E-8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COSH"
+      },
+      "formula": "=COSH(710)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COSH"
+      },
+      "formula": "=COSH(711)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COSH"
+      },
+      "formula": "=COSH(-20)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 242582597.70489514
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TANH"
+      },
+      "formula": "=TANH(20)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TANH"
+      },
+      "formula": "=TANH(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-10
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TANH"
+      },
+      "formula": "=TANH(0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.4621171572600098
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.46211715726000974
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TANH"
+      },
+      "formula": "=TANH(-1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(-1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(1E-8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.999999889225291e-9
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(-1E10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -23.7189981105004
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOSH"
+      },
+      "formula": "=ACOSH(1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOSH"
+      },
+      "formula": "=ACOSH(1.000000000000001)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOSH"
+      },
+      "formula": "=ACOSH(1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOSH"
+      },
+      "formula": "=ACOSH(0.99)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATANH"
+      },
+      "formula": "=ATANH(0.9999999999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 17.616361586450413
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATANH"
+      },
+      "formula": "=ATANH(1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATANH"
+      },
+      "formula": "=ATANH(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-10
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATANH"
+      },
+      "formula": "=ATANH(-0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.5493061443340549
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COTH"
+      },
+      "formula": "=COTH(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 10000000000
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COTH"
+      },
+      "formula": "=COTH(0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COTH"
+      },
+      "formula": "=COTH(20)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COTH"
+      },
+      "formula": "=COTH(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.999999999999999e299
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSCH"
+      },
+      "formula": "=CSCH(1E-300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.999999999999999e299
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSCH"
+      },
+      "formula": "=CSCH(710)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSCH"
+      },
+      "formula": "=CSCH(0)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#DIV/0!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "CSCH"
+      },
+      "formula": "=CSCH(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 10000000000
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SECH"
+      },
+      "formula": "=SECH(710)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SECH"
+      },
+      "formula": "=SECH(1E-10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SECH"
+      },
+      "formula": "=SECH(-711)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(1.0000000000000002)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(1)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(1E300)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-300
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(-2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.5493061443340549
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.5493061443340548
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RADIANS"
+      },
+      "formula": "=RADIANS(9.99E307)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.7435839227423352e306
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "RADIANS"
+      },
+      "formula": "=RADIANS(180)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.141592653589793
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "DEGREES"
+      },
+      "formula": "=DEGREES(9.99E307)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "DEGREES"
+      },
+      "formula": "=DEGREES(PI())",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 180
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=0.1+0.2",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.30000000000000004
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "divide"
+      },
+      "formula": "=1/3",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3333333333333333
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "power"
+      },
+      "formula": "=2^-1074",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=0.9999999999999999+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.999999999999999
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=1.5707963267948966+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.57079632679489
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=-1.5707963267948966+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.57079632679489
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=1.99999999999999999+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.99999999999999
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=9007199254740993+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9007199254740990
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=123456789012345678+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 123456789012345000
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=1.2345678901234567E+300+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.23456789012345e300
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=0.30000000000000004+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=0.1234567890123456789+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.123456789012345
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=1.0000000000000002+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=12345.678901234567+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 12345.6789012345
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "VALUE"
+      },
+      "formula": "=VALUE(\"1.5707963267948966\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.57079632679489
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=\"1.5707963267948966\"+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.57079632679489
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "VALUE"
+      },
+      "formula": "=VALUE(\"9007199254740993\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9007199254740990
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "power"
+      },
+      "formula": "=2^-1074*2^1000",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "power"
+      },
+      "formula": "=2^-1030",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "unary-minus"
+      },
+      "formula": "=-(2^-1074)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "divide"
+      },
+      "formula": "=1E-307/100",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "multiply"
+      },
+      "formula": "=2.2250738585072014E-308*1",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "power"
+      },
+      "formula": "=-2^-1074+0",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=A1+0",
+      "inputs": [
+        {
+          "cell": "A1",
+          "value": 1.5707963267948966
+        }
+      ],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "multiply"
+      },
+      "formula": "=A1*1",
+      "inputs": [
+        {
+          "cell": "A1",
+          "value": 1.5707963267948966
+        }
+      ],
+      "excel": {
+        "type": "number",
+        "value": 1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "operator",
+        "name": "add"
+      },
+      "formula": "=0+A1",
+      "inputs": [
+        {
+          "cell": "A1",
+          "value": "1.5707963267948966"
+        }
+      ],
+      "excel": {
+        "type": "number",
+        "value": 1.57079632679489
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},-1.5)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},-0.999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.13066238629156035
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.1306623862918075
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},-0.9999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1306623862918075
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.13066238629180746
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},1E10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1306623862918075
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.13066238629180754
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},\"0.1\")",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1306623862918075
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.13066238629180743
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "IRR"
+      },
+      "formula": "=IRR({-100,60,60},TRUE)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1306623862918077
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.13066238629180746
+      },
+      "reason": "financial-iteration"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(-134217727.9)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.8240740108670469
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COS"
+      },
+      "formula": "=COS(-134217727)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.2933884035556727
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TAN"
+      },
+      "formula": "=TAN(-134217728)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SIN"
+      },
+      "formula": "=SIN(134217728-1E-8)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.7634032384269718
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(-0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 2.0943951023931957
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.0471975511965976
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.0471975511965979
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOS"
+      },
+      "formula": "=ACOS(-0.99999999999)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 3.1415881814536535
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASIN"
+      },
+      "formula": "=ASIN(-1)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.5707963267948966
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOSH"
+      },
+      "formula": "=ACOSH(1.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.9624236501192069
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOSH"
+      },
+      "formula": "=ACOSH(1E154)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 355.291251501643
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOSH"
+      },
+      "formula": "=ACOSH(1E155)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(1E154)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 355.291251501643
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(1E155)",
+      "inputs": [],
+      "excel": {
+        "type": "error",
+        "error": "#NUM!"
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(-0.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.48121182505960347
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ASINH"
+      },
+      "formula": "=ASINH(2)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.4436354751788103
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATANH"
+      },
+      "formula": "=ATANH(0.3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.3095196042031118
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ATANH"
+      },
+      "formula": "=ATANH(-0.9)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -1.4722194895832204
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.34657359027997264
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(-1.5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.8047189562170501
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.8047189562170503
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.1003353477310756
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 0.10033534773107558
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "ACOTH"
+      },
+      "formula": "=ACOTH(1E10)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1e-10
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 9.999999999999999e-11
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TANH"
+      },
+      "formula": "=TANH(0.25)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.24491866240370913
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TANH"
+      },
+      "formula": "=TANH(-3)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": -0.9950547536867306
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": -0.9950547536867305
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "TANH"
+      },
+      "formula": "=TANH(1E-5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 9.999999999666666e-6
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 9.999999999666668e-6
+      },
+      "reason": "math-library"
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SINH"
+      },
+      "formula": "=SINH(0.25)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 0.2526123168081683
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "COSH"
+      },
+      "formula": "=COSH(0.25)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.0314130998795732
+      }
+    },
+    {
+      "subject": {
+        "kind": "function",
+        "name": "SINH"
+      },
+      "formula": "=SINH(1E-5)",
+      "inputs": [],
+      "excel": {
+        "type": "number",
+        "value": 1.0000000000166666e-5
+      },
+      "sheetwrite": {
+        "type": "number",
+        "value": 1.0000000000166668e-5
+      },
+      "reason": "math-library"
+    }
+  ]
+}
