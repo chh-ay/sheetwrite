@@ -86,24 +86,27 @@
   outline-offset: calc(-1 * var(--sheetwrite-focus-width));
 }
 
-/* The close button sits space-2 from the header's top and end: concentric. */
+/* The title starts on the body's inset; the close button sits the small
+   space from the header's top and end. On the panel's own surface, one
+   divider separates the header from the body. With no fill to mark it, the
+   title takes a dialog title's size and weight in the full text colour, so
+   it is the strongest text in the pane. */
 .sheetwrite-panel-header {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--sheetwrite-gap);
   padding: var(--sheetwrite-space-sm);
-  padding-inline-start: var(--sheetwrite-space-md);
+  padding-inline-start: var(--sheetwrite-space-inset);
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
-  background: var(--sheetwrite-toolbar-bg, var(--sheetwrite-color-surface-subtle));
-  color: var(--sheetwrite-toolbar-fg, var(--sheetwrite-color-text));
 }
 
 .sheetwrite-panel-title {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: var(--sheetwrite-text-subtitle);
+  color: var(--sheetwrite-color-text);
+  font-size: var(--sheetwrite-text-title);
   font-weight: var(--sheetwrite-weight-strong);
   overflow-wrap: anywhere;
 }
@@ -120,31 +123,27 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-group);
   min-height: 0;
-  padding: var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-inset);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  scroll-padding-block: var(--sheetwrite-space-md);
+  scroll-padding-block: var(--sheetwrite-space-inset);
 }
 
 .sheetwrite-panel-body > * {
   flex: none;
 }
 
-/* A section: a title over its parts. A line separates it from the one before. */
+/* A section: a title over its parts, the related space apart. The body's
+   group space, twice that, separates sections, with no line between. */
 .sheetwrite-panel-section,
 .sheetwrite-panel-form {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
   min-width: 0;
   margin: 0;
-}
-
-.sheetwrite-panel-section + .sheetwrite-panel-section {
-  padding-top: var(--sheetwrite-space-md);
-  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
 /* A panel's fields start at its edge, so its section headings do too; the
@@ -164,10 +163,9 @@
 
 .sheetwrite-explain-formula {
   display: block;
-  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
-  background: var(--sheetwrite-color-surface-subtle);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -232,11 +230,12 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
    is in the flow. */
 .sheetwrite-panel-body > .sheetwrite-panel-form > .sheetwrite-panel-actions:last-child {
   position: sticky;
-  bottom: calc(-1 * var(--sheetwrite-space-md));
+  bottom: calc(-1 * var(--sheetwrite-space-inset));
   z-index: var(--sheetwrite-z-overlay);
-  margin-inline: calc(-1 * var(--sheetwrite-space-md));
-  margin-block-end: calc(-1 * var(--sheetwrite-space-md));
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md) var(--sheetwrite-space-md);
+  margin-inline: calc(-1 * var(--sheetwrite-space-inset));
+  margin-block-end: calc(-1 * var(--sheetwrite-space-inset));
+  padding: var(--sheetwrite-space-related) var(--sheetwrite-space-inset)
+    var(--sheetwrite-space-inset);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background-color: var(--sheetwrite-color-surface);
 }
@@ -281,7 +280,7 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
 /* A list of cards: versions, changes, queries, relationships. */
 .sheetwrite-panel-list {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -351,12 +350,12 @@ button.sheetwrite-panel-card {
   margin: var(--sheetwrite-space-xs) 0 0;
 }
 
-/* An inline question before a step that needs a second click. */
+/* An inline question before a step that needs a second click: the selection
+   tint marks it, with no edge besides. */
 .sheetwrite-panel-confirm {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
-  padding: var(--sheetwrite-space-sm);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-accent);
+  gap: var(--sheetwrite-space-related);
+  padding: var(--sheetwrite-space-related);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   background: var(--sheetwrite-color-fill-selected);
 }
@@ -429,9 +428,9 @@ button.sheetwrite-panel-card {
 
 .sheetwrite-panel-series {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
   margin: 0;
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-related);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
 }
