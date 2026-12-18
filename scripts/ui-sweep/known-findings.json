@@ -16,17 +16,5 @@
     "check": "truncated-label",
     "element": "div.sheetwrite-row[role=option] \"Sunday, Monday, Tuesday, Wednesday, Thur\"",
     "why": "Custom Lists cuts a long list with an ellipsis in its one-line row, as Excel's box does; the whole list shows only once picked, in List entries."
-  },
-  {
-    "where": "*",
-    "check": "active-tab-cut",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Sales sheet\"",
-    "why": "At 320 px the active Sales tab shows 31 to 32 of the 35 px its name needs, cut by the status text beside it in the sheet tab row."
-  },
-  {
-    "where": "/showcases/collaboration/",
-    "check": "active-tab-cut",
-    "element": "button.sheetwrite-button.sheetwrite-tab[role=tab] \"Q3 sales forecast sheet\"",
-    "why": "At 320 px the active Q3 sales forecast tab shows 11 of the 56 px its first 8 characters need."
   }
 ]
