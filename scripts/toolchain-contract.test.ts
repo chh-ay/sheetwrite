@@ -6,7 +6,6 @@ import { brotliDecompressSync } from "node:zlib";
 import { parseWorkflowContract } from "./workflow-contract.js";
 import {
   CARGO_AUDIT_VERSION,
-  CARGO_LLVM_COV_VERSION,
   NODE_VERSION,
   NPM_VERSION,
   RUST_VERSION,
@@ -48,7 +47,6 @@ describe("contributor and CI toolchain contract", () => {
       WASM_TARGET,
       WASM_PACK_VERSION,
       CARGO_AUDIT_VERSION,
-      CARGO_LLVM_COV_VERSION,
     });
     // CI installs no tool by piping a download into a shell.
     expect(workflow).not.toMatch(/curl[^\n]*\|\s*(?:ba)?sh/);
