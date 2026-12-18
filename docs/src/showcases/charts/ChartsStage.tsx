@@ -107,7 +107,9 @@ export function ChartsStage(props: ChartsStageProps) {
                 id="charts-type"
                 label="Chart type"
                 onChange={(value) =>
-                  void action.run("Chart type", (current) => current.setType(value as ChartTypeId))
+                  void action.choose("Chart type", (current) =>
+                    current.setType(value as ChartTypeId),
+                  )
                 }
                 options={props.types}
                 value={snapshot().type}
@@ -148,7 +150,7 @@ export function ChartsStage(props: ChartsStageProps) {
                 id="charts-legend"
                 label="Legend"
                 onChange={(value) =>
-                  void action.run("Legend", (current) => current.setLegend(value as LegendId))
+                  void action.choose("Legend", (current) => current.setLegend(value as LegendId))
                 }
                 options={props.legends}
                 value={snapshot().legend}
