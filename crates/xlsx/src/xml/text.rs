@@ -18,7 +18,8 @@ const UNDERSCORE_UNIT: u16 = 0x5f;
 /// as `_x000D_`.
 #[inline]
 pub(crate) fn decode_text(raw: &[u8], target: &mut String) -> Result<(), XmlFault> {
-    if raw.iter().any(|byte| matches!(byte, b'&' | b'\r')) {
+    // Two word-at-a-time searches beat one byte-by-byte test for either.
+    if raw.contains(&b'&') || raw.contains(&b'\r') {
         decode_references(raw, target)
     } else {
         push_utf8(raw, target)
