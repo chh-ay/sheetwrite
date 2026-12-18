@@ -1,9 +1,22 @@
 // The strip a scroll blit leaves `paintFrame` to paint: grown past a seam
 // that cuts border strokes, and out to whole device pixels.
 
-import type { PaintDamage } from "./canvas-paint.js";
 import type { RenderLayout } from "./types/render.js";
 import type { VisibleWindowView } from "./types/store.js";
+
+/** A rectangle of the canvas to paint, in CSS pixels. */
+export interface PaintDamage {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /**
+   * The side of a scroll blit's exposed strip that meets the shifted pixels.
+   * A border on a cell edge at that seam is a stroke the shift cut in half,
+   * so a frame with borders grows the strip past it (`grown_strip`).
+   */
+  seam?: "left" | "right" | "top" | "bottom";
+}
 
 /**
  * How far a border stroke reaches past the cell edge it is drawn on: half of

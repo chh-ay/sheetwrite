@@ -14,7 +14,7 @@ import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layo
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, isDateOutOfRange, numberFormatColor } from "./number-format.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
-import { scrollStrip } from "./scroll-strip.js";
+import { type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
@@ -880,19 +880,6 @@ function text_on_fill(
     cache.set(fill, color);
   }
   return color;
-}
-
-export interface PaintDamage {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  /**
-   * The side of a scroll blit's exposed strip that meets the shifted pixels.
-   * A border on a cell edge at that seam is a stroke the shift cut in half,
-   * so a frame with borders grows the strip past it (`grown_strip`).
-   */
-  seam?: "left" | "right" | "top" | "bottom";
 }
 
 /** Whether `value` is an empty cell, through which text spills. */
