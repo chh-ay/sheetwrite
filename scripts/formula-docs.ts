@@ -7,7 +7,7 @@ import {
   UNSUPPORTED_FORMULA_GROUPS,
 } from "../docs/src/lib/formula-overview.js";
 import { SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "../docs/src/lib/inline-code.js";
-import type { ConformanceCase } from "./conformance/types.js";
+import type { ConformanceCase, ExcelAgreementCounts } from "./conformance/types.js";
 import { html } from "./evidence-format.js";
 import { validateFormulaContractRepository } from "./formula-contract.js";
 import { functionSlug, renderFunctionPage } from "./formula-function-pages.js";
@@ -937,6 +937,7 @@ function unsupported_examples(value: unknown): Map<string, string> {
 export function renderExcelCoveragePage(
   inventoryValue: unknown,
   catalogValue: unknown,
+  excelAgreement: ExcelAgreementCounts,
 ): FormulaReferencePage {
   const inventory = object(inventoryValue, "formula inventory");
   const functions = parse_functions(inventory.functions);
@@ -968,6 +969,10 @@ export function renderExcelCoveragePage(
       `This table covers **${seen.size} distinct Excel function names** from [Microsoft's category catalog](${string(catalog.source, "Excel catalog source")}), updated ${string(catalog.sourceUpdated, "Excel catalog sourceUpdated")} and retrieved ${string(catalog.retrievedOn, "Excel catalog retrievedOn")}. It includes compatibility names and add-in functions. It is a pinned catalog, not a claim to cover functions Microsoft adds after that date.`,
       "",
       `Sheetwrite has **${summary.supported} supported**, **${summary.partial} partly supported**, and **${summary.missing} not supported** names in this catalog. Aliases count as separate Excel names. Functions outside the catalog remain in the [function contract](${FORMULA_FUNCTIONS_ROUTE}).`,
+      "",
+      "## Results recorded from Excel",
+      "",
+      `Excel desktop calculated ${(excelAgreement.identical + excelAgreement.close + excelAgreement.different).toLocaleString("en")} formula checks of the [compatibility test set](/docs/reference/compatibility-results/), and each result is kept as the exact number Excel saved. Sheetwrite's result is **identical to the last bit in ${excelAgreement.identical.toLocaleString("en")}**, **within ${excelAgreement.closeUlps} units in the last place in ${excelAgreement.close.toLocaleString("en")}**, and **different in ${excelAgreement.different.toLocaleString("en")}**. Each function's page lists its known differences from Excel.`,
       "",
       "## How to read the table",
       "",
