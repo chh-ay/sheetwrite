@@ -9,7 +9,6 @@ import type {
   ChartSeries,
   ChartSource,
   DocumentValidationResult,
-  SheetPicture,
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -45,22 +44,11 @@ import {
   readShape,
   readText,
 } from "./chart-format-xml.js";
-import { CHART_NAMESPACES, elementXml } from "./chart-xml.js";
+import { CHART_NAMESPACES } from "./chart-xml.js";
 import { MAX_COLUMNS, MAX_ROWS, readDrawingAnchor } from "./drawing-anchor.js";
-import {
-  type OpcPackage,
-  type OpcRelationship,
-  relationshipsPart,
-  relationshipsXml,
-  relationshipTypeMatches,
-} from "./opc.js";
-import { isPictureAnchor, type PictureReadState, readPicture } from "./picture-read.js";
-import {
-  checkAbort,
-  emitWarning,
-  validateCodecSnapshot,
-  type XlsxCodecContext,
-} from "./resources.js";
+import type { DrawingReader, DrawingReadInput } from "./drawing-read.js";
+import type { OpcPackage } from "./opc.js";
+import { validateCodecSnapshot, type XlsxCodecContext } from "./resources.js";
 import {
   decodeXstring,
   parseXml,
@@ -86,18 +74,16 @@ const LEGACY_STYLE_OFFSET = 100;
 /** ECMA-376's `c:style` runs from 1 to 48. */
 const MAX_LEGACY_STYLE = 48;
 
-export interface ChartReadResult {
-  /** Chart and drawing parts owned by `Sheet.charts`, so preservation skips them. */
-  readonly modelled: ReadonlySet<string>;
-  /** Drawing parts reduced to the anchors of charts the model cannot hold. */
-  readonly replacements: ReadonlyMap<string, Uint8Array>;
-}
-
-export interface ChartReadInput {
-  readonly snapshot: WorkbookSnapshot;
-  readonly sheetParts: readonly string[];
-  readonly metadata: WorkbookSnapshot | undefined;
-  readonly extendSheet: (sheet: SheetSnapshot, row: number, col: number) => void;
+/** A graphic frame of a worksheet drawing that shows chart part `part`. */
+interface ChartFrame {
+  readonly anchor: XmlElement;
+  readonly part: string;
+  readonly sheet: SheetSnapshot;
+  readonly sheetNumber: number;
+  /** The charts read for the sheet so far. */
+  readonly charts: readonly ChartDefinition[];
+  /** The sidecar's charts of the sheet by ID that no frame has matched yet. */
+  readonly authored: ReadonlyMap<string, ChartDefinition>;
 }
 
 function value_of(element: XmlElement | undefined, name: string): string | undefined {
@@ -587,7 +573,7 @@ function admit_chart(
   candidate: ChartDefinition | undefined,
   sheet: SheetSnapshot,
   imported: readonly ChartDefinition[],
-  { snapshot, extendSheet: extend_sheet }: ChartReadInput,
+  { snapshot, extendSheet: extend_sheet }: DrawingReadInput,
   context: XlsxCodecContext,
 ): { chart?: ChartDefinition; atLimit: boolean } {
   if (candidate === undefined) return { atLimit: false };
@@ -631,23 +617,6 @@ function admit_chart(
   candidates.push(candidate);
   const chart = checked.value.sheets.find((entry) => entry.id === sheet.id)?.charts?.at(-1);
   return { ...(chart ? { chart } : {}), atLimit: is_full(validateCodecSnapshot(probe, context)) };
-}
-
-function chart_relationship(
-  anchor: XmlElement,
-  relationships: readonly OpcRelationship[],
-): OpcRelationship | undefined {
-  const chart = descendants(anchor, "chart").find((node) => xmlAttribute(node, "id") !== undefined);
-  const id = chart && xmlAttribute(chart, "id");
-  return relationships.find(
-    (entry) => entry.id === id && !entry.external && relationshipTypeMatches(entry.type, "chart"),
-  );
-}
-
-interface DrawingRead {
-  readonly charts: ChartDefinition[];
-  readonly pictures: SheetPicture[];
-  readonly retained: XmlElement[];
 }
 
 /** Native anchors may differ from the authored pixels by DrawingML rounding (LibreOffice uses 1/100 mm). */
@@ -763,221 +732,37 @@ async function read_styles(
   };
 }
 
-interface DrawingReader {
-  readonly packageFile: OpcPackage;
-  readonly input: ChartReadInput;
-  readonly context: XlsxCodecContext;
-  /** Receives every chart and image part that became a Sheetwrite chart or picture. */
-  readonly modelled: Set<string>;
-  /** The images the pictures read so far show. */
-  readonly pictures: PictureReadState;
-}
-
-async function read_drawing(
-  { packageFile: package_file, input, context, modelled, pictures: state }: DrawingReader,
-  drawing_part: string,
-  sheet: SheetSnapshot,
-  sheet_number: number,
-): Promise<DrawingRead & { root: XmlElement; relationships: readonly OpcRelationship[] }> {
-  const relationships = package_file.relationships(drawing_part);
-  const root = parseXml(await package_file.readBytes(drawing_part), drawing_part, context);
-  const charts: ChartDefinition[] = [...(sheet.charts ?? [])];
-  const pictures: SheetPicture[] = [...(sheet.pictures ?? [])];
-  let kept_picture = false;
-  const retained: XmlElement[] = [];
-  const read_targets = new Set<string>();
-  const retained_targets = new Set<string>();
-  let at_limit = false;
-  // Sheetwrite names each chart frame with its chart ID, so the sidecar matches by name.
-  const sidecar = new Map(
-    (input.metadata?.sheets.find((entry) => entry.id === sheet.id)?.charts ?? []).map((chart) => [
-      chart.id,
-      chart,
-    ]),
-  );
-
-  for (const anchor_node of root.children) {
-    checkAbort(context);
-    if (isPictureAnchor(anchor_node)) {
-      const read = await readPicture(
-        package_file,
-        relationships,
-        anchor_node,
-        sheet,
-        sheet_number,
-        pictures.length,
-        state,
-        input.extendSheet,
-      );
-      if (read) {
-        pictures.push(read.picture);
-        for (const target of read.targets) modelled.add(target);
-      } else {
-        retained.push(anchor_node);
-        kept_picture = true;
-      }
-      continue;
-    }
-    const relationship = chart_relationship(anchor_node, relationships);
-    let chart: ChartDefinition | undefined;
-    if (relationship && !read_targets.has(relationship.target) && !at_limit) {
-      read_targets.add(relationship.target);
-      const anchor = readDrawingAnchor(anchor_node, sheet);
-      const chart_root = parseXml(
-        await package_file.readBytes(relationship.target),
-        relationship.target,
-        context,
-      );
-      const frame = descendants(anchor_node, "cNvPr")[0];
-      const authored = sidecar.get((frame && xmlAttribute(frame, "name")) ?? "");
-      const id = authored?.id ?? `xlsx-chart-${sheet_number}-${charts.length + 1}`;
-      const candidate =
-        anchor && xmlRootMatches(chart_root, "chartSpace", CHART_NAMESPACES)
-          ? read_definition(
-              chart_root,
-              anchor,
-              id,
-              input.snapshot,
-              authored,
-              await read_styles(package_file, relationship.target, context),
-            )
-          : undefined;
-      if (candidate && authored) reconcile_authored(candidate, authored);
-      const admitted = admit_chart(candidate, sheet, charts, input, context);
-      chart = admitted.chart;
-      at_limit = admitted.atLimit;
-    }
-    if (!chart || !relationship) {
-      retained.push(anchor_node);
-      // One warning per chart part: repeated frames must not flood the host.
-      if (relationship && !retained_targets.has(relationship.target)) {
-        retained_targets.add(relationship.target);
-        emitWarning(context, {
-          code: "unsupported-feature",
-          message:
-            "Chart has no Sheetwrite chart equivalent, so it is not editable; opaque-part preservation keeps its original parts",
-          part: relationship.target,
-          sheet: sheet.name,
-        });
-      }
-      continue;
-    }
-
-    // One authored chart maps to one frame, so a copied frame name gets a new ID.
-    sidecar.delete(chart.id);
-    charts.push(chart);
-    modelled.add(relationship.target);
-  }
-  if (kept_picture) {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message:
-        "A linked, cropped, turned or grouped picture, or one in a format Sheetwrite does not show, is not editable; opaque-part preservation keeps its original parts",
-      part: drawing_part,
-      sheet: sheet.name,
-    });
-  }
-  // A kept anchor still points at its parts, even when another anchor that
-  // shows the same part became editable: a repeated chart frame, a cropped
-  // copy of a picture. Keep those parts and relationships.
-  const kept_ids = new Set<string>();
-  for (const anchor of retained) referenced_ids(anchor, kept_ids);
-  for (const entry of relationships) {
-    if (kept_ids.has(entry.id)) modelled.delete(entry.target);
-  }
-  return { charts, pictures, retained, root, relationships };
-}
-
-/** The relationship ids an element and its children name, in `r:id`, `r:embed` and `r:link`. */
-function referenced_ids(element: XmlElement, ids: Set<string>): void {
-  for (const name in element.attributes) {
-    const local = xmlLocalName(name);
-    if (name.includes(":") && (local === "id" || local === "embed" || local === "link")) {
-      const value = element.attributes[name];
-      if (value !== undefined) ids.add(value);
-    }
-  }
-  for (const child of element.children) referenced_ids(child, ids);
-}
-
 /**
- * Map native chart parts to `Sheet.charts`, and pictures to `Sheet.pictures`
- * with their images in `Workbook.media`. Only sheets with a drawing that
- * points at a chart or an image parse any drawing XML, so workbooks without
- * them pay one relationship scan per sheet.
+ * The chart of `frame` when the model can hold it, and whether its sheet
+ * then holds as many charts as the model allows.
  */
-export async function readCharts(
-  packageFile: OpcPackage,
-  input: ChartReadInput,
-  context: XlsxCodecContext,
-): Promise<ChartReadResult> {
-  const reader: DrawingReader = {
-    packageFile,
-    input,
-    context,
-    modelled: new Set(),
-    pictures: { media: new Map() },
-  };
-  const { modelled } = reader;
-  const replacements = new Map<string, Uint8Array>();
-
-  for (const [index, sheet] of input.snapshot.sheets.entries()) {
-    const sheet_part = input.sheetParts[index];
-    if (sheet_part === undefined) continue;
-
-    const drawings = packageFile
-      .relationships(sheet_part)
-      .filter((entry) => !entry.external && relationshipTypeMatches(entry.type, "drawing"));
-    // A dashboard's charts come from metadata; the export writes its drawing again.
-    if (sheet.kind === "dashboard") {
-      for (const drawing of drawings) {
-        modelled.add(drawing.target);
-        for (const entry of packageFile.relationships(drawing.target)) {
-          if (!entry.external) modelled.add(entry.target);
-        }
-      }
-      continue;
-    }
-    for (const drawing of drawings) {
-      if (
-        !packageFile
-          .relationships(drawing.target)
-          .some(
-            (entry) =>
-              relationshipTypeMatches(entry.type, "chart") ||
-              relationshipTypeMatches(entry.type, "image"),
-          )
-      )
-        continue;
-
-      const read = await read_drawing(reader, drawing.target, sheet, index + 1);
-      // Earlier drawings may already fill the sheet's charts and pictures;
-      // untouched drawings keep their bytes.
-      if (
-        read.charts.length === (sheet.charts?.length ?? 0) &&
-        read.pictures.length === (sheet.pictures?.length ?? 0)
-      ) {
-        continue;
-      }
-      if (read.charts.length > 0) sheet.charts = read.charts;
-      if (read.pictures.length > 0) sheet.pictures = read.pictures;
-      if (read.retained.length === 0) {
-        modelled.add(drawing.target);
-        continue;
-      }
-
-      // Kept anchors still need their own drawing; the modelled charts leave it.
-      replacements.set(
-        drawing.target,
-        new TextEncoder().encode(elementXml({ ...read.root, children: read.retained })),
-      );
-      const kept = read.relationships
-        .filter((entry) => !modelled.has(entry.target))
-        .map((entry) => ({ ...entry, target: entry.external ? entry.target : `/${entry.target}` }));
-      replacements.set(relationshipsPart(drawing.target), relationshipsXml(kept, context));
-    }
-  }
-  const { media } = reader.pictures;
-  if (media.size > 0) input.snapshot.workbook.media = [...media.values()];
-  return { modelled, replacements };
+export async function readChartFrame(
+  { packageFile: package_file, input, context }: DrawingReader,
+  {
+    anchor: anchor_node,
+    part,
+    sheet,
+    sheetNumber: sheet_number,
+    charts,
+    authored: sidecar,
+  }: ChartFrame,
+): Promise<{ chart?: ChartDefinition; atLimit: boolean }> {
+  const anchor = readDrawingAnchor(anchor_node, sheet);
+  const chart_root = parseXml(await package_file.readBytes(part), part, context);
+  const frame = descendants(anchor_node, "cNvPr")[0];
+  const authored = sidecar.get((frame && xmlAttribute(frame, "name")) ?? "");
+  const id = authored?.id ?? `xlsx-chart-${sheet_number}-${charts.length + 1}`;
+  const candidate =
+    anchor && xmlRootMatches(chart_root, "chartSpace", CHART_NAMESPACES)
+      ? read_definition(
+          chart_root,
+          anchor,
+          id,
+          input.snapshot,
+          authored,
+          await read_styles(package_file, part, context),
+        )
+      : undefined;
+  if (candidate && authored) reconcile_authored(candidate, authored);
+  return admit_chart(candidate, sheet, charts, input, context);
 }

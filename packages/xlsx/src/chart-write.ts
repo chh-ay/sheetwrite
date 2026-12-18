@@ -51,10 +51,10 @@ import {
   CHART_CONTENT,
   CHART_NS,
   CHART_REL,
-  DRAWING_CONTENT,
   EMU_PER_PIXEL,
   SPREADSHEET_DRAWING_NS,
 } from "./chart-xml.js";
+import { type DrawingObject, freePartName } from "./drawing-write.js";
 import { DRAWINGML_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type ContentTypeOverride, relationshipsPart, relationshipsXml } from "./opc.js";
 import type { XlsxCodecContext } from "./resources.js";
@@ -91,23 +91,6 @@ function date_axis(chart: ChartDefinition, view: ChartView | undefined): boolean
     numberFormatDateKind(format) === "date" &&
     source.categories.every((category) => typeof category === "number")
   );
-}
-
-/** A part a drawing object refers to: its relationship type and absolute target. */
-interface DrawingTarget {
-  readonly type: string;
-  readonly target: string;
-}
-
-/** One object to place in a worksheet drawing: a picture, a chart, or a slicer or timeline shape. */
-export interface DrawingObject {
-  /** The parts the anchor refers to; a slicer shape names its view, not a part, and has none. */
-  readonly targets: readonly DrawingTarget[];
-  /**
-   * A self-contained anchor element, with its own namespace declarations.
-   * `relationshipIds` name `targets`, in their order.
-   */
-  anchorXml(objectId: number, relationshipIds: readonly string[]): string;
 }
 
 export interface SheetCharts {
@@ -641,13 +624,6 @@ function anchor_xml(chart: ChartDefinition, object_id: number, relationship_id: 
   return `<xdr:oneCellAnchor xmlns:xdr="${SPREADSHEET_DRAWING_NS}" xmlns:a="${DRAWINGML_NS}" xmlns:c="${CHART_NS}" xmlns:r="${RELATIONSHIPS_NS}">${from}<xdr:ext cx="${emu(anchor.width)}" cy="${emu(anchor.height)}"/>${frame}<xdr:clientData/></xdr:oneCellAnchor>`;
 }
 
-/** `${stem}.xml`, or `${stem}-2.xml` and so on when a kept part already has the name. */
-export function freePartName(stem: string, used: ReadonlySet<string>): string {
-  let name = `${stem}.xml`;
-  for (let suffix = 2; used.has(name.toLowerCase()); suffix++) name = `${stem}-${suffix}.xml`;
-  return name;
-}
-
 /** Chart parts of one worksheet, or undefined when it has no charts. */
 export function writeCharts(
   snapshot: WorkbookSnapshot,
@@ -708,34 +684,4 @@ export function writeCharts(
     });
   }
   return { parts, overrides, charts };
-}
-
-/** A new worksheet drawing that holds only Sheetwrite's pictures, charts and slicer shapes. */
-export function drawingParts(
-  part: string,
-  objects: readonly DrawingObject[],
-  context: XlsxCodecContext,
-): { parts: ZipPart[]; override: ContentTypeOverride } {
-  const xml = new XmlBuffer(context);
-  xml.append(
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="${SPREADSHEET_DRAWING_NS}">`,
-  );
-  const relationships: { id: string; type: string; target: string }[] = [];
-  for (const [index, object] of objects.entries()) {
-    const ids = object.targets.map(({ type, target }) => {
-      const id = `rId${relationships.length + 1}`;
-      relationships.push({ id, type, target });
-      return id;
-    });
-    xml.append(object.anchorXml(index + 1, ids));
-  }
-  xml.append("</xdr:wsDr>");
-
-  return {
-    parts: [
-      { name: part, data: xml.finish() },
-      { name: relationshipsPart(part), data: relationshipsXml(relationships, context) },
-    ],
-    override: { part, contentType: DRAWING_CONTENT },
-  };
 }

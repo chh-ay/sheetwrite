@@ -139,11 +139,11 @@ The component starts Sheetwrite in the browser once it mounts. When a SvelteKit 
 | Edge | 140 | September 2025 |
 | Firefox, on desktop and Android | 133 | November 2024 |
 | Safari, on macOS and iOS | 18.2 | December 2024 |
-| Node | 26 | May 2026 |
+| Node | 26.15.1 | December 2026 |
 
 <Note>
 
-Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 26 is the long-term support line Sheetwrite is tested on; Node 25 is past its end of life and not supported. Bun is supported from 1.4.5, the version Sheetwrite is tested on.
+Chrome and Firefox on iOS use Safari's engine, so they need iOS 18.2 too. Node 26 is the long-term support line Sheetwrite is tested on, from 26.15.1: every earlier Node 26 has a critical flaw in `JSON.parse` ([CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)), so a server that parses JSON from its users can be crashed or taken over. Node 25 is past its end of life and not supported. Bun is supported from 1.4.5, the version Sheetwrite is tested on.
 
 </Note>
 
