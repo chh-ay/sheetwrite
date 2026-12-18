@@ -7,6 +7,7 @@
 // options (pivot-update.ts).
 
 import { scanColumnValues } from "../data-window-reads.js";
+import type { DialogTabs } from "../dialog-fields.js";
 import type { DialogCode } from "../dialog-host.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
@@ -98,25 +99,23 @@ export async function openValueFieldSettings(
       pivot,
     );
 
-  const body = h("div", "sheetwrite-dialog-section");
+  const fields = h("div", "sheetwrite-dialog-section");
   const source =
     "field" in value ? pivotFieldName(pivot, headers, value.field) : measures(value.measure);
-  body.append(source_line("Source Name", source));
+  fields.append(source_line("Source Name", source));
   const name = ui.dialogTextBox(
     draft?.caption ?? valueCaption(value, headers, measures, pivot),
     MAX_PIVOT_NAME,
   ) as HTMLInputElement;
   name.spellcheck = false;
-  body.append(ui.dialogField("Custom Name", name));
+  fields.append(ui.dialogField("Custom Name", name));
 
   let aggregation: PivotAggregation | undefined =
     draft?.aggregation ?? ("field" in value ? value.aggregation : undefined);
   let show_values = (): PivotShowValues | null | undefined => undefined;
+  let tabs: DialogTabs | null = null;
   if ("field" in value) {
-    const tabs = ui.dialogTabs(
-      `sheetwrite-value-field-${sheet}-${id}-${index}`,
-      VALUE_FIELD_SETTINGS,
-    );
+    tabs = ui.dialogTabs(`sheetwrite-value-field-${sheet}-${id}-${index}`, VALUE_FIELD_SETTINGS);
     const intro = h(
       "p",
       "sheetwrite-dialog-note",
@@ -144,11 +143,10 @@ export async function openValueFieldSettings(
       headers,
       shown ?? null,
     );
-    body.append(tabs.list, ...tabs.panels);
     tabs.show(0);
   }
   const status = status_line();
-  body.append(status);
+  const body = settings_body(fields, tabs, status);
 
   let number_format = draft === undefined ? value.numberFormat : draft.numberFormat;
   const settings = (): ValueFieldSettings => {
@@ -330,11 +328,11 @@ export async function openFieldSettings(
   const source = pivotFieldName(pivot, headers, field);
   const key = `sheetwrite-field-settings-${sheet}-${id}-${field}`;
 
-  const body = h("div", "sheetwrite-dialog-section");
-  body.append(source_line("Source Name", source));
+  const fields = h("div", "sheetwrite-dialog-section");
+  fields.append(source_line("Source Name", source));
   const name = ui.dialogTextBox(current.name ?? source, MAX_PIVOT_NAME) as HTMLInputElement;
   name.spellcheck = false;
-  body.append(ui.dialogField("Custom Name", name));
+  fields.append(ui.dialogField("Custom Name", name));
 
   const tabs = ui.dialogTabs(key, FIELD_SETTINGS);
   const subtotals = ui.dialogRadios(
@@ -382,10 +380,9 @@ export async function openFieldSettings(
   tabs
     .add("Layout & Print")
     .append(form.group, repeat.wrapper, blank.wrapper, group("Print", [page_break.wrapper]));
-  body.append(tabs.list, ...tabs.panels);
-  tabs.show(0);
   const status = status_line();
-  body.append(status);
+  const body = settings_body(fields, tabs, status);
+  tabs.show(0);
 
   const measures = measure_name(grid);
   const dialog = ui.openDialog(context.host, {
@@ -422,6 +419,25 @@ export async function openFieldSettings(
       pageBreakAfter: page_break.input.checked,
     }),
     FIELD_SETTINGS,
+  );
+}
+
+/**
+ * A settings dialog's body as the other tabbed dialogs lay theirs out: its
+ * name fields, then a group apart its tabs, each panel the related space
+ * under the strip, and the status line under the panel.
+ */
+function settings_body(
+  fields: HTMLElement,
+  tabs: DialogTabs | null,
+  status: HTMLElement,
+): HTMLElement {
+  const tabbed = tabs === null ? [] : [tabs.list, ...tabs.panels];
+  return h(
+    "div",
+    "sheetwrite-pivot-dialog-body",
+    fields,
+    h("div", "sheetwrite-dialog-section", ...tabbed, status),
   );
 }
 
@@ -464,10 +480,9 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
   const { pivot } = context;
   const ui = context.host.code;
 
-  const body = h("div", "sheetwrite-dialog-section");
   const name = ui.dialogTextBox(pivot.name, MAX_PIVOT_NAME) as HTMLInputElement;
   name.spellcheck = false;
-  body.append(ui.dialogField("PivotTable Name", name));
+  const fields = h("div", "sheetwrite-dialog-section", ui.dialogField("PivotTable Name", name));
 
   const tabs = ui.dialogTabs(`sheetwrite-pivot-options-${sheet}-${id}`, PIVOT_OPTIONS);
   const layout = tabs.add("Layout & Format");
@@ -503,10 +518,9 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
   tabs.add("Display").append(group("Display", [captions.wrapper]));
   const details = ui.dialogCheckbox("Enable show details", pivot.enableShowDetails !== false);
   tabs.add("Data").append(group("PivotTable Data", [details.wrapper]));
-  body.append(tabs.list, ...tabs.panels);
-  tabs.show(0);
   const status = status_line();
-  body.append(status);
+  const body = settings_body(fields, tabs, status);
+  tabs.show(0);
 
   const indent_value = (): number | null => {
     const value = Number(indent.value.trim());
