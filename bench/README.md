@@ -875,10 +875,12 @@ engine loads while the page builds its data, then `createGrid`.
 - **First frame with values.** A `ResizeObserver` callback runs in every frame
   after layout, just before paint, and checks what that frame shows. For
   Handsontable, the first row's Task cell holds its text and is visible. For
-  Sheetwrite, the grid canvas has text pixels in its body rows and the loading
-  skeleton has started to fade out; neither the skeleton nor a ready callback
-  counts. The skeleton then fades for 150 ms; "loading cover gone" is the frame
-  after it leaves the page.
+  Sheetwrite, the grid canvas has text pixels in its body rows and no loading
+  skeleton covers it; neither the skeleton nor a ready callback counts.
+  "Loading cover gone" is the first frame after the skeleton left the page.
+- **Layout shift.** The page's layout shift score, as Core Web Vitals counts
+  it, from navigation until the page settles: whether anything on the page
+  moved while the grid replaced its skeleton and filled its tab bar.
 - **Bytes.** Resource Timing gives the transferred (compressed) and decoded size
   of every file, by kind (JS, WASM, CSS), and which ones arrived before the
   first frame with values.
