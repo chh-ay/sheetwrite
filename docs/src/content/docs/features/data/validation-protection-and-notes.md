@@ -117,7 +117,7 @@ The resolver answers once for each protected range an operation touches. A paste
 - It reports one protection issue for each run of rows that one range denies. The issue's `range` holds the denied cells. When two ranges deny the same row, each reports its own issue.
 - Undo and redo restore and write those rows only.
 - Validation warnings stay for the rows that are written.
-- Under the atomic policy, one denied row still refuses the whole transaction.
+- Under the atomic policy, one denied row refuses the whole transaction.
 
 ```ts compile title="Lock rows by their content"
 import type { ProtectionResolver } from "@sheetwrite/core";
@@ -132,7 +132,7 @@ export const lockedRows: ProtectionResolver = ({ operation }) => {
 };
 ```
 
-Only a value write (`setBlock`, `setRange`) or a clear (`clearRange`) can be retried. For any other operation, `"retry-rows"` is `"deny"`. It is also `"deny"` when another protected range denies the operation, or when the operation has a validation error or writes into a pivot table's output. Those refuse the whole operation, as before. A paste, a fill, undo and redo skip the store's validation, so for them only protection and pivot output can refuse a row. A row answer other than `"allow"` is `"deny"`.
+Only a value write (`setBlock`, `setRange`) or a clear (`clearRange`) can be retried. For any other operation, `"retry-rows"` is `"deny"`. It is also `"deny"` when another protected range denies the operation, or when the operation has a validation error or writes into a pivot table's output. Those refuse the whole operation. A paste, a fill, undo and redo skip the store's validation, so for them only protection and pivot output can refuse a row. A row answer other than `"allow"` is `"deny"`.
 
 ## Notes
 

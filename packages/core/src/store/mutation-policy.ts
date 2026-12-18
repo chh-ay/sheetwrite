@@ -200,7 +200,7 @@ export class StoreMutationPolicy {
       }
 
       // Only a refusal that comes from "retry-rows" answers alone can be
-      // narrowed to rows; any other error refuses the operation as before.
+      // narrowed to rows; any other error refuses the whole operation.
       if (
         resolver &&
         retry_ranges.length > 0 &&

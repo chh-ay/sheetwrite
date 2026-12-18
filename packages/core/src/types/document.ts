@@ -531,7 +531,7 @@ export interface ProtectionRequest {
  *   one request per row the write changes inside the range, with that row's
  *   slice as `operation`, and treats any answer other than `"allow"` as
  *   `"deny"`. It writes the rows that every protected range allows and reports
- *   each run of denied rows. Under the `"atomic"` policy a denied row still
+ *   each run of denied rows. Under the `"atomic"` policy a denied row
  *   refuses the whole transaction. For any other operation, or when another
  *   range or a validation or pivot error refuses the operation,
  *   `"retry-rows"` is `"deny"`.
