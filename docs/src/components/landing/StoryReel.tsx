@@ -131,6 +131,11 @@ export function StoryReel() {
       <div
         aria-label="Stories"
         class="sw-reel__tabs"
+        // The reel hydrates when it scrolls into view, so until then nothing
+        // measures the row: it starts marked as hiding tabs at its end, which
+        // is how a phone first shows it, and lib/sideways-rail.ts corrects the
+        // mark once it watches.
+        data-more="end"
         onKeyDown={(event) => onTabListKey(event, STORY_IDS, active(), select, story_tab_id)}
         ref={(element) => {
           tab_list = element;

@@ -524,30 +524,33 @@ details[open] > summary > .sw-disclosure-icon {
     transparent
   );
 }
-/* The same for a row of tabs that scrolls sideways on a phone:
-   lib/sideways-rail.ts marks the end that hides tabs. */
-.sw-reel__tabs[data-more="end"] {
-  mask-image: linear-gradient(
-    to right,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
-    transparent
-  );
-}
-.sw-reel__tabs[data-more="start"] {
-  mask-image: linear-gradient(
-    to left,
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
-    transparent
-  );
-}
-.sw-reel__tabs[data-more="start end"] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    var(--sw-mask-opaque) var(--sw-space-10),
-    var(--sw-mask-opaque) calc(100% - var(--sw-space-10)),
-    transparent
-  );
+/* The same for the story reel's row of tabs, which scrolls sideways only
+   on a phone (story-reel.css): lib/sideways-rail.ts marks the end that hides
+   tabs. Wider, the tabs share the row and nothing fades. */
+@media (max-width: 32rem) {
+  .sw-reel__tabs[data-more="end"] {
+    mask-image: linear-gradient(
+      to right,
+      var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+      transparent
+    );
+  }
+  .sw-reel__tabs[data-more="start"] {
+    mask-image: linear-gradient(
+      to left,
+      var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+      transparent
+    );
+  }
+  .sw-reel__tabs[data-more="start end"] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--sw-mask-opaque) var(--sw-space-12),
+      var(--sw-mask-opaque) calc(100% - var(--sw-space-12)),
+      transparent
+    );
+  }
 }
 .sw-toc li[data-depth="1"],
 .sw-toc-inline li[data-depth="1"] {
