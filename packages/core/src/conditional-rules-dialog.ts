@@ -15,6 +15,8 @@ import type { DialogSurface } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { DialogCodeLoads } from "./grid-dialogs.js";
+import type { IconName } from "./icons/icon-names.js";
+import { iconNode } from "./icons/resolve.js";
 import { nestedDialogHost } from "./nested-dialog-host.js";
 import { formatRangeText, parseRangeText, type RangeTextSheet } from "./panels/range-text.js";
 import { rangesIntersect } from "./store/ranges.js";
@@ -368,7 +370,7 @@ function values_style(when: ConditionalFormatPredicate): string {
 
 /** Format all cells based on their values: 2- and 3-Color Scale, Data Bar, Icon Sets. */
 function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): TypePanel {
-  const element = h("div");
+  const element = h("div", "sheetwrite-dialog-section");
   const style = list(
     [
       ["scale2", "2-Color Scale"],
@@ -379,7 +381,7 @@ function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): T
     values_style(start),
     "Format Style",
   );
-  const fields = h("div");
+  const fields = h("div", "sheetwrite-dialog-section");
   element.append(row(ui.dialogs.dialogField("Format Style", style)), fields);
   let read: () => ConditionalFormatPredicate | string = () => start;
 
@@ -599,7 +601,7 @@ function contain_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): 
       break;
   }
 
-  const element = h("div");
+  const element = h("div", "sheetwrite-dialog-section");
   const what = list(
     [
       ["cellValue", "Cell Value"],
@@ -882,8 +884,14 @@ async function rule_editor(
     error.textContent = "";
     refresh_preview();
   }
+  // The heading belongs to the fields under it: they share a section, the
+  // group space from the rule types above.
   const heading = h("p", "sheetwrite-dialog-heading", "Edit the Rule Description:");
-  body.append(types.element, heading, description, preview, error);
+  body.append(
+    types.element,
+    h("div", "sheetwrite-dialog-section", heading, description, preview),
+    error,
+  );
   show();
   // Text boxes send `input` on each key; a checkbox may send only `change`.
   description.addEventListener("input", refresh_preview);
@@ -1035,8 +1043,20 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
   const edit_rule = button("Edit Rule…");
   const delete_rule = button("Delete Rule");
   const duplicate_rule = button("Duplicate Rule");
-  const move_up = button("Move Up");
-  const move_down = button("Move Down");
+  // Excel's Move Up and Move Down are arrow buttons; with their words the
+  // row no longer fits a 560 px dialog.
+  const arrow_button = (label: string, icon: IconName): HTMLButtonElement =>
+    h(
+      "button",
+      { type: "button", class: "sheetwrite-icon-button", "aria-label": label, title: label },
+      h(
+        "span",
+        { class: "sheetwrite-icon-slot", "aria-hidden": "true" },
+        iconNode(icon, context.host.icons()),
+      ),
+    );
+  const move_up = arrow_button("Move Up", "moveUp");
+  const move_down = arrow_button("Move Down", "moveDown");
   const table = h("div", {
     class: "sheetwrite-rules-table",
     role: "grid",

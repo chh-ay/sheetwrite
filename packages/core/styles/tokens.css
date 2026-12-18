@@ -373,7 +373,8 @@
 
   --sheetwrite-width-sm: 18em;
   --sheetwrite-width-md: 32em;
-  --sheetwrite-width-lg: 44em;
+  /* The widest dialog: 559 px at a 13 px body, so none passes 560. */
+  --sheetwrite-width-lg: 43em;
 }
 
 /* The dark theme needs stronger mixes for a state to show on a near-black

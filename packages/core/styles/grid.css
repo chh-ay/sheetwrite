@@ -1138,11 +1138,13 @@
   --sheetwrite-dialog-width: var(--sheetwrite-width-lg);
 }
 
-/* Wide, and as tall as its content up to the cap; past it the body scrolls. */
+/* As wide as a medium one, and as tall as its content up to the cap; past
+   it the body scrolls. Its two-column parts stack below the width they
+   need (the container queries below). */
 .sheetwrite-dialog[data-size="large"] {
-  --sheetwrite-dialog-width: calc(var(--sheetwrite-width-lg) * 4 / 3);
+  --sheetwrite-dialog-width: var(--sheetwrite-width-lg);
   --sheetwrite-dialog-height: min(
-    var(--sheetwrite-dialog-width),
+    calc(var(--sheetwrite-width-lg) * 4 / 3),
     calc(100% - var(--sheetwrite-dialog-margin))
   );
   max-height: var(--sheetwrite-dialog-height);
@@ -1207,9 +1209,9 @@
   display: grid;
   flex: 1 1 auto;
   align-content: start;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-group);
   min-height: 0;
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-lg);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-group);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -1239,7 +1241,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sheetwrite-space-sm);
-  padding: var(--sheetwrite-space-md) var(--sheetwrite-dialog-inset) var(--sheetwrite-dialog-inset);
+  padding: 0 var(--sheetwrite-dialog-inset) var(--sheetwrite-dialog-inset);
 }
 
 .sheetwrite-dialog-buttons > [data-start] + :not([data-start]) {
@@ -1259,14 +1261,15 @@
 .sheetwrite-dialog-field {
   display: grid;
   align-content: start;
-  gap: var(--sheetwrite-space-xs);
+  gap: var(--sheetwrite-space-inside);
   min-width: 0;
 }
 
-/* Fields in a section are apart by the field gap; a label sits close to the
-   control it names. */
+/* Fields in a section are the related space apart; a label sits the inside
+   space over the control it names; the body puts the group space, twice
+   the related one, between sections. */
 .sheetwrite-dialog-section {
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-related);
 }
 
 /* A titled group of settings (Format Cells' Text alignment, Effects, Line):
@@ -1274,11 +1277,23 @@
 .sheetwrite-dialog-group {
   display: grid;
   align-content: start;
-  gap: var(--sheetwrite-space-xs);
+  gap: var(--sheetwrite-space-related);
   min-width: 0;
   margin: 0;
   padding: 0;
   border: none;
+}
+
+/* Titled groups stacked in one column (Text alignment over Text control)
+   are the group space apart, as sections are. */
+.sheetwrite-dialog-section:has(> .sheetwrite-dialog-group) {
+  gap: var(--sheetwrite-space-group);
+}
+
+/* Checks and radios in a group: each row is already a control tall, so
+   they stack without a gap, as a choice list does. */
+.sheetwrite-dialog-group:not(:has(> :not(legend, .sheetwrite-choice))) {
+  gap: 0;
 }
 
 .sheetwrite-dialog-group > legend {
@@ -1305,7 +1320,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-related);
 }
 
 .sheetwrite-dialog-row > * {
@@ -1359,7 +1374,7 @@
     text-align: center;
   }
 
-  .sheetwrite-dialog-actions > :not(.sheetwrite-button) {
+  .sheetwrite-dialog-actions > :not(.sheetwrite-button, .sheetwrite-icon-button) {
     grid-column: 1 / -1;
   }
 
@@ -1428,13 +1443,13 @@
   border: none;
 }
 
-/* A read-only sample of the value (Format Cells): a raised surface, not a
-   field. */
+/* A read-only sample of the value (Format Cells): framed as the lists beside
+   it, with no fill of its own, so one kind of box sits in the dialog. */
 .sheetwrite-dialog-preview {
   min-height: 1lh;
   padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
-  background: var(--sheetwrite-color-surface-subtle);
   font-size: var(--sheetwrite-text-body);
 }
 
@@ -1564,7 +1579,7 @@
 .sheetwrite-rule-editor,
 .sheetwrite-rules-manager {
   display: grid;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-group);
 }
 
 /* The rule editor's Edit the Rule Description: rows that wrap. */
@@ -1865,7 +1880,7 @@
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: start;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-group);
 }
 
 .sheetwrite-dialog-columns[data-columns="even"] {
@@ -1897,7 +1912,7 @@
    each, as Excel's dialog; Paste Link sits apart from OK and Cancel. */
 .sheetwrite-paste-special {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
 }
 
 /* Titled frames of choice rows on one two-column grid, filled top to bottom,
@@ -1943,7 +1958,7 @@
    out of the selected level. Here every box takes its content's height. */
 .sheetwrite-sort-dialog {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
 }
 
 .sheetwrite-sort-toolbar {
@@ -2062,7 +2077,7 @@
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
   align-items: start;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
 }
 
 .sheetwrite-custom-lists .sheetwrite-dialog-listbox,
@@ -2159,7 +2174,7 @@
 .sheetwrite-format-cells,
 .sheetwrite-data-validation {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
 }
 
 /* The tabs' rows sit a group apart, in Format Cells and Data Validation
@@ -2169,7 +2184,7 @@
    scrolls, so a short tab keeps its own height. */
 .sheetwrite-format-cells [role="tabpanel"],
 .sheetwrite-data-validation [role="tabpanel"] {
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-group);
 }
 
 .sheetwrite-format-cells [role="tabpanel"] {
@@ -2242,7 +2257,7 @@
 .sheetwrite-format-cells-font {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
 }
 
 @media (max-width: 37.5em) {
@@ -2280,7 +2295,7 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: auto 1fr;
   align-items: start;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-group);
 }
 
 .sheetwrite-format-cells-borders > :first-child {
@@ -2312,13 +2327,13 @@
 .sheetwrite-format-cells-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-related);
 }
 
 .sheetwrite-format-cells-preset {
   display: grid;
   justify-items: center;
-  gap: var(--sheetwrite-space-xs);
+  gap: var(--sheetwrite-space-inside);
   color: var(--sheetwrite-color-text-tertiary);
   font-size: var(--sheetwrite-text-label);
 }
@@ -2372,10 +2387,12 @@
   align-content: stretch;
 }
 
+/* The palette's swatches narrow to leave Pattern Color its name whole in a
+   560 px dialog. */
 .sheetwrite-format-cells-fill {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sheetwrite-space-md);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--sheetwrite-space-group);
 }
 
 .sheetwrite-format-cells-fill > .sheetwrite-dialog-field {
@@ -2385,7 +2402,7 @@
 .sheetwrite-format-cells-fill-pattern {
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-related);
 }
 
 .sheetwrite-format-cells-fill-pattern > .sheetwrite-dialog-field:last-child {
