@@ -60,7 +60,7 @@ progress.done({ message: "Uploaded Sales.xlsx.", kind: "success" });
 | `progress` in `createGrid` options | Effect |
 | --- | --- |
 | `"statusBar"` (default) | Progress shows in the status bar of the full spreadsheet layout. |
-| `"prominent"` | Progress shows in a pill under the column headers. A grid on its own always uses it, since it has no status bar. |
+| `"prominent"` | Progress shows in a bar under the column headers. A grid on its own always uses it, since it has no status bar. |
 
 ## Theming
 

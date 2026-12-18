@@ -38,7 +38,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sw-space-0-5) var(--sw-space-2);
+  gap: var(--sw-space-1) var(--sw-space-2);
   margin-top: var(--sw-space-2) !important;
   color: var(--sw-fg-strong);
   font-size: var(--sw-text-small);
@@ -73,7 +73,7 @@
 .change__columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: var(--sw-space-5);
+  gap: var(--sw-space-related);
 }
 
 .change__column {
@@ -99,17 +99,14 @@
   display: flex;
   align-items: baseline;
   gap: var(--sw-space-2);
-  padding: var(--sw-space-3) var(--sw-space-4);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-surface);
-  background: var(--sw-surface-0);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   font-weight: 600;
 }
 
 .change__counts b {
-  font: 700 clamp(1.5rem, 1.2rem + 1.2cqi, 2rem) / 1 var(--sw-font-display, inherit);
+  font: 700 clamp(1.5rem, 1.2rem + 1.2cqi, 2rem) / var(--sw-leading-heading)
+    var(--sw-font-display, inherit);
   letter-spacing: -0.02em;
 }
 
@@ -189,7 +186,7 @@
 /* ---- Overview: a dot per changed workload, centred on the base release ---- */
 
 .change__overview {
-  margin-top: var(--sw-space-5);
+  margin-top: var(--sw-space-6);
 }
 
 .change__axis-title {
@@ -207,7 +204,7 @@
 
 .change__axis {
   margin-top: var(--sw-space-2);
-  padding-bottom: var(--sw-space-1-5);
+  padding-bottom: var(--sw-space-2);
   border-bottom: 1px solid var(--sw-border-strong);
 }
 

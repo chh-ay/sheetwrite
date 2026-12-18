@@ -23,7 +23,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sw-space-3) var(--sw-space-6);
-  padding: var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-card);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
 
@@ -55,7 +55,7 @@
 /* ---- The chart: its title, the capture it shows, then the rows ---- */
 
 .cmp-sheet__chart {
-  padding: var(--sw-space-5) var(--sw-space-5) var(--sw-space-4);
+  padding: var(--sw-space-card) var(--sw-space-card) var(--sw-space-4);
 }
 
 .cmp-sheet__title {
@@ -88,7 +88,7 @@
   display: flex;
   align-items: center;
   min-height: var(--sw-control-height);
-  padding: 0 var(--sw-space-5);
+  padding: 0 var(--sw-space-card);
   color: var(--sw-fg-strong);
   font-size: var(--sw-text-small);
   font-weight: var(--sw-weight-semibold);
@@ -110,7 +110,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--sw-space-1) var(--sw-space-3);
-  padding: 0 var(--sw-space-5) var(--sw-space-3);
+  padding: 0 var(--sw-space-card) var(--sw-space-3);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
 }
@@ -124,7 +124,7 @@
 
 .cmp-sheet__frame {
   overflow-x: auto;
-  padding: 0 var(--sw-space-5) var(--sw-space-4);
+  padding: 0 var(--sw-space-card) var(--sw-space-4);
 }
 
 .cmp-sheet__frame:focus-visible {
@@ -220,7 +220,7 @@
   position: relative;
   display: inline-block;
   flex: none;
-  width: var(--sw-space-20);
+  width: calc(5 * var(--sw-space-4));
   height: 1cap;
   margin-left: var(--sw-space-2);
   border-inline: var(--sw-hairline) solid var(--sw-border);
