@@ -1,5 +1,29 @@
 # @sheetwrite/xlsx
 
+## 0.8.1
+
+### Patch Changes
+
+- [#2061](https://github.com/chh-ay/sheetwrite/pull/2061) [`33afa23`](https://github.com/chh-ay/sheetwrite/commit/33afa23c4b193d88499918cac9f5d49ebf7e4308) Thanks [@chh-ay](https://github.com/chh-ay)! - `EUROCONVERT` survives a round trip with Excel. An Excel file calls it through a link to the Euro Currency Tools add-in; import reads those calls as plain `EUROCONVERT` formulas, and export writes the add-in link back so Excel calculates them with the add-in loaded. `FILTERXML` no longer counts as a function that reads external data, so a formula that uses it on cell text stays live.
+
+- [#2072](https://github.com/chh-ay/sheetwrite/pull/2072) [`abac0f5`](https://github.com/chh-ay/sheetwrite/commit/abac0f55c0508416c98e8bd3006d2ff2f1c203f7) Thanks [@chh-ay](https://github.com/chh-ay)! - Circular references work as in Excel while iterative calculation is off:
+  
+  - A formula that reads its own cell, directly or through other formulas, shows 0 instead of `#CYCLE!`, and so does every formula that reads it, also one entered later: with `A1` = `=A1+1`, `=LEN(A1)` shows 0. An edit that breaks the loop calculates them again. `#CYCLE!` is gone from the error values, and `REF_CYCLE` from `@sheetwrite/core`.
+  - An XLSX file keeps the values Excel saved for a loop and the formulas that read it, as Excel shows them when it opens the file, until an edit reaches the loop. Turning iteration off also keeps the values a loop shows. The new `saved` field of a snapshot cell holds a formula's saved value.
+  - `store.circularReferences()` lists each loop's cells. The grid's `circular-reference` event reports an edit that closes a new loop, and `grid.getCircularReference()` returns the cell the spreadsheet shell's status bar names, as in "Circular References: A1". The first edit that closes a loop opens a warning, once, as in Excel.
+  - A pivot table whose output keeps changing its own source keeps its last output instead of showing `#CYCLE!`.
+
+- [#2057](https://github.com/chh-ay/sheetwrite/pull/2057) [`32a018f`](https://github.com/chh-ay/sheetwrite/commit/32a018f27c0ab657783b45434b6f795394553385) Thanks [@chh-ay](https://github.com/chh-ay)! - Pivot tables with grouped dates open in Excel without a repair. A date field grouped into levels such as months and days was saved with each level linked to a finer one, which Excel repairs by dropping the pivot table; the levels are now linked from finer to coarser, as Excel writes them.
+
+- [#2036](https://github.com/chh-ay/sheetwrite/pull/2036) [`fe5e540`](https://github.com/chh-ay/sheetwrite/commit/fe5e54009699ed412aacb605996000d5f7787897) Thanks [@chh-ay](https://github.com/chh-ay)! - Node 26.15.1 is the oldest supported Node. Every earlier Node 26 has a critical flaw in `JSON.parse` ([CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)) that lets anyone who can send JSON to a server crash it, and in some setups run code on it. Every package declares `engines: { "node": ">=26.15.1" }`, so the package manager warns on an older Node 26, and the `unsupported-runtime` message names Node 26.15.1. Upgrade servers and scripts to Node 26.15.1 or later; Bun is not affected.
+
+- [#2027](https://github.com/chh-ay/sheetwrite/pull/2027) [`15c54fb`](https://github.com/chh-ay/sheetwrite/commit/15c54fb6967db1fba720455f211e417a39162450) Thanks [@chh-ay](https://github.com/chh-ay)! - Opening a workbook whose tables Excel fills from queries, such as Power Query, gives one warning that names every such table, instead of one warning per table. It says what happens: the tables' data is imported, the query links are kept so Excel can refresh them after export, and Sheetwrite does not refresh them.
+
+- [#2080](https://github.com/chh-ay/sheetwrite/pull/2080) [`9c56236`](https://github.com/chh-ay/sheetwrite/commit/9c56236ce6fc1758f631f6e283691851e695adcd) Thanks [@chh-ay](https://github.com/chh-ay)! - Carriage returns (`\r`) in cell text survive a trip through Excel. On export they are written as `_x000D_`, as Excel writes them; before, Excel read `a\r\nb` and `a\rb` as `a\nb`. On import, a line break that Excel saved as a raw `\r\n` reads as `\n`, following XML's line-end rules; before, `a\nb` came back as `a\r\nb` and `a\r\nb` as `a\r\r\nb`.
+
+- [`99500a1`](https://github.com/chh-ay/sheetwrite/commit/99500a1718bf696a468fe1b186a77b58cd67be31) Thanks [@chh-ay](https://github.com/chh-ay)! - Opening or saving a workbook without charts no longer downloads the XLSX codec's chart code, which is about 9 KB less (Brotli). A workbook with charts loads that code when it needs it.
+- Updated dependencies: @sheetwrite/core@0.8.1
+
 ## 0.8.0
 
 ### Minor Changes
