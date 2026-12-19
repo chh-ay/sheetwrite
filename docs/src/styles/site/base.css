@@ -619,7 +619,7 @@ a {
 .sw-prose .expressive-code .frame.has-title .copy {
   position: relative;
   inset: auto;
-  z-index: 2;
+  z-index: var(--sw-z-raised);
   grid-area: 1 / 1;
   place-self: center end;
   margin-inline-end: var(--sw-space-2);
