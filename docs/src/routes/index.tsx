@@ -152,7 +152,7 @@ function FactsRow(props: { readonly bench: LandingBenchData }) {
   const facts: Fact[] = [
     {
       value: count(excelRecordedChecks),
-      label: `results recorded in Excel, ${count(excelAgreement.identical)} identical to the last bit`,
+      label: `results recorded in Excel, ${count(excelAgreement.identical)} identical`,
     },
     { value: count(functionCount), label: "Excel functions" },
   ];
