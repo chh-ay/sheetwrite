@@ -543,11 +543,40 @@ function inventory_function_count(expected: readonly ExpectedFile[]): number {
   return summary.functionCount;
 }
 
-function readme_with_function_count(readme: string, count: number): string {
+/** The root README's Excel results line; the compatibility results own its numbers. */
+const README_EXCEL_RESULTS =
+  /\*\*[\d,]+ results checked in Excel desktop\*\*: [\d,]+ match exactly, [\d,]+ differ only in the last(\s+)digits \(at most \d+ units in the last place\) and [\d,]+ differ/u;
+
+/** The Excel agreement counts the generated compatibility summary carries. */
+function summary_excel_agreement(expected: readonly ExpectedFile[]): ExcelAgreementCounts {
+  const summary_path = join(generatedDataRoot, "compatibility-summary.json");
+  const summary = JSON.parse(
+    expected.find((file) => file.path === summary_path)?.content ?? "null",
+  ) as { excelAgreement?: ExcelAgreementCounts } | null;
+  if (summary?.excelAgreement === undefined) {
+    throw new Error(`${posix(relative(repositoryRoot, summary_path))} has no Excel agreement`);
+  }
+  return summary.excelAgreement;
+}
+
+/** The README with the function count and Excel results that the generated summaries carry. */
+function readme_with_counts(readme: string, expected: readonly ExpectedFile[]): string {
+  const function_count = inventory_function_count(expected);
+  const excel = summary_excel_agreement(expected);
   if (!README_FUNCTION_COUNT.test(readme)) {
     throw new Error("README.md has no bold function count (**N functions**)");
   }
-  return readme.replace(README_FUNCTION_COUNT, `**${count} functions**`);
+  if (!README_EXCEL_RESULTS.test(readme)) {
+    throw new Error("README.md has no Excel results line (**N results checked in Excel desktop**)");
+  }
+  const n = (value: number): string => value.toLocaleString("en");
+  return readme
+    .replace(README_FUNCTION_COUNT, `**${function_count} functions**`)
+    .replace(
+      README_EXCEL_RESULTS,
+      (_line, space: string) =>
+        `**${n(excel.identical + excel.close + excel.different)} results checked in Excel desktop**: ${n(excel.identical)} match exactly, ${n(excel.close)} differ only in the last${space}digits (at most ${excel.closeUlps} units in the last place) and ${n(excel.different)} differ`,
+    );
 }
 
 /** Every file under `root`, recursively; empty when `root` does not exist. */
@@ -677,10 +706,9 @@ async function check_docs(
     if (!searched_text.includes(term)) failures.push(`required search term is absent: ${term}`);
   }
   const readme = await readFile(README_PATH, "utf8");
-  const function_count = inventory_function_count(expected);
-  if (readme_with_function_count(readme, function_count) !== readme) {
+  if (readme_with_counts(readme, expected) !== readme) {
     failures.push(
-      `README.md's function count is not the formula inventory's ${function_count}: run bun run docs:generate`,
+      "README.md's function count or Excel results differ from the generated summaries: run bun run docs:generate",
     );
   }
 
@@ -809,10 +837,7 @@ export async function generateDocs(analysis: PublicApiAnalysis): Promise<string>
   for (const file of expected) await writeIfChanged(file.path, file.content);
   await writeIfChanged(
     README_PATH,
-    readme_with_function_count(
-      await readFile(README_PATH, "utf8"),
-      inventory_function_count(expected),
-    ),
+    readme_with_counts(await readFile(README_PATH, "utf8"), expected),
   );
   const entry_count = analysis.manifest.packages.reduce(
     (count, pkg) => count + pkg.entryPoints.length,

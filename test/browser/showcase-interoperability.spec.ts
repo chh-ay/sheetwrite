@@ -39,7 +39,7 @@ interface CompatibilityTestSet {
   unsupported: number;
   reviewedResults: number;
   excelRecordedChecks: number;
-  excelDifferences: number;
+  excelAgreement: { identical: number; different: number };
   knownDifferences: number;
   checksum: string;
 }
@@ -105,7 +105,10 @@ test("a link to #<lab> opens that lab; the evidence vault reports the served che
     `${test_set.excelRecordedChecks.toLocaleString("en-US")} recorded from Excel`,
   );
   await expect(figure).toContainText(
-    `${test_set.excelDifferences.toLocaleString("en-US")} differ from Excel`,
+    `${test_set.excelAgreement.identical.toLocaleString("en-US")} identical to Excel`,
+  );
+  await expect(figure).toContainText(
+    `${test_set.excelAgreement.different.toLocaleString("en-US")} differ from Excel`,
   );
   if (test_set.knownDifferences === 0) await expect(figure).not.toContainText("known difference");
   for (const count of [test_set.formulaTests, test_set.editSequenceTests, test_set.workbookTests]) {

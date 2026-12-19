@@ -93,7 +93,10 @@ function VaultAnswer() {
                 <b>{nf(excel_recorded)}</b> recorded from Excel
               </span>
               <span>
-                <b>{nf(TEST_SET.excelDifferences)}</b> differ from Excel
+                <b>{nf(TEST_SET.excelAgreement.identical)}</b> identical to Excel
+              </span>
+              <span>
+                <b>{nf(TEST_SET.excelAgreement.different)}</b> differ from Excel
               </span>
               <Show when={TEST_SET.knownDifferences > 0}>
                 <span>

@@ -145,7 +145,7 @@ export const SITE_TITLE = "Sheetwrite — Excel-compatible spreadsheet for web a
  * comes from the compatibility summary, so it stays true as checks are added.
  */
 export function siteDescription(excelRecordedChecks: number): string {
-  return `An Excel-compatible spreadsheet for web apps: formulas that match Excel in ${excelRecordedChecks.toLocaleString("en")} recorded checks, XLSX round trips, pivot tables, charts and a fast canvas grid.`;
+  return `An Excel-compatible spreadsheet for web apps: formulas checked against ${excelRecordedChecks.toLocaleString("en")} results recorded in Excel, XLSX round trips, pivot tables, charts and a fast canvas grid.`;
 }
 const SITE_ALTERNATE_NAMES = ["SheetWrite", "sheetwrite.dev"];
 const HOME_URL = `${SITE_URL}/`;
