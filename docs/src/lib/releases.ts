@@ -49,6 +49,30 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.8.1",
+    unreleased: true,
+    summary:
+      "Circular references and text read as in Excel, six more Excel functions, a faster start, Node 26.15.1 for a security fix, and one spacing scale for the grid's UI.",
+    highlights: [
+      "Node 26.15.1 is the oldest supported Node, for a critical flaw in JSON.parse",
+      "Circular references show 0 as in Excel, with the status bar's cell and Excel's warning",
+      "RANDARRAY, ENCODEURL, FILTERXML, PHONETIC, EUROCONVERT and USDOLLAR",
+      "VALUE, DATEVALUE, TIMEVALUE, CHAR, CODE and wildcards that read text as Excel does",
+      "Spills down a whole column, matrices up to 1,024 × 1,024, and LAMBDA recursion 226 calls deep",
+      "A sheet that looks ready sooner, and faster writes of many cells in one transaction",
+      "Menus, dialogs and panes on one 4-point spacing scale, with motion as they open and close",
+    ],
+    figure: {
+      headline: ["Excel's results", ["Circular references, text", "and six more functions"]],
+      tiles: [
+        ["0", "Circular references", ["A loop shows 0, and the", "status bar names its cell"]],
+        ["6 functions", "Formulas", ["RANDARRAY, FILTERXML,", "EUROCONVERT and more"]],
+        ["133 ms", "Start", ["The sheet looks ready,", "instead of 284 ms"]],
+        ["26.15.1", "Node", ["The oldest supported Node,", "for a JSON.parse flaw"]],
+      ],
+    },
+  },
+  {
     version: "0.8.0",
     date: "2026-12-16",
     summary:

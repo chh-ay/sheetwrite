@@ -6,9 +6,21 @@ description: Release notes for each Sheetwrite version, with new features, chang
 All packages release together, at one version. Follow new releases with the
 [changelog RSS feed](/changelog/rss.xml).
 
+<Update version="0.8.1" tags={["Fixes", "Security"]}>
+
+- Node 26.15.1 or later, for a critical flaw in Node's `JSON.parse`
+- Circular references that show 0, as in Excel, with the status bar's cell and Excel's warning
+- RANDARRAY, ENCODEURL, FILTERXML, PHONETIC, EUROCONVERT and USDOLLAR
+- Text read as numbers and dates as Excel reads it, full-column spills and deeper LAMBDA recursion
+- A faster start and faster bulk writes
+- Menus, dialogs and panes on one spacing scale, with motion
+
+[Read the 0.8.1 notes](/docs/releases/0.8.1/)
+
+</Update>
+
 <Update version="0.8.0" tags={["Features", "Breaking"]}>
 
-<Note>0.8.0 is the next release and is not published yet.</Note>
 - Every function and pivot in one engine, with function groups that load on first use
 - PivotTables with slicers and timelines, conditional formatting and chart formatting as in Excel
 - Power Pivot's data model: DAX measures, calculated columns and hierarchies, in Excel's own data model
