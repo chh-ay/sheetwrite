@@ -19,9 +19,9 @@ release as 0.8.1.
   its cell, and the first edit that closes one shows Excel's warning.
 - **Six more Excel functions:** `RANDARRAY`, `ENCODEURL`, `FILTERXML`, `PHONETIC`, `EUROCONVERT`
   and `USDOLLAR`.
-- **Text read as Excel reads it.** `VALUE`, `DATEVALUE`, `TIMEVALUE` and arithmetic read
-  currency, fractions, month names, two-digit years and native digits; `CHAR` and `CODE` use
-  Excel's code page.
+- **Text in formulas.** `VALUE` and arithmetic read currency, fractions and native digits.
+  `DATEVALUE` and `TIMEVALUE` recognise the same dates and times as `VALUE`, including month
+  names and two-digit years. `CHAR` and `CODE` use Excel's Windows code page.
 - **Larger formulas.** A formula can spill down a whole column, matrix functions work up to
   1,024 × 1,024, and a recursive `LAMBDA` goes 226 calls deep instead of 64.
 - **A faster start.** In the cold-start benchmark, a sheet looks ready at 133 ms instead of 284 ms,
@@ -63,7 +63,7 @@ While iterative calculation is off, a circular reference works as in Excel:
   edit reaches the loop. The new `saved` field of a snapshot cell holds a formula's saved value.
 - A pivot table whose output changes its own source keeps its last output.
 
-Iteration on works as before. See
+With iteration on, calculation works as before. See
 [While iteration is off](/docs/features/formulas/iterative-calculation/#while-iteration-is-off).
 
 ### New functions
@@ -162,9 +162,9 @@ iteration and trigonometry near their limits.
 | Before this release | 4,938 | 4,936 | 0 | 2 |
 | 0.8.1 | 6,322 | 6,134 | 64 | 124 |
 
-Most of the results that differ are among the 515 new ones. The
-[Known differences](#known-differences) below list the largest, and each function's reference
-page lists its own.
+The two rows cover different sets of inputs. Most differences come from the 515 new cases
+chosen to expose rounding differences. Another 433 checks have no recorded result and are
+not in the table. See [Known differences](#known-differences) for examples.
 
 ## XLSX
 
@@ -200,6 +200,7 @@ Medians of 15 rounds on one Linux laptop, in ms:
 | First frame with values, warm | 45.1 | 41.7 | 58.3 |
 | Sheet looks ready, cold | 283.5 | 132.5 | |
 | `createGrid` | 38.4 | 29.9 | |
+| 3,000 cells in one `applyTransaction`, applied | 79.4 | 33.3 | 37.2 |
 | 3,000 cells in one `applyTransaction`, painted | 82.8 | 43.2 | 39.4 |
 | The same after 600 protected ranges set after mount, painted | 179.3 | 42.5 | |
 | 3,000 separate `setCellValue` calls, painted | 84.3 | 58.6 | about 14,200 |
@@ -215,6 +216,12 @@ values: 722 KiB against Handsontable's 301 KiB, measured on a Mac when the bench
 0.777 ms for 10,000 rows instead of 0.920 ms, and 7.67 ms for 100,000 rows instead of 9.30 ms.
 Medians of 7 runs on one core.
 
+### Release checks
+
+Running the browser checks in parallel and sharing the same build across jobs cut the time
+for continuous integration from about 18 minutes to 10–11 minutes. This saves time when
+checking a change, not when opening a workbook.
+
 ## Download size
 
 The engine's first download grew this release, almost all of it for Excel's results. Each figure
@@ -223,10 +230,10 @@ for 0.8.1 from the report on develop.
 
 | | 0.8.0 | 0.8.1 | Change |
 | --- | ---: | ---: | ---: |
-| Engine, primary module | 431,111 B | 441,168 B | +10,057 B, 2.3% |
-| Engine, first load (primary module and loader) | 443,794 B | 453,981 B | +10,187 B, 2.3% |
+| Engine, primary module | 431,111 B | 440,136 B | +9,025 B, 2.1% |
+| Engine, first load (primary module and loader) | 443,794 B | 452,949 B | +9,155 B, 2.1% |
 | Engine, all 15 families | 367,379 B | 394,159 B | +26,780 B, 7.3% |
-| Core's first JavaScript, Vite app | 284,687 B | 287,417 B | +2,730 B, 1.0% |
+| Core's first JavaScript, Vite app | 284,687 B | 287,435 B | +2,748 B, 1.0% |
 | Core's first CSS, Vite app | 23,301 B | 23,956 B | +655 B, 2.8% |
 
 The primary module grew because arithmetic and every number argument use the code that changed,
@@ -245,7 +252,7 @@ the parts don't add up exactly to the total:
 
 Of the families, `text` grew by 20,243 B for `FILTERXML`'s XML parser and XPath evaluator, and
 `finance` by 2,939 B for `EUROCONVERT`'s rates and rounding. They load only when a formula uses
-one of their functions. Of the 2,730 B core's first JavaScript grew, about 1.1 KB is the faster
+one of their functions. Of the 2,748 B core's first JavaScript grew, about 1.1 KB is the faster
 bulk writes and 0.4 KB the motion of menus and dialogs.
 
 ## Grid
@@ -293,9 +300,10 @@ The `--sheetwrite-duration-*` and `--sheetwrite-ease-*` tokens set the timing.
 
 ### Zoom
 
-At a zoom other than 100%, a scroll paints what a full repaint paints: no text at the edges, column
-edge, row-number edge or underline comes out a shade off. Cell borders sit on whole screen pixels,
-and the column header's height and the row-number column's width are rounded to whole pixels.
+Scrolling back up at 67%, 95% or 130% zoom no longer leaves stray pixels where a letter
+crosses the bottom edge of the grid. Cell borders sit on whole screen pixels. At 95% zoom,
+repainting the edge added about 0.01 ms per vertical scroll frame. At 100% zoom on displays
+with one or two device pixels per CSS pixel, the grid skips this extra work.
 
 ## Site and docs
 
@@ -318,8 +326,8 @@ and the column header's height and the row-number column's width are rounded to 
 - **`CELL` info types.** `format`, `prefix`, `color`, `parentheses`, `protect`, `width` and
   `filename` still return `#VALUE!`, because the engine does not hold the data they read. This is
   planned.
-- **Numeric results.** 124 recorded results differ from Excel's; 122 of them are listed as known
-  differences on their functions' pages. The largest:
+- **Formula results.** Of the 124 differences, some are rounding differences, some are different
+  values, and some are errors in one application but not the other. Examples:
   - `T.INV.2T(1E-300,1)` is 1.34E+154 in Sheetwrite and 6.37E+299 in Excel.
   - `IRR`, `RATE` and `XIRR` can find another root than Excel's, which stops earlier and takes the
     root nearest the guess: `IRR({-100,230,-132},0.15)` is 0.1 in Sheetwrite and 0.2 in Excel.
@@ -367,7 +375,7 @@ and the column header's height and the row-number column's width are rounded to 
 <li class="sw-upgrade__step" data-impact="optional">
 <p class="sw-upgrade__meta"><span class="sw-upgrade__who">If your tests pin formula results</span><span class="sw-upgrade__impact">Check</span></p>
 <p class="sw-upgrade__title">Some results change to Excel's</p>
-<p>Text such as <code>$5</code>, <code>1 1/2</code> or <code>Jan 15, 2024</code> now reads as a number, while <code>31/1/2024</code>, <code>2024-01-31T06:00</code> and <code>1,5</code> stay text, also in <code>DATEVALUE</code> and <code>TIMEVALUE</code>. <code>CHAR</code> and <code>CODE</code> use Windows-1252. <code>COUNTIF(range,"*")</code> no longer counts empty cells, exact <code>MATCH</code> and <code>VLOOKUP</code> read wildcards, and <code>FORMULATEXT</code> of a range spills. Numbers keep 15 significant digits. <code>SEQUENCE</code> past a sheet's size is <code>#VALUE!</code>, and a long <code>FIND</code> or <code>SEARCH</code> no longer returns <code>#NUM!</code>. Update tests that expect the old results.</p>
+<p><code>VALUE</code> reads <code>$5</code>, <code>1 1/2</code> and <code>Jan 15, 2024</code> as numbers. <code>DATEVALUE</code> and <code>TIMEVALUE</code> accept the date but return <code>#VALUE!</code> for the amount and fraction. <code>CHAR</code> and <code>CODE</code> use Windows-1252. <code>COUNTIF(range,"*")</code> no longer counts empty cells, exact <code>MATCH</code> and <code>VLOOKUP</code> read wildcards, and <code>FORMULATEXT</code> of a range spills. Numbers keep 15 significant digits. <code>SEQUENCE</code> past a sheet's size is <code>#VALUE!</code>, and a long <code>FIND</code> or <code>SEARCH</code> no longer returns <code>#NUM!</code>. Update tests that expect the old results.</p>
 </li>
 <li class="sw-upgrade__step" data-impact="optional">
 <p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you upgrade from 0.7.4 or earlier</span><span class="sw-upgrade__impact">Also do</span></p>
