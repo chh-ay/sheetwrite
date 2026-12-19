@@ -29,6 +29,22 @@ export async function waitForHydration(page: Page): Promise<void> {
   await page.waitForSelector('html[data-hydrated="true"]', { timeout: 15_000 });
 }
 
+/**
+ * How long a showcase may take to start. It starts on animation frames: the
+ * island hydrates after one, and the grid starts when an IntersectionObserver
+ * sees its host. A WebKit that has just launched on Linux holds its first
+ * frames back while it warms up, for up to five and a half seconds on CI, so
+ * the 5 s default fails a test that is among the first in its worker.
+ */
+export const SHOWCASE_START_TIMEOUT_MS = 30_000;
+
+/** Waits until the spreadsheet showcase is ready: its width choices enable with its scenario. */
+export async function spreadsheetShowcaseReady(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({
+    timeout: SHOWCASE_START_TIMEOUT_MS,
+  });
+}
+
 /** Whether the document fits the viewport width without a sideways scroll. */
 export function fitsViewport(page: Page): Promise<boolean> {
   return page.evaluate(

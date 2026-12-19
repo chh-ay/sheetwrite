@@ -8,6 +8,7 @@ import {
   nextFrames,
   resizeViewport,
   screenshotPixels,
+  spreadsheetShowcaseReady,
   tabKey,
   test,
 } from "./fixtures.js";
@@ -38,7 +39,7 @@ const LARGE_RIBBON_WIDTH = 1_760;
 async function open(page: Page, width = 1_600, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
 }
 
 async function select(page: Page, reference: string): Promise<void> {
@@ -1984,7 +1985,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     await walk_name_and_chart_steps(page, "touch");
     await walk_theme_control(page, true);
   });
@@ -1993,7 +1994,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     await insert_sales_chart(page, "touch");
     await expect_chart_in_cells(page);
     // Its middle and the points inside its corners hit the chart, not a panel over it.
@@ -2034,7 +2035,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     const source = await cell(page, "sales", 4, 2);
     await select(page, "C5:C7");
     const bar = await tap_active_cell(page);
@@ -2078,7 +2079,7 @@ test.describe("on a phone", () => {
 
   test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     const name_box = page.getByRole("textbox", { name: "Cell reference" });
     await select(page, "ZZ9");
     await expect(name_box).not.toHaveAttribute("aria-invalid", "true");
@@ -2097,7 +2098,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     await page.locator(".sheetwrite-scroller").first().scrollIntoViewIfNeeded();
     await select_range(page, 1, 1);
     const handle = await settled_box(page, page.locator(".sheetwrite-fill-handle").first());
@@ -2156,7 +2157,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     const grid = page.getByRole("group", { name: "Spreadsheet grid" });
     await grid.focus();
     await grid.press("ControlOrMeta+1");
@@ -2216,7 +2217,7 @@ test.describe("on a tablet", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     await select(page, "C5");
     const bar = await tap_active_cell(page);
     await expect(bar.getByRole("menuitem", { name: "Delete" })).toBeVisible();

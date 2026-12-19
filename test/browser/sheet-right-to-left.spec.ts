@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
-import { expect, nextFrames, screenshotPixels, test } from "./fixtures.js";
+import {
+  expect,
+  nextFrames,
+  screenshotPixels,
+  spreadsheetShowcaseReady,
+  test,
+} from "./fixtures.js";
 
 // Page Layout › Sheet Right-to-Left in the spreadsheet showcase: the cells,
 // the pointer, the keys, the fill handle, frozen panes and touch follow the
@@ -97,7 +103,7 @@ test("Sheet Right-to-Left puts column A at the right, and clicks, arrows, the fi
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await sheet_right_to_left(page);
 
   // A1 is in the right part of the cells and B1 left of it; the row numbers
@@ -219,7 +225,7 @@ test("frozen columns stay at the right edge of a right-to-left sheet while it sc
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await sheet_right_to_left(page);
   await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.setFrozen(0, 1));
   const a1 = await cell_middle(page, 0, 0);
@@ -249,7 +255,7 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     await page.locator(".sheetwrite-scroller").first().scrollIntoViewIfNeeded();
     await sheet_right_to_left(page);
 

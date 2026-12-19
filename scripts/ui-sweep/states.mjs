@@ -434,15 +434,13 @@ const FLOWS = {
     // A grid without the shell shows its running task as a pill over the cells.
     await page.goto("/showcases/formatting/");
     // The grid starts when it nears the viewport, below the fold on a phone.
-    await page.waitForFunction(
-      () => {
-        if (window.__sheetwriteFormattingGrid !== undefined) return true;
-        window.scrollBy(0, window.innerHeight / 2);
-        return false;
-      },
-      null,
-      { timeout: READY_TIMEOUT_MS, polling: 250 },
-    );
+    // Bring its host on screen and keep it there: scrolling on past it while
+    // the browser holds frames back (a WebKit that has just launched) passes
+    // the host before its observer ever sees it, and the grid never starts.
+    await page.locator(".sw-showcase__grid").first().scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => window.__sheetwriteFormattingGrid !== undefined, null, {
+      timeout: READY_TIMEOUT_MS,
+    });
     await page.locator(".sheetwrite canvas").first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(SETTLE_MS);
     await flow(info, page, "notices", [

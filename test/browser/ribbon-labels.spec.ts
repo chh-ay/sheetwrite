@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, nextFrames, test } from "./fixtures.js";
+import { expect, nextFrames, spreadsheetShowcaseReady, test } from "./fixtures.js";
 
 // An icon never stands alone: every ribbon button that shows an icon shows its
 // label too. A group that no longer fits with its labels collapses into one
@@ -172,7 +172,7 @@ test("every ribbon button shows its whole label, on any tab, 1440 px to 320 px",
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   const problems = new Set<string>();
 
   for (const side_panel of [false, true]) {
@@ -202,7 +202,7 @@ test("in a table, the contextual Table Design tab and its commands show whole la
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   const name_box = page.getByRole("textbox", { name: "Cell reference" });
   await name_box.fill("B2");
   await name_box.press("Enter");
@@ -237,7 +237,7 @@ test("no ribbon label overlaps another or leaves its button, full and compact, 1
   const problems = new Set<string>();
 
   for (const [showcase, ready] of [
-    ["spreadsheet", () => expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled()],
+    ["spreadsheet", () => spreadsheetShowcaseReady(page)],
     [
       "data-model",
       () =>
@@ -316,7 +316,7 @@ test("a collapsed group is one labelled button that opens its labelled commands"
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await page.getByRole("tab", { name: "Formulas" }).click();
   await page.getByRole("button", { name: "Name Manager" }).first().click();
   await page.getByRole("tab", { name: "Data" }).click();
@@ -358,7 +358,7 @@ test("a collapsed group is one labelled button that opens its labelled commands"
 test("running a command from a collapsed group's dropdown closes it", async ({ page }) => {
   await page.setViewportSize({ width: 834, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await page.getByRole("tab", { name: "Data" }).click();
   const popups = page.locator(".sheetwrite-ribbon-popup");
   const sort_group = page.locator(
@@ -428,7 +428,7 @@ test("the ribbon fits again when its labels change width at the same width, as a
   const width = 1_440;
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await nextFrames(page);
   const before = await group_sizes(page);
 
@@ -450,7 +450,7 @@ test("a label width change while More is open fits the ribbon once More closes",
   const width = 834;
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await page.getByRole("tab", { name: "Data" }).click();
   const more = page.getByRole("button", { name: "More groups" });
   await expect(more).toBeVisible();
@@ -482,7 +482,7 @@ test.describe("on a touch screen", () => {
   test("a tap opens a collapsed group @portability", async ({ page }) => {
     await page.setViewportSize({ width: 1_000, height: 900 });
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+    await spreadsheetShowcaseReady(page);
     await page.getByRole("tab", { name: "Data" }).tap();
     const button = page.locator(
       '.sheetwrite-ribbon-group[aria-label="Show/Hide"] .sheetwrite-ribbon-group-button',

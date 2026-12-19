@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
-import { expect, test } from "./fixtures.js";
+import { expect, spreadsheetShowcaseReady, test } from "./fixtures.js";
 
 declare global {
   interface Window {
@@ -20,7 +20,7 @@ const badge = (page: Page, letters: string) =>
 test("Alt, H, B opens Borders; Esc steps back; a click dismisses", async ({ page }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await page.locator(".sheetwrite").first().focus();
 
   // An existing Alt shortcut is not a KeyTips press.
@@ -106,7 +106,7 @@ test("in a narrow window a collapsed group has a KeyTip that opens it: Alt, H, Z
 test("a two-key KeyTip runs its command: Alt, H, A, C centers the cell", async ({ page }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await expect
     .poll(() => page.evaluate(() => Boolean(window.__sheetwriteSpreadsheetGrid)))
     .toBe(true);
