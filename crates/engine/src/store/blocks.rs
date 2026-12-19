@@ -742,11 +742,8 @@ impl CellStore {
         }
 
         let mut string_ids = vec![NO_STRING; block.offsets.len()];
-        // Sourceless blocks (the common interactive edit) own no source offsets,
-        // so the containment probe can be skipped for every edited cell.
-        let has_sources = !source_offsets.is_empty();
-        let owned = |index: usize| has_sources && source_offsets.contains(&block.offsets[index]);
-        if !self.intern_block_text(block.kinds, strings, &mut string_ids, owned) {
+        // A formula's text entry is the value a loaded file saved for it.
+        if !self.intern_block_text(block.kinds, strings, &mut string_ids, |_| false) {
             return BLOCK_SOURCE_INVALID;
         }
         self.write_sparse_cells(block, &string_ids, prepared_sources, dirty_revision)
@@ -795,11 +792,13 @@ impl CellStore {
                 prepared_sources.remove(&offset)
             };
 
+            let string_id = || string_ids[index];
+            let literal = packed_literal(block.kinds[index], block.numbers[index], string_id);
+            let saved = source.is_some() && literal.0 != KIND_EMPTY;
             let (kind, payload) = if source.is_some() {
                 (KIND_FORMULA, 0)
             } else {
-                let string_id = || string_ids[index];
-                packed_literal(block.kinds[index], block.numbers[index], string_id)
+                literal
             };
 
             let accepted = self.replace_cell_source(CellSourceWrite {
@@ -816,8 +815,25 @@ impl CellStore {
             if !accepted && !hydrating {
                 return BLOCK_RESOURCE_LIMIT;
             }
+            if accepted && saved && hydrating && !self.remote_load {
+                self.show_saved_value(block.sheet, (row, column), literal);
+            }
         }
         BLOCK_OK
+    }
+
+    /// Shows the value a loaded file saved for the formula at `cell` until
+    /// the load's pass calculates it. A circular formula keeps it, as in
+    /// Excel, which calculates no circular reference when it opens a file.
+    fn show_saved_value(
+        &mut self,
+        sheet: SheetHandle,
+        (row, column): (usize, usize),
+        saved: (u8, u64),
+    ) {
+        let cells = &mut self.sheets[sheet].cells;
+        let index = cells.index(row, column);
+        cells.set_derived(index, saved.0, saved.1);
     }
 
     /// The entry of a reference to `target`, or `None` when its sheet was

@@ -384,7 +384,7 @@ describe("DocumentController", () => {
     store.dispose();
   });
 
-  it("converges a circular reference once iterative calculation is committed, and undo restores #CYCLE!", () => {
+  it("converges a circular reference once iterative calculation is committed, and undo keeps its value", () => {
     const store = new SheetwriteStore(makeWorkbook(1));
     const a1 = { sheet: "s1", row: 0, col: 0 };
     store.applyTransaction({
@@ -392,7 +392,8 @@ describe("DocumentController", () => {
     });
     const controller = controller_for(store);
 
-    expect(store.getCell(a1).resolved).toBe("#CYCLE!");
+    // A circular reference shows 0, as in Excel.
+    expect(store.getCell(a1).resolved).toBe(0);
 
     const calculation = { iterate: true, maxIterations: 100, maxChange: 0.001 };
     expect(controller.commit([{ op: "setCalculation", calculation }], "api").status).toBe(
@@ -402,8 +403,9 @@ describe("DocumentController", () => {
     expect(typeof converged).toBe("number");
     expect(Math.abs((converged as number) - 2)).toBeLessThanOrEqual(0.001);
 
+    // Turning iteration off calculates no circular reference, as in Excel.
     controller.undo();
-    expect(store.getCell(a1).resolved).toBe("#CYCLE!");
+    expect(store.getCell(a1).resolved).toBe(converged);
 
     controller.destroy();
     store.dispose();

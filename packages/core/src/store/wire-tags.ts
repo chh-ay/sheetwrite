@@ -16,7 +16,6 @@ export const KIND_FORMULA = 8 as const;
  * `pivotStatus` sends slot + 1.
  */
 export const ERROR_SENTINELS: readonly string[] = [
-  "#CYCLE!",
   "#DIV/0!",
   "#REF!",
   "#NUM!",

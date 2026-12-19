@@ -249,6 +249,26 @@
       "file": "packages/core/src/autofilter-menu.ts",
       "lines": 1543,
       "reason": "the filter dropdown grows out of its button and fades as it closes"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7356,
+      "reason": "circular references: the circular-reference event, getCircularReference and Excel's warning"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2282,
+      "reason": "circular references: the circular-reference event and getCircularReference"
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1637,
+      "reason": "circular references: store.circularReferences"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6660,
+      "reason": "circular references: the engine's loops and a loaded formula's saved value"
     }
   ]
 }

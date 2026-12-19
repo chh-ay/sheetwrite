@@ -28,6 +28,7 @@ const SETTLE_MS = 350;
 const SHOWCASE_PRELOAD_MARGIN_PX = 200;
 /** Overlays a capture crops to and checks on their own, topmost first. */
 const OVERLAYS = [
+  "[role=alertdialog]:not([hidden])",
   "[role=dialog]:not([hidden])",
   "[role=menu]:not([hidden])",
   "[role=listbox]:not([hidden])",
@@ -433,15 +434,13 @@ const FLOWS = {
     // A grid without the shell shows its running task as a pill over the cells.
     await page.goto("/showcases/formatting/");
     // The grid starts when it nears the viewport, below the fold on a phone.
-    await page.waitForFunction(
-      () => {
-        if (window.__sheetwriteFormattingGrid !== undefined) return true;
-        window.scrollBy(0, window.innerHeight / 2);
-        return false;
-      },
-      null,
-      { timeout: READY_TIMEOUT_MS, polling: 250 },
-    );
+    // Bring its host on screen and keep it there: scrolling on past it while
+    // the browser holds frames back (a WebKit that has just launched) passes
+    // the host before its observer ever sees it, and the grid never starts.
+    await page.locator(".sw-showcase__grid").first().scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => window.__sheetwriteFormattingGrid !== undefined, null, {
+      timeout: READY_TIMEOUT_MS,
+    });
     await page.locator(".sheetwrite canvas").first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(SETTLE_MS);
     await flow(info, page, "notices", [
@@ -453,6 +452,51 @@ const FLOWS = {
           }, NOTICES_AND_PROGRESS),
         () =>
           page.locator(".sheetwrite-progress-pill").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+  /** Excel's circular-reference warning after an edit closes a loop, then the status bar naming it. */
+  async "circular-reference"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await name_box(page, "M2");
+    await flow(info, page, "circular-reference", [
+      [
+        "warning",
+        async () => {
+          await page.keyboard.type("=M2+1");
+          await page.keyboard.press("Enter");
+        },
+        () =>
+          page
+            .getByRole("alertdialog", { name: "Circular Reference Warning" })
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "status-bar",
+        async () => {
+          await press(page.getByRole("alertdialog").getByRole("button", { name: "OK" }));
+          // The status bar is at the bottom of the spreadsheet.
+          await page.locator(".sheetwrite-shell-status").first().scrollIntoViewIfNeeded();
+        },
+        () =>
+          page
+            .locator(".sheetwrite-shell-status", { hasText: "Circular References: M2" })
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        // The active sheet tab keeps a long name whole ahead of the status.
+        "status-bar-long-sheet-name",
+        () =>
+          spreadsheet_grid_eval(
+            page,
+            `grid.renameSheet(grid.getActiveSheet(), "Quarterly sales by region");`,
+          ),
+        () =>
+          page
+            .getByRole("tab", { name: /Quarterly sales by region/ })
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
       ],
     ]);
   },

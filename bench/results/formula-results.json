@@ -1824,7 +1824,7 @@
           "iters": 5
         }
       },
-      "output": "#CYCLE!"
+      "output": 0
     },
     {
       "id": "removed-sheet-ref",

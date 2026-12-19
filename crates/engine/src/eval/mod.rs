@@ -121,6 +121,7 @@ use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use value::boolean_text;
+pub(crate) use value::calculated_slot;
 #[cfg(feature = "analysis")]
 pub(crate) use value::compare_text_case_insensitive;
 #[cfg(feature = "analysis")]
@@ -199,17 +200,6 @@ fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value 
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => Value::Blank,
-    }
-}
-
-/// The calculated-slot encoding of a result value; text joins the pool.
-pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
-    match value {
-        Value::Number(number) => (KIND_NUMBER, encode_num(*number)),
-        Value::Text(text) => (KIND_STRING, encode_str_id(strings.intern(text))),
-        Value::Bool(flag) => (KIND_BOOL, encode_num(f64::from(*flag))),
-        Value::Blank => (KIND_EMPTY, 0),
-        Value::Error(error) => (KIND_ERROR, error.slot() as u64),
     }
 }
 

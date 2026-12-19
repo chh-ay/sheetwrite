@@ -151,7 +151,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 2.0),
         shown: &["B1", "C1", "D1", "D2", "D3"],
-        expected: "B1=#CYCLE! C1=#CYCLE! D1=#CYCLE! D2=5 D3=6 #2|B1=#CYCLE! C1=#CYCLE! D1=#CYCLE! D2=10 D3=11 #2",
+        expected: "B1=0 C1=0 D1=0 D2=5 D3=6 #2|B1=0 C1=0 D1=0 D2=10 D3=11 #2",
     },
     Scenario {
         name: "a formula that reads itself",
@@ -160,7 +160,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B1", "=B1+A1"), ("B2", "=B1+1"), ("B3", "=A1+1")],
         edit: ("A1", 3.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=#CYCLE! B2=#CYCLE! B3=2 #1|B1=#CYCLE! B2=#CYCLE! B3=4 #1",
+        expected: "B1=0 B2=0 B3=2 #1|B1=0 B2=0 B3=4 #1",
     },
     Scenario {
         name: "a cycle settled by iterative calculation",
@@ -223,7 +223,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B1", "=INDIRECT(\"B2\")+A1"), ("B2", "=B1+1"), ("B3", "=B2*2")],
         edit: ("A1", 5.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=#CYCLE! B2=#CYCLE! B3=#CYCLE! #3|B1=#CYCLE! B2=#CYCLE! B3=#CYCLE! #3",
+        expected: "B1=0 B2=0 B3=0 #3|B1=0 B2=0 B3=0 #3",
     },
     Scenario {
         name: "INDIRECT pulls a chain whose formulas come later in reading order",

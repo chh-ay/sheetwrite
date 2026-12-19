@@ -91,7 +91,6 @@ pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum FormulaError {
-    Cycle,
     DivZero,
     Ref,
     Num,
@@ -104,6 +103,10 @@ pub(crate) enum FormulaError {
     Null,
     /// `#BUSY!`: an async host function has not returned yet, as in Excel.
     Busy,
+    /// On or behind a circular reference while iteration is off: no Excel
+    /// error, it stops the loop's readers in a pass, and no cell keeps it
+    /// past one; the cell shows 0, as in Excel.
+    Circular,
 }
 
 // Every error value is one byte, so `Value::Error` adds nothing to `Value`.
@@ -125,11 +128,12 @@ impl From<std::collections::TryReserveError> for FormulaError {
 }
 
 impl FormulaError {
-    pub(crate) const COUNT: usize = 12;
+    pub(crate) const COUNT: usize = 11;
+    /// Marks a circular formula's cell during a pass; no error has the slot.
+    pub(crate) const CIRCULAR_PAYLOAD: u64 = 11;
 
     pub(crate) const fn sentinel(self) -> &'static str {
         match self {
-            Self::Cycle => "#CYCLE!",
             Self::DivZero => "#DIV/0!",
             Self::Ref => "#REF!",
             Self::Num => "#NUM!",
@@ -141,52 +145,55 @@ impl FormulaError {
             Self::Loading => "#GETTING_DATA",
             Self::Null => "#NULL!",
             Self::Busy => "#BUSY!",
+            Self::Circular => "0",
         }
     }
 
     /// Dense index of the error, from 0 to `COUNT - 1`. A calculated error
     /// result stores it as its payload, and [`FormulaEntry`] stores it in its
-    /// flags.
+    /// flags. [`Self::Circular`], which no cell keeps past a pass, takes
+    /// `COUNT`, so [`Self::from_slot`] reads no stored payload as it.
     pub(crate) const fn slot(self) -> usize {
         match self {
-            Self::Cycle => 0,
-            Self::DivZero => 1,
-            Self::Ref => 2,
-            Self::Num => 3,
-            Self::Value => 4,
-            Self::Name => 5,
-            Self::Na => 6,
-            Self::Spill => 7,
-            Self::Calc => 8,
-            Self::Loading => 9,
-            Self::Null => 10,
-            Self::Busy => 11,
+            Self::DivZero => 0,
+            Self::Ref => 1,
+            Self::Num => 2,
+            Self::Value => 3,
+            Self::Name => 4,
+            Self::Na => 5,
+            Self::Spill => 6,
+            Self::Calc => 7,
+            Self::Loading => 8,
+            Self::Null => 9,
+            Self::Busy => 10,
+            Self::Circular => Self::COUNT,
         }
     }
 
     pub(crate) const fn from_slot(slot: u64) -> Option<Self> {
         match slot {
-            0 => Some(Self::Cycle),
-            1 => Some(Self::DivZero),
-            2 => Some(Self::Ref),
-            3 => Some(Self::Num),
-            4 => Some(Self::Value),
-            5 => Some(Self::Name),
-            6 => Some(Self::Na),
-            7 => Some(Self::Spill),
-            8 => Some(Self::Calc),
-            9 => Some(Self::Loading),
-            10 => Some(Self::Null),
-            11 => Some(Self::Busy),
+            0 => Some(Self::DivZero),
+            1 => Some(Self::Ref),
+            2 => Some(Self::Num),
+            3 => Some(Self::Value),
+            4 => Some(Self::Name),
+            5 => Some(Self::Na),
+            6 => Some(Self::Spill),
+            7 => Some(Self::Calc),
+            8 => Some(Self::Loading),
+            9 => Some(Self::Null),
+            10 => Some(Self::Busy),
             _ => None,
         }
     }
 
     /// The error a `KIND_ERROR` payload names. Every writer stores a valid
-    /// slot; a payload that names none reads as `#VALUE!`.
+    /// slot; a payload that names none reads as `#VALUE!`. A pass marks a
+    /// circular cell with [`Self::Circular`]'s slot until it ends.
     pub(crate) const fn of_payload(payload: u64) -> Self {
         match Self::from_slot(payload) {
             Some(error) => error,
+            None if payload == Self::CIRCULAR_PAYLOAD => Self::Circular,
             None => Self::Value,
         }
     }

@@ -172,14 +172,49 @@
 }
 
 /* Ready on a phone's row takes no room, so a narrowing line never shows it
-   cut; screen readers still read it. */
-.sheetwrite-shell-status[data-narrow][data-ready]:not(:focus-visible) > .sheetwrite-shell-mode {
+   cut; screen readers still read it. The circular reference in its place
+   stays. */
+.sheetwrite-shell-status[data-narrow][data-ready]:not(:focus-visible)
+  > .sheetwrite-shell-mode:not(:has(> .sheetwrite-shell-circular)) {
   position: absolute;
   width: var(--sheetwrite-hairline);
   height: var(--sheetwrite-hairline);
   margin: 0;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+/* The circular reference in the mode's place is a glyph and a cell. It needs
+   no padding: the + button's hit area spaces it from the tabs and the row's
+   padding from the edge, and the 8 px saved keep a short active sheet name
+   whole beside it on a 320 px row. */
+.sheetwrite-shell-status[data-narrow]:has(> .sheetwrite-shell-mode > .sheetwrite-shell-circular) {
+  padding-inline: 0;
+}
+
+/* Centred in the line's box, so the glyph alone sits on the tabs' centre line
+   as the glyph and cell do. */
+.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode:has(> .sheetwrite-shell-circular) {
+  display: flex;
+  align-items: center;
+}
+
+.sheetwrite-shell-circular {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-shell-circular-icon {
+  display: inline-flex;
+  color: color-mix(in srgb, var(--sheetwrite-color-warning) 72%, var(--sheetwrite-color-text));
+}
+
+/* Smaller than the notices' icon, so the glyph sits within the text's line
+   and a 320 px row keeps room for a short active sheet name. */
+.sheetwrite-shell-circular-icon > * {
+  width: calc(var(--sheetwrite-unit-length) * 3.5);
+  height: calc(var(--sheetwrite-unit-length) * 3.5);
 }
 
 .sheetwrite-shell-status[data-narrow][data-idle]:not(:focus-visible) {

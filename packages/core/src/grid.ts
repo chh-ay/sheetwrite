@@ -45,6 +45,11 @@ import {
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
+import {
+  CIRCULAR_REFERENCE_TITLE,
+  CIRCULAR_REFERENCE_WARNING,
+  CircularReferences,
+} from "./circular-references.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
@@ -906,7 +911,10 @@ export class GridImpl implements Grid {
     "key-bindings-change": new Set(),
     "custom-lists-change": new Set(),
     "row-selection-change": new Set(),
+    "circular-reference": new Set(),
   };
+  /** The loops the store reports and the cell the status bar names. */
+  private readonly circular: CircularReferences;
   /** `GridOptions.rowSelection`, which widens the gutter, and its column once made. */
   private readonly row_selection_option: GridOptions["rowSelection"];
   private row_selection: RowSelection | null = null;
@@ -1956,6 +1964,7 @@ export class GridImpl implements Grid {
     if (config?.tabs !== false) this.build_tab_bar();
 
     this.dispose_store = this.store.on("change", (event) => this.on_store_change(event));
+    this.circular = new CircularReferences(this.store.circularReferences());
 
     this.apply_layout();
     this.scroller.addEventListener("scroll", this.on_scroll, {
@@ -2142,8 +2151,18 @@ export class GridImpl implements Grid {
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
+    this.follow_circular_references(event);
     for (const fn of this.listeners.change) fn(event);
     this.queue_command_state_change();
+  }
+
+  /** Reports a loop `event` closed, and warns of the first one, as Excel does. */
+  private follow_circular_references(event: ChangeEvent): void {
+    const closed = this.circular.follow(this.store.circularReferences(), event);
+    if (closed === null) return;
+    const { cell, loops } = closed;
+    for (const fn of this.listeners["circular-reference"]) fn({ cell, loops });
+    if (closed.warn) this.alert(CIRCULAR_REFERENCE_TITLE, CIRCULAR_REFERENCE_WARNING);
   }
 
   /**
@@ -4328,6 +4347,10 @@ export class GridImpl implements Grid {
 
   getCellMode(): CellMode {
     return this.interactions.cellMode;
+  }
+
+  getCircularReference(): CellAddress | null {
+    return this.circular.cell;
   }
 
   notify(options: NoticeOptions): Notice {

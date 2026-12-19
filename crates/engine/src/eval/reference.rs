@@ -14,7 +14,7 @@
 //!   formula per edit (about 5 ms per edit for 10,000 OFFSET formulas).
 //!
 //! Runtime reads go through the shared [`EvalPass`], so a reference that
-//! reaches its own formula meets the visiting set and returns `#CYCLE!`.
+//! reaches its own formula meets the visiting set and returns a circular reference.
 //!
 //! Evaluation resolves the calls where it meets them, inside the live LET and
 //! LAMBDA scopes. Formula cells also rewrite the calls into plain references

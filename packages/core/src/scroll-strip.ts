@@ -16,6 +16,8 @@ export interface PaintDamage {
    * so a frame with borders grows the strip past it (`grown_strip`).
    */
   seam?: "left" | "right" | "top" | "bottom";
+  /** Whether this is a blit's far-edge band (`farEdgeBand`), which needs no band of its own. */
+  farEdge?: true;
 }
 
 /**
@@ -43,6 +45,58 @@ export interface StripGeometry {
   row_heights: ArrayLike<number> | undefined;
   width: number;
   height: number;
+}
+
+/**
+ * The band of the row or column that crosses the edge a scroll blit moved
+ * pixels toward, after the blit that returned `strip`: the region's bottom
+ * when the strip is at its top, its top when at its bottom, and so for the
+ * sides. A glyph across that edge was copied from where the last frame drew
+ * it whole, but Chromium draws a glyph cut by the canvas's or the clip's
+ * edge differently, so the band paints again as a full repaint would draw it.
+ * `undefined` when no row or column crosses the edge. `pane` is the clip of
+ * the pane the blit moved, as `paintFrame` takes it. The band has a seam on
+ * its inner side, so `scrollStrip` grows it past border strokes there.
+ * Cells run on under the row gutter, which paints over them, so no glyph is
+ * cut at the gutter's edge and a scroll to the right needs no band.
+ */
+export function farEdgeBand(
+  strip: PaintDamage,
+  view: VisibleWindowView,
+  geometry: StripGeometry,
+  pane?: PaintDamage,
+): PaintDamage | undefined {
+  const { col_x, scroll_left, scroll_top, g, header_height, row_height } = geometry;
+  const left = pane?.x ?? 0;
+  const top = pane?.y ?? 0;
+  const right = pane ? pane.x + pane.w : geometry.width;
+  const bottom = pane ? pane.y + pane.h : geometry.height;
+  let band: PaintDamage | undefined;
+  if (strip.seam === "top" || strip.seam === "bottom") {
+    const edge = strip.seam === "top" ? Math.max(top, header_height) : bottom;
+    for (let ri = 0; ri < view.rows.end - view.rows.start; ri++) {
+      const row_top =
+        header_height +
+        (geometry.row_tops?.[ri] ?? (view.rows.start + ri) * row_height) -
+        scroll_top;
+      const row_bottom = row_top + (geometry.row_heights?.[ri] ?? row_height);
+      if (row_top >= edge || row_bottom <= edge) continue;
+      band =
+        strip.seam === "top"
+          ? { x: left, y: edge, w: right - left, h: row_bottom - edge, seam: "bottom" }
+          : { x: left, y: row_top, w: right - left, h: edge - row_top, seam: "top" };
+      break;
+    }
+  } else if (strip.seam === "right") {
+    for (const col of view.cols) {
+      const col_left = col_x[col]! - scroll_left + g;
+      const col_right = col_x[col + 1]! - scroll_left + g;
+      if (col_left >= right || col_right <= right) continue;
+      band = { x: col_left, y: top, w: right - col_left, h: bottom - top, seam: "left" };
+      break;
+    }
+  }
+  return band && { ...band, farEdge: true };
 }
 
 /**

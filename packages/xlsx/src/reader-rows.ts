@@ -356,7 +356,13 @@ export async function ingestWorksheetRows(
         if (value?.kind === "formula" || shared_formula) {
           // Without the formula, whose text the snapshot already holds.
           const saved = { ...sheet_cell, formula: undefined };
-          saved_values.set(cell, { cell: saved, style: style_record, address: address_text });
+          const ca = sheet_cell.formula?.ca;
+          saved_values.set(cell, {
+            cell: saved,
+            style: style_record,
+            address: address_text,
+            always: ca === "1" || ca === "true",
+          });
         }
         if (shared_formula) {
           pending_shared_formulas.push({

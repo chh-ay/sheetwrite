@@ -16,7 +16,7 @@ use crate::cells::{
     DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS,
 };
 use crate::eval::{IterationLimits, RandomSource};
-use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
+use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
     StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
@@ -41,6 +41,7 @@ mod blocks;
 #[cfg(all(test, feature = "analysis"))]
 mod calculated_column_tests;
 mod cell_reads;
+mod circular;
 #[cfg(all(test, feature = "analysis"))]
 mod dax_measure_tests;
 mod external_links;
@@ -194,9 +195,21 @@ pub struct CellStore {
     /// [`MAX_LOCAL_PAGED_CELLS`]; the host's `maxLocalPagedCells`.
     local_paged_cell_limit: usize,
     /// Iterative calculation limits; `None` while iteration is off, as in a
-    /// new Excel workbook, so circular references show `#CYCLE!`. Boxed so
+    /// new Excel workbook, so circular references show 0. Boxed so
     /// workbooks that never turn iteration on pay one pointer.
     pub(crate) iteration: Option<Box<IterationLimits>>,
+    /// The formulas that show a circular reference while iteration is off:
+    /// the members of each loop and every formula that reads one. A pass
+    /// that does not recalculate one still reads it as circular, so a
+    /// formula entered later that reads a loop shows 0 too, as in Excel.
+    pub(crate) circular: FormulaBits,
+    /// Counts the changes of `circular`, so the host reads the loops again
+    /// only after one.
+    pub(crate) circular_revision: u32,
+    /// Whether the running pass keeps the value each circular formula holds
+    /// instead of showing 0: a load, which keeps the values the file saved,
+    /// and a recalculation that no edit started, as in Excel.
+    pub(crate) keep_circular_values: bool,
     /// Pivot tables: the full engine's definitions and caches, or the
     /// default engine's saved output. `None` until a sheet gets a pivot (on
     /// the default engine, one with saved output), so a workbook without
@@ -268,6 +281,9 @@ impl CellStore {
             dense_cell_limit: MAX_DENSE_CELLS,
             local_paged_cell_limit: MAX_LOCAL_PAGED_CELLS,
             iteration: None,
+            circular: FormulaBits::default(),
+            circular_revision: 0,
+            keep_circular_values: false,
             pivots: None,
             #[cfg(feature = "analysis")]
             relationships: None,
@@ -1121,37 +1137,6 @@ impl CellStore {
         }
     }
 
-    /// Turns iterative calculation on or off with Excel's limits: at most
-    /// `max_iterations` (1 to 32,767) passes over each circular reference,
-    /// stopping once no member changes by more than `max_change` (finite, not
-    /// negative). Rejects limits outside those ranges. Recalculates every
-    /// formula when the setting changes.
-    #[wasm_bindgen(js_name = setIterativeCalculation)]
-    pub fn set_iterative_calculation(
-        &mut self,
-        enabled: bool,
-        max_iterations: u32,
-        max_change: f64,
-    ) -> bool {
-        let Some(limits) = IterationLimits::new(max_iterations, max_change) else {
-            return false;
-        };
-
-        let next = enabled.then(|| Box::new(limits));
-        if self.iteration == next {
-            return true;
-        }
-
-        // Which formulas sit on a circular reference is known only to a
-        // pass, so every formula recalculates, as in Excel.
-        self.iteration = next;
-        for sheet in &mut self.sheets {
-            sheet.formulas.mark_all_dirty();
-        }
-        self.recompute_all_sheets();
-        true
-    }
-
     /// Explicit volatile barrier. `serial` is a UTC spreadsheet serial using
     /// the 1899-12-30 epoch. Only volatile formulas and their dependents
     /// recalculate: formulas that call TODAY, NOW, RAND, RANDBETWEEN, RANDARRAY,
@@ -1305,12 +1290,19 @@ impl CellStore {
     #[wasm_bindgen(js_name = commitSources)]
     pub fn commit_sources(&mut self) -> i32 {
         let was_page_load = self.loading_page > 0;
+        // A load keeps the values the file saved for circular formulas; a
+        // peer's edit is an edit.
+        let keeps_circular_values = was_page_load && !self.remote_load;
         self.loading_page = self.loading_page.saturating_sub(1);
         if self.loading_page == 0 {
             self.remote_load = false;
         }
 
-        self.recompute_changed();
+        if keeps_circular_values {
+            self.keeping_circular_values(Self::recompute_changed);
+        } else {
+            self.recompute_changed();
+        }
         self.active_mutation_revision = None;
 
         if !was_page_load {

@@ -392,3 +392,46 @@ describe("bounded and corrupt XLSX inputs", () => {
     );
   });
 });
+
+describe("circular references", () => {
+  // Excel saves a loop's values and marks its formulas and their readers
+  // `ca="1"`; when it opens the file it shows the saved values, as the loop
+  // does not calculate, until an edit reaches the loop.
+  it("keep the values Excel saved until an edit reaches the loop", async () => {
+    const bytes = rawXlsx({
+      sheets: [
+        {
+          name: "Loop",
+          xml: worksheet(
+            '<sheetData><row r="1">' +
+              '<c r="A1"><f ca="1">B1</f><v>3</v></c>' +
+              '<c r="B1"><f ca="1">C1+A1</f><v>3</v></c>' +
+              '<c r="C1"><v>3</v></c>' +
+              '<c r="D1"><f ca="1">A1*2</f><v>6</v></c>' +
+              '<c r="E1"><f>C1*10</f><v>999</v></c>' +
+              "</row></sheetData>",
+          ),
+        },
+      ],
+    });
+    const snapshot = await fromXlsxWorkbook(bytes);
+    const store = SheetwriteStore.fromSnapshot(snapshot);
+    const sheet = snapshot.sheets[0]!.id;
+    const row = () => [0, 1, 2, 3, 4].map((col) => store.getCell({ sheet, row: 0, col }).resolved);
+    expect(row()).toEqual([3, 3, 3, 6, 30]);
+    expect(store.circularReferences()).toEqual([
+      [
+        { sheet, row: 0, col: 0 },
+        { sheet, row: 0, col: 1 },
+      ],
+    ]);
+
+    store.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet, row: 0, col: 2 }, value: { kind: "literal", value: 5 } },
+      ],
+    });
+    expect(row()).toEqual([0, 0, 5, 0, 50]);
+    store.dispose();
+  });
+});

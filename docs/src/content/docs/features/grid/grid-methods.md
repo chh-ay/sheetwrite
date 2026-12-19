@@ -172,6 +172,7 @@ interface Grid {
   getCellInput(row: number, col: number): CellInputSnapshot | null;
   getCellText(addr: CellAddress): string;
   getCellMode(): CellMode;
+  getCircularReference(): CellAddress | null;
   getCellAtPoint(clientX: number, clientY: number): CellAddress | null;
   beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
   dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
