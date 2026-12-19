@@ -54,35 +54,36 @@ and compile as before:
 
 ## Installing and the engine
 
-<Change title={"Load the packages as ES modules"} who={"Code that loads Sheetwrite with `require`, or a tool that reads the `module` field"} area="install" typed="no" todo={"Load the packages with `import`, not `require`."} search={["require(\"@sheetwrite/"]}>
+<Change title={"Load the packages as ES modules"} who={"Apps that use `require()` and tools that read the `module` field"} area="install" typed="no" todo={"Use `import` in ES modules or `import()` in CommonJS. Resolve packages through `exports` or `main`."}>
 
-The packages are ES modules only, and their manifests no longer have a
-`module` field. `main` and `exports` already named the same ES module files,
-so a bundler or Node resolves the same files as before, and a bundler that
-read `module` without `exports` falls back to `main`, the same file. Load the
-packages with `import`: there is no CommonJS build, so `require` cannot load
-them. In a CommonJS file, load them with a dynamic `import()`.
+Sheetwrite ships ES modules only. In 0.8.0, `package.json` drops the `module`
+field. If your tool already reads `exports` or `main`, nothing changes.
+
+Node can load synchronous ES modules with `require()`, but Sheetwrite has no
+separate CommonJS build. To replace `require("@sheetwrite/core")` in a
+CommonJS file, use `import()` inside an async function:
+
+```js partial="CommonJS entry point"
+async function start() {
+  const { initSheetwrite } = await import("@sheetwrite/core");
+  await initSheetwrite();
+}
+
+start().catch(console.error);
+```
 
 </Change>
 
 <Change title={"Remove the formulas package"} who={"Apps that install `@sheetwrite/formulas`"} area="install" typed="yes" todo={"Uninstall `@sheetwrite/formulas` and remove `engine: formulas`."} search={["@sheetwrite/formulas"]}>
 
-`@sheetwrite/formulas` is no longer published. The one engine computes
-every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table, data model and
-custom function. It loads its function families the first time a formula
-needs one. Against 0.7.4, an app that used `@sheetwrite/formulas` downloads
-about 23% less at first (431,121 B against 561,515 B, Brotli) and about 42%
-more once all 15 families have loaded (798,592 B); a page that used the
-default engine downloads about 11% more at first (against 389,667 B).
-See [Engine families](/docs/start/engine-families/). The `@sheetwrite/formulas`
-package on npm will be marked deprecated once 0.8.0 is published; its 0.7.x
-versions stay installable.
+`@sheetwrite/formulas` is deprecated on npm. Uninstall it, remove its import
+and drop `engine: formulas` from `initSheetwrite()`.
+
+```sh verify
+npm uninstall @sheetwrite/formulas
+```
 
 <Compare before="0.7.4" after="0.8.0">
-
-```sh partial="0.7.4 install"
-npm install @sheetwrite/core @sheetwrite/formulas
-```
 
 ```js partial="0.7.4 code"
 import { initSheetwrite } from "@sheetwrite/core";
@@ -91,13 +92,7 @@ import * as formulas from "@sheetwrite/formulas";
 await initSheetwrite({ engine: formulas });
 ```
 
----
-
-```sh verify
-npm uninstall @sheetwrite/formulas
-```
-
-```ts compile title="Initialize the one engine"
+```ts compile
 import { initSheetwrite } from "@sheetwrite/core";
 
 await initSheetwrite();
@@ -123,7 +118,14 @@ see [Runtime initialization](/docs/start/installation/#runtime-initialization).
 
 <Why>
 
-Its engine is merged into `@sheetwrite/wasm`, which `@sheetwrite/core` installs.
+`@sheetwrite/core` installs `@sheetwrite/wasm`, which now includes the full
+formula engine. It loads each [function family](/docs/start/engine-families/)
+when a formula first needs it.
+
+With Brotli compression, the initial download is 431,121 B, 23% smaller than
+0.7.4 with `@sheetwrite/formulas` (561,515 B) and 11% larger than 0.7.4's
+default engine (389,667 B). Loading all 15 families brings the total to
+798,592 B, 42% more than 0.7.4 with `@sheetwrite/formulas`.
 
 </Why>
 
@@ -174,7 +176,7 @@ const module = await WebAssembly.compileStreaming(fetch(engineUrl));
 await initSheetwrite({ source: module });
 ```
 
-```ts compile title="A compiled engine in 0.8.0"
+```ts compile
 import { initSheetwrite } from "@sheetwrite/core";
 import { engineModules } from "@sheetwrite/wasm/modules";
 
@@ -185,13 +187,13 @@ await initSheetwrite({ source: engineModules });
 
 </Change>
 
-<Change title={"The engine option is `{ preload }`"} who={"Code that passes `engine` to `initSheetwrite`"} area="install" typed="yes" todo={"Pass `engine: { preload }`, or no `engine`."} search={["initSheetwrite({ engine"]}>
+<Change title={"The engine option is `{ preload }`"} who={"Code that passes `engine` to `initSheetwrite`"} area="install" typed="yes" todo={"Pass `engine: { preload }`, or no `engine`."} search={["engine:"]}>
 
 `engine` no longer takes an engine module. It takes `EngineOptions`:
 `preload` names the families to load with the engine, or `"all"`. Without it, a
 family loads when a formula first needs it.
 
-After, to keep every function resident from the start as the full engine was:
+To load every family at startup, set `preload` to `"all"`.
 
 <Compare before="0.7.4" after="0.8.0">
 
@@ -199,7 +201,7 @@ After, to keep every function resident from the start as the full engine was:
 await initSheetwrite({ engine: await import("@sheetwrite/formulas") });
 ```
 
-```ts compile title="Load every family with the engine"
+```ts compile
 import { initSheetwrite } from "@sheetwrite/core";
 
 await initSheetwrite({ engine: { preload: "all" } });
@@ -235,7 +237,7 @@ instead.
 const engine = await import("@sheetwrite/formulas");
 ```
 
-```ts compile title="Type the engine options"
+```ts compile
 import { type EngineFamily, type EngineOptions, initSheetwrite } from "@sheetwrite/core";
 
 const REPORT_FAMILIES: readonly EngineFamily[] = ["stats", "finance"];
@@ -380,7 +382,7 @@ on an input or render path.
 const report = grid.getRuntimeResourceSnapshot("scroll", "settled");
 ```
 
-```ts prelude="core" partial="requires an initialized grid" title="Await the resource report"
+```ts prelude="core" partial="requires an initialized grid"
 const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
 console.info(report.jsOwners);
 ```
@@ -413,7 +415,7 @@ const result = grid.getPivotResult("summary", "revenue");
 if (result?.status === "saved") showSavedValues(result.cells);
 ```
 
-```ts prelude="core" partial="requires an initialized grid with a pivot" title="Wait for the pivot to compute"
+```ts prelude="core" partial="requires an initialized grid with a pivot"
 const PIVOT_SHEET = "summary";
 const PIVOT_ID = "revenue";
 
@@ -443,7 +445,7 @@ with host functions on the default engine.
 await initSheetwrite({ engine: formulas, addons: [pivotReportAddon] });
 ```
 
-```ts compile title="An add-on that needs the pivot family"
+```ts compile
 import { initSheetwrite, type SheetwriteAddon } from "@sheetwrite/core";
 
 const REPORT_SHEET = "report";
@@ -586,7 +588,7 @@ const source = {
 };
 ```
 
-```ts compile title="A data source without a protocol number"
+```ts compile
 import type { DataSource, RowData } from "@sheetwrite/core";
 
 declare function loadRows(request: { start: number }): Promise<RowData[]>;
@@ -619,7 +621,7 @@ import { legacyFullWidthDataSource } from "@sheetwrite/core";
 const source = legacyFullWidthDataSource(loadRows);
 ```
 
-```ts compile title="A full-width data source"
+```ts compile
 import type { DataSource, RowData } from "@sheetwrite/core";
 
 declare function loadRows(request: { start: number }): Promise<RowData[]>;
@@ -655,7 +657,7 @@ a rule that accepts anything.
 const condition = { kind: "number", integer: true, min: 1, max: 250 };
 ```
 
-```ts compile title="Validation bounds as a comparison"
+```ts compile
 import type { DataValidationRule, Range } from "@sheetwrite/core";
 
 export function unitsRule(range: Range): DataValidationRule {
@@ -717,7 +719,7 @@ grid.applyTransaction({ patches: [{ op: "set", addr, value: { kind: "formula", s
 const irr = grid.store.getCell(addr).resolved;
 ```
 
-```ts compile title="Load the family before reading its result"
+```ts compile
 import {
   type CellAddress,
   createGrid,
@@ -859,7 +861,7 @@ Excel removes such a formula when it opens a file, so the warning tells you firs
 
 </Change>
 
-<Change title={"AVG and POW give #NAME?"} who={"Stored formulas that call `AVG` or `POW`"} area="values" typed="no" todo={"Write `AVERAGE` and `POWER`."} search={["AVG(","POW("]}>
+<Change title={"AVG and POW give #NAME?"} who={"Stored formulas that call `AVG` or `POW`"} area="values" typed="no" todo={"Write `AVERAGE` and `POWER`."} search={["AVG", "POW"]}>
 
 The engine no longer knows `AVG` and `POW`, names of its own that Excel does
 not have. `=AVG(…)` and `=POW(…)` now give `#NAME?`, as they do in Excel, and

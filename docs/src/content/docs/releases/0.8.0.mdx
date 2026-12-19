@@ -1081,12 +1081,11 @@ await initSheetwrite({ source: engineModules });
 
 - **ES modules only.** The packages drop the `module` field from their manifests. `main` and
   `exports` already name the same ES module files, so imports resolve as before. Load the packages
-  with `import`; there is no CommonJS build, so `require` cannot load them.
+  with `import` or, [in CommonJS, with `import()`](/docs/start/upgrade-to-0-8-0/#load-the-packages-as-es-modules).
 - **`@sheetwrite/formulas` is removed.** Its engine is merged into `@sheetwrite/wasm`, which
   `@sheetwrite/core` installs. Remove the package and `engine: formulas`;
   `initSheetwrite({ engine: { preload: "all" } })` keeps every function resident from the start.
-  The `SheetwriteEngine` type is gone. The npm package will be marked deprecated once 0.8.0 is
-  published.
+  The `SheetwriteEngine` type is gone. The npm package is deprecated.
 - **A value still loading is `#GETTING_DATA`**, Excel's name, instead of `#LOADING!`, and a
   function's first use can show it in a browser until its family loads. Compare with
   `"#GETTING_DATA"`, and load the family first where code reads a result right after writing a
