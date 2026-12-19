@@ -554,10 +554,12 @@ fn recursion_past_the_call_limit_is_a_num_error() {
     assert!(store.set_named_formula("SumTo", -1, "=LAMBDA(n,IF(n=0,0,n+SumTo(n-1)))"));
     store.set_formula(sheet, 0, 3, "=SumTo(10)", 0);
     store.set_formula(sheet, 1, 3, "=SumTo(100000)", 0);
+    store.set_formula(sheet, 2, 3, "=SumTo(100)", 0);
     store.recompute(sheet);
 
     assert_eq!(number(&store, sheet, 0, 3), 55.0);
     assert_eq!(text(&store, sheet, 1, 3).as_deref(), Some("#NUM!"));
+    assert_eq!(number(&store, sheet, 2, 3), 5050.0);
 }
 
 /// `=SUM(Rate)*A1` in D1, `=Total*2` in D2, `=B1*2` in D3, `=Ratio+1` in D4

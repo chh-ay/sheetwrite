@@ -441,6 +441,10 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
+        #[cfg(feature = "analysis")]
+        if super::analysis::stack_low(pass) {
+            return Some(Err(FormulaError::Num));
+        }
         let result = match ast {
             Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
@@ -1231,6 +1235,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
+        super::branches::check_stack(pass)?;
         if arguments.len() != 1 {
             return Err(FormulaError::Value);
         }
@@ -1259,6 +1264,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
+        super::branches::check_stack(pass)?;
         if !(1..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
@@ -1425,6 +1431,7 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<ValueRows, FormulaError> {
+        super::branches::check_stack(pass)?;
         let EvalAt { sheet, depth } = at;
         if arguments.len() < 2 {
             return Err(FormulaError::Value);
