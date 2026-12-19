@@ -269,7 +269,8 @@ fn date_and_time_functions() {
             ("=MINUTE(\"23:59:58\")", "59"),
             ("=SECOND(\"23:59:58\")", "58"),
             ("=HOUR(\"2024-06-01 14:00\")", "14"),
-            ("=TIMEVALUE(\"2024-06-01T14:00\")", "~0.583333333333333"),
+            ("=TIMEVALUE(\"2024-06-01T14:00\")", "#VALUE!"),
+            ("=DATEVALUE(\"2024-06-01T14:00\")", "#VALUE!"),
             ("=TIMEVALUE(\"not-a-date 14:00\")", "#VALUE!"),
             ("=TIMEVALUE(\"2024-02-30 14:00\")", "#VALUE!"),
             ("=TIMEVALUE(\"2024-06-01 junk 14:00\")", "#VALUE!"),
@@ -309,6 +310,61 @@ fn date_and_time_functions() {
             ("=DAYS360(DATE(2024,1,31),DATE(2024,2,29),TRUE)", "29"),
         ],
     );
+}
+
+/// Verified in Excel 16.0: DATEVALUE and TIMEVALUE read the dates and times
+/// VALUE reads, and no other text.
+#[test]
+fn date_and_time_values() {
+    assert_results(&[
+        ("=DATEVALUE(\"1/31/2024 13:30\")", "45322"),
+        ("=DATEVALUE(\"13:30 1/31/2024\")", "45322"),
+        ("=DATEVALUE(\"Jan 5, 2024\")", "45296"),
+        ("=DATEVALUE(\"5-Jan-2024\")", "45296"),
+        ("=DATEVALUE(\"Jan-2024\")", "45292"),
+        ("=DATEVALUE(\"Jan-32\")", "11689"),
+        ("=DATEVALUE(\"12/2024\")", "45627"),
+        ("=DATEVALUE(\"Jan 5\")=DATE(YEAR(TODAY()),1,5)", "TRUE"),
+        ("=DATEVALUE(\"1/31/24\")", "45322"),
+        ("=DATEVALUE(\"1/31/30\")", "10989"),
+        ("=DATEVALUE(\"2/29/1900\")", "60"),
+        ("=DATEVALUE(\"١/٣١/٢٠٢٤\")", "45322"),
+        ("=DATEVALUE(\" 1/31/2024 \")", "45322"),
+        ("=DATEVALUE(\"13:30\")", "0"),
+        ("=DATEVALUE(\"25:00\")", "1"),
+        ("=DATEVALUE(\"9999:59:59\")", "416"),
+        ("=DATEVALUE(\"1/31/2024 25:00\")", "45323"),
+        ("=DATEVALUE(\"31/1/2024\")", "#VALUE!"),
+        ("=DATEVALUE(\"1/1/1899\")", "#VALUE!"),
+        ("=DATEVALUE(\"45000\")", "#VALUE!"),
+        ("=DATEVALUE(\"$5\")", "#VALUE!"),
+        ("=DATEVALUE(\"1 1/2\")", "#VALUE!"),
+        ("=DATEVALUE(\"50%\")", "#VALUE!"),
+        ("=DATEVALUE(\"\")", "#VALUE!"),
+        ("=DATEVALUE(45000.5)", "#VALUE!"),
+        ("=DATEVALUE(TRUE)", "#VALUE!"),
+        ("=TIMEVALUE(\"1/31/2024\")", "0"),
+        ("=TIMEVALUE(\"1:30 PM\")", "0.5625"),
+        ("=TIMEVALUE(\"1 PM\")", "0.541666666666667±1E-15"),
+        ("=TIMEVALUE(\"1:\")", "0.0416666666666667±1E-15"),
+        ("=TIMEVALUE(\"24:00\")", "0"),
+        ("=TIMEVALUE(\"12:60\")", "0.541666666666667±1E-15"),
+        ("=TIMEVALUE(\"0:0:0.0005\")*86400000", "1"),
+        ("=TIMEVALUE(\"25:00\")", "0.04166666666666674±1E-17"),
+        (
+            "=TIMEVALUE(\"2024-06-01 14:00\")",
+            "0.5833333333357587±1E-16",
+        ),
+        (
+            "=TIMEVALUE(\"1/31/2024 25:00\")",
+            "0.04166666666424135±1E-17",
+        ),
+        ("=TIMEVALUE(\"Jan 5, 2024 13:30\")", "0.5625"),
+        ("=TIMEVALUE(\"-1:00\")", "#VALUE!"),
+        ("=TIMEVALUE(\"0.5\")", "#VALUE!"),
+        ("=TIMEVALUE(\"$5\")", "#VALUE!"),
+        ("=TIMEVALUE(45000.5)", "#VALUE!"),
+    ]);
 }
 
 /// Verified in Excel 16.0.20625: EDATE and EOMONTH treat February 1900 as a

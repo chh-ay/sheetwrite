@@ -9,6 +9,7 @@
     "math-library": "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place.",
     "atan2-overflow": "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2.",
     "filterxml-one-node": "FILTERXML of one node returns a one-cell array, so TYPE of it is 64; in Excel it is the node's value.",
+    "utf16-units": "Text functions count a character outside the Basic Multilingual Plane, such as an emoji, as one character, as Excel does in a formula typed into a cell. In a formula Excel loads from a workbook, it counts the character's two UTF-16 code units, so LEN of an emoji is 2, MID can take half of one, and ENCODEURL of half a character is #VALUE!.",
     "array-cells": "Sheetwrite bounds one array result at 1,048,576 cells, one full column, and the array work of one calculation at 2,000,000 cell operations, so a larger array, or one that takes more work to build, such as a sorted full column, is #NUM! where Excel returns it."
   },
   "cases": [
@@ -8085,9 +8086,14 @@
       "formula": "=ENCODEURL(MID(\"😀\",1,1))",
       "inputs": [],
       "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      },
+      "sheetwrite": {
         "type": "string",
         "value": "%F0%9F%98%80"
-      }
+      },
+      "reason": "utf16-units"
     },
     {
       "subject": {
@@ -8097,9 +8103,14 @@
       "formula": "=ENCODEURL(MID(\"😀\",2,1))",
       "inputs": [],
       "excel": {
+        "type": "error",
+        "error": "#VALUE!"
+      },
+      "sheetwrite": {
         "type": "string",
         "value": ""
-      }
+      },
+      "reason": "utf16-units"
     },
     {
       "subject": {
