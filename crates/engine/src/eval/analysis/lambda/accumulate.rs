@@ -68,9 +68,11 @@ pub(super) fn reduce(
             (false, _) => ast_produces_array(body, context.shapes()),
         };
         let result = if is_array {
-            context.matrix(body).map(|matrix| Slot::array(matrix, None))
+            context
+                .body_matrix(body)
+                .map(|matrix| Slot::array(matrix, None))
         } else {
-            Ok(Slot::element(context.scalar(body)))
+            Ok(Slot::element(context.body_scalar(body)))
         };
         context.leave_call();
         accumulator = result?;

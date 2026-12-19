@@ -240,9 +240,9 @@ grid.applyTransaction({
 
 Named `LAMBDA` calls load the engine's `lambda` family, and show `#GETTING_DATA`
 until it arrives.
-Recursive named functions stop after 64 nested calls with `#NUM!`. This differs
-from Excel, whose recursion allowance depends on the parameter count (about
-1024 divided by parameters plus one).
+Recursive named functions return `#NUM!` past about 226 nested calls with one
+parameter and 255 with two, fewer when each call nests deeper expressions.
+Excel allows 5,460 calls with one parameter and 5,459 with two.
 
 XLSX keeps formula names in native `definedName` elements. Cells and names use
 the same engine conversion rule: import removes Excel's future-function,
