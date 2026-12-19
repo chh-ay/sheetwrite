@@ -13,9 +13,8 @@
   --sw-frame-max: var(--sw-showcase-frame-max);
 
   min-height: 100vh;
-  /* Clip, not hide: the demo-card rule that shares this class sets
-     overflow: hidden, which makes the page a scroll container and stops the
-     site header and the code aside from sticking. */
+  /* Clip without making the page a scroll container: the header and code
+     aside stick to the viewport. */
   overflow: clip;
   background: var(--sw-surface-0);
   color: var(--sw-fg);
@@ -111,6 +110,8 @@
   padding: 0;
 }
 
+/* The hub supplies the outer frame for both the still and the live sheet. */
+:root[data-embed] .sw-showcase,
 :root[data-embed] .sw-showcase__app {
   border: 0;
   border-radius: 0;

@@ -18,7 +18,7 @@
 import { afterLoadWhenIdle, sparesData } from "@docs/lib/deferred-start.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
 
-import { hubStillUrl } from "./hub-stills.js";
+import { HUB_STILL_SIZE, hubStillUrl } from "./hub-stills.js";
 import { SHEET_FRAMED_MESSAGE } from "./lib/first-view.js";
 
 const ROW_SELECTOR = "a.sw-hub-row";
@@ -51,9 +51,7 @@ export function installHubPreview(pane: HTMLElement): void {
   const rows = Array.from(list.querySelectorAll<HTMLAnchorElement>(ROW_SELECTOR));
 
   let selected = list.querySelector<HTMLAnchorElement>(`${ROW_SELECTOR}[aria-current]`);
-  /** The frame that shows, and the one drawing under it on its way in. */
-  let shown: HTMLIFrameElement | undefined;
-  let arriving: HTMLIFrameElement | undefined;
+  let frame: HTMLIFrameElement | undefined;
   let reveal_timer = 0;
   /** False until the page has loaded and the browser is idle, and for a data-saving visitor. */
   let may_load = false;
@@ -71,52 +69,36 @@ export function installHubPreview(pane: HTMLElement): void {
     }
   };
 
-  const reveal = (frame: HTMLIFrameElement) => {
-    if (frame !== arriving) return;
+  const reveal = () => {
     window.clearTimeout(reveal_timer);
-    shown?.remove();
-    shown = frame;
-    arriving = undefined;
-    frame.removeAttribute("data-arriving");
     pane.dataset.state = "live";
   };
 
-  /** Runs the selected row's showcase in a frame under what shows, where the pane shows and the row has one. */
   const run_selected = () => {
-    if (selected === null || !may_load || !shows()) return;
-    arriving?.remove();
-    arriving = undefined;
-    window.clearTimeout(reveal_timer);
-    if (!selected.hasAttribute("data-preview")) {
-      shown?.remove();
-      shown = undefined;
-      pane.dataset.state = "still";
+    if (selected === null || !may_load || !shows() || !selected.hasAttribute("data-preview"))
       return;
-    }
-    const address = embedded_address(selected.href);
-    if (shown?.src === address) {
-      pane.dataset.state = "live";
-      return;
-    }
-
     pane.dataset.state = "loading";
-    const frame = document.createElement("iframe");
-    frame.inert = true;
-    frame.tabIndex = -1;
-    frame.title = `${selected.querySelector(".sw-hub-row__name")?.textContent ?? ""}, running live`;
-    frame.setAttribute("data-arriving", "");
-    frame.addEventListener("load", () => {
-      reveal_timer = window.setTimeout(() => reveal(frame), UNFRAMED_REVEAL_MS);
+    const next = document.createElement("iframe");
+    next.inert = true;
+    next.tabIndex = -1;
+    next.title = `${title.textContent}, running live`;
+    // The sheet must lay out at the capture size, not at the reader's window
+    // size. Otherwise its fit-to-content pass changes the zoom under the still.
+    next.width = String(HUB_STILL_SIZE.width);
+    next.height = String(HUB_STILL_SIZE.height);
+    next.addEventListener("load", () => {
+      if (frame === next && pane.dataset.state === "loading") {
+        reveal_timer = window.setTimeout(reveal, UNFRAMED_REVEAL_MS);
+      }
     });
-    frame.src = address;
-    arriving = frame;
-    frame_host.prepend(frame);
+    next.src = embedded_address(selected.href);
+    frame = next;
+    frame_host.prepend(next);
   };
 
-  // The framed page says when its sheet is framed; the frame shows from then.
   window.addEventListener("message", (event) => {
     if (event.origin !== location.origin || event.data !== SHEET_FRAMED_MESSAGE) return;
-    if (arriving !== undefined && event.source === arriving.contentWindow) reveal(arriving);
+    if (frame !== undefined && event.source === frame.contentWindow) reveal();
   });
 
   const select = (row: HTMLAnchorElement) => {
@@ -129,9 +111,10 @@ export function installHubPreview(pane: HTMLElement): void {
     summary.textContent = row.dataset.summary ?? "";
     open.setAttribute("href", href);
     frame_host.setAttribute("href", href);
-    // The picture shows at once; a frame of the row before is no longer its sheet.
-    shown?.remove();
-    shown = undefined;
+    window.clearTimeout(reveal_timer);
+    frame?.remove();
+    frame = undefined;
+    pane.dataset.state = "still";
     show_still(row);
     run_selected();
   };
@@ -161,16 +144,24 @@ export function installHubPreview(pane: HTMLElement): void {
     select(next);
   });
 
-  // The frame's page read the theme when it loaded; a later change is passed on.
+  if (sparesData()) return;
+
+  // Both views fill the same rectangle. A resize scales the rendered sheet
+  // without reflowing its columns or restarting its framing passes.
+  new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const scale = entry.contentRect.width / HUB_STILL_SIZE.width;
+      frame_host.style.setProperty("--sw-hub-scale", String(scale));
+      if (scale > 0 && frame === undefined) run_selected();
+    }
+  }).observe(frame_host);
+
   observeSiteTheme(() => {
     const theme = document.documentElement.dataset.theme;
-    for (const frame of [shown, arriving]) {
-      const framed = frame?.contentDocument?.documentElement;
-      if (framed !== undefined && theme !== undefined) framed.dataset.theme = theme;
-    }
+    const framed = frame?.contentDocument?.documentElement;
+    if (framed !== undefined && theme !== undefined) framed.dataset.theme = theme;
   });
 
-  if (sparesData()) return;
   afterLoadWhenIdle(() => {
     may_load = true;
     run_selected();
