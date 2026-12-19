@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
-import { expect, nextFrames, test } from "./fixtures.js";
+import { expect, nextFrames, spreadsheetShowcaseReady, test } from "./fixtures.js";
 
 declare global {
   interface Window {
@@ -20,7 +20,7 @@ const SHEETS = ["Dashboard", "Orders", "Report", "Pivot", "Formulas", "History"]
 async function open(page: Page, width: number, extra_sheets: readonly string[]): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   await page.evaluate((names) => {
     const grid = window.__sheetwriteSpreadsheetGrid;
     for (const name of names) {
