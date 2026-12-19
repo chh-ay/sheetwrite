@@ -1678,9 +1678,13 @@ export function paintFrame(
 
   // A second pass, not one clip of the strip and the band: under a clip of
   // two rectangles Chromium blends a border's half-covered pixels a level off
-  // what it does under one.
+  // what it does under one. When zoom × DPR is whole, a blit moves glyphs by
+  // whole device pixels and a cut glyph already matches a full repaint.
   const band =
-    blit_damage && !blit_damage.farEdge && farEdgeBand(blit_damage, view, strip_geometry, pane);
+    blit_damage &&
+    !blit_damage.farEdge &&
+    !Number.isInteger((layout.zoom ?? 1) * dpr) &&
+    farEdgeBand(blit_damage, view, strip_geometry, pane);
   if (band) paintFrame(ctx, view, layout, theme, viewport, dpr, renderers, band, pane);
 }
 
