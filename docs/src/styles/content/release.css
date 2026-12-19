@@ -391,7 +391,3 @@
 .sw-change__content > :last-child {
   margin-bottom: 0;
 }
-
-.sw-prose .sw-change > .sw-compare {
-  margin: var(--sw-space-2) 0 var(--sw-space-6);
-}

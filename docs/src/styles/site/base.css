@@ -335,6 +335,7 @@ a {
 }
 
 .sw-prose {
+  --sw-code-copy-size: var(--sw-control-min);
   color: var(--sw-fg);
 }
 
@@ -587,8 +588,8 @@ a {
    at rest, a little muted, so touch and keyboard readers find it, and in
    full with keyboard focus or, where there is a pointer, on hover. */
 .sw-prose .expressive-code .copy button {
-  width: var(--sw-control-height);
-  height: var(--sw-control-height);
+  width: var(--sw-code-copy-size);
+  height: var(--sw-code-copy-size);
   opacity: 0.8;
   transition:
     opacity var(--sw-motion-fast) var(--sw-motion-standard),
@@ -609,15 +610,29 @@ a {
   }
 }
 
-/* On a touch phone the Copy button, always shown, would lie over the first
-   line of code, where a linked name under it could not be tapped. It takes
-   the end of the title strip instead, or a strip of its own above untitled
-   code, on the code's surface. */
-@media (max-width: 48rem) and (hover: none) {
-  .sw-prose .expressive-code .frame.has-title .copy {
-    inset-block-start: 0;
-  }
+/* A title and its copy button share a row, even when the title wraps. */
+.sw-prose .expressive-code figure.frame.has-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 
+.sw-prose .expressive-code .frame.has-title .copy {
+  position: relative;
+  inset: auto;
+  z-index: 2;
+  grid-area: 1 / 1;
+  place-self: center end;
+  margin-inline-end: var(--sw-space-2);
+}
+
+.sw-prose .expressive-code .frame.has-title .copy button,
+.sw-prose .sw-compare .expressive-code .copy button {
+  background: transparent;
+}
+
+/* Untitled code on touch screens needs a separate row so Copy cannot
+   cover a link on the first line. */
+@media (max-width: 48rem) and (hover: none) {
   .sw-prose .expressive-code .frame:not(.has-title) {
     display: flex;
     flex-direction: column;
@@ -645,6 +660,19 @@ a {
   mask-image: var(--sw-icon-mask-copy);
   -webkit-mask-size: 100%;
   mask-size: 100%;
+}
+
+/* Announce the result without laying a tooltip over the title or code. */
+.expressive-code .frame .copy [aria-live] {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.expressive-code .frame .copy:has(.feedback.show) button::after {
+  background-color: var(--sw-accent-strong);
+  -webkit-mask-image: var(--sw-icon-mask-check);
+  mask-image: var(--sw-icon-mask-check);
 }
 
 .sw-tabs {
@@ -696,15 +724,16 @@ a {
   box-shadow: none;
 }
 
-/* The code sits one step below the page surface in both themes, and the title
-   strip shares that surface so the frame reads as one object. */
+/* Reserve the same space for Copy as in a comparison's version bar. */
 .sw-prose .expressive-code figure.frame.has-title > figcaption.header {
-  min-height: var(--sw-control-height);
+  grid-area: 1 / 1;
+  min-height: calc(var(--sw-code-copy-size) + var(--sw-space-2));
   align-items: center;
   justify-content: flex-start;
-  padding-inline: var(--sw-space-4);
+  padding: var(--sw-space-1) calc(var(--sw-code-copy-size) + var(--sw-space-4)) var(--sw-space-1)
+    var(--sw-space-4);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-0);
+  background: var(--sw-surface-2);
 }
 
 .sw-prose .expressive-code figure.frame.has-title > figcaption.header::before,
@@ -715,14 +744,15 @@ a {
 
 .sw-prose .expressive-code figure.frame.has-title > figcaption.header > span.title {
   position: static;
-  display: inline-flex;
+  display: block;
   height: auto;
+  overflow-wrap: anywhere;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.2 var(--sw-font-body);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
   letter-spacing: var(--sw-tracking-code);
 }
 

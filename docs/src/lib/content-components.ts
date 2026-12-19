@@ -889,12 +889,8 @@ function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
   });
   const body = node.children ?? [];
   const why = body.filter((child) => child.name === "Why");
-  // Compare renders before its Change (the tree is visited children first).
-  const compares = body.filter((child) => {
-    const classes = child.properties?.className;
-    return Array.isArray(classes) && classes.includes("sw-compare");
-  });
-  const what = body.filter((child) => !why.includes(child) && !compares.includes(child));
+  // Keep each comparison next to the paragraph that introduces it.
+  const what = body.filter((child) => child.name !== "Why");
   const section = (label: string, children: ContentNode[], modifier: string) =>
     element(
       "div",
@@ -925,7 +921,6 @@ function change(node: ContentNode, entries: ChangeEntry[]): ContentNode {
               "why",
             ),
           ]),
-      ...compares,
       ...(search.length === 0
         ? []
         : [

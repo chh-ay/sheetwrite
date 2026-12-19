@@ -1097,10 +1097,8 @@ html:has(.sw-nav-dialog[open]) {
     inset: min(0px, calc(50% - var(--sw-target-coarse) / 2));
     content: "";
   }
-  /* Code blocks' copy buttons draw their frame and icon with both pseudo-elements. */
-  .sw-prose .expressive-code .copy button {
-    width: var(--sw-target-coarse);
-    height: var(--sw-target-coarse);
+  .sw-prose {
+    --sw-code-copy-size: var(--sw-target-coarse);
   }
   .sw-terminal__tabs button {
     min-width: var(--sw-target-coarse);

@@ -114,8 +114,7 @@
 
 /* Compare: two labelled panes side by side, stacked on narrow screens.
    A code compare (data-kind="code") is a diff: the before above the after,
-   each a code block titled with its version, a red or green bar down its
-   left edge. */
+   each a code block titled with its version and a minus or plus sign. */
 .sw-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -160,10 +159,10 @@
    its text muted; nothing else marks the sides. */
 .sw-compare[data-kind="code"] > .sw-compare__pane {
   --sw-compare-side: var(--sw-accent-strong);
-  min-width: 0;
+  position: relative;
   overflow: hidden;
   border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-code-bg);
 }
 
@@ -171,41 +170,30 @@
   --sw-compare-side: var(--sw-danger);
 }
 
-/* The pane's first code block hands its Copy button to the title bar's end,
-   as a titled code block does: the block steps out of the way (static), so
-   the button is placed against the pane. Later blocks of a stack keep theirs
-   at their own top end, over the code, so no block gets an empty row. */
-.sw-compare[data-kind="code"] > .sw-compare__pane {
-  position: relative;
-}
-
+/* Only the first untitled block borrows the version bar for Copy. */
 .sw-prose
   .sw-compare[data-kind="code"]
-  .sw-compare__pane
-  > :is(.expressive-code, .sw-compare__stack > .expressive-code:first-child)
-  .frame {
+  :is(.sw-compare__pane > .expressive-code, .sw-compare__stack > .expressive-code:first-child)
+  .frame:not(.has-title) {
   position: static;
-}
-
-.sw-prose .sw-compare[data-kind="code"] .expressive-code .frame:not(.has-title) {
   display: block;
-}
 
-.sw-prose .sw-compare[data-kind="code"] .expressive-code .frame:not(.has-title) .copy {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  background: none;
+  & .copy {
+    position: absolute;
+    inset-block-start: var(--sw-space-1);
+    inset-inline-end: var(--sw-space-2);
+    background: none;
+  }
 }
 
 .sw-prose .sw-compare[data-kind="code"] .sw-compare__label {
   display: flex;
-  min-height: var(--sw-control-height);
+  min-height: calc(var(--sw-code-copy-size) + var(--sw-space-2));
   box-sizing: border-box;
   gap: var(--sw-space-2);
   align-items: center;
   margin: 0;
-  padding: 0 calc(var(--sw-control-height) + var(--sw-space-2)) 0 var(--sw-space-4);
+  padding: 0 calc(var(--sw-code-copy-size) + var(--sw-space-4)) 0 var(--sw-space-4);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-2);
   color: var(--sw-fg-strong);
