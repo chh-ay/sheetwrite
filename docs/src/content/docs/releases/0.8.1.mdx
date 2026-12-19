@@ -1,0 +1,377 @@
+---
+title: Sheetwrite 0.8.1
+description: "Sheetwrite 0.8.1: circular references and text read as Excel handles them, six more Excel functions, a faster start, Node 26.15.1 for a security fix, and one spacing scale for the grid's UI."
+---
+
+Sheetwrite 0.8.1 brings more formula results in line with Excel's, handles circular references as
+Excel does, adds six Excel functions, starts and writes faster, and puts the grid's menus,
+dialogs and panes on one spacing scale. Node 26.15.1 is now the oldest supported Node, for a
+security fix in Node itself. The API gains a few methods, an event and a theme option, and loses
+one constant: `REF_CYCLE`, with the `#CYCLE!` error it named. Some formula results change to
+Excel's. The [upgrade checklist](#upgrade-checklist) lists what to check. All nine packages
+release as 0.8.1.
+
+## Highlights
+
+- **Node 26.15.1 or later.** Every earlier Node 26 has a critical flaw in `JSON.parse`. The
+  packages now declare Node 26.15.1 as their oldest supported Node.
+- **Circular references as in Excel.** A loop shows 0 instead of `#CYCLE!`, the status bar names
+  its cell, and the first edit that closes one shows Excel's warning.
+- **Six more Excel functions:** `RANDARRAY`, `ENCODEURL`, `FILTERXML`, `PHONETIC`, `EUROCONVERT`
+  and `USDOLLAR`.
+- **Text read as Excel reads it.** `VALUE`, `DATEVALUE`, `TIMEVALUE` and arithmetic read
+  currency, fractions, month names, two-digit years and native digits; `CHAR` and `CODE` use
+  Excel's code page.
+- **Larger formulas.** A formula can spill down a whole column, matrix functions work up to
+  1,024 × 1,024, and a recursive `LAMBDA` goes 226 calls deep instead of 64.
+- **A faster start.** In the cold-start benchmark, a sheet looks ready at 133 ms instead of 284 ms,
+  and 3,000 cells written in one transaction take 33 ms instead of 79 ms.
+- **The grid's UI on one spacing scale.** Menus, dialogs and panes space their parts on a 4-point
+  scale, dialogs are at most 560 px wide, and menus, dialogs and panes move as they open and close.
+
+## Security
+
+Node 26.15.1 fixes
+[CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability),
+a critical flaw in `JSON.parse` in every earlier Node 26. Anyone who can send JSON to an affected
+server can crash it, and in some setups run code on it. Catching the error does not help.
+
+- Every package declares `engines: { "node": ">=26.15.1" }`, so the package manager warns on an
+  older Node 26.
+- The `unsupported-runtime` message and [Supported browsers](/docs/start/installation/#supported-browsers)
+  name Node 26.15.1.
+- Sheetwrite does not refuse to start on an older Node 26, because no feature check can tell the
+  versions apart. Upgrade servers and scripts yourself. Bun is not affected.
+
+## Excel compatibility
+
+### Circular references
+
+While iterative calculation is off, a circular reference works as in Excel:
+
+- A formula that reads its own cell, directly or through other formulas, shows 0, and so does
+  every formula that reads it, including one entered later: with `A1` = `=A1+1`, `=LEN(A1)` shows
+  0. An edit that breaks the loop calculates them again.
+- `#CYCLE!` is no longer an error value, and `REF_CYCLE` is removed from `@sheetwrite/core`.
+- `store.circularReferences()` lists each loop's cells. The grid's `circular-reference` event
+  reports an edit that closes a new loop, and `grid.getCircularReference()` returns the cell the
+  status bar names.
+- The spreadsheet shell's status bar shows "Circular References: A1", or "Circular References"
+  when the loop is on another sheet. On a narrow screen it shows "⚠ A1" in Ready's place.
+- The first edit that closes a loop shows Excel's "Circular Reference Warning", once per grid.
+- An XLSX file keeps the values Excel saved for a loop and the formulas that read it, until an
+  edit reaches the loop. The new `saved` field of a snapshot cell holds a formula's saved value.
+- A pivot table whose output changes its own source keeps its last output.
+
+Iteration on works as before. See
+[While iteration is off](/docs/features/formulas/iterative-calculation/#while-iteration-is-off).
+
+### New functions
+
+Each loads with its function family the first time a formula uses it.
+
+- `RANDARRAY` spills random numbers, or whole numbers, between two bounds, and draws again on every
+  recalculation. A name that `LET` binds to it keeps one draw, so `=LET(r,RANDARRAY(9),SUM(r)-SUM(r))`
+  is 0.
+- `ENCODEURL` encodes text for a URL as Excel does, byte by byte in UTF-8.
+- `FILTERXML` returns the values an XPath 1.0 expression selects from XML text, one per row.
+- `PHONETIC` returns `#N/A`, as Excel does for cells without furigana.
+- `EUROCONVERT` converts between the euro and the currencies it replaced, with Excel's rounding
+  and triangulation. XLSX files keep Excel's link to the Euro Currency Tools add-in, so Excel
+  calculates the formulas with the add-in loaded.
+- `USDOLLAR` formats a number as currency, as `DOLLAR` does.
+
+`DOLLAR` and `FIXED` take Excel's edge cases, such as `DOLLAR(1,)`, which is `$1`.
+
+### Text, numbers and dates
+
+- **Text as a number.** `VALUE`, arithmetic and number arguments read a currency sign (`-$5`,
+  `5 €`), parentheses for a negative (`(1,000)`), a fraction (`1 1/2`), a month name
+  (`Jan 15, 2024`, `15-Jan-24`), a two-digit year or a time with a date (`1/31/24 13:30`), and
+  Arabic-Indic and other native digits (`١٢٣`).
+- **Text Excel keeps as text** stays text: `1E308`, `31/1/2024`, `2024-01-31T06:00`, a number
+  followed by a no-break space or a tab, and `1,5`.
+- **`DATEVALUE` and `TIMEVALUE`** read text as `VALUE` does: `DATEVALUE` gives the whole day and
+  `TIMEVALUE` the rest, so `DATEVALUE("1/31/2024 13:30")` is 45322 and `TIMEVALUE("25:00")` is
+  1/24. A number, an amount or a fraction is `#VALUE!` for both, as in Excel.
+- **`CHAR` and `CODE`** use the Windows-1252 code page, so `CHAR(128)` is "€" and `CODE("€")` is
+  128. `CODE` of a character outside the page is 63.
+- **`UNICHAR`** of a surrogate or a noncharacter, such as 55296 or 65535, is `#N/A`.
+- **`TEXTJOIN`** takes a missing delimiter as empty text and a missing ignore_empty as TRUE, so
+  `TEXTJOIN(",",,"a","","b")` is "a,b".
+- **Numbers keep 15 significant digits**, as in Excel: `=0.30000000000000004` is 0.3, and a
+  number turned into text is written out in full up to 20 characters (`=1E15&""` is
+  `1000000000000000`). A result too small for a normal number is 0, and no result is negative zero.
+- **Edges of the math functions.** SIN, COS and TAN return `#NUM!` from 2^27, SINH and COSH from
+  710. IRR and RATE return `#VALUE!` for a guess at or below -1, and find their root to the last
+  digits.
+
+### Wildcards, FIND and SEARCH
+
+- `MATCH`, `VLOOKUP` and `HLOOKUP` with exact match accept `*`, `?` and `~`, as in Excel:
+  `MATCH("c*",{"ab","cd"},0)` is 2. A pattern matches text only.
+- An empty cell matches no pattern, not even `*`, so `COUNTIF(A1:A9,"*")` no longer counts empty
+  cells.
+- `?` matches one UTF-16 unit, so an emoji takes `??`. In `SEARCH`, `XLOOKUP` and `XMATCH`, `~`
+  makes any next character literal; criteria such as `COUNTIF` read `~` as before.
+- `FIND` and `SEARCH` no longer stop a long search with `#NUM!`: they return the position or
+  `#VALUE!`, as Excel does.
+- `FORMULATEXT` and `ISFORMULA` of a range return one result per cell and spill.
+
+### Arrays, references and LAMBDA
+
+- **Full-column spills.** One array holds 1,048,576 cells, a full column, instead of 1,000,000,
+  so `=SEQUENCE(1048576)` fills column A as in Excel. The spills of a store can own two full
+  columns in all. `SEQUENCE` asked for more rows or columns than a sheet has returns `#VALUE!`,
+  as in Excel, instead of `#NUM!`. See [Spill limits](/docs/features/formulas/dynamic-arrays-and-spills/#spill-limits).
+- **Returned references.** `ISREF` is TRUE for a call that returns a reference, such as
+  `ISREF(INDEX(A1:B3,2,2))`, and `CELL` and `FORMULATEXT` read the cell it returns, so
+  `CELL("address",INDEX(A1:B3,2,2))` is `$B$2`.
+- **Larger matrices.** `MMULT`, `MINVERSE` and `MDETERM` work on matrices up to 1,024 × 1,024;
+  they stopped near 126 × 126 before. A product of two 1,024 × 1,024 matrices took 434 to 603 ms
+  in the engine under Bun.
+- **`REDUCE`** keeps an array accumulator that can change size from one step to the next, so
+  `REDUCE(0,SEQUENCE(5),LAMBDA(a,b,VSTACK(a,b)))` has 6 rows. An error from one step passes to the
+  next as a value.
+- **LAMBDA recursion.** A recursive `LAMBDA` goes 226 calls deep with one parameter and 255 with
+  two, instead of 64. Deeper, it returns `#NUM!`. A deep recursion in any function family returns
+  `#NUM!` instead of stopping the engine. 27 kinds of recursion were checked up to 6,000 calls
+  deep in Node, Bun, Chromium, Firefox and WebKit, and none stopped the engine.
+
+### More results that match Excel
+
+- `GETPIVOTDATA` returns one value for each item in a list or range, such as
+  `GETPIVOTDATA("Sales",A3,"Region",{"East","West"})`.
+- Text longer than 32,767 characters gives Excel's error in each function: `#VALUE!` in `REPT`,
+  `SUBSTITUTE` and `REPLACE`, `#CALC!` in `CONCAT` and `TEXTJOIN`, and `&` cuts it.
+- `FORMULATEXT`, `ISFORMULA`, `ROW`, `COLUMN`, `ISREF` and `CELL("address")` can read the
+  formula's own cell.
+- `HSTACK` and `VSTACK` stack a 3-D reference such as `Jan:Mar!A1:B2`, one sheet after another.
+- Database functions such as `DSUM` accept a formula criterion under a blank header, such as
+  `=B2>6`.
+
+### Results recorded in Excel
+
+Sheetwrite's formula tests hold results recorded in Excel 16 for Windows. This release compares
+each one with Sheetwrite's result bit for bit, whatever tolerance the test allows, and adds 515
+results chosen to find differences in the last digits: distributions, regression, financial
+iteration and trigonometry near their limits.
+
+| | Recorded in Excel | Identical | Within 4 units in the last digit | Different |
+| --- | ---: | ---: | ---: | ---: |
+| Before this release | 4,938 | 4,936 | 0 | 2 |
+| 0.8.1 | 6,322 | 6,134 | 64 | 124 |
+
+Most of the results that differ are among the 515 new ones. The
+[Known differences](#known-differences) below list the largest, and each function's reference
+page lists its own.
+
+## XLSX
+
+- Pivot tables with grouped dates open in Excel without a repair. The date levels were linked in
+  the wrong order, and Excel dropped the pivot table to repair the file.
+- Carriage returns in cell text survive a trip through Excel. Export writes them as `_x000D_`, as
+  Excel does, and import reads a raw `\r\n` that Excel saved as `\n`.
+- A workbook with tables that Excel fills from queries, such as Power Query, gives one warning
+  that names every such table, instead of one per table.
+- Opening or saving a workbook without charts no longer downloads the codec's chart code: about
+  9 KB less (Brotli). A workbook with charts downloads about 4 KB more in all, because each split
+  chunk is compressed on its own.
+
+## Speed
+
+### Start and bulk writes
+
+A new benchmark starts Sheetwrite and Handsontable 18.1.2 from the same rows: 2,000 rows by 8
+columns, 600 locked rows and two dropdown columns, production builds served with Brotli. The
+fixes it led to:
+
+- The grid shows its values without a fading cover, and a one-sheet workbook builds its sheet
+  tabs on the next frame. The tab bar keeps its height meanwhile, so nothing moves.
+- Cells set in one transaction go to the engine as one write, and a write is checked only against
+  the protected ranges on its rows.
+- Writes stay as fast after many `setValidationRule` and `setProtectedRange` calls.
+
+Medians of 15 rounds on one Linux laptop, in ms:
+
+| | Before | 0.8.1 | Handsontable |
+| --- | ---: | ---: | ---: |
+| First frame with values, cold | 126.1 | 120.6 | 134.4 |
+| First frame with values, warm | 45.1 | 41.7 | 58.3 |
+| Sheet looks ready, cold | 283.5 | 132.5 | |
+| `createGrid` | 38.4 | 29.9 | |
+| 3,000 cells in one `applyTransaction`, painted | 82.8 | 43.2 | 39.4 |
+| The same after 600 protected ranges set after mount, painted | 179.3 | 42.5 | |
+| 3,000 separate `setCellValue` calls, painted | 84.3 | 58.6 | about 14,200 |
+| Scroll, the slowest frame's work | 6.7 | 7.5 | 22.1 |
+
+Handsontable still paints one 3,000-cell transaction a little sooner, and Sheetwrite's slowest
+scroll frame took slightly more work than before. Sheetwrite also downloads more before its first
+values: 722 KiB against Handsontable's 301 KiB, measured on a Mac when the benchmark was added.
+
+### REDUCE
+
+`REDUCE` with a number accumulator, as in `=REDUCE(0,A1:An,LAMBDA(a,x,a+x*$C$1))`, takes
+0.777 ms for 10,000 rows instead of 0.920 ms, and 7.67 ms for 100,000 rows instead of 9.30 ms.
+Medians of 7 runs on one core.
+
+## Download size
+
+The engine's first download grew this release, almost all of it for Excel's results. Each figure
+is Brotli at quality 11, as CI's size report measures it: for 0.8.0 from the published release,
+for 0.8.1 from the report on develop.
+
+| | 0.8.0 | 0.8.1 | Change |
+| --- | ---: | ---: | ---: |
+| Engine, primary module | 431,111 B | 441,168 B | +10,057 B, 2.3% |
+| Engine, first load (primary module and loader) | 443,794 B | 453,981 B | +10,187 B, 2.3% |
+| Engine, all 15 families | 367,379 B | 394,159 B | +26,780 B, 7.3% |
+| Core's first JavaScript, Vite app | 284,687 B | 287,417 B | +2,730 B, 1.0% |
+| Core's first CSS, Vite app | 23,301 B | 23,956 B | +655 B, 2.8% |
+
+The primary module grew because arithmetic and every number argument use the code that changed,
+so it can't wait for a family to load. Each part below was measured when its change was made, so
+the parts don't add up exactly to the total:
+
+- Reading text as a number, date or time as Excel does: about 4.0 KB, of which dates and times
+  are about 1.9 KB. `DATEVALUE` and `TIMEVALUE` now share that reader, which saved 0.7 KB.
+- `GETPIVOTDATA` lists, the 32,767-character limit, reading a formula's own cell, 3-D stacks and
+  database criteria: about 2.2 KB.
+- Circular references as in Excel: about 1.8 KB.
+- Number-to-text and text-to-number edges, and `LET` sharing a volatile array: about 1.2 KB.
+- 15-digit numbers and the edges of the math functions: about 1.0 KB.
+- Returned references, larger matrices and `REDUCE` arrays (0.35 KB), the `LAMBDA` stack checks
+  (0.3 KB), wildcards (0.26 KB) and full-column spills (0.09 KB).
+
+Of the families, `text` grew by 20,243 B for `FILTERXML`'s XML parser and XPath evaluator, and
+`finance` by 2,939 B for `EUROCONVERT`'s rates and rounding. They load only when a formula uses
+one of their functions. Of the 2,730 B core's first JavaScript grew, about 1.1 KB is the faster
+bulk writes and 0.4 KB the motion of menus and dialogs.
+
+## Grid
+
+### Spacing and dialogs
+
+- Menus, dialogs, panes and the ribbon space their parts on one 4-point scale: 4, 8, 12, 16, 24
+  and 32 px at the default unit. A control's side padding is 12 px, and a dialog's sides 24 px.
+  The ribbon, the toolbar and the sheet tab bar take each space one step smaller.
+  `--sheetwrite-unit` still scales every step. The derived space tokens change value; the
+  [upgrade checklist](#upgrade-checklist) has the table.
+- Dialogs are at most 560 px wide, Format Cells, the Rules Manager, Sort and Recommended
+  PivotTables included. A label sits 4 px over its field, fields are 12 px apart and sections
+  24 px. The Rules Manager's Move Up and Move Down are arrow buttons, as in Excel.
+- Task panes such as Name Manager and Format Chart put 16 px around their content, and their
+  header sits on the pane's own surface over one divider.
+- Find All's results run to the edges of the Find and Replace bar. Stacked notices are one card,
+  so the cells no longer show between them.
+- Version history's change cards show their kind in their title's colour instead of a coloured
+  edge. Chips, the Keyboard shortcuts keys and the progress bar take the control corners instead
+  of round ends, and a key the browser keeps is dimmed instead of struck through.
+- The theme sets the fill handle's colour on its own, with `Theme.fillHandle` or
+  `--sheetwrite-fill-handle`.
+
+### Motion
+
+Menus, dialogs, panes, notices and the Find and Replace bar move as they open and close. A menu
+grows from the button or cell it opened from, a dialog from the control that opened it, and a pane
+slides in from its edge. Only opacity, position and scale change, for 100 ms, and each one takes
+clicks and keys from its first frame. With reduced motion turned on in the system, nothing moves.
+The `--sheetwrite-duration-*` and `--sheetwrite-ease-*` tokens set the timing.
+
+### Pivot tables, charts and sheet tabs
+
+- PivotTable Fields lists each level of a grouped date field as its own field, as Excel does, such
+  as `Months (OrderDate)` beside `OrderDate`. The new Group… entry of a date field's menu groups
+  it.
+- A selected chart's buttons sit outside its right edge, as in Excel, and no longer cover a
+  PivotChart's field buttons, legend or title.
+- A chart, slicer or picture can be dragged onto the blank columns past a sheet's last column.
+- The sheet tab menu opens with no row highlighted from the mouse, and on its first row from the
+  keyboard, as in Excel. A sheet tab bar with one sheet shows no scroll arrows.
+- On a phone, the status bar takes no room for Ready, so the active sheet tab keeps its whole
+  name.
+
+### Zoom
+
+At a zoom other than 100%, a scroll paints what a full repaint paints: no text at the edges, column
+edge, row-number edge or underline comes out a shade off. Cell borders sit on whole screen pixels,
+and the column header's height and the row-number column's width are rounded to whole pixels.
+
+## Site and docs
+
+- The site follows one design language with the grid: spacing by role, one frame per block, plain
+  labels instead of pills, and text 65 characters wide.
+- The landing page's headings are plain, the sections are apart by space, and the light theme
+  has no glow.
+- The showcase hub lists all 19 showcases on the first screen and shows the selected one's sheet
+  whole. A showcase page opens its workbook in the first screen, with its steps beside it.
+- On a phone, the menu repeats the page header and shows the five documentation sections as tabs.
+  From 600 px it is a side panel.
+- The doc comments of `ChangeEvent.changes` and `Store.setDetailedChangeCapture` name the
+  operations that report their cells only while detailed change capture is on.
+
+## Known differences
+
+- **LAMBDA recursion depth.** Excel allows 5,460 calls with one parameter and 5,459 with two;
+  Sheetwrite allows 226 and 255, and deeper calls return `#NUM!`. Reaching Excel's depth needs the
+  engine to keep call frames off the stack, which is planned.
+- **`CELL` info types.** `format`, `prefix`, `color`, `parentheses`, `protect`, `width` and
+  `filename` still return `#VALUE!`, because the engine does not hold the data they read. This is
+  planned.
+- **Numeric results.** 124 recorded results differ from Excel's; 122 of them are listed as known
+  differences on their functions' pages. The largest:
+  - `T.INV.2T(1E-300,1)` is 1.34E+154 in Sheetwrite and 6.37E+299 in Excel.
+  - `IRR`, `RATE` and `XIRR` can find another root than Excel's, which stops earlier and takes the
+    root nearest the guess: `IRR({-100,230,-132},0.15)` is 0.1 in Sheetwrite and 0.2 in Excel.
+  - `BINOM.DIST(1,1E9,1E-9,FALSE)` differs by 1.1E-6, and `YIELD` with one period left and basis 2
+    by 2E-5.
+  - `BETA.DIST`, `BETA.INV`, `CHISQ.INV` and `NORM.S.DIST` differ in the last digits.
+  - 11 recorded inputs give `#NUM!` in Excel and a value in Sheetwrite, such as
+    `GAMMA.INV(0.99,0.01,1)`.
+  - `EVEN` and `ODD` above 2^63 return `#NUM!`, and Sheetwrite accepts tiny literals such as
+    `=-1E-320` that Excel refuses.
+  - `TYPE(FILTERXML(…))` of one node is 64 in Sheetwrite and 1 in Excel.
+- **Circular references.** Excel keeps the old values of formulas that read a cell before it
+  joined a loop; Sheetwrite shows 0 for them. A loop made only through `OFFSET` or `INDIRECT` is not
+  listed by `circularReferences()`. With iteration on, Excel calculates every loop again on each
+  recalculation; Sheetwrite iterates the loops an edit reaches.
+- **Arrays.** An array holds at most one full column, so `SEQUENCE(1048576,2)` returns `#NUM!`,
+  and matrix functions past 1,024 × 1,024 return `#NUM!` where Excel computes them.
+- **Text with a repeated date.** Excel reads `1/31/2024 13:30 1/31/2024` as a date and time;
+  Sheetwrite keeps it as text.
+
+## Upgrade checklist
+
+<ol class="sw-upgrade">
+<li class="sw-upgrade__step" data-impact="required">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">Everyone</span><span class="sw-upgrade__impact">Required</span></p>
+<p class="sw-upgrade__title">Update every package together</p>
+<p>Install 0.8.1 for each <code>@sheetwrite/*</code> package that you use. Packages from different versions are not supported together. The API adds <code>store.circularReferences()</code>, <code>grid.getCircularReference()</code> and the adapters' handle method of the same name, the <code>circular-reference</code> event, the <code>saved</code> field of a snapshot cell, <code>Theme.fillHandle</code>, and <code>rangeBounds</code> and <code>rangeGroupItems</code> in <code>@sheetwrite/core/codec</code>. It removes <code>REF_CYCLE</code>.</p>
+<p class="sw-upgrade__packages"><code>core</code><code>wasm</code><code>formula-assist</code><code>queries</code><code>xlsx</code><code>charts</code><code>react</code><code>vue</code><code>svelte</code></p>
+</li>
+<li class="sw-upgrade__step" data-impact="required">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you run Sheetwrite on Node</span><span class="sw-upgrade__impact">Required</span></p>
+<p class="sw-upgrade__title">Use Node 26.15.1 or later</p>
+<p>Earlier Node 26 versions can be crashed by anyone who can send them JSON. Sheetwrite still starts on them, but the package manager warns. Bun is not affected.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="required">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If your code looks for <code>#CYCLE!</code></span><span class="sw-upgrade__impact">Required</span></p>
+<p class="sw-upgrade__title">Find circular references with <code>circularReferences()</code></p>
+<p>With iteration off, a loop and the formulas that read it now show 0, as in Excel, and <code>REF_CYCLE</code> is gone. Call <code>store.circularReferences()</code>, or listen for the grid's <code>circular-reference</code> event, instead of comparing values with <code>"#CYCLE!"</code>.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If your CSS reads the space tokens</span><span class="sw-upgrade__impact">Check</span></p>
+<p class="sw-upgrade__title">The space tokens follow the 4-point scale</p>
+<p><code>--sheetwrite-space-sm</code> is now 8 px (was 6), <code>-md</code> 12 px (was 8), <code>-lg</code> 16 px (was 12), <code>-xl</code> 24 px (was 16) and <code>-2xl</code> 32 px (was 20); <code>-xs</code> stays 4 px. <code>--sheetwrite-space-2xs</code> and <code>-3xl</code> are removed: use <code>-xs</code> and <code>-xl</code>. To keep a space you had, read the token that now holds its value. A <code>.sheetwrite-card</code> with <code>data-tone</code> tints its surface instead of drawing a coloured edge.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If your tests pin formula results</span><span class="sw-upgrade__impact">Check</span></p>
+<p class="sw-upgrade__title">Some results change to Excel's</p>
+<p>Text such as <code>$5</code>, <code>1 1/2</code> or <code>Jan 15, 2024</code> now reads as a number, while <code>31/1/2024</code>, <code>2024-01-31T06:00</code> and <code>1,5</code> stay text, also in <code>DATEVALUE</code> and <code>TIMEVALUE</code>. <code>CHAR</code> and <code>CODE</code> use Windows-1252. <code>COUNTIF(range,"*")</code> no longer counts empty cells, exact <code>MATCH</code> and <code>VLOOKUP</code> read wildcards, and <code>FORMULATEXT</code> of a range spills. Numbers keep 15 significant digits. <code>SEQUENCE</code> past a sheet's size is <code>#VALUE!</code>, and a long <code>FIND</code> or <code>SEARCH</code> no longer returns <code>#NUM!</code>. Update tests that expect the old results.</p>
+</li>
+<li class="sw-upgrade__step" data-impact="optional">
+<p class="sw-upgrade__meta"><span class="sw-upgrade__who">If you upgrade from 0.7.4 or earlier</span><span class="sw-upgrade__impact">Also do</span></p>
+<p class="sw-upgrade__title">Complete the 0.8.0 upgrade first</p>
+<p>Read the <a href="/docs/start/upgrade-to-0-8-0/">0.8.0 upgrade guide</a> and the <a href="/docs/releases/0.8.0/#breaking-changes">0.8.0 breaking changes</a>.</p>
+</li>
+</ol>
