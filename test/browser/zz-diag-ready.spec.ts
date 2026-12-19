@@ -37,6 +37,39 @@ const HOOKS = () => {
   );
   window.addEventListener("error", (event) => note(`error ${String(event.message).slice(0, 200)}`));
   document.addEventListener("readystatechange", () => note(`readyState ${document.readyState}`));
+  let frames = 0;
+  const count_frame = () => {
+    frames += 1;
+    if (frames <= 3 || frames % 30 === 0) note(`frame ${frames}`);
+    if (frames < 600) requestAnimationFrame(count_frame);
+  };
+  requestAnimationFrame(count_frame);
+  void document.fonts.ready.then(() => note("fonts ready"));
+  document.addEventListener("visibilitychange", () =>
+    note(`visibility ${document.visibilityState}`),
+  );
+  note(`visibility ${document.visibilityState}`);
+  new MutationObserver(() => {
+    if (
+      document.documentElement.dataset.hydrated !== undefined &&
+      !events.some((e) => e.endsWith("hydrated"))
+    )
+      note("hydrated");
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-hydrated"] });
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) note(`paint ${entry.name}`);
+  }).observe({ type: "paint", buffered: true });
+  const original_timeout = window.setTimeout;
+  let timeouts = 0;
+  (window as unknown as { setTimeout: unknown }).setTimeout = function (
+    handler: TimerHandler,
+    delay?: number,
+    ...rest: unknown[]
+  ) {
+    timeouts += 1;
+    if (timeouts <= 5) note(`setTimeout ${delay ?? 0}`);
+    return original_timeout(handler, delay, ...rest);
+  };
   const observer = new MutationObserver(() => {
     if (document.querySelector(".sheetwrite canvas") && !events.some((e) => e.endsWith("canvas")))
       note("canvas");
