@@ -23,6 +23,7 @@ import {
   COMPATIBILITY_INVENTORY,
 } from "../docs/src/showcases/compatibility.js";
 import { STORE_MEMORY_PROTOCOL_VERSION } from "../packages/core/src/resource-accounting.js";
+import type { ExcelAgreementCounts } from "./conformance/types.js";
 import {
   apiGuideIssues,
   consumerIndex,
