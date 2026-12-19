@@ -14,7 +14,7 @@ import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layo
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, isDateOutOfRange, numberFormatColor } from "./number-format.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
-import { type PaintDamage, scrollStrip } from "./scroll-strip.js";
+import { farEdgeBand, type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
@@ -844,6 +844,8 @@ interface PaintState {
   textFrame: TextFrame | undefined;
   /** The device pixel ratio when the screen mirrors this frame (a right-to-left sheet), else 0. */
   mirrorDpr: number;
+  /** The device pixel ratio, whose pixel grid border lines sit on (`queue_line`). */
+  dpr: number;
 }
 
 function apply_font(ctx: Ctx, state: PaintState, font: string): void {
@@ -1214,26 +1216,19 @@ export function paintFrame(
   const { rowHeight: row_height, headerHeight: header_height } = theme;
   const col_x = column_edges(layout);
   const g = theme.rowHeaderWidth;
-  const damage =
-    blit_damage &&
-    scrollStrip(
-      blit_damage,
-      view,
-      layout,
-      {
-        col_x,
-        scroll_left,
-        scroll_top,
-        g,
-        header_height,
-        row_height,
-        row_tops,
-        row_heights,
-        width,
-        height,
-      },
-      dpr,
-    );
+  const strip_geometry = {
+    col_x,
+    scroll_left,
+    scroll_top,
+    g,
+    header_height,
+    row_height,
+    row_tops,
+    row_heights,
+    width,
+    height,
+  };
+  const damage = blit_damage && scrollStrip(blit_damage, view, layout, strip_geometry, dpr);
 
   const state: PaintState = {
     lastFont: "",
@@ -1248,6 +1243,7 @@ export function paintFrame(
     borders: new Map(),
     textFrame: undefined,
     mirrorDpr: layout.rightToLeft ? dpr : 0,
+    dpr,
   };
 
   const style_cache = new Map<number, CellStyle>();
@@ -1679,6 +1675,13 @@ export function paintFrame(
   }
 
   ctx.restore();
+
+  // A second pass, not one clip of the strip and the band: under a clip of
+  // two rectangles Chromium blends a border's half-covered pixels a level off
+  // what it does under one.
+  const band =
+    blit_damage && !blit_damage.farEdge && farEdgeBand(blit_damage, view, strip_geometry, pane);
+  if (band) paintFrame(ctx, view, layout, theme, viewport, dpr, renderers, band, pane);
 }
 
 /**
@@ -2305,9 +2308,18 @@ function queue_line(
   y1: number,
 ): void {
   if (!side) return;
+  // On a device pixel, a line covers each pixel it crosses by a whole or a
+  // half: rasterizers agree on that, while a line between pixels covers them
+  // a shade differently in a long path than in the short one a scroll's strip
+  // repaints. Cell edges at a zoom other than 100% fall between pixels.
+  const { dpr } = state;
+  const sx0 = Math.round(x0 * dpr) / dpr;
+  const sy0 = Math.round(y0 * dpr) / dpr;
+  const sx1 = Math.round(x1 * dpr) / dpr;
+  const sy1 = Math.round(y1 * dpr) / dpr;
   const lines = state.borders.get(side);
-  if (lines === undefined) state.borders.set(side, [x0, y0, x1, y1]);
-  else lines.push(x0, y0, x1, y1);
+  if (lines === undefined) state.borders.set(side, [sx0, sy0, sx1, sy1]);
+  else lines.push(sx0, sy0, sx1, sy1);
 }
 
 /**
