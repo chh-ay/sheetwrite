@@ -5,7 +5,7 @@ import VueSnippet from "@docs/components/landing/snippets/vue.mdx";
 // Named imports, so only these numbers are read.
 import {
   editSequenceTests,
-  excelDifferences,
+  excelAgreement,
   excelRecordedChecks,
   formulaTests,
   workbookTests,
@@ -152,7 +152,7 @@ function FactsRow(props: { readonly bench: LandingBenchData }) {
   const facts: Fact[] = [
     {
       value: count(excelRecordedChecks),
-      label: `results checked against Excel, ${count(excelDifferences)} differ`,
+      label: `results recorded in Excel, ${count(excelAgreement.identical)} identical`,
     },
     { value: count(functionCount), label: "Excel functions" },
   ];
@@ -239,7 +239,7 @@ function claims(evidence: LandingEvidence | undefined): Claim[] {
         { value: count(editSequenceTests), label: "edit sequences" },
         { value: count(workbookTests), label: "whole workbooks" },
       ],
-      source: `${count(excelRecordedChecks)} of them recorded from Excel, with ${count(excelDifferences)} differences.`,
+      source: `${count(excelRecordedChecks)} of them recorded in Excel: ${count(excelAgreement.identical)} identical, ${count(excelAgreement.close)} within ${excelAgreement.closeUlps} units in the last place and ${count(excelAgreement.different)} different.`,
     },
     {
       claim: "It opens your Excel file",
