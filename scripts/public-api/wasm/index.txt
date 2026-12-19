@@ -58,6 +58,8 @@ class CellStore
     cellSnapshots: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => CellSnapshot | undefined;
     cellState: (sheet: number, row: number, column: number) => number;
     cellStyleId: (sheet: number, row: number, column: number) => number;
+    circularReferences: () => Uint32Array;
+    circularRevision: () => number;
     clearCell: (sheet: number, row: number, column: number, style: number) => void;
     clearRange: (sheet: number, r0: number, c0: number, r1: number, c1: number, contents: boolean, style: boolean) => boolean;
     colCount: (sheet: number) => number;
@@ -305,6 +307,9 @@ interface InitOutput
     readonly cellstore_cellSnapshots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_cellState: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_cellStyleId: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_circularReferences: (a: number) => [number,
+      number];
+    readonly cellstore_circularRevision: (a: number) => number;
     readonly cellstore_clearCell: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly cellstore_clearRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_colCount: (a: number, b: number) => number;

@@ -211,6 +211,39 @@ function drop_refused_formulas(
 }
 
 /**
+ * Keeps the value the file saved for each formula Excel calculates always,
+ * the `ca="1"` formulas, among them every circular reference and every
+ * formula that reads one. A formula a circular reference keeps from
+ * calculating shows it, as Excel does when it opens the file; any other
+ * formula's result replaces it.
+ */
+function keep_saved_values(
+  snapshot: WorkbookSnapshot,
+  saved: SavedFormulaCells,
+  context: XlsxCodecContext,
+): void {
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula") continue;
+        const kept = saved.values.get(cell);
+        if (!kept?.always) continue;
+        const value = literalFromCell(
+          kept.cell,
+          saved.sharedStrings,
+          kept.style,
+          context,
+          sheet.name,
+          kept.address,
+          saved.date1904,
+        );
+        if (value?.kind === "literal" || value?.kind === "error") cell.saved = value;
+      }
+    }
+  }
+}
+
+/**
  * Expand shared formulas, convert every formula source to editor spelling,
  * drop each cell formula the engine refuses, then drop each defined name a
  * store would refuse, in one engine session. Each dropped formula or name is
@@ -239,6 +272,7 @@ async function import_workbook_formulas(
     drop_refused_formulas(engine, snapshot, saved, context);
     return engine.refusedNames(snapshot);
   });
+  keep_saved_values(snapshot, saved, context);
   if (refused.size === 0) return;
 
   for (const [named, reason] of refused) {

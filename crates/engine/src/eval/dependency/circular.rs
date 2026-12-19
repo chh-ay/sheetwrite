@@ -4,7 +4,7 @@
 use super::*;
 
 /// Strongly connected components of the formulas in `cyclic`, the formulas the
-/// depth walk reported as `Cycle`: the members of circular references and the
+/// depth walk reported as circular: the members of circular references and the
 /// formulas reading them. Components come in evaluation order, each after
 /// every component it reads.
 pub(in crate::eval) struct CircularComponents {
@@ -148,6 +148,7 @@ impl ComponentWalk<'_> {
     }
 }
 
+#[inline(never)]
 pub(in crate::eval) fn circular_components(
     sheets: &[SheetData],
     slots: &FormulaStore,

@@ -331,6 +331,7 @@ export const API_MEMBER_TASKS: Readonly<Record<string, readonly ApiMemberTask[]>
         "getActiveSheetCell",
         "getCellText",
         "getCellMode",
+        "getCircularReference",
         "getCellAtPoint",
         "aggregate",
         "setNote",

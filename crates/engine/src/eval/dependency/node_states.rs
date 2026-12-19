@@ -20,6 +20,15 @@ impl<'a, T: Copy> NodeStates<'a, T> {
         }
     }
 
+    /// States that start per formula, from `formulas` in walk order.
+    pub(super) const fn from_formulas(formulas: Vec<T>, ranges: &'a mut GroupMarks) -> Self {
+        Self {
+            formulas,
+            ranges,
+            range_states: Vec::new(),
+        }
+    }
+
     pub(super) fn get(&self, node: DependencyNode) -> Option<T> {
         match node {
             DependencyNode::Formula(position) => self.formulas.get(position).copied(),

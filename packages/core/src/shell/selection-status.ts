@@ -1,5 +1,6 @@
-// Status line in the spirit of Excel's: the cell mode, how many records an
-// AutoFilter keeps right after it filters, then the selection's shape plus
+// Status line in the spirit of Excel's: the cell mode, the circular reference
+// Excel names, how many records an AutoFilter keeps right after it filters,
+// then the selection's shape plus
 // Average, Count and Sum, and after an undo or redo the step it applied.
 // Geometry is constant-time per selection event; the totals come from
 // Grid.summarizeSelection, which reads in bounded chunks between frames, so
@@ -7,11 +8,12 @@
 
 import { colToA1 } from "../a1.js";
 import { h } from "../dom.js";
+import { iconNode } from "../icons/resolve.js";
 import { formatNumber } from "../number-format.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
 import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
 import { storeEngine } from "../store/engine-registry.js";
-import type { Range, Selection } from "../types/coordinates.js";
+import type { CellAddress, Range, Selection, SheetId } from "../types/coordinates.js";
 import type { DocumentOp } from "../types/document.js";
 import type { CellMode, Grid, GridEvents, SelectionSummary } from "../types/grid.js";
 import type { ChangeEvent } from "../types/transaction.js";
@@ -95,6 +97,31 @@ function range_a1({ start, end }: Range): string {
   return first === last ? first : `${first}:${last}`;
 }
 
+/** The circular reference's cell, "A1", while its sheet is the active one; else empty. */
+function circular_cell_a1(cell: CellAddress | null, active: SheetId): string {
+  return cell !== null && cell.sheet === active ? `${colToA1(cell.col)}${cell.row + 1}` : "";
+}
+
+/**
+ * Excel's "Circular References: A1", with the cell only while its sheet is
+ * the active one; empty without a circular reference.
+ */
+function describe_circular_reference(cell: CellAddress | null, active: SheetId): string {
+  if (cell === null) return "";
+  const a1 = circular_cell_a1(cell, active);
+  return a1 === "" ? "Circular References" : `Circular References: ${a1}`;
+}
+
+/** The circular reference on a phone-width row: the warning glyph, then the cell. */
+function circular_mark(cell_a1: string): HTMLElement {
+  return h(
+    "span",
+    "sheetwrite-shell-circular",
+    h("span", "sheetwrite-shell-circular-icon", iconNode("noticeWarning")),
+    h("span", "sheetwrite-shell-circular-cell", cell_a1),
+  );
+}
+
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
 function describe_history_step({ direction, step, range }: GridEvents["history-step"]): string {
   const place = range ? ` in ${range_a1(range)}` : "";
@@ -151,19 +178,24 @@ const NARROW_ROW_WIDTH = 600;
 /**
  * Creates a status line for the grid's selection and cell mode. It is an
  * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
- * Point) and follows the grid's selection and its values. After a change to
+ * Point) and follows the grid's selection and its values. While the workbook
+ * has a circular reference it names it, "Circular References: A1", as Excel's
+ * status bar does, with the cell only on that cell's sheet. After a change to
  * the AutoFilter's filters it shows "12 of 48 records found", as Excel's
  * status bar does, until the next other change or sheet switch. Text only; a
  * polite live region, so screen readers announce changes without interrupting.
  *
  * When the line is narrower than its text, it drops whole parts as Excel's
  * status bar does: the selection size first, then the records found and the
- * undo step, then Count, then Average, and Sum, the total people read most,
- * last. The cell mode always stays, except Ready on a row narrower than a
- * tablet's: it shows nothing a reader acts on, so it takes no room there
- * and the sheet tabs beside it keep the active sheet's name; the parts
- * narrow and drop first, and an idle line takes no room at all. Enter, Edit
- * and Point keep theirs. Screen readers still hear every part.
+ * undo step, then Count, then Average, then Sum, the total people read most.
+ * The cell mode and a circular reference are never dropped, except Ready on
+ * a row narrower than a tablet's: it shows nothing a reader acts on, so it
+ * takes no room there and the sheet tabs beside it keep the active sheet's
+ * name; the parts narrow and drop first, and an idle line takes no room at
+ * all. Enter, Edit and Point keep theirs. On such a row a circular reference
+ * shows in Ready's place as the warning glyph and its cell, or as the glyph
+ * alone where the active sheet tab needs the cell's room. Screen readers
+ * still hear every part.
  *
  * @param host - Element the status is appended to.
  * @param grid - The grid whose selection and mode the status follows.
@@ -184,6 +216,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     parts.append(element);
     return element;
   };
+  const circular_part = part();
   const history_part = part();
   const records_part = part();
   const average_part = part();
@@ -197,11 +230,14 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     count_part,
     average_part,
     sum_part,
+    circular_part,
   ];
   const text = h("span", "sheetwrite-shell-status-text");
   output.append(mode, parts, text);
 
   let records = "";
+  let circular = "";
+  let circular_cell = "";
   let geometry = "";
   let totals = NO_TOTALS;
   // The last undo or redo, shown until the selection changes again.
@@ -216,18 +252,51 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     fit_frame = 0;
     const is_narrow = host.clientWidth < NARROW_ROW_WIDTH;
     output.toggleAttribute("data-narrow", is_narrow);
-    // The line may narrow to its cell mode and its end padding, and no
-    // further, so the tab strip beside it narrows and scrolls before the mode
-    // is cut; on a narrow row Ready, the mode with nothing to say, keeps no
-    // room. The width is set on the host, where the strip reads it too.
+    for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
+    // On a phone's row a circular reference takes Ready's place, as Excel
+    // shows its message where Ready is; screen readers read it from `text`.
+    const mark =
+      is_narrow && current_mode === "ready" && circular !== ""
+        ? circular_mark(circular_cell)
+        : null;
+    const replaces_mode = mark !== null;
+    if (mark) mode.replaceChildren(mark);
+    else mode.textContent = MODE_LABELS[current_mode];
+    if (replaces_mode) mode.setAttribute("aria-hidden", "true");
+    else mode.removeAttribute("aria-hidden");
+    if (is_narrow && circular !== "") circular_part.replaceChildren(circular_mark(circular_cell));
+    else circular_part.textContent = circular;
+    circular_part.hidden = circular === "" || replaces_mode;
+    // The line may narrow to its cell mode, or the circular reference's glyph
+    // in its place, and its end padding, and no further, so the tab strip
+    // beside it narrows and scrolls before either is cut; on a narrow row
+    // Ready, the mode with nothing to say, keeps no room. The width is set on
+    // the host, where the strip reads it too. For the circular reference,
+    // which drops the line's padding, it counts the row's gap before the
+    // line too, so the glyph stays inside the row's own padding.
     let least = 0;
-    if (!(is_narrow && current_mode === "ready")) {
-      const mode_right = mode.getBoundingClientRect().right;
+    if (!(is_narrow && current_mode === "ready" && !mark)) {
+      const end = mark?.firstElementChild ?? mode;
       const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
-      least = Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding);
+      const row_gap = mark ? Number.parseFloat(getComputedStyle(host).columnGap) || 0 : 0;
+      least = Math.ceil(
+        end.getBoundingClientRect().right -
+          output.getBoundingClientRect().left +
+          end_padding +
+          row_gap,
+      );
     }
     host.style.setProperty(STATUS_LEAST_WIDTH, `${least}px`);
-    for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
+    // The cell gives way before the active sheet tab's name: where the strip
+    // leaves the line only the glyph's room, the glyph shows alone, and the
+    // title and `text` still name the cell.
+    const mark_cell = mark?.lastElementChild;
+    if (
+      mark_cell instanceof HTMLElement &&
+      mark_cell.getBoundingClientRect().right > output.getBoundingClientRect().right
+    ) {
+      mark_cell.hidden = true;
+    }
     for (const element of drop_order) {
       if (parts.scrollWidth <= parts.clientWidth) break;
       if (!element.hidden) element.classList.add("sheetwrite-shell-status-dropped");
@@ -265,7 +334,16 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     element.hidden = value === "";
   };
   const show = (): void => {
-    const values = [history_step, records, totals.average, totals.count, totals.sum, geometry];
+    const values = [
+      circular,
+      history_step,
+      records,
+      totals.average,
+      totals.count,
+      totals.sum,
+      geometry,
+    ];
+    set_part(circular_part, circular);
     set_part(history_part, history_step);
     set_part(records_part, records);
     set_part(average_part, totals.average);
@@ -320,8 +398,18 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
       if (scope) break;
     }
     records = scope ? describe_records(grid, scope) : "";
-    show();
+    show_circular();
     summarize();
+  };
+  const read_circular = (): void => {
+    const cell = grid.getCircularReference();
+    const active = grid.getActiveSheet();
+    circular = describe_circular_reference(cell, active);
+    circular_cell = circular_cell_a1(cell, active);
+  };
+  const show_circular = (): void => {
+    read_circular();
+    show();
   };
   output.style.minWidth = `var(${STATUS_LEAST_WIDTH}, 0px)`;
   host.appendChild(output);
@@ -334,7 +422,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   lifetime.add(
     grid.on("active-sheet", () => {
       records = "";
-      show();
+      show_circular();
     }),
   );
   // Undo and redo select what they changed first, so the step outlives that selection event.
@@ -346,6 +434,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   );
   lifetime.add(grid.on("cell-mode", (event) => show_mode(event.mode)));
   show_mode(grid.getCellMode());
+  read_circular();
   on_selection(grid.getSelection());
 
   return {

@@ -149,7 +149,11 @@ impl FormulaBits {
         self.count == 0
     }
 
-    fn ids(&self) -> FormulaBitIds<'_> {
+    pub(crate) fn ids(&self) -> impl Iterator<Item = FormulaId> + '_ {
+        self.bit_ids()
+    }
+
+    fn bit_ids(&self) -> FormulaBitIds<'_> {
         FormulaBitIds {
             words: self.words.iter(),
             base: 0,
@@ -690,7 +694,7 @@ impl FormulaStore {
         sheet: Option<SheetHandle>,
     ) -> impl Iterator<Item = CellKey> + '_ {
         FormulaFlagKeys {
-            ids: self.volatile.ids(),
+            ids: self.volatile.bit_ids(),
             locations: &self.locations,
             sheet,
         }
@@ -702,7 +706,7 @@ impl FormulaStore {
         sheet: Option<SheetHandle>,
     ) -> impl Iterator<Item = CellKey> + '_ {
         FormulaFlagKeys {
-            ids: self.subtotals.ids(),
+            ids: self.subtotals.bit_ids(),
             locations: &self.locations,
             sheet,
         }

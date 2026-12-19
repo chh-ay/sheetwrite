@@ -7,7 +7,7 @@ const EXCEL_MAX_ITERATIONS: u32 = 100;
 const EXCEL_MAX_CHANGE: f64 = 0.001;
 
 #[test]
-fn iterative_calculation_converges_a_self_reference_and_off_restores_cycle_errors() {
+fn iterative_calculation_converges_a_self_reference_and_off_keeps_it_until_an_edit() {
     // A spill anywhere in the workbook sends the pass through the spill loop.
     for with_spill in [false, true] {
         let mut store = CellStore::new();
@@ -17,7 +17,7 @@ fn iterative_calculation_converges_a_self_reference_and_off_restores_cycle_error
         }
         store.set_formula(sheet, 0, 0, "=A1/2+1", 0);
         store.recompute(sheet);
-        assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#CYCLE!"));
+        assert_close(number(&store, sheet, 0, 0), 0.0);
 
         // x = x/2 + 1 settles at 2; sweeps stop at the first step of at most
         // the maximum change, which is also the remaining distance.
@@ -25,8 +25,13 @@ fn iterative_calculation_converges_a_self_reference_and_off_restores_cycle_error
         let settled = number(&store, sheet, 0, 0);
         assert!((settled - 2.0).abs() <= EXCEL_MAX_CHANGE, "got {settled}");
 
+        // Turning iteration off calculates nothing circular, as in Excel: the
+        // loop keeps its value until an edit recalculates it.
         assert!(store.set_iterative_calculation(false, EXCEL_MAX_ITERATIONS, EXCEL_MAX_CHANGE));
-        assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#CYCLE!"));
+        assert_close(number(&store, sheet, 0, 0), settled);
+        store.set_formula(sheet, 0, 0, "=A1/2+2", 0);
+        store.recompute(sheet);
+        assert_close(number(&store, sheet, 0, 0), 0.0);
     }
 }
 

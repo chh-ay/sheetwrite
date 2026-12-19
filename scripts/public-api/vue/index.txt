@@ -59,6 +59,7 @@ interface Grid
     getCellText(addr: CellAddress): string;
     getSelection(): Selection | null;
     getCellMode(): CellMode;
+    getCircularReference(): CellAddress | null;
     setSelection(sel: Selection | null): void;
     notify(options: NoticeOptions): Notice;
     progress(options: ProgressOptions): ProgressTask;

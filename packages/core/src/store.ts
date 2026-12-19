@@ -705,6 +705,10 @@ export class SheetwriteStore implements Store {
     return this.engine.getRefTarget(addr);
   }
 
+  circularReferences(): readonly (readonly CellAddress[])[] {
+    return this.engine.circularReferences();
+  }
+
   recalculateVolatile(now = new Date()): void {
     this.assert_engine_running();
     try {
