@@ -32,6 +32,13 @@ pub(super) fn read_number(text: &str) -> Option<f64> {
     read_dressed(trimmed)
 }
 
+/// The serial `text` reads as when it is a date, a time, or both, the
+/// forms DATEVALUE and TIMEVALUE take: a number, a currency amount or a
+/// fraction is `None` (Excel 16.0: `DATEVALUE("45000")` is `#VALUE!`).
+pub(in crate::eval) fn read_date_time(text: &str) -> Option<f64> {
+    date_and_time(&folded_digits(text.trim_matches(' ')))
+}
+
 /// Every form but a plain decimal number. Kept out of line: arithmetic
 /// reads numbers and plain decimals far more often than these.
 #[cold]
