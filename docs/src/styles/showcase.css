@@ -1,12 +1,13 @@
 @layer components {
+  .sw-showcase,
   .sw-demo-app {
     --demo-accent: var(--sw-accent);
-    min-height: 44rem;
     overflow: hidden;
+    border: 1px solid var(--sw-border);
+    border-radius: var(--sw-radius-lg);
     background: var(--sw-surface-1);
     color: var(--sw-fg);
     box-shadow: var(--sw-shadow-lg);
-    font-family: var(--font-sans);
   }
 
   .sw-demo-app[data-framework="react"] {
@@ -19,6 +20,13 @@
 
   .sw-demo-app[data-framework="svelte"] {
     --demo-accent: var(--color-fw-svelte);
+  }
+
+  .sw-demo-app {
+    min-height: 44rem;
+    border: 0;
+    border-radius: 0;
+    font-family: var(--font-sans);
   }
 
   .sw-demo-app button,

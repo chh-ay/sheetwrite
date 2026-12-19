@@ -110,6 +110,8 @@
   padding: 0;
 }
 
+/* The hub supplies the outer frame for both the still and the live sheet. */
+:root[data-embed] .sw-showcase,
 :root[data-embed] .sw-showcase__app {
   border: 0;
   border-radius: 0;
