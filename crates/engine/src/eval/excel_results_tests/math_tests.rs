@@ -156,6 +156,12 @@ fn trigonometric_functions() {
         ("=SECH(2^27)", "#NUM!"),
         ("=SINH(1000)", "#NUM!"),
         ("=COSH(-1000)", "#NUM!"),
+        ("=SIN(2^27)", "#NUM!"),
+        ("=TAN(-2^27)", "#NUM!"),
+        ("=SINH(710)", "#NUM!"),
+        ("=COSH(710)", "#NUM!"),
+        ("=ASINH(1E155)", "#NUM!"),
+        ("=ACOSH(1E155)", "#NUM!"),
         ("=SIN(Data!F1)", "0"),
         ("=CEILING.PRECISE(-Data!A3-0.5,Data!A2)", "-2"),
     ]);
@@ -196,9 +202,11 @@ fn math_functions() {
             ("=MROUND(0,-3)", "0"),
             ("=MROUND(6,4)", "8"),
             ("=MROUND(6,-4)", "#NUM!"),
-            ("=EVEN(9223372036854775808)", "#NUM!"),
-            ("=ODD(-9223372036854775808)", "#NUM!"),
-            ("=MROUND(1E308,1E-308)=1E308", "TRUE"),
+            // A formula's number keeps 15 significant digits, so these read
+            // 9223372036854770000, inside the integer range (Excel 16).
+            ("=EVEN(9223372036854775808)", "9223372036854770000"),
+            ("=ODD(-9223372036854775808)", "-9223372036854770000"),
+            ("=MROUND(9E307,1E-300)", "#NUM!"),
             // Verified in Excel 16.0.20625: a text or logical value given
             // directly counts as 0.
             ("=SUMPRODUCT(\"2\",3)", "0"),

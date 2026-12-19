@@ -14,7 +14,7 @@ import {
   withXlsxFormulaEngine,
 } from "@sheetwrite/core/codec";
 
-import { readCharts } from "./chart-read.js";
+import { CHART_CONTENT } from "./chart-xml.js";
 import {
   type ExcelModelPart,
   type ExcelModelTables,
@@ -22,6 +22,7 @@ import {
   readExcelDataModel,
   readExcelModelTables,
 } from "./data-model.js";
+import { type ChartReader, readDrawings } from "./drawing-read.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
@@ -210,6 +211,39 @@ function drop_refused_formulas(
 }
 
 /**
+ * Keeps the value the file saved for each formula Excel calculates always,
+ * the `ca="1"` formulas, among them every circular reference and every
+ * formula that reads one. A formula a circular reference keeps from
+ * calculating shows it, as Excel does when it opens the file; any other
+ * formula's result replaces it.
+ */
+function keep_saved_values(
+  snapshot: WorkbookSnapshot,
+  saved: SavedFormulaCells,
+  context: XlsxCodecContext,
+): void {
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula") continue;
+        const kept = saved.values.get(cell);
+        if (!kept?.always) continue;
+        const value = literalFromCell(
+          kept.cell,
+          saved.sharedStrings,
+          kept.style,
+          context,
+          sheet.name,
+          kept.address,
+          saved.date1904,
+        );
+        if (value?.kind === "literal" || value?.kind === "error") cell.saved = value;
+      }
+    }
+  }
+}
+
+/**
  * Expand shared formulas, convert every formula source to editor spelling,
  * drop each cell formula the engine refuses, then drop each defined name a
  * store would refuse, in one engine session. Each dropped formula or name is
@@ -238,6 +272,7 @@ async function import_workbook_formulas(
     drop_refused_formulas(engine, snapshot, saved, context);
     return engine.refusedNames(snapshot);
   });
+  keep_saved_values(snapshot, saved, context);
   if (refused.size === 0) return;
 
   for (const [named, reason] of refused) {
@@ -386,6 +421,7 @@ async function load_workbook_objects(
   source_references: readonly WorkbookSheetReference[],
   metadata: WorkbookSnapshot | null,
   model_tables: ExcelModelTables | undefined,
+  chart_reader: Promise<ChartReader> | undefined,
   context: XlsxCodecContext,
   read_options: { readonly preserveOpaqueParts?: boolean },
 ): Promise<void> {
@@ -427,9 +463,15 @@ async function load_workbook_objects(
     },
     context,
   );
-  const chart_parts = await readCharts(
+  const drawing_parts = await readDrawings(
     package_file,
-    { snapshot, sheetParts: sheet_parts, metadata: metadata ?? undefined, extendSheet },
+    {
+      snapshot,
+      sheetParts: sheet_parts,
+      metadata: metadata ?? undefined,
+      extendSheet,
+      chartReader: chart_reader,
+    },
     context,
   );
   if (read_options.preserveOpaqueParts !== false)
@@ -437,8 +479,8 @@ async function load_workbook_objects(
       package_file,
       snapshot,
       context,
-      new Set([...read_pivots.modelled, ...chart_parts.modelled]),
-      chart_parts.replacements,
+      new Set([...read_pivots.modelled, ...drawing_parts.modelled]),
+      drawing_parts.replacements,
       external_links.parts,
     );
   // The Power Query module loads only for workbooks that can hold queries:
@@ -497,6 +539,11 @@ async function assemble_workbook(
   read_options: { readonly preserveOpaqueParts?: boolean },
 ): Promise<WorkbookSnapshot> {
   const loaded = await loadWorkbookPackage(data, context);
+  // The chart reader loads only for a package with a chart part, and starts
+  // loading now so that it arrives while the sheets are read.
+  const chart_reader = [...loaded.packageFile.contentTypes.values()].includes(CHART_CONTENT)
+    ? import("./chart-read.js")
+    : undefined;
   const { workbookRoot: workbook_root, externalLinks: external_links } = loaded;
   const {
     references,
@@ -569,6 +616,7 @@ async function assemble_workbook(
     source_references,
     metadata,
     model_tables,
+    chart_reader,
     context,
     read_options,
   );

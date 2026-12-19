@@ -5,7 +5,10 @@
 //! coupon dates step back from maturity one period at a time, so a day that
 //! a short month clamps stays clamped.
 
-use super::super::super::date::{date_parts, date_serial, days_from_civil, YearMonthDay};
+use super::super::super::date::{
+    calendar_days_in_month, date_parts, date_serial, days_from_civil, is_real_leap_year,
+    YearMonthDay,
+};
 use crate::types::FormulaError;
 
 const MONTHS_PER_YEAR: i64 = 12;
@@ -169,11 +172,11 @@ impl Date {
     }
 
     pub(crate) const fn is_last_day_of_month(self) -> bool {
-        self.day == days_in_month(self.year, self.month)
+        self.day == calendar_days_in_month(self.year, self.month)
     }
 
     pub(crate) const fn is_leap_year(self) -> bool {
-        is_leap_year(self.year)
+        is_real_leap_year(self.year)
     }
 
     const fn is_last_day_of_february(self) -> bool {
@@ -186,7 +189,7 @@ impl Date {
         let total = self.year * MONTHS_PER_YEAR + self.month - 1 + months;
         let year = total.div_euclid(MONTHS_PER_YEAR);
         let month = total.rem_euclid(MONTHS_PER_YEAR) + 1;
-        let last_day = days_in_month(year, month);
+        let last_day = calendar_days_in_month(year, month);
 
         let day = if to_last_day {
             last_day
@@ -202,11 +205,10 @@ impl Date {
     }
 
     pub(crate) const fn month_end(self) -> Self {
-        self.with_day(days_in_month(self.year, self.month))
+        self.with_day(calendar_days_in_month(self.year, self.month))
     }
 }
 
-/// The coupon dates around a settlement date.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Coupons {
     pub(crate) previous: Date,
@@ -273,7 +275,9 @@ fn real_days(start: Date, end: Date) -> f64 {
 /// counts as the 30th. An end date on the last day of February counts as the
 /// 30th when the start date is one too, and an end date on the 31st when the
 /// start day is 30 or 31. `change_both` changes such end dates whatever the
-/// start date.
+/// start date. `#[inline(never)]`: its callers in this family inlined it four
+/// times, which added 4 KB to the family.
+#[inline(never)]
 pub(crate) const fn days_360_us(start: Date, end: Date, change_both: bool) -> f64 {
     let mut start_day = start.day;
     let mut end_day =
@@ -357,18 +361,5 @@ const fn holds_leap_day(start: Date, end: Date) -> bool {
         start.month <= FEBRUARY
     } else {
         end.is_leap_year() && end.month > FEBRUARY
-    }
-}
-
-const fn is_leap_year(year: i64) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-const fn days_in_month(year: i64, month: i64) -> i64 {
-    match month {
-        FEBRUARY if is_leap_year(year) => 29,
-        FEBRUARY => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
     }
 }

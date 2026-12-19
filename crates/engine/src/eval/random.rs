@@ -84,7 +84,7 @@ impl RandomSource {
         self.0.get().state()
     }
 
-    fn next_unit(&self) -> f64 {
+    pub(crate) fn next_unit(&self) -> f64 {
         let mut generator = self.0.get();
         let unit = generator.next_unit();
         self.0.set(generator);
@@ -106,7 +106,7 @@ fn integer_bounds(bottom: f64, top: f64) -> FormulaResult<RangeInclusive<f64>> {
 /// An integer drawn uniformly from `bottom..=top`. An interval wider than
 /// binary64 can count is `#NUM!`; the `min` guards the one case where rounding
 /// the scaled draw reaches `top + 1` on a huge interval.
-fn draw_between(unit: f64, bottom: f64, top: f64) -> Result<f64, FormulaError> {
+pub(super) fn draw_between(unit: f64, bottom: f64, top: f64) -> Result<f64, FormulaError> {
     let span = top - bottom + 1.0;
     if !span.is_finite() {
         return Err(FormulaError::Num);

@@ -398,33 +398,39 @@
   --sw-tracking-heading: -0.015em;
   --sw-tracking-eyebrow: 0.08em;
 
-  /* Line lengths: prose stays near 70 characters, leads a little shorter. */
+  /* Line lengths: prose stays near 65 characters, leads a little shorter. */
   /* Line lengths in rem, not ch: ch follows the font that is loaded, so a
      ch measure changes width when the web font swaps in. These are the widths
-     70ch and 60ch give in Atkinson Hyperlegible Next (1ch = 0.648em). */
-  --sw-measure-prose: 45.375rem;
-  --sw-measure-lead: calc(38.875 * var(--sw-text-lead));
+     65ch and 60ch give in Atkinson Hyperlegible Next (1ch = 0.648em). */
+  --sw-measure-prose: 42.125rem;
+  /* A lead's larger text never runs wider than the prose under it. */
+  --sw-measure-lead: min(var(--sw-measure-prose), calc(38.875 * var(--sw-text-lead)));
 
   /* ── Spacing ──────────────────────────────────────────────────────────
-     A 4 px step. Density rules:
-     - controls and table cells: 1–3 (4–12 px)
-     - inside cards and panels: 4–6 (16–24 px)
-     - between cards in a grid: 4 on phones, 6 from tablets up
-     - between blocks of a section: 8–12; between sections: --sw-space-section */
-  --sw-space-0-5: 0.125rem;
+     The steps of docs/contributing/design.md: 4, 8, 12, 16, 24, 32, 48, 64,
+     96 and 128 px, nothing between them. A gap or margin takes the role
+     token for what it separates; a padding is at least the largest gap it
+     holds. */
   --sw-space-1: 0.25rem;
-  --sw-space-1-5: 0.375rem;
   --sw-space-2: 0.5rem;
   --sw-space-3: 0.75rem;
   --sw-space-4: 1rem;
-  --sw-space-5: 1.25rem;
   --sw-space-6: 1.5rem;
   --sw-space-8: 2rem;
-  --sw-space-10: 2.5rem;
   --sw-space-12: 3rem;
   --sw-space-16: 4rem;
-  --sw-space-20: 5rem;
-  --sw-space-section: clamp(4rem, 2.75rem + 5vw, 7rem);
+  --sw-space-24: 6rem;
+  --sw-space-32: 8rem;
+  /* Inside one component: icon to label, label to its field. */
+  --sw-space-inside: var(--sw-space-2);
+  /* Between related items: fields, list rows, sibling cards. */
+  --sw-space-related: var(--sw-space-4);
+  /* A card's or panel's padding: more than the gap between cards. */
+  --sw-space-card: var(--sw-space-6);
+  /* Between the groups of a page: blocks, a header and its body. */
+  --sw-space-group: var(--sw-space-12);
+  /* Between page sections; half on phones (the media rule below). */
+  --sw-space-section: var(--sw-space-24);
 
   /* ── Controls: the inputs ─────────────────────────────────────────────
      The site's controls follow the method and the names of core's tokens
@@ -468,6 +474,8 @@
   --sw-motion-decelerate: cubic-bezier(0.16, 1, 0.3, 1);
   --sw-motion-accelerate: cubic-bezier(0.4, 0, 1, 1);
   --sw-motion-stagger: 60ms;
+  /* How far a hovered arrow moves toward where it leads. */
+  --sw-nudge: 0.125rem;
 
   /* ── Layout ───────────────────────────────────────────────────────────
      One page frame for the landing, the hub, every showcase and the product
@@ -490,8 +498,15 @@
   /* Fixed widths in the docs bar, so the web font swapping in moves nothing. */
   --sw-docs-search-width: 13.5rem;
   --sw-header-search-max: 28rem;
-  /* A showcase's "Try it" pane beside its app. */
-  --sw-try-pane-width: 20rem;
+  /* The column of a showcase's "Try it" steps beside its app, and the column
+     of a step's number: a digit and its full stop, close to the title. */
+  --sw-try-pane-width: 18rem;
+  --sw-try-number: 1.25rem;
+  /* The showcase hub's list: its column (inside the 240–280 a sidebar takes),
+     and a row's height in a window of 800 px and in a shorter one. */
+  --sw-hub-list-width: 16.5rem;
+  --sw-hub-row-height: 1.75rem;
+  --sw-hub-row-height-short: 1.625rem;
   /* Pages laid out on a sheet (styles/sheet.css): a row's height, and how far
      a cell's text stands from the cell's line. */
   --sw-sheet-row: 2rem;
@@ -505,6 +520,8 @@
   --sw-glyph-sheet-cells: 24;
   /* A feature's glyph beside its page's title. */
   --sw-glyph-title: 2rem;
+  /* The fill handle drawn on a callout's active cell. */
+  --sw-fill-handle: 0.375rem;
   /* The search dialog: a command palette, as wide and tall as a column. */
   --sw-dialog-width: 43rem;
   --sw-dialog-height: 42rem;
@@ -513,18 +530,17 @@
   --sw-blur-surface: 0.75rem;
   --sw-blur-backdrop: 0.3125rem;
   --sw-scrollbar-size: 0.625rem;
-  /* A showcase try bar's typed field: its basis and its widest. */
+  /* A showcase step's typed field: the width it wraps under. */
   --sw-try-field-min: 10rem;
-  --sw-try-field-max: 14rem;
   /* A select's narrowest field, and how tall a list grows before it scrolls. */
   --sw-select-min-width: 8rem;
   --sw-list-max-height: 20rem;
   /* The key chip in the search button: wide enough for "Ctrl K". */
   --sw-kbd-width: 3.75rem;
-  /* The docs outline column, the phone menu drawer, and the API page's
-     wider reading column. */
+  /* The docs outline column, the menu's side panel (wide enough for the five
+     section tabs in one row), and the API page's wider reading column. */
   --sw-docs-outline-width: 14rem;
-  --sw-nav-drawer-width: 22rem;
+  --sw-nav-drawer-width: 26rem;
   --sw-api-content-width: 76rem;
   /* Grid cards' narrowest column. */
   --sw-card-min: 14rem;
@@ -610,6 +626,12 @@
   --sw-radius-round: calc(infinity * var(--sw-hairline));
   --sw-focus-width: calc(2 * var(--sw-hairline));
   --sw-focus-offset: calc(2 * var(--sw-hairline));
+}
+
+@media (max-width: 37.5rem) {
+  :root {
+    --sw-space-section: var(--sw-space-12);
+  }
 }
 
 @media (pointer: coarse) {

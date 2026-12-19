@@ -21,9 +21,7 @@ pub enum Value<'a> {
     Error(&'a str),
     /// A finite number.
     Number(f64),
-    /// A true or false value.
     Logical(bool),
-    /// A UTF-8 string.
     Text(&'a str),
     /// Whole days since 1970-01-01.
     Date(i32),

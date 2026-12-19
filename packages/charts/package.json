@@ -1,12 +1,12 @@
 {
   "name": "@sheetwrite/charts",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "type": "module",
   "description": "Excel-style charts for Sheetwrite spreadsheets: live chart views drawn as SVG from the workbook's chart definitions, updated as cells change.",
   "license": "MIT",
   "engines": {
     "bun": ">=1.4.5",
-    "node": ">=26"
+    "node": ">=26.15.1"
   },
   "repository": {
     "type": "git",

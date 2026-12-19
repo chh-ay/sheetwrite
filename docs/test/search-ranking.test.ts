@@ -77,4 +77,22 @@ describe("docs search ranking", () => {
       "/docs/features/formatting/conditional-formats/",
     );
   });
+
+  it("leaves the title out of a result's excerpt, whole or cut", () => {
+    const sum: PagefindResultData = {
+      ...page("/docs/reference/sum/", "SUM", "sum adds numbers"),
+      excerpt: "<mark>SUM.</mark> Adds its arguments.",
+      sub_results: [
+        {
+          url: "/docs/reference/sum/#compare",
+          title: "Compared with Excel",
+          excerpt: "with Excel. <mark>SUM</mark> follows Excel.",
+        },
+      ],
+    };
+    expect(rankEntries([sum], "sum").map((entry) => entry.excerpt)).toEqual([
+      "Adds its arguments.",
+      "<mark>SUM</mark> follows Excel.",
+    ]);
+  });
 });

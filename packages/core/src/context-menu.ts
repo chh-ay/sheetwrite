@@ -5,6 +5,7 @@ import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
 import { drillsDown, fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
 import { menuRow, SUBMENU_HOVER_MS } from "./menu.js";
+import { leave, setMotionOrigin, stay } from "./motion.js";
 import { pivotAt, pivotUiOf } from "./pivot-ui.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellAddress } from "./types/coordinates.js";
@@ -362,8 +363,15 @@ export class ContextMenu {
     const margin = POPUP_VIEWPORT_MARGIN;
     const clamp = (at: number, size: number, room: number): number =>
       Math.max(margin, Math.min(at, room - size - margin));
-    menu.style.left = `${clamp(context.clientX, menu.offsetWidth, document.documentElement.clientWidth)}px`;
-    menu.style.top = `${clamp(context.clientY, menu.offsetHeight, document.documentElement.clientHeight)}px`;
+    const box = {
+      left: clamp(context.clientX, menu.offsetWidth, document.documentElement.clientWidth),
+      top: clamp(context.clientY, menu.offsetHeight, document.documentElement.clientHeight),
+      width: menu.offsetWidth,
+      height: menu.offsetHeight,
+    };
+    menu.style.left = `${box.left}px`;
+    menu.style.top = `${box.top}px`;
+    setMotionOrigin(menu, { left: context.clientX, top: context.clientY }, box);
 
     this.add_dismiss_listeners();
     this.focus_start(menu, keyboard);
@@ -448,6 +456,7 @@ export class ContextMenu {
     );
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
+    setMotionOrigin(menu, selection, { left, top, width: size.width, height: size.height });
 
     this.add_dismiss_listeners();
     // A finger opens the bar, so no command looks chosen.
@@ -456,6 +465,7 @@ export class ContextMenu {
 
   /** Shared start of `open` and `openBar`: no submenu, the plain menu's layout, and where focus goes back. */
   private start_opening(): void {
+    stay(this.el);
     this.close_submenus_from(0);
     const active = document.activeElement;
     this.return_focus = active instanceof HTMLElement && !this.owns_element(active) ? active : null;
@@ -473,7 +483,9 @@ export class ContextMenu {
     window.clearTimeout(this.hover_timer);
     const had_focus = this.owns_element(document.activeElement);
     this.close_submenus_from(0);
-    this.el.style.display = "none";
+    leave(this.el, () => {
+      this.el.style.display = "none";
+    });
     this.remove_dismiss_listeners();
 
     // Give focus back only when the menu holds it; an outside click has
@@ -497,6 +509,8 @@ export class ContextMenu {
       role: "menu",
       // A pointer's menu holds the focus itself until a key moves it to a row.
       tabIndex: -1,
+      // Before its first show, so its very first open moves too.
+      "data-motion": "grow",
     });
     // Fixed positioning + visibility toggle are behavior; cosmetics live in styles.css.
     menu.style.position = "fixed";
@@ -779,6 +793,13 @@ export class ContextMenu {
     );
     submenu.style.left = `${left}px`;
     submenu.style.top = `${top}px`;
+    // Grows out of its row; it closes at once, as the pointer moves on.
+    setMotionOrigin(submenu, row_rect, {
+      left,
+      top,
+      width: submenu.offsetWidth,
+      height: submenu.offsetHeight,
+    });
   }
 
   /**

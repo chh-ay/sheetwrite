@@ -120,6 +120,7 @@ export function RecalculationStage(props: RecalculationStageProps) {
             icon="bolt"
             label="Change the price"
             onClick={() => void action.run("The price change", (current) => current.changePrices())}
+            primary
             result={
               <Show
                 fallback={`Times ${props.rows.toLocaleString("en")} revenue formulas`}
@@ -133,6 +134,7 @@ export function RecalculationStage(props: RecalculationStageProps) {
                 )}
               </Show>
             }
+            title="Recalculate every revenue formula"
           />
           <ShowcaseAction
             disabled={busy()}
@@ -152,6 +154,7 @@ export function RecalculationStage(props: RecalculationStageProps) {
                 )}
               </Show>
             }
+            title="Recalculate every lookup"
           />
           <ShowcaseAction
             disabled={busy()}
@@ -163,6 +166,7 @@ export function RecalculationStage(props: RecalculationStageProps) {
                 ? `Median of ${fan_out().length}: ${milliseconds(median(fan_out()))}`
                 : "Shows the median time"
             }
+            title="Time a series"
           />
         </ShowcaseActions>
       }

@@ -25,6 +25,15 @@ pub(crate) struct Criterion {
 }
 
 impl Criterion {
+    /// Parses the criterion argument of the `*IF` and `*IFS` functions,
+    /// which Excel refuses as long text with `#VALUE!`.
+    pub(crate) fn parse_argument(value: Value) -> Result<Self, FormulaError> {
+        if matches!(&value, Value::Text(text) if super::text::is_long_text(text)) {
+            return Err(FormulaError::Value);
+        }
+        Self::parse(value)
+    }
+
     /// Parses a criterion, or fails with `#NUM!` when its wildcard pattern
     /// cannot be allocated.
     pub(crate) fn parse(value: Value) -> Result<Self, FormulaError> {
@@ -210,9 +219,10 @@ pub(crate) fn sum_range_extent(sum: CellRange, rows: u32, columns: u32) -> CellR
     CellRange::new(sum.sheet, sum.row_start, sum.col_start, row_end, col_end)
 }
 
-/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2), parsed once and
-/// matched against many candidates. A key without wildcards matches its
-/// literal text, with the same case rule.
+/// A wildcard lookup key (`XLOOKUP`/`XMATCH` match mode 2, and `MATCH`,
+/// `VLOOKUP` and `HLOOKUP` exact match of text with `*`, `?` or `~`), parsed
+/// once and matched against many candidates. A key without wildcards matches
+/// its literal text, with the same case rule.
 pub(super) struct WildcardPattern {
     wildcard: Wildcard,
 }
@@ -220,7 +230,7 @@ pub(super) struct WildcardPattern {
 impl WildcardPattern {
     pub(super) fn new(pattern: &str) -> Result<Self, FormulaError> {
         Ok(Self {
-            wildcard: Wildcard::parse(pattern)?,
+            wildcard: Wildcard::parse_lookup(pattern)?,
         })
     }
 
@@ -229,14 +239,14 @@ impl WildcardPattern {
     }
 }
 
-/// The text a wildcard sees in a candidate cell: numbers and booleans never
-/// match a pattern, and an error matches its sentinel such as `#N/A`.
+/// The text a wildcard sees in a candidate cell: empty cells, numbers and
+/// booleans never match a pattern, even `*` (Excel 16.0.20625), and an error
+/// matches its sentinel such as `#N/A`.
 fn criterion_text(value: &Value) -> Option<&str> {
     match value {
         Value::Text(text) => Some(text),
-        Value::Blank => Some(""),
         Value::Error(error) => Some(error.sentinel()),
-        Value::Number(_) | Value::Bool(_) => None,
+        Value::Blank | Value::Number(_) | Value::Bool(_) => None,
     }
 }
 
@@ -320,7 +330,6 @@ pub(super) struct IfExtreme {
     maximum: bool,
 }
 
-/// The larger of `current` and `number` when `maximum`, else the smaller.
 #[inline]
 const fn extreme(maximum: bool, current: f64, number: f64) -> f64 {
     if maximum {
@@ -427,7 +436,7 @@ impl CellStore {
         if let Value::Error(error) = value {
             return Err(error);
         }
-        Criterion::parse(value)
+        Criterion::parse_argument(value)
     }
 
     /// Walks the criteria functions over their ranges instead of
@@ -785,8 +794,8 @@ impl CellStore {
         }
         let criteria_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
-        let value_range = match arguments.get(2) {
-            Some(ast) => match range_from_ast(ast, self.name_scope(sheet)) {
+        let sum_range = match arguments.get(2) {
+            Some(ast) => Some(match range_from_ast(ast, self.name_scope(sheet)) {
                 Some(range) => {
                     let (rows, columns) =
                         match range_from_ast(&arguments[0], self.name_scope(sheet)) {
@@ -796,22 +805,21 @@ impl CellStore {
                             ),
                             None => (criteria_range.rows as u32, criteria_range.columns as u32),
                         };
-                    let sum_range = sum_range_extent(range, rows, columns);
-                    self.eval_range_matrix(sum_range, pass, depth + 1)?
+                    let extent = sum_range_extent(range, rows, columns);
+                    self.eval_range_matrix(extent, pass, depth + 1)?
                 }
                 None => self.eval_matrix_arg(ast, sheet, pass, depth + 1)?,
-            },
-            None => EvalMatrix::new(
-                criteria_range.rows,
-                criteria_range.columns,
-                criteria_range.values.clone(),
-            ),
+            }),
+            None => None,
         };
-        if !criteria_range.same_shape(&value_range) {
+        // Without a sum range the criteria range is summed: borrowed, not
+        // copied, so a text cell costs no reference count.
+        let value_range = sum_range.as_ref().unwrap_or(&criteria_range);
+        if !criteria_range.same_shape(value_range) {
             return Err(FormulaError::Value);
         }
         Ok(aggregate_if(
-            &value_range,
+            value_range,
             &[(&criteria_range, &criterion)],
             is_average,
         ))

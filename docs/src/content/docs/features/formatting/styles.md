@@ -101,6 +101,7 @@ interface Theme {
   accent: string;            // primary buttons, checked boxes, pressed toggles, focus rings
   selection: string;
   selectionBorder: string;
+  fillHandle?: string;       // the fill handle; selectionBorder when unset
   rowHeight: number;
   headerHeight: number;
   rowHeaderWidth: number; // 0 hides the left row-number gutter
@@ -123,6 +124,7 @@ interface Theme {
 | `accent` | `"#00744f"` (the stylesheet's dark variant: `"#3edc9b"`) |
 | `selection` | `"#2563eb22"` |
 | `selectionBorder` | `"#2563eb"` |
+| `fillHandle` | none: the handle takes `selectionBorder` |
 | `rowHeight` | `28` |
 | `headerHeight` | `32` |
 | `rowHeaderWidth` | `48` |
@@ -254,6 +256,7 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-accent` | `accent` |
 | `--sheetwrite-selection` | `selection` |
 | `--sheetwrite-selection-border` | `selectionBorder` |
+| `--sheetwrite-fill-handle` | `fillHandle` |
 | `--sheetwrite-row-height` | `rowHeight` (parsed as a number) |
 | `--sheetwrite-search-match` | `searchMatch` |
 | `--sheetwrite-search-active` | `searchActiveMatch` |
@@ -392,7 +395,7 @@ Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/c
 
 | Input | Default | Controls |
 | --- | --- | --- |
-| `--sheetwrite-unit` | 4 px at a 13 px font (`4/13` of the font size) | The step every space, row, check box and corner is made of: spaces are 2, 4, 6, 8, 12, 16, 20 and 24 px at the default, a menu or list row 28 px. Controls take the targets below, and grow past them when a line and two 6 px spaces (at the default) need more |
+| `--sheetwrite-unit` | 4 px at a 13 px font (`4/13` of the font size) | The step every space, row, check box and corner is made of: spaces are 4, 8, 12, 16, 24 and 32 px at the default (`--sheetwrite-space-xs` to `-2xl`; by role, `--sheetwrite-space-inside` 4, `-related` 12, `-inset` 16 and `-group` 24), a menu or list row 28 px. The ribbon, the toolbar and the sheet tab bar take each space one step smaller. Controls take the targets below, and grow past them when a line and two 4 px spaces (at the default) need more |
 | `--sheetwrite-font-size` | the inherited size (the theme's `font`) | The body text. Captions, labels, subtitles and titles are 11, 12, 14 and 16 px at a 13 px body |
 | `data-density` | `standard` | An attribute on a widget or a `.sheetwrite-scope`: `compact` sets 24 px controls and rows (the ribbon, the toolbar and dense lists use it), `touch` the 44 px touch targets a touch screen gets on its own |
 | `--sheetwrite-radius-scale` | `1` | Multiplies every corner: `0` square, `1.5` softer |

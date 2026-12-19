@@ -3,16 +3,52 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id};
 use crate::sheet::SheetData;
 use crate::types::{
     string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR,
     KIND_NUMBER, KIND_STRING,
 };
 
-use super::date::{parse_date, parse_time_with_date, DateAndTime};
-use super::number_format::{format_number, general_text};
-use super::text::{parse_number, InnerSpaces};
+use super::number_format::{coerced_text, format_number, general_text};
+pub(super) use text_value::read_date_time;
+use text_value::read_number;
+
+mod text_value;
+
+/// The calculated-slot encoding of a result value; text joins the pool.
+pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
+    match value {
+        Value::Number(number) => (KIND_NUMBER, encode_num(*number)),
+        Value::Text(text) => (KIND_STRING, encode_str_id(strings.intern(text))),
+        Value::Bool(flag) => (KIND_BOOL, encode_num(f64::from(*flag))),
+        Value::Blank => (KIND_EMPTY, 0),
+        // A circular reference shows 0, as in Excel.
+        Value::Error(FormulaError::Circular) => (KIND_NUMBER, encode_num(0.0)),
+        Value::Error(error) => (KIND_ERROR, error.slot() as u64),
+    }
+}
+
+/// The one letter whose lowercase depends on its neighbors: `to_lowercase`
+/// folds it to a final sigma at the end of a word.
+const CAPITAL_SIGMA: char = 'Σ';
+
+/// Appends the case fold of `text` to `folded`: `text.to_lowercase()`, the
+/// fold lookups, pivot keys and Data Model keys all compare by, without a
+/// new allocation. ASCII text, the common case, folds byte by byte.
+pub(crate) fn fold_case_into(text: &str, folded: &mut String) {
+    if text.is_ascii() {
+        let start = folded.len();
+        folded.push_str(text);
+        folded[start..].make_ascii_lowercase();
+    } else if text.contains(CAPITAL_SIGMA) {
+        // Only the whole-string mapping knows a sigma's context; every other
+        // letter folds the same one at a time.
+        folded.push_str(&text.to_lowercase());
+    } else {
+        folded.extend(text.chars().flat_map(char::to_lowercase));
+    }
+}
 
 pub(super) fn cached_formula_value(
     sheet: &SheetData,
@@ -34,13 +70,13 @@ pub(super) fn cached_formula_value(
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_EMPTY => Value::Blank,
         KIND_NUMBER => Value::number(payload_num(payload)),
-        // A calculated error is stored as `KIND_ERROR` with its slot (#1460).
         KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => unreachable!("unsupported calculated scalar kind: {kind}"),
     }
 }
 
-const fn bool_text(value: bool) -> &'static str {
+/// The text Excel shows for a boolean.
+pub(crate) const fn boolean_text(value: bool) -> &'static str {
     if value {
         "TRUE"
     } else {
@@ -48,43 +84,27 @@ const fn bool_text(value: bool) -> &'static str {
     }
 }
 
-/// A finite decimal number written plainly (`1e3`, `.5`, `-2`), the first
-/// stage of `number_from_text`. Criteria operands read only this stage, since
-/// criteria compare text cells as text. Rust's float syntax also reads `inf`
+/// A finite decimal number written plainly (`1e3`, `.5`, `-2`). Criteria
+/// operands read only this form, since criteria compare text cells as
+/// text. Rust's float syntax also reads `inf`
 /// and `NaN`, which are text to Excel, so non-finite results are rejected.
 pub(super) fn plain_number(text: &str) -> Option<f64> {
-    text.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
+    crate::convert::excel_decimal(text.trim()).filter(|value| value.is_finite())
 }
 
-/// Excel's rule for reading text as a number: a plain number, a date
-/// (`2024-01-31`, `1/31/2024`), a time with or without a date (`13:30`,
-/// `2024-01-31 13:30`), or a number with `,` group separators and trailing
-/// `%` (`1,234.5%`). The date or number must be the whole text, apart from
-/// surrounding spaces: `2024-01-31 notes` and `1 234` are text.
-/// Arithmetic, number arguments, VALUE, and the number fallback of date
-/// arguments all read text with this one rule; NUMBERVALUE takes its own
-/// separators, and formula number literals belong to the parser.
+/// Excel's rule for reading text as a number ([`read_number`]): a number
+/// with its sign, currency, parentheses or `%`, a fraction, a date, a time,
+/// or a date and a time. Arithmetic, number arguments, VALUE, and the number
+/// fallback of date arguments all read text with this one rule; NUMBERVALUE
+/// takes its own separators, and formula number literals belong to the
+/// parser.
 ///
 /// Kept out of line: arithmetic on numbers is the hot path of
-/// `number_from_value`, and inlining the date and separator parsers into every
-/// operator would grow it for text that is rare there.
+/// `number_from_value`, and inlining the text reader into every operator
+/// would grow it for text that is rare there.
 #[inline(never)]
 pub(crate) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
-    if let Some(number) = plain_number(text) {
-        return Ok(number);
-    }
-
-    let trimmed = text.trim();
-    if let Some(serial) = parse_date(trimmed) {
-        return Ok(serial);
-    }
-    if let Some(DateAndTime { date, time }) = parse_time_with_date(trimmed) {
-        return Ok(date.map_or(time, |day| day.floor() + time));
-    }
-    parse_number(trimmed, '.', Some(','), InnerSpaces::Reject)
+    read_number(text).ok_or(FormulaError::Value)
 }
 
 /// Arithmetic's rule for one operand. Empty or blank text is text that is
@@ -123,10 +143,10 @@ pub(super) fn bool_from_value(value: &Value) -> Result<bool, FormulaError> {
 
 pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaError> {
     match value {
-        Value::Number(number) if number.is_finite() => Ok(Cow::Owned(general_text(*number))),
+        Value::Number(number) if number.is_finite() => Ok(Cow::Owned(coerced_text(*number))),
         Value::Number(_) => Err(FormulaError::Num),
         Value::Text(text) => Ok(Cow::Borrowed(text)),
-        Value::Bool(flag) => Ok(Cow::Borrowed(bool_text(*flag))),
+        Value::Bool(flag) => Ok(Cow::Borrowed(boolean_text(*flag))),
         Value::Error(error) => Err(*error),
         Value::Blank => Ok(Cow::Borrowed("")),
     }

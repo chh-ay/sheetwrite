@@ -54,9 +54,8 @@ function charts(page: Page) {
   return page.evaluate((sheet) => window.__sheetwriteAnalysisGrid?.getCharts(sheet) ?? [], SUMMARY);
 }
 
-const chart = (page: Page) => page.getByRole("group", { name: /Monthly revenue by region/ });
-const chart_image = (page: Page) =>
-  chart(page).getByRole("img", { name: /Monthly revenue by region/ });
+const chart = (page: Page) => page.getByRole("group", { name: /Revenue by region/ });
+const chart_image = (page: Page) => chart(page).getByRole("img", { name: /Revenue by region/ });
 const chart_objects = (page: Page) => page.locator('[aria-roledescription="chart"]');
 
 test("editing an order moves its pivot total and redraws the chart", async ({ page }) => {
@@ -197,6 +196,238 @@ test("a selected chart moves with the arrow keys, deletes from its menu, stays a
   expect((await box.boundingBox())?.x).toBe(before?.x);
 });
 
+/** Pixels two boxes may share at their edges and still count as apart. */
+const EDGE_SLACK = 1;
+/** Least room between two chart buttons, so a finger tells them apart. */
+const TARGET_SPACING = 8;
+/** Pixels between the points tried for a press on a chart, clear of its edges and handles. */
+const PRESS_STEP = 40;
+
+/** Move the PivotChart to `anchor`, keeping the rest of it, and select it by a press or a tap. */
+async function select_chart_at(
+  page: Page,
+  anchor: { col: number; row?: number; width?: number; height?: number },
+  how: "click" | "tap",
+): Promise<void> {
+  await page.evaluate(
+    ([sheet, id, next]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
+      if (!grid || !current) throw new Error(`Chart ${id} is missing`);
+      grid.selectChart(null, sheet);
+      const moved = { ...current.anchor, offsetX: 0, ...next };
+      grid.setChart({ ...current, anchor: moved }, sheet);
+      grid.scrollToCell({ sheet, row: moved.row, col: moved.col });
+    },
+    [SUMMARY, CHART, anchor] as const,
+  );
+  const frame = page.locator(`[data-chart-id="${CHART}"]`);
+  await nextFrames(page);
+  await page
+    .locator(".sheetwrite-viewport")
+    .first()
+    .evaluate((element) => element.scrollIntoView());
+  await nextFrames(page);
+  // A point of the drawing on screen that no slicer or button covers.
+  const point = await frame.evaluate((element, step) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    for (let y = Math.max(top, 0) + step; y < Math.min(bottom, innerHeight); y += step) {
+      for (let x = Math.max(left, 0) + step; x < Math.min(right, innerWidth); x += step) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit?.closest(".sheetwrite-object-host") && element.contains(hit)) return { x, y };
+      }
+    }
+    return null;
+  }, PRESS_STEP);
+  if (!point) throw new Error("The chart must show on screen");
+  if (how === "tap") await page.touchscreen.tap(point.x, point.y);
+  else await page.mouse.click(point.x, point.y);
+  await expect(frame).toHaveAttribute("data-selected");
+}
+
+/**
+ * Expect the selected chart's buttons and field buttons in full view, inside
+ * the window, apart from each other, and its own buttons clear of its field
+ * buttons, title and legend, as Excel puts them outside the chart.
+ */
+async function expect_chart_buttons_clear(page: Page): Promise<void> {
+  await nextFrames(page);
+  const found = await page.locator(`[data-chart-id="${CHART}"]`).evaluate((frame) => {
+    const box = (node: Element) => {
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      return { left, top, right, bottom };
+    };
+    const buttons = [
+      ...frame.querySelectorAll(
+        ".sheetwrite-object-elements, .sheetwrite-object-edit, .sheetwrite-chart-field",
+      ),
+    ]
+      .filter((button) => button.checkVisibility())
+      .map((button) => {
+        const pane = frame.parentElement?.getBoundingClientRect();
+        const { left, top, right, bottom } = box(button);
+        // Nothing clips or covers the button where a press lands.
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return {
+          label: button.textContent || button.getAttribute("aria-label"),
+          left,
+          top,
+          right,
+          bottom,
+          isOwn: !button.classList.contains("sheetwrite-chart-field"),
+          isShown:
+            hit !== null &&
+            button.contains(hit) &&
+            pane !== undefined &&
+            left >= Math.max(0, pane.left) &&
+            top >= Math.max(0, pane.top) &&
+            right <= Math.min(innerWidth, pane.right) &&
+            bottom <= Math.min(innerHeight, pane.bottom),
+        };
+      });
+    const parts = [
+      ...frame.querySelectorAll(
+        ".sheetwrite-chart-field, .sheetwrite-chart-title, .sheetwrite-chart-legend",
+      ),
+    ].map((part) => ({ name: part.textContent?.trim().slice(0, 20), ...box(part) }));
+    return { buttons, parts };
+  });
+  const where = JSON.stringify(found);
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const apart = (one: Box, other: Box, room: number) =>
+    one.right + room <= other.left + EDGE_SLACK ||
+    other.right + room <= one.left + EDGE_SLACK ||
+    one.bottom + room <= other.top + EDGE_SLACK ||
+    other.bottom + room <= one.top + EDGE_SLACK;
+  expect(found.buttons.filter((button) => button.isOwn).length, where).toBeGreaterThan(0);
+  expect(found.parts.length, where).toBeGreaterThan(0);
+  for (const [at, button] of found.buttons.entries()) {
+    expect(button.isShown, `${button.label} in full view: ${where}`).toBe(true);
+    for (const other of found.buttons.slice(at + 1)) {
+      const is_apart = apart(button, other, TARGET_SPACING);
+      expect(is_apart, `${button.label} beside ${other.label}: ${where}`).toBe(true);
+    }
+    if (!button.isOwn) continue;
+    for (const part of found.parts) {
+      expect(apart(button, part, 0), `${button.label} over ${part.name}: ${where}`).toBe(true);
+    }
+  }
+}
+
+test("a selected PivotChart's buttons sit outside it, clear of its field buttons, wherever it is", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await open(page);
+  // As the showcase places it, past the right edge of the cells; with room on its right; at the first column.
+  for (const anchor of [{ col: 6 }, { col: 2 }, { col: 0 }]) {
+    await select_chart_at(page, anchor, "click");
+    await expect_chart_buttons_clear(page);
+  }
+});
+
+test("a PivotChart at the edge of the cells shown keeps its field buttons whole while it shows, and takes them out of view with it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await open(page);
+  const frame = page.locator(`[data-chart-id="${CHART}"]`);
+  // `open` waits for the story's controls, which can come before the grid draws its PivotChart.
+  await expect(frame.locator(".sheetwrite-chart-field").first()).toBeAttached();
+  // The page fits the sheet to its window until the reader first works in
+  // it, and would fit it again around the chart moved below: a scroll over
+  // the cells ends that.
+  const cells = await page.locator(".sw-showcase__demo canvas").first().boundingBox();
+  if (!cells) throw new Error("The grid has no canvas");
+  await page.mouse.move(cells.x + 60, cells.y + 60);
+  await page.mouse.wheel(0, 1);
+  await nextFrames(page);
+  // The pane the chart is in at row 0, column 0; each step measures it, not the chart's element.
+  const pane_name = await frame.evaluate((element) => element.parentElement?.dataset.pane);
+  const pane = page.locator(`.sheetwrite-object-pane[data-pane="${pane_name}"]`);
+  // How far of the chart the pane shows past its left or top: a strip
+  // narrower than its field buttons, as a docked PivotTable Fields pane
+  // leaves it at 1440 px, or none.
+  for (const [side, shown] of [
+    ["right", 30],
+    ["bottom", 30],
+    ["right", -2],
+    ["bottom", -2],
+  ] as const) {
+    const size = await pane.evaluate((element) => element.getBoundingClientRect().toJSON());
+    await page.evaluate(
+      ([sheet, id, edge, strip, { width, height }]) => {
+        const grid = window.__sheetwriteAnalysisGrid;
+        const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
+        if (!grid || !current) throw new Error(`Chart ${id} is missing`);
+        grid.scrollToCell({ sheet, row: 0, col: 0 });
+        // An anchor is in the sheet's pixels and the pane in the screen's:
+        // the showcase opens zoomed out to fit its sheet.
+        const zoom = grid.getZoom();
+        const anchor =
+          edge === "right"
+            ? { row: 0, col: 0, offsetX: (width - strip) / zoom, offsetY: 0 }
+            : { row: 0, col: 0, offsetX: 0, offsetY: (height - strip) / zoom };
+        grid.setChart({ ...current, anchor: { ...current.anchor, ...anchor } }, sheet);
+      },
+      [SUMMARY, CHART, side, shown, size] as const,
+    );
+    await nextFrames(page);
+    const buttons = await pane.evaluate((element, id) => {
+      const pane = element.getBoundingClientRect();
+      const chart = element.querySelector(`[data-chart-id="${id}"]`);
+      if (!chart) throw new Error(`Chart ${id} left its pane`);
+      return [...chart.querySelectorAll(".sheetwrite-chart-field")].map((button) => {
+        const box = button.getBoundingClientRect();
+        return {
+          whole:
+            box.left >= pane.left - 1 &&
+            box.right <= pane.right + 1 &&
+            box.top >= pane.top - 1 &&
+            box.bottom <= pane.bottom + 1,
+          hidden:
+            box.left >= pane.right - 1 ||
+            box.right <= pane.left + 1 ||
+            box.top >= pane.bottom - 1 ||
+            box.bottom <= pane.top + 1,
+        };
+      });
+    }, CHART);
+    const where = `${side} ${shown}: ${JSON.stringify(buttons)}`;
+    expect(buttons.length, where).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(shown > 0 ? button.whole : button.hidden, where).toBe(true);
+    }
+  }
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("a tapped PivotChart's buttons stay in view and clear of its field buttons, even when it fills the cells", async ({
+    page,
+  }) => {
+    // A phone shows the story one step at a time, so the order button `open` waits for is not there yet.
+    await page.goto("/showcases/analysis/");
+    await expect(chart_objects(page)).toHaveCount(1, { timeout: 30_000 });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.evaluate((theme) => {
+          document.documentElement.dataset.theme = theme;
+        }, scheme);
+        for (const anchor of [{ col: 0 }, { col: 0, row: 0, width: 360, height: 2_000 }]) {
+          await test.step(`${width} px, ${scheme}, ${JSON.stringify(anchor)}`, async () => {
+            await select_chart_at(page, anchor, "tap");
+            await expect_chart_buttons_clear(page);
+          });
+        }
+      }
+    }
+  });
+});
+
 test("the Chart menu inserts the picked kind", async ({ page }) => {
   await open(page);
   const name_box = page.getByRole("textbox", { name: "Cell reference" });
@@ -274,7 +505,7 @@ test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page })
     },
     [SUMMARY, CHART, PIVOT, WIDE_CHART] as const,
   );
-  const image = page.getByRole("img", { name: /Monthly revenue by region \(Bar chart\)/ });
+  const image = page.getByRole("img", { name: /Revenue by region \(Bar chart\)/ });
   await expect(image.locator(".sheetwrite-chart-bar").first()).toBeAttached();
 
   const labels = await image.locator(".sheetwrite-chart-value-axis text").evaluateAll((nodes) =>
@@ -382,7 +613,11 @@ test("the note card and context menu that load after a theme switch keep the gri
   ]);
   release.resolve();
   await arrived;
-  await page.locator(".sheetwrite-scroller").first().click({ button: "right" });
+  // On a cell of the pivot: the sheet opens zoomed to fit, with the chart over the grid's centre.
+  await page
+    .locator(".sheetwrite-scroller")
+    .first()
+    .click({ button: "right", position: { x: 150, y: 80 } });
   await expect(page.locator(".sheetwrite-context-menu").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await nextFrames(page);

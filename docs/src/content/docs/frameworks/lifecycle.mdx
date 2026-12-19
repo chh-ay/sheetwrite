@@ -154,6 +154,20 @@ Keep these props as the same object between renders (a module constant, a memoiz
 
 `onGridChange` receives each change as a transaction. `transaction.patches` lists every operation on the document; `changes` is a simpler, cell-by-cell view.
 
+Packed writes, content clears, cell moves, row and column moves and row permutations add their cells to `changes` only while detailed change capture is on. A rectangular paste is a packed write, and Delete is a content clear. Undo and redo follow the operations they replay. See [Events](/docs/reference/events/#edge-cases-and-limits) for the full list.
+
+Capture is on when the grid has a row bridge: `Sheetwrite` with `getRowId`, or `SheetwriteGrid` with `rowBridge`. With plain rows and no bridge, it is off. Turn it on when the grid is ready if you react to cells rather than save operations:
+
+```ts compile title="List every changed cell"
+import type { GridReadyEvent } from "@sheetwrite/core/adapter";
+
+export function handleReady(event: GridReadyEvent): void {
+  event.grid.store.setDetailedChangeCapture?.(true);
+}
+```
+
+Capture reads each cell before the write, so a large paste costs more with it on.
+
 ```ts prelude="framework" partial="requires an operation queue" title="Persist committed transactions"
 function persist(event: ChangeEvent): void {
   if (event.source === "local") operationQueue.push(...event.transaction.patches);
@@ -162,7 +176,7 @@ function persist(event: ChangeEvent): void {
 
 Use `event.commitReason` to record why a change happened, not to rebuild the transaction. To keep changes offline and replay them later, save the operations with `SheetwriteStore` or your own `PersistenceAdapter`.
 
-`onGridChange` tells you about a change; it does not mean the change was saved. To save to a server in order, with versions, use `SyncCoordinator` from `@sheetwrite/core/sync`: it sends operations in order and waits for the server to confirm each one. Saving only `event.changes` misses every operation that is not a cell edit, such as inserting a sheet or moving rows.
+`onGridChange` tells you about a change; it does not mean the change was saved. To save to a server in order, with versions, use `SyncCoordinator` from `@sheetwrite/core/sync`: it sends operations in order and waits for the server to confirm each one. Saving only `event.changes` misses every operation that is not a cell edit, such as inserting a sheet or moving rows. With capture on, a row move lists the cells whose values changed, but those values do not say that rows moved, so replaying them is not the same edit.
 
 ## Event names
 
@@ -174,11 +188,11 @@ A grid waits twice: for Sheetwrite to start before the grid appears, and for row
 
 ### Before the grid mounts
 
-While Sheetwrite starts, and until the grid first draws, each component shows a placeholder of the grid in its place. The placeholder has the column headers, the row numbers and faint grid lines at the grid's own sizes, plus the toolbar and sheet tabs when they are on. It is plain HTML and CSS, so a page rendered on the server already contains it. When the grid first draws, also in a Web Worker, the placeholder fades out, or disappears at once with reduced motion. The element has `aria-busy="true"` until then, or until starting fails.
+While Sheetwrite starts, and until the grid first draws, each component shows a placeholder of the grid in its place. The placeholder has the column headers, the row numbers and faint grid lines at the grid's own sizes, plus the toolbar and sheet tabs when they are on. It is plain HTML and CSS, so a page rendered on the server already contains it. When the grid first draws, also in a Web Worker, the placeholder goes in that same frame. The element has `aria-busy="true"` until then, or until starting fails.
 
 Give `SheetwriteGrid` (and `Sheetwrite`) a `height` or `fill`. Without one, the element has no height of its own: it shrinks around the placeholder, then jumps to the grid's size. With one, the placeholder and the grid fill the same box and nothing around them moves.
 
-To show your own loading UI instead, pass it as the fallback: React's `fallback` prop, Vue's `#fallback` slot or Svelte's `fallback` snippet. It goes inside a `.sheetwrite-fallback` element that covers the grid's place and fades out the same way. `skeleton={false}` (Vue: `:skeleton="false"`) shows nothing instead.
+To show your own loading UI instead, pass it as the fallback: React's `fallback` prop, Vue's `#fallback` slot or Svelte's `fallback` snippet. It goes inside a `.sheetwrite-fallback` element that covers the grid's place and goes the same way. `skeleton={false}` (Vue: `:skeleton="false"`) shows nothing instead.
 
 <Tabs sync="framework" label="Framework">
   <Tab title="React">

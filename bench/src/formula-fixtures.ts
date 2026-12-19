@@ -47,7 +47,7 @@ export function expectedFormulaOutput(id: string, size: number): FormulaOutput {
     case "topology-remove-add":
       return `2:${size}`;
     case "cycles":
-      return "#CYCLE!";
+      return 0;
     case "removed-sheet-ref":
       return "#REF!";
     case "error-propagation":
@@ -569,7 +569,7 @@ function cycle_fixture(pairs: number): TimedFixture {
   return {
     store,
     run: () => store.recompute(sheet),
-    check: () => text_at(store, sheet, pairs - 1, 1) ?? "",
+    check: () => number_at(store, sheet, pairs - 1, 1),
     dispose: () => store.free(),
   };
 }

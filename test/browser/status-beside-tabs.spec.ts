@@ -1,5 +1,5 @@
 import type { Grid } from "../../packages/core/src/types.js";
-import { expect, nextFrames, test } from "./fixtures.js";
+import { expect, nextFrames, spreadsheetShowcaseReady, test } from "./fixtures.js";
 
 declare global {
   interface Window {
@@ -18,7 +18,7 @@ test("the tabs give way to half the row, then the status drops parts, Sum last",
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   // Nine sheets, as in the docs' captures, so the tabs need room too.
   await page.evaluate(() => {
     const grid = window.__sheetwriteSpreadsheetGrid;
@@ -102,7 +102,7 @@ test("the selection summary keeps clear of the row's end and names the whole lin
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled();
+  await spreadsheetShowcaseReady(page);
   const name_box = page.getByRole("textbox", { name: "Cell reference" });
   await name_box.fill("A1:G12");
   await name_box.press("Enter");

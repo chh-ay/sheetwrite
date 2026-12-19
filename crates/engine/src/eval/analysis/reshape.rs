@@ -18,7 +18,8 @@ use super::super::matrix::{
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::{EvalAt, EvalPass};
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, SheetRef, SheetSpanRef};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
@@ -57,6 +58,28 @@ fn check_arity(function: Function, arguments: &[Ast]) -> Result<(), FormulaError
     } else {
         Err(FormulaError::Value)
     }
+}
+
+/// The range of 3-D reference `span` on `sheet`, as a reference to that
+/// sheet. HSTACK and VSTACK stack a 3-D reference's range from each of its
+/// sheets in tab order (verified in Excel 16.0.20625).
+const fn span_sheet_range(span: &SheetSpanRef, sheet: SheetHandle) -> Ast {
+    Ast::AbsRange(
+        SheetRef { handle: sheet },
+        span.row_start,
+        span.col_start,
+        span.row_end,
+        span.col_end,
+        span.flags,
+    )
+}
+
+/// The 3-D reference `ast` is, when `function` stacks one.
+fn stacked_span(function: Function, ast: &Ast) -> Option<&SheetSpanRef> {
+    let Ast::SheetSpan(span) = ast else {
+        return None;
+    };
+    matches!(function, Function::HSTACK | Function::VSTACK).then_some(span)
 }
 
 fn sources(function: Function, arguments: &[Ast]) -> &[Ast] {
@@ -239,17 +262,22 @@ fn estimate(
 ) -> Result<Estimate, FormulaError> {
     check_arity(function, arguments)?;
     if matches!(function, Function::HSTACK | Function::VSTACK) {
-        return Ok(
-            match stack_extent(
-                function,
-                arguments
-                    .iter()
-                    .map(|ast| source_extent(store, ast, sheet, pass)),
-            )? {
-                Some(Extent { rows, columns }) => Estimate::Exact { rows, columns },
-                None => Estimate::Unknown,
-            },
-        );
+        let extents = arguments
+            .iter()
+            .flat_map(|ast| match stacked_span(function, ast) {
+                Some(span) => {
+                    let extent = Extent {
+                        rows: usize_from_u32(span.row_end - span.row_start) + 1,
+                        columns: usize_from_u32(span.col_end - span.col_start) + 1,
+                    };
+                    std::iter::repeat_n(Ok(Some(extent)), span.sheets.len())
+                }
+                None => std::iter::repeat_n(source_extent(store, ast, sheet, pass), 1),
+            });
+        return Ok(match stack_extent(function, extents)? {
+            Some(Extent { rows, columns }) => Estimate::Exact { rows, columns },
+            None => Estimate::Unknown,
+        });
     }
     let Some(Extent {
         rows: source_rows,
@@ -436,33 +464,44 @@ impl Inputs {
             bytes: 0,
         };
         for ast in sources(function, arguments) {
-            let matrix = evaluation.source(ast)?;
-            let bytes = matrix.values.iter().try_fold(
-                matrix
-                    .values
-                    .capacity()
-                    .checked_mul(size_of::<Value>())
-                    .ok_or(FormulaError::Num)?,
-                |bytes, value| {
-                    bytes
-                        .checked_add(match value {
-                            Value::Text(text) => text.len(),
-                            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-                        })
-                        .ok_or(FormulaError::Num)
-                },
-            )?;
-            inputs.cells = inputs
-                .cells
-                .checked_add(matrix.values.len())
-                .ok_or(FormulaError::Num)?;
-            inputs.bytes = inputs.bytes.checked_add(bytes).ok_or(FormulaError::Num)?;
-            if inputs.cells > SPILL_MAX_RECOMPUTE_CELLS || inputs.bytes > SPILL_MAX_BYTES {
-                return Err(FormulaError::Num);
+            let Some(span) = stacked_span(function, ast) else {
+                inputs.add(evaluation.source(ast)?)?;
+                continue;
+            };
+            for &sheet in &span.sheets {
+                inputs.add(evaluation.source(&span_sheet_range(span, sheet))?)?;
             }
-            inputs.matrices.push(matrix);
         }
         Ok(inputs)
+    }
+
+    /// Adds one source matrix, within the spill work and byte limits.
+    fn add(&mut self, matrix: EvalMatrix) -> Result<(), FormulaError> {
+        let bytes = matrix.values.iter().try_fold(
+            matrix
+                .values
+                .capacity()
+                .checked_mul(size_of::<Value>())
+                .ok_or(FormulaError::Num)?,
+            |bytes, value| {
+                bytes
+                    .checked_add(match value {
+                        Value::Text(text) => text.len(),
+                        Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
+                    })
+                    .ok_or(FormulaError::Num)
+            },
+        )?;
+        self.cells = self
+            .cells
+            .checked_add(matrix.values.len())
+            .ok_or(FormulaError::Num)?;
+        self.bytes = self.bytes.checked_add(bytes).ok_or(FormulaError::Num)?;
+        if self.cells > SPILL_MAX_RECOMPUTE_CELLS || self.bytes > SPILL_MAX_BYTES {
+            return Err(FormulaError::Num);
+        }
+        self.matrices.push(matrix);
+        Ok(())
     }
 
     /// Checks the result size against the spill and work limits, and reserves

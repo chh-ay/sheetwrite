@@ -1458,6 +1458,18 @@ export interface GridEvents {
   "custom-lists-change": { lists: string[][] };
   /** The row selection column's rows changed, by the user or the API. */
   "row-selection-change": RowSelectionChange;
+  /**
+   * A change closed a new circular reference while iterative calculation is
+   * off: a formula now reads its own cell, directly or through other
+   * formulas, and shows 0, as in Excel. `cell` is the cell Excel's status bar
+   * names, as {@link Grid.getCircularReference} returns it; `loops` holds
+   * every loop's cells, as `Store.circularReferences` returns them. The
+   * grid warns once, after the first such edit, as Excel does.
+   */
+  "circular-reference": {
+    cell: CellAddress;
+    loops: readonly (readonly CellAddress[])[];
+  };
 }
 
 /**
@@ -1567,6 +1579,12 @@ export interface Grid extends Disposable {
   getSelection(): Selection | null;
   /** Excel's cell mode now: `ready`, `enter`, `edit` or `point`. See {@link CellMode}. */
   getCellMode(): CellMode;
+  /**
+   * The circular-reference cell Excel's status bar names, as in "Circular
+   * References: A1": the cell of a loop that was entered last, kept while
+   * its loop lasts. Null while the workbook has no circular reference.
+   */
+  getCircularReference(): CellAddress | null;
   /** Select `sel`, or clear the selection with null. */
   setSelection(sel: Selection | null): void;
   /**

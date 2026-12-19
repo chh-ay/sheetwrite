@@ -9,7 +9,64 @@ use super::value::{format_basic_text, number_from_text, text_from_value};
 use super::wildcard::Wildcard;
 
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
-const MAX_SEARCH_STEPS: usize = 4_000_000;
+/// The longest text a function returns in Excel, in UTF-16 units: an emoji
+/// counts two (verified in Excel 16.0.20625).
+const MAX_RESULT_UNITS: usize = 32_767;
+
+/// Text longer than this many UTF-16 units is long text to Excel's older
+/// functions: REPT refuses it as its text, TYPE says 64, ERROR.TYPE 3, and N
+/// and T return `#VALUE!` for it (verified in Excel 16.0.20625).
+const MAX_SHORT_TEXT_UNITS: usize = 255;
+
+/// Whether `text` is long text ([`MAX_SHORT_TEXT_UNITS`]).
+pub(super) fn is_long_text(text: &str) -> bool {
+    text.len() > MAX_SHORT_TEXT_UNITS && text.encode_utf16().count() > MAX_SHORT_TEXT_UNITS
+}
+
+/// Whether `text` is longer than Excel's longest text result. Text of no
+/// more bytes than that fits, since no character takes fewer UTF-8 bytes
+/// than UTF-16 units, so only a long text is counted.
+fn exceeds_text_limit(text: &str) -> bool {
+    text.len() > MAX_RESULT_UNITS && text.encode_utf16().count() > MAX_RESULT_UNITS
+}
+
+/// `text` as a result, or `error` when it is longer than Excel's longest
+/// text result: REPT, SUBSTITUTE and REPLACE return `#VALUE!`, CONCAT,
+/// TEXTJOIN, VALUETOTEXT and ARRAYTOTEXT `#CALC!` (verified in Excel
+/// 16.0.20625).
+pub(super) fn limited_text(text: String, error: FormulaError) -> Value {
+    if exceeds_text_limit(&text) {
+        Value::Error(error)
+    } else {
+        Value::text(text)
+    }
+}
+
+/// `text` cut to Excel's longest text result, as `&` and CONCATENATE cut
+/// theirs (verified in Excel 16.0.20625). Inline: every `&` asks.
+#[inline]
+pub(super) fn truncated_text(text: String) -> Value {
+    if text.len() > MAX_RESULT_UNITS {
+        return cut_text(text);
+    }
+    Value::text(text)
+}
+
+/// The first [`MAX_RESULT_UNITS`] UTF-16 units of `text`, whole characters.
+#[cold]
+#[inline(never)]
+fn cut_text(mut text: String) -> Value {
+    let mut units = 0;
+    let end = text
+        .char_indices()
+        .find(|(_, character)| {
+            units += character.len_utf16();
+            units > MAX_RESULT_UNITS
+        })
+        .map_or(text.len(), |(offset, _)| offset);
+    text.truncate(end);
+    Value::text(text)
+}
 
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -23,7 +80,11 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Left => left_right(values, false),
         Func::Right => left_right(values, true),
         Func::Mid => mid(values),
-        Func::Concat | Func::Concatenate => concat(values),
+        Func::Concat => match concat(values) {
+            Ok(text) => limited_text(text, FormulaError::Calc),
+            Err(error) => Value::Error(error),
+        },
+        Func::Concatenate => concat(values).map_or_else(Value::Error, truncated_text),
         Func::Upper => unary_text(values, |text| change_case(text, true)),
         Func::Lower => unary_text(values, |text| change_case(text, false)),
         // Excel's TRIM removes only the space character (U+0020); line feeds,
@@ -57,9 +118,10 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Value => value(values),
         Func::Clean => unary_text(values, clean_text),
         Func::Rept => repeat(values),
-        Func::Char => character(values, false),
-        Func::Code | Func::Unicode => code(values),
-        Func::UniChar => character(values, true),
+        Func::Char => character(values),
+        Func::Code => code(values),
+        Func::Unicode => code_point(values),
+        Func::UniChar => unicode_character(values),
         Func::Proper => proper(values),
         Func::NumberValue => number_value(values),
         _ => return None,
@@ -104,7 +166,6 @@ fn checked_push(output: &mut String, text: &str) -> Result<(), FormulaError> {
     Ok(())
 }
 
-/// [`checked_push_character`] for each of `characters`.
 fn checked_push_characters(
     output: &mut String,
     characters: impl Iterator<Item = char>,
@@ -236,21 +297,15 @@ fn code_point_suffix(text: &str, count: usize) -> usize {
         .map_or(0, |(offset, _)| offset)
 }
 
-fn concat(values: &FuncAccumulator) -> Value {
+fn concat(values: &FuncAccumulator) -> Result<String, FormulaError> {
     if values.arg_count() == 0 {
-        return Value::Error(FormulaError::Value);
+        return Err(FormulaError::Value);
     }
     let mut output = String::new();
     for entry in values.entries() {
-        let text = match text_from_value(&entry.value) {
-            Ok(text) => text,
-            Err(error) => return Value::Error(error),
-        };
-        if let Err(error) = checked_push(&mut output, &text) {
-            return Value::Error(error);
-        }
+        checked_push(&mut output, &text_from_value(&entry.value)?)?;
     }
-    Value::text(output)
+    Ok(output)
 }
 
 /// The longest text TEXT returns, in UTF-16 units; a longer result is
@@ -290,11 +345,13 @@ fn text_join(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 3, 254) {
         return Value::Error(error);
     }
-    let delimiter = match text_arg(values, 0, None) {
+    // A missing delimiter is empty and a missing ignore_empty is TRUE:
+    // `TEXTJOIN(,,"a","","b")` is "ab" in Excel 16.0.
+    let delimiter = match text_arg(values, 0, Some("")) {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let ignore_empty = match bool_arg(values, 1, None) {
+    let ignore_empty = match bool_arg(values, 1, Some(true)) {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
@@ -318,7 +375,7 @@ fn text_join(values: &FuncAccumulator) -> Value {
         }
         wrote = true;
     }
-    Value::text(output)
+    limited_text(output, FormulaError::Calc)
 }
 
 fn substitute(values: &FuncAccumulator) -> Value {
@@ -370,7 +427,7 @@ fn substitute(values: &FuncAccumulator) -> Value {
     if let Err(error) = checked_push(&mut output, &text[cursor..]) {
         return Value::Error(error);
     }
-    Value::text(output)
+    limited_text(output, FormulaError::Value)
 }
 
 fn replace(values: &FuncAccumulator) -> Value {
@@ -409,7 +466,7 @@ fn replace(values: &FuncAccumulator) -> Value {
     {
         return Value::Error(error);
     }
-    Value::text(output)
+    limited_text(output, FormulaError::Value)
 }
 
 fn code_point_byte_offset(text: &str, index: usize) -> Option<usize> {
@@ -446,90 +503,31 @@ fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
         Ok(_) => return Value::Error(FormulaError::Value),
         Err(error) => return Value::Error(error),
     };
-    if !case_sensitive {
-        return wildcard_search(&haystack_text, &needle_text, start);
+    if let Err(error) = preview_limits::text(haystack_text.len() + needle_text.len()) {
+        return Value::Error(error);
     }
-
-    let haystack = match collect_code_points(&haystack_text) {
-        Ok(value) => value,
-        Err(error) => return Value::Error(error),
-    };
-    let needle = match collect_code_points(&needle_text) {
-        Ok(value) => value,
-        Err(error) => return Value::Error(error),
-    };
-    if start > haystack.len() {
-        return Value::Error(FormulaError::Value);
-    }
-    match literal_find(&haystack, &needle, start) {
-        Ok(Some(index)) => Value::number((index + 1) as f64),
-        Ok(None) => Value::Error(FormulaError::Value),
-        Err(error) => Value::Error(error),
-    }
-}
-
-/// SEARCH from code point `start`, without case and with wildcards. A search
-/// that takes more than `MAX_SEARCH_STEPS` matching steps, or whose pattern
-/// cannot be allocated, fails with `#NUM!`.
-fn wildcard_search(haystack: &str, pattern: &str, start: usize) -> Value {
-    if haystack.len() > MAX_TEXT_OUTPUT_BYTES || pattern.len() > MAX_TEXT_OUTPUT_BYTES {
-        return Value::Error(FormulaError::Num);
-    }
-    let Some(start_byte) = code_point_byte_offset(haystack, start) else {
+    let Some(start_byte) = code_point_byte_offset(&haystack_text, start) else {
         return Value::Error(FormulaError::Value);
     };
-
-    let mut steps = 0usize;
-    let mut charge_step = || {
-        steps += 1;
-        if steps > MAX_SEARCH_STEPS {
-            Err(FormulaError::Num)
-        } else {
-            Ok(())
+    let found = if case_sensitive {
+        haystack_text[start_byte..]
+            .find(&*needle_text)
+            .map(|offset| start_byte + offset)
+    } else {
+        // Excel's SEARCH refuses long text to find, which FIND takes, and a
+        // start past the last character, where FIND finds "".
+        if is_long_text(&needle_text) || start_byte == haystack_text.len() {
+            return Value::Error(FormulaError::Value);
+        }
+        match Wildcard::parse_lookup(&needle_text) {
+            Ok(pattern) => pattern.find(&haystack_text, start_byte),
+            Err(error) => return Value::Error(error),
         }
     };
-    let found = Wildcard::parse(pattern)
-        .and_then(|wildcard| wildcard.find(haystack, start_byte, &mut charge_step));
-    match found {
-        Ok(Some(offset)) => {
-            let position = start + haystack[start_byte..offset].chars().count() + 1;
-            Value::number(position as f64)
-        }
-        Ok(None) => Value::Error(FormulaError::Value),
-        Err(error) => Value::Error(error),
-    }
-}
-
-fn collect_code_points(text: &str) -> Result<Vec<char>, FormulaError> {
-    if text.len() > MAX_TEXT_OUTPUT_BYTES {
-        return Err(FormulaError::Num);
-    }
-    preview_limits::text(text.len())?;
-    let count = text.chars().count();
-    let mut characters = Vec::new();
-    characters.try_reserve_exact(count)?;
-    characters.extend(text.chars());
-    Ok(characters)
-}
-
-fn literal_find(
-    haystack: &[char],
-    needle: &[char],
-    start: usize,
-) -> Result<Option<usize>, FormulaError> {
-    if needle.is_empty() {
-        return Ok(Some(start));
-    }
-    let available = haystack.len().saturating_sub(start);
-    if needle.len() > available {
-        return Ok(None);
-    }
-    let steps = available.saturating_mul(needle.len());
-    if steps > MAX_SEARCH_STEPS {
-        return Err(FormulaError::Num);
-    }
-    Ok((start..=haystack.len() - needle.len())
-        .find(|&index| haystack[index..index + needle.len()] == *needle))
+    found.map_or(Value::Error(FormulaError::Value), |offset| {
+        let position = start + haystack_text[start_byte..offset].chars().count() + 1;
+        Value::number(position as f64)
+    })
 }
 
 fn value(values: &FuncAccumulator) -> Value {
@@ -561,17 +559,22 @@ fn repeat(values: &FuncAccumulator) -> Value {
         Ok(_) => return Value::Error(FormulaError::Value),
         Err(error) => return Value::Error(error),
     };
+    if is_long_text(&text) {
+        return Value::Error(FormulaError::Value);
+    }
     if text.is_empty() || requested == 0 {
         return Value::text("");
     }
-    let count = match usize::try_from(requested) {
-        Ok(value) => value,
-        Err(_) => return Value::Error(FormulaError::Num),
+    // A result past Excel's longest text is #VALUE!, so the result's size
+    // is known before it is built.
+    let units = text.encode_utf16().count();
+    let Some(count) = usize::try_from(requested)
+        .ok()
+        .filter(|&count| units.saturating_mul(count) <= MAX_RESULT_UNITS)
+    else {
+        return Value::Error(FormulaError::Value);
     };
-    let length = match text.len().checked_mul(count) {
-        Some(length) if length <= MAX_TEXT_OUTPUT_BYTES => length,
-        _ => return Value::Error(FormulaError::Num),
-    };
+    let length = text.len().saturating_mul(count);
     if let Err(error) = preview_limits::text(length) {
         return Value::Error(error);
     }
@@ -585,24 +588,83 @@ fn repeat(values: &FuncAccumulator) -> Value {
     Value::text(output)
 }
 
-fn character(values: &FuncAccumulator, unicode: bool) -> Value {
-    if let Err(error) = require_arity(values, 1, 1) {
-        return Value::Error(error);
-    }
-    let code = match integer_arg(values, 0, None) {
+/// The characters of codes 128–159 in Windows code page 1252, which CHAR
+/// and CODE use (Excel 16.0: `CHAR(128)` is "€"). The five codes the page
+/// leaves unassigned stand for the control characters of the same number.
+const WINDOWS_1252_HIGH: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
+    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+];
+
+/// The code CODE gives a character that code page 1252 lacks: `?`.
+const UNMAPPED_CODE: u8 = b'?';
+
+/// CHAR: the character of a code page 1252 code from 1 to 255.
+fn character(values: &FuncAccumulator) -> Value {
+    let code = match single_code(values) {
         Ok(code) => code,
         Err(error) => return Value::Error(error),
     };
-    if (!unicode && !(1..=255).contains(&code)) || (unicode && code <= 0) {
+    let Some(byte) = u8::try_from(code).ok().filter(|&byte| byte > 0) else {
         return Value::Error(FormulaError::Value);
-    }
-    match u32::try_from(code).ok().and_then(char::from_u32) {
-        Some(character) => Value::text(character.to_string()),
-        None => Value::Error(FormulaError::Value),
+    };
+    let high = usize::from(byte).checked_sub(0x80);
+    let shown = high
+        .and_then(|index| WINDOWS_1252_HIGH.get(index).copied())
+        .unwrap_or_else(|| char::from(byte));
+    Value::text(shown.to_string())
+}
+
+/// UNICHAR: the character of a code point. A surrogate or a noncharacter
+/// (U+FDD0–U+FDEF, and the last two code points of each plane) is `#N/A`,
+/// a code outside Unicode `#VALUE!`, as in Excel 16.0.
+fn unicode_character(values: &FuncAccumulator) -> Value {
+    let code = match single_code(values) {
+        Ok(code) => code,
+        Err(error) => return Value::Error(error),
+    };
+    let Some(point) = u32::try_from(code)
+        .ok()
+        .filter(|&point| (1..=u32::from(char::MAX)).contains(&point))
+    else {
+        return Value::Error(FormulaError::Value);
+    };
+    let noncharacter = (0xFDD0..=0xFDEF).contains(&point) || point & 0xFFFE == 0xFFFE;
+    match char::from_u32(point).filter(|_| !noncharacter) {
+        Some(shown) => Value::text(shown.to_string()),
+        None => Value::Error(FormulaError::Na),
     }
 }
 
+fn single_code(values: &FuncAccumulator) -> Result<i64, FormulaError> {
+    require_arity(values, 1, 1)?;
+    integer_arg(values, 0, None)
+}
+
+/// CODE: the code page 1252 code of the first character, `?` (63) for a
+/// character the page lacks (Excel 16.0: `CODE("€")` is 128, `CODE("😀")`
+/// 63).
 fn code(values: &FuncAccumulator) -> Value {
+    first_character(values, |first| {
+        let code = u32::from(first);
+        let byte = match u8::try_from(code) {
+            Ok(byte) if !(0x80..0xA0).contains(&byte) => byte,
+            Ok(_) | Err(_) => WINDOWS_1252_HIGH
+                .iter()
+                .position(|&high| high == first)
+                .and_then(|index| u8::try_from(index + 0x80).ok())
+                .unwrap_or(UNMAPPED_CODE),
+        };
+        f64::from(byte)
+    })
+}
+
+/// UNICODE: the code point of the first character.
+fn code_point(values: &FuncAccumulator) -> Value {
+    first_character(values, |first| f64::from(u32::from(first)))
+}
+
+fn first_character(values: &FuncAccumulator, number: impl FnOnce(char) -> f64) -> Value {
     if let Err(error) = require_arity(values, 1, 1) {
         return Value::Error(error);
     }
@@ -610,8 +672,8 @@ fn code(values: &FuncAccumulator) -> Value {
         Ok(text) => text
             .chars()
             .next()
-            .map_or(Value::Error(FormulaError::Value), |ch| {
-                Value::number(f64::from(u32::from(ch)))
+            .map_or(Value::Error(FormulaError::Value), |first| {
+                Value::number(number(first))
             }),
         Err(error) => Value::Error(error),
     }
@@ -661,7 +723,6 @@ fn number_value(values: &FuncAccumulator) -> Value {
         .map_or_else(Value::Error, Value::number)
 }
 
-/// The separators NUMBERVALUE reads a number with.
 struct Separators {
     decimal: char,
     group: Option<char>,

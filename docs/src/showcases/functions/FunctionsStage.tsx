@@ -93,21 +93,21 @@ export function FunctionsStage(props: FunctionsStageProps) {
       actions={
         <ShowcaseActions>
           <ShowcaseAction
-            label="Pick a category"
             result={<span data-testid="functions-family-result">{family_result()}</span>}
+            title="Pick a category"
           >
             <Select
+              disabled={live.scenario() === null}
               id="functions-family"
               label="Category"
               onChange={(value) =>
-                void action.run("The family", (current) => current.showFamily(value as FamilyId))
+                void action.choose("The family", (current) => current.showFamily(value as FamilyId))
               }
               options={props.families.map((entry) => ({ label: entry.label, value: entry.id }))}
               value={family().id}
             />
           </ShowcaseAction>
           <ShowcaseAction
-            label={input_step().label}
             result={
               <>
                 {first_result()?.name ?? family().formulaNames[0]} reads it:{" "}
@@ -116,6 +116,7 @@ export function FunctionsStage(props: FunctionsStageProps) {
                 </span>
               </>
             }
+            title={input_step().label}
           >
             <form
               class="sw-showcase__try-form"
@@ -139,23 +140,13 @@ export function FunctionsStage(props: FunctionsStageProps) {
           </ShowcaseAction>
           <ShowcaseAction
             hint={
-              family().id === "links" ? (
-                <>
-                  Or open <b>Data › Edit Links</b> and press <b>Update Values</b>.
-                </>
-              ) : family().id === "lookup" ? (
-                <>
-                  Select a cell of the pivot in K1 to open <b>PivotTable Fields</b>, or right-click
-                  it › <b>Show Field List</b>.
-                </>
-              ) : (
-                <>
-                  On <b>Links</b>, open <b>Data › Edit Links</b>; on <b>Lookup</b>, select the pivot
-                  to open <b>PivotTable Fields</b>.
-                </>
-              )
+              family().id === "links"
+                ? "Or open Data › Edit Links and press Update Values."
+                : family().id === "lookup"
+                  ? "Select a cell of the pivot in K1 to open PivotTable Fields, or right-click it › Show Field List."
+                  : "On Links, open Data › Edit Links; on Lookup, select the pivot to open PivotTable Fields."
             }
-            label="Open Excel's panels"
+            title="Open Excel's panels"
           />
         </ShowcaseActions>
       }

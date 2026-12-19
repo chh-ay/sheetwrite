@@ -2,9 +2,9 @@
 /* ArchitectureScene.tsx draws each frame (transforms, opacity, data-state);
    these rules only paint. */
 
+/* Set off by its ground alone: a border as well would separate it twice. */
 .sw-arch {
   overflow: hidden;
-  border: 1px solid var(--sw-border-strong);
   border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-surface-1) 92%, transparent);
 }
@@ -13,7 +13,7 @@
   display: block;
   width: 100%;
   height: auto;
-  padding: var(--sw-space-5) var(--sw-space-6) var(--sw-space-3);
+  padding: var(--sw-space-card) var(--sw-space-6) var(--sw-space-3);
 }
 
 .as text {
@@ -30,11 +30,15 @@
   stroke-dasharray: 6 5;
 }
 
+/* The busy layer's outline; only the dark theme lets it glow. */
 .as-glow {
   fill: none;
   stroke: var(--sw-accent);
   stroke-width: 2;
   opacity: 0;
+}
+
+:root[data-theme="dark"] .as-glow {
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--sw-accent) 55%, transparent));
 }
 
@@ -201,7 +205,7 @@
   align-content: start;
   width: 100%;
   height: 100%;
-  padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-5);
+  padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-card);
   border: 0;
   background: transparent;
   color: inherit;
@@ -228,7 +232,7 @@
 
 .sw-arch__steps li span {
   display: block;
-  margin-bottom: var(--sw-space-1-5);
+  margin-bottom: var(--sw-space-inside);
   color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-mono);
 }

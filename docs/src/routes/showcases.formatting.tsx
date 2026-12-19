@@ -5,7 +5,7 @@ import { NoHydration } from "solid-js/web";
 
 import { Island } from "../islands/Island.js";
 import { FormattingImported } from "../showcases/formatting/FormattingImported.js";
-import { FONT_FAMILIES, FormattingStage } from "../showcases/formatting/FormattingStage.js";
+import { FormattingStage } from "../showcases/formatting/FormattingStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
 import FormattingSnippet from "../showcases/snippets/formatting.mdx";
@@ -91,12 +91,6 @@ function FormattingShowcase() {
           Snippet: FormattingSnippet,
           source: FormattingSnippetSource,
         }}
-        eyebrow="Formatting"
-        facts={[
-          { label: "Number formats", value: FORMAT_OPTIONS.length.toLocaleString("en") },
-          { label: "Fonts", value: FONT_FAMILIES.length.toLocaleString("en") },
-          { label: "Excel files", value: "@sheetwrite/xlsx", code: true },
-        ]}
         guide={{ href: "/docs/features/formatting/styles/", label: "Read the styling guide" }}
         id="formatting"
         stage={
@@ -125,7 +119,6 @@ function FormattingShowcase() {
           </>
         }
         task="Style an operating budget with fonts, fills, borders and number formats. Then save it as .xlsx and open it again: every style comes back."
-        title="Fonts, fills and number formats"
       >
         <Island component={FormattingImported} name="showcase-formatting-imported" props={{}} />
       </ShowcasePage>

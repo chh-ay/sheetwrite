@@ -529,7 +529,6 @@ mod tests {
         sources
     }
 
-    /// Each formula's result.
     fn results(literal_columns: bool) -> Vec<CellResult> {
         LITERAL_COLUMNS_OFF.with(|off| off.set(!literal_columns));
         let (mut store, sheet) = mixed_store();

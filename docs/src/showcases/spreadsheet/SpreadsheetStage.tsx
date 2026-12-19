@@ -190,54 +190,58 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
         <ShowcaseActions>
           <ShowcaseAction
             disabled={!ready()}
-            hint={`then choose Home › AutoSum: the total appears in G${last() + 1}.`}
+            hint="Then choose Home › AutoSum."
             icon="sheet"
             label="Select the revenue column"
+            marks={() => scenario()?.markColumn("revenue")}
             onClick={select_revenue}
+            primary
             result={totals().autoSum === "" ? "" : `Total ${totals().autoSum}`}
+            title="Total the revenue"
           />
           <ShowcaseAction
             hint="Type a new unit price in column F."
-            label="Change a price"
+            marks={() => scenario()?.markColumn("price")}
             result={totals().summary === "" ? "" : `Summary total ${totals().summary}`}
+            title="Change a price"
           />
           <ShowcaseAction
             hint={
               <>
-                Select G2:G{last()}, type <code>Revenue</code> in the name box and press Enter. Then
-                type <code>=SUM(Revenue)</code> in G{last() + 1}.
+                Select G2:G{last()} and type <code>Revenue</code> in the name box. Then type{" "}
+                <code>=SUM(Revenue)</code> in G{last() + 1}.
               </>
             }
-            label="Name a range"
+            title="Name a range"
           />
           <ShowcaseAction
             hint={
               <>
                 Select A1:A{last()}, Ctrl-drag (⌘-drag) over G1:G{last()}, then Insert › Chart ›
-                Line. Date gives the categories and Revenue is one series. On a phone, type{" "}
+                Line. On a phone, type{" "}
                 <code>
                   A1:A{last()},G1:G{last()}
                 </code>{" "}
                 in the name box.
               </>
             }
-            label="Chart two columns"
+            title="Chart two columns"
           />
           <ShowcaseAction
-            hint={`Select A2:A${last()}, press Ctrl+1 (⌘+1), then pick Number › Date and the type 2-Jan-26. Each date takes the d-mmm-yy format.`}
-            label="Format the dates"
+            hint={`Select A2:A${last()}, press Ctrl+1 (⌘+1), then pick Number › Date and the type 2-Jan-26.`}
+            title="Format the dates"
           />
           <ShowcaseAction
             hint="Right-click a cell, then Insert › Row Above. Undo removes it."
-            label="Insert a row"
+            title="Insert a row"
           />
           <ShowcaseAction
-            hint={`Select A1:G${last()}, then Insert › Table (or Ctrl+L) and OK. Type Table1 in the name box to select its rows.`}
-            label="Create a table"
+            hint={`Select A1:G${last()}, then Insert › Table (or Ctrl+L) and OK.`}
+            title="Create a table"
           />
           <ShowcaseAction
-            hint="Press Narrow in the window's bar: the ribbon folds its groups into dropdowns. Wide unfolds them."
-            label="Narrow the window"
+            hint="Press Narrow in the window's bar: the ribbon folds its groups into dropdowns."
+            title="Narrow the window"
           />
         </ShowcaseActions>
       }
@@ -311,7 +315,6 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
       }
       demoLabel="Live spreadsheet"
       demoTitle="Northwind / 2026 sales.xlsx"
-      tryPlacement="below"
     />
   );
 }

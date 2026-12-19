@@ -96,6 +96,11 @@ describe.each(parsers)("%s limits and entities", (_name, parse) => {
     await expect(parse('<r a="&amp;&lt"/>')).rejects.toThrow("unterminated entity reference");
   });
 
+  it("reads a raw CR LF or a lone CR as a line feed, as XML does, and keeps a CR written as &#13;", async () => {
+    const root = await parse("<r>a\r\nb\rc&#13;d<![CDATA[e\r\nf]]>\r</r>");
+    expect(root.text).toBe("a\nb\nc\rde\nf\n");
+  });
+
   it("skips comments and instructions and matches closing tags with spaces", async () => {
     const root = await parse(
       '<?xml version="1.0"?><r><!-- c --><?pi x?><x:a k="1"></x:a ><b/>t<![CDATA[<d>]]></r>',

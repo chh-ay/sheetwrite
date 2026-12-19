@@ -39,11 +39,11 @@ in the browser or headless on a server, under the MIT licence.
 
 ### 🎯 An engine verified against Excel
 
-- **498 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
+- **503 functions** in one Rust/WASM engine, each family loaded the first time a formula needs it.
   - [Function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/)
-- **4,938 checks recorded in Excel desktop, 0 differences**: every compatibility check that Excel
-  can run.
-  - [Evidence vault](https://www.sheetwrite.dev/showcases/interoperability/#vault)
+- **6,323 results checked in Excel desktop**: 6,112 match exactly, 64 differ only in the last
+  digits (at most 4 units in the last place) and 147 differ; each difference is listed in
+  [Spreadsheet interoperability](https://www.sheetwrite.dev/showcases/interoperability/#vault).
 - **Excel's formula language**: the range operator between any references, trim references, unions,
   intersections and 3-D references.
   - [Operators](https://www.sheetwrite.dev/docs/features/formulas/operators/)
@@ -261,13 +261,16 @@ Contributor and CI tooling is pinned to Bun 1.4.5, Rust 1.100.1 with the
 `wasm32-unknown-unknown` target, wasm-pack 0.15.1, and cargo-audit 0.23.0.
 The Bun engine range in `package.json` describes supported consumers; the
 `packageManager` field and `rust-toolchain.toml` define the exact contributor
-toolchain. Node 26.15.0 is the CI and development runtime. Vercel hosts the tested
+toolchain. Node 26.15.1 is the CI and development runtime. Vercel hosts the tested
 static docs output; it does not install the toolchain or run a build.
 
-Bun 1.4.5 and Node 26.15.0 include the Brotli decoder fix for
-[CVE-2026-111497](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
-Consumers need Node 26, the long-term support line, or later: Node 24 lacks the `Uint8Array`
-base64 and hex methods the packages call. [Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
+Bun 1.4.5 and Node 26.15.1 include the Brotli decoder fix for
+[CVE-2026-111497](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases),
+and Node 26.15.1 fixes the `JSON.parse` flaw
+[CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+Consumers need Node 26.15.1 or later, on the long-term support line: Node 24 lacks the `Uint8Array`
+base64 and hex methods the packages call, and every earlier Node 26 has the `JSON.parse` flaw.
+[Supported browsers](https://www.sheetwrite.dev/docs/start/installation/#supported-browsers)
 lists every runtime.
 
 ```sh verify

@@ -1,0 +1,661 @@
+//! Excel's reading of text as a number, which arithmetic, number arguments
+//! and VALUE share (en-US, checked in Excel 16.0): a decimal number with a
+//! sign, `$` or `€`, parentheses for a negative and `%`; a whole number and
+//! a fraction (`1 1/2`); a date in digits or with a month name; a time; or a
+//! date and a time. Only the space character may surround the text, and the
+//! digits of the scripts in [`NATIVE_ZEROS`] read as 0–9.
+
+use std::borrow::Cow;
+
+use crate::convert::{excel_decimal_unflushed, flush_subnormal};
+
+use super::super::date::{exact_date, excel_date_parts, host_clock_serial};
+
+/// Text that reads as this magnitude or more is text: `9.99999999999999E307`
+/// is a number and `1E308` is not.
+const MAGNITUDE_LIMIT: f64 = 1e308;
+/// A nonzero magnitude below this is text, and one from here up to the
+/// smallest normal number reads as 0: `1E-309` is 0, `9.99999999999999E-310`
+/// is text.
+const MAGNITUDE_SMALLEST: f64 = 1e-309;
+/// A zero written with an exponent this large either way is text (`0E309`,
+/// `0E-309`), while `0E308` is 0.
+const ZERO_EXPONENT_LIMIT: i32 = 309;
+
+/// The number `text` reads as, or `None` when Excel keeps it as text.
+#[inline]
+pub(super) fn read_number(text: &str) -> Option<f64> {
+    let trimmed = text.trim_matches(' ');
+    if let Some(number) = decimal(trimmed) {
+        return Some(number);
+    }
+    read_dressed(trimmed)
+}
+
+/// The serial `text` reads as when it is a date, a time, or both, the
+/// forms DATEVALUE and TIMEVALUE take: a number, a currency amount or a
+/// fraction is `None` (Excel 16.0: `DATEVALUE("45000")` is `#VALUE!`).
+pub(in crate::eval) fn read_date_time(text: &str) -> Option<f64> {
+    date_and_time(&folded_digits(text.trim_matches(' ')))
+}
+
+/// Every form but a plain decimal number. Kept out of line: arithmetic
+/// reads numbers and plain decimals far more often than these.
+#[cold]
+#[inline(never)]
+fn read_dressed(trimmed: &str) -> Option<f64> {
+    let folded = folded_digits(trimmed);
+    dressed_number(&folded).or_else(|| date_and_time(&folded))
+}
+
+/// A decimal in Rust float syntax, kept to 15 significant digits, within
+/// the range Excel reads from text.
+fn decimal(text: &str) -> Option<f64> {
+    let number = excel_decimal_unflushed(text)?;
+    let magnitude = number.abs();
+    if magnitude.is_nan() || magnitude >= MAGNITUDE_LIMIT {
+        return None;
+    }
+    if magnitude == 0.0 {
+        return zero_exponent_fits(text).then_some(0.0);
+    }
+    (magnitude >= MAGNITUDE_SMALLEST).then(|| flush_subnormal(number))
+}
+
+fn zero_exponent_fits(text: &str) -> bool {
+    text.split_once(['e', 'E']).is_none_or(|(_, exponent)| {
+        exponent
+            .parse::<i32>()
+            .is_ok_and(|power| power.abs() < ZERO_EXPONENT_LIMIT)
+    })
+}
+
+/// The zero of each script whose digits Excel reads as 0–9. Checked in
+/// Excel 16.0 for every script with decimal digits in the Basic
+/// Multilingual Plane: N'Ko, Sinhala, Myanmar Shan, the scripts after
+/// Mongolian, fullwidth digits and digits outside that plane are text.
+const NATIVE_ZEROS: [u32; 17] = [
+    0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0E50,
+    0x0ED0, 0x0F20, 0x1040, 0x17E0, 0x1810,
+];
+
+/// `text` with native digits as ASCII ones (`١٢٣` is 123, `1٢3` too).
+fn folded_digits(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(|character| native_digit(character).unwrap_or(character))
+            .collect(),
+    )
+}
+
+fn native_digit(character: char) -> Option<char> {
+    let code = u32::from(character);
+    NATIVE_ZEROS
+        .iter()
+        .find_map(|&zero| code.checked_sub(zero).filter(|&digit| digit < 10))
+        .and_then(|digit| char::from_digit(digit, 10))
+}
+
+/// The marks around a number. Each may appear once; spaces may separate
+/// them from each other and from the number.
+#[derive(Default)]
+struct Dress {
+    negative: Option<bool>,
+    currency: bool,
+    open: bool,
+    close: bool,
+    percent: bool,
+}
+
+impl Dress {
+    /// Takes `mark` before the number: `Some(false)` when it is no mark,
+    /// `None` when it may not appear there. A sign and parentheses never
+    /// combine (`(-5)` and `-(5)` are text).
+    fn take_prefix(&mut self, mark: char) -> Option<bool> {
+        let taken = match mark {
+            '+' | '-' => !self.open && self.negative.replace(mark == '-').is_none(),
+            '(' => self.negative.is_none() && !std::mem::replace(&mut self.open, true),
+            '$' | '€' => !std::mem::replace(&mut self.currency, true),
+            '%' => !std::mem::replace(&mut self.percent, true),
+            _ => return Some(false),
+        };
+        taken.then_some(true)
+    }
+
+    /// Takes `mark` after the number, as [`Dress::take_prefix`]: `$` comes
+    /// only before it, `€` on either side.
+    fn take_suffix(&mut self, mark: char) -> Option<bool> {
+        let taken = match mark {
+            ')' => self.open && !std::mem::replace(&mut self.close, true),
+            '€' => !std::mem::replace(&mut self.currency, true),
+            '%' => !std::mem::replace(&mut self.percent, true),
+            _ => return Some(false),
+        };
+        taken.then_some(true)
+    }
+
+    /// `unsigned` with these marks; a currency and `%` never combine.
+    fn apply(&self, unsigned: f64) -> Option<f64> {
+        if self.open != self.close || (self.currency && self.percent) {
+            return None;
+        }
+        let scaled = if self.percent {
+            flush_subnormal(unsigned * 0.01)
+        } else {
+            unsigned
+        };
+        let negative = self.open || self.negative == Some(true);
+        Some(if negative && scaled != 0.0 {
+            -scaled
+        } else {
+            scaled
+        })
+    }
+}
+
+/// A decimal number or a whole number and a fraction, with its marks
+/// (`($1,234.50)`, `-€5`, `(5)%`, `$1 1/2`).
+fn dressed_number(text: &str) -> Option<f64> {
+    let mut dress = Dress::default();
+    let mut body = text;
+    loop {
+        body = body.trim_start_matches(' ');
+        let mut characters = body.chars();
+        if !dress.take_prefix(characters.next()?)? {
+            break;
+        }
+        body = characters.as_str();
+    }
+    loop {
+        body = body.trim_end_matches(' ');
+        let mut characters = body.chars();
+        if !dress.take_suffix(characters.next_back()?)? {
+            break;
+        }
+        body = characters.as_str();
+    }
+    let unsigned = if body.contains('/') {
+        mixed_fraction(body)?
+    } else {
+        grouped_decimal(body)?
+    };
+    dress.apply(unsigned)
+}
+
+/// An unsigned decimal with optional `,` group separators (`1,234.5`).
+fn grouped_decimal(body: &str) -> Option<f64> {
+    if !body.starts_with(|character: char| character.is_ascii_digit() || character == '.') {
+        return None;
+    }
+    if !body.contains(',') {
+        return decimal(body);
+    }
+    if !whole_groups(body) {
+        return None;
+    }
+    decimal(&body.replace(',', ""))
+}
+
+/// The fewest digits after a group separator.
+const GROUP_DIGITS: usize = 3;
+
+/// Whether each `,` comes before the decimal point, follows a digit and
+/// comes before at least three digits, as Excel needs to read it as a group
+/// separator: `1,500` and `1,5000` are numbers, `1,5` and `12,34,567` are
+/// text.
+fn whole_groups(text: &str) -> bool {
+    let (integer, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let mut groups = integer.split(',');
+    let first_ends_in_digit = groups
+        .next()
+        .is_some_and(|first| first.ends_with(|character: char| character.is_ascii_digit()));
+    let rest_are_whole =
+        groups.all(|group| group.bytes().take_while(u8::is_ascii_digit).count() >= GROUP_DIGITS);
+    first_ends_in_digit && rest_are_whole && !fraction.contains(',')
+}
+
+/// The largest numerator or denominator of a fraction: `1 32767/2` is a
+/// number, `1 32768/2` is text.
+const FRACTION_PART_MAX: u32 = 32_767;
+
+/// A whole number, one space and a fraction (`1 1/2`, `0 3/4`, `1 3/2`).
+fn mixed_fraction(body: &str) -> Option<f64> {
+    let (whole, fraction) = body.split_once(' ')?;
+    if whole.contains(['.', 'e', 'E']) {
+        return None;
+    }
+    let (numerator, denominator) = fraction.split_once('/')?;
+    let whole_number = grouped_decimal(whole)?;
+    let numerator_number = fraction_part(numerator)?;
+    let denominator_number = fraction_part(denominator)?;
+    (denominator_number > 0)
+        .then(|| whole_number + f64::from(numerator_number) / f64::from(denominator_number))
+}
+
+fn fraction_part(digits: &str) -> Option<u32> {
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits
+        .parse::<u32>()
+        .ok()
+        .filter(|&part| part <= FRACTION_PART_MAX)
+}
+
+/// A run of digits: the value of its first [`DIGITS_KEPT`] digits and how
+/// many digits it has.
+#[derive(Clone, Copy)]
+struct Digits {
+    value: u32,
+    count: u8,
+}
+
+/// Digits read into a value; a fraction of a second rounds to milliseconds,
+/// so later digits never change a result.
+const DIGITS_KEPT: u8 = 9;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Meridiem {
+    Am,
+    Pm,
+}
+
+#[derive(Clone, Copy)]
+enum Token {
+    /// A run of digits, in [`Placed::digits`].
+    Number,
+    /// A month from 1, written as at least its first three letters
+    /// (`Sept`, `Febr`, `January`).
+    Month(u8),
+    Slash,
+    Dash,
+    Comma,
+    Colon,
+    Dot,
+    Meridiem(Meridiem),
+}
+
+/// A token, its digits when it is a number, and whether a space comes
+/// right before it.
+#[derive(Clone, Copy)]
+struct Placed {
+    token: Token,
+    digits: Digits,
+    spaced: bool,
+}
+
+impl Placed {
+    fn number(&self) -> Option<Digits> {
+        matches!(self.token, Token::Number).then_some(self.digits)
+    }
+
+    const fn separates(&self) -> bool {
+        matches!(self.token, Token::Slash | Token::Dash)
+    }
+}
+
+/// The most tokens a date and time has: `1/31/2024 1:30:15.25 PM` has 13.
+const TOKEN_LIMIT: usize = 13;
+
+const NO_DIGITS: Digits = Digits { value: 0, count: 0 };
+
+const NO_TOKEN: Placed = Placed {
+    token: Token::Comma,
+    digits: NO_DIGITS,
+    spaced: false,
+};
+
+/// The tokens of a date or time text, or `None` for any other character or
+/// for more than [`TOKEN_LIMIT`] tokens.
+fn tokens(text: &str, list: &mut [Placed; TOKEN_LIMIT]) -> Option<usize> {
+    let mut count = 0;
+    let mut rest = text;
+    let mut spaced = false;
+    while let Some(first) = rest.bytes().next() {
+        let mut digits = NO_DIGITS;
+        let (token, length) = match first {
+            b' ' => {
+                spaced = true;
+                rest = rest.get(1..)?;
+                continue;
+            }
+            b'0'..=b'9' => {
+                let (number, length) = number_digits(rest);
+                digits = number;
+                (Token::Number, length)
+            }
+            b'a'..=b'z' | b'A'..=b'Z' => word_token(rest)?,
+            b'/' => (Token::Slash, 1),
+            b'-' => (Token::Dash, 1),
+            b',' => (Token::Comma, 1),
+            b':' => (Token::Colon, 1),
+            b'.' => (Token::Dot, 1),
+            _ => return None,
+        };
+        *list.get_mut(count)? = Placed {
+            token,
+            digits,
+            spaced,
+        };
+        count += 1;
+        spaced = false;
+        rest = rest.get(length..)?;
+    }
+    Some(count)
+}
+
+fn number_digits(text: &str) -> (Digits, usize) {
+    let length = text.bytes().take_while(u8::is_ascii_digit).count();
+    let mut value = 0u32;
+    for digit in text
+        .bytes()
+        .take(usize::from(DIGITS_KEPT))
+        .take_while(u8::is_ascii_digit)
+    {
+        value = value * 10 + u32::from(digit - b'0');
+    }
+    let count = u8::try_from(length).unwrap_or(u8::MAX);
+    (Digits { value, count }, length)
+}
+
+const MONTH_NAMES: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+/// The fewest letters of a month name Excel reads (`Ju` and `Ma` are text).
+const MONTH_LETTERS_MIN: usize = 3;
+
+fn word_token(text: &str) -> Option<(Token, usize)> {
+    let length = text.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let word = text.get(..length)?;
+    let is = |name: &str| word.eq_ignore_ascii_case(name);
+    let token = if is("am") || is("a") {
+        Token::Meridiem(Meridiem::Am)
+    } else if is("pm") || is("p") {
+        Token::Meridiem(Meridiem::Pm)
+    } else if length >= MONTH_LETTERS_MIN {
+        let month = MONTH_NAMES
+            .iter()
+            .position(|name| name.get(..length).is_some_and(is))?;
+        Token::Month(u8::try_from(month + 1).ok()?)
+    } else {
+        return None;
+    };
+    Some((token, length))
+}
+
+/// A date, a time, or a date and a time in either order.
+fn date_and_time(text: &str) -> Option<f64> {
+    let mut list = [NO_TOKEN; TOKEN_LIMIT];
+    let count = tokens(text, &mut list)?;
+    let placed = list.get(..count)?;
+    let Some(start) = time_start(placed) else {
+        return date(placed);
+    };
+    let (time, end) = time_of_day(placed, start)?;
+    let day = match (placed.get(..start)?, placed.get(end..)?) {
+        ([], []) => 0.0,
+        (date_tokens, []) | ([], date_tokens) => date(date_tokens)?,
+        _ => return None,
+    };
+    Some(day + time)
+}
+
+/// Where a time starts: the hour before the first `:`, or before an AM or
+/// PM when the time has no `:`.
+fn time_start(placed: &[Placed]) -> Option<usize> {
+    let marker = placed
+        .iter()
+        .position(|item| matches!(item.token, Token::Colon))
+        .or_else(|| {
+            placed
+                .iter()
+                .position(|item| matches!(item.token, Token::Meridiem(_)))
+        })?;
+    marker.checked_sub(1)
+}
+
+/// The parts of a time: up to three numbers after the hour, the digits
+/// after the seconds' point, and AM or PM.
+#[derive(Default)]
+struct Clock {
+    parts: [Option<Digits>; 3],
+    part_count: usize,
+    fraction: Option<Digits>,
+    meridiem: Option<Meridiem>,
+}
+
+/// The time at `start` as a fraction of a day, and the index after it.
+/// `1:`, `1:30:` and `1 : 30` are times; AM or PM follows a space.
+fn time_of_day(placed: &[Placed], start: usize) -> Option<(f64, usize)> {
+    let mut clock = Clock::default();
+    let mut index = start;
+    clock.parts[0] = Some(placed.get(index)?.number()?);
+    clock.part_count = 1;
+    index += 1;
+    while clock.part_count < clock.parts.len()
+        && matches!(placed.get(index).map(|item| item.token), Some(Token::Colon))
+    {
+        index += 1;
+        match placed.get(index) {
+            Some(item) if matches!(item.token, Token::Number) => {
+                *clock.parts.get_mut(clock.part_count)? = Some(item.digits);
+                index += 1;
+            }
+            // Only the last part may be left out: `1:` is a time, `1::2` is text.
+            Some(item) if matches!(item.token, Token::Colon) => return None,
+            Some(_) | None => {}
+        }
+        clock.part_count += 1;
+    }
+    if clock.part_count > 1 && matches!(placed.get(index).map(|item| item.token), Some(Token::Dot))
+    {
+        clock.fraction = Some(placed.get(index + 1)?.number()?);
+        index += 2;
+    }
+    if let Some(Placed {
+        token: Token::Meridiem(meridiem),
+        spaced: true,
+        ..
+    }) = placed.get(index)
+    {
+        clock.meridiem = Some(*meridiem);
+        index += 1;
+    }
+    Some((clock.day_fraction()?, index))
+}
+
+/// The most digits of an hour, minute or whole second (`00000:00` is text).
+const CLOCK_DIGITS_MAX: u8 = 4;
+/// A time must be shorter than this many hours: `9999:59:59` is a time,
+/// `9999:60` is text.
+const CLOCK_HOURS_LIMIT: f64 = 10_000.0;
+const SECONDS_PER_HOUR: f64 = 3_600.0;
+const MILLISECONDS_PER_SECOND: f64 = 1_000.0;
+const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
+
+impl Clock {
+    /// The time as a fraction of a day, its fraction of a second rounded
+    /// to milliseconds as Excel rounds it. Two parts and a fraction are
+    /// minutes and seconds (`13:30.5`).
+    fn day_fraction(&self) -> Option<f64> {
+        let [first, second, third] = self.parts;
+        let (hours, minutes, seconds) = if self.fraction.is_some() && self.part_count == 2 {
+            (None, first, second)
+        } else {
+            (first, second, third)
+        };
+        let hour = clock_part(hours)?;
+        let whole_hour = match self.meridiem {
+            None => hour,
+            Some(_) if hour > 12.0 => return None,
+            Some(meridiem) => {
+                // 12 AM is midnight and 12 PM noon.
+                let past_twelve = if hour >= 12.0 { 0.0 } else { hour };
+                match meridiem {
+                    Meridiem::Am => past_twelve,
+                    Meridiem::Pm => past_twelve + 12.0,
+                }
+            }
+        };
+        let whole_seconds =
+            whole_hour * SECONDS_PER_HOUR + clock_part(minutes)? * 60.0 + clock_part(seconds)?;
+        if whole_seconds >= CLOCK_HOURS_LIMIT * SECONDS_PER_HOUR {
+            return None;
+        }
+        let milliseconds = whole_seconds * MILLISECONDS_PER_SECOND
+            + self.fraction.map_or(0.0, rounded_milliseconds);
+        Some(milliseconds / MILLISECONDS_PER_DAY)
+    }
+}
+
+fn clock_part(part: Option<Digits>) -> Option<f64> {
+    match part {
+        None => Some(0.0),
+        Some(digits) if digits.count <= CLOCK_DIGITS_MAX => Some(f64::from(digits.value)),
+        Some(_) => None,
+    }
+}
+
+/// The milliseconds of a fraction of a second, rounded half up.
+fn rounded_milliseconds(fraction: Digits) -> f64 {
+    let kept = fraction.count.min(DIGITS_KEPT);
+    let scale = 10f64.powi(i32::from(kept) - 3);
+    (f64::from(fraction.value) / scale).round()
+}
+
+/// A date in digits (`1/31/2024`, `2024-1-31`, `1/31`, `12/2024`) or with a
+/// month name (`Jan 15, 2024`, `15-Jan-2024`, `15 Jan`, `Jan-2024`).
+fn date(placed: &[Placed]) -> Option<f64> {
+    if placed
+        .iter()
+        .any(|item| matches!(item.token, Token::Month(_)))
+    {
+        return named_date(placed);
+    }
+    match placed {
+        [first, before_second, second, before_third, third]
+            if before_second.separates() && before_third.separates() =>
+        {
+            digit_date(first.number()?, second.number()?, third.number()?)
+        }
+        [month, separator, day_or_year] if separator.separates() => {
+            month_day_or_year(month_number(month.number()?)?, day_or_year.number()?)
+        }
+        _ => None,
+    }
+}
+
+/// A year of four digits (1900–9999) or of one or two: 0–29 are 2000–2029,
+/// 30–99 are 1930–1999.
+fn year(digits: Digits) -> Option<i64> {
+    let value = i64::from(digits.value);
+    match digits.count {
+        1 | 2 if value < 30 => Some(2000 + value),
+        1 | 2 => Some(1900 + value),
+        4 if value >= 1900 => Some(value),
+        _ => None,
+    }
+}
+
+fn month_number(digits: Digits) -> Option<i64> {
+    (digits.count <= 2 && (1..=12).contains(&digits.value)).then(|| i64::from(digits.value))
+}
+
+fn day_number(digits: Digits) -> Option<i64> {
+    (digits.count <= 2).then(|| i64::from(digits.value))
+}
+
+/// Year, month and day when the year comes first in four digits, else
+/// month, day and year.
+fn digit_date(first: Digits, second: Digits, third: Digits) -> Option<f64> {
+    if first.count == 4 {
+        return exact_date(year(first)?, month_number(second)?, day_number(third)?);
+    }
+    exact_date(year(third)?, month_number(first)?, day_number(second)?)
+}
+
+/// A month and a number: the day in this year when it is one (`Jan 15`,
+/// `2/28`), else the year, on the month's first day (`Jan-32` is January
+/// 1932, `12/2024` December 2024, and `2/29` is February 2029 in a year
+/// without that day).
+fn month_day_or_year(month: i64, number: Digits) -> Option<f64> {
+    if let Some(serial) = day_number(number).and_then(|day| exact_date(this_year()?, month, day)) {
+        return Some(serial);
+    }
+    exact_date(year(number)?, month, 1)
+}
+
+fn this_year() -> Option<i64> {
+    excel_date_parts(host_clock_serial()).map(|parts| parts.year)
+}
+
+/// The words and numbers of a date with a month name, without the `/` and
+/// `-` between them; each may stand alone between two of them, and `,`
+/// only between a day and the year after it.
+fn named_date(placed: &[Placed]) -> Option<f64> {
+    let mut items = [NO_TOKEN; 4];
+    let mut count = 0;
+    let mut separated = false;
+    for (index, item) in placed.iter().enumerate() {
+        if item.separates() {
+            if separated || index == 0 || index + 1 == placed.len() {
+                return None;
+            }
+            separated = true;
+            continue;
+        }
+        *items.get_mut(count)? = *item;
+        count += 1;
+        separated = false;
+    }
+    let has_separator = count < placed.len();
+    match *items.get(..count)? {
+        [day, Placed {
+            token: Token::Month(month),
+            ..
+        }, year_item] => exact_date(
+            year(year_item.number()?)?,
+            i64::from(month),
+            day_number(day.number()?)?,
+        ),
+        [day, Placed {
+            token: Token::Month(month),
+            ..
+        }] => exact_date(this_year()?, i64::from(month), day_number(day.number()?)?),
+        [Placed {
+            token: Token::Month(month),
+            ..
+        }, day_or_year] => month_day_or_year(i64::from(month), day_or_year.number()?),
+        [Placed {
+            token: Token::Month(month),
+            ..
+        }, day, Placed {
+            token: Token::Comma,
+            ..
+        }, year_item]
+            if !has_separator && year_item.spaced =>
+        {
+            exact_date(
+                year(year_item.number()?)?,
+                i64::from(month),
+                day_number(day.number()?)?,
+            )
+        }
+        _ => None,
+    }
+}

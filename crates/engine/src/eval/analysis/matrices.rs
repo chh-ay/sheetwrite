@@ -8,13 +8,12 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::array::ast_produces_array;
 use super::super::lift::ValueArgs;
-use super::super::matrix::{
-    EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
-};
+use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS, UNKNOWN_SIZE_PRECHARGE};
 use super::super::shape::ArrayShape;
 use super::super::value::number_from_value;
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
+use super::strict_number;
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -67,7 +66,7 @@ impl Context<'_, '_> {
             return Ok(NumberMatrix {
                 rows: 1,
                 columns: 1,
-                numbers: vec![matrix_number(&value)?],
+                numbers: vec![strict_number(&value)?],
             });
         }
         let matrix = self
@@ -76,7 +75,7 @@ impl Context<'_, '_> {
         let mut numbers = Vec::new();
         numbers.try_reserve_exact(matrix.values.len())?;
         for value in &matrix.values {
-            numbers.push(matrix_number(value)?);
+            numbers.push(strict_number(value)?);
         }
         Ok(NumberMatrix {
             rows: matrix.rows,
@@ -91,15 +90,6 @@ struct NumberMatrix {
     rows: usize,
     columns: usize,
     numbers: Vec<f64>,
-}
-
-/// A matrix cell as a number: text, logical values and blanks are `#VALUE!`.
-const fn matrix_number(value: &Value) -> Result<f64, FormulaError> {
-    match value {
-        Value::Number(number) => Ok(*number),
-        Value::Error(error) => Err(*error),
-        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
-    }
 }
 
 pub(crate) fn evaluate_ast(
@@ -358,12 +348,16 @@ fn square_dimension(rows: usize, columns: usize) -> Result<usize, FormulaError> 
     Ok(rows)
 }
 
-/// Products and eliminations take rows * inner * columns steps. They use
-/// the recalculation work limit of the built-in arrays.
+/// Multiply-adds one matrix function may do: a product, inverse or
+/// determinant of two 1,024 × 1,024 matrices, the largest square that fits
+/// in one array. Excel goes further; past this a call is #NUM!.
+const MATRIX_WORK_LIMIT: usize = 1 << 30;
+
+/// Products and eliminations take rows * inner * columns steps.
 fn check_work(rows: usize, inner: usize, columns: usize) -> Result<(), FormulaError> {
     rows.checked_mul(inner)
         .and_then(|work| work.checked_mul(columns))
-        .filter(|work| *work <= SPILL_MAX_RECOMPUTE_CELLS)
+        .filter(|work| *work <= MATRIX_WORK_LIMIT)
         .map(|_| ())
         .ok_or(FormulaError::Num)
 }

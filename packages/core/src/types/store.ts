@@ -181,8 +181,26 @@ export interface Store {
   /** Plain-reference target at `addr`, or null when the cell is not a ref. */
   getRefTarget(addr: CellAddress): CellAddress | null;
   /**
-   * Recompute volatile formulas (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`, `OFFSET`,
-   * `INDIRECT`) from one captured instant. The supplied Date is interpreted as an absolute UTC instant.
+   * The circular references of the workbook: each loop's cells, sheet by
+   * sheet in row-major order. A formula on a loop, or one that reads a loop,
+   * shows 0 while iterative calculation is off, as in Excel; a formula that
+   * only reads a loop is in none of them. Empty when there is none.
+   *
+   * @example
+   * ```ts
+   * import type { Store } from "@sheetwrite/core";
+   *
+   * function describeLoops(store: Store): string[] {
+   *   return store
+   *     .circularReferences()
+   *     .map((cells) => cells.map((cell) => `${cell.sheet}!R${cell.row + 1}C${cell.col + 1}`).join(", "));
+   * }
+   * ```
+   */
+  circularReferences(): readonly (readonly CellAddress[])[];
+  /**
+   * Recompute volatile formulas (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`, `RANDARRAY`,
+   * `OFFSET`, `INDIRECT`) from one captured instant. The supplied Date is interpreted as an absolute UTC instant.
    * Edits already recompute volatile formulas and read the clock once per
    * recalculation; this call uses `now` instead, until the next edit.
    */
@@ -237,7 +255,13 @@ export interface Store {
   setProtectionResolver?(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
   /** Calls `fn` after each committed transaction; returns a function that removes it. */
   on(evt: "change", fn: (event: ChangeEvent) => void): () => void;
-  /** Opt in to per-cell before/after capture for packed and clear operations. */
+  /**
+   * Opt in to per-cell before/after capture for `setBlock`, `restoreBlock`,
+   * `clearRange`, `moveCells`, `moveRows`, `moveColumns` and `permuteRows`, so
+   * {@link ChangeEvent.changes} lists every cell they change. Capture reads
+   * each cell before the write, so it is off unless the grid has a row
+   * bridge: `Sheetwrite` with `getRowId`, or `SheetwriteGrid` with `rowBridge`.
+   */
   setDetailedChangeCapture?(enabled: boolean): void;
   /** Explicit partial-data state for paged datasource stores. */
   queryCapability?(sheet: SheetId): QueryCapability;

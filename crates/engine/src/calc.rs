@@ -7,20 +7,31 @@
 //!   term       := power (('*' | '/') power)*
 //!   power      := postfix ('^' postfix)*
 //!   postfix    := unary ('%')*
-//!   unary      := ('+' | '-') unary | '@'? primary (' ' primary)*
+//!   unary      := ('+' | '-') unary | '@'? reference
+//!   reference  := chain (' ' chain)*
+//!   chain      := operand (':' ('@' reference | operand))*
+//!   operand    := primary ('(' args ')')*
 //!   primary    := number | string | array | '(' expr (',' expr)* ')' | func '(' args ')'
-//!                 | range | cell '#'? | name | `structured_ref`
-//!   range      := cell ':' cell | letters ':' letters | digits ':' digits
+//!                 | range '#'? | cell '#'? | name | `structured_ref`
+//!   range      := cell colon cell | letters colon letters | digits colon digits
+//!   colon      := ':' | ':.' | '.:' | '.:.'
 //!   array      := '{' row (';' row)* '}'
 //!   row        := constant (',' constant)*
 //!   constant   := ('+' | '-')? number | string | TRUE | FALSE | error
 //!   number     := (digits ('.' digits?)? | '.' digits) (('E' | 'e') ('+' | '-')? digits)?
 //!
+//! `:` between the two ends of a written range makes that range (`A1:B2`).
+//! Between any other references it is the range operator, which covers the
+//! smallest range around its operands (`A1:A2:A5`, `A1:INDEX(B1:B9,3)`), and
+//! an operand that can never be a reference is refused. The trim forms `:.`,
+//! `.:` and `.:.` join only a written range's ends and leave out its blank
+//! rows and columns after, before or around the values.
+//!
 //! A space between two references is the intersection operator. It binds
 //! tighter than every other operator except `:`. A comma inside parentheses
 //! that do not belong to a call joins areas into a union; in a defined
 //! name's formula (`parse_name`), so does a comma outside them. With the
-//! `analysis` feature, `(args)` after a unary calls its value as a LAMBDA,
+//! `analysis` feature, `(args)` after a primary calls its value as a LAMBDA,
 //! as in `LAMBDA(x, x + 1)(2)`. `@` before an operand is Excel's implicit
 //! intersection operator: it reads the operand as one value.
 //!
@@ -34,10 +45,9 @@
 //! Sheet-qualified references keep the sheet name until `CellStore` resolves it
 //! to a sheet handle at formula-ingest time.
 //!
-//! The evaluator lives on `CellStore` (it needs cell access). This module
-//! parses formula text, writes trees back as text, binds sheet, table and
-//! name references, and rewrites references after row, column, sheet and
-//! table edits.
+//! This module parses formula text, writes trees back as text, binds sheet,
+//! table and name references, and rewrites references after row, column,
+//! sheet and table edits.
 
 use crate::float_text::NumberText;
 use crate::memory::MemoryOwnerStats;

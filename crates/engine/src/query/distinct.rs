@@ -344,19 +344,19 @@ fn met_at<'a>(
     let slots = &store.formula_slots;
     let kind = resolved_kind(data, index, slots);
     let met = match kind {
-        1 => Met::Key(DistinctKey::Number(
+        CLASS_NUMBER => Met::Key(DistinctKey::Number(
             numeric_cell_value(data, index, slots)
                 .unwrap_or_default()
                 .to_bits(),
         )),
-        2 if pooled => match data.cells.str_id_at(index) {
+        CLASS_TEXT if pooled => match data.cells.str_id_at(index) {
             NO_STRING => return None,
             id => Met::Id(id),
         },
-        2 => Met::Key(DistinctKey::Text(
+        CLASS_TEXT => Met::Key(DistinctKey::Text(
             resolved_text(data, &store.strings, index, slots).unwrap_or_default(),
         )),
-        3 => Met::Key(DistinctKey::Bool(
+        CLASS_BOOL => Met::Key(DistinctKey::Bool(
             boolean_cell_value(data, index, slots).unwrap_or_default(),
         )),
         _ => Met::Key(DistinctKey::Blank),

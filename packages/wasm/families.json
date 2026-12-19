@@ -14,6 +14,7 @@
     "paths": [
       "eval::analysis::finance::",
       "eval::analysis::depreciation::",
+      "eval::analysis::euro::",
       "eval::analysis::securities::"
     ],
     "bit": 1
@@ -31,7 +32,8 @@
     "paths": [
       "eval::analysis::math::",
       "eval::analysis::matrices::",
-      "eval::analysis::aggregate::"
+      "eval::analysis::aggregate::",
+      "eval::analysis::random_array::"
     ],
     "entries": ["eval::functions::(trigonometry|numeral)_family$"],
     "bit": 3
@@ -44,11 +46,18 @@
   },
   "lambda": {
     "paths": ["eval::analysis::lambda::"],
-    "entries": ["eval::analysis::lambda::(shape|bound|evaluate|evaluate_matrix|reference)_family$"],
+    "entries": [
+      "eval::analysis::lambda::(shape::)?(shape|bound|evaluate|evaluate_matrix|reference)_family$"
+    ],
     "bit": 5
   },
   "text": {
-    "paths": ["eval::analysis::text::", "eval::analysis::bytes::"],
+    "paths": [
+      "eval::analysis::text::",
+      "eval::analysis::bytes::",
+      "eval::analysis::web::",
+      "eval::analysis::phonetic::"
+    ],
     "entries": [
       "query::find::formats::find_(text|formats|formats_drop)_family$",
       "query::find::number_texts::find_formatted_run_family$",

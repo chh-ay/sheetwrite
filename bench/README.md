@@ -820,7 +820,7 @@ MAD use all valid samples.
 
 | Adapted spec | What we mirror |
 |---|---|
-| [`test/spec/view-scrolling.spec.js`](https://github.com/handsontable/performance-lab/blob/master/test/spec/view-scrolling.spec.js) | scroll the master viewport by `SCROLL_STEP = 50px` repeatedly (down from top-left, down from middle, right from top-left); per-operation timing plus logical scroll checkpoints |
+| [`test/spec/view-scrolling.spec.js`](https://github.com/handsontable/performance-lab/blob/master/test/spec/view-scrolling.spec.js) | scroll the master viewport by `SCROLL_STEP = 50px` repeatedly (down from top-left, down from middle, right from top-left), each step from a different start position (below); per-operation timing plus logical scroll checkpoints |
 | [`test/spec/editing.spec.js`](https://github.com/handsontable/performance-lab/blob/master/test/spec/editing.spec.js) | select + scroll a cell into view at top-left / middle / bottom-right, then open the editor (edit-open latency) and commit (edit-commit latency) |
 | [`test/spec/altering.spec.js`](https://github.com/handsontable/performance-lab/blob/master/test/spec/altering.spec.js) | insert / remove 5 rows at the top |
 | [`test/spec/arrow-keys-navigation.spec.js`](https://github.com/handsontable/performance-lab/blob/master/test/spec/arrow-keys-navigation.spec.js) | move the selection one cell (arrow-down from top-left, arrow-right from middle) |
@@ -838,6 +838,94 @@ canvas, such as a scroll blit, would also pay for rasterizing the setup frame.
 Each engine runs in a separate fresh Chromium process with the same deterministic
 dataset, columns, 640×480 stage, scenario actions, correctness checkpoints, and
 virtualization.
+
+The three `scroll-down` and `scroll-right` scenarios start each step at a
+different offset past their start position (top-left or middle), spread evenly
+over 644 px, a whole number of rows of both grids (23 × 28 px). From one fixed
+start, whether a 50 px step brings one new row into view or two depends on
+where the start falls within a row, so a 2 px change in the grid's height once
+moved `scroll-down.middle` by 12% with no slower code. With the starts spread,
+each step size occurs in its share whatever the layout. Results recorded
+before this change started every step at the same position; compare a scroll
+row only between captures made with the same benchmark code.
+
+### Cold-start benchmark
+
+`bun run bench:cold-start` (`src/cold-start-bench.ts`) measures what the render
+benchmark cannot: how long a page takes to show its first rows. The render
+benchmark starts the engine, builds the data, mounts the grid and waits for it
+to settle before it times anything.
+
+Both pages (`src/cold-start-sheetwrite.html`, `src/cold-start-handsontable.html`)
+start from the same row arrays (`src/cold-start-protocol.ts`): a task list of
+2,000 rows × 8 columns whose completed rows (about 30%) are locked, with Status
+and Priority as dropdown columns. Handsontable locks them with a `cells`
+callback and uses its `dropdown` type; Sheetwrite uses `protectedRanges` with a
+resolver that denies edits, and list `validationRules`. The Sheetwrite page
+starts the way `renderGridSkeleton` documents: the skeleton first, then the
+engine loads while the page builds its data, then `createGrid`.
+
+- **Production builds.** `Bun.build` bundles each page minified and code-split,
+  as an app ships it. A local server sends each file with Brotli and immutable
+  caching (the page itself is revalidated).
+- **Cold and warm.** Each round runs each variant in a fresh browser profile.
+  Its first load is cold: empty HTTP cache and no compiled code. Its third load
+  is warm: every file from the cache and the scripts from the code cache, which
+  the second load fills.
+- **First frame with values.** A `ResizeObserver` callback runs in every frame
+  after layout, just before paint, and checks what that frame shows. For
+  Handsontable, the first row's Task cell holds its text and is visible. For
+  Sheetwrite, the grid canvas has text pixels in its body rows and no loading
+  skeleton covers it; neither the skeleton nor a ready callback counts.
+  "Loading cover gone" is the first frame after the skeleton left the page.
+- **Layout shift.** The page's layout shift score, as Core Web Vitals counts
+  it, from navigation until the page settles: whether anything on the page
+  moved while the grid replaced its skeleton and filled its tab bar.
+- **Bytes.** Resource Timing gives the transferred (compressed) and decoded size
+  of every file, by kind (JS, WASM, CSS), and which ones arrived before the
+  first frame with values.
+- **Blocking time.** Long tasks (over 50 ms) during load, and the time each one
+  runs past 50 ms, before the values show and until the page settles (1 s
+  after). On a fast machine both grids may stay under 50 ms in every task;
+  `--cpu-throttle 4` slows the page's CPU fourfold, like a slower laptop.
+- **Memory.** After full collections, on a blank page of the same origin and
+  then on the loaded page: V8's JS heap, Blink's DOM heap, WebAssembly memory
+  and other ArrayBuffers, each on its own.
+- **Writes.** 3,000 cells (Owner, Status, Hours of the first 1,000 unlocked
+  rows) in one call (`setDataAtCell` with an array; one `applyTransaction`),
+  and one call per cell, as a loop over the API writes them. Each is timed
+  until the grid holds every value and until the frame after it is painted, and
+  every cell is read back.
+- **Scroll.** 240 frames of a 32 px scroll per frame. The interval between
+  frames gives the worst frame, the stutters (a frame at least twice the median
+  interval) and the average rate; a headless 60 Hz browser shows 16.7 ms however
+  little a frame costs, so each frame's main-thread work, from its scroll event
+  to the end of its rendering, is reported too.
+- **Phases.** Each page records when its script starts, and the Sheetwrite page
+  the engine load, row conversion, protected-range setup and `createGrid`. The
+  receipt lays them out as a timeline since navigation, with the arrival of the
+  HTML, the scripts and the engine's WASM.
+
+Three variants run: `handsontable`, `sheetwrite` (rules and protected ranges on
+the sheet `createGrid` gets) and `sheetwrite-after-mount` (the grid created
+without them, then `setValidationRule` and `setProtectedRange` for each). The
+order rotates each round. The receipt (`results/cold-start-results.json` and
+`results/cold-start-results.md`) records the median, min–max and MAD of every
+metric, the timeline, and the files of one cold load per variant.
+
+```sh
+# Needs the built engine and core (bun run bench:render:prepare). On an idle
+# machine on mains power; takes about 4 minutes:
+bun run bench:cold-start
+
+# A slower CPU, or one round to check the setup:
+bun run bench:cold-start -- --cpu-throttle 4 --output ../test-results/cold-start/throttled.json
+bun run bench:cold-start:smoke
+
+# Where the main thread spends a cold load, by function, from a build that
+# keeps function names (not timed):
+bun run bench:cold-start -- --profile ../test-results/cold-start/profile.json
+```
 
 ### Current benchmark scope and missing coverage
 

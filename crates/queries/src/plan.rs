@@ -32,7 +32,6 @@ pub struct Limits {
     pub max_source_bytes: usize,
     /// Most payload bytes one output may build, counted across all its columns.
     pub max_output_bytes: usize,
-    /// Most steps a plan may have.
     pub max_steps: usize,
 }
 
@@ -141,7 +140,6 @@ pub enum SourceSpec {
         /// Member names leading from the root to the row array; empty means the root.
         path: Vec<String>,
     },
-    /// Comma-separated or other delimited text.
     Csv {
         /// Declared columns, matched to headers by name or else taken in order.
         columns: Vec<ColumnSpec>,
@@ -157,46 +155,34 @@ pub enum SourceSpec {
 /// Predicate literals are scalar data, never executable source expressions.
 #[derive(Clone, Debug)]
 pub enum Literal {
-    /// The null value.
     Null,
-    /// A true or false value.
     Logical(bool),
     /// A finite number.
     Number(f64),
-    /// A string.
     Text(String),
 }
 
 /// Relational operators use M null semantics; equality keeps null equal to itself.
 #[derive(Clone, Copy, Debug)]
 pub enum CompareOp {
-    /// Equal to.
     Eq,
-    /// Not equal to.
     Neq,
-    /// Less than.
     Lt,
-    /// Less than or equal to.
     Lte,
-    /// Greater than.
     Gt,
-    /// Greater than or equal to.
     Gte,
 }
 
 /// Saved logical trees compile to checked column indexes before scanning rows.
 #[derive(Clone, Debug)]
 pub enum Predicate {
-    /// Compares a column with a literal.
     Compare {
         /// Stable id of the column on the left.
         column: String,
-        /// The comparison.
         op: CompareOp,
         /// The literal on the right.
         value: Literal,
     },
-    /// True when the column is null.
     IsNull {
         /// Stable id of the column to test.
         column: String,
@@ -205,22 +191,16 @@ pub enum Predicate {
     Contains {
         /// Stable id of a text column.
         column: String,
-        /// The text to look for.
         text: String,
     },
-    /// True when every predicate is true.
     And {
-        /// The predicates to combine.
         predicates: Vec<Self>,
     },
-    /// True when any predicate is true.
     Or {
-        /// The predicates to combine.
         predicates: Vec<Self>,
     },
     /// Negates a predicate; null stays null.
     Not {
-        /// The predicate to negate.
         predicate: Box<Self>,
     },
 }
@@ -267,9 +247,7 @@ pub enum AggregateOp {
     Sum,
     /// Mean of the numbers; null when there are none.
     Average,
-    /// Smallest value.
     Min,
-    /// Largest value.
     Max,
 }
 
@@ -280,7 +258,6 @@ pub struct Aggregate {
     pub id: String,
     /// Display name of the output column.
     pub name: String,
-    /// The fold to apply to each group.
     pub op: AggregateOp,
     /// Stable id of the input column; `None` only for `CountRows`.
     pub column: Option<String>,
@@ -298,9 +275,7 @@ pub struct OutputColumn {
 /// Ordered transformations are plain data and can be saved without host callbacks.
 #[derive(Clone, Debug)]
 pub enum Step {
-    /// Keeps the rows for which the predicate is true.
     Filter {
-        /// The row test.
         predicate: Predicate,
     },
     /// Keeps the listed columns, in the listed order.
@@ -313,11 +288,9 @@ pub enum Step {
         /// Pairs of stable id and new display name.
         columns: Vec<(String, String)>,
     },
-    /// Converts a column to another type.
     ChangeType {
         /// Stable id of the column to convert.
         column: String,
-        /// The new type.
         column_type: ColumnType,
         /// What a value that cannot be converted becomes.
         on_error: ErrorPolicy,
@@ -328,7 +301,6 @@ pub enum Step {
         input: String,
         /// Pairs of left and right key column ids.
         keys: Vec<(String, String)>,
-        /// Which rows and columns the join returns.
         join: JoinKind,
     },
     /// Groups rows with equal keys and folds each group into one row.

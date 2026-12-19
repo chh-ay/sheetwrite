@@ -106,14 +106,19 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#NUM!` | Non-finite numeric result, excessive recursion, or an oversized range. |
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
-| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
 | `#GETTING_DATA` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#GETTING_DATA`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
-Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
+Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. A circular reference is not an error: as in Excel, it shows 0 while [iterative calculation](/docs/features/formulas/iterative-calculation/#while-iteration-is-off) is off. Unsupported or malformed source remains stored even when the result is an error.
 
 Coercion follows these documented rules:
 
-- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads: a plain number (`1e3`, `.5`), a date (`2024-01-31`, `1/31/2024`), a time alone or after a date and a space or `T` (`13:30`, `1:30:15 PM`, `2024-01-31 13:30`, `2024-01-31T06:00`), or a number with `,` group separators and a trailing `%` (`1,234.5%`). A date with a time reads as the date's serial plus the fraction of a day, so `="2024-01-31 12:00"+0` is 45322.5. The date or number must be the whole text: spaces may surround it but not split it, and nothing but a time may follow a date, so `2024-01-31 notes` and `1 234` stay text. Date arguments read the same text, and `NUMBERVALUE` takes its own separators and ignores spaces.
+- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads, as Excel (English, United States) reads it:
+  - a number with `,` group separators, a sign, `$` or `€`, parentheses for a negative, or `%` (`1,234.5%`, `-$5`, `($1,234.50)`, `5 €`);
+  - a whole number and a fraction (`1 1/2`);
+  - a date in digits or with a month name (`2024-01-31`, `1/31/2024`, `1/31/24`, `Jan 15, 2024`, `15-Jan-2024`, `Sept-2024`); a month and a day without a year (`1/31`, `Jan 15`) fall in the current year;
+  - a time (`13:30`, `1:30:15 PM`, `1 PM`), alone, after a date and a space, or before one.
+
+  A date with a time reads as the date's serial plus the fraction of a day, so `="2024-01-31 12:00"+0` is 45322.5. The text must be one of these as a whole: only space characters may surround it, so `2024-01-31 notes`, `1 234`, `2024-01-31T06:00` and a number followed by a no-break space stay text. Digits of other scripts, such as Arabic-Indic `١٢٣`, read as 0–9. A number of `1E308` or more is text. Date arguments read the same text, and `NUMBERVALUE` takes its own separators and ignores spaces.
 - A boolean or text typed directly as an argument may be converted by numeric functions. Text and booleans inside a range are ignored by functions such as `SUM`, as in other spreadsheets.
 - An empty single value counts as zero in arithmetic. Empty cells in a range are skipped.
 - Comparisons are case-insensitive for text and use spreadsheet type ordering.
@@ -235,9 +240,9 @@ grid.applyTransaction({
 
 Named `LAMBDA` calls load the engine's `lambda` family, and show `#GETTING_DATA`
 until it arrives.
-Recursive named functions stop after 64 nested calls with `#NUM!`. This differs
-from Excel, whose recursion allowance depends on the parameter count (about
-1024 divided by parameters plus one).
+Recursive named functions return `#NUM!` past about 226 nested calls with one
+parameter and 255 with two, fewer when each call nests deeper expressions.
+Excel allows 5,460 calls with one parameter and 5,459 with two.
 
 XLSX keeps formula names in native `definedName` elements. Cells and names use
 the same engine conversion rule: import removes Excel's future-function,
@@ -263,11 +268,11 @@ Dates are numbers: whole days since the spreadsheet epoch, with a fractional day
 - serial `60` is retained as the compatibility-only, non-Gregorian date `1900-02-29`
 - `DATE(1900,3,1) = 61`
 - `DATE` treats 1900 as a leap year for this serial boundary and normalizes month/day overflow; `DATE(2024,13,1)` is 2025-01-01
-- `DATEVALUE` is locale-neutral: it accepts the documented ISO `yyyy-mm-dd` form and fixed slash-delimited numeric forms; it never consults the host locale
+- `DATEVALUE` and `TIMEVALUE` read the dates and times that [numeric text](#values-type-conversion-and-errors) reads, as Excel (English, United States) does, and never consult the host locale. `DATEVALUE` gives the date's whole day: `DATEVALUE("1/31/2024 13:30")` is 45322, and a time alone is 0. `TIMEVALUE` gives the part after the day: `TIMEVALUE("1/31/2024 13:30")` is 0.5625, and a date alone is 0. A number, an amount or a fraction is `#VALUE!` for both, so `DATEVALUE("45000")` is `#VALUE!`.
 
 `TEXT` takes the same format codes as cell number formats, such as `yyyy-mm-dd` or `hh:mm:ss`; see [Number formats](/docs/features/formatting/number-formats/).
 
-Text evaluation is host-locale neutral. Function argument separators stay commas; `VALUE` uses `.` decimal and `,` grouping, and `NUMBERVALUE(text, [decimal_separator], [group_separator])` uses those same defaults unless the separators are supplied explicitly. Case conversion uses Unicode mappings, not browser locale. `LEN`, `LEFT`, `RIGHT`, and `MID` count Unicode scalar values rather than UTF-16 code units. Generated text is capped at 16 MiB and bounded searches at 4,000,000 steps; excess work returns `#NUM!`.
+Text evaluation is host-locale neutral. Function argument separators stay commas; `VALUE` uses `.` decimal and `,` grouping, and `NUMBERVALUE(text, [decimal_separator], [group_separator])` uses those same defaults unless the separators are supplied explicitly. Case conversion uses Unicode mappings, not browser locale. `LEN`, `LEFT`, `RIGHT`, and `MID` count Unicode scalar values rather than UTF-16 code units. Text results follow Excel's limit of 32,767 UTF-16 units, where an emoji counts two: `REPT`, `SUBSTITUTE` and `REPLACE` return `#VALUE!` past it, `CONCAT`, `TEXTJOIN`, `VALUETOTEXT` and `ARRAYTOTEXT` return `#CALC!`, and `&` and `CONCATENATE` cut the text there. Text longer than 255 UTF-16 units is `#VALUE!` as a criterion of `COUNTIF`, `SUMIF` and the other `*IF` and `*IFS` functions, as the lookup value of `MATCH`, `LOOKUP`, `VLOOKUP` and `HLOOKUP`, and as the text `SEARCH` looks for; `FIND`, `XLOOKUP` and `XMATCH` take it.
 
 ## Cell information functions
 
@@ -276,11 +281,11 @@ Text evaluation is host-locale neutral. Function argument separators stay commas
 - `HYPERLINK(link, [friendly_name])` returns `friendly_name`, or `link` when there is no friendly name. The grid does not open the link; use [`Grid.setHyperlink`](/docs/api/core/grid/#grid-set-hyperlink) for links that open.
 - `CELL(info_type, [reference])` supports the info types `address`, `col`, `contents`, `row` and `type`. Other info types, such as `format` or `width`, return `#VALUE!`, because number formats and column widths live in the host. Without `reference`, `CELL` describes the cell of the formula, as in LibreOffice.
 
-Cells inside a spilled range and host-linked reference cells hold no formula. A formula that reads its own cell with these functions returns `#CYCLE!`.
+Cells inside a spilled range and host-linked reference cells hold no formula. As in Excel, `FORMULATEXT`, `ISFORMULA` and `CELL` with `address`, `row` or `col` can read the formula's own cell. Given a range, `FORMULATEXT` and `ISFORMULA` return one result for each cell and spill, and given a union they read its first area. `CELL("contents")` or `CELL("type")` of its own cell reads its value, a circular reference, and shows 0, as in Excel.
 
 ## Unsupported categories
 
-A formula reads no data over the network: the only download it can start is the engine's own [function family](/docs/start/engine-families/), from the page's assets, the first time it needs one. Formula evaluation runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). `RANDARRAY`, network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook.
+A formula reads no data over the network: the only download it can start is the engine's own [function family](/docs/start/engine-families/), from the page's assets, the first time it needs one. Formula evaluation runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). Network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook.
 
 Unsupported names evaluate to `#NAME?` while preserving source for snapshots and interchange. There is no compatibility shim or side-effecting fallback. [Unsupported functions](/docs/reference/formula-functions/#unsupported-functions) lists each group, why it is unsupported, and what its cells show.
 

@@ -320,7 +320,6 @@ pub(crate) fn shift_range(start: u32, end: u32, at: u32, delta: i64) -> Option<(
     }
 }
 
-/// `shifted` held to `0..=u32::MAX`.
 fn clamp_index(shifted: i64) -> u32 {
     u32::try_from(shifted.max(0)).unwrap_or(u32::MAX)
 }

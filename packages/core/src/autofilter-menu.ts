@@ -14,6 +14,7 @@ import { iconNode } from "./icons/resolve.js";
 import { listStep } from "./list-step.js";
 import { fillsScreen, fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { menuRow } from "./menu.js";
+import { leave, setMotionOrigin } from "./motion.js";
 import { formatNumber } from "./number-format.js";
 import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
@@ -437,6 +438,7 @@ export class AutoFilterMenu {
       "data-density": "compact",
       role: "dialog",
       "aria-label": `Filter ${request.header}`,
+      "data-motion": fillsScreen() ? null : "grow",
     });
     root.style.position = "fixed";
 
@@ -604,6 +606,7 @@ export class AutoFilterMenu {
       const position = popupPosition(request.anchor, size, AUTOFILTER_PLACEMENT);
       root.style.left = `${position.left}px`;
       root.style.top = `${position.top}px`;
+      setMotionOrigin(root, request.anchor, { ...position, ...size });
     }
     (sort_up.disabled ? search : sort_up).focus();
   }
@@ -625,7 +628,7 @@ export class AutoFilterMenu {
     if (!session) return;
     this.session = null;
     document.removeEventListener("pointerdown", this.on_outside_pointer, true);
-    session.root.remove();
+    leave(session.root, () => session.root.remove());
   }
 
   private run(action: () => void): void {

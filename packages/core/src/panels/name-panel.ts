@@ -60,9 +60,7 @@ export function namePanel(grid: Grid, define = false, icons?: IconOverrides): Gr
         name.control.focus();
       };
       const save = panelSubmit("Save", "save-name");
-      const note = panelNote(
-        "References without $ signs are relative to cell A1. A name can hold a LAMBDA that calls itself up to 64 levels deep.",
-      );
+      const note = panelNote("References without $ signs are relative to cell A1.");
       form.append(
         name.element,
         scope.element,

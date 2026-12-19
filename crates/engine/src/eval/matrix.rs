@@ -30,7 +30,8 @@ pub(crate) fn reset_matrix_resource_stats() {
 }
 pub(super) const SPILL_MAX_ROWS: usize = usize_from_u32(SHEET_ROWS);
 pub(super) const SPILL_MAX_COLS: usize = usize_from_u32(SHEET_COLS);
-pub(super) const SPILL_MAX_CELLS: usize = 1_000_000;
+/// One full column, so a formula can spill down a whole sheet.
+pub(super) const SPILL_MAX_CELLS: usize = SPILL_MAX_ROWS;
 pub(super) const SPILL_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 /// Spill-budget cells charged before evaluating a formula whose size is known
@@ -135,12 +136,6 @@ impl EvalMatrix {
             return Err(FormulaError::Num);
         }
         Ok(cells)
-    }
-    /// One copy's [`Self::validate_copies`]: what the full engine's array
-    /// functions check before returning a matrix.
-    #[cfg(feature = "analysis")]
-    pub(super) fn validate_bytes(&self) -> Result<(), FormulaError> {
-        self.validate_copies(1)
     }
 
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {

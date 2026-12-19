@@ -4,7 +4,7 @@
 //! and passes the region filter; the month axis and the month filter are on
 //! the many side, so they put no condition on customers.
 
-use super::pivot_tests::output_options;
+use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
@@ -13,14 +13,6 @@ const ORDERS: usize = 60;
 const MONTHS: f64 = 4.0;
 const KEPT_REGIONS: [&str; 2] = ["North", "South"];
 const KEPT_MONTHS: [f64; 3] = [1.0, 2.0, 3.0];
-
-const MODEL_SOURCE: f64 = 3.0;
-const MEASURE_VALUE: f64 = 7.0;
-const FILTER_NUMBER: f64 = 1.0;
-const FILTER_TEXT: f64 = 2.0;
-const NO_NAME: f64 = -1.0;
-const ROW_TOTALS: u32 = 1;
-const COLUMN_TOTALS: u32 = 1 << 1;
 
 /// Measures as `(id, name, formula)`, in pivot value order.
 #[expect(
@@ -254,31 +246,25 @@ impl Fixture {
         strings.extend(KEPT_REGIONS.map(String::from));
         let region_strings = measure_strings + VALUES.len();
 
-        // Fields: 0 customers.region, 1 orders.month.
-        let mut numbers = vec![0.0, MODEL_SOURCE, 1.0, 2.0, 2.0, 3.0, 1.0, 4.0];
-        let (down, across) = if self.transposed {
-            (1.0, 0.0)
-        } else {
-            (0.0, 1.0)
-        };
-        numbers.extend([0.0, 0.0, 1.0, down, 1.0, across]);
-        numbers.push(VALUES.len() as f64);
-        for index in 0..VALUES.len() {
-            numbers.extend([(measure_strings + index) as f64, MEASURE_VALUE, NO_NAME]);
+        let (down, across) = if self.transposed { (1, 0) } else { (0, 1) };
+        let measure_slots: Vec<usize> = (measure_strings..region_strings).collect();
+        let region_slots: Vec<f64> = (region_strings..strings.len())
+            .map(|slot| slot as f64)
+            .collect();
+        let numbers = PivotPayload {
+            // Fields: 0 customers.region, 1 orders.month.
+            model: Some(ModelSource {
+                table: 1,
+                fields: &[(2, 3), (1, 4)],
+            }),
+            rows: &[down],
+            columns: &[across],
+            measures: &measure_slots,
+            filters: &[(1, &KEPT_MONTHS)],
+            text_filters: &[(0, &region_slots)],
+            ..PivotPayload::default()
         }
-        numbers.extend([2.0, 0.0, KEPT_REGIONS.len() as f64]);
-        for index in 0..KEPT_REGIONS.len() {
-            numbers.extend([FILTER_TEXT, (region_strings + index) as f64]);
-        }
-        numbers.extend([1.0, KEPT_MONTHS.len() as f64]);
-        for month in KEPT_MONTHS {
-            numbers.extend([FILTER_NUMBER, month]);
-        }
-        // No sort, the flags, no label or value filters, groups, calculated
-        // fields, Show Values As, value sorts or date filters, and the layout.
-        numbers.extend([0.0, f64::from(ROW_TOTALS | COLUMN_TOTALS)]);
-        numbers.extend([0.0; 7]);
-        numbers.extend(output_options(1, 1, ROW_TOTALS | COLUMN_TOTALS));
+        .numbers();
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),

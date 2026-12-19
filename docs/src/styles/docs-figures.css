@@ -58,7 +58,7 @@
 .sw-prose .sw-grid-result__sheet td {
   border: 0 solid var(--sw-border);
   border-width: 0 1px 1px 0;
-  padding: var(--sw-space-1-5) var(--sw-space-3);
+  padding: var(--sw-space-2) var(--sw-space-3);
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -146,7 +146,7 @@
 .sw-prose .sw-grid-result__legend {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--sw-space-1-5) var(--sw-space-4);
+  gap: var(--sw-space-inside) var(--sw-space-4);
   margin-bottom: 0;
   padding: var(--sw-space-3) var(--sw-space-3);
   border: 1px solid var(--sw-border);
@@ -164,7 +164,7 @@
   line-height: 1.5;
 }
 .sw-prose .sw-grid-result figcaption {
-  margin-top: var(--sw-space-1-5);
+  margin-top: var(--sw-space-inside);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
 }
@@ -205,7 +205,7 @@
    field with its match count, then the replace row. */
 .sw-mini-search {
   display: grid;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   width: max-content;
   max-width: 100%;
   margin-left: auto;
@@ -219,7 +219,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
 }
 .sw-mini-search > div > span {
   padding: var(--sw-space-1) var(--sw-space-2);
@@ -249,7 +249,7 @@
 .sw-mini-menu {
   width: max-content;
   min-width: 12rem;
-  padding: var(--sw-space-1-5);
+  padding: var(--sw-space-2);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius);
   background: var(--sw-surface-2);
@@ -283,7 +283,7 @@
 }
 .sw-mini-status {
   justify-content: flex-end;
-  padding: var(--sw-space-1-5) var(--sw-space-3);
+  padding: var(--sw-space-2) var(--sw-space-3);
   background: var(--sw-surface-2);
   border-top: 1px solid var(--sw-border);
 }
@@ -300,7 +300,7 @@
   border-radius: 0 0 0.5rem 0.5rem;
 }
 .sw-mini-ribbon-tabs {
-  padding: var(--sw-space-1-5) var(--sw-space-2);
+  padding: var(--sw-space-2) var(--sw-space-2);
   border-bottom: 1px solid var(--sw-border);
 }
 .sw-mini-ribbon-tabs > span {

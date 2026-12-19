@@ -6,9 +6,11 @@ Everyone who takes part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.
 
 [Architecture](docs/contributing/architecture.md) says what the engine, the store, the document controller and the grid each own, and how an edit and a frame travel through them.
 
+[Design](docs/contributing/design.md) is the one design language for the grid UI and the website: spacing, structure, components and copy.
+
 ## Prerequisites
 
-Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.15.0, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.15.1, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
 
 ```sh
 rustup toolchain install
@@ -34,7 +36,7 @@ Core unit tests also run with `NODE_ENV=development` in the existing Unit Tests 
 
 Memory-release tests must separate engine ownership from the runtime. Native allocation counters measure the engine's thread, not concurrent test-runner allocations. JavaScript lifetime checks run in a fresh process and collect from a fresh timer callback. Where the retired object is something JIT-compiled code handles, such as engine memory, run that process with `BUN_JSC_useConcurrentJIT=0`: a compilation in flight keeps the values it profiled alive, and in the shared `bun test` process other suites keep starting them. Keep exact release assertions, and check a negative control with release disabled before changing the measurement or its deadline.
 
-Browser changes also require `bun run test:browser`; Rust changes require `cargo test` from `crates/engine` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count rises above `scripts/rust-lint-baseline.json`. A lower count only warns: pull requests leave the baseline alone and list the counts they lower in their description, and one pull request after each merge batch records them. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
+Browser changes also require `bun run test:browser`, against a docs build made with `bun run --filter @sheetwrite/docs build:test`: only that build has the `/test/` fixture pages the `@fixture` tests visit, and against a plain build a local run leaves those tests out and says so. Rust changes require `cargo test` from `crates/engine` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count rises above `scripts/rust-lint-baseline.json`. A lower count only warns: pull requests leave the baseline alone and list the counts they lower in their description, and one pull request after each merge batch records them. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
 
 A change to the engine (the Rust source in `crates/engine`) or to its TypeScript callers must also pass two benchmark checks before it merges, not only at the release capture. For engine changes, run the paired formula gate against a checkout with a built base engine: `bun bench/src/formula-gate.ts --base <built-base-checkout>`, pinned to one idle core where the system allows it (for example `taskset -c <core>` on Linux). The gate loads only the engine packages from each checkout, so changes to TypeScript callers need the benchmark that covers their path. Use the quiet-machine release capture, `bun run src/formula-bench.ts` from `bench/`, only when updating release evidence. Run the engine memory probe described in [`bench/README.md`](bench/README.md#engine-memory-release-gate). Byte counters must not grow unless a reviewed `--accept-bytes` file names the exact candidate engine, row, maximum and measured reason (see [the formula gate](bench/README.md#formula-gate-for-changes-on-a-shared-machine)).
 
@@ -93,17 +95,8 @@ lead approves it; a growth without one fails. Pull requests never edit
 `ceilings`; one `bun scripts/check-ts-file-size.ts --update` after each merge
 batch sets each ceiling to the file's size then and clears the raises.
 
-Four rules the formatters cannot check:
+Three rules the formatters cannot check, besides [Comments](#comments):
 
-- **Keep explanations, not narration.** Keep comments that explain design, data
-  layout, invariants, safety arguments, non-obvious trade-offs, or why an
-  approach was chosen, at whatever length they need. Delete only history or
-  change narration ("before…", "now…", "exactly as before", issue/plan labels),
-  comments that restate the next line or a name, and commented-out code.
-  When code changes, update its comments in the same commit; a comment that
-  no longer matches the code is worse than none.
-  Doc comments (`/** */`, `///`, `//!`) stay doc comments; never downgrade
-  them to `//`.
 - **Separate the steps.** Put one blank line between the logical steps of a
   function (setup, the main work, the result), after a block that closes in the
   middle of a function, and between declarations and members. A function body
@@ -125,6 +118,44 @@ Four rules the formatters cannot check:
   ordering, partial failure) or measures slower, and say why in a comment.
   A faster engine path that TypeScript does not call does not make the
   product faster.
+
+## Comments
+
+This rule covers every language in the repo. A comment says what the code
+can't:
+
+- the reason for the approach, and the alternative it rejected;
+- its payoff and its tradeoff;
+- the invariant it relies on, or the Excel or file-format rule it follows;
+- the measurement behind a choice.
+
+Leave out everything else:
+
+- **Narration.** What the next lines do, what the name already says, or what
+  an assertion checks.
+- **History.** "As before", "now", "no longer", "used to", the story of a bug
+  and how it was found. These belong in the commit message. An issue number
+  that holds a design decision may be cited; one that tells a bug's story may
+  not.
+- **Pull request and issue narratives.** What a change did, which review asked
+  for it, what is planned next.
+- **Justification of something else.** A comment explains the code it sits on,
+  not a neighbouring choice or another module.
+
+A comment is one to three lines; a module's design note may be longer. A doc
+comment on a shared item says what the item is for and what it expects, and is
+left out when the name already says both. When code changes, its comments
+change in the same commit: a comment that no longer matches the code is worse
+than none. Doc comments (`/** */`, `///`, `//!`) stay doc comments, and
+commented-out code is deleted.
+
+Tests follow the same rule. A test's name says what it checks, so no comment
+restates it. A comment in a test says what the name can't, such as where the
+expected values come from (an Excel recording, a published table) or why the
+test is built the way it is.
+
+[Rust code](docs/contributing/rust.md#comments) shows the rule on examples from
+the crates.
 
 ## Building UI
 

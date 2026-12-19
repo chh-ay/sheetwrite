@@ -16,12 +16,15 @@ use crate::types::{
 };
 
 mod circular;
+mod direct_reads;
 mod dirty_walk;
+mod node_states;
 
 pub(super) use circular::circular_components;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(super) use dirty_walk::direct_readers;
+use node_states::NodeStates;
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
@@ -1256,47 +1259,31 @@ fn formula_exists(sheets: &[SheetData], key: AbsCellKey) -> bool {
 /// any formula met a circular reference, so iterative calculation runs its
 /// component pass only for workbooks that have one.
 pub(super) fn seed_dependency_depth_errors(
-    sheets: &[SheetData],
-    slots: &FormulaStore,
-    affected: &FormulaWork,
-    index: &DepIndex,
+    inputs: DepthWalkInputs<'_>,
     results: &mut FormulaResults,
 ) -> bool {
-    let inputs = DepthWalkInputs {
-        sheets,
-        slots,
-        affected,
-        index,
-    };
     seed_depth_errors(inputs, results, false)
 }
 
 /// Spill expansion may add formulas, but must not replace values of components
 /// that iterative calculation has already settled before installing spills.
 pub(super) fn seed_additional_depth_errors(
-    sheets: &[SheetData],
-    slots: &FormulaStore,
-    affected: &FormulaWork,
-    index: &DepIndex,
+    inputs: DepthWalkInputs<'_>,
     results: &mut FormulaResults,
 ) -> bool {
-    let inputs = DepthWalkInputs {
-        sheets,
-        slots,
-        affected,
-        index,
-    };
     seed_depth_errors(inputs, results, true)
 }
 
 /// What a depth walk reads: the sheets and formulas, the formulas a pass
-/// recomputes, and the dependency index.
+/// recomputes, the dependency index, and the formulas that showed a circular
+/// reference's 0 after an earlier pass.
 #[derive(Clone, Copy)]
-struct DepthWalkInputs<'a> {
-    sheets: &'a [SheetData],
-    slots: &'a FormulaStore,
-    affected: &'a FormulaWork,
-    index: &'a DepIndex,
+pub(super) struct DepthWalkInputs<'a> {
+    pub(super) sheets: &'a [SheetData],
+    pub(super) slots: &'a FormulaStore,
+    pub(super) affected: &'a FormulaWork,
+    pub(super) index: &'a DepIndex,
+    pub(super) circular: &'a FormulaBits,
 }
 
 /// Seeds the depth and cycle errors the walk over `inputs` finds; with
@@ -1306,18 +1293,13 @@ fn seed_depth_errors(
     results: &mut FormulaResults,
     preserve_results: bool,
 ) -> bool {
-    let DepthWalkInputs {
-        sheets,
-        slots,
-        affected,
-        index,
-    } = inputs;
+    let index = inputs.index;
     if !index.has_formula_dependencies {
         return false;
     }
 
     with_group_marks(index, |ranges| {
-        let mut walk = DependencyDepthWalk::new(sheets, slots, index, affected, ranges);
+        let mut walk = DependencyDepthWalk::new(inputs, ranges);
         // The pass evaluates formulas as the walk finishes them, after
         // every formula they read.
         walk.order = std::mem::take(&mut results.order);
@@ -1330,7 +1312,12 @@ fn seed_depth_errors(
             let Err(error) = walk.depth(node) else {
                 continue;
             };
-            found_cycle |= error == FormulaError::Cycle;
+            // Asked only on an error, so a walk without one never asks: a
+            // formula outside the pass starts finished as circular.
+            if walk.outside_pass(node) {
+                continue;
+            }
+            found_cycle |= error == FormulaError::Circular;
             if !preserve_results || !results.has(id) {
                 results.seeded.push((id, error));
             }
@@ -1361,6 +1348,16 @@ enum NodeDepth {
     /// On the walk stack: reaching it again closes a cycle.
     Visiting,
     Done(Result<usize, FormulaError>),
+}
+
+/// Where the depth walk starts formula `id`: to be walked when the pass
+/// recalculates it, else finished as the circular formula it showed.
+fn starting_depth(affected: &FormulaWork, id: FormulaId) -> NodeDepth {
+    if affected.contains(id) {
+        NodeDepth::Pending
+    } else {
+        NodeDepth::Done(Err(FormulaError::Circular))
+    }
 }
 
 /// The walked formulas in column-major order with their ids, so a range finds
@@ -1447,11 +1444,12 @@ impl<'a> EdgeCursor<'a> {
     /// formulas, every indexed range read, and the members of a range.
     fn next_dependency(
         &mut self,
+        slots: &FormulaStore,
         index: &DepIndex,
         formulas: &WalkFormulas,
     ) -> Option<DependencyNode> {
         let Some(range) = self.range else {
-            return self.next_direct_read(index, formulas);
+            return self.next_direct_read(slots, index, formulas);
         };
 
         // Members are contiguous per column, so rows outside the range and the
@@ -1474,28 +1472,6 @@ impl<'a> EdgeCursor<'a> {
                 let node = self.next;
                 self.next += 1;
                 return Some(DependencyNode::Formula(node));
-            }
-        }
-        None
-    }
-
-    /// The next direct read of a formula that leads on in the walked graph.
-    /// Only walked formulas can extend a path; other direct reads are values.
-    fn next_direct_read(
-        &mut self,
-        index: &DepIndex,
-        formulas: &WalkFormulas,
-    ) -> Option<DependencyNode> {
-        while let Some(&cell) = self.cells.get(self.next) {
-            self.next += 1;
-            if let Some(node) = formulas.node(cell) {
-                return Some(DependencyNode::Formula(node));
-            }
-        }
-        while let Some(&range) = self.ranges.get(self.next - self.cells.len()) {
-            self.next += 1;
-            if let Ok(group) = index.find_range_group(range) {
-                return Some(DependencyNode::Range(group));
             }
         }
         None
@@ -1542,89 +1518,77 @@ struct DependencyDepthWalk<'a> {
     slots: &'a FormulaStore,
     index: &'a DepIndex,
     formulas: WalkFormulas,
-    formula_states: Vec<NodeDepth>,
-    ranges: &'a mut GroupMarks,
-    /// Parallel to `ranges.members`.
-    range_states: Vec<NodeDepth>,
+    states: NodeStates<'a, NodeDepth>,
     stack: Vec<DependencyFrame<'a>>,
     /// Formulas that finished without an error, each after the formulas it reads.
     order: Vec<FormulaId>,
+    /// The pass's formulas, kept only when circular formulas outside the
+    /// pass joined the walk.
+    affected: Option<&'a FormulaWork>,
 }
 
 impl<'a> DependencyDepthWalk<'a> {
-    fn new(
-        sheets: &[SheetData],
-        slots: &'a FormulaStore,
-        index: &'a DepIndex,
-        affected: &FormulaWork,
-        ranges: &'a mut GroupMarks,
-    ) -> Self {
+    fn new(inputs: DepthWalkInputs<'a>, ranges: &'a mut GroupMarks) -> Self {
+        let DepthWalkInputs {
+            sheets,
+            slots,
+            affected,
+            index,
+            circular,
+        } = inputs;
         // Selected ids are indexed at their locations: every path that fills a
         // formula slot indexes it there or retires it (`SheetFormulas`), so the
         // walk does not search the addresses again.
-        let formulas = WalkFormulas::new(
-            affected
-                .ids()
-                .filter_map(|id| {
-                    slots.get(id)?;
-                    let key = slots.location(id)?;
-                    debug_assert_eq!(
-                        sheets
-                            .get(key.sheet.index())
-                            .and_then(|sheet| sheet.formulas.id(key.local())),
-                        Some(id),
-                        "an occupied formula slot is indexed at its location"
-                    );
-                    Some((key, id))
-                })
-                .collect(),
-        );
-        let formula_states = vec![NodeDepth::Pending; formulas.len()];
+        let located = |id: FormulaId| {
+            slots.get(id)?;
+            let key = slots.location(id)?;
+            debug_assert_eq!(
+                sheets
+                    .get(key.sheet.index())
+                    .and_then(|sheet| sheet.formulas.id(key.local())),
+                Some(id),
+                "an occupied formula slot is indexed at its location"
+            );
+            Some((key, id))
+        };
+        let (formulas, states, circular_pass) = if circular.is_empty() {
+            let formulas = WalkFormulas::new(affected.ids().filter_map(located).collect());
+            let states = NodeStates::new(NodeDepth::Pending, formulas.len(), ranges);
+            (formulas, states, None)
+        } else {
+            // A formula that showed a circular reference and that this pass
+            // does not recalculate joins the walk already finished as
+            // circular, so a formula that reads it shows the circular
+            // reference too, as in Excel.
+            let outside = circular.ids().filter(|&id| !affected.contains(id));
+            let formulas =
+                WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());
+            let state = |&(_, id): &(AbsCellKey, FormulaId)| starting_depth(affected, id);
+            let states = NodeStates::from_formulas(formulas.0.iter().map(state).collect(), ranges);
+            (formulas, states, Some(affected))
+        };
         Self {
             slots,
             index,
             formulas,
-            formula_states,
-            ranges,
-            range_states: Vec::new(),
+            states,
             stack: Vec::new(),
             order: Vec::new(),
+            affected: circular_pass,
         }
     }
 
-    fn state(&self, node: DependencyNode) -> Option<NodeDepth> {
-        match node {
-            DependencyNode::Formula(position) => self.formula_states.get(position).copied(),
-            DependencyNode::Range(group) => self
-                .ranges
-                .position(group)
-                .and_then(|slot| self.range_states.get(slot).copied()),
-        }
+    /// Whether formula `node` joined the walk only as a circular formula this
+    /// pass does not recalculate.
+    fn outside_pass(&self, node: usize) -> bool {
+        self.affected
+            .is_some_and(|affected| !affected.contains(self.formulas[node].1))
     }
-
-    fn set_state(&mut self, node: DependencyNode, state: NodeDepth) {
-        match node {
-            DependencyNode::Formula(position) => {
-                if let Some(stored) = self.formula_states.get_mut(position) {
-                    *stored = state;
-                }
-            }
-            DependencyNode::Range(group) => match self.ranges.position(group) {
-                Some(slot) => self.range_states[slot] = state,
-                None => {
-                    if self.ranges.insert(group).is_some() {
-                        self.range_states.push(state);
-                    }
-                }
-            },
-        }
-    }
-
     /// Takes `dependency` of the top frame: a finished one adds its depth,
     /// one still on the stack is a cycle, and any other is walked next.
     #[inline]
     fn visit(&mut self, dependency: DependencyNode) {
-        match self.state(dependency) {
+        match self.states.get(dependency) {
             Some(NodeDepth::Done(result)) => {
                 if let Some(frame) = self.stack.last_mut() {
                     frame.include(result);
@@ -1632,7 +1596,7 @@ impl<'a> DependencyDepthWalk<'a> {
             }
             Some(NodeDepth::Visiting) => {
                 if let Some(frame) = self.stack.last_mut() {
-                    frame.deepest = Err(FormulaError::Cycle);
+                    frame.deepest = Err(FormulaError::Circular);
                 }
             }
             Some(NodeDepth::Pending) | None => self.enter(dependency),
@@ -1640,12 +1604,13 @@ impl<'a> DependencyDepthWalk<'a> {
     }
 
     /// Depth of formula `node` counted in formulas, or the first error a
-    /// dependency reports: `Cycle` when a path returns to a node still on the
-    /// stack, `Num` past [`FORMULA_RECURSION_LIMIT`]. A path is not cut at the
-    /// limit, so a cycle beyond it still reports `Cycle`.
+    /// dependency reports: `Circular` when a path returns to a node still on
+    /// the stack or reaches a formula outside the pass that showed a circular
+    /// reference, `Num` past [`FORMULA_RECURSION_LIMIT`]. A path is not cut at
+    /// the limit, so a cycle beyond it still reports `Circular`.
     fn depth(&mut self, node: usize) -> Result<usize, FormulaError> {
         let root = DependencyNode::Formula(node);
-        match self.state(root) {
+        match self.states.get(root) {
             None => return Ok(1),
             Some(NodeDepth::Done(result)) => return result,
             Some(NodeDepth::Pending | NodeDepth::Visiting) => self.enter(root),
@@ -1655,7 +1620,9 @@ impl<'a> DependencyDepthWalk<'a> {
         let mut finished = Ok(0);
         while let Some(frame) = self.stack.last_mut() {
             let pending = if frame.deepest.is_ok() {
-                frame.edges.next_dependency(self.index, &self.formulas)
+                frame
+                    .edges
+                    .next_dependency(self.slots, self.index, &self.formulas)
             } else {
                 None
             };
@@ -1670,7 +1637,7 @@ impl<'a> DependencyDepthWalk<'a> {
             if let (DependencyNode::Formula(position), Ok(_)) = (node, finished) {
                 self.order.push(self.formulas[position].1);
             }
-            self.set_state(node, NodeDepth::Done(finished));
+            self.states.set(node, NodeDepth::Done(finished));
             if let Some(parent) = self.stack.last_mut() {
                 parent.include(finished);
             }
@@ -1679,7 +1646,7 @@ impl<'a> DependencyDepthWalk<'a> {
     }
 
     fn enter(&mut self, node: DependencyNode) {
-        self.set_state(node, NodeDepth::Visiting);
+        self.states.set(node, NodeDepth::Visiting);
         self.stack.push(DependencyFrame {
             edges: EdgeCursor::new(self.slots, self.index, &self.formulas, node),
             deepest: Ok(0),
@@ -2008,10 +1975,13 @@ mod tests {
         let index = build_dep_index(&store.sheets, &store.formula_slots);
         let mut memo = FormulaResults::default();
         seed_dependency_depth_errors(
-            &store.sheets,
-            &store.formula_slots,
-            &affected,
-            &index,
+            DepthWalkInputs {
+                sheets: &store.sheets,
+                slots: &store.formula_slots,
+                affected: &affected,
+                index: &index,
+                circular: &FormulaBits::default(),
+            },
             &mut memo,
         );
         assert_eq!(memo.seeded.len(), ROWS - FORMULA_RECURSION_LIMIT);
@@ -2032,17 +2002,20 @@ mod tests {
         let index = build_dep_index(&store.sheets, &store.formula_slots);
         memo.clear();
         seed_dependency_depth_errors(
-            &store.sheets,
-            &store.formula_slots,
-            &affected,
-            &index,
+            DepthWalkInputs {
+                sheets: &store.sheets,
+                slots: &store.formula_slots,
+                affected: &affected,
+                index: &index,
+                circular: &FormulaBits::default(),
+            },
             &mut memo,
         );
         assert_eq!(memo.seeded.len(), ROWS);
         assert!(affected.keys(&store.formula_slots).all(|key| matches!(
             memo.seeded_result(store.formula_id(key).expect("formula"))
                 .as_ref(),
-            Some(Value::Error(FormulaError::Cycle))
+            Some(Value::Error(FormulaError::Circular))
         )));
     }
 }

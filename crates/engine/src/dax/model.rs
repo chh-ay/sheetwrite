@@ -26,7 +26,6 @@ pub(crate) type TableIndex = u32;
 /// The row that stands for a table's blank row, after its data rows.
 pub(crate) const BLANK_ROW: u32 = u32::MAX;
 
-/// One column of the model: its table and its index in that table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct ColumnId {
     pub(crate) table: TableIndex,
@@ -42,7 +41,6 @@ pub(crate) struct ModelColumn {
     source: ColumnSource,
 }
 
-/// Where a column's values come from.
 #[derive(Clone, Copy, Debug)]
 enum ColumnSource {
     /// Worksheet column `column` of the table's range, whose data rows start
@@ -52,8 +50,10 @@ enum ColumnSource {
         first_row: u32,
         column: u32,
     },
-    /// Column `column` of the store's stored table `table`.
-    Stored { table: u32, column: u32 },
+    Stored {
+        table: u32,
+        column: u32,
+    },
     /// Entry `n` of [`Model::calculated`].
     Calculated(u32),
 }
@@ -92,7 +92,6 @@ pub(crate) struct ModelRelationship {
     pub(crate) one: ColumnId,
     /// Whether filters follow it without `USERELATIONSHIP`.
     pub(crate) active: bool,
-    /// The definition the map is built from.
     definition: Relationship,
 }
 
@@ -288,12 +287,10 @@ impl<'s> Model<'s> {
             });
     }
 
-    /// The store the model reads.
     pub(crate) const fn store(&self) -> &'s CellStore {
         self.store
     }
 
-    /// The table with stable ID `id`.
     pub(crate) fn table_by_id(&self, id: &str) -> Option<TableIndex> {
         self.tables
             .iter()
@@ -326,7 +323,6 @@ impl<'s> Model<'s> {
             })
     }
 
-    /// The column a stable reference names.
     pub(crate) fn column_by_ref(&self, reference: &ColumnRef) -> Option<ColumnId> {
         let table = self.table_by_id(&reference.table)?;
         self.table(table)
@@ -339,12 +335,10 @@ impl<'s> Model<'s> {
             })
     }
 
-    /// The column definition of `column`.
     pub(crate) fn column(&self, column: ColumnId) -> &ModelColumn {
         &self.table(column.table).columns[usize_from_u32(column.column)]
     }
 
-    /// Every column of `table`.
     pub(crate) fn columns_of(&self, table: TableIndex) -> impl Iterator<Item = ColumnId> {
         let count = self.table(table).columns.len();
         (0..count).map(move |column| ColumnId {
@@ -379,7 +373,6 @@ impl<'s> Model<'s> {
         }
     }
 
-    /// The column of a stored table that `table` and `column` index.
     fn stored_column(&self, table: u32, column: u32) -> Option<&'s StoredColumn> {
         self.store
             .stored_table_list()
@@ -716,13 +709,11 @@ pub(crate) struct ColumnCells<'s> {
     slots: &'s FormulaStore,
     /// The sheet row of data row 0.
     first_row: usize,
-    /// The sheet column.
     column: usize,
     /// The table's data rows; others read as BLANK.
     rows: u32,
 }
 
-/// `value` in each of `rows` rows.
 pub(crate) fn repeated(value: Value, rows: u32) -> Rc<[Value]> {
     (0..rows).map(|_| value.clone()).collect()
 }

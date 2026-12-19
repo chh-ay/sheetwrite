@@ -236,18 +236,53 @@
       "reason": "an object's menu opens as the touch action bar, and a pointer's menu opens with no row focused"
     },
     {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6624,
+      "reason": "consecutive cell writes as one engine write; spill blockers and rule lists packed once per change"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7333,
+      "reason": "a one-sheet workbook's tabs fill their bar right after the first frame"
+    },
+    {
+      "file": "packages/core/src/autofilter-menu.ts",
+      "lines": 1543,
+      "reason": "the filter dropdown grows out of its button and fades as it closes"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7356,
+      "reason": "circular references: the circular-reference event, getCircularReference and Excel's warning"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2282,
+      "reason": "circular references: the circular-reference event and getCircularReference"
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1637,
+      "reason": "circular references: store.circularReferences"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6660,
+      "reason": "circular references: the engine's loops and a loaded formula's saved value"
+    },
+    {
       "file": "packages/core/src/document-controller.ts",
       "lines": 2010,
       "reason": "undo covers only the rows protection let a write change"
     },
     {
       "file": "packages/core/src/store.ts",
-      "lines": 1637,
+      "lines": 1641,
       "reason": "a transaction the protection policy changed is admitted again"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2270,
+      "lines": 2288,
       "reason": "mutationPolicy and setProtectionResolver describe retry-rows"
     }
   ]

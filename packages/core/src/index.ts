@@ -147,8 +147,6 @@ export {
 
 export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
 
-export { REF_CYCLE } from "./reference.js";
-
 export {
   assertRuntimeResourceSnapshot,
   type BoundaryDirection,

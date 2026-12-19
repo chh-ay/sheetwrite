@@ -20,6 +20,8 @@ import {
   validationIssueMessage,
   type ValidationReads,
 } from "../validation-rule.js";
+import { ListDrafts } from "./list-drafts.js";
+import { ProtectionIndex } from "./protection-index.js";
 import {
   cellRange,
   fullSheetRange,
@@ -44,6 +46,13 @@ export type PivotOutputProvider = (sheet: SheetId) => ReadonlyArray<{ id: string
  * It does not write to the store or emit events.
  */
 export class StoreMutationPolicy {
+  /**
+   * An index per list of protected ranges. The store replaces a sheet's list
+   * rather than change it, and a transaction's draft drops its index when it
+   * changes, so an index stays valid for as long as its list is in use.
+   */
+  private readonly protection_indexes = new WeakMap<readonly ProtectedRange[], ProtectionIndex>();
+
   constructor(
     private readonly sheets: SheetRegistry,
     private readonly pivotOutputs: PivotOutputProvider = () => [],
@@ -100,8 +109,11 @@ export class StoreMutationPolicy {
     const allowed: DocumentOp[] = [];
     const warnings: MutationIssue[] = [];
     const rejections: MutationIssue[] = [];
-    const rules_by_sheet = new Map<SheetId, DataValidationRule[]>();
-    const protections_by_sheet = new Map<SheetId, ProtectedRange[]>();
+    // A sheet's own lists until an operation of this transaction changes one;
+    // the change makes a draft, so the sheet's list is never written.
+    const drafts = new ListDrafts();
+    const rules_by_sheet = new Map<SheetId, readonly DataValidationRule[]>();
+    const protections_by_sheet = new Map<SheetId, readonly ProtectedRange[]>();
     let pivots_by_sheet: Map<SheetId, PivotDefinition[]> | undefined;
     const pivots_for = (sheet: SheetId): PivotDefinition[] => {
       pivots_by_sheet ??= new Map();
@@ -114,25 +126,11 @@ export class StoreMutationPolicy {
       return pivots;
     };
 
-    const rules_for = (sheet: SheetId): DataValidationRule[] => {
-      let rules = rules_by_sheet.get(sheet);
-      if (!rules) {
-        rules = [...(this.sheets.find(sheet)?.validationRules ?? [])];
-        rules_by_sheet.set(sheet, rules);
-      }
+    const rules_for = (sheet: SheetId): readonly DataValidationRule[] =>
+      rules_by_sheet.get(sheet) ?? this.sheets.find(sheet)?.validationRules ?? [];
 
-      return rules;
-    };
-
-    const protections_for = (sheet: SheetId): ProtectedRange[] => {
-      let ranges = protections_by_sheet.get(sheet);
-      if (!ranges) {
-        ranges = [...(this.sheets.find(sheet)?.protectedRanges ?? [])];
-        protections_by_sheet.set(sheet, ranges);
-      }
-
-      return ranges;
-    };
+    const protections_for = (sheet: SheetId): readonly ProtectedRange[] =>
+      protections_by_sheet.get(sheet) ?? this.sheets.find(sheet)?.protectedRanges ?? [];
 
     const outputs_by_sheet = new Map<SheetId, ReadonlyArray<{ id: string; range: Range }>>();
     const pivot_outputs_for = (sheet: SheetId): ReadonlyArray<{ id: string; range: Range }> => {
@@ -237,20 +235,17 @@ export class StoreMutationPolicy {
       allowed.push(patch);
 
       if (patch.op === "setValidationRule") {
-        const rules = rules_for(patch.sheet);
-        const index = rules.findIndex((rule) => rule.id === patch.rule.id);
-        if (index < 0) rules.push(patch.rule);
-        else rules[index] = patch.rule;
+        rules_by_sheet.set(patch.sheet, drafts.upsert(rules_for(patch.sheet), patch.rule));
       } else if (patch.op === "removeValidationRule") {
         rules_by_sheet.set(
           patch.sheet,
           rules_for(patch.sheet).filter((rule) => rule.id !== patch.id),
         );
       } else if (patch.op === "setProtectedRange") {
-        const ranges = protections_for(patch.sheet);
-        const index = ranges.findIndex((range) => range.id === patch.protectedRange.id);
-        if (index < 0) ranges.push(patch.protectedRange);
-        else ranges[index] = patch.protectedRange;
+        const ranges = drafts.upsert(protections_for(patch.sheet), patch.protectedRange);
+        // The draft changed in place, so an index built for it is stale.
+        this.protection_indexes.delete(ranges);
+        protections_by_sheet.set(patch.sheet, ranges);
       } else if (patch.op === "removeProtectedRange") {
         protections_by_sheet.set(
           patch.sheet,
@@ -339,14 +334,23 @@ export class StoreMutationPolicy {
     const affected = this.affected_ranges(patch);
     if (affected.length === 0) return { issues, retry };
 
+    let index = this.protection_indexes.get(protected_ranges);
+    if (!index) {
+      index = new ProtectionIndex(protected_ranges);
+      this.protection_indexes.set(protected_ranges, index);
+    }
+    let touched: readonly ProtectedRange[];
+    if (affected.length === 1) {
+      touched = index.intersecting(affected[0]!);
+    } else {
+      // Issues keep the list's order whichever affected range meets a protected range.
+      const hits = new Set(affected.flatMap((range) => index.intersecting(range)));
+      touched = protected_ranges.filter((protected_range) => hits.has(protected_range));
+    }
+
     const seen = new Set<string>();
-    for (const protected_range of protected_ranges) {
-      if (
-        seen.has(protected_range.id) ||
-        !affected.some((range) => rangesIntersect(range, protected_range.range))
-      ) {
-        continue;
-      }
+    for (const protected_range of touched) {
+      if (seen.has(protected_range.id)) continue;
 
       seen.add(protected_range.id);
       const decision = ask_resolver(resolver, protected_range, patch, commit_reason);

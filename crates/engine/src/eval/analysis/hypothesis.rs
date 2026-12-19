@@ -1,11 +1,12 @@
 //! Hypothesis tests that return the probability of a test statistic:
 //! chi-squared, F, Student's t and z tests.
 
+use super::super::functions::ensure;
 use super::super::functions::{
     number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
 use super::super::lift::ValueArgs;
-use super::distributions::{ensure, f_probability, gamma_probability, normal_cdf, student_tail};
+use super::distributions::{f_probability, gamma_probability, normal_cdf, student_tail};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
@@ -121,7 +122,6 @@ struct NumberPair {
     second: f64,
 }
 
-/// A t statistic and its degrees of freedom.
 struct TStatistic {
     statistic: f64,
     degrees: f64,

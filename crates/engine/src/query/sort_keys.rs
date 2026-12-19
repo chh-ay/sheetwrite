@@ -96,7 +96,7 @@ impl<'a> ComparableCell<'a> {
 }
 
 /// Classes of sort keys, in Excel's ascending order of value types. Text in
-/// the key's custom list has the lowest class, because Excel 16.0.20625 puts
+/// the key's custom list has the lowest class, because Excel puts
 /// it before numbers ascending and, as the reverse, after errors descending.
 /// Blank cells have the highest class because they sort last in both
 /// directions.

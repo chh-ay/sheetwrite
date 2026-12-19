@@ -8,15 +8,22 @@ use super::*;
 
 mod getpivotdata_tests;
 mod layout_tests;
+mod payload;
 mod pivotby_labels;
 mod related_tests;
 mod show_as_tests;
+pub(super) use payload::ModelSource;
+pub(super) use payload::PivotPayload;
+use payload::{DateRange, FirstValueFilter, KeepList};
 use pivotby_labels::{as_pivotby, compact_label, tabular_labels};
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
 const SOURCE_RANGE: f64 = 0.0;
+const SOURCE_MODEL: f64 = 3.0;
+const MEASURE_VALUE: f64 = 7.0;
 const FILTER_NUMBER: f64 = 1.0;
+const FILTER_TEXT: f64 = 2.0;
 const SORT_ROWS: f64 = 0.0;
 const DESCENDING: f64 = 1.0;
 const NO_NAME: f64 = -1.0;
@@ -37,7 +44,6 @@ const LEVEL_BLANK_AFTER: u32 = 1 << 5;
 /// Bits of the output options' flags.
 const OUTPUT_VALUES_ON_ROWS: u32 = 1;
 const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
-/// A worksheet pivot's report filter rows.
 const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 /// A Σ Values position past every field: innermost.
 const VALUES_INNERMOST: usize = u16::MAX as usize;
@@ -71,223 +77,6 @@ const SALES: usize = 2;
 /// Fixture sizes for work counts: an edit that costs the same on both proves
 /// its work does not grow with the source.
 const WORK_FIXTURE_ROWS: [usize; 2] = [60, 600];
-
-/// A label filter with number operands: `(field, op, first, second)`.
-pub(super) type NumberLabelFilter = (usize, u32, f64, f64);
-
-/// A value filter on the first value field: `(field, op, first)`.
-pub(super) type FirstValueFilter = (usize, u32, f64);
-
-/// One pivot in the `setPivots` wire layout: `[id, sourceKind, sourceSheet,
-/// r0, c0, r1, c1, anchorRow, anchorCol, nRows, ...rowFields, nCols,
-/// ...colFields, nValues, ...(field, aggregation, name), nFilters,
-/// ...(field, nValues, ...(kind, value)), nSort, ...(axis, field,
-/// descending), flags, nLabelFilters, ...(field, op, kind, value, kind,
-/// value), nValueFilters, ...(field, slot, op, first, second), calculations,
-/// nDateFilters, ...(field, start, end), ...output options]`. The source is a
-/// range from A1 whose row 0 holds the field headers; every value field reads
-/// `value_field` without a custom name.
-pub(super) struct PivotPayload<'a> {
-    /// Index of the pivot id in the strings sent alongside.
-    pub(super) id: u32,
-    pub(super) source: u32,
-    pub(super) last_row: usize,
-    pub(super) last_col: usize,
-    pub(super) anchor: (u32, u32),
-    pub(super) rows: &'a [usize],
-    pub(super) columns: &'a [usize],
-    pub(super) value_field: usize,
-    /// One value field per aggregation.
-    pub(super) aggregations: &'a [u32],
-    /// Number keep-lists per field.
-    pub(super) filters: &'a [KeepList<'a>],
-    /// Row fields sorted descending; the rest sort ascending.
-    pub(super) descending_rows: &'a [usize],
-    pub(super) flags: u32,
-    /// Label filters with number operands.
-    pub(super) label_filters: &'a [NumberLabelFilter],
-    /// Value filters on the first value field.
-    pub(super) value_filters: &'a [FirstValueFilter],
-    /// The groups, calculated fields, Show Values As and value sorts, as
-    /// wire numbers.
-    pub(super) calculations: &'a [f64],
-    /// Date filters: `(field, first day, last day)`.
-    pub(super) date_filters: &'a [DateRange],
-    /// Each row level's option bits; empty takes them from `flags`.
-    pub(super) row_levels: &'a [u32],
-    /// Σ Values on the rows, at this position among the row fields.
-    pub(super) values_on_rows: Option<usize>,
-    /// String slots of the empty-cell and error captions, or `NO_NAME`.
-    pub(super) captions: [f64; 2],
-    /// The collapsed items in the wire layout, their count first; empty for none.
-    pub(super) collapsed: &'a [f64],
-    /// The manual item orders in the wire layout, their count first; empty for none.
-    pub(super) item_orders: &'a [f64],
-}
-
-/// A date filter on the wire: `(field, first day, last day)`.
-pub(super) type DateRange = (usize, f64, f64);
-/// A keep-list of numbers on one field.
-pub(super) type KeepList<'a> = (usize, &'a [f64]);
-/// No groups, calculated fields, Show Values As or value sorts.
-const NO_CALCULATIONS: [f64; 4] = [0.0; 4];
-
-impl Default for PivotPayload<'_> {
-    fn default() -> Self {
-        Self {
-            id: 0,
-            source: 0,
-            last_row: 0,
-            last_col: 0,
-            anchor: (0, 0),
-            rows: &[],
-            columns: &[],
-            value_field: 0,
-            aggregations: &[],
-            filters: &[],
-            descending_rows: &[],
-            flags: ROW_TOTALS | COLUMN_TOTALS,
-            label_filters: &[],
-            value_filters: &[],
-            calculations: &NO_CALCULATIONS,
-            date_filters: &[],
-            row_levels: &[],
-            values_on_rows: None,
-            captions: [NO_NAME; 2],
-            collapsed: &[],
-            item_orders: &[],
-        }
-    }
-}
-
-impl PivotPayload<'_> {
-    pub(super) fn numbers(&self) -> Vec<f64> {
-        let mut numbers = vec![
-            f64::from(self.id),
-            SOURCE_RANGE,
-            f64::from(self.source),
-            0.0,
-            0.0,
-            self.last_row as f64,
-            self.last_col as f64,
-            f64::from(self.anchor.0),
-            f64::from(self.anchor.1),
-        ];
-
-        for fields in [self.rows, self.columns] {
-            numbers.push(fields.len() as f64);
-            numbers.extend(fields.iter().map(|&field| field as f64));
-        }
-
-        numbers.push(self.aggregations.len() as f64);
-        for &aggregation in self.aggregations {
-            numbers.extend([self.value_field as f64, f64::from(aggregation), NO_NAME]);
-        }
-
-        numbers.push(self.filters.len() as f64);
-        for &(field, keep) in self.filters {
-            numbers.extend([field as f64, keep.len() as f64]);
-            for &value in keep {
-                numbers.extend([FILTER_NUMBER, value]);
-            }
-        }
-
-        numbers.push(self.descending_rows.len() as f64);
-        for &field in self.descending_rows {
-            numbers.extend([SORT_ROWS, field as f64, DESCENDING]);
-        }
-
-        numbers.push(f64::from(self.flags & (ROW_TOTALS | COLUMN_TOTALS)));
-
-        numbers.push(self.label_filters.len() as f64);
-        for &(field, op, first, second) in self.label_filters {
-            numbers.extend([field as f64, f64::from(op), FILTER_NUMBER, first]);
-            numbers.extend([FILTER_NUMBER, second]);
-        }
-
-        numbers.push(self.value_filters.len() as f64);
-        for &(field, op, first) in self.value_filters {
-            numbers.extend([field as f64, 0.0, f64::from(op), first, 0.0]);
-        }
-        numbers.extend(self.calculations);
-        numbers.push(self.date_filters.len() as f64);
-        for &(field, start, end) in self.date_filters {
-            numbers.extend([field as f64, start, end]);
-        }
-        self.push_output_options(&mut numbers);
-        numbers
-    }
-
-    /// The output options: the levels `flags` or `row_levels` name, the
-    /// captions, no custom names, the collapsed items and the item orders.
-    fn push_output_options(&self, numbers: &mut Vec<f64>) {
-        let level = level_bits(self.flags);
-        let output_flags = OUTPUT_FIELD_HEADERS
-            | OUTPUT_REPORT_FILTER_ROWS
-            | if self.values_on_rows.is_some() {
-                OUTPUT_VALUES_ON_ROWS
-            } else {
-                0
-            };
-        let position = self.values_on_rows.unwrap_or(VALUES_INNERMOST);
-        numbers.extend([
-            f64::from(output_flags),
-            position as f64,
-            f64::from(level & LEVEL_TABULAR),
-        ]);
-        numbers.extend(self.captions);
-        numbers.extend([NO_NAME, NO_NAME]);
-        if self.row_levels.is_empty() {
-            numbers.extend(self.rows.iter().map(|_| f64::from(level)));
-        } else {
-            numbers.extend(self.row_levels.iter().map(|&bits| f64::from(bits)));
-        }
-        numbers.extend(self.columns.iter().map(|_| f64::from(level)));
-        numbers.extend([0.0, 0.0]);
-        for list in [self.collapsed, self.item_orders] {
-            if list.is_empty() {
-                numbers.push(0.0);
-            } else {
-                numbers.extend(list);
-            }
-        }
-    }
-}
-
-/// The option bits of every level of a pivot with the test-only `flags`:
-/// compact form with subtotals on top, or tabular form, with or without
-/// subtotals.
-const fn level_bits(flags: u32) -> u32 {
-    let form = if flags & TABULAR != 0 {
-        LEVEL_TABULAR
-    } else {
-        LEVEL_SUBTOTAL_TOP
-    };
-    form | if flags & SUBTOTALS != 0 {
-        LEVEL_SUBTOTAL
-    } else {
-        0
-    }
-}
-
-/// The wire output options of a pivot with `rows` and `columns` fields and
-/// the test-only `flags`, for tests that build the rest of the payload.
-pub(super) fn output_options(rows: usize, columns: usize, flags: u32) -> Vec<f64> {
-    let level = f64::from(level_bits(flags));
-    let mut numbers = vec![
-        f64::from(OUTPUT_FIELD_HEADERS | OUTPUT_REPORT_FILTER_ROWS),
-        f64::from(u16::MAX),
-        f64::from(level_bits(flags) & LEVEL_TABULAR),
-        NO_NAME,
-        NO_NAME,
-        NO_NAME,
-        NO_NAME,
-    ];
-    numbers.extend(std::iter::repeat_n(level, rows + columns));
-    // No field names, item names, collapsed items or item orders.
-    numbers.extend([0.0; 4]);
-    numbers
-}
 
 /// The fixture pivot: regions down, quarters across and one sales value field
 /// per aggregation, over `rows` data rows of `source`.

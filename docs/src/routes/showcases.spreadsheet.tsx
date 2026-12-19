@@ -1,9 +1,5 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import {
-  SALES_ROWS,
-  salesOperations,
-  salesWorkbook,
-} from "@docs/showcases/scenarios/spreadsheet.js";
+import { SALES_ROWS } from "@docs/showcases/scenarios/spreadsheet.js";
 import SpreadsheetSetupSnippet from "@docs/showcases/snippets/spreadsheet-setup.mdx";
 import SpreadsheetSetupSnippetSource from "@docs/showcases/snippets/spreadsheet-setup.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
@@ -37,12 +33,6 @@ export const Route = createFileRoute("/showcases/spreadsheet")({
   component: SpreadsheetShowcase,
 });
 
-/** The workbook's sheets and cross-sheet formulas, counted from the workbook the page loads. */
-const SHEET_COUNT = salesWorkbook().sheets.length;
-const FORMULA_COUNT = salesOperations().filter(
-  (operation) => operation.op === "set" && operation.value.kind === "formula",
-).length;
-
 function SpreadsheetShowcase() {
   return (
     <NoHydration>
@@ -65,12 +55,6 @@ function SpreadsheetShowcase() {
           Snippet: SpreadsheetSetupSnippet,
           source: SpreadsheetSetupSnippetSource,
         }}
-        eyebrow="Spreadsheet"
-        facts={[
-          { label: "Sheets", value: SHEET_COUNT.toLocaleString("en") },
-          { label: "Orders", value: SALES_ROWS.toLocaleString("en") },
-          { label: "Formulas", value: FORMULA_COUNT.toLocaleString("en") },
-        ]}
         guide={{
           href: "/docs/tutorials/spreadsheet-app-with-ribbon/",
           label: "Build it step by step",
@@ -84,7 +68,6 @@ function SpreadsheetShowcase() {
           />
         }
         task="Add the ribbon, name box, formula bar and sheet tabs your users know from Excel, or show just the grid. On this sales workbook, name a range, chart two columns and format the dates."
-        title="A spreadsheet, not just a grid"
       ></ShowcasePage>
     </NoHydration>
   );

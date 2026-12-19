@@ -55,7 +55,7 @@ const MEASURE_VALUE_CODE: u32 = 7;
 const MAX_PIVOTS_PER_SHEET: usize = 1_024;
 
 /// Pivot output that keeps changing its own source after this many rounds
-/// is a cycle and shows `#CYCLE!`.
+/// is a circular reference and keeps its last output.
 const MAX_SETTLE_ROUNDS: usize = 32;
 
 const SOURCE_RANGE: u32 = 0;
@@ -1138,10 +1138,8 @@ impl CellStore {
             self.recompute_formulas(&changed);
         }
 
-        // The output keeps changing its own sources: a cycle.
-        let changed = self.show_pending_pivots_as_cycles();
-        self.recompute_formulas(&changed);
-
+        // The output keeps changing its own sources: a circular reference.
+        // Each pivot keeps its last output, as Excel's does after a refresh.
         let pivots = self.pivots.as_deref_mut().into_iter();
         for pivot in pivots.flat_map(PivotRegistry::pivots_mut) {
             // A stale cache rebuilds at the pivot's next source change.
@@ -1173,33 +1171,6 @@ impl CellStore {
                 changed.push(sheet);
             }
         }
-    }
-
-    /// Shows #CYCLE! in each pivot whose output still changes its own
-    /// sources after the last settle round. Returns the sheets that changed.
-    fn show_pending_pivots_as_cycles(&mut self) -> Vec<SheetHandle> {
-        let mut changed = Vec::new();
-        let Some(mut registry) = self.pivots.take() else {
-            return changed;
-        };
-        let owned = registry
-            .sheets
-            .iter_mut()
-            .flat_map(|(&owner, pivots)| pivots.iter_mut().map(move |pivot| (owner, pivot)));
-        for (owner, pivot) in owned {
-            if pivot.pending.is_empty() {
-                continue;
-            }
-            pivot.pending.clear();
-            pivot.cache = None;
-            if self.show_pivot_error(owner, pivot, FormulaError::Cycle, None)
-                && !changed.contains(&owner)
-            {
-                changed.push(owner);
-            }
-        }
-        self.pivots = Some(registry);
-        changed
     }
 
     /// Marks dirty the GETPIVOTDATA formulas that read a sheet in `changed`,

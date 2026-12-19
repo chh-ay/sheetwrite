@@ -1,5 +1,3 @@
-//! Tokens of formula text.
-
 use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -170,12 +168,15 @@ fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
             .fold(0u64, |value, digit| value * 10 + u64::from(digit - b'0'));
         return Ok(integer as f64);
     }
-    number
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
+    crate::convert::excel_decimal(number)
+        .filter(|value| *value <= EXCEL_LARGEST_LITERAL)
         .ok_or_else(|| format!("{number} is not a valid number."))
 }
+
+/// Excel refuses a formula whose number is larger: `=1E308` does not enter,
+/// and a file holding it does not open in Excel 16. The bound also rejects
+/// infinity; a literal is never negative or NaN.
+const EXCEL_LARGEST_LITERAL: f64 = 9.999_999_999_999_99e307;
 
 /// Most digits of a whole number that reads as an exact `f64` (below 2^53),
 /// the same value the decimal parser gives. Most numbers in formulas are
@@ -216,7 +217,6 @@ pub(crate) fn lex_token<'a>(
     lex_token_after(source, index, ReferenceEdge::after(previous))
 }
 
-/// [`lex_token`] after a token with `edge`.
 #[inline(always)]
 fn lex_token_after<'a>(
     source: &'a str,
@@ -413,10 +413,8 @@ fn structured_token(source: &str, index: &mut usize) -> Result<String, String> {
     Ok(source[start..*index].to_string())
 }
 
-/// The section and column name of a table reference.
 type StructuredParts<'a> = (TableSection, &'a str);
 
-/// Splits a `[...]` table reference token.
 pub(super) fn structured_parts(raw: &str) -> Result<StructuredParts<'_>, String> {
     if !raw.starts_with('[') || !raw.ends_with(']') {
         return Err("This table reference is not valid.".into());
@@ -467,7 +465,6 @@ pub(super) struct Cursor<'a> {
     ahead: [Option<Tok<'a>>; LOOKAHEAD],
     ahead_start: usize,
     ahead_len: usize,
-    /// Tokens the parser has read.
     pub(super) consumed: usize,
     lex_error: Option<String>,
 }

@@ -33,7 +33,8 @@ unused_dependencies = "deny"
 elided_lifetimes_in_paths = "deny"
 explicit_outlives_requirements = "warn"
 missing_debug_implementations = "deny"
-missing_docs = "warn"
+# `missing_docs` stays off: it asked for docs that restate a name ("Less
+# than." on `Lt`). docs/contributing/rust.md says which items need a doc.
 redundant_imports = "deny"
 redundant_lifetimes = "warn"
 rust_2018_idioms = { level = "deny", priority = -1 }

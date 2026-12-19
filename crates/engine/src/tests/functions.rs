@@ -131,7 +131,8 @@ fn argument_errors_and_lazy_branches_in_every_family() {
 
 /// Number text and wildcards each have one rule, so every function that reads
 /// them answers alike: arithmetic and SUM read text the way VALUE does, and
-/// criteria, wildcard lookups and SEARCH match patterns the same way.
+/// criteria, wildcard lookups and SEARCH match patterns the same way, except
+/// for Excel's two readings of `~`.
 #[test]
 fn number_text_and_wildcards_read_the_same_in_every_function() {
     assert_results_on(
@@ -154,12 +155,13 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             ("=\"50%\"*2", "1"),
             ("=VALUE(\"2024-01-31\")", "45322"),
             ("=\"2024-01-31\"+0", "45322"),
-            // A date must be the whole text; a time may follow it, or stand alone.
+            // A date must be the whole text; a time may follow it after a
+            // space, or stand alone.
             ("=\"2024-01-31 notes\"+0", "#VALUE!"),
             ("=VALUE(\"2024-01-31 notes\")", "#VALUE!"),
             ("=DAY(\"2024-01-31 notes\")", "#VALUE!"),
             ("=\"2024-01-31 12:00\"+0", "45322.5"),
-            ("=VALUE(\"2024-01-31T06:00\")", "45322.25"),
+            ("=VALUE(\"2024-01-31T06:00\")", "#VALUE!"),
             ("=\"12:00\"*2", "1"),
             // A space inside a number is text, as in Excel's VALUE.
             ("=VALUE(\"1 234\")", "#VALUE!"),
@@ -168,7 +170,7 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             ("=\"inf\"+0", "#VALUE!"),
             ("=DAY(\"inf\")", "#VALUE!"),
             ("=COUNTIF(F1,\"inf\")", "1"),
-            // `?` is one character as written, and case folds per character.
+            // `?` is one UTF-16 unit, and case folds per character.
             ("=SEARCH(\"?\",D1)", "1"),
             ("=COUNTIF(D1,\"?\")", "1"),
             ("=XMATCH(\"?\",D1:D1,2)", "1"),
@@ -177,18 +179,26 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
             ("=XMATCH(\"CAFÉ\",E1:E1,2)", "1"),
             // A wildcard match after multi-byte text is counted in characters.
             ("=SEARCH(\"z?\",\"ééz!\")", "3"),
-            // `~` escapes a wildcard, and stands for itself before anything else.
+            ("=XMATCH(\"??\",{\"😀\"},2)", "1"),
+            ("=XMATCH(\"?\",{\"😀\"},2)", "#N/A"),
+            // Criteria's `~` escapes a wildcard and stands for itself before
+            // anything else; a lookup's `~` makes any character literal.
             ("=COUNTIF(A1:A4,\"a?\")", "2"),
             ("=COUNTIF(A1:A4,\"a~*\")", "1"),
             ("=COUNTIF(A1:A4,\"a~b\")", "1"),
             ("=XMATCH(\"a~~b\",A1:A4,2)", "4"),
+            ("=MATCH(\"a~~b\",A1:A4,0)", "4"),
+            // An empty cell matches no pattern, not even `*`.
+            ("=COUNTIF(F2:F4,\"*\")", "0"),
+            ("=COUNTIF(F2:F4,\"<>*\")", "3"),
             ("=XMATCH(\"*a*a*\",{\"banana\"},2)", "1"),
             ("=XMATCH(\"*x*\",{\"banana\"},2)", "#N/A"),
             ("=XMATCH(\"\",{\"\"},2)", "1"),
             ("=XMATCH(\"\",{\"a\"},2)", "#N/A"),
             ("=XMATCH(\"**\",{\"\"},2)", "1"),
             ("=XMATCH(\"a?\",{\"a\"},2)", "#N/A"),
-            ("=XMATCH(\"a~b\",A1:A4,2)", "4"),
+            ("=XMATCH(\"a~b\",A1:A4,2)", "#N/A"),
+            ("=MATCH(\"a~b\",A1:A4,0)", "#N/A"),
             ("=SUMIF(B1:B4,\">2\")", "7"),
             ("=XLOOKUP(\"a*\",A1:A4,B1:B4,,2)", "1"),
             ("=XLOOKUP(2.5,B1:B4,B1:B4,,-1,2)", "2"),

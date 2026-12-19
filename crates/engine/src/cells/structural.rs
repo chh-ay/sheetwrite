@@ -62,8 +62,8 @@ impl CellStorage {
         Ok(())
     }
 
-    /// Shift rows `[at, row_count)` down by `count`, opening a blank gap. On
-    /// error nothing changes.
+    /// Shift rows `[at, row_count)` down by `count`, opening a blank gap.
+    /// Fails only when the row count would overflow `usize`.
     pub(crate) fn insert_rows(&mut self, at: usize, count: usize) -> Result<(), String> {
         self.changed();
         if count == 0 {

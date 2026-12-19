@@ -77,7 +77,7 @@
   }
 
   .sw-landing a:hover > .sw-icon {
-    transform: translateX(var(--sw-space-0-5));
+    transform: translateX(var(--sw-nudge));
   }
 }
 
@@ -91,7 +91,7 @@
 
 /* ---- The sections under the index ------------------------------------------
    One merged block from the frame's left line to its right: the sections
-   stand in it one under another, a row line between each two. Their own
+   stand in it one under another, apart by their padding alone. Their own
    parts are as tall as their content, so the sheet's rows show again only
    under the block. */
 
@@ -105,16 +105,12 @@
   padding: calc(2 * var(--sheet-row)) var(--sheet-pad) calc(2.5 * var(--sheet-row));
 }
 
-.sw-lp-rest > section + section {
-  border-top: 1px solid var(--sw-border);
-}
-
 .sw-lp-head {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   column-gap: clamp(var(--sw-space-8), 6vw, var(--sw-space-section));
   align-items: end;
-  margin-bottom: var(--sw-space-10);
+  margin-bottom: var(--sw-space-group);
 }
 
 .sw-lp-head .sw-lp-eyebrow {

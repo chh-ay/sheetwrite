@@ -14,7 +14,7 @@
 //!   formula per edit (about 5 ms per edit for 10,000 OFFSET formulas).
 //!
 //! Runtime reads go through the shared [`EvalPass`], so a reference that
-//! reaches its own formula meets the visiting set and returns `#CYCLE!`.
+//! reaches its own formula meets the visiting set and returns a circular reference.
 //!
 //! Evaluation resolves the calls where it meets them, inside the live LET and
 //! LAMBDA scopes. Formula cells also rewrite the calls into plain references
@@ -72,7 +72,6 @@ impl RewriteAt {
         }
     }
 
-    /// A node one call deeper in `scope`.
     const fn deeper_in(self, scope: RewriteScope) -> Self {
         Self {
             at: self.at.deeper(),
@@ -822,7 +821,10 @@ impl CellStore {
                 (None, Ast::Func(func, arguments, _)) if is_runtime_reference(*func) => {
                     self.runtime_range(*func, arguments, at.deeper(), pass)?
                 }
-                (None, Ast::InvalidRef) => return Err(FormulaError::Ref),
+                // A union is #REF! here (verified in Excel 16.0.20625).
+                (None, Ast::InvalidRef | Ast::Func(Func::Union, ..)) => {
+                    return Err(FormulaError::Ref)
+                }
                 (None, _) => return Err(FormulaError::Value),
             };
             if is_row {
@@ -864,6 +866,9 @@ impl CellStore {
                 (range.col_start, range.col_end)
             };
             return Ok(Value::number(f64::from(end - start) + 1.0));
+        }
+        if matches!(&arguments[0], Ast::Func(Func::Union, ..)) {
+            return Err(FormulaError::Ref);
         }
         let matrix = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         Ok(Value::number(if is_rows {

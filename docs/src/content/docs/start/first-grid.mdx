@@ -63,6 +63,8 @@ grid.on("change", ({ transaction }) => {
 
 Call `initSheetwrite()` before `createGrid`. It is safe to call more than once: calls at the same time share one start, and a failed start can be tried again. Call `grid.destroy()` when you remove its element for good.
 
+Put a sheet's validation rules and protected ranges on the sheet you pass to `createGrid` (`validationRules`, `protectedRanges`) rather than setting them one call at a time after it: each call is a transaction of its own. [Many rules at once](/docs/features/data/validation-protection-and-notes/#many-rules-at-once) has the measured difference.
+
 </Step>
 <Step title="Add a formula" titleSize="h2">
 

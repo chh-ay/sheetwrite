@@ -4,14 +4,13 @@
 //! `SUMMARIZECOLUMNS` query over its connection), regions down with a grand
 //! total.
 
-use super::pivot_tests::output_options;
+use super::pivot_tests::{ModelSource, PivotPayload};
 use super::*;
-use crate::convert::{f64_from_usize, usize_from_u32};
+use crate::convert::usize_from_u32;
 use crate::eval::settled_cell_value;
 use crate::store::relationships::CALCULATED_COLUMN;
 use crate::types::Value;
 
-/// One order of the fixture.
 struct OrderRow {
     customer: &'static str,
     qty: f64,
@@ -305,19 +304,17 @@ pub(super) fn install_pivot(store: &mut CellStore, output: u32, field: [&str; 3]
         .to_vec();
     let first_measure = strings.len();
     strings.extend((0..measures).map(|index| format!("m{index}")));
-    // Model source over the base table with one field; that field down.
-    let mut numbers = vec![0.0, 3.0, 1.0, 1.0, 2.0, 3.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-    numbers.push(f64_from_usize(measures));
-    for index in 0..measures {
-        numbers.extend([f64_from_usize(first_measure + index), 7.0, -1.0]);
+    let measure_slots: Vec<usize> = (first_measure..strings.len()).collect();
+    let numbers = PivotPayload {
+        model: Some(ModelSource {
+            table: 1,
+            fields: &[(2, 3)],
+        }),
+        rows: &[0],
+        measures: &measure_slots,
+        ..PivotPayload::default()
     }
-    // No filters or sorts, both totals, no label or value filters, groups,
-    // calculated fields, Show Values As, value sorts or date filters, and
-    // the layout.
-    let totals = 0b11;
-    numbers.extend([0.0, 0.0, f64::from(totals)]);
-    numbers.extend([0.0; 7]);
-    numbers.extend(output_options(1, 0, totals));
+    .numbers();
     assert!(
         store.set_pivots(output, &numbers, strings),
         "the pivot installs"
@@ -356,7 +353,6 @@ pub(super) fn install_table(
     }
 }
 
-/// The settled value of a cell.
 pub(super) fn settled(store: &CellStore, sheet: u32, row: usize, column: usize) -> Value {
     settled_cell_value(
         &store.sheets[SheetHandle::from_raw(sheet)],

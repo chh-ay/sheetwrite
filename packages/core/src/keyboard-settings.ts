@@ -335,8 +335,8 @@ class KeyboardSettingsPanel {
     const keys_cell = table_part("td", "sheetwrite-keys-current", "cell");
     const keys = keysOf(action, this.bindings);
     const editable = !this.fixed && !this.locked.has(action);
-    // A key the browser keeps stays listed, struck through, with the reason
-    // under the keys, so the user sees why it does nothing and binds another.
+    // A key the browser keeps stays listed, dimmed, with the reason under the
+    // keys, so the user sees why it does nothing and binds another.
     const unreachable = new Set<string>();
     keys.forEach((key, index) => {
       const text = keysLabel(key);

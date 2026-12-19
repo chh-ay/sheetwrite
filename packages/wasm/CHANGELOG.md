@@ -1,5 +1,69 @@
 # @sheetwrite/wasm
 
+## 0.8.1
+
+### Patch Changes
+
+- [#2097](https://github.com/chh-ay/sheetwrite/pull/2097) [`1186db8`](https://github.com/chh-ay/sheetwrite/commit/1186db874c9fb6169cc6d4e1ca4942104477194d) Thanks [@chh-ay](https://github.com/chh-ay)! - `DATEVALUE` and `TIMEVALUE` read the dates and times that `VALUE` reads, as Excel does: month names (`Jan 5, 2024`, `5-Jan-2024`), two-digit years, AM/PM, a date with a time in either order, and digits of other scripts. `DATEVALUE` of a date with a time gives its day, and `TIMEVALUE` of a date gives 0. Text Excel rejects is now `#VALUE!`: `31/1/2024` and `2024-06-01T14:00`.
+
+- [#2072](https://github.com/chh-ay/sheetwrite/pull/2072) [`abac0f5`](https://github.com/chh-ay/sheetwrite/commit/abac0f55c0508416c98e8bd3006d2ff2f1c203f7) Thanks [@chh-ay](https://github.com/chh-ay)! - Circular references work as in Excel while iterative calculation is off:
+  
+  - A formula that reads its own cell, directly or through other formulas, shows 0 instead of `#CYCLE!`, and so does every formula that reads it, also one entered later: with `A1` = `=A1+1`, `=LEN(A1)` shows 0. An edit that breaks the loop calculates them again. `#CYCLE!` is gone from the error values, and `REF_CYCLE` from `@sheetwrite/core`.
+  - An XLSX file keeps the values Excel saved for a loop and the formulas that read it, as Excel shows them when it opens the file, until an edit reaches the loop. Turning iteration off also keeps the values a loop shows. The new `saved` field of a snapshot cell holds a formula's saved value.
+  - `store.circularReferences()` lists each loop's cells. The grid's `circular-reference` event reports an edit that closes a new loop, and `grid.getCircularReference()` returns the cell the spreadsheet shell's status bar names, as in "Circular References: A1". The first edit that closes a loop opens a warning, once, as in Excel.
+  - A pivot table whose output keeps changing its own source keeps its last output instead of showing `#CYCLE!`.
+
+- [#2061](https://github.com/chh-ay/sheetwrite/pull/2061) [`33afa23`](https://github.com/chh-ay/sheetwrite/commit/33afa23c4b193d88499918cac9f5d49ebf7e4308) Thanks [@chh-ay](https://github.com/chh-ay)! - Six more Excel functions, computed as Excel computes them, each loaded with its function family the first time a formula uses it:
+  
+  - `RANDARRAY` spills random numbers, or whole numbers, between two bounds and draws again on every recalculation, as `RAND` does. A name that `LET` binds to it keeps one draw per recalculation, so `=LET(r,RANDARRAY(9),SUM(r)-SUM(r))` is 0.
+  - `ENCODEURL` encodes text for a URL as Excel does, byte by byte in UTF-8.
+  - `FILTERXML` returns the values an XPath 1.0 expression selects from XML text, one per row, reading numbers and TRUE and FALSE as Excel does. A saved workbook keeps every node where a function takes the whole result, so `TYPE(FILTERXML(...))` of several nodes is 64 in Excel too.
+  - `PHONETIC` returns `#N/A`, as Excel does for cells without furigana.
+  - `EUROCONVERT` converts between the euro and the currencies it replaced at their fixed rates, with Excel's rounding and triangulation. Like Excel's add-in function, it can be entered with any number of arguments; a count it cannot use gives `#VALUE!`.
+  - `USDOLLAR` formats a number as currency, as `DOLLAR` does.
+  
+  `DOLLAR` and `FIXED` take Excel's edge cases: `DOLLAR(1,)` is `$1`, a negative amount that rounds to zero keeps its parentheses in `DOLLAR`, any number of places left of the point is accepted, and a result longer than 254 characters is `#VALUE!`. A number turned into text by `&` or a text function is written out in full up to 20 characters, as Excel does, so `=1E15&""` is `1000000000000000` and `=1E20&""` is `1E+20`. Text with a comma that is not a group separator, such as `1,5`, is no longer read as a number.
+
+- [#2052](https://github.com/chh-ay/sheetwrite/pull/2052) [`dc48338`](https://github.com/chh-ay/sheetwrite/commit/dc483384dad434bbb2b87f441e88d9a9a76d84d0) Thanks [@chh-ay](https://github.com/chh-ay)! - Five formula results now match Excel:
+  
+  - `GETPIVOTDATA` returns one value for each item in a list or range, as `GETPIVOTDATA("Sales",A3,"Region",{"East","West"})` does in Excel, instead of only the first item's. A report filter field names the one item its filter shows, an item may be text that writes a number (`"2020"`), a pair the pivot shows with no data is 0, and an error as an item is `#REF!`.
+  - Text longer than 32,767 characters, where an emoji counts two: `REPT`, `SUBSTITUTE` and `REPLACE` return `#VALUE!`, `CONCAT`, `TEXTJOIN`, `VALUETOTEXT` and `ARRAYTOTEXT` return `#CALC!`, and `&` and `CONCATENATE` cut the text. `REPT` also returns `#VALUE!` for text longer than 255 characters to repeat, and `TYPE`, `ERROR.TYPE`, `N` and `T` treat such long text as Excel does. Such text is `#VALUE!` as a criterion of `COUNTIF`, `SUMIF` and the other `*IF` and `*IFS` functions, as the lookup value of `MATCH`, `LOOKUP`, `VLOOKUP` and `HLOOKUP`, and as the text `SEARCH` looks for.
+  - `FORMULATEXT`, `ISFORMULA`, `ROW`, `ROWS`, `COLUMN`, `COLUMNS`, `ISREF` and `CELL("address")`, `CELL("row")` or `CELL("col")` can read the formula's own cell, which returned `#CYCLE!`. `ROW`, `ROWS`, `COLUMN` and `COLUMNS` of a union return `#REF!`.
+  - `HSTACK` and `VSTACK` stack a 3-D reference such as `Jan:Mar!A1:B2`, one sheet after another, instead of returning `#VALUE!`.
+  - Database functions such as `DSUM` accept a criterion under a blank header or a header that is no field name: a formula such as `=B2>6` tests each record, and a constant passes every record when it is TRUE or a number other than 0. These returned `#VALUE!`.
+
+- [#2083](https://github.com/chh-ay/sheetwrite/pull/2083) [`f826577`](https://github.com/chh-ay/sheetwrite/commit/f826577034c1c61fe1302cb47cce28545cc13d7d) Thanks [@chh-ay](https://github.com/chh-ay)! - More formulas give Excel's results:
+  
+  - `ISREF` is TRUE for a call that returns a reference, such as `ISREF(INDEX(A1:B3,2,2))`, `ISREF(XLOOKUP(…))` or `ISREF(A1:LET(r,B3,r))`.
+  - `CELL` and `FORMULATEXT` read the cell that `INDEX`, `XLOOKUP`, `TAKE` or `LET` returns, so `CELL("address",INDEX(A1:B3,2,2))` is `$B$2`.
+  - `MMULT`, `MINVERSE` and `MDETERM` work on matrices up to 1,024 × 1,024. Before this change they stopped near 126 × 126.
+  - `REDUCE` keeps an array accumulator, and that array can change size from one element to the next, so `REDUCE(0,SEQUENCE(5),LAMBDA(a,b,VSTACK(a,b)))` has 6 rows. An error from one step is passed to the next step as a value, as in Excel.
+
+- [#2064](https://github.com/chh-ay/sheetwrite/pull/2064) [`95a0fcd`](https://github.com/chh-ay/sheetwrite/commit/95a0fcdb2edc744e7d0fc2d28781b609a958340a) Thanks [@chh-ay](https://github.com/chh-ay)! - `MATCH`, `VLOOKUP` and `HLOOKUP` exact match accept `*`, `?` and `~` wildcards, as in Excel: `MATCH("c*",{"ab","cd"},0)` is 2. A pattern matches text only, never a number, a logical value or an empty cell, and the approximate match types compare it as plain text, as Excel does.
+
+- [#2054](https://github.com/chh-ay/sheetwrite/pull/2054) [`6402384`](https://github.com/chh-ay/sheetwrite/commit/640238498e41fb099f2da79216842d4540fc13e2) Thanks [@chh-ay](https://github.com/chh-ay)! - Formulas give Excel's results at the edges of numbers. A number written in a formula, or read from text, keeps 15 significant digits as in Excel, so `=0.30000000000000004` is 0.3, and a formula with a number above 9.99999999999999E+307 does not enter. A result too small for a normal number is 0, as `=2^-1030` is in Excel, and no result is negative zero. SIN, COS and TAN return `#NUM!` from 2^27 on; SINH and COSH return `#NUM!` from 710; ASINH and ACOSH from 1E155; ACOS, ASINH, ACOSH and ATANH give Excel's own digits near their edges. IRR and RATE return `#VALUE!` for a guess at or below -1 and find their root to the last digits; MROUND returns `#NUM!` when the number over the multiple overflows; and LINEST's F statistic for an exact fit is `#NUM!`.
+
+- [#2064](https://github.com/chh-ay/sheetwrite/pull/2064) [`95a0fcd`](https://github.com/chh-ay/sheetwrite/commit/95a0fcdb2edc744e7d0fc2d28781b609a958340a) Thanks [@chh-ay](https://github.com/chh-ay)! - More formula results match Excel:
+  
+  - `FIND` and `SEARCH` no longer return `#NUM!` for a long search: `FIND(REPT("b",2000),REPT("a",2001))` is `#VALUE!` and `FIND(REPT("a",3000)&"b",REPT("a",30000)&"b")` is 27001, as in Excel. `SEARCH` returns `#VALUE!` when it starts past the last character, as `SEARCH("","abc",4)` does in Excel.
+  - Wildcards follow Excel more closely: `?` matches one UTF-16 unit, so an emoji takes `??`; an empty cell matches no pattern, not even `*`, so `COUNTIF(A1:A9,"*")` no longer counts empty cells; and in `SEARCH`, `XLOOKUP` and `XMATCH` a `~` makes any next character literal (`"x~y"` finds `xy`) and a final `~` is dropped, while criteria such as `COUNTIF` keep reading `~` as before.
+  - `FORMULATEXT` and `ISFORMULA` of a range return one result for each cell and spill, as `FORMULATEXT(A1:B2)` does in Excel, instead of only the first cell's.
+  - `A1#` of a formula that spills nothing reads that one cell, as in Excel, instead of returning `#REF!`.
+
+- [#2090](https://github.com/chh-ay/sheetwrite/pull/2090) [`324351e`](https://github.com/chh-ay/sheetwrite/commit/324351e50ee62f5209e70614fa34a22a095f4341) Thanks [@chh-ay](https://github.com/chh-ay)! - Text reads as a number, and character codes work, as in Excel:
+  
+  - `VALUE`, arithmetic and number arguments read a currency sign (`-$5`, `5 €`), parentheses for a negative (`(1,000)`), a fraction (`1 1/2`), a month name (`Jan 15, 2024`, `15-Jan-24`, `Sept-2024`), a date with a two-digit year or a time (`1/31/24 13:30`, `2024/1/31 1:30 PM`), and Arabic-Indic and other native digits (`١٢٣`).
+  - Text Excel does not read stays text: `1E308`, a number before a no-break space or a tab, `31/1/2024` and `2024-01-31T06:00`.
+  - `CHAR` and `CODE` use the Windows-1252 code page, so `CHAR(128)` is "€", `CODE("€")` is 128, and `CODE` of a character outside the page is 63.
+  - `UNICHAR` of a surrogate or a noncharacter, such as 55296 or 65535, is `#N/A`.
+  - `TEXTJOIN` takes a missing delimiter as empty text and a missing ignore_empty as TRUE, so `TEXTJOIN(",",,"a","","b")` is "a,b".
+
+- [#2084](https://github.com/chh-ay/sheetwrite/pull/2084) [`50f4c35`](https://github.com/chh-ay/sheetwrite/commit/50f4c35d930e4bcb7b7f0accba6cbc8d9c301419) Thanks [@chh-ay](https://github.com/chh-ay)! - A recursive `LAMBDA` now goes about 226 calls deep with one parameter and 255 with two, instead of 64. Past that, or where a deep recursion would run out of stack in any engine family, the formula returns `#NUM!` instead of stopping the engine.
+
+- [#2036](https://github.com/chh-ay/sheetwrite/pull/2036) [`fe5e540`](https://github.com/chh-ay/sheetwrite/commit/fe5e54009699ed412aacb605996000d5f7787897) Thanks [@chh-ay](https://github.com/chh-ay)! - Node 26.15.1 is the oldest supported Node. Every earlier Node 26 has a critical flaw in `JSON.parse` ([CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)) that lets anyone who can send JSON to a server crash it, and in some setups run code on it. Every package declares `engines: { "node": ">=26.15.1" }`, so the package manager warns on an older Node 26, and the `unsupported-runtime` message names Node 26.15.1. Upgrade servers and scripts to Node 26.15.1 or later; Bun is not affected.
+
+- [#2068](https://github.com/chh-ay/sheetwrite/pull/2068) [`160b2d6`](https://github.com/chh-ay/sheetwrite/commit/160b2d656490bbe64886a72387fce23e49f7a26f) Thanks [@chh-ay](https://github.com/chh-ay)! - A formula can spill down a whole column. One array can hold 1,048,576 cells, a full column of the sheet, instead of 1,000,000, so `=SEQUENCE(1048576)` in A1 fills column A as it does in Excel, and the spills of a store can own two full columns in all. As in Excel, `SEQUENCE` returns `#VALUE!` when asked for more than 1,048,576 rows or columns, where it returned `#NUM!`.
+
 ## 0.8.0
 
 ### Minor Changes

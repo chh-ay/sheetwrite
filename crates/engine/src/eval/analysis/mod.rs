@@ -55,7 +55,6 @@ macro_rules! family_functions {
 // `produces_array` hooks answer shape questions before a family is resident,
 // so they stay closures in the primary.
 
-/// A scalar hook that passes `family`'s typed function to `evaluate`.
 macro_rules! scalar_hook {
     ($hooks:ident: $family:ident::$evaluate:ident) => {{
         mod $hooks {
@@ -91,6 +90,9 @@ macro_rules! ast_hook {
                 at: EvalAt,
                 pass: &mut EvalPass<'_>,
             ) -> EvalResult {
+                if stack_low(pass) {
+                    return EvalResult::Error(FormulaError::Num);
+                }
                 $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
             }
         }
@@ -116,6 +118,9 @@ macro_rules! array_hooks {
                 sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> FormulaResult<ArrayShape> {
+                if stack_low(pass) {
+                    return Err(FormulaError::Num);
+                }
                 $family::shape(store, <$input>::of(id), arguments, sheet, pass)
             }
 
@@ -126,6 +131,9 @@ macro_rules! array_hooks {
                 sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
             ) -> Result<usize, FormulaError> {
+                if stack_low(pass) {
+                    return Err(FormulaError::Num);
+                }
                 $family::bound(store, <$input>::of(id), arguments, sheet, pass)
             }
 
@@ -136,6 +144,9 @@ macro_rules! array_hooks {
                 at: EvalAt,
                 pass: &mut EvalPass<'_>,
             ) -> Result<EvalMatrix, FormulaError> {
+                if stack_low(pass) {
+                    return Err(FormulaError::Num);
+                }
                 $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
             }
         }
@@ -150,6 +161,16 @@ macro_rules! array_hooks {
     }};
 }
 
+/// Whether a LAMBDA call is in progress and the stack of the code that
+/// asks has too little left to go deeper. Inlined, so a family's hook asks
+/// about the family's own stack.
+#[inline(always)]
+pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
+    pass.results
+        .call_frame()
+        .is_some_and(lambda::CallFrame::stack_low)
+}
+
 mod aggregate;
 mod bessel;
 mod bytes;
@@ -162,6 +183,7 @@ mod descriptive;
 mod discrete;
 mod distributions;
 mod engineering;
+mod euro;
 mod finance;
 mod forecast_ets;
 mod groupby;
@@ -171,12 +193,15 @@ pub(crate) use pivot_data::ast_calls_pivot_data;
 pub(crate) mod lambda;
 pub(super) mod math;
 mod matrices;
+mod phonetic;
 mod pivot_data;
+mod random_array;
 mod regression;
 mod reshape;
 mod securities;
 mod text;
 mod units;
+mod web;
 
 use crate::calc::{profile_of, Ast};
 use crate::families::Module;
@@ -199,6 +224,19 @@ mod arguments {
     };
 }
 
+/// A cell of a function that reads numbers only, such as the regression and
+/// matrix functions: text, logical values and blanks are `#VALUE!`, as in
+/// Excel, and an error stays itself. `#[inline(always)]` for the reason of
+/// [`arguments`].
+#[inline(always)]
+pub(super) const fn strict_number(value: &Value) -> Result<f64, FormulaError> {
+    match value {
+        Value::Number(number) => Ok(*number),
+        Value::Error(error) => Err(*error),
+        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
+    }
+}
+
 pub(super) type ScalarEvaluator = fn(u16, &FuncAccumulator) -> EvalResult;
 pub(super) type AstEvaluator = fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> EvalResult;
 pub(super) type MatrixEvaluator =
@@ -211,7 +249,6 @@ pub(super) type ShapeEvaluator =
 pub(super) type BoundEvaluator =
     fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
 
-/// Whether a call of a family's function with these arguments returns an array.
 pub(super) type ArrayTest = fn(u16, &[Ast], super::array::Shapes<'_>) -> bool;
 
 /// Array hooks must use the same shape, byte and work limits as built-in arrays.
@@ -409,6 +446,15 @@ const FAMILIES: &[Family] = &[
         array: None,
     },
     Family {
+        names: euro::NAMES,
+        module: Module::Finance,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: NO_VALUE_ARGS,
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(euro_ast: euro::evaluate_ast)),
+        array: None,
+    },
+    Family {
         names: depreciation::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
@@ -445,6 +491,15 @@ const FAMILIES: &[Family] = &[
         array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix)),
     },
     Family {
+        names: random_array::NAMES,
+        module: Module::Math,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: EVERY_ARGUMENT,
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(random_array_ast: random_array::evaluate_ast)),
+        array: Some(array_hooks!(random_array_array: random_array::evaluate_matrix)),
+    },
+    Family {
         names: regression::NAMES,
         module: Module::Stats,
         reference_cells: |id| regression::reads_cells_as_references(regression::Function::of(id)),
@@ -463,6 +518,24 @@ const FAMILIES: &[Family] = &[
         array: Some(array_hooks!(text_array: text::evaluate_matrix)),
     },
     Family {
+        names: web::NAMES,
+        module: Module::Text,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: |id| web::value_args(web::Function::of(id)),
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(web_ast: web::evaluate_ast)),
+        array: Some(array_hooks!(web_array: web::evaluate_matrix)),
+    },
+    Family {
+        names: phonetic::NAMES,
+        module: Module::Text,
+        reference_cells: NO_REFERENCE_CELLS,
+        value_args: NO_VALUE_ARGS,
+        evaluate: None,
+        evaluate_ast: Some(ast_hook!(phonetic_ast: phonetic::evaluate_ast)),
+        array: None,
+    },
+    Family {
         names: reshape::NAMES,
         module: Module::Array,
         reference_cells: NO_REFERENCE_CELLS,
@@ -475,7 +548,7 @@ const FAMILIES: &[Family] = &[
         names: pivot_data::NAMES,
         module: Module::Pivot,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |_| pivot_data::VALUE_ARGS,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(pivot_data_ast: pivot_data::evaluate_ast)),
         array: None,
@@ -608,6 +681,8 @@ pub(crate) const SUMX2MY2_ID: u16 = known_id("SUMX2MY2");
 pub(crate) const SUMX2PY2_ID: u16 = known_id("SUMX2PY2");
 pub(crate) const SUMXMY2_ID: u16 = known_id("SUMXMY2");
 pub(crate) const LAMBDA_ID: u16 = known_id("LAMBDA");
+/// RANDARRAY draws from the store's generator, so it is volatile like RAND.
+pub(crate) const RANDARRAY_ID: u16 = known_id("RANDARRAY");
 /// `GETPIVOTDATA` reads pivot output through no reference; a pivot update
 /// recalculates it (see `CellStore::settle_pivots`).
 pub(crate) const GETPIVOTDATA_ID: u16 = known_id("GETPIVOTDATA");
@@ -661,7 +736,6 @@ pub(crate) fn resident(id: u16) -> bool {
     crate::families::is_resident(family(id).module)
 }
 
-/// The module of `id`'s family.
 pub(crate) fn module(id: u16) -> Module {
     family(id).module
 }

@@ -1,12 +1,12 @@
 {
   "name": "@sheetwrite/core",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "type": "module",
   "description": "An Excel-compatible spreadsheet for web apps: a formula engine checked against Excel, pivot tables, a canvas grid for millions of rows, collaboration and version history. Runs in the browser or headless in Node, Deno, Bun and Cloudflare Workers.",
   "license": "MIT",
   "engines": {
     "bun": ">=1.4.5",
-    "node": ">=26"
+    "node": ">=26.15.1"
   },
   "repository": {
     "type": "git",

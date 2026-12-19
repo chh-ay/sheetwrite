@@ -86,12 +86,6 @@ function ChartsShowcase() {
             </ul>
           </ShowcaseSection>
         }
-        eyebrow="Charts"
-        facts={[
-          { label: "Chart types", value: String(TYPES.length) },
-          { label: "Series", value: "3 regions and the margin" },
-          { label: "Add-on", value: "@sheetwrite/charts", code: true },
-        ]}
         guide={{ href: "/docs/features/analysis/charts/", label: "Read the charts guide" }}
         id="charts"
         stage={
@@ -127,7 +121,6 @@ function ChartsShowcase() {
             and radar, add data labels and a data table, and edit a number to watch it follow.
           </>
         }
-        title="Excel's charts, drawn from live cells"
       />
     </NoHydration>
   );

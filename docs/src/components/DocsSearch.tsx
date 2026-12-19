@@ -193,8 +193,10 @@ export function DocsSearch() {
               type="search"
             />
           </label>
+          {/* One close control: the Esc key cap with a keyboard, a close glyph on a touch screen. */}
           <button aria-label="Close search" type="submit">
-            Esc
+            <span class="sw-search-dialog__key">Esc</span>
+            <Icon name="close" size="md" />
           </button>
         </form>
         <p data-action-error="" hidden={error().length === 0} role="alert">

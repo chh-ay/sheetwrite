@@ -105,14 +105,10 @@
 }
 
 /* ---- Docs placements (art/docs-pictures.ts) ------------------------------- */
-/* A diagram in the reading column, after the heading of the section it explains. */
+/* A diagram in the reading column, after the heading of the section it
+   explains. The drawing's own dotted ground is its one frame. */
 .sw-art-figure {
-  --sw-art-bleed: clamp(var(--sw-space-3), 2vw, var(--sw-space-5));
   margin: var(--sw-space-6) 0;
-  padding: var(--sw-art-bleed);
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-surface);
-  background: var(--sw-surface-1);
 }
 
 /* A section page's illustration beside its title; phones skip it. */
@@ -294,8 +290,4 @@
 }
 .sw-blueprint .bp-dot {
   fill: var(--sw-border);
-}
-/* A docs section card's picture spans the card's top edge to edge, as its art box does. */
-.sw-blueprint--card.sw-card__art {
-  width: calc(100% + 2 * var(--sw-space-5));
 }

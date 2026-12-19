@@ -1,16 +1,11 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import {
-  ORDER_ROWS as DASHBOARD_ORDER_ROWS,
-  REGIONS,
-} from "@docs/showcases/scenarios/dashboards.js";
+import { REGIONS } from "@docs/showcases/scenarios/dashboards.js";
 import {
   DIP_REGION,
   LAUNCH_MONTH,
   LAUNCH_PRODUCT,
   PRICE_CHANGE_MONTH,
   PRICE_CHANGE_RATE,
-  STORY_MONTHS,
-  STORY_ORDER_ROWS,
 } from "@docs/showcases/scenarios/orders-story.js";
 import AnalysisSetupSnippet from "@docs/showcases/snippets/analysis-setup.mdx";
 import AnalysisSetupSnippetSource from "@docs/showcases/snippets/analysis-setup.mdx?source";
@@ -23,7 +18,6 @@ import { DashboardDiagram, PivotChartDiagram } from "../art/explain-diagrams.js"
 import { Island } from "../islands/Island.js";
 import { AnalysisStage } from "../showcases/analysis/AnalysisStage.js";
 import { DashboardsStage } from "../showcases/dashboards/DashboardsStage.js";
-import { ItemCountFact } from "../showcases/dashboards/ItemCountFact.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcaseTabsPage } from "../showcases/layout/ShowcasePage.js";
 import { ANALYSIS_WORKBOOK_TITLE } from "../showcases/scenarios/analysis.js";
@@ -79,13 +73,7 @@ function AnalysisShowcase() {
           {
             id: "pivots",
             label: "Pivots and charts",
-            title: "Pivot it, chart it, then change the data",
             task: "A pivot table and its chart over two years of orders. Edit an order and both update. Drag fields in the field list to rearrange the pivot.",
-            facts: [
-              { label: "Orders", value: STORY_ORDER_ROWS.toLocaleString("en") },
-              { label: "Months", value: String(STORY_MONTHS) },
-              { label: "Pivots", value: "Revenue by month and region; Quarterly channel mix" },
-            ],
             stage: (
               <Island
                 component={AnalysisStage}
@@ -127,28 +115,12 @@ function AnalysisShowcase() {
           {
             id: "dashboards",
             label: "Dashboards",
-            title: "A dashboard that filters as one",
             task: (
               <>
                 Press a slicer and every card, chart and pivot on the dashboard follows. Move,
                 resize or add items; Undo takes back each change.
               </>
             ),
-            facts: [
-              { label: "Orders", value: DASHBOARD_ORDER_ROWS.toLocaleString("en") },
-              {
-                label: "Items",
-                value: (
-                  <Island
-                    component={ItemCountFact}
-                    hydrate="open"
-                    name="showcase-dashboards-items"
-                    props={{}}
-                  />
-                ),
-              },
-              { label: "Layout", value: "Twelve-column grid" },
-            ],
             stage: (
               <>
                 <Island
