@@ -269,6 +269,21 @@
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6660,
       "reason": "circular references: the engine's loops and a loaded formula's saved value"
+    },
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 2010,
+      "reason": "undo covers only the rows protection let a write change"
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1641,
+      "reason": "a transaction the protection policy changed is admitted again"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2288,
+      "reason": "mutationPolicy and setProtectionResolver describe retry-rows"
     }
   ]
 }

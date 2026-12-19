@@ -405,6 +405,7 @@ export type {
   PivotValueOp,
   PresenceOverlay,
   ProtectedRange,
+  ProtectionDecision,
   ProtectionRequest,
   ProtectionResolver,
   PowerQueryCodec,

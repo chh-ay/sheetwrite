@@ -521,8 +521,25 @@ export interface ProtectionRequest {
   commitReason: CommitReason;
 }
 
-/** Your callback that allows or denies a local edit to a protected range. It runs in the browser only. */
-export type ProtectionResolver = (request: ProtectionRequest) => "allow" | "deny";
+/**
+ * Your answer for one protected range:
+ *
+ * - `"allow"` lets the operation write the range.
+ * - `"deny"` refuses it.
+ * - `"retry-rows"` asks again for each row. Only a value write (`setBlock`,
+ *   `setRange`) or a clear (`clearRange`) can be retried. The store then sends
+ *   one request per row the write changes inside the range, with that row's
+ *   slice as `operation`, and treats any answer other than `"allow"` as
+ *   `"deny"`. It writes the rows that every protected range allows and reports
+ *   each run of denied rows. Under the `"atomic"` policy a denied row
+ *   refuses the whole transaction. For any other operation, or when another
+ *   range or a validation or pivot error refuses the operation,
+ *   `"retry-rows"` is `"deny"`.
+ */
+export type ProtectionDecision = "allow" | "deny" | "retry-rows";
+
+/** Your callback that decides local edits to a protected range. It runs in the browser only. */
+export type ProtectionResolver = (request: ProtectionRequest) => ProtectionDecision;
 
 /** Stable lifecycle rejection codes suitable for inline sheet-management UI. */
 export type SheetLifecycleIssueCode =
