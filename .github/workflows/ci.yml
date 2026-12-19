@@ -804,7 +804,7 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-timings.json
         run: |
           bun scripts/browser-shards.ts ${{ matrix.shard }}/${{ strategy.job-total }} test-results/browser-shard.txt
-          bun run test:browser --workers=2 --test-list test-results/browser-shard.txt --reporter=dot,github,json
+          bun run test:browser zz-diag-ready --project webkit --repeat-each=60 --workers=2 --reporter=list,json
       # `bun scripts/browser-shards.ts --record` reads these to refresh the times.
       - name: Upload test timings
         if: success() || failure()
