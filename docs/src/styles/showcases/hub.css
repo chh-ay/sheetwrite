@@ -19,7 +19,18 @@
 }
 
 .sw-hub {
-  --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-frame-max)) / 2);
+  /* Leave room for the heading and fit the 3:2 capture without letterboxing. */
+  --sw-hub-sheet-height: max(
+    var(--sw-showcase-grid-min),
+    100svh - var(--sw-header-height) - 2 * var(--sw-space-related) - var(--sw-space-12)
+  );
+  --sw-hub-width: calc(
+    var(--sw-hub-list-width) + var(--sw-space-group) + 1.5 * var(--sw-hub-sheet-height)
+  );
+  --sw-page-inset: max(
+    var(--sw-page-gutter),
+    (100% - min(var(--sw-frame-max), var(--sw-hub-width))) / 2
+  );
   display: grid;
   grid-template-columns: var(--sw-hub-list-width) minmax(0, 1fr);
   gap: var(--sw-space-group);
@@ -132,10 +143,9 @@
   position: sticky;
   top: calc(var(--sw-header-height) + var(--sw-space-related));
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sw-space-3);
-  height: calc(100svh - var(--sw-header-height) - 2 * var(--sw-space-related));
-  min-height: var(--sw-showcase-grid-min);
+  container-type: inline-size;
 }
 
 .sw-hub-preview__head {
@@ -163,9 +173,21 @@
   align-self: center;
 }
 
+@container (max-width: 52rem) {
+  .sw-hub-preview__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--sw-space-1);
+  }
+
+  .sw-hub-preview__head p {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}
+
 /* The sheet's frame: the page's one container. It is a link to the showcase,
    and what it holds takes no pointer of its own. */
 .sw-hub-preview__frame {
+  --sw-hub-scale: 1;
   position: relative;
   display: block;
   overflow: hidden;
@@ -174,21 +196,22 @@
   background: var(--sw-surface-1);
 }
 
-.sw-hub-preview__frame > :is(img, iframe) {
-  position: absolute;
-  inset: 0;
+/* The still's intrinsic aspect ratio sizes the link, even while it is hidden. */
+.sw-hub-preview__frame > img {
+  display: block;
   width: 100%;
-  height: 100%;
-  border: 0;
+  height: auto;
   pointer-events: none;
 }
 
-/* The picture of the sheet holds the frame until the live sheet has drawn:
-   whole, from the frame's top left, as the live sheet lies. */
-.sw-hub-preview__frame > img {
+.sw-hub-preview__frame > iframe {
+  position: absolute;
+  inset: 0;
   max-width: none;
-  object-fit: contain;
-  object-position: left top;
+  border: 0;
+  pointer-events: none;
+  transform-origin: top left;
+  transform: scale(var(--sw-hub-scale));
 }
 
 .sw-hub-preview[data-state="live"] .sw-hub-preview__frame > img {
@@ -201,8 +224,8 @@
   display: none;
 }
 
-/* A sheet on its way in is drawn under the one that shows, then takes its place. */
-.sw-hub-preview__frame > iframe[data-arriving] {
+/* Keep the still visible through the live sheet's initial layout passes. */
+.sw-hub-preview:not([data-state="live"]) .sw-hub-preview__frame > iframe {
   visibility: hidden;
 }
 
@@ -212,7 +235,7 @@
 @media (max-width: 63.999rem) {
   .sw-hub {
     grid-template-columns: minmax(0, 1fr);
-    padding-top: var(--sw-space-card);
+    padding: var(--sw-space-card) var(--sw-page-gutter) var(--sw-space-group);
   }
 
   .sw-hub-preview {
@@ -290,23 +313,5 @@
 @media (max-width: 39.99rem) {
   .sw-hub__group ul {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* A sheet that takes another's place fades in; with reduced motion it is
-   there at once. */
-@media (prefers-reduced-motion: no-preference) {
-  .sw-hub-preview__frame > iframe {
-    animation: sw-hub-sheet-in var(--sw-motion-fast) var(--sw-motion-standard);
-  }
-
-  .sw-hub-preview__frame > iframe[data-arriving] {
-    animation: none;
-  }
-}
-
-@keyframes sw-hub-sheet-in {
-  from {
-    opacity: 0;
   }
 }
