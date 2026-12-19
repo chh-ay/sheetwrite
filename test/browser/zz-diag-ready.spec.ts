@@ -49,27 +49,28 @@ const HOOKS = () => {
     note(`visibility ${document.visibilityState}`),
   );
   note(`visibility ${document.visibilityState}`);
-  new MutationObserver(() => {
-    if (
-      document.documentElement.dataset.hydrated !== undefined &&
-      !events.some((e) => e.endsWith("hydrated"))
-    )
-      note("hydrated");
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-hydrated"] });
-  new PerformanceObserver((list) => {
-    for (const entry of list.getEntries()) note(`paint ${entry.name}`);
-  }).observe({ type: "paint", buffered: true });
-  const original_timeout = window.setTimeout;
-  let timeouts = 0;
-  (window as unknown as { setTimeout: unknown }).setTimeout = function (
-    handler: TimerHandler,
-    delay?: number,
-    ...rest: unknown[]
-  ) {
-    timeouts += 1;
-    if (timeouts <= 5) note(`setTimeout ${delay ?? 0}`);
-    return original_timeout(handler, delay, ...rest);
-  };
+  // A timer every 50 ms: a gap in it is a busy main thread, frames missing
+  // while it ticks are the browser holding rendering back.
+  let last_tick = performance.now();
+  let ticks = 0;
+  const beat = window.setInterval(() => {
+    const now = performance.now();
+    ticks += 1;
+    if (now - last_tick > 250) note(`timer gap ${Math.round(now - last_tick)}`);
+    last_tick = now;
+    if (ticks % 20 === 0) note(`tick ${ticks}`);
+    if (ticks > 400) window.clearInterval(beat);
+  }, 50);
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries())
+        note(
+          `${entry.entryType} ${entry.name} ${Math.round(entry.startTime)}+${Math.round(entry.duration)}`,
+        );
+    }).observe({ entryTypes: ["longtask", "paint"] });
+  } catch (error) {
+    note(`no observer ${String(error).slice(0, 80)}`);
+  }
   const observer = new MutationObserver(() => {
     if (document.querySelector(".sheetwrite canvas") && !events.some((e) => e.endsWith("canvas")))
       note("canvas");
@@ -107,6 +108,10 @@ test("showcase readiness diagnostic @portability", async ({ page }) => {
       () => true,
       () => false,
     );
+  const marks = await page.evaluate(() => (window as unknown as { __diag: string[] }).__diag);
+  console.log(
+    `SUMMARY ${in_time} ${marks.filter((mark) => / frame [23]$| timer gap | longtask |readyState complete/u.test(mark)).join(" | ")}`,
+  );
   if (in_time) return;
   const late = await expect(narrow)
     .toBeEnabled({ timeout: 40_000 })
