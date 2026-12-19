@@ -50,7 +50,7 @@ type Release = PublishedRelease | UnreleasedRelease;
 const RELEASES: readonly Release[] = [
   {
     version: "0.8.1",
-    unreleased: true,
+    date: "2026-12-19",
     summary:
       "Circular references and text read as in Excel, six more Excel functions, a faster start, Node 26.15.1 for a security fix, and one spacing scale for the grid's UI.",
     highlights: [
