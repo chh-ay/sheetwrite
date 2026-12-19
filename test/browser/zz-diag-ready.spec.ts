@@ -11,7 +11,7 @@ const HOOKS = () => {
   for (const name of ["instantiate", "instantiateStreaming", "compile", "compileStreaming"]) {
     const original = wasm[name];
     if (typeof original !== "function") continue;
-    wasm[name] = function(...args: unknown[]) {
+    wasm[name] = function (...args: unknown[]) {
       note(`wasm.${name} start`);
       const result = original.apply(WebAssembly, args);
       result.then(
@@ -22,7 +22,7 @@ const HOOKS = () => {
     };
   }
   const original_fetch = window.fetch;
-  window.fetch = function(...args: Parameters<typeof fetch>) {
+  (window as unknown as { fetch: unknown }).fetch = function (...args: Parameters<typeof fetch>) {
     const url = String(args[0] instanceof Request ? args[0].url : args[0]).slice(-48);
     note(`fetch start ${url}`);
     const result = original_fetch.apply(window, args);
@@ -38,7 +38,8 @@ const HOOKS = () => {
   window.addEventListener("error", (event) => note(`error ${String(event.message).slice(0, 200)}`));
   document.addEventListener("readystatechange", () => note(`readyState ${document.readyState}`));
   const observer = new MutationObserver(() => {
-    if (document.querySelector(".sheetwrite canvas") && !events.some((e) => e.endsWith("canvas"))) note("canvas");
+    if (document.querySelector(".sheetwrite canvas") && !events.some((e) => e.endsWith("canvas")))
+      note("canvas");
   });
   observer.observe(document, { childList: true, subtree: true });
 };
@@ -49,11 +50,17 @@ test("showcase readiness diagnostic @portability", async ({ page }) => {
   const start = Date.now();
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning")
-      outside.push(`${Date.now() - start} console.${message.type()} ${message.text().slice(0, 200)}`);
+      outside.push(
+        `${Date.now() - start} console.${message.type()} ${message.text().slice(0, 200)}`,
+      );
   });
-  page.on("pageerror", (error) => outside.push(`${Date.now() - start} pageerror ${error.message.slice(0, 200)}`));
+  page.on("pageerror", (error) =>
+    outside.push(`${Date.now() - start} pageerror ${error.message.slice(0, 200)}`),
+  );
   page.on("requestfailed", (request) =>
-    outside.push(`${Date.now() - start} requestfailed ${request.url().slice(-60)} ${request.failure()?.errorText}`),
+    outside.push(
+      `${Date.now() - start} requestfailed ${request.url().slice(-60)} ${request.failure()?.errorText}`,
+    ),
   );
   page.on("crash", () => outside.push(`${Date.now() - start} crash`));
   await page.addInitScript(HOOKS);
@@ -87,10 +94,63 @@ test("showcase readiness diagnostic @portability", async ({ page }) => {
     slow: performance
       .getEntriesByType("resource")
       .filter((entry) => entry.duration > 1500)
-      .map((entry) => `${entry.name.slice(-48)} ${Math.round(entry.startTime)}+${Math.round(entry.duration)}`),
+      .map(
+        (entry) =>
+          `${entry.name.slice(-48)} ${Math.round(entry.startTime)}+${Math.round(entry.duration)}`,
+      ),
   }));
   console.log(
     `DIAG late=${late}\n${JSON.stringify(state, null, 1)}\nOUTSIDE\n${outside.join("\n")}\nEND`,
   );
   throw new Error(`Not ready in 5 s; ready after ${late} ms`);
+});
+
+test("formatting readiness diagnostic at 390 @portability", async ({ page }) => {
+  test.setTimeout(90_000);
+  const outside: string[] = [];
+  const start = Date.now();
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning")
+      outside.push(
+        `${Date.now() - start} console.${message.type()} ${message.text().slice(0, 200)}`,
+      );
+  });
+  page.on("pageerror", (error) =>
+    outside.push(`${Date.now() - start} pageerror ${error.message.slice(0, 200)}`),
+  );
+  await page.addInitScript(HOOKS);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/showcases/formatting/");
+  const published = await page
+    .waitForFunction(
+      () => {
+        if ("__sheetwriteFormattingGrid" in window) return true;
+        window.scrollBy(0, window.innerHeight / 2);
+        return false;
+      },
+      null,
+      { timeout: 40_000, polling: 250 },
+    )
+    .then(
+      () => Date.now() - start,
+      () => -1,
+    );
+  if (published >= 0 && published < 10_000) return;
+  const state = await page.evaluate(() => {
+    const host = document.querySelector(".sw-showcase__grid");
+    const box = host?.getBoundingClientRect();
+    return {
+      diag: (window as unknown as { __diag: string[] }).__diag,
+      scrollY,
+      innerHeight,
+      scrollHeight: document.documentElement.scrollHeight,
+      host: box ? { top: Math.round(box.top), height: Math.round(box.height) } : null,
+      canvas: document.querySelectorAll(".sheetwrite canvas").length,
+      main: document.querySelector("main")?.textContent?.replace(/\s+/gu, " ").slice(0, 1200),
+    };
+  });
+  console.log(
+    `DIAG formatting published=${published}\n${JSON.stringify(state, null, 1)}\nOUTSIDE\n${outside.join("\n")}\nEND`,
+  );
+  throw new Error(`Formatting not published in 10 s; at ${published} ms`);
 });
