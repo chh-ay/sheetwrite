@@ -155,7 +155,7 @@ To supply your own editor, see [Custom editors](/docs/features/grid/custom-edito
 
 ## Clipboard interoperability
 
-Copy and cut always produce injection-hardened TSV. Where the browser exposes `ClipboardItem`, they also write sanitized `text/html`, and where the browser keeps custom formats (Chromium), Sheetwrite's private `application/x-sheetwrite+json` payload. The HTML contains only escaped table markup, plain cell text, safe `data-sheetwrite-formula` attributes, a bounded style subset, and a random token on the table. No pasted HTML goes into the document.
+Copy and cut always produce TSV, with text exactly as the cells hold it. Where the browser exposes `ClipboardItem`, they also write sanitized `text/html`, and where the browser keeps custom formats (Chromium), Sheetwrite's private `application/x-sheetwrite+json` payload. The HTML contains only escaped table markup, plain cell text, safe `data-sheetwrite-formula` attributes, a bounded style subset, and a random token on the table. No pasted HTML goes into the document.
 
 As in Excel, a copy takes the rows hidden by hand (Hide Rows or a collapsed group) between the selected rows; the rows a filter hides stay out, and so do rows out of order under a view sort ([Copy visible cells only](https://support.microsoft.com/en-us/excel/copy-visible-cells-only)).
 
@@ -166,7 +166,7 @@ Other content pastes from the private payload, then sanitized HTML tables, then 
 - HTML parsing uses an inert `DOMParser` document. It accepts only cell text, safe formula attributes, and supported inline styles.
 - External formulas that contain control characters become text.
 - TSV handles quoted, multi-line fields, the same as Excel and Google Sheets.
-- External text that begins with `=`, `+`, `-`, `@`, tab, or CR gets a single-quote prefix, so it cannot become an executable formula.
+- External text that reads as a formula, such as `=SUM(A1)`, is stored as that text and never runs.
 
 `paste()` keeps supported formula and style data. `pasteValues()` writes resolved literals and drops formulas and styles on purpose.
 

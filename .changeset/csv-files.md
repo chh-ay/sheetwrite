@@ -15,6 +15,8 @@ CSV and TSV files open as workbooks and are written as streams, through the engi
 
 - `fromCsv(text, columns)` becomes `openCsv(text, { columns: ["text", "number"] })`. The first line is now the sheet's first row, not the column names.
 - `toCsv(sheet, store)` becomes `exportCsv(store, { sheet: sheet.id }).text()`, and `toTsv(range, store)` becomes `exportCsv(store, { range, delimiter: "\t" }).text()`. `toCsvStream` and `toTsvStream` become `.stream`. For the column names in the first row, pass them as `header`.
-- **Changed default:** text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written exactly as it is; 0.8.1 put a `'` before it. `exportCsv(store, { escapeFormulas: true })` brings that back. Use it when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. The report's `problems` counts these cells either way.
+- **Changed default:** text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written exactly as it is; 0.8.1 put a `'` before it. `exportCsv(store, { escapeFormulas: true })` brings that back. Use it when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. The report's `problems` counts the texts that start with `=`, `+`, `-` or `@` either way, and names the first ten.
+- **Changed default:** copied cells follow the same rule. Text such as `=1+1` reaches other apps exactly as it is, without the `'` that 0.8.1 put before it. For escaped text, use `exportCsv(store, { range, delimiter: "\t", escapeFormulas: true })`.
+- Pasted text from elsewhere that reads as a formula, such as `=SUM(A1)`, is stored as exactly that text and still never runs; 0.8.1 stored it with a `'` before it.
 - `grid.exportCsv()` returns a promise with what it wrote.
 - A file past a limit fails with a `SheetwriteError` whose `code` is `resource-limit`; `context` names the limit and the cell.

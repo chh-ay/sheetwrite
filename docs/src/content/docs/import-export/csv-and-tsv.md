@@ -74,7 +74,7 @@ By default, numbers, dates with a year, times, percentages, amounts, `TRUE` and 
 
 ## Problems
 
-Nothing is dropped or guessed without a word. Each entry of `problems` has a stable `code`, the first cell it concerns in `at`, a `count` when there are more, and a `hint`:
+Nothing is dropped or guessed without a word. Each entry of `problems` has a stable `code`, the first cell it concerns in `at`, and a `hint`. When there are more cells, `count` says how many and `places` names the first ten:
 
 | Code | Meaning |
 | --- | --- |
@@ -85,7 +85,7 @@ Nothing is dropped or guessed without a word. Each entry of `problems` has a sta
 | `unclosed-quote` | A quote that never closes, so its field holds the rest of the file. |
 | `uneven-row` | Rows with more or fewer fields than the first one. |
 | `long-text` | Texts longer than the 32,767 characters a cell in Excel holds. The cell keeps them whole. |
-| `formula-like-text` | Export: text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return. |
+| `formula-like-text` | Export: text that starts with `=`, `+`, `-` or `@`. With `escapeFormulas`, every text that got a `'`. |
 | `missing-character` | Export: characters the encoding lacks, written as `?`. |
 
 ## Write a file
@@ -120,7 +120,7 @@ If the workbook changes while the file is written, the export fails with the cod
 
 A spreadsheet app may run text such as `=1+1` as a formula when it opens the file. Set `escapeFormulas: true` when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. It puts `'` before text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so the file no longer holds the exact text. Numbers stay as they are, negative ones too.
 
-With or without the option, `problems` in the report has a `formula-like-text` entry with the number of these cells and the first one.
+With or without the option, `problems` in the report has a `formula-like-text` entry with the number of these cells and the first ten of them. Copying cells writes text exactly as it is too; for escaped text, export the range with `delimiter: "\t"` and `escapeFormulas: true`.
 
 ## Export, then import
 

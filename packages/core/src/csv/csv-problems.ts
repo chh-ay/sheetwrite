@@ -57,12 +57,12 @@ function problem(
   found: Occurrences,
   nameCell: NameCell,
 ): Problem {
-  const first = found.places[0];
-  const at = first && nameCell(first.row, first.column);
+  const places = found.places.flatMap(({ row, column }) => nameCell(row, column) ?? []);
+  const at = places[0];
   return {
     ...parts,
     ...(at === undefined ? {} : { at }),
-    ...(found.count > 1 ? { count: found.count } : {}),
+    ...(found.count > 1 ? { count: found.count, places } : {}),
   };
 }
 

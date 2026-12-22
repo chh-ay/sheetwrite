@@ -410,6 +410,24 @@ describe("exportCsv", () => {
     expect(problems).toMatchObject([{ code: "formula-like-text", at: "Data!B2" }]);
   });
 
+  it("lists the texts that a spreadsheet may run, not numbers, and every text it escaped", async () => {
+    using store = store_of([
+      ["=1+1", -5],
+      ["\ttab", "+49 30"],
+    ]);
+    const reported = async (options?: CsvWriteOptions) => {
+      const file = exportCsv(store, options);
+      await file.text();
+      return (await file.report).problems;
+    };
+    expect(await reported()).toMatchObject([
+      { at: "Data!A1", count: 2, places: ["Data!A1", "Data!B2"] },
+    ]);
+    expect(await reported({ escapeFormulas: true })).toMatchObject([
+      { count: 3, places: ["Data!A1", "Data!A2", "Data!B2"] },
+    ]);
+  });
+
   it("fails instead of mixing old and new cells when the workbook changes midway", async () => {
     using store = store_of(Array.from({ length: 200 }, () => ["x".repeat(1000)]));
     const file = exportCsv(store);

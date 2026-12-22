@@ -68,7 +68,7 @@ pub(crate) struct Export {
     formats: FindFormats,
     forms: Vec<NumberForm>,
     conventions: Conventions,
-    /// Places in the file of text that starts like a formula.
+    /// Places in the file of text that starts like a formula or was escaped.
     formula_like: Occurrences,
     place: Place,
     text: String,
@@ -204,12 +204,12 @@ impl Export {
     }
 
     fn push_text(&mut self, text: &str) {
-        let is_formula_like = starts_like_formula(text);
-        if is_formula_like {
+        let is_escaped = self.options.escape_formulas && text.starts_with(ESCAPED_STARTS);
+        if is_escaped || text.starts_with(FORMULA_STARTS) {
             self.formula_like.add(self.place);
         }
         self.place.column += 1;
-        if is_formula_like && self.options.escape_formulas {
+        if is_escaped {
             // Text after `'` never reads as anything else.
             self.text.clear();
             self.text.push('\'');
@@ -231,7 +231,6 @@ impl Export {
     }
 }
 
+const FORMULA_STARTS: [char; 4] = ['=', '+', '-', '@'];
 /// <https://owasp.org/www-community/attacks/CSV_Injection>
-fn starts_like_formula(text: &str) -> bool {
-    text.starts_with(['=', '+', '-', '@', '\t', '\r'])
-}
+const ESCAPED_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];

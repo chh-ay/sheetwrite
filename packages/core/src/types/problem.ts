@@ -21,6 +21,8 @@ export interface Problem {
   readonly at?: string;
   /** How many places have the problem, when there is more than one. */
   readonly count?: number;
+  /** With `count`, the first of these cells, ten at most; `at` is one of them. */
+  readonly places?: readonly string[];
   /** What is wrong, in one sentence. */
   readonly message: string;
   /** What to do about it. */

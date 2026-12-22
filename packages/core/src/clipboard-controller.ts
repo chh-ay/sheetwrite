@@ -11,7 +11,6 @@ import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell
 import {
   assertPasteBytes,
   countPasteRow,
-  neutralizeInjection,
   parseTsv,
   PasteTooLargeError,
   rowsToTsv,
@@ -367,13 +366,13 @@ function format_style(number_format: string): CellStyle {
 
 /**
  * Text from elsewhere read as typed input for the target column: a formula
- * lands as inert text, and in a `general` column a number gets the format
+ * is stored as its text and never runs, and in a `general` column a number gets the format
  * Excel's General gives it (`12%` in `0%`).
  */
 function parse_external_input(source: string, type: Sheet["columns"][number]["type"]): CellWrite {
   const parsed = parseCellEntry(source, type);
   const { value, numberFormat: number_format } = parsed;
-  if (value.kind === "formula") return { value: { kind: "literal", value: `'${value.src}` } };
+  if (value.kind === "formula") return { value: { kind: "literal", value: source } };
   // A paste reads many cells; the parsed entry is the write when it has no format.
   return number_format === undefined ? parsed : { value, style: format_style(number_format) };
 }
@@ -449,7 +448,7 @@ function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
               ? "TRUE"
               : "FALSE"
             : String(cell.resolved);
-      html += `<td${style_attr}>${escape_html(neutralizeInjection(text))}</td>`;
+      html += `<td${style_attr}>${escape_html(text)}</td>`;
     }
 
     html += "</tr>";

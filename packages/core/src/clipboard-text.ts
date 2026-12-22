@@ -46,22 +46,12 @@ export function countPasteRow(rows: number, columns: number, cells: number): num
   return total;
 }
 
-// Text beginning with `=`, `+`, `-`, `@`, tab or carriage return gets a leading
-// apostrophe wherever a copy hands text to another application, so
-// "=cmd|..." cannot run as a formula there.
-const INJECTION = /^[=+\-@\t\r]/;
-
-export function neutralizeInjection(value: string): string {
-  return INJECTION.test(value) ? `'${value}` : value;
-}
-
-/** The text of a copied block. */
+/** The text of a copied block; text cells are copied exactly as they are. */
 export function rowsToTsv(rows: readonly (readonly CellScalar[])[]): string {
   const lines = rows.map((row) => {
     const line = row
       .map((value) => {
-        if (typeof value !== "string") return cellScalarToText(value);
-        const text = neutralizeInjection(value);
+        const text = cellScalarToText(value);
         return /["\t\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
       })
       .join("\t");
