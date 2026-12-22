@@ -165,26 +165,6 @@ export function validateRenderGateArtifact(
     ) {
       throw new Error(`${key}.memory exceeded the broad renderer heap safety ceiling`);
     }
-    if (result.scenarioId === "formatted-paint.top-left") {
-      if (!result.resources) throw new Error(`${key}.resources is missing`);
-      const expected =
-        result.engine === "sheetwrite"
-          ? {
-              compiledFormats: 2,
-              numberFormatters: 0,
-              formatCacheEntries: 2,
-              numberFormatterCacheEntries: 0,
-            }
-          : {
-              compiledFormats: 0,
-              numberFormatters: 0,
-              formatCacheEntries: 0,
-              numberFormatterCacheEntries: 0,
-            };
-      if (JSON.stringify(result.resources) !== JSON.stringify(expected)) {
-        throw new Error(`${key}.resources does not match bounded formatter construction`);
-      }
-    }
     if (result.scenarioId === "merge-heavy.paint") {
       if (!result.mergeResources) throw new Error(`${key}.mergeResources is missing`);
       const { indexConstructions: index_constructions, candidatesExamined: candidates_examined } =

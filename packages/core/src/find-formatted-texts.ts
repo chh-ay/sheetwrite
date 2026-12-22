@@ -1,9 +1,9 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { formulaBarText } from "./cell-input.js";
-import { isGeneralCode } from "./general-format.js";
-import { formatNumberUncached } from "./number-format.js";
-import { numberLocale } from "./number-locales.js";
+import { isGeneralCode } from "./number-format-kind.js";
+import { NAMED_LOCALES, packedNumberLocale } from "./number-locales.js";
+import { formatNumber } from "./number-texts.js";
 import { hasWildcards } from "./search-replace.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SearchOptions } from "./types/grid.js";
@@ -97,25 +97,18 @@ export function numberFormatTable({ styles, columns }: FindSheetFormats): FindFo
     if (tag === undefined || tag === "en-US") continue;
     let index = tag_index.get(tag);
     if (index === undefined) {
-      const shown = numberLocale(tag);
-      locales.push(
-        tag,
-        shown.decimal,
-        shown.group,
-        shown.dateSeparator,
-        shown.shortDate,
-        shown.longTime,
-        shown.wholeDateShowsTime ? "1" : "",
-        ...shown.monthNames,
-        ...shown.monthAbbreviations,
-        ...shown.dayNames,
-        ...shown.dayAbbreviations,
-      );
+      locales.push(...packedNumberLocale(tag));
       index = tag_index.size + 1;
       tag_index.set(tag, index);
     }
     column_tags[col] = index;
   }
+  // A code such as `[$-407]mmmm` shows another locale's names.
+  if (codes.some((code) => code.includes("[$-"))) {
+    for (const tag of NAMED_LOCALES)
+      if (!tag_index.has(tag)) locales.push(...packedNumberLocale(tag));
+  }
+
   return {
     locales,
     codes,
@@ -139,9 +132,8 @@ export function formattedNumberText(
   look_in: FindLookIn,
 ): string | null {
   if (typeof value !== "number" || format === undefined || isGeneralCode(format)) return null;
-  // The shared text cache keeps what the grid shows; a pass over a column would push it out.
   return look_in === "values"
-    ? formatNumberUncached(value, format, locale)
+    ? formatNumber(value, format, locale)
     : formulaBarText(value, format, locale);
 }
 

@@ -1,0 +1,4 @@
+# For the tests of these scripts (`bun run test:tooling`). They run before the
+# engine is built, so they don't load the grid, as the root's setup does.
+[test]
+root = "."
