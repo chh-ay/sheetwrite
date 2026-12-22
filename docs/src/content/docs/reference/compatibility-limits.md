@@ -41,7 +41,7 @@ In Sheetwrite, notes, links and protected ranges always follow their cells, piec
 | A row is moved out of the middle of a protected range | The moved row is no longer protected | The moved row stays protected |
 | The cells that a link goes to move, or their sheet gets a new name | The link goes to the old address | The link goes to the same cells; when they are deleted, it is marked broken |
 
-Merged cells never come apart: an edit that would tear a merge is refused. Excel refuses some of these edits and unmerges the cells in others.
+An edit that would tear merged cells is refused, such as a cut or a sort of only some of them. Excel refuses some of these edits and unmerges the cells in others. Two moves take merged cells apart: a row or column that lands inside them, as in Excel, and someone else's move of only some of their rows or columns.
 
 ## Rendering, interaction, and paged data
 
