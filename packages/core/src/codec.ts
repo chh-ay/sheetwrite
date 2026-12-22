@@ -127,4 +127,13 @@ export {
   type XlsxRowRun,
   type XlsxValue,
 } from "./xlsx-cells.js";
+export {
+  type SpellFormula,
+  type XlsxCellToWrite,
+  XlsxFile,
+  type XlsxPart,
+  type XlsxRelationship,
+  type XlsxSheetParts,
+  type XlsxWorkbookParts,
+} from "./xlsx-file.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

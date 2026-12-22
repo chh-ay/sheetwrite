@@ -18,6 +18,7 @@ import {
   packTexts,
   type PivotOutput,
   type RangeSnapshot,
+  type XlsxExport,
 } from "@sheetwrite/wasm";
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
@@ -6029,6 +6030,33 @@ export class StoreDataEngine {
   /** Writes data rows in the order given; returns the bytes of text to take. */
   writeCsvRows(file: CsvExport, sheet: SheetId, rows: Uint32Array): number {
     return file.rows(this.wasm, this.sheets.handleOf(sheet), rows);
+  }
+
+  /** Each column with a style that a cell of it has, two numbers for each. */
+  xlsxColumnStyles(sheet: SheetId): Uint32Array {
+    return getEngine().xlsxColumnStyles(this.wasm, this.sheets.handleOf(sheet));
+  }
+
+  startXlsxSheet(
+    file: XlsxExport,
+    sheet: SheetId,
+    formats: Uint32Array,
+    merged: Uint32Array,
+    places: Uint32Array,
+    numbers: Float64Array,
+    texts: string[],
+  ): void {
+    const handle = this.sheets.handleOf(sheet);
+    file.startSheet(this.wasm, handle, formats, merged, places, numbers, texts);
+  }
+
+  /** Writes up to `count` more rows of the open sheet; false after the last one. */
+  writeXlsxRows(
+    file: XlsxExport,
+    count: number,
+    spell: ((formula: string) => string | undefined) | undefined,
+  ): boolean {
+    return file.rows(this.wasm, count, spell);
   }
 
   beginPageRequest(): void {
