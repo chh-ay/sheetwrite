@@ -4,12 +4,18 @@
 use super::{Input, Record};
 
 impl<T: Record> Record for Box<T> {
+    const CAN_BE_LEFT_OUT: bool = T::CAN_BE_LEFT_OUT;
+
     fn read(input: &mut Input<'_, '_>) -> Self {
         Self::new(T::read(input))
     }
 
     fn write(&self, out: &mut String) {
         T::write(self, out);
+    }
+
+    fn is_left_out(&self) -> bool {
+        T::is_left_out(self)
     }
 }
 
@@ -81,17 +87,18 @@ macro_rules! checked_list {
 }
 pub(crate) use checked_list;
 
-/// An object with exactly one of these members, which says what it is. The
+/// An object with exactly one of these members, which says what it is. As in
+/// every record, a member that is `null` counts as left out. The
 /// first variant stands in after a fault, so it must not hold the type itself.
 macro_rules! one_of {
     ($(#[$attribute:meta])* $choice:ident {
-        $first:ident($first_type:ty) = $first_name:literal
+        $(#[$first_attribute:meta])* $first:ident($first_type:ty) = $first_name:literal
         $(, $(#[$variant_attribute:meta])* $variant:ident($type:ty) = $name:literal)* $(,)?
     }) => {
         $(#[$attribute])*
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum $choice {
-            $first($first_type),
+            $(#[$first_attribute])* $first($first_type),
             $($(#[$variant_attribute])* $variant($type)),*
         }
 
@@ -115,8 +122,8 @@ macro_rules! one_of {
             fn write(&self, out: &mut String) {
                 let mut object = $crate::record::ObjectWriter::open(out);
                 match self {
-                    Self::$first(value) => object.field($first_name, value),
-                    $(Self::$variant(value) => object.field($name, value)),*
+                    Self::$first(value) => object.field_always($first_name, value),
+                    $(Self::$variant(value) => object.field_always($name, value)),*
                 }
 
                 object.close();

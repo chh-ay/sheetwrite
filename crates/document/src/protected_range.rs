@@ -1,8 +1,9 @@
 use crate::areas::Areas;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::record;
 use crate::short_text::ShortText;
+use crate::tabs::Tabs;
 
 record! {
     /// Cells that only some people may edit. The host decides who, by the
@@ -16,6 +17,10 @@ record! {
 }
 
 impl FollowsCells for ProtectedRange {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         // It protects a place on the sheet, whichever row a sort puts there.
         if moved.is_sort() {
