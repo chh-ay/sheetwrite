@@ -6,8 +6,8 @@
 //! argument (the IF and IFS conditions, the value IFERROR and IFNA test, the
 //! SWITCH expression and its cases, the CHOOSE index) is one value, the call
 //! still evaluates only the argument it takes, which can be an array or a
-//! range. When a selecting argument is an array, the call is lifted as in
-//! Excel: every argument broadcasts to the largest row and column count, an
+//! range. When a selecting argument is an array and none before it decides, the
+//! call is lifted as in Excel: every argument broadcasts to the largest row and column count, an
 //! argument with more than one but fewer rows or columns than that gives
 //! #N/A outside itself, and the scalar rule picks each element.
 
@@ -83,18 +83,39 @@ impl Branching {
 
     /// Whether a selecting argument is an array, so the call is lifted.
     fn lifts(self, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-        let is_array = |argument: &Ast| ast_produces_array(argument, shapes);
+        self.first_array(arguments, shapes).is_some()
+    }
+
+    /// The first selecting argument that is an array.
+    fn first_array(self, arguments: &[Ast], shapes: Shapes<'_>) -> Option<usize> {
+        let is_array = |&index: &usize| {
+            arguments
+                .get(index)
+                .is_some_and(|argument| ast_produces_array(argument, shapes))
+        };
         match self {
-            Self::If | Self::IfError | Self::IfNa | Self::Choose => {
-                arguments.first().is_some_and(is_array)
-            }
-            Self::Ifs => arguments.iter().step_by(2).any(is_array),
-            Self::Switch => {
-                let cases = arguments
-                    .get(1..switch_pairs_end(arguments.len()))
-                    .unwrap_or_default();
-                arguments.first().is_some_and(is_array) || cases.iter().step_by(2).any(is_array)
-            }
+            Self::If | Self::IfError | Self::IfNa | Self::Choose => Some(0).filter(is_array),
+            Self::Ifs => (0..arguments.len()).step_by(2).find(is_array),
+            Self::Switch => Some(0).filter(is_array).or_else(|| {
+                (1..switch_pairs_end(arguments.len()))
+                    .step_by(2)
+                    .find(is_array)
+            }),
+        }
+    }
+
+    /// What the selecting arguments before `first_array` decide: Excel goes
+    /// through them in order and spreads the call only when none of them
+    /// does.
+    fn decided_before(
+        self,
+        first_array: usize,
+        element: impl FnMut(usize) -> Value,
+    ) -> Option<Pick> {
+        match self {
+            Self::Ifs => first_true(first_array, element),
+            Self::Switch if first_array > 0 => first_equal(first_array, element),
+            Self::If | Self::IfError | Self::IfNa | Self::Switch | Self::Choose => None,
         }
     }
 
@@ -160,37 +181,47 @@ const fn switch_pairs_end(count: usize) -> usize {
 }
 
 /// IFS: the value after the first TRUE condition, #N/A when none is TRUE.
-fn pick_ifs(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
-    for condition in (0..count).step_by(2) {
-        match bool_from_value(&element(condition)) {
-            Ok(true) => return Pick::Argument(condition + 1),
-            Ok(false) => {}
-            Err(error) => return Pick::Value(Value::Error(error)),
-        }
-    }
-    Pick::Value(Value::Error(FormulaError::Na))
+fn pick_ifs(count: usize, element: impl FnMut(usize) -> Value) -> Pick {
+    first_true(count, element).unwrap_or(Pick::Value(Value::Error(FormulaError::Na)))
+}
+
+/// What the conditions of an IFS before argument `end` decide.
+fn first_true(end: usize, mut element: impl FnMut(usize) -> Value) -> Option<Pick> {
+    (0..end)
+        .step_by(2)
+        .find_map(|condition| match bool_from_value(&element(condition)) {
+            Ok(true) => Some(Pick::Argument(condition + 1)),
+            Ok(false) => None,
+            Err(error) => Some(Pick::Value(Value::Error(error))),
+        })
 }
 
 /// SWITCH: the result after the first case equal to the expression, else
 /// the default, else #N/A.
-fn pick_switch(count: usize, mut element: impl FnMut(usize) -> Value) -> Pick {
-    let expression = element(0);
-    if let Value::Error(error) = expression {
-        return Pick::Value(Value::Error(error));
-    }
+fn pick_switch(count: usize, element: impl FnMut(usize) -> Value) -> Pick {
     let pairs_end = switch_pairs_end(count);
-    for case in (1..pairs_end).step_by(2) {
-        match compare_values(&expression, &element(case)) {
-            Ok(Ordering::Equal) => return Pick::Argument(case + 1),
-            Ok(Ordering::Less | Ordering::Greater) => {}
-            Err(error) => return Pick::Value(Value::Error(error)),
-        }
-    }
-    if pairs_end < count {
+    first_equal(pairs_end, element).unwrap_or(if pairs_end < count {
         Pick::Argument(pairs_end)
     } else {
         Pick::Value(Value::Error(FormulaError::Na))
+    })
+}
+
+/// What the expression of a SWITCH and its cases before argument `end`
+/// decide.
+fn first_equal(end: usize, mut element: impl FnMut(usize) -> Value) -> Option<Pick> {
+    let expression = element(0);
+    if let Value::Error(error) = expression {
+        return Some(Pick::Value(Value::Error(error)));
     }
+
+    (1..end)
+        .step_by(2)
+        .find_map(|case| match compare_values(&expression, &element(case)) {
+            Ok(Ordering::Equal) => Some(Pick::Argument(case + 1)),
+            Ok(Ordering::Less | Ordering::Greater) => None,
+            Err(error) => Some(Pick::Value(Value::Error(error))),
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -276,19 +307,30 @@ impl CellStore {
         if !kind.takes(arguments.len()) {
             return Err(FormulaError::Value);
         }
-        if kind.lifts(arguments, pass.shapes(self.name_scope(sheet))) {
-            let lifted = LiftedCall {
-                kind,
-                args: arguments,
-                sheet,
-                depth,
-            };
-            return self.eval_lifted_branches(lifted, pass);
-        }
-
-        let picked = kind.pick(arguments, |index| {
-            self.eval_ast(&arguments[index], sheet, pass, depth + 1)
-        });
+        let first_array = kind.first_array(arguments, pass.shapes(self.name_scope(sheet)));
+        let mut element = |index: usize| self.eval_ast(&arguments[index], sheet, pass, depth + 1);
+        let picked = match first_array {
+            Some(array) => match kind.decided_before(array, &mut element) {
+                Some(decided) => decided,
+                None => {
+                    // The conditions of an IFS that were FALSE are done with,
+                    // their results too; a SWITCH keeps the size of all.
+                    let rest = if matches!(kind, Branching::Ifs) {
+                        &arguments[array..]
+                    } else {
+                        arguments
+                    };
+                    let lifted = LiftedCall {
+                        kind,
+                        args: rest,
+                        sheet,
+                        depth,
+                    };
+                    return self.eval_lifted_branches(lifted, pass);
+                }
+            },
+            None => kind.pick(arguments, element),
+        };
         let value = match picked {
             Pick::Argument(index) => {
                 match self.branch_operand(&arguments[index], sheet, pass, depth) {
@@ -311,8 +353,11 @@ impl CellStore {
             return SizeBound::UNKNOWN;
         };
 
-        if kind.lifts(arguments, Shapes::top(self.name_scope(sheet))) {
-            return self.broadcast_bound(arguments, sheet);
+        match kind.first_array(arguments, Shapes::top(self.name_scope(sheet))) {
+            Some(0) => return self.broadcast_bound(arguments, sheet),
+            // An argument before the array can decide alone.
+            Some(_) => return self.broadcast_bound(arguments, sheet).or_smaller(),
+            None => {}
         }
 
         let returned = arguments

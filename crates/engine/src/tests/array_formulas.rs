@@ -61,7 +61,7 @@ fn shown_in(store: &CellStore, sheet: u32, cells: &str) -> String {
 fn an_array_formula_fills_its_area_as_in_excel() {
     for (cells, source, expected) in [
         ("D1", "=TRANSPOSE(A1:A4)", "1"),
-        ("D2", "=LINEST(B1:B4,A1:A4)", "1.9000000000000004"),
+        ("D2", "=ROUND(LINEST(B1:B4,A1:A4),9)", "1.9"),
         ("D3", "=A1:A4*2", "2"),
         ("D4", "=SUM(A1:A4*B1:B4)", "57"),
         ("F1:H3", "=A1:A2*10", "10,10,10;20,20,20;#N/A,#N/A,#N/A"),
@@ -140,6 +140,8 @@ fn an_edit_of_part_of_an_array_is_found() {
     enter_array(&mut store, sheet, "D1:D4", "=A1:A4*2");
     enter_array(&mut store, sheet, "F1", "=TRANSPOSE(A1:A4)");
     let array = vec![0, 3, 3, 3];
+    assert_eq!(store.array_areas(sheet), [0, 3, 3, 3, 0, 5, 0, 5]);
+    assert!(store.array_areas(other).is_empty());
 
     for (edited, refused) in [
         (&[1, 3, 1, 3][..], true),

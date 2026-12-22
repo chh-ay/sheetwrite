@@ -45,6 +45,17 @@ impl CellStore {
         true
     }
 
+    /// The array formulas of `sheet` that were entered with Ctrl+Shift+Enter:
+    /// the first row, first column, last row and last column of each.
+    pub fn array_areas(&self, sheet: u32) -> Vec<u32> {
+        let handle = SheetHandle::from_raw(sheet);
+        self.formula_slots
+            .arrays()
+            .filter_map(|id| self.array_on(handle, id))
+            .flat_map(corners_of)
+            .collect()
+    }
+
     /// The array over several cells that an edit of the areas `edited` would
     /// change only in part, which Excel refuses. Each area is its first row,
     /// first column, last row and last column, and so is the answer; it is
@@ -58,15 +69,8 @@ impl CellStore {
             .formula_slots
             .arrays()
             .filter_map(|id| self.array_on(handle, id));
-        partly_edited_array(arrays, &edited_areas).map_or_else(Vec::new, |array| {
-            let (first, last) = (array.first(), array.last());
-            vec![
-                first.row.index(),
-                first.col.index(),
-                last.row.index(),
-                last.col.index(),
-            ]
-        })
+        partly_edited_array(arrays, &edited_areas)
+            .map_or_else(Vec::new, |array| corners_of(array).to_vec())
     }
 
     /// The cells the array formula `id` fills, when it is on `sheet`.
@@ -84,6 +88,16 @@ impl CellStore {
             at.column + size.columns - 1,
         ])
     }
+}
+
+fn corners_of(area: Area) -> [u32; 4] {
+    let (first, last) = (area.first(), area.last());
+    [
+        first.row.index(),
+        first.col.index(),
+        last.row.index(),
+        last.col.index(),
+    ]
 }
 
 fn area([first_row, first_column, last_row, last_column]: [u32; 4]) -> Option<Area> {

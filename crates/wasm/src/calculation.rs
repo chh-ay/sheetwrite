@@ -154,6 +154,16 @@ impl CellStore {
         self.0.set_array_area(sheet, row, column, rows, columns)
     }
 
+    /// The sheet's array formulas that were entered with Ctrl+Shift+Enter (`setArrayArea`).
+    #[wasm_bindgen(
+        js_name = arrayAreas,
+        return_description = "First row, first column, last row and last column of each; empty on most sheets."
+    )]
+    #[must_use]
+    pub fn array_areas(&self, sheet: u32) -> Vec<u32> {
+        self.0.array_areas(sheet)
+    }
+
     /// Find an array formula over several cells that an edit would change only in part, which Excel
     /// refuses.
     #[wasm_bindgen(

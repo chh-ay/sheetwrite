@@ -4,7 +4,7 @@
 
 use super::{add_edit, edited, Edit, TokenView};
 use crate::calc::{lookup_func, parse, value_args, Ast, Func, TableColumns, Tok};
-use crate::eval::{ast_produces_array, Shapes};
+use crate::eval::{ast_produces_array, expand_let_reachable_ast, Shapes};
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a
 /// formula without dynamic-array metadata: the value, reference and array
@@ -188,6 +188,9 @@ fn stands_for_many(ast: &Ast, shapes: Shapes<'_>) -> bool {
                 || !matches!(reference.brackets.columns, TableColumns::One(_))
         }
         Ast::Array(array) => array.values.len() > 1,
+        // A LET is what its last argument gives, not what its names hold.
+        Ast::Func(Func::Let, ..) => expand_let_reachable_ast(ast)
+            .map_or(true, |expanded| stands_for_many(&expanded, shapes)),
         _ => ast_produces_array(ast, shapes),
     }
 }
@@ -238,6 +241,7 @@ impl LegacyReading {
                 implicit: Vec::new(),
                 explicit: Vec::new(),
             },
+            bound_names: Vec::new(),
         };
         walk.expression(0, view.tokens.len(), Position::Value)?;
         Some(walk.reading)
@@ -284,6 +288,10 @@ struct LegacyWalk<'a, 'n> {
     source: &'a str,
     shapes: Shapes<'n>,
     reading: LegacyReading,
+    /// The names that the LETs and LAMBDAs around this place define. Excel
+    /// reduces each to one value where a function or operator takes one, as
+    /// `LAMBDA(a,v,@a+@v)` shows.
+    bound_names: Vec<String>,
 }
 
 impl LegacyWalk<'_, '_> {
@@ -413,10 +421,29 @@ impl LegacyWalk<'_, '_> {
     ) -> Option<()> {
         let func = lookup_func(name);
         let arguments = self.view.arguments(start + 2, end - 1)?;
+        let names_outside = self.bound_names.len();
         for (index, &(first, last)) in arguments.iter().enumerate() {
+            let defines_name = match name {
+                "LAMBDA" => index + 1 < arguments.len(),
+                "LET" => index % 2 == 0 && index + 1 < arguments.len(),
+                _ => false,
+            };
+            if defines_name {
+                self.bound_names.extend(self.written_name(first, last));
+                continue;
+            }
             self.expression(first, last, argument_position(name, func, index, position))?;
         }
+        self.bound_names.truncate(names_outside);
         Some(())
+    }
+
+    /// The name that the tokens from `start` to `end` are, in upper case.
+    fn written_name(&self, start: usize, end: usize) -> Option<String> {
+        match self.view.tok(start) {
+            Some(Tok::Ident(name, false)) if end == start + 1 => Some(name.to_uppercase()),
+            _ => None,
+        }
     }
 
     fn is_intersected(&self, start: usize, end: usize, position: Position) -> bool {
@@ -461,7 +488,8 @@ impl LegacyWalk<'_, '_> {
                 return true;
             }
         }
-        self.reads_many(start, end)
+        let is_bound = |name: String| self.bound_names.contains(&name);
+        self.written_name(start, end).is_some_and(is_bound) || self.reads_many(start, end)
     }
 
     /// Whether the operand from `start` to `end`, with the `@` recorded

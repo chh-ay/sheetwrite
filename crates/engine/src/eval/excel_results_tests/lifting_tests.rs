@@ -97,9 +97,71 @@ const BRANCH_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ),
 ];
 
+/// Recorded in Excel 16.0.20625: IFS and SWITCH go through their conditions in
+/// order, so one that decides before the first array decides for the call.
+const BRANCH_ORDER_RESULTS: &[(&str, usize, &[&str])] = &[
+    ("=IFS(TRUE,1,{TRUE,FALSE},3)", 1, &["1"]),
+    ("=COLUMNS(IFS(TRUE,1,{TRUE,FALSE},3))", 1, &["1"]),
+    ("=IFS(FALSE,{1,2,3},{TRUE,FALSE},5)", 2, &["5", "#N/A"]),
+    ("=IFS(FALSE,{1,2,3},{TRUE,FALSE},5,TRUE,0)", 2, &["5", "0"]),
+    ("=IFS(TRUE,{1,2,3},{TRUE,FALSE},5)", 3, &["1", "2", "3"]),
+    ("=IFS(NA(),1,{TRUE,FALSE},3)", 1, &["#N/A"]),
+    ("=IFS({TRUE,FALSE},1,TRUE,{7,8,9})", 3, &["1", "8", "#N/A"]),
+    ("=IFS({TRUE,FALSE},1,NA(),2)", 2, &["1", "#N/A"]),
+    (
+        "=IFS({FALSE,FALSE},1,TRUE,{7;8;9})",
+        2,
+        &["7", "7", "8", "8", "9", "9"],
+    ),
+    (
+        "=IFS({TRUE,FALSE},1,FALSE,{7,8,9},TRUE,4)",
+        3,
+        &["1", "4", "#N/A"],
+    ),
+    ("=IFS({TRUE,TRUE},1,TRUE,{7,8,9})", 3, &["1", "1", "#N/A"]),
+    ("=IFS({FALSE,TRUE},{1,2,3},TRUE,4)", 3, &["4", "2", "#N/A"]),
+    ("=SWITCH(1,1,\"a\",{2,1},\"c\",\"e\")", 1, &["a"]),
+    (
+        "=SWITCH(1,1,{\"a\",\"b\",\"c\"},{2,1},\"c\",\"e\")",
+        3,
+        &["a", "b", "c"],
+    ),
+    (
+        "=SWITCH(1,2,{\"a\",\"b\",\"c\"},{2,1},\"c\",\"e\")",
+        3,
+        &["e", "c", "#N/A"],
+    ),
+    ("=SWITCH(NA(),1,\"a\",{2,1},\"c\",\"e\")", 1, &["#N/A"]),
+    ("=SWITCH(1,NA(),\"a\",{2,1},\"c\",\"e\")", 1, &["#N/A"]),
+    (
+        "=SWITCH({1,2},1,\"a\",2,{\"x\",\"y\",\"z\"},\"e\")",
+        3,
+        &["a", "y", "#N/A"],
+    ),
+    (
+        "=SWITCH({1,1},1,\"a\",2,{\"x\",\"y\",\"z\"},\"e\")",
+        3,
+        &["a", "a", "#N/A"],
+    ),
+    ("=IF({TRUE,TRUE},1,{7,8,9})", 3, &["1", "1", "#N/A"]),
+    ("=IF({TRUE,FALSE},1,{7,8,9})", 3, &["1", "8", "#N/A"]),
+    ("=CHOOSE({1,1},1,{7,8,9})", 3, &["1", "1", "#N/A"]),
+    ("=IFS(Data!A1:A2>1,1,TRUE,2)", 1, &["2", "1"]),
+    ("=IFS(TRUE,1,Data!A1:A2>1,2)", 1, &["1"]),
+    ("=IFS(Data!A3=1,1,Data!A1:A2>1,2,TRUE,3)", 1, &["3", "2"]),
+    ("=IFERROR(1,{7,8,9})", 1, &["1"]),
+    ("=IFERROR(NA(),{7,8,9})", 3, &["7", "8", "9"]),
+    ("=IFERROR({1,2},{7,8,9})", 3, &["1", "2", "9"]),
+];
+
 #[test]
 fn branch_functions_take_array_arguments_element_by_element() {
     assert_spills(BRANCH_FUNCTION_RESULTS);
+}
+
+#[test]
+fn a_condition_before_the_first_array_decides_alone() {
+    assert_spills(BRANCH_ORDER_RESULTS);
 }
 
 /// for each element and returns an array of that shape. Every argument

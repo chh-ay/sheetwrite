@@ -336,8 +336,7 @@ struct ReferenceUsers {
     tables: TableUsers,
     /// The formulas that call GETPIVOTDATA.
     pivot_readers: FormulaBits,
-    /// The array formulas entered with Ctrl+Shift+Enter over several cells,
-    /// which an edit has to change whole.
+    /// The array formulas entered with Ctrl+Shift+Enter.
     arrays: FormulaBits,
 }
 
@@ -465,10 +464,8 @@ impl FormulaStore {
             .filter(|entry| entry.uses_tables())
             .and_then(|entry| entry.ast.as_ref());
         let pivot_reader = stored.is_some_and(FormulaEntry::calls_pivot_data);
-        let fills_cells = stored
-            .and_then(FormulaEntry::array_size)
-            .is_some_and(|size| size.rows > 1 || size.columns > 1);
-        let is_found_elsewhere = missing || table_tree.is_some() || pivot_reader || fills_cells;
+        let is_array = stored.is_some_and(|entry| entry.array_size().is_some());
+        let is_found_elsewhere = missing || table_tree.is_some() || pivot_reader || is_array;
         if !is_found_elsewhere && self.references.is_none() {
             return;
         }
@@ -496,7 +493,7 @@ impl FormulaStore {
         } else {
             // Never a pivot reader: nothing to release.
         }
-        if fills_cells {
+        if is_array {
             index.arrays.insert(id);
         } else if index.arrays.remove(id) {
             index.arrays.release_if_empty();
@@ -521,7 +518,7 @@ impl FormulaStore {
             .collect()
     }
 
-    /// The array formulas entered with Ctrl+Shift+Enter over several cells.
+    /// The array formulas entered with Ctrl+Shift+Enter.
     pub(crate) fn arrays(&self) -> impl Iterator<Item = FormulaId> + '_ {
         self.references.iter().flat_map(|index| index.arrays.ids())
     }
