@@ -57,6 +57,7 @@ import {
   checkReadSnapshot,
   emitWarning,
   validateReadSnapshot,
+  warnRepairs,
   type XlsxCodecContext,
 } from "./resources.js";
 import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
@@ -367,6 +368,8 @@ export async function readWorkbook(
   const { snapshot } = await assemble_workbook(data, context, readOptions, "snapshot");
   const checked = validateReadSnapshot(snapshot, context);
   if (!checked.ok) throw invalid_import(checked.errors);
+
+  warnRepairs(checked.repairs, snapshot, context);
   return checked.value;
 }
 
@@ -383,10 +386,13 @@ export async function readCheckedWorkbook(
   const { snapshot, cells } = await assemble_workbook(data, context, {}, "store");
   return () => {
     const read = checkReadSnapshot(snapshot, context, cells);
-    if (read.ok) return read.checked;
+    if (!read.ok) {
+      cells?.cells.dispose();
+      throw invalid_import(read.errors);
+    }
 
-    cells?.cells.dispose();
-    throw invalid_import(read.errors);
+    warnRepairs(read.repairs, snapshot, context);
+    return read.checked;
   };
 }
 

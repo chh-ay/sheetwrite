@@ -45,6 +45,8 @@ choice! {
         NotChecked = "not-checked",
         FileExists = "file-exists",
         FileChanged = "file-changed",
+        /// Someone else has edited since the revision that the caller expects.
+        WorkbookChanged = "workbook-changed",
         /// The value was refused, or left out.
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
@@ -82,6 +84,7 @@ impl ProblemCode {
             | Self::NoRoom
             | Self::FileExists
             | Self::FileChanged
+            | Self::WorkbookChanged
             | Self::Validation => ProblemSeverity::Error,
             Self::CircularReference
             | Self::SavedResultDiffers
@@ -135,6 +138,7 @@ impl ProblemCode {
             Self::NotChecked => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
+            Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
         }

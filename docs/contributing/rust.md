@@ -75,7 +75,9 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   in a sibling `tests.rs` or `<module>_tests.rs`, and a test file may not pass
   1,000 lines. A module with two or more `x_*.rs` parts beside `x.rs` moves
   into an `x/` folder, and each `pub use` re-exports one item, so `mod` and
-  `pub use` lists read one sorted item per line. The files that broke these
+  `pub use` lists read one sorted item per line. A function of 25 or more lines
+  has a blank line between its steps, unless its body is a single expression.
+  The files that broke these
   rules when they were adopted are listed in
   `scripts/rust-shape-exceptions.json`. Its entries only shrink: `--update`
   lowers a ceiling or drops an entry, never adds or raises one, and a pull

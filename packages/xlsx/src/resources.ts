@@ -281,6 +281,26 @@ export function checkReadSnapshot(
   return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context), cells);
 }
 
+/**
+ * Warn about each part of `snapshot` that its validation corrected or left out,
+ * so that nothing goes missing silently.
+ */
+export function warnRepairs(
+  repairs: readonly { readonly path: string; readonly message: string }[] | undefined,
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): void {
+  for (const { path, message } of repairs ?? []) {
+    const index = /^sheets\[(\d+)\]/.exec(path)?.[1];
+    const sheet = index === undefined ? undefined : snapshot.sheets[Number(index)];
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message,
+      ...(sheet ? { sheet: sheet.name } : {}),
+    });
+  }
+}
+
 /** Report a fidelity warning. Warnings after the first `MAX_WARNINGS` are not reported. */
 export function emitWarning(context: XlsxCodecContext, warning: XlsxWorkbookWarning): void {
   if (context.warningCount >= MAX_WARNINGS) return;

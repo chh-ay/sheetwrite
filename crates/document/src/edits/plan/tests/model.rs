@@ -401,7 +401,7 @@ impl EditedWorkbook for Model {
 
         let is_hit = |cells: &Area| areas.iter().any(|area| cells.intersects(*area));
         if let Some(pivot) = self.pivot.filter(is_hit) {
-            let id = ObjectId::new("p1").unwrap();
+            let id = ObjectId::new("p1");
             return Some(CalculatedCells::Pivot { id, area: pivot });
         }
 

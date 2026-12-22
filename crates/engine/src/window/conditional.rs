@@ -139,7 +139,6 @@ impl<'a> WindowRules<'a> {
             results,
             row_holds,
         } = self;
-        let (row, column) = target;
         let kind = cells.kind(slot);
         for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
             if !rule.covers(target) {
@@ -148,13 +147,7 @@ impl<'a> WindowRules<'a> {
             let (pred, anchor) = rule.pred_and_anchor();
             let hit = match pred {
                 CondPred::Formula(formula) => {
-                    let cell = CoveredCell {
-                        target,
-                        shift: (
-                            i64::from(row) - i64::from(anchor.0),
-                            i64::from(column) - i64::from(anchor.1),
-                        ),
-                    };
+                    let cell = CoveredCell::new(target, anchor);
                     // A rule that holds alike across a row is evaluated once
                     // per row.
                     let holds = known

@@ -46,7 +46,12 @@ pub fn used_size(
     };
 
     let cells = &data.cells;
-    let is_filled = |column: usize| cells.filled_rows(column, 0).next().is_some();
+    let is_filled = |column: usize| {
+        cells
+            .filled_rows(column, 0..cells.row_count())
+            .next()
+            .is_some()
+    };
     let filled = columns
         .iter()
         .map(|&column| usize_from_u32(column))
@@ -55,7 +60,9 @@ pub fn used_size(
 
     let Some(order) = rows else {
         return filled.fold((0, 0), |(used_rows, _), (index, column)| {
-            let last_row = cells.filled_rows(column, used_rows).last();
+            let last_row = cells
+                .filled_rows(column, used_rows..cells.row_count())
+                .last();
             (last_row.map_or(used_rows, |row| row + 1), index + 1)
         });
     };

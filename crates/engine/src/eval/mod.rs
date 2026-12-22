@@ -25,7 +25,7 @@ mod lookup;
 #[cfg(test)]
 mod lookup_rule_tests;
 mod math;
-mod matrix;
+pub(crate) mod matrix;
 pub(crate) mod not_loaded;
 pub(crate) mod number_format;
 #[cfg(test)]
@@ -83,7 +83,7 @@ use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::{key96, sort_by_key96};
-use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
+use crate::spill::{SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -585,7 +585,7 @@ impl CellStore {
         if !pass.results.is_settled(id) {
             return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
         }
-        if self.iteration.is_some() && pass.results.unfinished.is_run_complete() {
+        if self.circular.is_iterating() && pass.results.unfinished.is_run_complete() {
             iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
         }
         // This pass wrote the whole result, errors included, to the

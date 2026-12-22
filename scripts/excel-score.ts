@@ -5,7 +5,13 @@ import { parseArgs } from "node:util";
 
 import { engineFingerprint } from "./engine-compare/fingerprint.js";
 import { inputHashes, readRecordings, type RecordedRow } from "./engine-compare/recordings.js";
-import { isWorse, OUTCOMES, type RowScore, scoreBuild } from "./engine-compare/score.js";
+import {
+  isWorse,
+  OUTCOMES,
+  type RowScore,
+  SCORE_RULES,
+  scoreBuild,
+} from "./engine-compare/score.js";
 
 /**
  * Scores a build of the engine against recorded Excel results: formulas and
@@ -42,6 +48,8 @@ if (recordings === undefined || builds.length < 1 || builds.length > 2) {
 
 /** What score.json holds: each row with its score by every engine, in the order of `engines`. */
 interface ScoreFile {
+  /** The version of the rules the scores were made with. */
+  rules: number;
   engines: string[];
   rows: {
     id: string;
@@ -59,7 +67,12 @@ const rows = cases.flatMap((made) => made.rows);
 const inputs = inputHashes(cases);
 const known: ScoreFile = options.known
   ? await Bun.file(options.known).json()
-  : { engines: [], rows: [] };
+  : { rules: SCORE_RULES, engines: [], rows: [] };
+
+if (known.rules !== SCORE_RULES) {
+  console.log("The known scores were made with other rules, so every row is scored again.");
+  known.engines = [];
+}
 
 /** The known scores of the engine with this fingerprint, for the rows that are still the same. */
 function known_scores(fingerprint: string): Map<string, RowScore> {
@@ -193,6 +206,7 @@ const report = [
 await mkdir(options.out, { recursive: true });
 await Bun.write(join(options.out, "score.md"), report.join("\n"));
 const file: ScoreFile = {
+  rules: SCORE_RULES,
   engines: scored.map(({ fingerprint }) => fingerprint),
   rows: rows.map((row) => ({
     id: row.id,

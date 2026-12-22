@@ -5,7 +5,8 @@ use std::io::Cursor;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_engine::files::xlsx::{
-    FoundValue, ImportError, ImportOptions, Limits, LoadProblem, LoadedWorkbook, ProblemKind,
+    FoundValue, ImportError, ImportOptions, Limits, LoadProblem, LoadRefusal, LoadedWorkbook,
+    ProblemKind,
 };
 use wasm_bindgen::prelude::*;
 
@@ -15,7 +16,13 @@ use crate::javascript::javascript_error;
 fn failure(error: ImportError) -> JsError {
     javascript_error(match error {
         ImportError::File(fault) => format!("file {fault}"),
-        ImportError::Sheet(name, refusal) => format!("sheet {refusal:?} {name}"),
+        ImportError::Sheet(name, refusal) => {
+            let reason = match refusal {
+                LoadRefusal::TooManyCells { .. } => "TooManyCells",
+                LoadRefusal::OutOfMemory => "OutOfMemory",
+            };
+            format!("sheet {reason} {name}")
+        }
         ImportError::Store(reason) => format!("store {reason}"),
     })
 }
