@@ -2,7 +2,7 @@ use sheetwrite_xlsx::DefinedName;
 
 use super::linked_workbooks::LinkedWorkbooks;
 use super::LoadProblem;
-use crate::calc::{parse, Ast, RangeFlags, RefFlags};
+use crate::calc::{parse, Ast, NameId, RangeFlags, RefFlags};
 use crate::convert::usize_from_u32;
 use crate::formula_xlsx::formula_from_file;
 use crate::sheet_handle::SheetHandle;
@@ -44,15 +44,15 @@ fn is_query_name(name: &str) -> bool {
         })
 }
 
-/// Inserts the names, and returns the keys to bind them by.
+/// Inserts the names, and returns those to bind.
 pub(super) fn attach(
     names: &[DefinedName],
     store: &mut CellStore,
     sheets: &[SheetHandle],
     links: &LinkedWorkbooks,
     problems: &mut Vec<LoadProblem>,
-) -> Vec<String> {
-    let mut keys = Vec::with_capacity(names.len());
+) -> Vec<NameId> {
+    let mut ids = Vec::with_capacity(names.len());
     for name in names {
         let inserted = match read_name(name) {
             Reading::Name(shown) => insert(shown, name, store, sheets, links),
@@ -60,12 +60,12 @@ pub(super) fn attach(
             Reading::Unsupported => None,
         };
         match inserted {
-            Some(key) => keys.push(key),
+            Some(id) => ids.push(id),
             None => problems.push(LoadProblem::Name(name.name.clone())),
         }
     }
 
-    keys
+    ids
 }
 
 fn insert(
@@ -74,7 +74,7 @@ fn insert(
     store: &mut CellStore,
     sheets: &[SheetHandle],
     links: &LinkedWorkbooks,
-) -> Option<String> {
+) -> Option<NameId> {
     let scope = match name.sheet {
         None => -1,
         Some(index) => sheets.get(index)?.raw().cast_signed(),
@@ -85,9 +85,9 @@ fn insert(
         // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
         // larger.
         let handle = store.sheet_called(&sheet);
-        let key = handle.and_then(|on| store.insert_named_range(shown, scope, on, corners));
-        if key.is_some() {
-            return key;
+        let id = handle.and_then(|on| store.insert_named_range(shown, scope, on, corners));
+        if id.is_some() {
+            return id;
         }
     }
 

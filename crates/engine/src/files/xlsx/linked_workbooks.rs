@@ -6,7 +6,7 @@ use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 use super::names::{fixed_range, FixedRange};
 use super::sheet_size::SheetSize;
 use super::{cell_values, ImportError, LoadProblem};
-use crate::calc::parse;
+use crate::calc::{parse, NameId};
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
@@ -85,22 +85,22 @@ impl LinkedWorkbooks {
         }
     }
 
-    /// Adds the saved cells and inserts the names, and returns the keys to bind them by.
+    /// Adds the saved cells and inserts the names, and returns the names to bind.
     pub(super) fn attach(
         &self,
         store: &mut CellStore,
         problems: &mut Vec<LoadProblem>,
-    ) -> Result<Vec<String>, ImportError> {
+    ) -> Result<Vec<NameId>, ImportError> {
         let ambiguous = self.ambiguous.iter().cloned();
         problems.extend(ambiguous.map(LoadProblem::LinkedWorkbook));
 
-        let mut keys = Vec::new();
+        let mut inserted = Vec::new();
         for linked in self.links.iter().flatten() {
             linked.attach_sheets(store, problems)?;
-            linked.insert_names(store, &mut keys, problems);
+            linked.insert_names(store, &mut inserted, problems);
         }
 
-        Ok(keys)
+        Ok(inserted)
     }
 }
 
@@ -124,12 +124,12 @@ impl Linked {
     fn insert_names(
         &self,
         store: &mut CellStore,
-        keys: &mut Vec<String>,
+        inserted: &mut Vec<NameId>,
         problems: &mut Vec<LoadProblem>,
     ) {
         for name in &self.workbook.names {
-            if let Some(key) = self.insert_name(name, store) {
-                keys.push(key);
+            if let Some(id) = self.insert_name(name, store) {
+                inserted.push(id);
             } else {
                 let shown = format!("{}!{}", self.name, name.name);
                 problems.push(LoadProblem::Name(shown));
@@ -137,7 +137,7 @@ impl Linked {
         }
     }
 
-    fn insert_name(&self, name: &LinkedName, store: &mut CellStore) -> Option<String> {
+    fn insert_name(&self, name: &LinkedName, store: &mut CellStore) -> Option<NameId> {
         let scope = match name.sheet {
             None => "",
             Some(index) => &self.workbook.sheets.get(index)?.name,

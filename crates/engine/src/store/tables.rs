@@ -226,16 +226,16 @@ impl CellStore {
         });
         // A formula that used the name of the new table before the table was
         // there holds it as an undefined name.
-        let mut changed: Vec<String> = self
+        let mut changed: Vec<_> = self
             .bindings
             .tables
             .get(slot)
             .map(|table| workbook_name_key(&table.name))
-            .filter(|key| self.bindings.names.settled().id(key).is_some())
+            .and_then(|key| self.bindings.names.settled().id(&key))
             .into_iter()
             .collect();
         self.add_names_over_tables(&mut changed);
-        self.rebind_name_users(changed);
+        self.rebind_name_users(&changed);
     }
 
     /// Whether a spill over `range` of `sheet` starts in a table or reaches

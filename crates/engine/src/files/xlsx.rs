@@ -166,15 +166,15 @@ impl LoadedWorkbook {
         }
 
         let mut problems = Vec::new();
-        let mut keys = self.links.attach(store, &mut problems)?;
-        keys.extend(names::attach(
+        let mut names = self.links.attach(store, &mut problems)?;
+        names.extend(names::attach(
             &self.names,
             store,
             &handles,
             &self.links,
             &mut problems,
         ));
-        store.bind_inserted_names(keys);
+        store.bind_inserted_names(&names);
         tables::attach(&self.tables, store, &handles, &mut problems);
 
         let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);

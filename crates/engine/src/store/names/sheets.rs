@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use super::NameEntry;
 use crate::calc::{
     invalidate_sheet_refs, rename_sheet_refs, sheet_name_key, sheet_name_needs_quotes,
-    workbook_name_key, write_sheet_name, Ast,
+    write_sheet_name, Ast, NameId,
 };
 use crate::formula_rewrite::Spelling;
 use crate::sheet_handle::SheetHandle;
@@ -38,22 +38,30 @@ impl CellStore {
         }
     }
 
+    /// Binds the names that wait for the sheet `name`, which the workbook has
+    /// now, as in `=Sheet2!Rate`. Whether there were any.
+    pub(in crate::store) fn bind_names_awaiting_sheet(&mut self, name: &str) -> bool {
+        let waiting = self.bindings.names.settled().uses_awaiting_sheet(name);
+        self.rebind_name_users(&waiting);
+        !waiting.is_empty()
+    }
+
     /// Turn a removed sheet's references into `#REF!`, adding the names
     /// whose formula changed to `changed`. The definitions scoped to that
     /// sheet are already removed.
     pub(in crate::store) fn remove_sheet_from_named_formulas(
         &mut self,
         handle: SheetHandle,
-        changed: &mut Vec<String>,
+        changed: &mut Vec<NameId>,
     ) {
         let sheets = &self.sheet_names;
-        for entry in self.bindings.names.entries_mut() {
+        for (entry, index) in self.bindings.names.entries_mut().iter_mut().zip(0..) {
             let mut invalidated = false;
             for formula in entry.formulas_mut() {
                 invalidated |= formula.rewrite(sheets, |ast| invalidate_sheet_refs(ast, handle));
             }
             if invalidated {
-                changed.push(workbook_name_key(&entry.spelling));
+                changed.extend(NameId::at(index));
             }
         }
     }

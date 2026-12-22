@@ -137,7 +137,7 @@ pub(crate) struct NamedRangeRef {
 /// formula that uses the name holds its id ([`Ast::DefinedName`]) and reads
 /// the definition for its own sheet through the table, so a definition
 /// change rewrites no formula.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct NameId(std::num::NonZeroU32);
 
 impl NameId {
