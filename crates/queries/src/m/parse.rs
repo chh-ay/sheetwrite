@@ -96,13 +96,13 @@ struct Lexer<'a> {
 
 /// Letters by the specification. Every character outside ASCII that is not blank counts as one:
 /// M has no operator there, and names need the combining marks that `is_alphabetic` leaves out.
-fn is_identifier_start(character: char) -> bool {
+const fn is_identifier_start(character: char) -> bool {
     character == '_'
         || character.is_ascii_alphabetic()
         || !character.is_ascii() && !character.is_whitespace()
 }
 
-fn is_identifier_part(character: char) -> bool {
+const fn is_identifier_part(character: char) -> bool {
     is_identifier_start(character) || character.is_ascii_digit()
 }
 
@@ -582,12 +582,7 @@ impl<'a> Parser<'a> {
             };
 
             if let Operator::Junction(junction) = operator {
-                let mut operands = vec![left];
-                while self.operator().is_some_and(|found| found.1 == operator) {
-                    self.position += 1;
-                    operands.push(self.binary(tighter)?);
-                }
-                left = Expr::new(Kind::Junction(junction, operands));
+                left = self.junction(left, junction, tighter)?;
                 continue;
             }
 
@@ -605,6 +600,25 @@ impl<'a> Parser<'a> {
 
         self.depth = depth;
         Ok(left)
+    }
+
+    /// The rest of a chain of `junction` after its first operand, which is no deeper than one.
+    fn junction(
+        &mut self,
+        first: Expr,
+        junction: Junction,
+        operand_level: Level,
+    ) -> Result<Expr, &'static str> {
+        let mut operands = vec![first];
+        while self
+            .operator()
+            .is_some_and(|found| found.1 == Operator::Junction(junction))
+        {
+            self.position += 1;
+            operands.push(self.binary(operand_level)?);
+        }
+
+        Ok(Expr::new(Kind::Junction(junction, operands)))
     }
 
     fn unary(&mut self) -> Result<Expr, &'static str> {

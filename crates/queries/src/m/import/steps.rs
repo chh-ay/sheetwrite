@@ -9,7 +9,7 @@
 
 use super::forms::{
     column_pairs, conversions, identifier, is_number, name_or_names, names, pairs, text,
-    type_mapping, TypeMapping,
+    type_mapping, Conversion,
 };
 use super::{
     refuse, ColumnBudget, ColumnIds, Outcome, Refusal, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS,
@@ -62,7 +62,7 @@ impl<'a> Joined<'a> {
         ) else {
             return refuse("step", FUNCTION);
         };
-        let Some(join) = join_of(JoinForm::Both, kind_name) else {
+        let Some(join) = join_of(JoinForm::Both(kind_name)) else {
             return refuse("step", kind_name);
         };
 
@@ -95,10 +95,10 @@ impl<'a> Joined<'a> {
         };
 
         let (input, join, left_names, right_names) = if kept_name == previous {
-            let join = join_of(JoinForm::KeepsLeft, kind_name);
+            let join = join_of(JoinForm::KeepsLeft(kind_name));
             (other_name, join, kept_names, other_names)
         } else if other_name == previous {
-            let join = join_of(JoinForm::KeepsRight, kind_name);
+            let join = join_of(JoinForm::KeepsRight(kind_name));
             (kept_name, join, other_names, kept_names)
         } else {
             return refuse("step", FUNCTION);
@@ -116,13 +116,15 @@ impl<'a> Joined<'a> {
     }
 }
 
-/// The join that export writes in this form with the M kind `name`.
-fn join_of(form: fn(&'static str) -> JoinForm, name: &str) -> Option<JoinKind> {
-    JOIN_KINDS.into_iter().find(|join| {
-        let (JoinForm::Both(kind) | JoinForm::KeepsLeft(kind) | JoinForm::KeepsRight(kind)) =
-            join_form(*join);
-        kind == name && join_form(*join) == form(kind)
-    })
+/// The join that export writes in this form.
+fn join_of(form: JoinForm<'_>) -> Option<JoinKind> {
+    JOIN_KINDS.into_iter().find(|join| join_form(*join) == form)
+}
+
+/// One entry of `Table.Group`, with the type M labels its column with, if it has one.
+struct LabelledAggregate {
+    aggregate: Aggregate,
+    label: Option<ColumnType>,
 }
 
 /// What the plan makes of one query's steps so far.
@@ -171,7 +173,12 @@ impl Builder<'_> {
                 self.push(Step::Select { columns }, function)
             }
             ("Table.RemoveColumns", [list, ..]) => {
-                let columns = self.other_columns(name_or_names(list), function)?;
+                let listed = name_or_names(list);
+                // M raises an error, but takes a repeated name in `Table.UnpivotOtherColumns`.
+                if listed.as_deref().is_some_and(is_repeated) {
+                    return refuse("argument", function);
+                }
+                let columns = self.other_columns(listed, function)?;
                 self.push(Step::Select { columns }, function)
             }
             ("Table.RenameColumns", [renames, ..]) => self.rename(renames, function),
@@ -181,7 +188,10 @@ impl Builder<'_> {
             ("Table.Join", [left_keys, right, right_keys, kind, ..]) => {
                 self.join(&Joined::both(left_keys, right, right_keys, kind)?, function)
             }
-            ("Table.Group", [keys, aggregates, ..]) => self.group(keys, aggregates).map(drop),
+            ("Table.Group", [keys, aggregates, ..]) => {
+                self.group(keys, aggregates)?;
+                Ok(())
+            }
             ("Table.Unpivot", [list, attribute, value, ..]) => {
                 let columns = self.columns(names(list), function)?;
                 self.unpivot(columns, [attribute, value], function)
@@ -269,7 +279,7 @@ impl Builder<'_> {
     /// becomes null in the columns `null_on_error` and an error in others.
     fn change_types(
         &mut self,
-        conversions: Vec<(&str, TypeMapping)>,
+        conversions: Vec<Conversion<'_>>,
         null_on_error: &[&str],
     ) -> Outcome<()> {
         let null_columns = NameIndex::new(null_on_error);
@@ -317,6 +327,9 @@ impl Builder<'_> {
                 return refuse("argument", FUNCTION);
             }
             null_columns.push(name);
+        }
+        if is_repeated(&null_columns) {
+            return refuse("argument", FUNCTION);
         }
 
         self.change_types(converted, &null_columns)
@@ -431,11 +444,11 @@ impl Builder<'_> {
         };
         let key_ids = self.columns(Some(key_names.clone()), FUNCTION)?;
         let mut folds = Vec::with_capacity(items.len());
-        let mut declared_types = Vec::with_capacity(items.len());
+        let mut labels = Vec::with_capacity(items.len());
         for item in items {
-            let (fold, declared) = self.aggregate(item)?;
-            folds.push(fold);
-            declared_types.push(declared);
+            let entry = self.aggregate(item)?;
+            folds.push(entry.aggregate);
+            labels.push(entry.label);
         }
 
         self.push(
@@ -449,8 +462,8 @@ impl Builder<'_> {
         // M only labels an aggregate with its type, it converts nothing. A label other than the
         // type the engine gives cannot be kept.
         let results = self.table.columns().iter().skip(key_names.len());
-        if results.zip(&declared_types).all(|(column, declared)| {
-            declared.is_none_or(|label| label == column.column_type() || label == ColumnType::Mixed)
+        if results.zip(&labels).all(|(column, label)| {
+            label.is_none_or(|kind| kind == column.column_type() || kind == ColumnType::Mixed)
         }) {
             Ok(key_names)
         } else {
@@ -458,8 +471,8 @@ impl Builder<'_> {
         }
     }
 
-    /// One `{name, each fold(...), type}` entry of `Table.Group`, with the type if it has one.
-    fn aggregate(&mut self, item: &Expr) -> Outcome<(Aggregate, Option<ColumnType>)> {
+    /// One `{name, each fold(...), type}` entry of `Table.Group`; the type may be missing.
+    fn aggregate(&mut self, item: &Expr) -> Outcome<LabelledAggregate> {
         const FUNCTION: &str = "Table.Group";
 
         let Kind::List(parts) = item.read() else {
@@ -498,15 +511,15 @@ impl Builder<'_> {
         };
         let declared_type = declared.first().map(type_mapping).transpose()?;
 
-        Ok((
-            Aggregate {
+        Ok(LabelledAggregate {
+            aggregate: Aggregate {
                 id: self.ids.fresh(name, self.budget)?,
                 name: name.to_owned(),
                 op,
                 column,
             },
-            declared_type.map(|mapping| mapping.column_type),
-        ))
+            label: declared_type.map(|mapping| mapping.column_type),
+        })
     }
 
     /// The step of `Table.Unpivot`, whose last two arguments name the columns it makes.
@@ -530,7 +543,7 @@ impl Builder<'_> {
     }
 
     /// The condition of `Table.SelectRows`: `each condition`, or `each (condition) = true` as
-    /// export writes it, where only true selects a row, so the comparison adds nothing.
+    /// releases before 0.9 export it. Only true selects a row, so that comparison adds nothing.
     fn condition(&self, each: &Expr) -> Outcome<Predicate> {
         let Kind::Each(body) = each.read() else {
             return refuse("expression", "Table.SelectRows");
@@ -549,26 +562,7 @@ impl Builder<'_> {
 
     fn predicate(&self, expression: &Expr) -> Outcome<Predicate> {
         Ok(match expression.read() {
-            Kind::Junction(junction, operands) => {
-                let mut predicates = Vec::with_capacity(operands.len());
-                for operand in operands {
-                    match (junction, self.predicate(operand)?) {
-                        // A chain in parentheses inside a chain of the same operator joins it.
-                        (Junction::And, Predicate::And { predicates: inner })
-                        | (Junction::Or, Predicate::Or { predicates: inner })
-                            if !inner.is_empty() =>
-                        {
-                            predicates.extend(inner);
-                        }
-                        (_, other) => predicates.push(other),
-                    }
-                }
-
-                match junction {
-                    Junction::And => Predicate::And { predicates },
-                    Junction::Or => Predicate::Or { predicates },
-                }
-            }
+            Kind::Junction(junction, operands) => return self.junction(*junction, operands),
             Kind::Not(inner) => Predicate::Not {
                 predicate: Box::new(self.predicate(inner)?),
             },
@@ -597,6 +591,27 @@ impl Builder<'_> {
             | Kind::Arithmetic(..)
             | Kind::Type(_)
             | Kind::Error(_) => return refuse("expression", "condition"),
+        })
+    }
+
+    /// A chain of one operator. A chain of the same operator inside it, in parentheses, joins it.
+    fn junction(&self, junction: Junction, operands: &[Expr]) -> Outcome<Predicate> {
+        let mut predicates = Vec::with_capacity(operands.len());
+        for operand in operands {
+            match (junction, self.predicate(operand)?) {
+                (Junction::And, Predicate::And { predicates: inner })
+                | (Junction::Or, Predicate::Or { predicates: inner })
+                    if !inner.is_empty() =>
+                {
+                    predicates.extend(inner);
+                }
+                (_, other) => predicates.push(other),
+            }
+        }
+
+        Ok(match junction {
+            Junction::And => Predicate::And { predicates },
+            Junction::Or => Predicate::Or { predicates },
         })
     }
 
@@ -672,6 +687,10 @@ fn is_ascending(criteria: &Expr, expected: &[&str]) -> bool {
                 text(name) == Some(*column) && identifier(order) == Some("Order.Ascending")
             })
     })
+}
+
+fn is_repeated(names: &[&str]) -> bool {
+    NameIndex::new(names).has_repeated()
 }
 
 /// The operator that keeps a comparison true when its operands swap sides.

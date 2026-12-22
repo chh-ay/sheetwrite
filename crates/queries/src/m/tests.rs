@@ -180,9 +180,12 @@ fn exported_sections_import_to_the_same_plans() {
         losses: import_losses,
         unsupported,
     } = import_section(&section.text).unwrap();
-    assert_eq!(import_losses, vec![]);
-
-    assert_eq!(unsupported, vec![], "{}", section.text);
+    assert_eq!(
+        (unsupported, import_losses),
+        (vec![], vec![]),
+        "{}",
+        section.text
+    );
     assert_eq!(imported.len(), queries.len());
 
     for original in &queries {

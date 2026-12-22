@@ -138,14 +138,15 @@ combining diaeresis), as Excel table headers must not.
   stops execution.
 - **Select:** project and reorder columns without changing their IDs.
 - **Rename:** update display names without copying payloads.
-- **Change type:** preserve matching values, null, and existing errors. Convert
+- **Change type:** preserve matching values and null. Convert
   text to finite numbers, exact `true`/`false`, dates as `YYYY-MM-DD`, or
   date/times as `YYYY-MM-DDTHH:MM:SS` with an optional fraction of one to nine
   digits (truncated to microseconds). Other layouts, offsets, and zones are
   conversion errors.
   Convert typed values to invariant text, or preserve their type in a mixed
-  column. Other conversions produce errors. `onError: "null"` replaces only new
-  conversion errors with null; the default explicit policy is `"error"`.
+  column. Other conversions produce errors. `onError: "error"` keeps these errors
+  and those the column already had; `onError: "null"` turns both into null, as
+  `Table.ReplaceErrorValues` does.
 - **Join:** `inner`, `left`, `right`, `full`, `leftSemi`, `rightSemi`, `leftAnti`,
   and `rightAnti`. A step names a `QueryInput` and ordered key pairs. Key column
   types must match. Flat sort-merge indexes retain all duplicate matches. Null
@@ -160,8 +161,8 @@ combining diaeresis), as Excel table headers must not.
   row order, then selected column order. Null entries are omitted. Errors and
   mixed value types are preserved.
 
-Mixed keys and mixed `min`/`max` values use this non-null type order: number,
-logical, text, date, date/time. Null sorts first in keys and is skipped by
+Mixed keys and mixed `min`/`max` values use Excel's non-null type order: date,
+date/time, number, logical, text. Null sorts first in keys and is skipped by
 aggregates. Same-type text uses UTF-16 ordinal order; logical false precedes
 true. Values of different types are not equal.
 

@@ -6,6 +6,12 @@ use crate::m::CULTURE;
 use crate::name_key::NameIndex;
 use crate::plan::ColumnType;
 
+type ExprPair<'a> = (&'a Expr, &'a Expr);
+/// A column name and what a function gives it.
+type ColumnPair<'a> = (&'a str, &'a Expr);
+/// A column name and its new type.
+pub(super) type Conversion<'a> = (&'a str, TypeMapping);
+
 pub(super) fn text(expression: &Expr) -> Option<&str> {
     if let Kind::Text(value) = expression.read() {
         Some(value)
@@ -41,7 +47,7 @@ pub(super) fn name_or_names(expression: &Expr) -> Option<Vec<&str>> {
 }
 
 /// A list of two-item lists.
-pub(super) fn pairs(expression: &Expr) -> Option<Vec<(&Expr, &Expr)>> {
+pub(super) fn pairs(expression: &Expr) -> Option<Vec<ExprPair<'_>>> {
     let Kind::List(items) = expression.read() else {
         return None;
     };
@@ -49,7 +55,7 @@ pub(super) fn pairs(expression: &Expr) -> Option<Vec<(&Expr, &Expr)>> {
     items.iter().map(pair).collect()
 }
 
-fn pair(expression: &Expr) -> Option<(&Expr, &Expr)> {
+fn pair(expression: &Expr) -> Option<ExprPair<'_>> {
     let Kind::List(items) = expression.read() else {
         return None;
     };
@@ -62,7 +68,7 @@ fn pair(expression: &Expr) -> Option<(&Expr, &Expr)> {
 
 /// A list of `{column name, value}` pairs, or one such pair, which M takes without the outer
 /// list.
-pub(super) fn column_pairs(expression: &Expr) -> Option<Vec<(&str, &Expr)>> {
+pub(super) fn column_pairs(expression: &Expr) -> Option<Vec<ColumnPair<'_>>> {
     if let Some((left, right)) = pair(expression) {
         if let Some(name) = text(left) {
             return Some(vec![(name, right)]);
@@ -133,7 +139,7 @@ pub(super) fn type_mapping(expression: &Expr) -> Outcome<TypeMapping> {
 
 /// The type changes of `Table.TransformColumnTypes`, from its arguments after the table: the
 /// `{column name, type}` list, then maybe the culture. M allows one type for a column.
-pub(super) fn conversions(arguments: &[Expr]) -> Outcome<Vec<(&str, TypeMapping)>> {
+pub(super) fn conversions(arguments: &[Expr]) -> Outcome<Vec<Conversion<'_>>> {
     const FUNCTION: &str = "Table.TransformColumnTypes";
 
     let Some((list, options)) = arguments.split_first() else {

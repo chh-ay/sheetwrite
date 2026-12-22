@@ -66,6 +66,7 @@ export type QueryStep =
     readonly kind: "changeType";
     readonly column: string;
     readonly type: QueryColumnType;
+    /** `null` turns failed conversions and errors the column already had into null. */
     readonly onError: "error" | "null";
   }
   | {

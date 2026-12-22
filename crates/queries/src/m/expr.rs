@@ -47,6 +47,9 @@ pub(crate) enum Kind {
     Error(Box<Expr>),
 }
 
+/// The name of a called function and its arguments.
+type CallParts<'a> = (&'a str, &'a [Expr]);
+
 #[derive(Debug)]
 pub(crate) struct Expr {
     kind: Kind,
@@ -69,7 +72,7 @@ impl Expr {
     }
 
     /// Reads a call of a named function: the name and the arguments, which stay unread.
-    pub(crate) fn call(&self) -> Option<(&str, &[Self])> {
+    pub(crate) fn call(&self) -> Option<CallParts<'_>> {
         let Kind::Call(function, arguments) = &self.kind else {
             return None;
         };

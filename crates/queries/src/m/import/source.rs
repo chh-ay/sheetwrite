@@ -1,7 +1,7 @@
 //! Reads the first bindings of a query: where its rows come from, up to the binding that
 //! declares the column types.
 
-use super::forms::{conversions, identifier, name_or_names, names, text, TypeMapping};
+use super::forms::{conversions, identifier, name_or_names, names, text, Conversion};
 use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
 use crate::m::expr::{Expr, Kind};
 use crate::m::{MSourceKind, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE};
@@ -10,12 +10,15 @@ use crate::plan::ColumnType;
 
 const DEFAULT_DELIMITER: u8 = b',';
 
+/// The name and type of a source column.
+pub(super) type DeclaredColumn = (String, ColumnType);
+
 /// A source with its declared columns.
 pub(super) struct TypedSource {
     pub kind: MSourceKind,
     pub source_id: String,
     pub locator: Option<String>,
-    pub columns: Vec<(String, ColumnType)>,
+    pub columns: Vec<DeclaredColumn>,
     /// How many bindings the source takes.
     pub binding_count: usize,
     pub loss: Option<&'static str>,
@@ -237,7 +240,7 @@ impl<'a> CsvTable<'a> {
                 } else {
                     None
                 }
-                .and_then(|width| usize::try_from(width).ok());
+                .map(usize::from);
                 self.width.is_some()
             }
             "Encoding" => {
@@ -422,11 +425,7 @@ impl<'a> Table<'a> {
 
     /// The typed columns: each listed type applies to its column, and other known columns stay
     /// mixed. A source that does not say its columns has the listed ones.
-    fn typed(
-        self,
-        conversions: Vec<(&str, TypeMapping)>,
-        binding_count: usize,
-    ) -> Outcome<TypedSource> {
+    fn typed(self, conversions: Vec<Conversion<'_>>, binding_count: usize) -> Outcome<TypedSource> {
         let listed: Vec<&str> = conversions.iter().map(|entry| entry.0).collect();
         let loss = conversions
             .iter()
@@ -495,8 +494,8 @@ fn records<'a>(
 
 fn typed_columns(
     names: Vec<String>,
-    conversions: Vec<(&str, TypeMapping)>,
-) -> Outcome<Vec<(String, ColumnType)>> {
+    conversions: Vec<Conversion<'_>>,
+) -> Outcome<Vec<DeclaredColumn>> {
     let mut types = vec![ColumnType::Mixed; names.len()];
     let known: Vec<&str> = names.iter().map(String::as_str).collect();
     let index = NameIndex::new(&known);

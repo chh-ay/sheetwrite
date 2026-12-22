@@ -23,7 +23,7 @@ use crate::column::{Batch, Column};
 use crate::name_key::NameIndex;
 use crate::plan::{ColumnSpec, Limits};
 use forms::{column_pairs, identifier};
-use source::{typed_source, TypedSource};
+use source::{typed_source, DeclaredColumn, TypedSource};
 use steps::Builder;
 
 /// Most columns of an imported table, as a worksheet has no more.
@@ -111,6 +111,37 @@ struct ColumnIds {
 }
 
 impl ColumnIds {
+    /// Ids that are different from those of every table in `joined`.
+    fn apart_from(joined: &[&Batch], budget: &ColumnBudget) -> Outcome<Self> {
+        let mut taken = Vec::new();
+        for table in joined {
+            budget.spend(table.columns().len())?;
+            taken.extend(table.columns().iter().map(|column| column.id().to_owned()));
+        }
+
+        Ok(Self { taken })
+    }
+
+    fn columns(
+        &mut self,
+        declared: Vec<DeclaredColumn>,
+        budget: &ColumnBudget,
+    ) -> Outcome<Vec<ColumnSpec>> {
+        if declared.len() > usize::from(COLUMN_COUNT_MAX) {
+            return refuse("limit", "");
+        }
+
+        declared
+            .into_iter()
+            .map(|(name, column_type)| {
+                Ok(ColumnSpec {
+                    id: self.fresh(&name, budget)?,
+                    name,
+                    column_type,
+                })
+            })
+            .collect()
+    }
     /// A new id that starts with `name`, to keep a plan readable.
     fn fresh(&mut self, name: &str, budget: &ColumnBudget) -> Outcome<String> {
         let mut id = name.to_owned();
@@ -131,8 +162,11 @@ impl ColumnIds {
 struct ImportedMember {
     query: MQuery,
     output: Batch,
-    losses: Vec<(Option<usize>, &'static str)>,
+    losses: Vec<MemberLoss>,
 }
+
+/// The step of a loss, or `None` for the source or the whole query, and its code.
+type MemberLoss = (Option<usize>, &'static str);
 
 /// The other queries of the section that a member may join.
 struct Inputs<'a> {
@@ -166,23 +200,8 @@ fn import_member(
         binding_count,
         loss,
     } = typed_source(bindings)?;
-    if declared.len() > usize::from(COLUMN_COUNT_MAX) {
-        return refuse("limit", "");
-    }
-    let mut ids = ColumnIds { taken: Vec::new() };
-    for output in &inputs.named {
-        budget.spend(output.columns().len())?;
-        let output_ids = output.columns().iter().map(|column| column.id().to_owned());
-        ids.taken.extend(output_ids);
-    }
-    let mut columns = Vec::with_capacity(declared.len());
-    for (name, column_type) in declared {
-        columns.push(ColumnSpec {
-            id: ids.fresh(&name, budget)?,
-            name,
-            column_type,
-        });
-    }
+    let mut ids = ColumnIds::apart_from(&inputs.named, budget)?;
+    let columns = ids.columns(declared, budget)?;
 
     let mut builder = Builder {
         locals: body.local_names().collect(),
@@ -213,11 +232,11 @@ fn import_member(
     let source_losses = loss
         .into_iter()
         .chain(member.has_attributes.then_some(ATTRIBUTES_LOSS));
+    let losses = source_losses
+        .map(|code| (None, code))
+        .chain(builder.losses.iter().map(|entry| (Some(entry.0), entry.1)))
+        .collect();
     Ok(ImportedMember {
-        losses: source_losses
-            .map(|code| (None, code))
-            .chain(builder.losses.iter().map(|entry| (Some(entry.0), entry.1)))
-            .collect(),
         query: MQuery {
             id: member.name.clone(),
             name: member.name.clone(),
@@ -231,6 +250,7 @@ fn import_member(
             output: None,
         },
         output: builder.table,
+        losses,
     })
 }
 

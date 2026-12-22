@@ -235,12 +235,12 @@ impl Writer<'_> {
     fn step(&mut self, out: &mut String, input: &str, step: &Step, index: usize) {
         match step {
             Step::Filter { predicate } => {
-                // Only logical true selects a row, so null predicates drop rows as in the engine.
+                // A null condition drops the row, in M as in the engine.
                 out.push_str("Table.SelectRows(");
                 out.push_str(input);
-                out.push_str(", each (");
+                out.push_str(", each ");
                 self.predicate(out, predicate);
-                out.push_str(") = true)");
+                out.push(')');
             }
             Step::Select { columns } => self.select(out, input, columns),
             Step::Rename { columns } => self.rename(out, input, columns),

@@ -141,6 +141,44 @@ fn grouping_keeps_null_keys_and_empty_aggregates() {
     assert_eq!(output.value(6, 1).unwrap(), Value::Number(4.0));
 }
 
+/// Excel's Power Query gives 3 for `List.Min({false, 3, "a"})` and "a" for `List.Max`.
+#[test]
+fn min_and_max_order_mixed_values_as_excel_does() {
+    let source = json_batch(
+        br#"[{"Value":false},{"Value":"a"},{"Value":3}]"#,
+        vec![column("value", "Value", ColumnType::Mixed)],
+    );
+    let fold = group(
+        &[],
+        vec![
+            aggregate("min", "Minimum", AggregateOp::Min, Some("value")),
+            aggregate("max", "Maximum", AggregateOp::Max, Some("value")),
+        ],
+    );
+
+    let output = execute(source, &[fold], &[], &Limits::default()).unwrap();
+
+    assert_eq!(output.value(0, 0).unwrap(), Value::Number(3.0));
+    assert_eq!(output.value(1, 0).unwrap(), Value::Text("a"));
+}
+
+/// Export writes the null policy as `Table.ReplaceErrorValues`, which also clears errors that an
+/// earlier step made.
+#[test]
+fn the_null_policy_clears_earlier_errors() {
+    for kind in [ColumnType::Number, ColumnType::Text, ColumnType::Mixed] {
+        let output = query(
+            r#"[{"Key":"bad","Value":1}]"#,
+            &[
+                change_type("key", ColumnType::Number, ErrorPolicy::Error),
+                change_type("key", kind, ErrorPolicy::Null),
+            ],
+        );
+
+        assert_eq!(output.value(0, 0).unwrap(), Value::Null, "{kind:?}");
+    }
+}
+
 #[test]
 fn unpivot_omits_nulls_and_preserves_mixed_types() {
     let output = query(

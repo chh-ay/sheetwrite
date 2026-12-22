@@ -56,15 +56,15 @@ pub struct Loss {
 /// both sides have. `Table.NestedJoin` returns its first table's columns and one more, so a
 /// join that keeps one side is written with that side first.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum JoinForm {
+enum JoinForm<'a> {
     /// `Table.Join` with this kind.
-    Both(&'static str),
+    Both(&'a str),
     /// `Table.NestedJoin` with this kind; the kept table comes first.
-    KeepsLeft(&'static str),
-    KeepsRight(&'static str),
+    KeepsLeft(&'a str),
+    KeepsRight(&'a str),
 }
 
-const fn join_form(join: JoinKind) -> JoinForm {
+const fn join_form(join: JoinKind) -> JoinForm<'static> {
     const SEMI: &str = "JoinKind.LeftSemi";
     const ANTI: &str = "JoinKind.LeftAnti";
 

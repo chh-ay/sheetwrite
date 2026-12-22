@@ -210,12 +210,13 @@ pub enum Predicate {
     },
 }
 
-/// Only new conversion failures use this policy; existing errors remain errors.
+/// What a type change does with errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorPolicy {
-    /// A value that cannot be converted becomes a `conversion` error.
+    /// A value that cannot be converted becomes a `conversion` error; earlier errors stay.
     Error,
-    /// A value that cannot be converted becomes null.
+    /// A value that cannot be converted becomes null, and so does an earlier error, as with
+    /// `Table.ReplaceErrorValues`.
     Null,
 }
 

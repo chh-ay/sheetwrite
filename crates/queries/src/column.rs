@@ -336,7 +336,8 @@ pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
 }
 
 /// A total key order keeps joins and groups deterministic across source batches. Values of
-/// different types order by type; text compares by UTF-16 code units.
+/// different types order by type, as `List.Sort` orders them in Excel; text compares by UTF-16
+/// code units.
 pub(crate) fn compare(left: Value<'_>, right: Value<'_>) -> Ordering {
     match (left, right) {
         (Value::Null, Value::Null) => Ordering::Equal,
@@ -366,11 +367,11 @@ const fn type_rank(value: Value<'_>) -> u8 {
     match value {
         Value::Null => 0,
         Value::Error(_) => 1,
-        Value::Logical(_) => 2,
-        Value::Number(_) => 3,
-        Value::Text(_) => 4,
-        Value::Date(_) => 5,
-        Value::DateTime(_) => 6,
+        Value::Date(_) => 2,
+        Value::DateTime(_) => 3,
+        Value::Number(_) => 4,
+        Value::Logical(_) => 5,
+        Value::Text(_) => 6,
     }
 }
 

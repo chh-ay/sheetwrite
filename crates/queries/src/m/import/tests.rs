@@ -169,6 +169,17 @@ fn a_part_of_a_step_that_the_plan_cannot_hold_is_reported() {
             "Table.SelectColumns",
         ),
         (r#"Table.RemoveColumns(Named, {"Z"})"#, "column", "Z"),
+        // Excel refuses a repeated name here, but not in `Table.UnpivotOtherColumns`.
+        (
+            r#"Table.RemoveColumns(Named, {"Key", "Key"})"#,
+            "argument",
+            "Table.RemoveColumns",
+        ),
+        (
+            r#"Table.ReplaceErrorValues(Table.TransformColumnTypes(Named, {{"Key", type number}}), {{"Key", null}, {"Key", null}})"#,
+            "argument",
+            "Table.ReplaceErrorValues",
+        ),
         (
             r#"Table.Group(Named, {"Key"}, {{"T", each List.Sum([N]), type text}})"#,
             "argument",

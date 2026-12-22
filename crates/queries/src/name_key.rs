@@ -23,7 +23,8 @@ pub(crate) fn compare_upper(left: &str, right: &str) -> Ordering {
 }
 
 /// The positions `0..count` in the order that `compare` gives them. It takes the comparison as a
-/// trait object so that every caller shares one copy of the sort, which is about 3 KB.
+/// trait object so that every caller shares one copy of the sort, which is about 8 KB of
+/// WebAssembly.
 pub(crate) fn sorted_positions(
     count: usize,
     compare: &dyn Fn(usize, usize) -> Ordering,

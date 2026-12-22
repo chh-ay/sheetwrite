@@ -103,7 +103,7 @@ function tokens(text: string): Parsed<Token[]> {
     if (character === '"') {
       let value = "";
       index += 1;
-      for (; ;) {
+      for (;;) {
         if (index >= text.length) return { error: "A quoted name has no closing quote." };
         const next = text.charAt(index);
         if (next === '"' && text.charAt(index + 1) === '"') {
@@ -136,7 +136,7 @@ function tokens(text: string): Parsed<Token[]> {
 class Reader {
   private position = 0;
 
-  constructor(private readonly list: readonly Token[]) { }
+  constructor(private readonly list: readonly Token[]) {}
 
   done(): boolean {
     return this.position >= this.list.length;
@@ -175,7 +175,7 @@ class Reader {
   names(stop?: string): string[] | undefined {
     const output: string[] = [];
     if (this.done() || (stop !== undefined && this.peekSymbol(stop))) return output;
-    for (; ;) {
+    for (;;) {
       const token = this.name();
       if (token === undefined) return undefined;
       output.push(token.text);
