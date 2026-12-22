@@ -972,11 +972,6 @@ function assert_whole(rect: Rect, objects: ReadonlyArray<{ rect: Rect; label: st
 }
 
 /**
- * Restore cells, styles, notes, merges and hyperlinks inside one range of a
- * sheet. Sheet dimensions, rules, tables, charts, pivots and workbook names
- * stay current.
- */
-/**
  * The links that change when `rect` gets back the links of a version. Outside of
  * it each link keeps the cells it has now. No area crosses the edge of `rect`.
  */
@@ -1022,6 +1017,11 @@ function links_in_range(
   return { removed, set: [...set, ...restored.values()] };
 }
 
+/**
+ * Restore cells, styles, notes, merges and hyperlinks inside one range of a
+ * sheet. Sheet dimensions, rules, tables, charts, pivots and workbook names
+ * stay current.
+ */
 function plan_range(
   current: Workbook,
   historical: WorkbookSnapshot,

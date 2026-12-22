@@ -1,8 +1,7 @@
 {
   "lines": {
     "crates/engine/src/cells/paged.rs": 1966,
-    "crates/engine/src/eval/dependency.rs": 1657,
-    "crates/engine/src/eval/mod.rs": 1580,
+    "crates/engine/src/eval/mod.rs": 1506,
     "crates/engine/src/pivot.rs": 2822,
     "crates/engine/src/store/names.rs": 1906,
     "crates/engine/src/store/pivot_tests.rs": 1331,
@@ -53,7 +52,6 @@
   "flat_modules": {},
   "grouped_reexports": {
     "crates/engine/src/eval/analysis/mod.rs": 1,
-    "crates/engine/src/eval/analysis/securities.rs": 1,
     "crates/engine/src/eval/mod.rs": 6,
     "crates/engine/src/lib.rs": 6,
     "crates/engine/src/pivot.rs": 2,

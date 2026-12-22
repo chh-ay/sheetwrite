@@ -130,7 +130,8 @@ impl Lines {
         self.first <= other.last && other.first <= self.last
     }
 
-    pub(crate) fn intersection(self, other: Self) -> Option<Self> {
+    #[must_use]
+    pub fn intersection(self, other: Self) -> Option<Self> {
         self.meets(other).then(|| Self {
             axis: self.axis,
             first: self.first.max(other.first),

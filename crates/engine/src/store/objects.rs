@@ -1,6 +1,7 @@
 //! Notes, links, merges and the other objects of the workbook. The document
 //! holds them; the engine tells it when cells move, before it moves them.
 
+use super::object_formulas::ObjectFormulas;
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::shift_from;
@@ -169,7 +170,8 @@ impl CellStore {
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
     ) -> bool {
-        self.objects.follow(sheets, cells)
+        self.objects
+            .follow(sheets, cells, &self.sheet_lookup, &self.sheet_names)
     }
 
     /// Puts the objects back when their cells couldn't move after all.
@@ -308,13 +310,25 @@ impl WorkbookObjects {
         changed.filter(|key| crosses(key)).cloned().collect()
     }
 
-    fn follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) -> bool {
+    fn follow(
+        &mut self,
+        sheets: [SheetHandle; 2],
+        cells: ObjectMove<'_>,
+        sheet_by_name: &FxHashMap<String, SheetHandle>,
+        sheet_names: &[String],
+    ) -> bool {
         self.last_move = LastMove::Untouched;
 
         let followed = self.with_moved_cells(sheets, cells, |objects, moved| {
-            let outcome = objects
-                .document
-                .move_objects(moved, ObjectChanges::default())?;
+            let formulas = ObjectFormulas {
+                sheet_by_name,
+                sheet_names,
+                sheet_ids: &objects.sheet_ids,
+            };
+            let outcome =
+                objects
+                    .document
+                    .move_objects(moved, ObjectChanges::default(), &formulas)?;
             if matches!(cells, ObjectMove::Shift(_)) {
                 return Ok(outcome);
             }
@@ -331,9 +345,16 @@ impl WorkbookObjects {
 
             across.push(merge);
             let removed = across.into_iter().map(ObjectChange::Remove).collect();
-            objects
-                .document
-                .move_objects(moved, ObjectChanges::new(removed).unwrap_or_default())
+            let formulas = ObjectFormulas {
+                sheet_by_name,
+                sheet_names,
+                sheet_ids: &objects.sheet_ids,
+            };
+            objects.document.move_objects(
+                moved,
+                ObjectChanges::new(removed).unwrap_or_default(),
+                &formulas,
+            )
         });
 
         match followed {

@@ -7,7 +7,6 @@ use sheetwrite_base::{
 use super::MadeBy;
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
-use crate::change::{RowOrder, SheetArea};
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
@@ -17,7 +16,9 @@ use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
 use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
 use crate::short_text::KeptText;
+use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
 fn cell(name: &str) -> CellPos {
@@ -92,6 +93,7 @@ fn range(at: &str) -> ProtectedRange {
         areas: Areas::new(areas(at)).unwrap(),
         label: KeptText::new("Totals"),
         permission: None,
+        locked_when: None,
     }
 }
 
@@ -159,7 +161,11 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
             | OnDemandObject::StoredTable(_)
             | OnDemandObject::SavedQuery(_)
             | OnDemandObject::Pivot(_)
-            | OnDemandObject::DashboardItem(_) => panic!("{object:?} is on no cells"),
+            | OnDemandObject::DashboardItem(_)
+            | OnDemandObject::ValidationRule(_)
+            | OnDemandObject::ConditionalFormat(_)
+            | OnDemandObject::Table(_)
+            | OnDemandObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
         },
     }
 }

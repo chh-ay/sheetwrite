@@ -3,6 +3,8 @@ pub(crate) mod refusal;
 pub(crate) mod shared;
 pub(crate) mod shifted;
 
+use crate::areas::Areas;
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
 use crate::link::Link;
@@ -80,6 +82,28 @@ macro_rules! resident_objects {
                 }
             }
 
+            pub(crate) fn rule_areas(&self) -> Option<&Areas> {
+                match self {
+                    $(Self::$variant(object) => object.rule_areas(),)*
+                    Self::OnDemand(object) => object.rule_areas(),
+                }
+            }
+
+            pub(crate) fn with_formulas(
+                &self,
+                areas: Option<Areas>,
+                change: &mut FormulaChange<'_>,
+            ) -> Option<Self> {
+                match self {
+                    $(Self::$variant(object) => {
+                        object.with_formulas(areas, change).map(Self::$variant)
+                    })*
+                    Self::OnDemand(object) => {
+                        object.with_formulas(areas, change).map(Self::OnDemand)
+                    }
+                }
+            }
+
             /// The object that these two were before a cut took a part of it to
             /// another sheet; `None` when they are not two parts of one.
             pub(crate) fn joined_with(&self, part: &Self) -> Option<Self> {
@@ -100,7 +124,15 @@ macro_rules! resident_objects {
                 name: &'static str,
             ) -> Self {
                 let on_demand = match object_type {
-                    $(ObjectType::$variant => return Self::$variant(fields.field(name)),)*
+                    $(ObjectType::$variant => {
+                        let object = Self::$variant(fields.field(name));
+                        if object.follows_on_demand() {
+                            // Without the code, this refuses the text.
+                            fields.has_on_demand_code();
+                        }
+
+                        return object;
+                    })*
                     _ if fields.has_on_demand_code() => read_family(fields, object_type, name),
                     _ => None,
                 };
@@ -157,4 +189,17 @@ impl DocumentObject {
             None
         }
     }
+
+    /// Whether only code that is loaded on demand can say where it goes when cells
+    /// move: it may have formulas, and one object can become several.
+    pub(crate) const fn follows_on_demand(&self) -> bool {
+        match self {
+            Self::OnDemand(_) => true,
+            Self::ProtectedRange(range) => range.locked_when.is_some(),
+            Self::Note(_) | Self::Link(_) | Self::Merge(_) => false,
+        }
+    }
 }
+
+#[cfg(test)]
+mod rule_json_tests;

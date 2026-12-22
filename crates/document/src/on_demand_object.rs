@@ -7,11 +7,15 @@
 
 use std::fmt;
 
+use crate::areas::Areas;
 use crate::chart::Chart;
+use crate::conditional_format::ConditionalFormat;
 use crate::dashboard_item::DashboardItem;
 use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
+use crate::defined_name::DefinedName;
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
@@ -23,7 +27,9 @@ use crate::record::{Fields, ObjectWriter, Record};
 use crate::saved_query::SavedQuery;
 use crate::slicer::{Slicer, Timeline};
 use crate::sparkline::SparklineGroup;
+use crate::table::Table;
 use crate::tabs::Tabs;
+use crate::validation_rule::ValidationRule;
 
 /// Not `Debug`: a trait object keeps all its functions, used or not.
 trait OnDemand {
@@ -40,6 +46,12 @@ trait OnDemand {
         moved: &MovedCells<'_>,
     ) -> AfterMove<BoxedOnDemandObject>;
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<BoxedOnDemandObject>;
+    fn rule_areas(&self) -> Option<&Areas>;
+    fn with_formulas(
+        &self,
+        areas: Option<Areas>,
+        change: &mut FormulaChange<'_>,
+    ) -> Option<BoxedOnDemandObject>;
     fn joined_with(&self, part: &OnDemandObject) -> Option<BoxedOnDemandObject>;
     fn write(&self, out: &mut String);
     fn write_field(&self, writer: &mut ObjectWriter<'_>, name: &str);
@@ -121,6 +133,26 @@ macro_rules! on_demand_objects {
                 without.map(BoxedOnDemandObject::new)
             }
 
+            fn rule_areas(&self) -> Option<&Areas> {
+                match self {
+                    $(Self::$variant(object) => object.rule_areas()),*
+                }
+            }
+
+            fn with_formulas(
+                &self,
+                areas: Option<Areas>,
+                change: &mut FormulaChange<'_>,
+            ) -> Option<BoxedOnDemandObject> {
+                let changed = match self {
+                    $(Self::$variant(object) => {
+                        object.with_formulas(areas, change).map(Self::$variant)
+                    }),*
+                };
+
+                changed.map(BoxedOnDemandObject::new)
+            }
+
             fn joined_with(&self, part: &OnDemandObject) -> Option<BoxedOnDemandObject> {
                 let joined = match (self, part) {
                     $((Self::$variant(object), Self::$variant(other)) => {
@@ -166,6 +198,10 @@ macro_rules! on_demand_objects {
 }
 
 on_demand_objects! {
+    ValidationRule(Box<ValidationRule>),
+    ConditionalFormat(Box<ConditionalFormat>),
+    Table(Box<Table>),
+    DefinedName(Box<DefinedName>),
     NamedView(NamedView),
     Picture(Box<Picture>),
     SparklineGroup(Box<SparklineGroup>),
@@ -227,6 +263,18 @@ impl BoxedOnDemandObject {
 
     pub(crate) fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         self.0.without_missing_sheets(tabs)
+    }
+
+    pub(crate) fn rule_areas(&self) -> Option<&Areas> {
+        self.0.rule_areas()
+    }
+
+    pub(crate) fn with_formulas(
+        &self,
+        areas: Option<Areas>,
+        change: &mut FormulaChange<'_>,
+    ) -> Option<Self> {
+        self.0.with_formulas(areas, change)
     }
 
     pub(crate) fn joined_with(&self, part: &Self) -> Option<Self> {

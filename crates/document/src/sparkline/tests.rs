@@ -2,7 +2,6 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines,
 
 use super::{Sparkline, SparklineGroup, Sparklines};
 use crate::cell_reference::{CellReference, ReferencedAreas};
-use crate::change::{RowOrder, SheetArea};
 use crate::document::Document;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
@@ -10,6 +9,8 @@ use crate::object::change::ObjectChange;
 use crate::object::refusal::ObjectRefusal;
 use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, to_json};
+use crate::sheet_area::SheetArea;
+use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
 /// Row numbers as Excel shows them.

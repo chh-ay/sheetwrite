@@ -1,7 +1,29 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Row};
 
-use crate::change::RowOrder;
+/// Entry `i` is the old position of the row that ends at position `i`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowOrder(Vec<u32>);
+
+impl RowOrder {
+    #[must_use]
+    pub fn from_permutation(order: Vec<u32>) -> Option<Self> {
+        let mut is_placed = vec![false; order.len()];
+        for &row in &order {
+            let placed = is_placed.get_mut(usize_from_u32(row))?;
+            if std::mem::replace(placed, true) {
+                return None;
+            }
+        }
+
+        Some(Self(order))
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[u32] {
+        &self.0
+    }
+}
 
 /// The rows of an area in a new order, as a sort leaves them.
 #[derive(Clone, Debug)]

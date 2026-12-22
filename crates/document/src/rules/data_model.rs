@@ -1,5 +1,4 @@
-//! Tables on sheets aren't objects yet. Until they are, the engine checks that
-//! the tables and columns named here exist.
+//! The engine checks that the tables and columns named here exist.
 
 use super::names::{check_names, folded, NamedObject};
 use super::other_than_changed;

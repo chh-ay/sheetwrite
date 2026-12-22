@@ -65,7 +65,7 @@ The accessibility mirror uses the same virtual window and overscan as the canvas
 | Owner / resource | Default and unit | Why / evidence class | Behavior at the boundary | Supported override |
 | --- | --- | --- | --- | --- |
 | `PARSE_RECURSION_LIMIT` | 256 nested parser levels | Resource defense: bound recursive formula parsing | Deeper syntax is a malformed formula and resolves to `#VALUE!` | Not configurable |
-| `FORMULA_RECURSION_LIMIT` | 256 dependency/evaluation levels | Resource defense: bound recursive dependency evaluation | A deeper dependency or expression resolves to `#NUM!` | Not configurable |
+| `FORMULA_RECURSION_LIMIT` | 256 levels of nested expressions in one formula, with the defined names it uses | Resource defense: bound the call stack | A deeper expression resolves to `#NUM!`. A chain of formulas that read one another has no limit | Not configurable |
 | `LAMBDA_LEVEL_LIMIT` | 2,048 evaluation levels across `LAMBDA` calls nested inside one another: about 226 calls of a one-parameter recursion, 255 of a two-parameter one | Resource defense: keep recursion inside the host's stack. Excel allows 5,460 calls with one parameter. Each call counts the levels its body nests, so this is about half of what Chromium's stack holds for the deepest measured bodies; a family module's own stack is also checked before each call into it | A deeper call resolves to `#NUM!` | Not configurable |
 | `RANGE_CELL_LIMIT` | 4,194,304 cells copied from ranges per formula, four whole columns at Excel's 1,048,576-row limit | Resource defense: bound the memory of functions that copy their range values, such as `MEDIAN`, `LARGE` or `TEXTJOIN` (Excel has no such limit). `SUM`, `COUNT`, `COUNTA`, `AVERAGE`, `MIN`, `MAX`, `COUNTIF(S)`, `SUMIF(S)`, `AVERAGEIF(S)`, `MAXIFS`, `MINIFS`, and `SUMPRODUCT` over ranges of values read the cells in place and have no limit | A formula that copies more range cells resolves to `#NUM!` | Not configurable |
 | `SPILL_MAX_ROWS` / `SPILL_MAX_COLS` | 1,048,576 rows and 16,384 columns per matrix | Compatibility and resource defense: match worksheet axes before allocation | An invalid or oversized dimension resolves to `#NUM!` | Not configurable |
@@ -132,7 +132,7 @@ See [persistence and recovery](/docs/features/data/persistence/) and [document o
 
 | Resource | Default and unit | Why / evidence class | Behavior at or above the boundary | Supported override |
 | --- | --- | --- | --- | --- |
-| `maxRows` | 1,048,576 rows | Compatibility: Excel's worksheet height | Row 1,048,577 fails | `limits.maxRows` |
+| `maxRows` | 1,048,576 rows | Compatibility: Excel's worksheet height | Row 1,048,577 fails, or is left out with `rowsPastLimit: "leaveOut"` | `limits.maxRows` |
 | `maxColumns` | 16,384 fields in one row | Compatibility: Excel's worksheet width | Field 16,385 in one row fails | `limits.maxColumns` |
 | `maxCells` | 20,000,000 cells, rows times columns | Resource defense: the most one local sheet holds | A file that needs more fails | `limits.maxCells`, together with the store's `maxLocalPagedCells` |
 | `maxFieldUtf8Bytes` | 1 MiB of UTF-8 per field | Resource defense: an unclosed quote must not take the whole file into one cell | One byte above the ceiling fails | `limits.maxFieldUtf8Bytes` |

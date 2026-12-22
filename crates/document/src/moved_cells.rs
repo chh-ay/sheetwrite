@@ -1,11 +1,20 @@
+mod formulas;
+mod tables;
+
+pub(crate) use formulas::SameFormulas;
+pub(crate) use tables::ColumnEdit;
+pub(crate) use tables::TableAfter;
+pub(crate) use tables::TableCells;
+
 use sheetwrite_base::{
     Area, Axis, Carried, CellPos, Col, Cut, CutAway, LineShift, Lines, PartShift, Row, Shift,
 };
 
 use crate::anchor::Anchor;
 use crate::areas::Areas;
-use crate::change::SheetArea;
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectScope, SheetId};
+use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sorted_rows::{RowPlaces, SortedRows};
 use crate::tabs::Tabs;
@@ -20,6 +29,24 @@ pub(crate) trait FollowsCells: Clone {
     /// What is left of an object when a sheet that it points to isn't among
     /// `tabs`. Its own sheet is.
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self>;
+
+    /// The cells of a rule; `None` for every other type. The formulas of a rule are
+    /// written for the first cell of its first area, and those of other types for
+    /// A1.
+    fn rule_areas(&self) -> Option<&Areas> {
+        None
+    }
+
+    /// The same object with `change` called for each formula in a fixed order, and
+    /// a rule on `areas` if there are any. `None` when it has no formula: then
+    /// [`Self::after_move`] says where it goes.
+    fn with_formulas(
+        &self,
+        _areas: Option<Areas>,
+        _change: &mut FormulaChange<'_>,
+    ) -> Option<Self> {
+        None
+    }
 
     /// Whole again, if these are two parts of one object on two sheets.
     fn joined_with(&self, _part: &Self) -> Option<Self> {
@@ -39,6 +66,14 @@ impl<T: FollowsCells> FollowsCells for Box<T> {
     fn joined_with(&self, part: &Self) -> Option<Self> {
         T::joined_with(self, part).map(Self::new)
     }
+
+    fn rule_areas(&self) -> Option<&Areas> {
+        T::rule_areas(self)
+    }
+
+    fn with_formulas(&self, areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
+        T::with_formulas(self, areas, change).map(Self::new)
+    }
 }
 
 /// Whose edit moves the cells. Excel doesn't let a person take a merge apart. A
@@ -57,6 +92,9 @@ pub struct MovedCells<'a> {
     /// Where a shift of a part of the lines ends; `None` for an edit that moves
     /// nothing past the sheet's end.
     last_cell: Option<CellPos>,
+    /// An undo. It isn't refused where the user's own edit would be: a row that
+    /// was moved into a table may leave it again.
+    brings_back: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -121,7 +159,15 @@ pub(crate) struct CutBetweenSheets<'a> {
 pub enum MoveRefusal {
     /// Only a part of a merge would move.
     Torn,
+    /// Excel asks for whole rows of a table, or for the whole table.
+    TearsTable,
+    RemovesTableHeader,
+    /// A table keeps at least one row under its header.
+    RemovesTableRows,
     TooManyAreas,
+    FormulaTooLong,
+    /// Cells would part from the ones that say whether they are locked.
+    PartsCellsFromLock,
 }
 
 /// What becomes of an object, or of its cells, when cells move.
@@ -217,6 +263,7 @@ impl<'a> MovedCells<'a> {
             movement,
             made_by: MadeBy::ThisPerson,
             last_cell: None,
+            brings_back: false,
         }
     }
 
@@ -291,7 +338,7 @@ impl<'a> MovedCells<'a> {
         matches!(self.movement, Movement::Sort { .. })
     }
 
-    /// The edit that brings the cells back.
+    /// The edit that brings the cells back. An undo is made with this one.
     #[must_use]
     pub const fn reversed(&self) -> Self {
         let movement = match self.movement {
@@ -317,7 +364,11 @@ impl<'a> MovedCells<'a> {
             },
         };
 
-        Self { movement, ..*self }
+        Self {
+            movement,
+            brings_back: !self.brings_back,
+            ..*self
+        }
     }
 
     pub(crate) const fn is_cut(&self) -> bool {

@@ -46,7 +46,7 @@ impl DocumentObject {
     pub(crate) fn shifted(&self, scope: &ObjectScope, edit: &LineEdit) -> Shifted {
         let is_here = matches!(scope, ObjectScope::Sheet(sheet_id) if edit.is_on(sheet_id));
         let own = self.own_area();
-        if matches!(self, Self::OnDemand(_)) || (is_here && own.is_none()) {
+        if self.follows_on_demand() || (is_here && own.is_none()) {
             return Shifted::NeedsRecord;
         }
 

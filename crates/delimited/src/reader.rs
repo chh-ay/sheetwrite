@@ -224,7 +224,17 @@ impl<S: FileSink> BodySink<'_, S> {
             })
             .map_err(ReadError::Refused)?;
 
-        let mut scanner = Scanner::new(delimiter, self.options.quoted_break, self.options.limits);
+        // Before the scan, which can end at a limit: its rows and problems count.
+        *self.body = Body::Reading(Scanner::new(
+            delimiter,
+            self.options.quoted_break,
+            self.options.limits,
+        ));
+
+        let Body::Reading(scanner) = &mut *self.body else {
+            return Ok(());
+        };
+
         let mut start = skipped;
         for offset in invalid.into_iter().filter(|&offset| offset >= skipped) {
             scanner.scan(text.get(start..offset).unwrap_or_default(), self.sink)?;
@@ -232,8 +242,6 @@ impl<S: FileSink> BodySink<'_, S> {
             start = offset;
         }
 
-        scanner.scan(text.get(start..).unwrap_or_default(), self.sink)?;
-        *self.body = Body::Reading(scanner);
-        Ok(())
+        scanner.scan(text.get(start..).unwrap_or_default(), self.sink)
     }
 }

@@ -186,6 +186,7 @@ export const ICON_NAMES = [
   "chartComboColumnLineSecondary",
   "chartComboAreaColumn",
   "chartComboCustom",
+  "importCsv",
   "insertSheet",
   "moveCopySheet",
   "tabColor",

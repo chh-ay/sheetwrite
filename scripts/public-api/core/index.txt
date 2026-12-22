@@ -1234,6 +1234,8 @@ interface CsvOpenOptions
     locale?: string;
     quotedFieldConversion?: "keepText"
       | "infer";
+    rowsPastLimit?: "fail"
+      | "leaveOut";
     signal?: AbortSignal;
   }
 
@@ -1269,6 +1271,8 @@ interface CsvPreviewOptions
     locale?: string;
     quotedFieldConversion?: "keepText"
       | "infer";
+    rowsPastLimit?: "fail"
+      | "leaveOut";
     signal?: AbortSignal;
   }
 
@@ -1291,6 +1295,8 @@ interface CsvReadOptions
     quotedFieldConversion?: "keepText"
       | "infer";
     limits?: Partial<CsvLimits>;
+    rowsPastLimit?: "fail"
+      | "leaveOut";
     signal?: AbortSignal;
   }
 
@@ -2170,9 +2176,9 @@ interface Grid
     downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
     exportXlsx(filename: string): Promise<void>;
     confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
-    importWorkbook( source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>), options?: {
+    importWorkbook(source: WorkbookSource, options?: {
       signal?: AbortSignal
-    }, ): Promise<void>;
+    }): Promise<void>;
     search(query: string, opts?: SearchOptions): SearchResult;
     findNext(): SearchResult;
     findPrev(): SearchResult;
@@ -2349,6 +2355,7 @@ interface GridActions
     downloadCsv(filename?: string): Promise<void>;
     exportXlsx(filename?: string): Promise<void>;
     importXlsx(): Promise<void>;
+    importCsv(): Promise<void>;
     editNote(): void;
     insertFunction(): void;
     deleteNote(): void;
@@ -2757,6 +2764,7 @@ variable ICON_NAMES
     "chartComboColumnLineSecondary",
     "chartComboAreaColumn",
     "chartComboCustom",
+    "importCsv",
     "insertSheet",
     "moveCopySheet",
     "tabColor",
@@ -3648,9 +3656,11 @@ type ProblemCode
     | "unclosed-quote"
     | "uneven-row"
     | "long-text"
+    | "binary-data"
     | "not-converted"
     | "guessed-delimiter"
     | "guessed-encoding"
+    | "rows-left-out"
     | "formula-like-text"
     | "missing-character";
 
@@ -4369,6 +4379,7 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "render",
     "datasource-request",
     "renderer-worker",
+    "workbook-import",
     "xlsx-import",
     "xlsx-export",
     "csv-import",
@@ -4795,6 +4806,7 @@ class SheetwriteError
       | "synchronize"
       | "transaction"
       | "view-state"
+      | "workbook-import"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;
@@ -4956,6 +4968,7 @@ class SheetwriteStore
     sortRange: (range: Range, keys: readonly SortKey[], options?: {
       hasHeader?: boolean;
     }) => ApplyTransactionResult;
+    takeOver: (filled: SheetwriteStore) => void;
     ungroupRows: (sheet: SheetId, start: number, end: number) => ApplyTransactionResult;
     viewRowCount: (sheet: SheetId) => number;
     viewRowOf: (sheet: SheetId, dataRow: number) => number | null;
@@ -5280,6 +5293,7 @@ type ToolbarActionName
     | "downloadCsv"
     | "exportXlsx"
     | "importXlsx"
+    | "importCsv"
     | "versionHistory"
     | "saveVersion"
     | "newDashboard"
@@ -5476,6 +5490,12 @@ interface WorkbookSnapshot
     };
     sheets: SheetSnapshot[];
   }
+
+type WorkbookSource
+  export type WorkbookSource =
+    | WorkbookSnapshot
+    | Store
+    | ((signal: AbortSignal) => Promise<WorkbookSnapshot | Store>);
 
 interface WorkbookTable
   export interface WorkbookTable {

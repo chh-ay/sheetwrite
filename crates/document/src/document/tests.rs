@@ -4,7 +4,7 @@ use sheetwrite_base::{
 
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
-use crate::change::{RowOrder, SheetArea};
+use crate::formula::a1_text::A1Text;
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::json_answers::move_answer;
@@ -21,8 +21,10 @@ use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::{from_json, to_json};
 use crate::rules;
+use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::short_text::KeptText;
+use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
 impl Document {
@@ -79,6 +81,7 @@ fn range(name: &str, label: &str, areas: Vec<Area>) -> DocumentObject {
         areas: Areas::new(areas).unwrap(),
         label: KeptText::new(label),
         permission: None,
+        locked_when: None,
     })
 }
 
@@ -311,7 +314,7 @@ fn an_undo_of_a_move_happens_whole_or_not_at_all() {
     let rows = Lines::new(Axis::Row, 2, 2).unwrap();
     let removal = MovedCells::on_sheet(&sheet_id, Shift::Lines(LineShift::Remove(rows)));
     let removed = document
-        .move_cells(&removal, ObjectChanges::default())
+        .move_cells(&removal, ObjectChanges::default(), &A1Text)
         .unwrap();
 
     // After the rows are back, this one is where the first one was.
@@ -324,6 +327,7 @@ fn an_undo_of_a_move_happens_whole_or_not_at_all() {
     let refusal = document.move_cells(
         &removal.reversed(),
         removed.not_restored_by_moving_back.objects,
+        &A1Text,
     );
     let in_the_way = key(&sheet, ObjectType::Merge, "m2");
     assert_eq!(refusal, refused(ObjectRefusal::OverlapsMerge(in_the_way)));
@@ -386,7 +390,7 @@ fn a_single_merge_is_refused_exactly_when_it_overlaps_another() {
                 let shift = Shift::Lines(LineShift::Insert(lines));
                 let moved = MovedCells::on_sheet(&sheet_id, shift);
                 document
-                    .move_cells(&moved, ObjectChanges::default())
+                    .move_cells(&moved, ObjectChanges::default(), &A1Text)
                     .unwrap();
             }
             1 if document.objects().object(&at).is_some() => {
@@ -434,6 +438,7 @@ fn notes_on_neighbouring_rows_all_move_when_a_row_is_inserted() {
         .move_cells(
             &MovedCells::on_sheet(&sheet_id, shift),
             ObjectChanges::default(),
+            &A1Text,
         )
         .unwrap();
 
@@ -460,7 +465,7 @@ fn a_refused_move_leaves_every_object_where_it_was() {
     );
     let sheet_id = SheetId::new("s1").unwrap();
     let moved = MovedCells::on_sheet(&sheet_id, Shift::Part(part.unwrap()));
-    let refusal = document.move_cells(&moved, ObjectChanges::default());
+    let refusal = document.move_cells(&moved, ObjectChanges::default(), &A1Text);
 
     let torn = key(&sheet, ObjectType::Merge, "m1");
     assert_eq!(refusal, refused(ObjectRefusal::TearsMerge(torn)));
@@ -482,7 +487,7 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     let cut = Cut::new(area((2, 2), (3, 3)), cell(8, 5)).unwrap();
     let there = MovedCells::cut(&source_id, &target_id, cut);
     let moved = document
-        .move_cells(&there, ObjectChanges::default())
+        .move_cells(&there, ObjectChanges::default(), &A1Text)
         .unwrap();
 
     let ranges = |document: &Document, scope: &ObjectScope| {
@@ -494,7 +499,11 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     assert_eq!(ranges(&document, &other), [resident.clone(), part]);
 
     document
-        .move_cells(&there.reversed(), moved.not_restored_by_moving_back.objects)
+        .move_cells(
+            &there.reversed(),
+            moved.not_restored_by_moving_back.objects,
+            &A1Text,
+        )
         .unwrap();
     assert_eq!(ranges(&document, &sheet), [whole]);
     assert_eq!(ranges(&document, &other), [resident]);
@@ -627,9 +636,9 @@ fn shifting_in_place_equals_recording_every_change() {
         let before = document.clone();
         let mut recorded = document.clone();
         let of_record = recorded
-            .move_and_record(&moved, ObjectChanges::default())
+            .move_and_record(&moved, ObjectChanges::default(), &A1Text)
             .unwrap();
-        let in_place = document.move_with_lines(&moved, edit).unwrap();
+        let in_place = document.move_with_lines(&moved, edit, &A1Text).unwrap();
 
         assert_eq!(document, recorded, "round {round}: {moved:?}");
         assert_eq!(
@@ -706,7 +715,7 @@ fn undoing_a_move_restores_every_object() {
             ObjectChanges::default()
         };
 
-        let Ok(outcome) = document.move_cells(&moved, changes_too) else {
+        let Ok(outcome) = document.move_cells(&moved, changes_too, &A1Text) else {
             assert_eq!(all(&document), before, "round {round}: {moved:?}");
             refused_count += 1;
             continue;
@@ -722,16 +731,14 @@ fn undoing_a_move_restores_every_object() {
         assert!(after.iter().all(|(_, object)| areas_are_valid(object)));
         kept_count += u32::from(!outcome.not_restored_by_moving_back.objects.is_empty());
 
+        let left_to_undo = outcome.not_restored_by_moving_back.objects;
         let undone = document
-            .move_cells(
-                &moved.reversed(),
-                outcome.not_restored_by_moving_back.objects,
-            )
+            .move_cells(&moved.reversed(), left_to_undo, &A1Text)
             .unwrap();
         assert_eq!(all(&document), before, "round {round}: {moved:?}");
 
         document
-            .move_cells(&moved, undone.not_restored_by_moving_back.objects)
+            .move_cells(&moved, undone.not_restored_by_moving_back.objects, &A1Text)
             .unwrap();
         assert_eq!(all(&document), after, "round {round}: {moved:?}");
     }

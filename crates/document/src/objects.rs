@@ -60,6 +60,12 @@ impl Objects {
             .flat_map(|list| list.objects.iter().map(|object| (&list.scope, object)))
     }
 
+    pub(crate) fn has(&self, object_type: ObjectType) -> bool {
+        self.lists
+            .iter()
+            .any(|list| list.object_type == object_type)
+    }
+
     /// The objects with an area of their own that reach one of these rows.
     pub(crate) fn on_rows(
         &self,

@@ -117,10 +117,17 @@ impl ObjectChanges {
         self.0.push((key, object));
     }
 
-    pub(crate) fn put(&mut self, key: ObjectKey, object: SharedObject) {
+    /// In place of the change with this key, if there is one.
+    pub(crate) fn insert(&mut self, key: ObjectKey, object: Option<SharedObject>) {
         match self.place(&key) {
-            Ok(place) => self.0[place].1 = Some(object),
-            Err(place) => self.0.insert(place, (key, Some(object))),
+            Ok(place) => self.0[place].1 = object,
+            Err(place) => self.0.insert(place, (key, object)),
+        }
+    }
+
+    pub(crate) fn remove(&mut self, key: &ObjectKey) {
+        if let Ok(place) = self.place(key) {
+            self.0.remove(place);
         }
     }
 

@@ -11,6 +11,8 @@ mod pivots;
 mod saved_queries;
 mod slicers;
 mod sparklines;
+mod tables;
+mod workbook_names;
 
 use crate::ids::ObjectScope;
 use crate::images::Images;
@@ -43,7 +45,24 @@ pub(crate) fn check(
         check_on_demand_family(objects, images, previous)?;
     }
 
-    Ok(())
+    check_tables(objects, previous)
+}
+
+/// No merge is put on a table, and no table on another one.
+pub(crate) fn check_tables(
+    objects: &Objects,
+    previous: &ObjectChanges,
+) -> Result<(), ObjectRefusal> {
+    if objects.has(ObjectType::Table) {
+        check_tables_family(objects, previous)
+    } else {
+        Ok(())
+    }
+}
+
+#[inline(never)]
+fn check_tables_family(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+    tables::check(objects, previous)
 }
 
 #[inline(never)]
@@ -52,6 +71,7 @@ fn check_on_demand_family(
     images: &Images,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
+    workbook_names::check(objects, previous)?;
     pictures::check(objects, images, previous)?;
     named_views::check(objects, previous)?;
     sparklines::check(objects, previous)?;
