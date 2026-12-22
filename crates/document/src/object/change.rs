@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use crate::change::SheetId;
-use crate::object::id::{ObjectId, ObjectScope};
+use crate::ids::SheetId;
+use crate::ids::{ObjectId, ObjectScope};
 use crate::object::{DocumentObject, ObjectType};
 use crate::record::{Fields, Input, ObjectWriter, Record};
 

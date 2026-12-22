@@ -6,12 +6,13 @@ use sheetwrite_base::{
 
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
-use crate::change::{SheetArea, SheetId};
+use crate::change::SheetArea;
+use crate::ids::SheetId;
+use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
 use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::FollowsCells;
 use crate::note::{Note, NoteText};
-use crate::object::id::{ObjectId, ObjectScope};
 use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
 use crate::short_text::ShortText;

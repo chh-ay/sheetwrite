@@ -1,6 +1,6 @@
 use super::ModelColumn;
+use crate::ids::ObjectId;
 use crate::moved_cells::FollowsCells;
-use crate::object::id::ObjectId;
 use crate::record::record;
 
 record! {

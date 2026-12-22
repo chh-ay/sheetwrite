@@ -7,8 +7,8 @@ mod names;
 mod notes;
 mod saved_queries;
 
+use crate::ids::ObjectScope;
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::id::ObjectScope;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::objects::Objects;

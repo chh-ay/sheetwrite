@@ -11,8 +11,11 @@ mod positions;
 mod shapes;
 
 pub(crate) use choice::choice;
-pub(crate) use numbers::{decimal_number, write_number};
-pub(crate) use shapes::{checked_list, checked_text, one_of};
+pub(crate) use numbers::decimal_number;
+pub(crate) use numbers::write_number;
+pub(crate) use shapes::checked_list;
+pub(crate) use shapes::checked_text;
+pub(crate) use shapes::one_of;
 
 use std::borrow::Cow;
 use std::cell::Cell;

@@ -17,7 +17,7 @@ pub use stored_table::{
 };
 
 use crate::column_id::{is_a_name, ColumnId};
-use crate::object::id::ObjectId;
+use crate::ids::ObjectId;
 use crate::record::{checked_text, record};
 use crate::text_rules::is_within;
 

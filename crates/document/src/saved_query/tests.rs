@@ -1,10 +1,9 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
 
 use super::{PublicLocator, QueryCondition, QueryConditions, QuerySource, QuerySteps, SavedQuery};
-use crate::change::SheetId;
 use crate::column_id::ColumnId;
+use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
-use crate::object::id::ObjectScope;
 use crate::record::{from_json, to_json, RecordError};
 use crate::saved_query::QueryStep;
 

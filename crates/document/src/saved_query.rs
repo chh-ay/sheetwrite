@@ -22,10 +22,10 @@ pub use step::{
 
 use sheetwrite_base::{Area, CellPos};
 
-use crate::change::{SheetArea, SheetId};
+use crate::change::SheetArea;
 use crate::column_id::is_a_name;
+use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
-use crate::object::id::{ObjectId, ObjectScope};
 use crate::record::{checked_text, record};
 
 checked_text! {

@@ -1,7 +1,7 @@
 use super::condition::QueryCondition;
 use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
 use crate::column_id::{ColumnId, ColumnName};
-use crate::object::id::ObjectId;
+use crate::ids::ObjectId;
 use crate::record::{checked_list, choice, one_of, record, Input, Record};
 
 const STEP_COUNT_MAX: usize = 256;

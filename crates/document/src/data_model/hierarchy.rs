@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use super::ModelName;
 use crate::column_id::ColumnId;
+use crate::ids::ObjectId;
 use crate::moved_cells::FollowsCells;
-use crate::object::id::ObjectId;
 use crate::record::{checked_list, record};
 
 const LEVEL_COUNT_MAX: usize = 64;
