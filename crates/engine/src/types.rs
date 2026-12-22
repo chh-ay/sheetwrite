@@ -1,6 +1,8 @@
 //! Shared value model: cell kind tags, cell keys, formula errors and values,
 //! read sets, formula entries and the string pool.
 
+mod shared_formula;
+
 use crate::calc::{
     bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
     invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,

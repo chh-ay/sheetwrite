@@ -11,6 +11,14 @@
 //!   the large per-cell array in linear memory and the tiny dictionary in JS.
 //! - Render-window reads cross the boundary in bulk (`get_window`) and return
 //!   one packed fixed-width payload plus window-local formula-error strings.
+#![cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "`files::xlsx` isn't in this build yet; the native lint still finds dead code"
+    )
+)]
 
 /// Fails the build when a hot type changes size. Every cell value, AST node,
 /// page record and slot of these types lives in a large buffer, so a layout
