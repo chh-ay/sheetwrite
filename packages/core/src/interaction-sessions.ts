@@ -64,7 +64,7 @@ import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
 import type { UnloadedCells } from "./store/unloaded-cells.js";
 import { TapMenu } from "./tap-menu.js";
-import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
+import type { CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DataValidationRule, DocumentOp, Sheet } from "./types/document.js";
 import type { KeyboardOptions } from "./types/grid.js";
