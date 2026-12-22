@@ -51,7 +51,7 @@ interface ExcelTally {
 }
 
 /** Findings of one symptom and subject that were counted and not made small. */
-export interface NotExamined {
+interface NotExamined {
   key: string;
   symptom: Pick<Symptom, "kind" | "sides">;
   count: number;
