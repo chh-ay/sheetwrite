@@ -36,7 +36,7 @@ function make_grid(row_count = 10, host = mountHost()): Grid {
 }
 
 describe("StyleActions merge policy", () => {
-  it("restores formula and reference sources and styles when undoing a merge", () => {
+  it("restores formulas and styles when undoing a merge", () => {
     const grid = make_grid(4);
     const anchor = { sheet: "s1", row: 1, col: 0 };
     const covered = { ...anchor, row: 2, col: 1 };
@@ -50,7 +50,12 @@ describe("StyleActions merge policy", () => {
           value: { kind: "formula", src: "=B1*2" },
           style: { bold: true },
         },
-        { op: "set", addr: covered, value: { kind: "ref", target }, style: { italic: true } },
+        {
+          op: "set",
+          addr: covered,
+          value: { kind: "formula", src: "=B1" },
+          style: { italic: true },
+        },
       ],
     });
     grid.setSelection({
@@ -62,7 +67,7 @@ describe("StyleActions merge policy", () => {
     expect(grid.store.getCell(covered).resolved).toBeNull();
     grid.actions.undo();
     expect(grid.store.getFormula(anchor)).toBe("=B1*2");
-    expect(grid.store.getRefTarget(covered)).toEqual(target);
+    expect(grid.store.getFormula(covered)).toBe("=B1");
     expect(grid.store.getCell(anchor)).toMatchObject({ resolved: 14, style: { bold: true } });
     expect(grid.store.getCell(covered)).toMatchObject({ resolved: 7, style: { italic: true } });
     grid.actions.redo();

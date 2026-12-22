@@ -703,7 +703,7 @@ export class DocumentController {
         // The snapshot carries the sheet's own charts; other sheets' charts need theirs back.
         return [
           { op: "addSheet", sheet: snapshot },
-          ...this.snapshot_external_formula_and_refs(patch.sheet, cells),
+          ...this.snapshot_external_formulas(patch.sheet, cells),
           ...this.chart_restores(patch.sheet, { includeOwned: false }),
           ...removedSheetRestores(this.options.store.getWorkbook(), snapshot),
         ];
@@ -1299,10 +1299,7 @@ export class DocumentController {
     };
   }
 
-  private snapshot_external_formula_and_refs(
-    removed_sheet: SheetId,
-    cells: HistoryCells,
-  ): DocumentOp[] {
+  private snapshot_external_formulas(removed_sheet: SheetId, cells: HistoryCells): DocumentOp[] {
     const { store } = this.options;
     const engine = storeEngine(store);
     const patches: DocumentOp[] = [];
@@ -1310,24 +1307,16 @@ export class DocumentController {
       if (sheet.id === removed_sheet) continue;
       if (engine) {
         const sources = engine.captureSheetSources(sheet.id);
-        const offsets = new Set([
-          ...(sources?.formulaOffsets ?? []),
-          ...(sources?.referenceOffsets ?? []),
-        ]);
-        const addresses = [...offsets]
-          .sort((left, right) => left - right)
-          .map((offset) => ({
-            row: Math.floor(offset / sheet.columns.length),
-            col: offset % sheet.columns.length,
-          }));
+        const addresses = Array.from(sources?.formulaOffsets ?? [], (offset) => ({
+          row: Math.floor(offset / sheet.columns.length),
+          col: offset % sheet.columns.length,
+        }));
         patches.push(...cells.cells(sheet.id, addresses));
       } else {
         for (let row = 0; row < sheet.rowCount; row++) {
           for (let col = 0; col < sheet.columns.length; col++) {
             const addr = { sheet: sheet.id, row, col };
-            if (store.getFormula(addr) || store.getRefTarget(addr)) {
-              patches.push(...cells.cells(sheet.id, [addr]));
-            }
+            if (store.getFormula(addr)) patches.push(...cells.cells(sheet.id, [addr]));
           }
         }
       }

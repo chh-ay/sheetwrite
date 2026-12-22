@@ -181,7 +181,6 @@ impl CellStore {
             }
             sheet.formulas.mark_all_dirty();
         }
-        self.drop_invalid_references();
         self.rebase_table_rows(edited_sheet, at, delta);
         let mut changed = Vec::new();
         self.rebase_named_ranges(edited_sheet, (at, delta), false, &mut changed);
@@ -202,7 +201,6 @@ impl CellStore {
             }
             sheet.formulas.mark_all_dirty();
         }
-        self.drop_invalid_references();
         self.rebase_table_cols(edited_sheet, at, delta);
         let mut changed = Vec::new();
         self.rebase_named_ranges(edited_sheet, (at, delta), true, &mut changed);
@@ -284,24 +282,6 @@ impl CellStore {
         self.rebind_name_users(changed);
     }
 
-    /// Remove reference cells whose target an edit deleted.
-    pub(crate) fn drop_invalid_references(&mut self) {
-        for (handle, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            let invalid: Vec<_> = sheet
-                .formulas
-                .iter(&self.formula_slots)
-                .filter_map(|(key, entry)| {
-                    (entry.is_reference() && entry.reference_target(handle).is_none())
-                        .then_some(key)
-                })
-                .collect();
-            for key in invalid {
-                sheet.formulas.remove(key, &mut self.formula_slots);
-                clear_keeping_style(sheet, (key.0 as usize, key.1 as usize));
-            }
-        }
-    }
-
     // A table's references follow the edit in each formula tree, so moving
     // or removing the table here leaves no formula naming a removed slot.
     fn rebase_table_rows(&mut self, edited_sheet: SheetHandle, at: u32, delta: i64) {
@@ -349,15 +329,6 @@ fn place_moved_columns(table: &mut Table, (from, count, to): (u32, u32, u32)) {
         }
     }
     table.columns = placed.into_iter().flatten().collect();
-}
-
-/// Empties the cell at `(row, column)` when the sheet has it, keeping its
-/// style.
-fn clear_keeping_style(sheet: &mut SheetData, (row, column): (usize, usize)) {
-    if sheet.cells.contains_cell(row, column) {
-        let style = sheet.cells.style_at(sheet.cells.index(row, column));
-        let _ = sheet.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, style), None);
-    }
 }
 
 /// Shifts a table column at an inserted or deleted column; `false` when

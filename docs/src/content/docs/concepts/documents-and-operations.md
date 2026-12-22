@@ -126,13 +126,12 @@ no-ops when the grid is read-only.
 
 ### Cell values
 
-A cell value is one of four shapes:
+A cell value is one of three shapes:
 
 ```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
 type CellValue =
   | { kind: "literal"; value: string | number | boolean | null }
   | { kind: "error"; error: CellErrorCode } // a typed error constant such as "#N/A"
-  | { kind: "ref"; target: CellAddress } // a plain cross-reference
   | { kind: "formula"; src: string }; // authoritative source; "=" is optional at storage
 ```
 
@@ -142,4 +141,7 @@ a user gets by typing `#N/A` into a cell, as in Excel: formulas read it as an
 error (`ISNA` is `TRUE`, `SUM` returns `#N/A`). The text `"#N/A"` is a literal.
 `getCell(addr).error` names the error constant a cell holds; its `resolved`
 value is the error's text. A packed `setBlock` names its error cells in
-`block.errors`, as `[offset, error]` pairs, beside `formulas` and `refs`.
+`block.errors`, as `[offset, error]` pairs, beside `formulas`.
+
+To show another cell's value, write a formula that names it, such as
+`{ kind: "formula", src: "=Data!A1" }`.

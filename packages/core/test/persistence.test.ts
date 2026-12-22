@@ -74,10 +74,7 @@ function rich_snapshot(): WorkbookSnapshot {
               {
                 rowOffset: 0,
                 colOffset: 1,
-                value: {
-                  kind: "ref",
-                  target: { sheet: "source", row: 0, col: 0 },
-                },
+                value: { kind: "formula", src: "=A1" },
                 style: { italic: true },
               },
               {
@@ -114,10 +111,7 @@ function rich_snapshot(): WorkbookSnapshot {
               {
                 rowOffset: 0,
                 colOffset: 1,
-                value: {
-                  kind: "ref",
-                  target: { sheet: "summary", row: 0, col: 0 },
-                },
+                value: { kind: "formula", src: "=A1" },
               },
             ],
           },
@@ -139,11 +133,7 @@ describe("snapshot persistence boundary", () => {
       resolved: 4,
       style: { bold: true, backgroundColor: "#fef3c7" },
     });
-    expect(store.getRefTarget({ sheet: "source", row: 0, col: 1 })).toEqual({
-      sheet: "source",
-      row: 0,
-      col: 0,
-    });
+    expect(store.getFormula({ sheet: "source", row: 0, col: 1 })).toBe("=A1");
     expect(store.getCell({ sheet: "source", row: 0, col: 1 }).resolved).toBe(4);
     expect(store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("=Sales!A1+1");
     expect(store.getCell({ sheet: "summary", row: 0, col: 0 }).resolved).toBe(5);
