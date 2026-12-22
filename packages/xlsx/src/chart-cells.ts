@@ -13,6 +13,8 @@ export interface PivotCells {
   readonly cells: readonly (readonly CellScalar[])[];
   /** The worksheet cell of `cells[0][0]`. */
   readonly origin: { readonly row: number; readonly col: number };
+  /** The ID of the sheet that holds the cells; absent is the chart's own sheet. */
+  readonly sheet?: string;
   /**
    * The name of the native Excel PivotTable whose output `cells` are. The
    * chart is then an Excel PivotChart of that table.

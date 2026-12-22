@@ -1,12 +1,20 @@
 import { beforeAll, expect, it } from "bun:test";
 
-import { type ChartDefinition, type ChartView, initSheetwrite } from "@sheetwrite/core";
+import {
+  type ChartDefinition,
+  type ChartPivotSeries,
+  type ChartView,
+  fromXlsxWorkbook,
+  initSheetwrite,
+  toXlsxWorkbook,
+  type WorkbookSnapshot,
+} from "@sheetwrite/core";
 
-import { sheetwriteWorkbookBackend as backend } from "../src/index.js";
+import { sheetwriteWorkbookBackend as backend, xlsxAddon } from "../src/index.js";
 import { book, columns, partNames, partText, range, sheet, sheetAt } from "./workbook-fixtures.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [xlsxAddon()] });
 });
 
 const CHART: ChartDefinition = {
@@ -36,6 +44,82 @@ const VIEW: ChartView = {
     },
   ],
 };
+
+/** Workbooks saved by Excel 16.0.20625: PivotTable P1 on sheet Pivot, its PivotChart on sheet Charts. */
+async function excel_file(name: string): Promise<Uint8Array> {
+  const url = new URL(`./fixtures/excel-pivot-chart-${name}.xlsx`, import.meta.url);
+  return new Uint8Array(await Bun.file(url).arrayBuffer());
+}
+
+/** The one chart of sheet Charts, and the pivot of sheet Pivot. */
+function charted(snapshot: WorkbookSnapshot) {
+  const named = (name: string) => snapshot.sheets.find((entry) => entry.name === name);
+  return { chart: named("Charts")?.charts?.[0], pivot: named("Pivot")?.pivots?.[0] };
+}
+
+const NO_BORDER = { line: { color: "none" } };
+const LINE_WITH_MARKERS = {
+  kind: "line",
+  line: { width: 2.25, cap: "round", join: "round" },
+  marker: { symbol: "circle", size: 5, line: { width: 0.75 } },
+};
+
+it.each([
+  [
+    "colors-1-start",
+    [
+      { items: ["B"], value: 0, fill: "#ff0000", ...NO_BORDER },
+      { items: ["C"], value: 0, fill: "#00b050", ...NO_BORDER },
+      { items: ["D"], value: 0, ...NO_BORDER },
+    ],
+  ],
+  [
+    "colors-2-b-hidden",
+    [
+      { items: ["C"], value: 0, fill: "#00b050", ...NO_BORDER },
+      { items: ["D"], value: 0, ...NO_BORDER },
+    ],
+  ],
+  [
+    "combo-1-start",
+    [
+      { items: ["B"], value: 0, ...NO_BORDER },
+      { items: ["C"], value: 0, ...LINE_WITH_MARKERS, secondaryAxis: true },
+      { items: ["D"], value: 0, ...NO_BORDER },
+    ],
+  ],
+  [
+    "values-1-start",
+    [
+      { value: 0, fill: "#ff0000", ...NO_BORDER },
+      { value: 1, ...LINE_WITH_MARKERS },
+    ],
+  ],
+])(
+  "reads Excel's PivotChart %s over its pivot, each format with its item",
+  async (name, formats) => {
+    const { chart, pivot } = charted(await fromXlsxWorkbook(await excel_file(name)));
+
+    expect(pivot?.name).toBe("P1");
+    expect(chart).toMatchObject({ kind: "column", pivot: pivot?.id, series: [] });
+    expect(chart?.pivotSeries).toEqual(formats as ChartPivotSeries[]);
+  },
+);
+
+it.each(["colors-1-start", "combo-1-start", "values-1-start"])(
+  "writes Excel's PivotChart %s as a PivotChart again",
+  async (name) => {
+    const imported = await fromXlsxWorkbook(await excel_file(name));
+    const bytes = await toXlsxWorkbook(imported);
+
+    const part = partNames(bytes).find((entry) => entry.startsWith("xl/charts/sheetwrite-chart"));
+    const xml = partText(bytes, part ?? "");
+    expect(xml).toContain("<c:pivotSource><c:name>[]Pivot!P1</c:name>");
+    // Its points are the cells of the PivotTable, on the other sheet.
+    expect(xml).toContain("<c:val><c:numRef><c:f>&apos;Pivot&apos;!$B$");
+    expect(charted(await fromXlsxWorkbook(bytes)).chart).toEqual(charted(imported).chart);
+  },
+);
 
 it("writes a worksheet chart over a pivot with the values it plots and reads it back over the pivot", async () => {
   // Orders at A1:B3 of Data, a pivot over them at D1 and a chart over the pivot.

@@ -53,6 +53,7 @@ import {
   relationshipsXml,
   relationshipTypeMatches,
 } from "./opc.js";
+import { type ChartedPivot, type ColumnItem, pivotSeriesKeys } from "./pivot-chart-source.js";
 import {
   comparePivotItems as compare_scalars,
   itemGroupItems,
@@ -511,6 +512,8 @@ function field_flag(field: XmlElement, name: string): boolean {
 
 export interface ReadPivot {
   readonly pivot: PivotDefinition;
+  /** The series of a PivotChart over it, in order; none for a pivot over Excel's data model. */
+  readonly series?: ChartedPivot["series"];
   /** The pivot body from its anchor, as the producing application rendered it. */
   readonly body: CellRect;
   /** Cells the producing application rendered; after import, Sheetwrite's engine owns them. */
@@ -1133,7 +1136,22 @@ function pivot_from_xml(
     },
     body,
     output,
+    series: pivotSeriesKeys(
+      column_items(table),
+      column_fields.map((field) => (field === VALUES_FIELD ? null : field)),
+      item_at,
+    ),
   };
+}
+
+/** The entries of a PivotTable's `colItems`: its data columns from left to right. */
+function column_items(table: XmlElement): ColumnItem[] {
+  return xmlChildren(xmlChild(table, "colItems") ?? table, "i").map((entry) => ({
+    repeated: Number(xmlAttribute(entry, "r") ?? 0),
+    positions: xmlChildren(entry, "x").map((position) => Number(xmlAttribute(position, "v") ?? 0)),
+    value: Number(xmlAttribute(entry, "i") ?? 0),
+    total: (xmlAttribute(entry, "t") ?? "data") !== "data",
+  }));
 }
 
 /** Whether a cache reads an external source, as a pivot over the data model does. */
@@ -1295,6 +1313,8 @@ export interface PivotReadResult {
   readonly modelled: ReadonlySet<string>;
   /** Each modelled PivotTable part, by part name. */
   readonly tables: ReadonlyMap<string, ReadPivotTable>;
+  /** The same pivots, as the workbook's PivotCharts name them. */
+  readonly charted: readonly ChartedPivot[];
 }
 
 /**
@@ -1331,6 +1351,7 @@ export async function readPivots(
   };
   const modelled = new Set<string>();
   const tables = new Map<string, ReadPivotTable>();
+  const charted: ChartedPivot[] = [];
   const caches = new Map<string, XmlElement | undefined>();
   const cache_users = new Map<string, { tables: number; modelled: number }>();
   const used_ids = new Set<string>();
@@ -1427,6 +1448,7 @@ export async function readPivots(
       const cache = cache_part === undefined ? undefined : caches.get(cache_part);
       // The ID loop below renames `imported` in place, so the entry sees its final ID.
       if (cache) tables.set(table_part, { pivot: imported, cache });
+      charted.push({ sheet: sheet.name, pivot: imported, series: read.series ?? [] });
       // Kept output is blocked by the anchor cell, which is user data.
       if (!kept_output) output.push(...read.output);
     }
@@ -1481,7 +1503,7 @@ export async function readPivots(
   for (const [cache_part, users] of cache_users) {
     if (users.modelled === users.tables) modelled.add(cache_part);
   }
-  return { modelled, tables };
+  return { modelled, tables, charted };
 }
 
 // ---------------------------------------------------------------------------

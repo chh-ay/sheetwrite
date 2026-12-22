@@ -279,9 +279,10 @@ function pivot_values_xml(
 }
 
 /**
- * Series of a chart over a pivot. With `link`, they read the cells that hold
- * the pivot's values, so Select Data in Excel names real ranges; otherwise
- * they hold literal data.
+ * The series `members` of a chart over a pivot. With `link`, they read the
+ * cells that hold the pivot's values, so Select Data in Excel names real
+ * ranges; otherwise they hold literal data. `chart.series` holds the formats
+ * of the series shown, when some have their own.
  */
 function pivot_series_xml(
   chart: ChartDefinition,
@@ -289,21 +290,29 @@ function pivot_series_xml(
   link: PivotLink | null,
   snapshot: WorkbookSnapshot,
   xml: XmlBuffer,
+  members: readonly number[],
 ): void {
   const scatter = chart.kind === "scatter";
-  for (const [index, series] of view.series.entries()) {
+  for (const index of members) {
+    const series = view.series[index];
+    if (series === undefined) continue;
+
+    // A combo chart's series takes the format rules of its own kind.
+    const format = chart.series[index];
+    const own = { ...chart, kind: chartSeriesKind(chart, index) };
     xml.append(`<c:ser><c:idx val="${index}"/><c:order val="${index}"/>`);
     xml.append(`<c:tx><c:v>${chart_text(series.name)}</c:v></c:tx>`);
-    xml.append(seriesFormatXml(chart, undefined, index, series.values.length));
+    xml.append(seriesFormatXml(own, format, index, series.values.length));
     if (scatter) xml.append(position_literal(series.values.length));
     else xml.append(pivot_categories_xml(series, link, snapshot));
     xml.append(pivot_values_xml(scatter ? "yVal" : "val", series, index, link, snapshot));
-    xml.append(`${smooth_xml(chart, undefined)}</c:ser>`);
+    xml.append(`${smooth_xml(own, format)}</c:ser>`);
   }
 }
 
 /**
- * Where the points of `data` are in the written cells of sheet `sheet`, or
+ * Where the points of `data` are in the written cells, by default those of
+ * the chart's own sheet `sheet`, or
  * null when the chart keeps literal data. Excel reads cells that hold the
  * points in order. A native PivotTable in compact layout or with subtotals
  * has other rows between them, so only its PivotChart reads them, from the
@@ -314,7 +323,11 @@ function pivot_link(data: PivotChartData | undefined, sheet: string): PivotLink 
   const points = locatePoints(data.view, data.cells);
   const pivot_table = data.cells.pivotTable;
   if (points === null || (!points.contiguous && pivot_table === undefined)) return null;
-  return { sheet, points, ...(pivot_table === undefined ? {} : { pivotTable: pivot_table }) };
+  return {
+    sheet: data.cells.sheet ?? sheet,
+    points,
+    ...(pivot_table === undefined ? {} : { pivotTable: pivot_table }),
+  };
 }
 
 /**
@@ -439,13 +452,15 @@ function axis_xml({
  * named `[]Sheet!Table` as EPPlus names it, because the file name is unknown.
  */
 function chart_xml(
-  chart: ChartDefinition,
+  definition: ChartDefinition,
   sheet: SheetSnapshot,
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   pivot_chart?: PivotChartData,
   cell_view?: ChartView,
 ): Uint8Array {
+  // The view of a chart over a pivot holds the formats of the series it shows.
+  const chart = pivot_chart ? { ...definition, series: pivot_chart.view.chart.series } : definition;
   const circular = chart.kind === "pie" || chart.kind === "doughnut";
   const link = pivot_link(pivot_chart, sheet.id);
   const xml = new XmlBuffer(context);
@@ -455,7 +470,8 @@ function chart_xml(
   );
   if (chart.legacyStyle !== undefined) xml.append(`<c:style val="${chart.legacyStyle}"/>`);
   if (link?.pivotTable !== undefined) {
-    const name = chart_text(`[]${sheet.name}!${link.pivotTable}`);
+    const owner = snapshot.sheets.find((candidate) => candidate.id === link.sheet) ?? sheet;
+    const name = chart_text(`[]${owner.name}!${link.pivotTable}`);
     xml.append(`<c:pivotSource><c:name>${name}</c:name><c:fmtId val="0"/></c:pivotSource>`);
   }
   const title_run = textRunXml(CHART_AUTOMATIC_TITLE_POINTS, chart.titleText, chart.text);
@@ -466,8 +482,8 @@ function chart_xml(
     xml.append('<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts>');
   }
   xml.append("<c:plotArea><c:layout/>");
-  // A chart over a pivot is one plot; a combo chart writes a plot per kind and
-  // axis, in Excel's order.
+  // A combo chart writes a plot per kind and axis, in Excel's order. A chart
+  // over a pivot whose series have no format of their own is one plot of all.
   const plots = chartPlots(chart);
   for (const { kind, grouping, secondary, members } of plots) {
     const bar = kind === "column" || kind === "bar";
@@ -487,8 +503,11 @@ function chart_xml(
     else if (kind === "radar")
       xml.append(`<c:radarStyle val="${chart.radarFilled === true ? "filled" : "marker"}"/>`);
     xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
-    if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
-    else series_xml(chart, snapshot, xml, cell_view, members);
+    if (pivot_chart) {
+      const { view } = pivot_chart;
+      const shown = chart.series.length > 0 ? members : view.series.map((_, index) => index);
+      pivot_series_xml(chart, view, link, snapshot, xml, shown);
+    } else series_xml(chart, snapshot, xml, cell_view, members);
     xml.append(labelsXml(chart.dataLabels, kind, chart.text));
     if (bar) {
       const gap = stacked ? CHART_AUTOMATIC_STACKED_GAP_WIDTH : CHART_AUTOMATIC_GAP_WIDTH;
