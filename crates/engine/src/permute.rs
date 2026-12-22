@@ -20,7 +20,6 @@ use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
-use crate::spill::SpillRange;
 use crate::store::lost_formulas::MoveLosses;
 use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
@@ -128,14 +127,10 @@ impl CellStore {
 
         // Their formulas fill new ranges after the move.
         let data = &mut self.sheets[handle];
-        for spill in cut {
-            data.spill.clear(spill.anchor, &mut data.cells);
-            data.formulas.mark_dirty_rect(DirtyRect {
-                row_start: spill.anchor.0,
-                col_start: spill.anchor.1,
-                row_end: spill.row_end,
-                col_end: spill.col_end,
-            });
+        for rect in cut {
+            data.spill
+                .clear((rect.row_start, rect.col_start), &mut data.cells);
+            data.formulas.mark_dirty_rect(rect);
         }
 
         if self.permute_block_rows(block, order, revision, true) {
@@ -325,8 +320,8 @@ impl CellStore {
     }
 
     /// The spills that the sort would take apart: a spill moves only with its
-    /// anchor, and only when it stays inside one row.
-    fn spills_cut_by(&self, block: PermutedBlock) -> Vec<SpillRange> {
+    /// anchor, and only when it stays inside one row. Each starts at its anchor.
+    fn spills_cut_by(&self, block: PermutedBlock) -> Vec<DirtyRect> {
         let mut cut = Vec::new();
         let Some(rect) = DirtyRect::new(
             block.start_row,
@@ -343,7 +338,12 @@ impl CellStore {
                 return;
             };
             if !rect.contains(anchor) || range.row_end != anchor.0 {
-                cut.push(range);
+                cut.push(DirtyRect {
+                    row_start: anchor.0,
+                    col_start: anchor.1,
+                    row_end: range.row_end,
+                    col_end: range.col_end,
+                });
             }
         });
         cut
