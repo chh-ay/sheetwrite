@@ -123,7 +123,7 @@ export interface DocumentControllerOptions {
 
 export class DocumentController {
   private readonly history = new UndoManager();
-  private applying_history = false;
+  private applying_history: "undo" | "redo" | null = null;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
 
   constructor(private readonly options: DocumentControllerOptions) {
@@ -262,12 +262,9 @@ export class DocumentController {
 
     const admission = this.options.admitTransaction?.(patches);
     if (admission && !admission.ok) {
-      this.options.onMutationRejected([admission.issue]);
-      return {
-        status: "rejected",
-        epoch: this.options.epoch(),
-        issues: [admission.issue],
-      };
+      const issue = this.with_undo_note(admission.issue);
+      this.options.onMutationRejected([issue]);
+      return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
     }
 
     if (admission && (!this.options.trustedResourceCallbacks || admission.inspectedOperations)) {
@@ -370,8 +367,23 @@ export class DocumentController {
       throw error;
     }
 
-    // The step stays after a refusal, whatever its reason: it holds the only copy of what it restores.
-    if (outcome?.status !== "applied") this.history.restoreUndo();
+    // A step that can apply later stays: it holds the only copy of what it restores. One that is too
+    // large never applies, and would block every step before it.
+    if (outcome?.status === "rejected" && outcome.issues.some(is_too_large)) {
+      this.history.giveUpUndone();
+    } else if (outcome?.status !== "applied") {
+      this.history.restoreUndo();
+    }
+  }
+
+  /** Says that the steps before a too large undo go with it (see `UndoManager.giveUpUndone`). */
+  private with_undo_note(issue: MutationIssue): MutationIssue {
+    const goes_with_older =
+      this.applying_history === "undo" && is_too_large(issue) && this.history.undoneMovesCells;
+    if (!goes_with_older) return issue;
+
+    const note = "This change and the ones before it can no longer be undone.";
+    return { ...issue, message: `${issue.message}. ${note}` };
   }
 
   redo(): void {
@@ -1376,7 +1388,7 @@ export class DocumentController {
     step: HistoryStep,
     reason: "undo" | "redo",
   ): ApplyTransactionResult | null {
-    this.applying_history = true;
+    this.applying_history = reason;
     let outcome: ApplyTransactionResult;
     const preparation = new TransactionPreparation();
     try {
@@ -1393,7 +1405,7 @@ export class DocumentController {
       outcome = this.commit(fitted.patches, reason, fitted.admitted);
     } finally {
       preparation.dispose();
-      this.applying_history = false;
+      this.applying_history = null;
     }
     if (outcome.status !== "applied") return outcome;
     this.options.onHistoryApplied(outcome.transaction.patches, {
@@ -1498,7 +1510,8 @@ export class DocumentController {
   }
 
   /** Undo and redo have no caller to read the result, so they report it through `mutation-rejected`. */
-  private reject_resources(issue: MutationIssue): ApplyTransactionResult {
+  private reject_resources(refusal: MutationIssue): ApplyTransactionResult {
+    const issue = this.with_undo_note(refusal);
     if (this.applying_history) this.options.onMutationRejected([issue]);
     return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
@@ -1528,6 +1541,16 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
   return (
     auto_filter !== undefined &&
     (tables ?? []).some(({ range }) => rangesIntersect(range, auto_filter.range))
+  );
+}
+
+/** Whether an operation passes a limit that stays the same, so that it is refused every time. */
+function is_too_large(issue: MutationIssue): boolean {
+  return (
+    issue.kind === "resource-limit" &&
+    (issue.resource === "operations" ||
+      issue.resource === "encoded-bytes" ||
+      issue.resource === "batch-versions")
   );
 }
 

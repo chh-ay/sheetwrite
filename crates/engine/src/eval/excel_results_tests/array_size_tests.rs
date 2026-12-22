@@ -1,0 +1,178 @@
+use super::{assert_results_on, assert_spills};
+
+#[test]
+fn sizes_count_before_an_error_in_a_value() {
+    assert_results_on(
+        &[&["1", "=NA()"], &["2"], &["3"]],
+        &[
+            ("=DROP(B1,1)", "#CALC!"),
+            ("=DROP(NA(),1)", "#N/A"),
+            ("=TREND(A1:A3,B1,5)", "#REF!"),
+            ("=LINEST(A1:A3,NA(),NA())", "#REF!"),
+            ("=LINEST(1/0,A1:A3,NA())", "#DIV/0!"),
+            ("=GROWTH(0,A1:A3,5)", "#NUM!"),
+            ("=TREND((A1:A3,A1),A1:A3,5)", "#REF!"),
+            ("=MODE.MULT(OFFSET(A1,{0;1},0),4,4)", "#VALUE!"),
+            ("=UNIQUE(1/0,NA())", "#DIV/0!"),
+            ("=SORT(1/0,NA())", "#DIV/0!"),
+            ("=UNIQUE(ABS(MMULT(1/0,1)),NA())", "#DIV/0!"),
+            ("=COUNTA(ABS(MMULT(1/0,1)),6)", "2"),
+            ("=MMULT(2,LAMBDA(x,x))", "#VALUE!"),
+            ("=ISFORMULA(DROP(A1,1))", "#CALC!"),
+            ("=FORECAST.ETS.STAT(12,4,-5,2,\"x\",9)", "#VALUE!"),
+        ],
+    );
+}
+
+#[test]
+fn array_functions_take_an_argument_of_any_size() {
+    assert_spills(&[
+        ("=TAKE(Data!A1:B3,,1)", 1, &["1", "2", "3"]),
+        ("=DROP(Data!A1:B3,,1)", 1, &["10", "20", "30"]),
+        ("=DROP(Data!A1:B3,,)", 2, &["1", "10", "2", "20", "3", "30"]),
+        ("=SORT(TAKE(Data!A1:B3,,1),,-1)", 1, &["3", "2", "1"]),
+        ("=INDEX(Data!A1:B3,2,)", 2, &["2", "20"]),
+        ("=SORT(INDEX(Data!A1:B3,,1),,-1)", 1, &["3", "2", "1"]),
+        ("=INDEX(SORT(Data!A1:B3,,-1),1,)", 2, &["3", "30"]),
+        ("=SORT(SEQUENCE(Data!A3),,-1)", 1, &["3", "2", "1"]),
+        ("=SORT(SEQUENCE(,Data!A3),,-1,TRUE)", 3, &["3", "2", "1"]),
+        ("=UNIQUE(SEQUENCE(Data!A2))", 1, &["1", "2"]),
+        ("=FILTER(SEQUENCE(Data!A3),{1;0;1})", 1, &["1", "3"]),
+        ("=TRANSPOSE(SEQUENCE(Data!A3))", 3, &["1", "2", "3"]),
+        ("=SORT(MUNIT(Data!A2))", 2, &["0", "1", "1", "0"]),
+        ("=SORT(EXPAND(Data!A1,Data!A2,1,0))", 1, &["0", "1"]),
+        (
+            "=SORT(WRAPROWS({3,4,1,2},Data!A2))",
+            2,
+            &["1", "2", "3", "4"],
+        ),
+        (
+            "=SORT(MAKEARRAY(Data!A3,1,LAMBDA(r,c,-r)))",
+            1,
+            &["-3", "-2", "-1"],
+        ),
+        (
+            "=SORT(FILTERXML(\"<r><a>2</a><a>1</a></r>\",\"//a\"))",
+            1,
+            &["1", "2"],
+        ),
+        (
+            "=LAMBDA(n,SORT(MAKEARRAY(n,1,LAMBDA(r,c,-r))))(3)",
+            1,
+            &["-3", "-2", "-1"],
+        ),
+        ("=LAMBDA(n,SORT(SEQUENCE(n),,-1))(2)", 1, &["2", "1"]),
+        ("=SORT(LET(n,Data!A2,SEQUENCE(n)),,-1)", 1, &["2", "1"]),
+        (
+            "=SORT(REDUCE(0,{2,1},LAMBDA(a,b,VSTACK(a,b))))",
+            1,
+            &["0", "1", "2"],
+        ),
+        ("=SORT(IF(Data!A1>0,Data!A1:A3,0),,-1)", 1, &["3", "2", "1"]),
+        (
+            "=SORT(CHOOSE(Data!A2,Data!B1:B3,Data!A1:A3),,-1)",
+            1,
+            &["3", "2", "1"],
+        ),
+        (
+            "=SORT(IFS(Data!A1=1,Data!A1:A3,TRUE,0),,-1)",
+            1,
+            &["3", "2", "1"],
+        ),
+        ("=UNIQUE(IF(Data!A1>0,{1;1;2},0))", 1, &["1", "2"]),
+        (
+            "=FILTER(IF(Data!A1>0,Data!A1:B3,0),{0;1;1})",
+            2,
+            &["2", "20", "3", "30"],
+        ),
+        (
+            "=MAP(IF(Data!A1>0,Data!A1:A3,0),LAMBDA(v,v*2))",
+            1,
+            &["2", "4", "6"],
+        ),
+        (
+            "=MAP(Data!A1:A2,Data!A1:A5,LAMBDA(a,b,a+b))",
+            1,
+            &["2", "4", "#N/A", "#N/A", "#N/A"],
+        ),
+        (
+            "=SCAN(0,IF(Data!A1>0,Data!A1:A3,0),LAMBDA(a,v,a+v))",
+            1,
+            &["1", "3", "6"],
+        ),
+        (
+            "=BYROW(IF(Data!A1>0,Data!A1:B3,0),LAMBDA(r,SUM(r)))",
+            1,
+            &["11", "22", "33"],
+        ),
+        (
+            "=BYCOL(IF(Data!A1>0,Data!A1:B3,0),LAMBDA(c,SUM(c)))",
+            2,
+            &["6", "60"],
+        ),
+        (
+            "=FREQUENCY(IF(Data!A1>0,Data!A1:A3,0),IF(Data!A1>0,{1;2},0))",
+            1,
+            &["1", "1", "1"],
+        ),
+        (
+            "=SORT(VSTACK(IF(Data!A1>0,Data!A1:A3,0),9),,-1)",
+            1,
+            &["9", "3", "2", "1"],
+        ),
+        (
+            "=SORT(HSTACK(Data!A1:A3,IF(Data!A1>0,Data!B1:B3,0)),,-1)",
+            2,
+            &["3", "30", "2", "20", "1", "10"],
+        ),
+        (
+            "=SORTBY(IF(Data!A1>0,Data!A1:A3,0),{3;2;1})",
+            1,
+            &["3", "2", "1"],
+        ),
+        (
+            "=SORT(IF(Data!A1>0,Data!A1:A3,SEQUENCE(1048577)),,-1)",
+            1,
+            &["3", "2", "1"],
+        ),
+        ("=SORT(IFERROR(SEQUENCE(1048577),7))", 1, &["7"]),
+        ("=SORT(TRIMRANGE(Data!A1:A9),,-1)", 1, &["3", "2", "1"]),
+        (
+            "=TRANSPOSE(TRIMRANGE(Data!A1:B9))",
+            3,
+            &["1", "2", "3", "10", "20", "30"],
+        ),
+        (
+            "=MMULT(TRANSPOSE(FILTER(Data!A1:A3,Data!A1:A3>1)),{1;1})",
+            1,
+            &["5"],
+        ),
+        ("=MMULT(TOROW(Data!D1:D3,1),{1;1})", 1, &["#VALUE!"]),
+        ("=MMULT(TOROW({1,2},1),{1;1})", 1, &["3"]),
+        (
+            "=MINVERSE(FILTER({1,0;0,2;3,3},{1;1;0}))",
+            2,
+            &["1", "0", "0", "0.5"],
+        ),
+        (
+            "=ROUND(LINEST(FILTER(Data!A1:A3,Data!A1:A3>1),{1;2}),9)",
+            2,
+            &["1", "1"],
+        ),
+        (
+            "=TREND(FILTER(Data!A1:A3,Data!A1:A3>1),{1;2})",
+            1,
+            &["2", "3"],
+        ),
+        (
+            "=SORT(DROP(GROUPBY({\"a\";\"b\"},{1;2},SUM),,1),,-1)",
+            1,
+            &["3", "2", "1"],
+        ),
+        ("=SORT(SEQUENCE(1048577))", 1, &["#VALUE!"]),
+        ("=SEQUENCE(0)", 1, &["#CALC!"]),
+        ("=TAKE(Data!A1:B3,0)", 1, &["#CALC!"]),
+        ("=DROP(Data!A1:B3,0)", 2, &["1", "10", "2", "20", "3", "30"]),
+        ("=DROP(Data!A1:B3,3)", 1, &["#CALC!"]),
+    ]);
+}

@@ -261,7 +261,7 @@ describe("undo of deleted rows and columns restores what they took", () => {
   });
 });
 
-test("an undo above the transaction limits is refused with a message and keeps its step", () => {
+test("a deletion that is too large to undo is given up with the steps before it, and says so", () => {
   const { store, controller, edit, text, refusals } = open_document(3);
   const readers = Array.from({ length: ROWS * COLUMNS }, (_, index) => ({
     rowOffset: Math.floor(index / COLUMNS),
@@ -269,17 +269,20 @@ test("an undo above the transaction limits is refused with a message and keeps i
     value: { kind: "formula" as const, src: "=One!B1" },
   }));
   edit({ op: "setRange", range: area("b", 0, 0, ROWS - 1, COLUMNS - 1), cells: readers });
+  edit(formula(at("a", 5, 5), "=1+1"));
   edit(delete_rows("a", 0));
   expect(refusals).toEqual([]);
   const after = state(store);
 
-  for (const refused of [1, 2]) {
-    controller.undo();
-    expect(refusals).toHaveLength(refused);
-    expect(state(store)).toEqual(after);
-  }
-  expect(text(at("b", 0, 0))).toBe("=#REF!");
-  expect(controller.canUndo).toBe(true);
+  controller.undo();
+  expect(refusals).toHaveLength(1);
+  expect(refusals[0]).toContain("the ones before it can no longer be undone");
+  expect(state(store)).toEqual(after);
+
+  // The formula lies on row 5 now; undoing the step that wrote it would clear row 6.
+  expect(controller.canUndo).toBe(false);
+  controller.undo();
+  expect(text(at("a", 4, 5))).toBe("=1+1");
 
   controller.destroy();
   store.dispose();

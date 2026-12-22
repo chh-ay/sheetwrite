@@ -8,7 +8,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
 use super::matrix::{add_text_bytes, EvalMatrix};
-use super::value::{compare_values, number_from_value, text_from_value};
+use super::value::{compare_operands, number_from_value, text_from_value};
 use super::EvalPass;
 
 #[derive(Clone, Copy)]
@@ -72,7 +72,7 @@ pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
 
 #[inline]
 pub(crate) fn comparison(op: CmpOp, left: &Value, right: &Value) -> Value {
-    let ordering = match compare_values(left, right) {
+    let ordering = match compare_operands(left, right) {
         Ok(ordering) => ordering,
         Err(error) => return Value::Error(error),
     };
@@ -115,6 +115,13 @@ impl Operand {
         }
     }
 
+    pub(super) fn values(&self) -> &[Value] {
+        match self {
+            Self::Scalar(value) => std::slice::from_ref(value),
+            Self::Array(matrix) => &matrix.values,
+        }
+    }
+
     /// Rows and columns; a value is one cell.
     pub(super) const fn shape(&self) -> (usize, usize) {
         match self {
@@ -137,7 +144,7 @@ impl Operand {
 }
 
 impl CellStore {
-    fn operator_operand(
+    pub(super) fn operator_operand(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -182,6 +189,9 @@ impl CellStore {
         let Some((operator, left_ast, right_ast)) = binary_parts(ast) else {
             return Err(FormulaError::Value);
         };
+        self.operator_bound(left_ast, right_ast, sheet)
+            .refuse_too_large()?;
+
         let left = self.operator_operand(left_ast, sheet, pass, depth + 1)?;
         let right = self.operator_operand(right_ast, sheet, pass, depth + 1)?;
         let (left_rows, left_cols) = left.shape();

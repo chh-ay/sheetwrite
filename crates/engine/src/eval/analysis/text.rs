@@ -1,4 +1,4 @@
-use crate::formula_slots::{FormulaResults, FormulaWork};
+use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;
 
@@ -10,7 +10,6 @@ use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
-use super::super::shape::ArrayShape;
 use super::super::text::limited_text;
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
 use super::super::Shapes;
@@ -18,7 +17,7 @@ use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::convert::{excel_integer, f64_from_i64};
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -880,45 +879,6 @@ pub(super) fn evaluate_matrix(
         | Function::USDOLLAR
         | Function::VALUETOTEXT => Err(FormulaError::Value),
     }
-}
-
-/// The shape of `function`'s result. It evaluates in a workspace of its own, which
-/// borrows the pass's compiled regex programs so that sizing a spill and
-/// evaluating it compile each pattern once.
-pub(super) fn shape(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    outer: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    let affected = FormulaWork::default();
-    let mut results = FormulaResults::default();
-    results.swap_scratch(outer.results);
-
-    let mut pass = EvalPass {
-        affected: &affected,
-        results: &mut results,
-    };
-    let evaluated = evaluate_matrix(store, function, arguments, EvalAt::new(sheet, 0), &mut pass);
-
-    results.swap_scratch(outer.results);
-    let matrix = evaluated?;
-    Ok(ArrayShape {
-        rows: matrix.rows,
-        columns: matrix.columns,
-        cells: matrix.values.len(),
-    })
-}
-
-pub(super) fn bound(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 #[cfg(test)]
