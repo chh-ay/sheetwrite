@@ -42,6 +42,7 @@ fn starts_like_r1c1(name: &str) -> bool {
         if digits == 0 {
             return None;
         }
+
         let has_fraction = text[digits..]
             .strip_prefix('.')
             .is_some_and(|rest| rest.starts_with(|next: char| next.is_ascii_digit()));

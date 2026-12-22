@@ -1117,6 +1117,7 @@ impl CellStore {
                 .find(|ordering| ordering.is_ne())
                 .unwrap_or(Ordering::Equal)
         });
+
         if !by_col {
             return Ok(array.pick(indices.into_iter()));
         }

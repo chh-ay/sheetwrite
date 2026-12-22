@@ -708,6 +708,7 @@ impl<'a, 'p> Context<'a, 'p> {
                 return Err(error);
             }
         }
+
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
 
@@ -866,6 +867,7 @@ impl<'a, 'p> Context<'a, 'p> {
         if !ast_produces_array(body, self.shapes()) {
             return Ok(self.body_scalar(body));
         }
+
         match self.body_matrix(body) {
             Ok(matrix) if matrix.values.len() == 1 => Ok(matrix.into_first()),
             Ok(_) => Err(CalcReason::NestedArray.error()),
@@ -1118,6 +1120,7 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
         if !arrays.is_empty() && is_written_value(source) {
             return Err(FormulaError::Value);
         }
+
         arrays.push(context.source(source)?);
     }
     let rows = arrays.iter().map(|array| array.rows).max().unwrap_or(0);
@@ -1134,9 +1137,11 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
             && (is_calculated_value(source)
                 || (cells > 1 && range_from_ast(source, context.names()).is_none()))
     };
+
     if sources[1..].iter().any(is_lone_value) {
         return Err(FormulaError::Value);
     }
+
     let callee = context.callee(function)?;
     let mut values = Vec::with_capacity(cells);
     let mut slots = Vec::with_capacity(arrays.len());
@@ -1148,11 +1153,13 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
                     .map_while(|array| array.get(row, column))
                     .map(|value| Slot::element(value.clone())),
             );
+
             if slots.len() < arrays.len() {
                 slots.clear();
                 values.push(Value::Error(FormulaError::Na));
                 continue;
             }
+
             values.push(context.invoke(&callee, &mut slots)?);
         }
     }

@@ -232,6 +232,7 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
             compare_values(left, right).unwrap_or_else(|_| value_rank(left).cmp(&value_rank(right)))
         }
     };
+
     if is_descending {
         ascending.reverse()
     } else {
@@ -248,6 +249,7 @@ pub(super) fn compare_operands(
     let (Value::Number(left), Value::Number(right)) = (left_value, right_value) else {
         return compare_values(left_value, right_value);
     };
+
     let distance = (left - right).abs();
     // One unit of the 15th digit is at most 1E-14 of the number.
     let ordering = if distance == 0.0 || distance > right.abs() * 1.1e-14 {
@@ -255,6 +257,7 @@ pub(super) fn compare_operands(
     } else {
         compare_significant(*left, *right)
     };
+
     ordering.ok_or(FormulaError::Num)
 }
 
@@ -305,6 +308,7 @@ pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, Formula
     if matches!(value, Value::Bool(_)) {
         return Err(FormulaError::Value);
     }
+
     aggregate_number(value, false)
 }
 
@@ -327,5 +331,6 @@ pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, F
         Value::Bool(flag) => return Ok(format_text(boolean_text(*flag), format)),
         Value::Error(error) => return Err(*error),
     };
+
     Ok(format_number(number, format)?.unwrap_or_else(|| general_text(number)))
 }

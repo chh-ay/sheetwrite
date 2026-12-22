@@ -195,6 +195,7 @@ fn key_or_error(value: &Value) -> Result<KeyPart, FormulaError> {
     if let Value::Error(error) = value {
         return Ok(KeyPart::Error(*error));
     }
+
     key_part(value)
 }
 
@@ -385,6 +386,7 @@ impl Axis {
             &aggregates[right_ancestor][column],
             *code < 0,
         );
+
         value_order.is_ne().then_some(value_order)
     }
 

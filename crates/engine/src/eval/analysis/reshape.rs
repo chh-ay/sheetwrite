@@ -438,6 +438,7 @@ impl Evaluation<'_, '_> {
             if let Value::Error(error) = value {
                 return Err(error);
             }
+
             Ok(EvalMatrix::new(1, 1, vec![value]))
         }
     }
@@ -468,6 +469,7 @@ impl Inputs {
             if matches!(ast, Ast::Missing) && function != Function::EXPAND {
                 return Err(FormulaError::Value);
             }
+
             let Some(span) = stacked_span(function, ast) else {
                 inputs.add(evaluation.source(ast)?)?;
                 continue;

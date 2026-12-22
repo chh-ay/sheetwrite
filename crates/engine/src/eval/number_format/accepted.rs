@@ -39,6 +39,7 @@ impl SectionParts {
         if !is_elapsed_unit(inside) {
             return is_known_bracket(inside);
         }
+
         let is_first = !self.elapsed;
         self.elapsed = true;
         self.date = true;
@@ -68,10 +69,12 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
             }
             None => false,
         };
+
         let starts_with = |word: &str| {
             at.get(..word.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(word))
         };
+
         match ch {
             '"' => rest = rest.split_once('"').map_or("", |(_, after)| after),
             '\\' => _ = skip_char(),
@@ -84,9 +87,11 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 let Some((inside, after)) = rest.split_once(']') else {
                     return true;
                 };
+
                 if !parts.accept_bracket(inside) {
                     return true;
                 }
+
                 rest = after;
                 previous = Some(']');
                 continue;
@@ -96,6 +101,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 if parts.conflict(number - 1) || parts.text || number > MAX_SECTIONS {
                     return true;
                 }
+
                 parts = SectionParts::default();
             }
             '@' => parts.text = true,
@@ -126,7 +132,9 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
             _ if !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()) => parts.date = true,
             _ => {}
         }
+
         previous = Some(ch);
     }
+
     parts.conflict(number)
 }

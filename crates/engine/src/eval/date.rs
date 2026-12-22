@@ -537,6 +537,7 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     if !has_code {
         return None;
     }
+
     Some(if has_date_code {
         (text, in_range)
     } else if serial < 0.0 {

@@ -27,11 +27,13 @@ impl CellStore {
             let Some(ast) = optional_ast(arguments, index) else {
                 return Ok(Operand::Scalar(Value::Number(1.0)));
             };
+
             match self.operator_operand(ast, at.sheet, pass, at.depth)? {
                 Operand::Scalar(Value::Error(error)) => Err(error),
                 values @ (Operand::Scalar(_) | Operand::Array(_)) => Ok(values),
             }
         };
+
         let sort_index = operand(1)?;
         let sort_order = operand(2)?;
         let (index_rows, index_columns) = sort_index.shape();
@@ -58,6 +60,7 @@ impl CellStore {
                     Ok(-1) => true,
                     _ => return Err(FormulaError::Value),
                 };
+
                 Ok(SortKey {
                     line,
                     is_descending,

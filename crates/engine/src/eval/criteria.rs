@@ -17,7 +17,7 @@ use super::range_criteria::{CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
 use super::value::{compare_text_case_insensitive, read_number, NumberBand};
 use super::wildcard::Wildcard;
-use super::{EvalAt, EvalPass};
+use super::{ast_produces_array, EvalAt, EvalPass};
 
 #[derive(Debug)]
 pub(super) enum Operand {
@@ -145,6 +145,7 @@ impl Criterion {
                 false
             }
         };
+
         if is_empty_operand {
             self.op == CmpOp::Eq
         } else {
@@ -255,9 +256,11 @@ pub(super) fn typed_operand(written: &str) -> Option<Operand> {
     if written.eq_ignore_ascii_case("TRUE") {
         return Some(Operand::Bool(true));
     }
+
     if written.eq_ignore_ascii_case("FALSE") {
         return Some(Operand::Bool(false));
     }
+
     if let Some(number) = criteria_number(written) {
         return Some(Operand::Number(NumberBand::around(number)));
     }
@@ -503,7 +506,16 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Criterion, FormulaError> {
-        Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
+        let criterion = self.eval_ast(ast, sheet, pass, depth + 1);
+
+        // An array of criteria is refused; it must not count cells that hold `#VALUE!`.
+        if matches!(criterion, Value::Error(FormulaError::Value))
+            && ast_produces_array(ast, pass.shapes(self.name_scope(sheet)))
+        {
+            return Err(FormulaError::Value);
+        }
+
+        Criterion::parse_argument(criterion)
     }
 
     /// Walks the criteria functions over their ranges instead of

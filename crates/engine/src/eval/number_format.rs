@@ -225,6 +225,7 @@ pub(super) fn significant_bounds(magnitude: f64) -> (f64, f64) {
     if magnitude == 0.0 {
         return (0.0, 0.0);
     }
+
     let rounded = rounded_digits(magnitude, SIGNIFICANT_DIGITS);
     let center = significant(magnitude);
     // Just below a power of ten the last digit is worth a tenth.
@@ -520,6 +521,7 @@ fn parse_section(code: &str) -> Option<Section<'_>> {
                 if super::date::is_elapsed_unit(inside) {
                     return None;
                 }
+
                 let symbol = bracket_symbol(inside);
                 if symbol.is_empty() {
                     continue;
@@ -645,6 +647,7 @@ pub(super) fn format_text(text: &str, code: &str) -> String {
     if (count < MAX_SECTIONS && !shows_text) || section.eq_ignore_ascii_case("General") {
         return text.into();
     }
+
     let mut shown = String::with_capacity(section.len() + text.len());
     let mut chars = section.chars();
     while let Some(ch) = chars.next() {
