@@ -18,7 +18,7 @@ import type {
   SheetSnapshot,
 } from "../../packages/core/src/types.js";
 import { readWindow } from "./observe.js";
-import { partOperations } from "./sheet-parts.js";
+import { type CellsShape, partOperations } from "./sheet-parts.js";
 import type { CellInput, Facts, Rect, Step } from "./types.js";
 
 /** Cells of a sheet read after each step; generated sheets are smaller. */
@@ -37,6 +37,8 @@ export interface CoreModules {
   DocumentController: typeof Controllers.DocumentController;
   SheetwriteStore: typeof Stores.SheetwriteStore;
   storeEngine: typeof Registry.storeEngine;
+  /** Found with the first part a case adds. */
+  cellsShape?: CellsShape;
 }
 
 /** Loads the core package in `folder`, whose own `node_modules` holds its engine. */
@@ -225,6 +227,28 @@ export class CoreDriver {
     this.store.dispose();
   }
 
+  /** Tries a protected range in a document of its own. */
+  private cells_shape(): CellsShape {
+    const rect = { row: 0, col: 0, rows: 1, cols: 1 };
+    const part = { kind: "protection" as const, id: "probe", rect };
+
+    for (const shape of ["ranges", "range"] as const) {
+      const probe = new CoreDriver(this.core);
+      try {
+        const patches = partOperations(FIRST_SHEET, part, shape);
+        const { status } = probe.controller.commit(patches, "api");
+        const [sheet] = probe.store.exportSnapshot().sheets;
+        if (status === "applied" && sheet?.protectedRanges?.length === 1) return shape;
+      } catch {
+        // This build doesn't take the shape.
+      } finally {
+        probe.free();
+      }
+    }
+
+    throw new Error("core takes a protected range in neither shape");
+  }
+
   /** Whether the sheets a step names are there; a case can go on after an undo took one away. */
   private has_sheets(step: Step): boolean {
     if (!("sheet" in step)) return true;
@@ -261,7 +285,8 @@ export class CoreDriver {
         return [{ op: "moveCells", range, to, ...(step.shift ? { shift: true } : {}) }];
       }
       case "part":
-        return partOperations(sheet_id(step.sheet), step.part);
+        this.core.cellsShape ??= this.cells_shape();
+        return partOperations(sheet_id(step.sheet), step.part, this.core.cellsShape);
       case "sort":
         return this.sort(step);
       case "removeSheet":

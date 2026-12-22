@@ -153,7 +153,11 @@ async function score_rows(
   }));
 
   const request = { steps: [...setup, ...own], details: [], checks: [], window: true, areas };
-  const { readings = [], failure } = await engine.run(request, timeout_ms);
+  const { readings = [], unfit, failure } = await engine.run(request, timeout_ms);
+  if (unfit) {
+    const { id = "a case", text = "" } = rows[readings.length] ?? {};
+    throw new Error(`${id} can't be scored, because ${unfit}. ${text}`);
+  }
 
   for (const [index, reading] of readings.entries()) {
     const row = rows[index];

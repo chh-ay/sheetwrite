@@ -16,8 +16,18 @@ function range_of(sheet: string, { row, col, rows, cols }: Rect): Range {
   };
 }
 
+/** Whether a build keeps a link's and a protected range's cells as one range or as a list. */
+export type CellsShape = "range" | "ranges";
+
+/** An operation for the shape a build takes; the repository's own types know only one of them. */
+function with_cells(shape: CellsShape, range: Range): { range: Range } {
+  const cells: Partial<Record<CellsShape, Range | Range[]>> =
+    shape === "range" ? { range } : { ranges: [range] };
+  return cells as { range: Range };
+}
+
 /** The operations that give core's sheet the part. */
-export function partOperations(sheet: string, part: SheetPart): DocumentOp[] {
+export function partOperations(sheet: string, part: SheetPart, shape: CellsShape): DocumentOp[] {
   switch (part.kind) {
     case "note":
       return [{ op: "setNote", addr: { sheet, row: part.row, col: part.col }, text: part.text }];
@@ -53,11 +63,18 @@ export function partOperations(sheet: string, part: SheetPart): DocumentOp[] {
     }
     case "link": {
       const target = { kind: "external" as const, url: "https://example.com/" };
-      const hyperlink = { id: part.id, range: range_of(sheet, part.rect), target };
+      const hyperlink = {
+        id: part.id,
+        ...with_cells(shape, range_of(sheet, part.rect)),
+        target,
+      };
       return [{ op: "setHyperlink", sheet, hyperlink }];
     }
     case "protection": {
-      const protected_range = { id: part.id, range: range_of(sheet, part.rect) };
+      const protected_range = {
+        id: part.id,
+        ...with_cells(shape, range_of(sheet, part.rect)),
+      };
       return [{ op: "setProtectedRange", sheet, protectedRange: protected_range }];
     }
   }

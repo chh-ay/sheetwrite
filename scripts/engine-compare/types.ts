@@ -250,6 +250,8 @@ export interface CaseRun {
   partlyRead: number;
   /** What the areas of the request showed, in its order; shorter when the run failed. */
   readings?: AreaReading[];
+  /** Why the areas can't be judged: the steps or areas don't fit the sheet, whatever the build does. */
+  unfit?: string;
   failure?: Failure;
   /** The exported functions and store methods called for the first time in the process. */
   called: string[];
