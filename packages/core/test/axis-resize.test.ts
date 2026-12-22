@@ -63,6 +63,27 @@ function reverse_of(operation: LineOperation): LineOperation {
   }
 }
 
+/** Whether both moves take a line that the other one takes, or one lands between lines of the other. */
+function move_the_same_lines(own: LineOperation, their: LineOperation): boolean {
+  if (own.op !== "moveRows" || their.op !== "moveRows") return false;
+
+  const lines = Array.from({ length: LINES }, (_, index) => index);
+  const block = ({ from, count }: { from: number; count: number }) =>
+    lines.slice(from, from + count);
+  const [mine, other] = [block(own), block(their)];
+  const stays_together = (moved: number[], move: LineOperation) => {
+    const after = lines_after(lines.map(String), as_changes([move]), "").map(Number);
+    const places = moved.map((line) => after.indexOf(line));
+    return Math.max(...places) - Math.min(...places) === moved.length - 1;
+  };
+
+  return (
+    mine.some((line) => other.includes(line)) ||
+    !stays_together(mine, their) ||
+    !stays_together(other, own)
+  );
+}
+
 test("my edit of rows and a peer's end in the same sheet in either order, and mine can be undone", () => {
   const start = Array.from({ length: LINES }, (_, index) => `line ${index}`);
   const wrong: string[] = [];
@@ -74,6 +95,8 @@ test("my edit of rows and a peer's end in the same sheet in either order, and mi
       const theirs = as_changes([their]);
       const crossing = crossLines(own, theirs);
       if (!crossing) {
+        if (!move_the_same_lines(own, their))
+          wrong.push(`given up: ${own.op} ${JSON.stringify([own, their])}`);
         crossed.set(`${pair} given up`, (crossed.get(`${pair} given up`) ?? 0) + 1);
         continue;
       }

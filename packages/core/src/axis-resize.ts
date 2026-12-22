@@ -57,12 +57,20 @@ export function axisResize(operation: ResizeOperation): AxisResize {
 
 type AxisMoveOperation = Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>;
 
-function axis_swap({ op, sheet, from, count, to }: AxisMoveOperation): AxisSwap {
-  const axis = op === "moveRows" ? "row" : "col";
-
+/** The swap that brings `count` lines from `from` to `to`. */
+function swap_to(
+  { sheet, axis }: Pick<AxisSwap, "sheet" | "axis">,
+  from: number,
+  count: number,
+  to: number,
+): AxisSwap {
   return from < to
     ? { sheet, axis, at: from, first: count, second: to - from, moved: "first" }
     : { sheet, axis, at: to, first: from - to, second: count, moved: "second" };
+}
+
+function axis_swap({ op, sheet, from, count, to }: AxisMoveOperation): AxisSwap {
+  return swap_to({ sheet, axis: op === "moveRows" ? "row" : "col" }, from, count, to);
 }
 
 /** What `operation` does to the rows or columns of a sheet; null when it leaves them. */
@@ -244,16 +252,64 @@ function edits_past_each_other(ours: ChangeSequence, theirs: ChangeSequence): Pa
   };
 }
 
-/** Two moves in different parts of a sheet leave each other alone. */
-function swaps_past_each_other(ours: AxisSwap, theirs: AxisSwap): Passed | null {
-  const end = ({ at, first, second }: AxisSwap) => at + first + second;
-  const is_apart =
-    ours.sheet !== theirs.sheet ||
-    ours.axis !== theirs.axis ||
-    end(ours) <= theirs.at ||
-    end(theirs) <= ours.at;
+/** The lines a swap moves, from `start` up to `end`, and the line they go before. */
+function moved_block({ at, first, second, moved }: AxisSwap) {
+  const [middle, end] = [at + first, at + first + second];
+  return moved === "first"
+    ? { start: at, end: middle, before: end }
+    : { start: middle, end, before: at };
+}
 
-  return is_apart ? { ours: [ours], theirs: [theirs] } : null;
+/**
+ * Two moves, each as it applies after the other. Null when both move the same
+ * lines, or one lands inside the lines of the other: then there is no order
+ * that both would lead to.
+ */
+function swaps_past_each_other(ours: AxisSwap, theirs: AxisSwap): Passed | null {
+  if (ours.sheet !== theirs.sheet || ours.axis !== theirs.axis) {
+    return { ours: [ours], theirs: [theirs] };
+  }
+
+  const [our_place, their_place] = [indexAfterChange(ours), indexAfterChange(theirs)];
+  const [mine, other] = [moved_block(ours), moved_block(theirs)];
+  const lies_in = (swap: AxisSwap, { start, end }: { start: number; end: number }) =>
+    start <= swap.at && swap.at + swap.first + swap.second <= end;
+
+  // A move inside the lines that the other one moves goes along with them.
+  if (lies_in(ours, other)) {
+    return { ours: [{ ...ours, at: their_place(ours.at)! }], theirs: [theirs] };
+  }
+  if (lies_in(theirs, mine)) {
+    return { ours: [ours], theirs: [{ ...theirs, at: our_place(theirs.at)! }] };
+  }
+
+  const shares_lines = mine.start < other.end && other.start < mine.end;
+  const lands_in = (before: number, { start, end }: { start: number; end: number }) =>
+    start < before && before < end;
+  if (shares_lines || lands_in(mine.before, other) || lands_in(other.before, mine)) return null;
+
+  // Both blocks get their place among the lines that neither moves; at the same place ours is first.
+  const [our_count, their_count] = [mine.end - mine.start, other.end - other.start];
+  const unmoved_before = (line: number) =>
+    line - (mine.start < line ? our_count : 0) - (other.start < line ? their_count : 0);
+  const [our_gap, their_gap] = [unmoved_before(mine.before), unmoved_before(other.before)];
+  const is_first = our_gap <= their_gap;
+
+  const our_move = swap_to(
+    ours,
+    their_place(mine.start)!,
+    our_count,
+    our_gap + (is_first ? 0 : their_count),
+  );
+  const their_move = swap_to(
+    theirs,
+    our_place(other.start)!,
+    their_count,
+    their_gap + (is_first ? our_count : 0),
+  );
+  const kept = (swap: AxisSwap) => (swap.first > 0 && swap.second > 0 ? [swap] : []);
+
+  return { ours: kept(our_move), theirs: kept(their_move) };
 }
 
 /**

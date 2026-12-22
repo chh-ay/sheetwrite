@@ -2979,9 +2979,16 @@
           "sheet": "data",
           "at": 9,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 9
         }
       },
-      "failsInTypeScript": ["moves row 3 down", "moves rows 8 and 9 up"]
+      "failsInTypeScript": ["moves rows 8 and 9 up"]
     },
     {
       "name": "a value typed before rows moved down",
@@ -3023,9 +3030,16 @@
           "sheet": "data",
           "at": 9,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 9
         }
       },
-      "failsInTypeScript": ["moves row 3 down", "moves rows 8 and 9 up"]
+      "failsInTypeScript": ["moves rows 8 and 9 up"]
     },
     {
       "name": "rows moved up",
@@ -3053,9 +3067,22 @@
           "sheet": "data",
           "at": 4,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 4
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 2
         }
-      },
-      "failsInTypeScript": ["moves row 3 down", "moves rows 8 and 9 up"]
+      }
     },
     {
       "name": "a value typed before rows moved up",
@@ -3097,9 +3124,22 @@
           "sheet": "data",
           "at": 4,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 4
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 2
         }
-      },
-      "failsInTypeScript": ["moves row 3 down", "moves rows 8 and 9 up"]
+      }
     },
     {
       "name": "a sort",
@@ -3201,9 +3241,15 @@
           "sheet": "data",
           "at": 2,
           "count": 1
+        },
+        "moves column C to the front": {
+          "op": "moveColumns",
+          "sheet": "data",
+          "from": 3,
+          "count": 1,
+          "to": 0
         }
-      },
-      "failsInTypeScript": ["moves column C to the front"]
+      }
     },
     {
       "name": "a value typed before a column moved",
@@ -3239,9 +3285,15 @@
           "sheet": "data",
           "at": 2,
           "count": 1
+        },
+        "moves column C to the front": {
+          "op": "moveColumns",
+          "sheet": "data",
+          "from": 3,
+          "count": 1,
+          "to": 0
         }
-      },
-      "failsInTypeScript": ["moves column C to the front"]
+      }
     },
     {
       "name": "cells moved",

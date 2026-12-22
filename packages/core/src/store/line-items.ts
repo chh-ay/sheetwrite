@@ -370,7 +370,7 @@ function meets_part(
 export function movesPartOfMerge(
   merge: MergeRange,
   axis: SheetAxis,
-  move: MoveLinesOperation,
+  move: { readonly from: number; readonly count: number },
 ): boolean {
   const [start, end] = axis === "row" ? [merge.r0, merge.r1] : [merge.c0, merge.c1];
   return meets_part({ start, end }, move);

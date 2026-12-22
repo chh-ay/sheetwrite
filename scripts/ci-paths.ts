@@ -49,7 +49,7 @@ const RULES: readonly (readonly [RegExp, readonly JobGroup[]])[] = [
   // Tests, and scripts only a developer runs.
   [/^crates\/[^/]+\/tests\//, ["rust"]],
   // The crates compile files from here in (ci-paths.test.ts).
-  [/^test\/fixtures\//, ["rust", "unit"]],
+  [/^test\/(?:conformance|fixtures)\//, ["rust", "unit"]],
   [/^test\/browser\//, ["unit", "browser"]],
   [/^test\//, ["unit"]],
   [/^packages\/[^/]+\/tests?\//, ["unit"]],
