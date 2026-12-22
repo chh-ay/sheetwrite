@@ -133,6 +133,7 @@ export type CaseFamily =
   | "nested"
   | "copied"
   | "numbers"
+  | "patterns"
   | "long"
   | "edit"
   | "surface";

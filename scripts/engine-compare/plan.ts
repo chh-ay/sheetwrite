@@ -14,6 +14,7 @@ import {
 import { numberTextCase } from "./number-texts.js";
 import { Random } from "./random.js";
 import { conformanceCases, readWorkbooks, type RecordedWorkbook } from "./recorded.js";
+import { textPatternCase } from "./text-patterns.js";
 import type { CaseFamily, EngineCase } from "./types.js";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -25,6 +26,7 @@ export interface RunSize {
   nested: number;
   copied: number;
   numbers: number;
+  patterns: number;
   long: number;
   edit: number;
   edge: number;
@@ -38,6 +40,7 @@ export const RUN_SIZES: Record<"short" | "long", RunSize> = {
     nested: 1_500,
     copied: 1_000,
     numbers: 500,
+    patterns: 500,
     long: 40,
     edit: 3_000,
     edge: 6,
@@ -49,6 +52,7 @@ export const RUN_SIZES: Record<"short" | "long", RunSize> = {
     nested: 150_000,
     copied: 100_000,
     numbers: 50_000,
+    patterns: 50_000,
     long: 1_000,
     edit: 400_000,
     edge: 40,
@@ -129,6 +133,10 @@ export async function planRun(seed: number, size: RunSize): Promise<Plan> {
   for (let index = 1; index <= size.numbers; index++) {
     const id = `numbers.${index}`;
     add("numbers", id, (random) => numberTextCase(random, id));
+  }
+  for (let index = 1; index <= size.patterns; index++) {
+    const id = `patterns.${index}`;
+    add("patterns", id, (random) => textPatternCase(random, id));
   }
   for (let index = 1; index <= size.long; index++) {
     const id = `long.${index}`;
