@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 
 import { DocumentController } from "../src/document-controller.js";
 import { initSheetwrite, SheetwriteStore } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/rebase.js";
 import type { DocumentOp } from "../src/types/document.js";
 
 const ROWS = 30;
@@ -115,6 +116,21 @@ describe("growing a sheet at its end", () => {
     expect(store.getFormula(at)).toBe("=ROWS(Data!A1:A100)");
     controller.destroy();
     store.dispose();
+  });
+
+  test("a peer that grows the sheet doesn't conflict with a formula on its way", () => {
+    const formula: DocumentOp = {
+      op: "set",
+      addr: cell("a", 2, 0),
+      value: { kind: "formula", src: "=SUM(B1:B100)" },
+    };
+    const grow: DocumentOp = { op: "addRows", sheet: "a", at: ROWS, count: 10 };
+
+    expect(rebaseDocumentOperations([formula], [{ ...grow, atEnd: true }])).toEqual({
+      status: "rebased",
+      operations: [formula],
+    });
+    expect(rebaseDocumentOperations([formula], [grow]).status).toBe("conflict");
   });
 
   test("rows that are no longer the last ones are removed as usual", () => {

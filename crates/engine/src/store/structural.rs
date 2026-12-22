@@ -2,6 +2,7 @@
 //! cause in formulas, defined names and tables.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -199,7 +200,8 @@ impl CellStore {
 
 impl CellStore {
     fn cut_items_at_end(&mut self, sheet: SheetHandle, columns: bool, (new, old): (usize, usize)) {
-        let (at, delta) = (new as u32, new as i64 - old as i64);
+        let at = u32_from_usize(new);
+        let delta = i64::from(at) - i64::from(u32_from_usize(old));
         let axis = if columns {
             self.rebase_table_cols(sheet, at, delta);
             pivot_output::ShiftAxis::Cols

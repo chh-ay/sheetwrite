@@ -3,6 +3,7 @@
 //! formulas that read them.
 
 use crate::cells::{CellStorage, PagedShape, SourceCell};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -231,14 +232,14 @@ impl SheetData {
             .formulas
             .iter(slots)
             .map(|(key, _)| key)
-            .filter(|&(row, column)| (if columns { column } else { row }) as usize >= length)
+            .filter(|&(row, column)| usize_from_u32(if columns { column } else { row }) >= length)
             .collect();
         for key in removed {
             self.formulas.remove(key, slots);
         }
         if !columns {
             self.visibility
-                .delete_rows(length as u32, (old - length) as u32);
+                .delete_rows(u32_from_usize(length), u32_from_usize(old - length));
         }
         Ok(())
     }

@@ -140,7 +140,8 @@ export function rebaseDocumentOperations(
           );
         }
 
-        if (operation_contains_formula(local, restore_block)) {
+        const moves_references = axis_change.kind === "move" || !axis_change.atEnd;
+        if (moves_references && operation_contains_formula(local, restore_block)) {
           return conflict(
             "formula-structural",
             local_index,
