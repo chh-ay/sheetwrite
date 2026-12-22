@@ -83,7 +83,7 @@ use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::{key96, sort_by_key96};
-use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
+use crate::spill::{SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{

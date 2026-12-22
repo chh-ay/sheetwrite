@@ -849,9 +849,7 @@ impl CellStore {
         });
         let within_budget = current_owner_cells
             .and_then(|total| total.checked_add(matrix.values.len()))
-            .is_some_and(|owners| {
-                owners <= self.spill_owner_cell_limit && spill_ownership_within_budget(owners)
-            });
+            .is_some_and(|owners| self.limits.admit_spilled(owners));
         let data = &mut self.sheets[sheet];
         if !within_budget {
             data.spill.compact(&mut data.cells);

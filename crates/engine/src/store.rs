@@ -12,7 +12,7 @@ use crate::calc::{
 use crate::cell_move::CellMove;
 use crate::cells::{
     encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
-    DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS,
+    DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS,
 };
 use crate::clock::ChosenClock;
 use crate::eval::{IterationLimits, RandomSource};
@@ -24,7 +24,7 @@ use crate::memory::{
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
 use crate::sorting::sort_by_key96;
-use crate::spill::{SpillBlocker, MAX_SPILL_OWNER_CELLS};
+use crate::spill::SpillBlocker;
 use crate::tables::{Table, TableColumn};
 use crate::types::{
     cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
@@ -87,6 +87,7 @@ mod sheets;
 #[cfg(test)]
 mod sparse_tests;
 mod spills;
+mod storage_limits;
 #[cfg(test)]
 mod stored_table_tests;
 pub(crate) mod stored_tables;
@@ -101,6 +102,7 @@ pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
 pub use cell_reads::CellSnapshot;
 use range_transfer::RangeSnapshot;
+use storage_limits::StorageLimits;
 
 /// The workbook-wide store: every sheet, one string pool.
 pub struct CellStore {
@@ -146,13 +148,7 @@ pub struct CellStore {
     active_mutation_revision: Option<u64>,
     pub(crate) volatile_serial: f64,
     pub(crate) random: RandomSource,
-    pub(crate) spill_owner_cell_limit: usize,
-    /// Cells dense sheets may hold across the workbook, at most
-    /// [`MAX_DENSE_CELLS`]; the host's `maxDenseCells`.
-    dense_cell_limit: usize,
-    /// Logical cells local sheets may hold across the workbook, at most
-    /// [`MAX_LOCAL_PAGED_CELLS`]; the host's `maxLocalPagedCells`.
-    local_paged_cell_limit: usize,
+    pub(crate) limits: StorageLimits,
     /// Iterative calculation limits; `None` while iteration is off, as in a
     /// new Excel workbook, so circular references show 0. Boxed so
     /// workbooks that never turn iteration on pay one pointer.
@@ -227,9 +223,7 @@ impl CellStore {
             active_mutation_revision: None,
             volatile_serial: 0.0,
             random: RandomSource::from_state(seed),
-            spill_owner_cell_limit: MAX_SPILL_OWNER_CELLS,
-            dense_cell_limit: MAX_DENSE_CELLS,
-            local_paged_cell_limit: MAX_LOCAL_PAGED_CELLS,
+            limits: StorageLimits::MAX,
             iteration: None,
             circular: FormulaBits::default(),
             circular_revision: 0,
@@ -312,8 +306,7 @@ impl CellStore {
     }
 
     pub fn set_storage_limits(&mut self, dense_cells: usize, local_paged_cells: usize) {
-        self.dense_cell_limit = dense_cells.min(MAX_DENSE_CELLS);
-        self.local_paged_cell_limit = local_paged_cells.min(MAX_LOCAL_PAGED_CELLS);
+        self.limits = self.limits.with_sheet_cells(dense_cells, local_paged_cells);
     }
 
     pub fn paged_stats(&self, sheet: u32) -> Vec<f64> {
@@ -1378,7 +1371,7 @@ impl CellStore {
 
     #[cfg(test)]
     pub(crate) fn set_spill_owner_limit_for_test(&mut self, cells: usize) {
-        self.spill_owner_cell_limit = cells.min(MAX_SPILL_OWNER_CELLS);
+        self.limits = self.limits.with_spilled_cells(cells);
     }
 
     pub(crate) fn intern(&mut self, text: &str) -> u32 {

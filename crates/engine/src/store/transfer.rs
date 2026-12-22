@@ -274,8 +274,7 @@ impl CellStore {
         store.mutation_revision = input.u64()?;
         store.volatile_serial = f64::from_bits(input.u64()?);
         store.random = RandomSource::from_state(input.u64()?);
-        store.spill_owner_cell_limit = input.usize()?;
-        store.set_storage_limits(input.usize()?, input.usize()?);
+        store.limits = StorageLimits::read_transfer(&mut input)?;
         if input.bool()? {
             let max_iterations = input.u32()?;
             let max_change = f64::from_bits(input.u64()?);
@@ -412,9 +411,7 @@ impl CellStore {
             mutation_revision,
             volatile_serial,
             random,
-            spill_owner_cell_limit,
-            dense_cell_limit,
-            local_paged_cell_limit,
+            limits,
             iteration,
             circular: _,          // `write_circular` below
             circular_revision: _, // as `circular`
@@ -462,9 +459,7 @@ impl CellStore {
         out.u64(*mutation_revision);
         out.u64(volatile_serial.to_bits());
         out.u64(random.state());
-        out.usize(*spill_owner_cell_limit);
-        out.usize(*dense_cell_limit);
-        out.usize(*local_paged_cell_limit);
+        limits.write_transfer(&mut out);
         out.bool(iteration.is_some());
         if let Some(limits) = iteration {
             out.u32(limits.max_iterations());
