@@ -10,11 +10,10 @@ use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
 use super::super::argument::ReferenceCall;
-use super::super::lookup::integer_arg;
 use super::super::matrix::{optional_ast, EvalMatrix};
 use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
-use super::{transformed_axis_bound, transformed_axis_start};
+use super::Cut;
 
 type Span = Range<usize>;
 
@@ -160,32 +159,22 @@ impl CellStore {
         let ReferenceCall {
             func, arguments, ..
         } = call;
-        let drop = func == Func::Drop;
+        let cut = if func == Func::Drop {
+            Cut::Drop
+        } else {
+            Cut::Take
+        };
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
 
         let mut kept = |index: usize, start: u32, end: u32| -> FormulaResult<(u32, u32)> {
-            let size = usize_from_u32(end - start) + 1;
-            let Some(count_arg) = optional_ast(arguments, index) else {
-                return Ok((start, end));
-            };
-
-            let requested = i64::from(integer_arg(&self.scalar_array_arg(
-                count_arg,
-                at.sheet,
-                pass,
-                at.depth + 1,
-            ))?);
-
-            // Unlike TAKE of none, which is #CALC!.
-            if drop && requested == 0 {
-                return Ok((start, end));
-            }
-
-            let length = transformed_axis_bound(size, requested, drop)?;
-            let first = start + u32_from_usize(transformed_axis_start(size, requested, drop));
-            Ok((first, first + u32_from_usize(length) - 1))
+            let count = self.cut_count(optional_ast(arguments, index), at, pass)?;
+            let kept = cut.kept(usize_from_u32(end - start) + 1, count)?;
+            Ok((
+                start + u32_from_usize(kept.start),
+                start + u32_from_usize(kept.end) - 1,
+            ))
         };
 
         let (row_start, row_end) = kept(1, source.row_start, source.row_end)?;

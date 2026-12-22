@@ -63,86 +63,47 @@ pub fn translate_formula(
     sheetwrite_engine::translate_formula(source, row_delta, col_delta)
 }
 
-/// Follow `delta` rows or columns inserted (positive) or deleted (negative)
-/// at `at` on the formula's own sheet. A range loses its deleted rows or
-/// columns and becomes `#REF!` only when none are left.
+/// Where a range that the host keeps itself, such as a chart's source, is after
+/// a block of cells moves: by the rule of the references in formulas.
 #[wasm_bindgen(
-    js_name = shiftFormulaAxis,
-    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
+    js_name = rangeAfterCellMove,
+    return_description = "Sheet, first row, first column, last row and last column after the move; empty when all cells of the range were deleted or pasted over; `undefined` when the range keeps its place."
 )]
 #[must_use]
-pub fn shift_formula_axis(
-    #[wasm_bindgen(param_description = "Formula text on the edited sheet.")] source: &str,
-    #[wasm_bindgen(param_description = "`true` when columns change, `false` for rows.")]
-    columns: bool,
+pub fn range_after_cell_move(
     #[wasm_bindgen(
-        param_description = "Zero-based index where the rows or columns are inserted or deleted."
+        param_description = "Sheet (0 for the sheet of the block, 1 for another one it moves to), first row, first column, last row and last column."
     )]
-    at: u32,
+    range: &[u32],
     #[wasm_bindgen(
-        param_description = "Rows or columns inserted (positive) or deleted (negative)."
+        param_description = "First row, first column, rows and columns of the block, then the sheet, row and column it moves to."
     )]
-    delta: i32,
-) -> String {
-    sheetwrite_engine::shift_formula_axis(source, columns, at, delta)
-}
-
-/// Follow `count` rows or columns moved from `from` to `to` on the formula's
-/// own sheet; `to` is the first index of the moved block after the move.
-#[wasm_bindgen(
-    js_name = moveFormulaAxis,
-    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
-)]
-#[must_use]
-pub fn move_formula_axis(
-    #[wasm_bindgen(param_description = "Formula text on the edited sheet.")] source: &str,
-    #[wasm_bindgen(param_description = "`true` when columns move, `false` for rows.")]
-    columns: bool,
-    #[wasm_bindgen(
-        param_description = "Zero-based index of the first moved row or column before the move."
-    )]
-    from: u32,
-    #[wasm_bindgen(param_description = "Number of rows or columns moved.")] count: u32,
-    #[wasm_bindgen(
-        param_description = "Zero-based index of the first moved row or column after the move."
-    )]
-    to: u32,
-) -> String {
-    sheetwrite_engine::move_formula_axis(source, columns, from, count, to)
-}
-
-/// Follow a block of cells cut and pasted on the formula's own sheet, as
-/// Excel's Cut and Paste moves the references of a formula: a reference to a
-/// moved cell follows it, one to a cell the block lands on becomes `#REF!`.
-/// A conditional-format rule that moves with the block uses it.
-#[wasm_bindgen(
-    js_name = moveFormulaCells,
-    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
-)]
-#[must_use]
-pub fn move_formula_cells(
-    #[wasm_bindgen(param_description = "Formula text on the sheet of the moved block.")]
-    source: &str,
-    #[wasm_bindgen(param_description = "Zero-based first row of the block before the move.")]
-    row: u32,
-    #[wasm_bindgen(param_description = "Zero-based first column of the block before the move.")]
-    column: u32,
-    #[wasm_bindgen(param_description = "Rows in the block.")] rows: u32,
-    #[wasm_bindgen(param_description = "Columns in the block.")] columns: u32,
-    #[wasm_bindgen(param_description = "Zero-based first row of the block after the move.")]
-    to_row: u32,
-    #[wasm_bindgen(param_description = "Zero-based first column of the block after the move.")]
-    to_col: u32,
-    #[wasm_bindgen(
-        param_description = "`true` for Excel's Insert or Delete with Shift cells: references follow the rule of inserted and deleted cells."
-    )]
+    block: &[u32],
+    #[wasm_bindgen(param_description = "`true` for Excel's Insert or Delete with Shift cells.")]
     shift: bool,
+) -> Option<Vec<u32>> {
+    sheetwrite_engine::range_after_cell_move(range, block, shift)
+}
+
+/// Follow edits of one sheet in every reference to that sheet, as the
+/// formulas in cells do. For a formula text that is kept outside the cells: in
+/// an undo step, a rule or a name. References to other sheets stay.
+#[wasm_bindgen(
+    js_name = formulaAfterEdit,
+    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
+)]
+#[must_use]
+pub fn formula_after_edit(
+    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
+    #[wasm_bindgen(param_description = "Name of the edited sheet.")] edited_sheet: &str,
+    #[wasm_bindgen(param_description = "`true` when the formula is on the edited sheet.")]
+    on_edited_sheet: bool,
+    #[wasm_bindgen(
+        param_description = "The edits in order, one after the other in one array, zero-based. Rows: `0, first, count` inserted, `1, first, count` deleted, `2, first, count, to` moved, where `to` is the first of them afterwards. Columns: the same with 3, 4 and 5. Cells: `6, row, column, rows, columns, toRow, toColumn` cut and pasted, and with 7 for Insert or Delete with Shift cells."
+    )]
+    edits: &[u32],
 ) -> String {
-    sheetwrite_engine::move_formula_cells(source, row, column, rows, columns, to_row, to_col, shift)
+    sheetwrite_engine::formula_after_edit(source, edited_sheet, on_edited_sheet, edits)
 }
 
 /// Rename a table or a table column in the structured references of a
@@ -166,6 +127,22 @@ pub fn rename_structured_reference(
     #[wasm_bindgen(param_description = "The new table or column name.")] to: &str,
 ) -> String {
     sheetwrite_engine::rename_structured_reference(source, table, column, to)
+}
+
+/// Write the new name of a renamed sheet in each reference and qualified name
+/// of a formula, also at either end of a 3-D reference. A reference into another
+/// workbook stays. Sheet names match without case.
+#[wasm_bindgen(
+    js_name = renameFormulaSheet,
+    return_description = "The formula with the new name; the text unchanged when it can't be read as a formula."
+)]
+#[must_use]
+pub fn rename_formula_sheet(
+    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
+    #[wasm_bindgen(param_description = "Name of the sheet before.")] from: &str,
+    #[wasm_bindgen(param_description = "Name of the sheet now.")] to: &str,
+) -> String {
+    sheetwrite_engine::rename_formula_sheet(source, from, to)
 }
 
 /// Replace each reference of a formula that names sheet `sheet` with

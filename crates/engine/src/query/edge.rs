@@ -22,58 +22,25 @@ impl CellStore {
         }
 
         let vertical = d_row != 0;
-        let (position, limit, step) = if vertical {
-            (row, data.cells.row_count(), d_row.signum() as isize)
+        let (position, limit, direction) = if vertical {
+            (row, data.cells.row_count(), d_row)
         } else {
-            (column, data.cells.n_cols(), d_col.signum() as isize)
+            (column, data.cells.n_cols(), d_col)
         };
 
         // Column-major layout: vertical scans walk a contiguous column slice,
         // horizontal scans stride by `row_count`.
-        let index_of = |scan_position: usize| -> usize {
-            if vertical {
+        let occupied = |scan_position: usize| {
+            let index = if vertical {
                 column * data.cells.row_count() + scan_position
             } else {
                 scan_position * data.cells.row_count() + row
-            }
-        };
-        let occupied = |scan_position: usize| -> bool {
-            data.cells.kind_at(index_of(scan_position)) != KIND_EMPTY
-        };
-
-        let last = limit - 1;
-        let next = position as isize + step;
-        if next < 0 || next as usize > last {
-            return if step < 0 { 0 } else { last as u32 };
-        }
-        let next_index = next as usize;
-
-        if occupied(position) && occupied(next_index) {
-            // The last occupied cell of the run that starts at `next_index`.
-            let mut run_end = next_index;
-            let ahead = |cell: usize| {
-                let next = cell as isize + step;
-                (next >= 0 && next as usize <= last && occupied(next as usize))
-                    .then_some(next as usize)
             };
-            while let Some(next) = ahead(run_end) {
-                run_end = next;
-            }
-            return run_end as u32;
-        }
 
-        let mut scan_position = next_index as isize;
-        while scan_position >= 0 && scan_position as usize <= last {
-            if occupied(scan_position as usize) {
-                return scan_position as u32;
-            }
-            scan_position += step;
-        }
-        if step < 0 {
-            0
-        } else {
-            last as u32
-        }
+            data.cells.kind_at(index) != KIND_EMPTY
+        };
+
+        edge_scan(position, limit, direction.signum() as isize, occupied) as u32
     }
 
     #[expect(
@@ -115,6 +82,7 @@ impl CellStore {
     }
 }
 
+/// The edge from `at` in steps of 1 or -1; with a step of 0, `at` itself.
 fn edge_scan(mut at: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
     if limit == 0 || step == 0 {
         return at.min(limit.saturating_sub(1));
