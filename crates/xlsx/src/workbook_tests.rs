@@ -434,10 +434,7 @@ fn lists_the_sheets() {
 #[test]
 fn says_what_it_skipped_and_what_that_can_change() {
     let workbook_xml = format!(
-        "<workbookPr date1904=\"1\"/>{ONE_SHEET}<definedNames>\
-         <definedName name=\"_xlnm.Print_Area\">A!$A$1</definedName>\
-         <definedName name=\"Rate\">A!$A$1</definedName><definedName name=\"Tax\">2</definedName>\
-         </definedNames><calcPr calcId=\"1\" iterate=\"1\" fullPrecision=\"0\"/><novelty/>\
+        "<workbookPr date1904=\"1\"/>{ONE_SHEET}<calcPr calcId=\"1\" iterate=\"1\" fullPrecision=\"0\"/><novelty/>\
          <extLst><ext uri=\"{{b58b0392-4F1F-4190-BB64-5DF3571DCE5F}}\"/><ext uri=\"new\"/></extLst>"
     );
     let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\"/></cols>\
@@ -465,8 +462,6 @@ fn says_what_it_skipped_and_what_that_can_change() {
         spell(workbook.skipped()),
         [
             "the 1904 date system! 1",
-            "print areas, print titles and filter ranges 1",
-            "defined names! 2",
             "iterative calculation! 1",
             "calculation with displayed precision! 1",
             "the unknown workbook element <novelty>! 1",

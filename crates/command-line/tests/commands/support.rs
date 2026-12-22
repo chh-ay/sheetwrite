@@ -13,6 +13,8 @@ pub(crate) struct Written<'a> {
     pub(crate) after_sheets: &'a str,
     /// The name of each sheet, and what is inside its `<worksheet>`.
     pub(crate) sheets: &'a [(&'a str, &'a str)],
+    /// The rest of the `<table>` tag, after its name, and what is inside. It is on the first sheet.
+    pub(crate) table: Option<&'a str>,
 }
 
 /// Writes a workbook of its own for each test, because they run at once.
@@ -47,7 +49,24 @@ pub(crate) fn write_workbook(workbook: &Written<'_>) -> PathBuf {
         let mut sheet = package.start_part(&name, "").unwrap();
         let sheet_xml = format!("<worksheet xmlns=\"{MAIN}\">{content}</worksheet>");
         sheet.write(sheet_xml.as_bytes()).unwrap();
+
+        let table = workbook.table.filter(|_| index == 0);
+        if table.is_some() {
+            let table_part = Target::Part("xl/tables/table1.xml".to_owned());
+            sheet
+                .relate(&format!("{OFFICE}/table"), table_part)
+                .unwrap();
+        }
         package = sheet.finish().unwrap();
+    }
+
+    if let Some(content) = workbook.table {
+        let mut table = package.start_part("xl/tables/table1.xml", "").unwrap();
+        let table_xml = format!(
+            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" {content}</table>"
+        );
+        table.write(table_xml.as_bytes()).unwrap();
+        package = table.finish().unwrap();
     }
 
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(workbook.file_name);
@@ -61,6 +80,7 @@ pub(crate) fn one_sheet(file_name: &str, rows: &str) -> String {
         file_name,
         after_sheets: "",
         sheets: &[("Data", &content)],
+        table: None,
     });
     path.to_str().unwrap().to_owned()
 }

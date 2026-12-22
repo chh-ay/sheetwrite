@@ -100,11 +100,7 @@ impl SkippedList {
 
     pub(crate) fn add_workbook_element(&mut self, tag: StartTag<'_>) -> Rest {
         match tag.local_name() {
-            b"definedNames" => return Rest::Entries(name_content),
             b"extLst" => return Rest::Extensions(&WORKBOOK_EXTENSIONS),
-            b"externalReferences" => {
-                return Rest::Entries(|_| Content::ChangesResults("links to other workbooks"));
-            }
             b"calcPr" => {
                 if has_flag(tag, b"iterate") {
                     self.add(Content::ChangesResults("iterative calculation"));
@@ -130,7 +126,6 @@ impl SkippedList {
 
     pub(crate) fn add_sheet_element(&mut self, tag: StartTag<'_>) -> Rest {
         let entries: fn(StartTag<'_>) -> Content = match tag.local_name() {
-            b"tableParts" => |_| Content::ChangesResults("tables"),
             b"mergeCells" => |_| Content::Kept("merged cells"),
             b"hyperlinks" => |_| Content::Kept("links"),
             b"dataValidations" => |_| Content::Kept("data validation rules"),
@@ -248,18 +243,6 @@ fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
         .is_some_and(|flag| parse_flag(flag.bytes()))
 }
 
-/// Excel keeps print areas, print titles and filters under names of its own.
-fn name_content(tag: StartTag<'_>) -> Content {
-    let is_excels_own = tag
-        .attribute(b"name")
-        .is_some_and(|name| name.bytes().starts_with(b"_xlnm."));
-    if is_excels_own {
-        Content::Kept("print areas, print titles and filter ranges")
-    } else {
-        Content::ChangesResults("defined names")
-    }
-}
-
 const fn workbook_content(element: &[u8]) -> Option<Content> {
     Some(match element {
         // The parts of a pivot cache are counted.
@@ -275,8 +258,8 @@ const fn workbook_content(element: &[u8]) -> Option<Content> {
 
 const fn sheet_content(element: &[u8]) -> Option<Content> {
     Some(match element {
-        // The parts of drawings and pictures are counted.
-        b"dimension" | b"sheetCalcPr" | b"dataConsolidate" | b"phoneticPr"
+        // Tables are read. The parts of drawings and pictures are counted.
+        b"tableParts" | b"dimension" | b"sheetCalcPr" | b"dataConsolidate" | b"phoneticPr"
         | b"customProperties" | b"cellWatches" | b"smartTags" | b"webPublishItems" | b"drawing"
         | b"legacyDrawing" | b"legacyDrawingHF" | b"drawingHF" | b"picture" => Content::Ignored,
         b"sheetPr" => Content::Kept("sheet settings"),
@@ -342,10 +325,11 @@ const SHEET_EXTENSIONS: [KnownExtension; 8] = [
 /// Every program that writes these files uses Excel's folders, so a part's name tells its kind.
 /// A name here is the start of a part's name.
 const PARTS: [(&str, Content); 37] = [
-    // Counted by the element that leads to them, or by the cells that use them.
+    // Read.
     ("xl/worksheets/", Content::Ignored),
     ("xl/tables/", Content::Ignored),
     ("xl/externalLinks/", Content::Ignored),
+    // Counted by the cells that use them.
     ("xl/richData/", Content::Ignored),
     ("xl/metadata.xml", Content::Ignored),
     // Excel makes these again.

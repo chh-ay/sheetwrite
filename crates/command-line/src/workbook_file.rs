@@ -3,6 +3,7 @@ use std::fs::File;
 use std::path::Path;
 
 use rustc_hash::FxHashMap;
+use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{BlockCell, CellOffset, Problem, ProblemCode};
 use sheetwrite_xlsx::{
@@ -122,6 +123,14 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let mut workbook = WorkbookReader::open(File::open(path)?, limits)?;
     let mut skipped = workbook.skipped().to_vec();
     skipped.extend(workbook.problems().map(not_kept));
+    let own_names = workbook.names().iter();
+    let name_count = own_names
+        .filter(|defined| !defined.name.starts_with("_xlnm."))
+        .count();
+    skipped.extend(not_calculated("defined names", name_count));
+    let link_count = workbook.linked_workbooks().len();
+    skipped.extend(not_calculated("links to other workbooks", link_count));
+    let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
     let listed = workbook.sheets().to_vec();
     let mut sheets = Vec::with_capacity(listed.len());
@@ -145,6 +154,9 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             read.skipped.extend(cells.problems().iter().map(not_kept));
         }
 
+        let on_sheet = table_sheets.iter().filter(|place| **place == index);
+        read.skipped
+            .extend(not_calculated("tables", on_sheet.count()));
         read.measure();
         sheets.push(read);
     }
@@ -153,6 +165,16 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         name: path.display().to_string(),
         sheets,
         skipped,
+    })
+}
+
+/// Content that was read but that the engine doesn't get yet, so formulas with it can't be
+/// calculated.
+fn not_calculated(name: &'static str, count: usize) -> Option<Skipped> {
+    (count > 0).then(|| Skipped {
+        name: Cow::Borrowed(name),
+        count: u32_from_usize(count),
+        effect: SkippedEffect::AnyFormula,
     })
 }
 
@@ -173,6 +195,10 @@ const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
         ProblemKind::DateText => ("dates in an unknown form", SkippedEffect::AnyFormula),
         ProblemKind::UnknownError => ("unknown error values", SkippedEffect::AnyFormula),
         ProblemKind::DataTable => ("what-if data tables", SkippedEffect::AnyFormula),
+        ProblemKind::LinkedName => ("names of linked workbooks", SkippedEffect::AnyFormula),
+        ProblemKind::MacroName => ("names of macros", SkippedEffect::AnyFormula),
+        ProblemKind::ProgramLink => ("links to running programs", SkippedEffect::AnyFormula),
+        ProblemKind::UnknownTotal => ("unknown totals of tables", SkippedEffect::NoFormula),
     };
 
     Skipped {

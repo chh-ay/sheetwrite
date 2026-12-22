@@ -26,6 +26,7 @@ fn inspect_describes_the_sheets_and_what_it_did_not_read() {
             ),
             ("Empty", "<sheetData/>"),
         ],
+        table: None,
     });
 
     let (exit_code, report) = run_for_json(&["inspect", path.to_str().unwrap()]);
@@ -204,6 +205,7 @@ fn a_cell_past_the_used_part_of_a_sheet_reads_blank() {
                 "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>",
             ),
         ],
+        table: None,
     });
 
     let ran = run(&["recalc", path.to_str().unwrap()]);
@@ -220,18 +222,31 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
     let unknown = "<sheetData><row r=\"1\"><c r=\"A1\"><f>IFERROR(MYMACRO(1),0)</f><v>2</v></c>\
                    </row></sheetData>";
 
-    for (file_name, after_sheets, content, code, message) in [
+    for (file_name, after_sheets, content, table, code, message) in [
         (
             "names.xlsx",
             names,
             formula,
+            None,
             "not-calculated",
             "The results may depend on defined names, which this program can't read yet.",
+        ),
+        (
+            "table.xlsx",
+            "",
+            formula,
+            Some(
+                "ref=\"B1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/>\
+                 </tableColumns>",
+            ),
+            "not-calculated",
+            "The results may depend on tables (on Data), which this program can't read yet.",
         ),
         (
             "hidden.xlsx",
             "",
             hidden,
+            None,
             "not-calculated",
             "The results may depend on hidden rows (on Data), which this program can't read yet.",
         ),
@@ -239,6 +254,7 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
             "macro.xlsx",
             "",
             unknown,
+            None,
             "unknown-name",
             "This program doesn't know MYMACRO, which a formula uses.",
         ),
@@ -247,6 +263,7 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
             file_name,
             after_sheets,
             sheets: &[("Data", content)],
+            table,
         });
 
         let (exit_code, report) = run_for_json(&["recalc", path.to_str().unwrap()]);

@@ -76,6 +76,9 @@ pub enum SheetFault {
     Style,
     TooManyStyles,
     Formula,
+    Name,
+    Table,
+    Link,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,6 +239,9 @@ impl SheetFault {
             Self::Style => "A cell has a format that doesn't exist or can't be read",
             Self::TooManyStyles => "The workbook has more formats than Excel allows",
             Self::Formula => "A formula is incomplete or fills an area that starts elsewhere",
+            Self::Name => "A name has no formula or belongs to a sheet that doesn't exist",
+            Self::Table => "A table is incomplete, its columns don't fit, or its name is taken",
+            Self::Link => "A link to another workbook is incomplete",
         }
     }
 }

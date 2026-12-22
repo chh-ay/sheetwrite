@@ -19,7 +19,7 @@ use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{Problem, ProblemKind, Problems};
 use crate::shared_strings::SharedStrings;
 use crate::skipped::{Skipped, SkippedList};
-use crate::spreadsheet::{check_root, read_text, Rich};
+use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -485,13 +485,6 @@ fn read_value(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()
             Token::End | Token::Finish => return Ok(()),
         }
     }
-}
-
-fn parse_error(text: &str) -> Option<CellError> {
-    (0..)
-        .map_while(CellError::from_stored)
-        .filter(|error| *error != CellError::Busy)
-        .find(|error| error.shown_text() == text)
 }
 
 const fn size_of(area: Area) -> Option<BlockSize> {
