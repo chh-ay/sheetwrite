@@ -75,6 +75,7 @@ export {
   validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
+export { borrowEngine } from "./engine.js";
 export { errorMessage } from "./error-text.js";
 export { isSheetwriteError, SheetwriteError } from "./errors.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
@@ -84,7 +85,7 @@ export {
   MAX_HYPERLINKS_PER_SHEET,
 } from "./hyperlink.js";
 export { sheetNameKey } from "./name-key.js";
-export { formatNumber } from "./number-format.js";
+export { formatNumber } from "./number-texts.js";
 export { numberFormatDateKind } from "./number-format-kind.js";
 export {
   PIVOT_CALCULATED_FIELD_BASE,

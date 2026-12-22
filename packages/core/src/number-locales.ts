@@ -17,6 +17,8 @@ export interface NumberLocale {
   readonly shortDate: string;
   /** The long time as a format code (`h:mm:ss AM/PM`, `hh:mm:ss`). */
   readonly longTime: string;
+  /** The long date as a format code (`dddd, mmmm d, yyyy`), from `Intl` for every locale. */
+  readonly longDate: string;
   readonly monthNames: readonly string[];
   readonly monthAbbreviations: readonly string[];
   /** From Sunday. */
@@ -70,6 +72,7 @@ const US_NUMBER_LOCALE: NumberLocale = {
   dateSeparator: "/",
   shortDate: "m/d/yyyy",
   longTime: "h:mm:ss AM/PM",
+  longDate: "dddd, mmmm d, yyyy",
   ...ENGLISH_NAMES,
   wholeDateShowsTime: false,
 };
@@ -83,6 +86,7 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     dateSeparator: "/",
     shortDate: "dd/mm/yyyy",
     longTime: "hh:mm:ss",
+    longDate: "dddd, d mmmm yyyy",
     ...ENGLISH_NAMES,
     wholeDateShowsTime: false,
   },
@@ -92,6 +96,7 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     dateSeparator: ".",
     shortDate: "dd.mm.yyyy",
     longTime: "hh:mm:ss",
+    longDate: "dddd, d. mmmm yyyy",
     monthNames: [
       "Januar",
       "Februar",
@@ -130,6 +135,7 @@ const EXCEL_NUMBER_LOCALES: Readonly<Record<string, NumberLocale>> = {
     dateSeparator: "/",
     shortDate: "dd/mm/yyyy",
     longTime: "hh:mm:ss",
+    longDate: "dddd d mmmm yyyy",
     monthNames: [
       "janvier",
       "février",
@@ -212,6 +218,25 @@ function intl_short_date(locale: string): { shortDate: string; dateSeparator: st
   return { shortDate: short_date, dateSeparator: sign };
 }
 
+const LONG_DATE_CODES: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {
+  weekday: "dddd",
+  day: "d",
+  year: "yyyy",
+};
+
+/** How `Intl` writes a full date, as a code; words such as `de` are quoted in it. */
+function intl_long_date(locale: string): string {
+  const format = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: "UTC" });
+  return format
+    .formatToParts(SAMPLE_DATE)
+    .map(({ type, value }) => {
+      if (type === "month") return /^\d+$/.test(value) ? "m" : "mmmm";
+      if (type === "literal") return /\p{L}/u.test(value) ? `"${value}"` : value;
+      return LONG_DATE_CODES[type] ?? "";
+    })
+    .join("");
+}
+
 function intl_locale(locale: string): NumberLocale {
   const number_parts = new Intl.NumberFormat(locale).formatToParts(12_345.6);
   const cycle = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hourCycle;
@@ -220,6 +245,7 @@ function intl_locale(locale: string): NumberLocale {
     group: number_parts.find((part) => part.type === "group")?.value ?? ",",
     ...intl_short_date(locale),
     longTime: cycle === "h11" || cycle === "h12" ? "h:mm:ss AM/PM" : "hh:mm:ss",
+    longDate: intl_long_date(locale),
     monthNames: intl_names(locale, "month", "long"),
     monthAbbreviations: intl_names(locale, "month", "short"),
     dayNames: intl_names(locale, "weekday", "long"),
@@ -245,4 +271,26 @@ export function numberLocale(locale: string | undefined): NumberLocale {
     intl_locales.set(locale, found);
   }
   return found;
+}
+
+/** The locales a code can name by a Windows ID, such as `[$-407]` for German names. */
+export const NAMED_LOCALES: readonly string[] = Object.keys(EXCEL_NUMBER_LOCALES);
+
+/** `locale` as the engine takes it: its tag and parts, in the order of `LOCALE_FIELDS`. */
+export function packedNumberLocale(locale: string): readonly string[] {
+  const shown = numberLocale(locale);
+  return [
+    locale,
+    shown.decimal,
+    shown.group,
+    shown.dateSeparator,
+    shown.shortDate,
+    shown.longTime,
+    shown.wholeDateShowsTime ? "1" : "",
+    shown.longDate,
+    ...shown.monthNames,
+    ...shown.monthAbbreviations,
+    ...shown.dayNames,
+    ...shown.dayAbbreviations,
+  ];
 }

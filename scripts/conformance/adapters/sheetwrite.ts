@@ -1,6 +1,6 @@
 import type { shiftA1Refs as shiftA1RefsType } from "../../../packages/core/src/a1.js";
 import type { DocumentController } from "../../../packages/core/src/document-controller.js";
-import type { formatNumber as formatNumberType } from "../../../packages/core/src/number-format.js";
+import type { formatNumber as formatNumberType } from "../../../packages/core/src/number-texts.js";
 import type { SheetwriteStore } from "../../../packages/core/src/store.js";
 import type { CellScalar, CellValue, Column } from "../../../packages/core/src/types/cell.js";
 import type { DocumentOp, Workbook } from "../../../packages/core/src/types/document.js";
@@ -429,7 +429,7 @@ export async function runSheetwriteCase(entry: ConformanceCase): Promise<Conform
     { shiftA1Refs: shift_a1_refs },
   ] = await Promise.all([
     import("../../../packages/core/src/grid.js"),
-    import("../../../packages/core/src/number-format.js"),
+    import("../../../packages/core/src/number-texts.js"),
     import("../../../packages/core/src/store.js"),
     import("../../../packages/core/src/document-controller.js"),
     import("../../../packages/core/src/a1.js"),
