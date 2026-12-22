@@ -34,7 +34,7 @@ const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
   document: { dependsOn: ["base"], usesJavaScript: false },
   engine: { dependsOn: ["base", "delimited"], usesJavaScript: true },
   history: { dependsOn: ["base"], usesJavaScript: true },
-  queries: { dependsOn: ["delimited"], usesJavaScript: true },
+  queries: { dependsOn: ["base", "delimited"], usesJavaScript: true },
 };
 
 const JAVASCRIPT_PACKAGE = /^(?:wasm-bindgen|js-sys|web-sys)(?:-|$)/u;

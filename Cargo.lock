@@ -118,6 +118,7 @@ dependencies = [
 name = "sheetwrite-queries"
 version = "0.8.1"
 dependencies = [
+ "sheetwrite-base",
  "sheetwrite-delimited",
  "unicode-normalization",
  "wasm-bindgen",
