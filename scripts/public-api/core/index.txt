@@ -39,7 +39,6 @@ type ApplyTransactionResult
     epoch: number;
     reason: "empty"
       | "out-of-bounds"
-      | "incomplete-data"
       | "read-only";
   };
 
@@ -144,7 +143,7 @@ interface CellBorders
 interface CellChange
   export interface CellChange {
     addr: CellAddress;
-    oldValue: CellValue;
+    oldValue: CellValue | null;
     newValue: CellValue;
     oldStyle?: CellStyle;
     newStyle?: CellStyle;
@@ -2894,6 +2893,13 @@ type MutationIssue
     message: string;
   }
     | {
+    kind: "incomplete-data";
+    severity: "error";
+    ranges: Range[];
+    operationIndex: number;
+    message: string;
+  }
+    | {
     kind: "pivot-output";
     severity: "error";
     pivotId: string;
@@ -3408,6 +3414,7 @@ interface PowerQueryExport
 interface PowerQueryImport
   export interface PowerQueryImport {
     readonly queries: readonly SavedQuery[];
+    readonly losses?: readonly PowerQueryLoss[];
     readonly unsupported: readonly PowerQueryUnsupported[];
   }
 
@@ -3525,6 +3532,10 @@ type QueryPredicate
   }
     | {
     readonly kind: "isNull";
+    readonly column: string
+  }
+    | {
+    readonly kind: "isTrue";
     readonly column: string
   }
     | {
@@ -4641,7 +4652,6 @@ class SheetwriteStore
     aggregate: (sheet: SheetId, col: number, op: AggregateOp) => number;
     applyTransaction: (tx: Transaction, reasonOrOptions?: CommitReason | TransactionApplicationOptions) => ApplyTransactionResult;
     areColumnsFullyLoaded: (sheet: SheetId, startRow: number, endRow: number, columns: readonly number[]) => boolean;
-    canApplyLocally: (patch: DocumentOp) => boolean;
     captureRangeHistory: (input: Range) => CompactRangeHistory | null;
     cellValues: (range: Range) => IteratorObject<{
       readonly row: number;

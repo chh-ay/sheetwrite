@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { runEngineReleaseBuild } from "./engine-release-build.js";
 
-export const BUN_VERSION = "1.4.5";
+export const BUN_VERSION = "1.5.0";
 export const RUST_VERSION = "1.100.1";
 export const NODE_VERSION = "26.15.1";
 export const NPM_VERSION = "12.2.3";
@@ -266,6 +266,14 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
     id: "test:rust",
     command: ["cargo", "test"],
     cwd: "crates/engine",
+  },
+  {
+    id: "test:rust:base",
+    command: ["cargo", "test", "--manifest-path", "crates/base/Cargo.toml"],
+  },
+  {
+    id: "test:rust:document",
+    command: ["cargo", "test", "--manifest-path", "crates/document/Cargo.toml"],
   },
   {
     id: "test:rust:history",

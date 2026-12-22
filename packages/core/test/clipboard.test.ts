@@ -139,7 +139,6 @@ function clipboard_harness(
   );
   const document = new DocumentController({
     store,
-    loadable: store,
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,

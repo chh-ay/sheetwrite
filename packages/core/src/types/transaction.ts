@@ -62,7 +62,7 @@ export type ApplyTransactionResult =
   | {
       status: "noop";
       epoch: number;
-      reason: "empty" | "out-of-bounds" | "incomplete-data" | "read-only";
+      reason: "empty" | "out-of-bounds" | "read-only";
     };
 
 /** Whether a committed change was made here or came from your server. */
@@ -286,8 +286,8 @@ export interface GridTransaction {
 export interface CellChange {
   /** Data address of the changed cell, in sheet rows, not view rows. */
   addr: CellAddress;
-  /** The cell's content before the commit. */
-  oldValue: CellValue;
+  /** The cell's content before the commit; `null` when the datasource had not delivered it yet. */
+  oldValue: CellValue | null;
   /** The cell's content after the commit. */
   newValue: CellValue;
   /** The cell's own style before the commit, when it had one. */

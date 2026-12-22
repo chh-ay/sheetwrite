@@ -1,4 +1,4 @@
-# cargo-deny settings for the three Rust crates, run by `bun run lint:rust`.
+# cargo-deny settings for the Rust crates, run by `bun run lint:rust`.
 # Security advisories stay with `cargo audit` in CI.
 
 [licenses]
@@ -10,6 +10,8 @@ private = { ignore = true }
 
 [bans]
 wildcards = "deny"
+# Our own crates depend on each other by path, without a version.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

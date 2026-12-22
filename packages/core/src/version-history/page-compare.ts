@@ -483,6 +483,7 @@ export function calculatedDetails(
     const sources = engine.captureCells(
       sheet,
       list.map(({ row, col }) => ({ row, col })),
+      [],
     );
     list.forEach((item, at) => {
       const kind = sources[at]?.value.kind;

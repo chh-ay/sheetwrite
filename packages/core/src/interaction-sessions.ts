@@ -51,6 +51,7 @@ import type { SheetwriteStore } from "./store.js";
 import { filterScopeAt } from "./store/autofilter.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
+import type { UnloadedCells } from "./store/unloaded-cells.js";
 import { TapMenu } from "./tap-menu.js";
 import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
@@ -257,21 +258,19 @@ export interface InteractionDependencies {
   scrollToCell: (addr: CellAddress) => void;
   /** Follows the link at a sheet address, from Ctrl/Meta-click or a tap; false when none. */
   activateHyperlink: (addr: CellAddress) => boolean;
-  /** Whether a link covers a sheet address. */
   hasHyperlink: (addr: CellAddress) => boolean;
   /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
   canActivateHyperlinks: boolean;
   scheduleRender: () => void;
   undo: () => void;
   redo: () => void;
-  /** Clipboard shortcuts start the action; the grid handles how it ends. */
   copy: () => void;
   cut: () => void;
   paste: () => void;
   pasteValues: () => void;
   pasteSpecial: () => void;
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
-  /** Runs before a cell editor opens; hides the note card that would cover it. */
+  refuseUnloaded: (cells: UnloadedCells) => void;
   onEditStart: () => void;
   /** Ends the cut that waits for a paste; returns whether there was one. */
   cancelCut: () => boolean;
@@ -365,6 +364,7 @@ export class InteractionSessions {
       customLists: deps.customLists,
       readOnly: deps.readOnly,
       commit: deps.commit,
+      refuseUnloaded: deps.refuseUnloaded,
       undo: deps.undo,
     });
     deps.scroller.addEventListener("contextmenu", this.on_context_menu);

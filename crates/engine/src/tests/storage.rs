@@ -90,7 +90,6 @@ fn queries_on_a_missing_sheet_return_empty_results() {
         assert!(!store.is_paged(99));
         assert_eq!(store.paged_stats(99), vec![0.0; 6]);
         assert_eq!(store.cell_state(99, 0, 0), 0);
-        assert!(!store.is_fully_loaded(99));
         assert!(!store.range_fully_loaded(99, 0, 0, 0, 0));
         assert_eq!(store.row_count(99), 0);
         assert_eq!(store.col_count(99), 0);
@@ -110,7 +109,6 @@ fn queries_past_the_last_row_or_column_or_string_return_empty_results() {
     assert_no_panic(|store, sheet| {
         assert_eq!(store.paged_stats(sheet), vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
         assert_eq!(store.cell_state(sheet, 9, 9), 0);
-        assert!(store.is_fully_loaded(sheet));
         assert_eq!(
             store.pool_strings(&[NO_STRING, u32::MAX]),
             vec![String::new(), String::new()]

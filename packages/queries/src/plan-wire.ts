@@ -14,10 +14,11 @@ const STEP_CODES: Readonly<Record<QueryStep["kind"], number>> = {
 const PREDICATE_CODES: Readonly<Record<QueryPredicate["kind"], number>> = {
   compare: 1,
   isNull: 2,
-  contains: 3,
-  and: 4,
-  or: 5,
-  not: 6,
+  isTrue: 3,
+  contains: 4,
+  and: 5,
+  or: 6,
+  not: 7,
 };
 const LITERAL_NULL = 0;
 const LITERAL_FALSE = 1;
@@ -29,7 +30,6 @@ export const NO_COLUMN = 0xffff_ffff;
 /** Rust rejects this code, so unknown runtime values become a `definition` diagnostic there. */
 const INVALID_CODE = 0xffff_fffe;
 
-// Operator codes are one-based positions in the matching Rust tables.
 const COMPARE_CODES: Readonly<Record<string, number>> = {
   eq: 1,
   neq: 2,
@@ -127,6 +127,7 @@ export class PlanWriter {
         this.literal(predicate.value);
         break;
       case "isNull":
+      case "isTrue":
         this.string(predicate.column);
         break;
       case "contains":
