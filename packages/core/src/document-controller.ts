@@ -193,7 +193,7 @@ export class DocumentController {
       };
       setTransactionReplayRollback(outcome.transaction, {
         commit: () => {
-          for (const { edit, extent } of rebases) this.history.rebaseAxis(edit, extent);
+          for (const { edit, extent } of rebases) this.rebase_axis(edit, extent);
         },
         rollback: () => this.rollback_replay(inverse),
         dispose,
@@ -1377,8 +1377,12 @@ export class DocumentController {
 
       extent[edit.axis] += edit.delta;
       if (defer) defer(edit, extent[edit.axis]);
-      else this.history.rebaseAxis(edit, extent[edit.axis]);
+      else this.rebase_axis(edit, extent[edit.axis]);
     }
+  }
+
+  private rebase_axis(edit: AxisResize, extent: number): void {
+    this.history.rebaseAxis(edit, extent, this.sheet_by_id(edit.sheet)?.name ?? "");
   }
 
   private apply_history_patches(

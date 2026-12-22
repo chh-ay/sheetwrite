@@ -1,0 +1,468 @@
+{
+  "peers": {
+    "inserts a row above": {
+      "op": "addRows",
+      "sheet": "data",
+      "at": 1,
+      "count": 1
+    },
+    "inserts a row in the middle": {
+      "op": "addRows",
+      "sheet": "data",
+      "at": 5,
+      "count": 2
+    },
+    "deletes a row above": {
+      "op": "removeRows",
+      "sheet": "data",
+      "at": 1,
+      "count": 1
+    },
+    "deletes the row a formula reads": {
+      "op": "removeRows",
+      "sheet": "data",
+      "at": 7,
+      "count": 1
+    },
+    "inserts a column before": {
+      "op": "addColumns",
+      "sheet": "data",
+      "at": 0,
+      "columns": [
+        {
+          "key": "new",
+          "header": "New",
+          "width": 80,
+          "type": "number"
+        }
+      ]
+    },
+    "deletes the column a formula reads": {
+      "op": "removeColumns",
+      "sheet": "data",
+      "at": 1,
+      "count": 1
+    }
+  },
+  "edits": [
+    {
+      "name": "a reference typed",
+      "before": [],
+      "edit": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=B8*2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a reference cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=B8*2"
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "clearRange",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 5,
+              "col": 2
+            },
+            "end": {
+              "row": 5,
+              "col": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a range typed",
+      "before": [],
+      "edit": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=SUM(B3:B9)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a range cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=SUM(B3:B9)"
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "clearRange",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 5,
+              "col": 2
+            },
+            "end": {
+              "row": 5,
+              "col": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "an absolute reference with the sheet's own name typed",
+      "before": [],
+      "edit": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Data!$B$8"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an absolute reference with the sheet's own name cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Data!$B$8"
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "clearRange",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 5,
+              "col": 2
+            },
+            "end": {
+              "row": 5,
+              "col": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a reference to another sheet typed",
+      "before": [],
+      "edit": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Other!B8"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a reference to another sheet cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Other!B8"
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "clearRange",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 5,
+              "col": 2
+            },
+            "end": {
+              "row": 5,
+              "col": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a reference from another sheet typed",
+      "before": [],
+      "edit": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "other",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=SUM(data!B3:B9)+B8"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a reference from another sheet cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "other",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=SUM(data!B3:B9)+B8"
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "clearRange",
+          "range": {
+            "sheet": "other",
+            "start": {
+              "row": 5,
+              "col": 2
+            },
+            "end": {
+              "row": 5,
+              "col": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a pasted block with formulas",
+      "before": [],
+      "edit": [
+        {
+          "op": "setBlock",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 4,
+              "col": 2
+            },
+            "end": {
+              "row": 6,
+              "col": 2
+            }
+          },
+          "block": {
+            "rowCount": 3,
+            "colCount": 1,
+            "values": [null, null, null],
+            "formulas": [
+              [0, "=B8"],
+              [2, "=B9"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a list of cells with formulas",
+      "before": [],
+      "edit": [
+        {
+          "op": "setRange",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 4,
+              "col": 2
+            },
+            "end": {
+              "row": 6,
+              "col": 2
+            }
+          },
+          "cells": [
+            {
+              "rowOffset": 0,
+              "colOffset": 0,
+              "value": {
+                "kind": "formula",
+                "src": "=B8"
+              }
+            },
+            {
+              "rowOffset": 2,
+              "colOffset": 0,
+              "value": {
+                "kind": "formula",
+                "src": "=B9"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "many cells with formulas cleared",
+      "before": [
+        {
+          "op": "setBlock",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 4,
+              "col": 2
+            },
+            "end": {
+              "row": 6,
+              "col": 2
+            }
+          },
+          "block": {
+            "rowCount": 3,
+            "colCount": 1,
+            "values": [null, null, null],
+            "formulas": [
+              [0, "=B8"],
+              [2, "=B9"]
+            ]
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "clearRange",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 0,
+              "col": 0
+            },
+            "end": {
+              "row": 13,
+              "col": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a sheet with formulas deleted",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "other",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Data!B8*2"
+          }
+        },
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "other",
+            "row": 6,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=B8"
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "removeSheet",
+          "sheet": "other"
+        }
+      ]
+    },
+    {
+      "name": "a name with a formula deleted",
+      "before": [
+        {
+          "op": "setNamedRange",
+          "namedRange": {
+            "name": "Total",
+            "formula": "=SUM(Data!$B$3:$B$9)"
+          }
+        }
+      ],
+      "edit": [
+        {
+          "op": "removeNamedRange",
+          "name": "Total"
+        }
+      ]
+    }
+  ]
+}
