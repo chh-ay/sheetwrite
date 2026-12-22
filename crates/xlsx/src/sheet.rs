@@ -11,6 +11,7 @@ pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
+use crate::columns::{read_columns, ColumnSettings};
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;
 use crate::error::{Result, SheetFault};
@@ -69,6 +70,7 @@ pub struct SheetReader<'a, I> {
     value: String,
     formula: String,
     kept_formula: String,
+    columns: Vec<ColumnSettings>,
     hidden_rows: Vec<[u32; 2]>,
     filtered_area: Option<Area>,
     problems: Problems,
@@ -133,6 +135,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             value: String::new(),
             formula: String::new(),
             kept_formula: String::new(),
+            columns: Vec::new(),
             hidden_rows: Vec::new(),
             filtered_area: None,
             problems: Problems::default(),
@@ -154,6 +157,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Phase::Finished => return Ok(None),
             }
         }
+    }
+
+    /// The settings of columns, which come before the cells. Where two overlap, the later counts.
+    pub fn columns(&self) -> &[ColumnSettings] {
+        &self.columns
     }
 
     /// The first and last row of each run of hidden rows so far, hidden by a person or a filter.
@@ -184,6 +192,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Token::Start(tag) if tag.local_name() == b"sheetData" => {
                     self.phase = Phase::InCells;
                     return Ok(());
+                }
+                Token::Start(tag) if tag.local_name() == b"cols" => {
+                    self.columns = read_columns(&mut self.xml, self.shared.cell_format_count)?;
                 }
                 Token::Start(tag) => {
                     let rest = self.skipped.add_sheet_element(tag);

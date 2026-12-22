@@ -55,6 +55,19 @@ impl Reach {
         reach
     }
 
+    /// Makes room for columns that nothing reads yet, if that leaves the sheet small enough.
+    pub(super) fn widen(&mut self, sheet: SheetHandle, column: u32) {
+        let Some(reach) = self.sheets.get_mut(sheet.index()) else {
+            return;
+        };
+
+        let mut size = reach.size;
+        size.reach(0, column);
+        if size.cells() <= self.cells_max {
+            reach.size = size;
+        }
+    }
+
     /// Leaves out a cell that doesn't fit, so that nearer ones still get their room.
     fn extend(&mut self, sheet: SheetHandle, row: u32, column: u32) {
         let Some(reach) = self.sheets.get_mut(sheet.index()) else {

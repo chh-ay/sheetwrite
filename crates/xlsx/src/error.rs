@@ -71,6 +71,7 @@ pub enum SheetFault {
     Listing,
     Address,
     RowOrder,
+    Column,
     Value,
     SharedString,
     Style,
@@ -234,6 +235,7 @@ impl SheetFault {
             }
             Self::Address => "A row or cell has an impossible address",
             Self::RowOrder => "The rows are not in order",
+            Self::Column => "The settings of a column are impossible",
             Self::Value => "A cell's number can't be read",
             Self::SharedString => "A cell refers to a text that doesn't exist",
             Self::Style => "A cell has a format that doesn't exist or can't be read",

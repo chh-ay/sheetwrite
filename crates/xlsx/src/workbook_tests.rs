@@ -1,13 +1,13 @@
 use std::fmt::Write;
 use std::io::Cursor;
 
-use sheetwrite_base::CellPos;
+use sheetwrite_base::{Axis, CellPos, Lines};
 use sheetwrite_document::{BlockCell, CellOffset};
 
 use crate::{
-    DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageFault,
-    PackageWriter, ProblemKind, Result, SheetFault, Skipped, SkippedEffect, Target, Visibility,
-    WorkbookReader,
+    ColumnSettings, ColumnWidth, DateSystem, Error, ErrorKind, FileFormula, FormulaKind,
+    FormulaText, Limits, PackageFault, PackageWriter, ProblemKind, Result, SheetFault, Skipped,
+    SkippedEffect, Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -475,8 +475,8 @@ fn says_what_it_skipped_and_what_that_can_change() {
         "<workbookPr date1904=\"1\"/>{ONE_SHEET}<calcPr calcId=\"1\" iterate=\"1\" fullPrecision=\"0\"/><novelty/>\
          <extLst><ext uri=\"{{b58b0392-4F1F-4190-BB64-5DF3571DCE5F}}\"/><ext uri=\"new\"/></extLst>"
     );
-    let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\"/></cols>\
-         <sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\" t=\"e\" vm=\"1\"><v>#VALUE!</v></c>\
+    let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><sheetData>\
+         <row r=\"1\" hidden=\"1\"><c r=\"A1\" t=\"e\" vm=\"1\"><v>#VALUE!</v></c>\
          <c r=\"B1\" t=\"e\" vm=\"1\"><f>X</f><v>#VALUE!</v></c></row><row r=\"2\"/>\
          <row r=\"3\" ht=\"0\" customHeight=\"1\"><c r=\"A3\"><v>1</v><odd/></c><even/></row>\
          <row r=\"4\" hidden=\"1\"/><AlternateContent><row r=\"9\"/></AlternateContent></sheetData>\
@@ -514,7 +514,6 @@ fn says_what_it_skipped_and_what_that_can_change() {
     assert_eq!(
         spell(sheet.skipped()),
         [
-            "column widths and styles 1",
             "pictures and data types in cells! 1",
             "the unknown cell element <odd>! 1",
             "the unknown row element <even>! 1",
@@ -523,6 +522,83 @@ fn says_what_it_skipped_and_what_that_can_change() {
             "the unknown sheet element <novelty>! 1",
         ]
     );
+}
+
+fn read_column_settings(columns: &str) -> Result<Vec<ColumnSettings>> {
+    let sheet = format!("<cols>{columns}</cols><sheetData/>");
+    let file = write_workbook(ONE_SHEET, "", &sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    let mut sheet = workbook.sheet(0)?.unwrap();
+    while sheet.next_block(&mut Spelled)?.is_some() {}
+
+    Ok(sheet.columns().to_vec())
+}
+
+#[test]
+fn reads_columns_as_the_file_has_them() {
+    let columns = |first, last| Lines::between(Axis::Column, first, last).unwrap();
+    let read = read_column_settings(
+        "<col min=\"1\" max=\"2\" width=\"11.42578125\" style=\"1\" customWidth=\"1\"/>\
+         <col min=\"4\" max=\"16384\" width=\"0\" hidden=\"1\" bestFit=\"1\" outlineLevel=\"7\" \
+          collapsed=\"1\"/>",
+    );
+
+    let set = ColumnSettings {
+        columns: columns(0, 1),
+        width: Some(ColumnWidth {
+            digits: 11.425_781_25,
+            is_custom: true,
+            is_fitted: false,
+        }),
+        style: 1,
+        is_hidden: false,
+        outline_level: 0,
+        is_collapsed: false,
+    };
+    let hidden = ColumnSettings {
+        columns: columns(3, 16_383),
+        width: Some(ColumnWidth {
+            digits: 0.0,
+            is_custom: false,
+            is_fitted: true,
+        }),
+        style: 0,
+        is_hidden: true,
+        outline_level: 7,
+        is_collapsed: true,
+    };
+    assert_eq!(read.unwrap(), [set, hidden]);
+}
+
+#[test]
+fn refuses_impossible_columns() {
+    let too_many: String = (0..16_385)
+        .map(|width| format!("<col min=\"1\" max=\"1\" width=\"{width}\"/>"))
+        .collect();
+    let cases = [
+        ("<col min=\"0\" max=\"1\"/>", SheetFault::Column),
+        ("<col min=\"2\" max=\"1\"/>", SheetFault::Column),
+        ("<col min=\"1\" max=\"16385\"/>", SheetFault::Column),
+        ("<col min=\"1\"/>", SheetFault::Column),
+        (
+            "<col min=\"1\" max=\"1\" width=\"-1\"/>",
+            SheetFault::Column,
+        ),
+        (
+            "<col min=\"1\" max=\"1\" outlineLevel=\"8\"/>",
+            SheetFault::Column,
+        ),
+        (
+            "<col min=\"1\" max=\"1\" style=\"999\"/>",
+            SheetFault::Style,
+        ),
+        (&too_many, SheetFault::Column),
+    ];
+
+    for (columns, fault) in cases {
+        let refused = read_column_settings(columns).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Sheet(fault));
+    }
 }
 
 #[test]

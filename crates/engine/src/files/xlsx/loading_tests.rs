@@ -475,6 +475,33 @@ fn a_spill_saved_as_one_cell_fills_the_blank_cells_beside_it() {
     assert_eq!(filled, ["1", "2", "2", "4"]);
 }
 
+/// `INDIRECT` finds its cell only while calculating.
+#[test]
+fn a_sheet_is_as_wide_as_its_column_settings() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>INDIRECT(\"H1\")</f><v>0</v></c></row>";
+    let extras = Extras {
+        before_cells: "<cols><col min=\"8\" max=\"8\" width=\"12\"/></cols>",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows], &extras));
+    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "0");
+}
+
+/// A sheet of 16,384 columns and 100,000 rows would have too many cells.
+#[test]
+fn settings_for_all_columns_leave_the_room_that_formulas_need() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>B100000+1</f><v>1</v></c></row>";
+    let extras = Extras {
+        before_cells: "<cols><col min=\"1\" max=\"16384\" width=\"12\"/></cols>",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows], &extras));
+    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "1");
+    assert_eq!(attached.problems, []);
+}
+
 #[test]
 fn an_unread_sheet_of_a_linked_workbook_is_no_blank_one() {
     let link = "<sheetNames><sheetName val=\"List\"/></sheetNames>\

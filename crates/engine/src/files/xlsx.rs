@@ -172,6 +172,8 @@ impl LoadedWorkbook {
         store.bind_inserted_names(keys);
         tables::attach(&self.tables, store, &handles, &mut problems);
 
+        let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);
+        let set_columns: Vec<_> = last_set.collect();
         let sheets = self.sheets.into_iter().zip(&handles);
         let (contents, formulas): (Vec<_>, Vec<_>) = sheets
             .map(|(sheet, handle)| {
@@ -187,7 +189,12 @@ impl LoadedWorkbook {
             .unzip();
 
         // The sheets of the file have no cells yet, so none has to move.
-        let reach = Reach::of(&formulas, store, self.cells_max);
+        let mut reach = Reach::of(&formulas, store, self.cells_max);
+        for (last_set, handle) in set_columns.into_iter().zip(&handles) {
+            if let Some(column) = last_set {
+                reach.widen(*handle, column);
+            }
+        }
         reach.make_room(store, &mut problems);
 
         for (content, handle) in contents.into_iter().zip(&handles) {

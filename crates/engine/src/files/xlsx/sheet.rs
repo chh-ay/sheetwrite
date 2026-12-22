@@ -19,6 +19,7 @@ pub(super) struct LoadedSheet {
     formulas: SheetFormulas,
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
+    last_set_column: Option<u32>,
     hidden: HiddenRows,
 }
 
@@ -38,6 +39,7 @@ impl LoadedSheet {
             load: SheetLoad::new(cells_max),
             formulas: SheetFormulas::default(),
             room: SheetSize::ONE_CELL,
+            last_set_column: None,
             hidden: HiddenRows::default(),
         }
     }
@@ -56,9 +58,16 @@ impl LoadedSheet {
                 .map_err(|refusal| ImportError::Sheet(self.name.clone(), refusal))?;
         }
 
+        let set_columns = reader.columns().iter();
+        self.last_set_column = set_columns.map(|run| run.columns.last()).max();
         self.hidden.rows = reader.hidden_rows().to_vec();
         self.hidden.filtered_areas.extend(reader.filtered_area());
         Ok(())
+    }
+
+    /// The last column with a width or format of its own.
+    pub(super) const fn last_set_column(&self) -> Option<u32> {
+        self.last_set_column
     }
 
     pub(super) fn add_table(&mut self, table: &Table) {
