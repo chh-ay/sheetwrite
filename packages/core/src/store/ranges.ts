@@ -267,14 +267,16 @@ export function validProtectedRanges(
 ): boolean {
   const ids = new Set<string>();
   for (const { id, ranges } of protected_ranges) {
-    const are_inside = ranges.map(normalizedRange).every(
-      (range) =>
-        range.sheet === sheet.id &&
-        integerAt(range.start.row) &&
-        integerAt(range.start.col) &&
-        range.end.row < sheet.rowCount &&
-        range.end.col < sheet.columns.length,
-    );
+    const are_inside = ranges
+      .map(normalizedRange)
+      .every(
+        (range) =>
+          range.sheet === sheet.id &&
+          integerAt(range.start.row) &&
+          integerAt(range.start.col) &&
+          range.end.row < sheet.rowCount &&
+          range.end.col < sheet.columns.length,
+      );
     if (!id || ids.has(id) || ranges.length === 0 || !are_inside) return false;
 
     ids.add(id);

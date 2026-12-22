@@ -156,7 +156,7 @@ pub fn formula_after_edit(
 
 /// The edit that [`formula_after_edit`] gets as numbers; `None` for lines or
 /// cells that can't exist.
-fn shift_from(edit: &[u32]) -> Option<Shift> {
+pub(crate) fn shift_from(edit: &[u32]) -> Option<Shift> {
     match *edit {
         [kind @ 0..=5, first, count, ref landing @ ..] => {
             let axis = if kind < 3 { Axis::Row } else { Axis::Column };

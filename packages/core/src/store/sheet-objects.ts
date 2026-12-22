@@ -1,10 +1,12 @@
 /**
  * Notes, hyperlinks, merged cells and protected ranges. The engine holds them and
  * moves them with their cells. The lists of `Sheet` are copies to draw and check
- * from, read again when the engine reports a change.
+ * from: a change of one object changes its list here too, and an edit that moves
+ * cells makes the store read the lists again that the engine names.
  */
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { CellAddress, MergeRange, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, ProtectedRange, Sheet } from "../types/document.js";
@@ -27,12 +29,8 @@ import {
 } from "./object-changes.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 
-interface Refusal {
-  readonly code: string;
-}
-
 type Answer =
-  | { readonly refused: Refusal }
+  | { readonly refused: { readonly code: string } }
   | {
       readonly changed: readonly { readonly type: ObjectType; readonly sheetId: SheetId }[];
       readonly undo: readonly ObjectChange[];
@@ -47,11 +45,54 @@ export interface MovedSheetObjects {
 
 const cell_key = ({ rowIndex, columnIndex }: CellPosition): string => `${rowIndex},${columnIndex}`;
 
+/** The engine's order, so that a list is the same whether it was changed here or read again. */
+const by_id = (one: { id: string }, other: { id: string }): number =>
+  compareCodeUnits(one.id, other.id);
+
+/** `list`, which is in the engine's order, with `item` in the place of its id. */
+function with_id<T extends { id: string }>(list: readonly T[] = [], item: T): T[] {
+  let place = 0;
+  let end = list.length;
+  while (place < end) {
+    const middle = (place + end) >>> 1;
+    if (by_id(list[middle]!, item) < 0) place = middle + 1;
+    else end = middle;
+  }
+
+  const next = list.slice();
+  next.splice(place, list[place]?.id === item.id ? 1 : 0, item);
+
+  return next;
+}
+
+const without_id = <T extends { id: string }>(list: readonly T[] = [], id: string): T[] =>
+  list.filter((item) => item.id !== id);
+
 export class SheetObjects {
   /** By sheet, the id of the note on a cell and of the merge that starts there. */
   private readonly notes = new Map<SheetId, Map<string, string>>();
   private readonly merges = new Map<SheetId, Map<string, string>>();
   private last_id = 0;
+
+  /** Makes a list of the engine the list of the sheet. */
+  private readonly show: {
+    readonly [Type in ObjectType]: (sheet: Sheet, objects: readonly ObjectTypes[Type][]) => void;
+  } = {
+    note: (sheet, notes) => {
+      this.notes.set(sheet.id, new Map(notes.map(({ id, cell }) => [cell_key(cell), id])));
+      sheet.notes = notes.map((note) => noteOf(sheet.id, note));
+    },
+    merge: (sheet, merges) => {
+      this.merges.set(sheet.id, new Map(merges.map(({ id, area }) => [cell_key(area.first), id])));
+      sheet.merges = merges.map(mergeOf);
+    },
+    link: (sheet, links) => {
+      sheet.hyperlinks = links.map((link) => linkOf(sheet.id, link));
+    },
+    protectedRange: (sheet, ranges) => {
+      sheet.protectedRanges = ranges.map((range) => protectedRangeOf(sheet.id, range));
+    },
+  };
 
   constructor(
     /** Freeing the engine's memory replaces its store. */
@@ -61,36 +102,48 @@ export class SheetObjects {
 
   /** Gives the engine the lists of sheets that a snapshot brought; false when it refuses one. */
   load(sheets: readonly Sheet[]): boolean {
-    const changes = sheets.flatMap((sheet): ObjectChange[] => {
+    const changes: ObjectChange[] = [];
+    const shows: (() => void)[] = [];
+
+    for (const sheet of sheets) {
       const sheetId = sheet.id;
+      this.frozenLinesChanged(sheet);
 
-      return [
-        ...(sheet.notes ?? []).map(({ addr, text, visible }) => ({
-          type: "note" as const,
-          sheetId,
-          put: noteObject(this.next_id(), addr, text, visible === true),
-        })),
-        ...(sheet.merges ?? []).map((merge) => ({
-          type: "merge" as const,
-          sheetId,
-          put: { id: this.next_id(), area: mergeArea(merge) },
-        })),
-        ...(sheet.hyperlinks ?? []).map((link) => ({
-          type: "link" as const,
-          sheetId,
-          put: linkObject(link),
-        })),
-        ...(sheet.protectedRanges ?? []).map((range) => ({
-          type: "protectedRange" as const,
-          sheetId,
-          put: protectedRangeObject(range),
-        })),
-      ];
-    });
+      if (sheet.notes?.length) {
+        const notes = sheet.notes.map(({ addr, text, visible }) =>
+          noteObject(this.next_id(), addr, text, visible === true),
+        );
+        for (const put of notes) changes.push({ type: "note", sheetId, put });
+        shows.push(() => this.show.note(sheet, notes));
+      }
 
-    for (const sheet of sheets) this.frozenLinesChanged(sheet);
+      if (sheet.merges?.length) {
+        const merges = sheet.merges.map((merge) => ({
+          id: this.next_id(),
+          area: mergeArea(merge),
+        }));
+        for (const put of merges) changes.push({ type: "merge", sheetId, put });
+        shows.push(() => this.show.merge(sheet, merges));
+      }
 
-    return changes.length === 0 || this.change(changes);
+      if (sheet.hyperlinks?.length) {
+        const links = sheet.hyperlinks.map(linkObject).sort(by_id);
+        for (const put of links) changes.push({ type: "link", sheetId, put });
+        shows.push(() => this.show.link(sheet, links));
+      }
+
+      if (sheet.protectedRanges?.length) {
+        const ranges = sheet.protectedRanges.map(protectedRangeObject).sort(by_id);
+        for (const put of ranges) changes.push({ type: "protectedRange", sheetId, put });
+        shows.push(() => this.show.protectedRange(sheet, ranges));
+      }
+    }
+
+    if (changes.length > 0 && !this.change(changes)) return false;
+
+    for (const show of shows) show();
+
+    return true;
   }
 
   frozenLinesChanged(sheet: Sheet): void {
@@ -100,45 +153,99 @@ export class SheetObjects {
 
   /** Sets the note of a cell, or removes it with an empty text. */
   setNote(addr: CellAddress, text: string, visible: boolean): boolean {
-    const id = this.notes.get(addr.sheet)?.get(cell_key(cellPosition(addr)));
+    const sheetId = addr.sheet;
+    const sheet = this.sheets.sheetMeta(sheetId);
+    const ids = ids_of(this.notes, sheetId);
+    const key = cell_key(cellPosition(addr));
+    const known_id = ids.get(key);
+    const is_on_cell = (note: { addr: CellAddress }) =>
+      note.addr.row === addr.row && note.addr.col === addr.col;
+
     if (text.length === 0) {
-      return id !== undefined && this.change([{ type: "note", sheetId: addr.sheet, remove: id }]);
+      if (known_id === undefined) return false;
+      if (!this.change([{ type: "note", sheetId, remove: known_id }])) return false;
+
+      ids.delete(key);
+      sheet.notes = sheet.notes?.filter((note) => !is_on_cell(note));
+
+      return true;
     }
 
-    const put = noteObject(id ?? this.next_id(), addr, text, visible);
+    const put = noteObject(known_id ?? this.next_id(), addr, text, visible);
+    if (!this.change([{ type: "note", sheetId, put }])) return false;
 
-    return this.change([{ type: "note", sheetId: addr.sheet, put }]);
+    const note = noteOf(sheetId, put);
+    ids.set(key, put.id);
+    sheet.notes =
+      known_id === undefined
+        ? [...(sheet.notes ?? []), note]
+        : sheet.notes?.map((other) => (is_on_cell(other) ? note : other));
+
+    return true;
   }
 
-  addMerge(sheet: SheetId, merge: MergeRange): boolean {
+  addMerge(sheetId: SheetId, merge: MergeRange): boolean {
     const put = { id: this.next_id(), area: mergeArea(merge) };
+    if (!this.change([{ type: "merge", sheetId, put }])) return false;
 
-    return this.change([{ type: "merge", sheetId: sheet, put }]);
+    const sheet = this.sheets.sheetMeta(sheetId);
+    ids_of(this.merges, sheetId).set(cell_key(put.area.first), put.id);
+    sheet.merges = [...(sheet.merges ?? []), mergeOf(put)];
+
+    return true;
   }
 
   /** The caller has checked that the sheet has this merge. */
-  removeMerge(sheet: SheetId, merge: MergeRange): boolean {
-    const id = this.merges.get(sheet)?.get(cell_key(mergeArea(merge).first));
+  removeMerge(sheetId: SheetId, merge: MergeRange): boolean {
+    const ids = ids_of(this.merges, sheetId);
+    const key = cell_key(mergeArea(merge).first);
+    const id = ids.get(key);
+    if (id === undefined || !this.change([{ type: "merge", sheetId, remove: id }])) return false;
 
-    return id !== undefined && this.change([{ type: "merge", sheetId: sheet, remove: id }]);
+    const sheet = this.sheets.sheetMeta(sheetId);
+    ids.delete(key);
+    // Merges don't overlap, so only one of them starts there.
+    sheet.merges = sheet.merges?.filter(({ r0, c0 }) => r0 !== merge.r0 || c0 !== merge.c0);
+
+    return true;
   }
 
-  setHyperlink(sheet: SheetId, link: CellHyperlink): boolean {
-    return this.change([{ type: "link", sheetId: sheet, put: linkObject(link) }]);
+  setHyperlink(sheetId: SheetId, link: CellHyperlink): boolean {
+    const put = linkObject(link);
+    if (!this.change([{ type: "link", sheetId, put }])) return false;
+
+    const sheet = this.sheets.sheetMeta(sheetId);
+    sheet.hyperlinks = with_id(sheet.hyperlinks, linkOf(sheetId, put));
+
+    return true;
   }
 
-  removeHyperlink(sheet: SheetId, id: string): boolean {
-    return this.change([{ type: "link", sheetId: sheet, remove: id }]);
+  removeHyperlink(sheetId: SheetId, id: string): boolean {
+    if (!this.change([{ type: "link", sheetId, remove: id }])) return false;
+
+    const sheet = this.sheets.sheetMeta(sheetId);
+    sheet.hyperlinks = without_id(sheet.hyperlinks, id);
+
+    return true;
   }
 
-  setProtectedRange(sheet: SheetId, range: ProtectedRange): boolean {
+  setProtectedRange(sheetId: SheetId, range: ProtectedRange): boolean {
     const put = protectedRangeObject(range);
+    if (!this.change([{ type: "protectedRange", sheetId, put }])) return false;
 
-    return this.change([{ type: "protectedRange", sheetId: sheet, put }]);
+    const sheet = this.sheets.sheetMeta(sheetId);
+    sheet.protectedRanges = with_id(sheet.protectedRanges, protectedRangeOf(sheetId, put));
+
+    return true;
   }
 
-  removeProtectedRange(sheet: SheetId, id: string): boolean {
-    return this.change([{ type: "protectedRange", sheetId: sheet, remove: id }]);
+  removeProtectedRange(sheetId: SheetId, id: string): boolean {
+    if (!this.change([{ type: "protectedRange", sheetId, remove: id }])) return false;
+
+    const sheet = this.sheets.sheetMeta(sheetId);
+    sheet.protectedRanges = without_id(sheet.protectedRanges, id);
+
+    return true;
   }
 
   /**
@@ -152,7 +259,12 @@ export class SheetObjects {
     const moved = JSON.parse(answer) as Answer;
     if ("refused" in moved) return null;
 
-    this.read_changed(moved.changed);
+    for (const { type, sheetId } of moved.changed) {
+      const sheet = this.sheets.find(sheetId);
+      // An edit can remove the sheet itself.
+      if (sheet) this.read(sheet, type);
+      else this.forget(sheetId);
+    }
 
     // A removed sheet comes back with its own objects.
     const is_here = ({ sheetId }: ObjectChange) => this.sheets.find(sheetId) !== undefined;
@@ -172,54 +284,20 @@ export class SheetObjects {
 
   private change(changes: readonly ObjectChange[]): boolean {
     const answer = JSON.parse(this.wasm().changeObjects(JSON.stringify(changes))) as Answer;
-    if ("refused" in answer) return false;
 
-    this.read_changed(answer.changed);
-
-    return true;
+    return !("refused" in answer);
   }
 
-  private read_changed(changed: Extract<Answer, { changed: unknown }>["changed"]): void {
-    for (const { type, sheetId } of changed) {
-      const sheet = this.sheets.find(sheetId);
-      // An edit can remove the sheet itself.
-      if (!sheet) continue;
+  private read<Type extends ObjectType>(sheet: Sheet, type: Type): void {
+    const list = this.wasm().sheetObjects(this.sheets.handleOf(sheet.id), type);
+    const objects = list === undefined ? [] : (JSON.parse(list) as ObjectTypes[Type][]);
 
-      switch (type) {
-        case "note": {
-          const notes = this.read(sheetId, type);
-          this.notes.set(sheetId, new Map(notes.map(({ id, cell }) => [cell_key(cell), id])));
-          sheet.notes = notes.map((note) => noteOf(sheetId, note));
-          break;
-        }
-
-        case "merge": {
-          const merges = this.read(sheetId, type);
-          this.merges.set(
-            sheetId,
-            new Map(merges.map(({ id, area }) => [cell_key(area.first), id])),
-          );
-          sheet.merges = merges.map(mergeOf);
-          break;
-        }
-
-        case "link":
-          sheet.hyperlinks = this.read(sheetId, type).map((link) => linkOf(sheetId, link));
-          break;
-
-        case "protectedRange":
-          sheet.protectedRanges = this.read(sheetId, type).map((range) =>
-            protectedRangeOf(sheetId, range),
-          );
-          break;
-      }
-    }
+    this.show[type](sheet, objects);
   }
 
-  private read<Type extends ObjectType>(sheet: SheetId, type: Type): readonly ObjectTypes[Type][] {
-    const list = this.wasm().sheetObjects(this.sheets.handleOf(sheet), type);
-
-    return list === undefined ? [] : (JSON.parse(list) as ObjectTypes[Type][]);
+  private forget(sheet: SheetId): void {
+    this.notes.delete(sheet);
+    this.merges.delete(sheet);
   }
 
   /** The engine sorts objects by id, so a new one comes after those before it. */
@@ -228,4 +306,14 @@ export class SheetObjects {
 
     return this.last_id.toString().padStart(12, "0");
   }
+}
+
+function ids_of(all: Map<SheetId, Map<string, string>>, sheet: SheetId): Map<string, string> {
+  let ids = all.get(sheet);
+  if (!ids) {
+    ids = new Map();
+    all.set(sheet, ids);
+  }
+
+  return ids;
 }

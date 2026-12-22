@@ -98,11 +98,7 @@ export function axisEditNumbers(axis: "row" | "column", edit: FormulaAxisEdit): 
 
   return edit.kind === "move"
     ? Uint32Array.of(kinds.move, edit.from, edit.count, edit.to)
-    : Uint32Array.of(
-        edit.delta > 0 ? kinds.insert : kinds.remove,
-        edit.at,
-        Math.abs(edit.delta),
-      );
+    : Uint32Array.of(edit.delta > 0 ? kinds.insert : kinds.remove, edit.at, Math.abs(edit.delta));
 }
 
 /**

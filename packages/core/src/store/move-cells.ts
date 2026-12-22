@@ -245,4 +245,3 @@ export function movedConditionalFormats(
   }
   return { from: kept_from, to: [...kept_to, ...moving] };
 }
-

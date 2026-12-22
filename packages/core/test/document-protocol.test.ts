@@ -999,11 +999,13 @@ describe("workbook document protocol", () => {
     sheet.protectedRanges = [
       {
         id: "outside",
-        ranges: [{
-          sheet: sheet.id,
-          start: { row: 0, col: 0 },
-          end: { row: 0, col: sheet.columns.length },
-        }],
+        ranges: [
+          {
+            sheet: sheet.id,
+            start: { row: 0, col: 0 },
+            end: { row: 0, col: sheet.columns.length },
+          },
+        ],
       },
     ];
     sheet.notes = [

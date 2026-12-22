@@ -1,4 +1,7 @@
+use sheetwrite_base::{Axis, LineShift, Lines, Shift};
+
 use super::ObjectChanges;
+use crate::ids::SheetId;
 use crate::record::{from_json, to_json, RecordError};
 
 const PUT: &str = r#"{"type":"note","sheetId":"s1","put":{"id":"n1","cell":{"rowIndex":0,"columnIndex":0},"text":"a"}}"#;
@@ -14,6 +17,24 @@ fn changes_are_written_as_they_were_read() {
     let read: ObjectChanges = from_json(&changes).unwrap();
     assert_eq!(to_json(&read), changes);
     assert_eq!(to_json(&ObjectChanges::default()), "[]");
+}
+
+#[test]
+fn saved_changes_follow_a_later_edit_of_their_sheet() {
+    let changes: ObjectChanges = from_json(&format!("[{PUT},{REMOVE}]")).unwrap();
+    let (edited, other) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
+    let first_row = Lines::new(Axis::Row, 0, 1).unwrap();
+    let inserted = Shift::Lines(LineShift::Insert(first_row));
+    let removed = Shift::Lines(LineShift::Remove(first_row));
+
+    let moved_note = PUT.replace("\"rowIndex\":0", "\"rowIndex\":1");
+    let after_insert = changes.clone().after_shift(&edited, inserted);
+    assert_eq!(to_json(&after_insert), format!("[{moved_note},{REMOVE}]"));
+
+    assert_eq!(changes.clone().after_shift(&other, inserted), changes);
+
+    let after_removal = changes.after_shift(&edited, removed);
+    assert_eq!(to_json(&after_removal), format!("[{REMOVE}]"));
 }
 
 #[test]

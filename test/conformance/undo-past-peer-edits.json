@@ -113,9 +113,7 @@
           "to": 9
         }
       },
-      "failsInTypeScript": [
-        "moves two rows down"
-      ]
+      "failsInTypeScript": ["moves two rows down"]
     },
     {
       "name": "a range typed",
@@ -252,9 +250,7 @@
           "sheet": "other"
         }
       },
-      "failsInTypeScript": [
-        "deletes the other sheet"
-      ]
+      "failsInTypeScript": ["deletes the other sheet"]
     },
     {
       "name": "a reference to another sheet cleared",
@@ -296,9 +292,7 @@
           "sheet": "other"
         }
       },
-      "failsInTypeScript": [
-        "deletes the other sheet"
-      ]
+      "failsInTypeScript": ["deletes the other sheet"]
     },
     {
       "name": "a reference from another sheet typed",
@@ -376,20 +370,10 @@
             "block": {
               "rowCount": 3,
               "colCount": 1,
-              "values": [
-                null,
-                null,
-                null
-              ],
+              "values": [null, null, null],
               "formulas": [
-                [
-                  0,
-                  "=B8"
-                ],
-                [
-                  2,
-                  "=B9"
-                ]
+                [0, "=B8"],
+                [2, "=B9"]
               ]
             }
           }
@@ -455,20 +439,10 @@
           "block": {
             "rowCount": 3,
             "colCount": 1,
-            "values": [
-              null,
-              null,
-              null
-            ],
+            "values": [null, null, null],
             "formulas": [
-              [
-                0,
-                "=B8"
-              ],
-              [
-                2,
-                "=B9"
-              ]
+              [0, "=B8"],
+              [2, "=B9"]
             ]
           }
         }
@@ -500,9 +474,7 @@
           "to": 9
         }
       },
-      "failsInTypeScript": [
-        "moves two rows down"
-      ]
+      "failsInTypeScript": ["moves two rows down"]
     },
     {
       "name": "a sheet with formulas deleted",
@@ -540,9 +512,7 @@
           }
         ]
       ],
-      "impossibleAfter": [
-        "renames the other sheet"
-      ]
+      "impossibleAfter": ["renames the other sheet"]
     },
     {
       "name": "a name with a formula deleted",
@@ -585,15 +555,8 @@
             "block": {
               "rowCount": 1,
               "colCount": 1,
-              "values": [
-                null
-              ],
-              "formulas": [
-                [
-                  0,
-                  "=Other!B8"
-                ]
-              ]
+              "values": [null],
+              "formulas": [[0, "=Other!B8"]]
             }
           }
         ]
@@ -894,10 +857,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
     },
     {
       "name": "a link added",
@@ -1540,10 +1500,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
     },
     {
       "name": "frozen columns removed",
@@ -1567,10 +1524,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
     },
     {
       "name": "a row group added",
@@ -2121,9 +2075,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["deletes column B"]
     },
     {
       "name": "a table removed",
@@ -2168,9 +2120,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["deletes column B"]
     },
     {
       "name": "a pivot added",
@@ -2237,9 +2187,7 @@
                 "row": 1,
                 "col": 0
               },
-              "rows": [
-                0
-              ],
+              "rows": [0],
               "columns": [],
               "values": [
                 {
@@ -2314,9 +2262,7 @@
               "row": 1,
               "col": 0
             },
-            "rows": [
-              0
-            ],
+            "rows": [0],
             "columns": [],
             "values": [
               {
@@ -2399,9 +2345,7 @@
               "row": 1,
               "col": 0
             },
-            "rows": [
-              0
-            ],
+            "rows": [0],
             "columns": [],
             "values": [
               {
@@ -2429,9 +2373,7 @@
                 "width": 100,
                 "height": 100
               },
-              "pivots": [
-                "pivot"
-              ],
+              "pivots": ["pivot"],
               "field": 0
             }
           }
@@ -2507,9 +2449,7 @@
               "row": 1,
               "col": 0
             },
-            "rows": [
-              0
-            ],
+            "rows": [0],
             "columns": [],
             "values": [
               {
@@ -2534,9 +2474,7 @@
               "width": 100,
               "height": 100
             },
-            "pivots": [
-              "pivot"
-            ],
+            "pivots": ["pivot"],
             "field": 0
           }
         }
@@ -2996,10 +2934,7 @@
           "count": 1
         }
       },
-      "failsInTypeScript": [
-        "inserts two rows in the middle",
-        "deletes row 8"
-      ]
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes row 8"]
     },
     {
       "name": "a value typed before a sort",
@@ -3046,10 +2981,7 @@
           "count": 1
         }
       },
-      "failsInTypeScript": [
-        "inserts two rows in the middle",
-        "deletes row 8"
-      ]
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes row 8"]
     },
     {
       "name": "a column moved",
@@ -3073,10 +3005,7 @@
           "count": 1
         }
       },
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
     },
     {
       "name": "a value typed before a column moved",
@@ -3114,10 +3043,7 @@
           "count": 1
         }
       },
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
     },
     {
       "name": "cells moved",
@@ -3366,10 +3292,7 @@
           }
         }
       },
-      "failsInTypeScript": [
-        "renames the table",
-        "renames a table column"
-      ]
+      "failsInTypeScript": ["renames the table", "renames a table column"]
     },
     {
       "name": "a formula that reads a table cleared",
@@ -3462,10 +3385,7 @@
           }
         }
       },
-      "failsInTypeScript": [
-        "renames the table",
-        "renames a table column"
-      ]
+      "failsInTypeScript": ["renames the table", "renames a table column"]
     }
   ]
 }

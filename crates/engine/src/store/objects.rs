@@ -2,11 +2,12 @@
 //! holds them; the engine tells it when cells move, before it moves them.
 
 use super::*;
+use crate::formula_rewrite::shift_from;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
-    change_answer, document_as_changes, move_answer, objects_answer, refusal_answer, ChangeError,
-    Document, DocumentObject, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
-    RowOrder, SheetId, SortedRows,
+    change_answer, document_as_changes, from_json, move_answer, objects_answer, refusal_answer,
+    to_json, ChangeError, Document, DocumentObject, MovedCells, MovedObjects, ObjectChanges,
+    ObjectKey, ObjectRefusal, RowOrder, SheetId, SortedRows,
 };
 
 #[derive(Debug, Default)]
@@ -74,6 +75,23 @@ impl CellStore {
             LastMove::Refused(error) => Some(refusal_answer(&error)),
         }
     }
+}
+
+/// Changes that an undo step holds, after a later edit of one sheet; `undefined`
+/// when one of them can't be read or the edit can't exist. `edit` is what
+/// `formulaAfterEdit` takes.
+#[wasm_bindgen(js_name = objectChangesAfterEdit)]
+#[expect(
+    unreachable_pub,
+    reason = "wasm_bindgen exports need `pub`, as in `formula_rewrite.rs`"
+)]
+pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
+    let saved: ObjectChanges = from_json(changes).ok()?;
+    let edited_sheet = SheetId::new(sheet_id)?;
+
+    Some(to_json(
+        &saved.after_shift(&edited_sheet, shift_from(edit)?),
+    ))
 }
 
 /// The status of an edit that an object refuses, such as a cut through a merge.

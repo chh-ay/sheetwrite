@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 
+use sheetwrite_base::Shift;
+
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, MovedCells};
 use crate::object::{DocumentObject, ObjectType};
 use crate::record::{Fields, Input, ObjectWriter, Record};
 
@@ -80,6 +83,34 @@ impl ObjectChanges {
 
     pub fn iter(&self) -> impl Iterator<Item = (&ObjectKey, Option<&DocumentObject>)> {
         self.0.iter().map(|(key, object)| (key, object.as_ref()))
+    }
+
+    /// These changes after a later edit of one sheet, as an undo step needs them
+    /// once a peer has moved its cells. Objects follow as they do in the document.
+    /// A change whose cells are gone goes, and so does one that the edit refuses.
+    #[must_use]
+    pub fn after_shift(self, sheet_id: &SheetId, shift: Shift) -> Self {
+        let moved = MovedCells::on_sheet(sheet_id, shift);
+        let mut after = Self::default();
+
+        for (key, change) in self.0 {
+            let Some(object) = change else {
+                after.0.insert(key, None);
+                continue;
+            };
+
+            let followed = match object.after_move(&key.scope, &moved) {
+                AfterMove::Same => Some(object),
+                AfterMove::Changed { on_own_sheet, .. } => on_own_sheet,
+                AfterMove::Refused(_) => None,
+            };
+
+            if followed.is_some() {
+                after.0.insert(key, followed);
+            }
+        }
+
+        after
     }
 
     /// The scopes in which objects of this type change, each once.
