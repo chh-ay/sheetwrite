@@ -53,7 +53,7 @@ pub struct QueryLoss {
 
 #[wasm_bindgen]
 impl QueryLoss {
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, js_name = query)]
     #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm-bindgen cannot export a const fn"
@@ -62,7 +62,7 @@ impl QueryLoss {
         self.query
     }
 
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, js_name = step)]
     #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm-bindgen cannot export a const fn"
@@ -71,7 +71,7 @@ impl QueryLoss {
         self.step
     }
 
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, js_name = code)]
     pub fn code(&self) -> String {
         self.code.to_owned()
     }
