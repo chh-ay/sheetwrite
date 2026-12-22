@@ -74,6 +74,7 @@ pub enum SheetFault {
     Value,
     SharedString,
     Style,
+    TooManyStyles,
     Formula,
 }
 
@@ -232,7 +233,8 @@ impl SheetFault {
             Self::RowOrder => "The rows are not in order",
             Self::Value => "A cell's number can't be read",
             Self::SharedString => "A cell refers to a text that doesn't exist",
-            Self::Style => "A cell's style can't be read",
+            Self::Style => "A cell has a format that doesn't exist or can't be read",
+            Self::TooManyStyles => "The workbook has more formats than Excel allows",
             Self::Formula => "A formula is incomplete or fills an area that starts elsewhere",
         }
     }

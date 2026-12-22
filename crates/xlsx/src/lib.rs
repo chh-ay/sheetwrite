@@ -19,6 +19,9 @@ mod shared_strings;
 mod sheet;
 mod skipped;
 mod spreadsheet;
+mod styles;
+#[cfg(test)]
+mod styles_tests;
 #[cfg(test)]
 mod tests;
 mod workbook;

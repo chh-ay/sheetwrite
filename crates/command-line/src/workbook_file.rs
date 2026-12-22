@@ -94,7 +94,7 @@ impl WorkbookFile {
 fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let mut workbook = WorkbookReader::open(File::open(path)?, limits)?;
     let mut skipped = workbook.skipped().to_vec();
-    skipped.extend(workbook.problems().iter().map(not_kept));
+    skipped.extend(workbook.problems().map(not_kept));
 
     let listed = workbook.sheets().to_vec();
     let mut sheets = Vec::with_capacity(listed.len());
@@ -134,6 +134,12 @@ const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
     let (name, effect) = match problem.kind {
         ProblemKind::RichText => ("formats inside a text", SkippedEffect::NoFormula),
         ProblemKind::PhoneticText => ("phonetic guides", SkippedEffect::NoFormula),
+        ProblemKind::UnknownFormat => (
+            "formats this program doesn't know",
+            SkippedEffect::NoFormula,
+        ),
+        ProblemKind::NamedStyle => ("links to named styles", SkippedEffect::NoFormula),
+        ProblemKind::Apostrophe => ("apostrophes before a text", SkippedEffect::NoFormula),
         ProblemKind::DateText => ("dates in an unknown form", SkippedEffect::AnyFormula),
         ProblemKind::UnknownError => ("unknown error values", SkippedEffect::AnyFormula),
         ProblemKind::DataTable => ("what-if data tables", SkippedEffect::AnyFormula),

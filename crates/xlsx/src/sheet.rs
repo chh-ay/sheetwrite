@@ -49,11 +49,18 @@ pub enum FormulaKind {
     Array,
 }
 
+/// What the cells of all sheets refer to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Shared<'a> {
+    pub(crate) strings: &'a SharedStrings,
+    pub(crate) date_system: DateSystem,
+    pub(crate) cell_format_count: u32,
+}
+
 /// Reads a worksheet from top to bottom.
 pub struct SheetReader<'a, I> {
     xml: XmlReader<I>,
-    strings: &'a SharedStrings,
-    date_system: DateSystem,
+    shared: Shared<'a>,
     phase: Phase,
     next_row: u32,
     tiles: Tiles,
@@ -104,17 +111,12 @@ struct FormulaTag {
 }
 
 impl<'a, I: Input> SheetReader<'a, I> {
-    pub(crate) fn new(
-        mut xml: XmlReader<I>,
-        strings: &'a SharedStrings,
-        date_system: DateSystem,
-    ) -> Result<Self> {
+    pub(crate) fn new(mut xml: XmlReader<I>, shared: Shared<'a>) -> Result<Self> {
         check_root(&mut xml, b"worksheet")?;
 
         Ok(Self {
             xml,
-            strings,
-            date_system,
+            shared,
             phase: Phase::BeforeCells,
             next_row: 0,
             tiles: Tiles::default(),
@@ -269,6 +271,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
         tag: Option<FormulaTag>,
         formulas: &mut impl FormulaText,
     ) -> Result<()> {
+        if cell.style >= self.shared.cell_format_count {
+            return Err(self.xml.locate(SheetFault::Style));
+        }
+
         // Excel writes an empty `<f/>` into the cells that a formula with changing results fills.
         let formula = tag
             .and_then(|parsed| parsed.kind)
@@ -292,14 +298,14 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
 
         let date = if cell.kind == CellType::Date {
-            parse_date(&self.value, self.date_system)
+            parse_date(&self.value, self.shared.date_system)
         } else {
             None
         };
 
         let value = match date {
             Some(number) => Value::Number(number),
-            None => parse_value(cell, &self.value, self.strings, &mut self.problems)
+            None => parse_value(cell, &self.value, self.shared.strings, &mut self.problems)
                 .map_err(|fault| self.xml.locate(fault))?,
         };
         let Some(kind) = formula else {

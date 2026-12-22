@@ -30,7 +30,19 @@ impl FormulaText for Spelled {
     }
 }
 
+/// Six formats that are all the same.
+const STYLES: &str = "<cellXfs><xf/><xf/><xf/><xf/><xf/><xf/></cellXfs>";
+
 fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
+    write_styled_workbook(workbook, strings, STYLES, sheet)
+}
+
+pub(crate) fn write_styled_workbook(
+    workbook: &str,
+    strings: &str,
+    styles: &str,
+    sheet: &str,
+) -> Vec<u8> {
     let mut package = PackageWriter::new(Vec::new());
     let main = Target::Part("xl/workbook.xml".to_owned());
     package
@@ -43,6 +55,7 @@ fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
         ("sharedStrings", "xl/strings.xml"),
         ("chartsheet", "xl/chart.xml"),
         ("worksheet", "xl/SHEET.xml"),
+        ("styles", "xl/styles.xml"),
     ] {
         let target = Target::Part(name.to_owned());
         part.relate(&format!("{OFFICE}/{kind}"), target).unwrap();
@@ -50,7 +63,8 @@ fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
 
     for (name, root, content) in [
         ("xl/strings.xml", "workbook", workbook),
-        ("xl/sheet.xml", "sst", strings),
+        ("xl/styles.xml", "sst", strings),
+        ("xl/sheet.xml", "styleSheet", styles),
         ("", "worksheet", sheet),
     ] {
         let xml = format!("<{root} xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
@@ -66,7 +80,8 @@ fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
     unreachable!("the last part ends the file")
 }
 
-const ONE_SHEET: &str = "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
+pub(crate) const ONE_SHEET: &str =
+    "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
 
 type ReadCells = (Vec<String>, Vec<ProblemKind>);
 
@@ -315,6 +330,7 @@ fn refuses_cells_that_make_no_sense() {
         ("<row r=\"1\"><c r=\"A2\"/></row>", SheetFault::Address),
         ("<row r=\"1\"><c r=\"XFE1\"/></row>", SheetFault::Address),
         ("<row><c s=\"x\"/></row>", SheetFault::Style),
+        ("<row><c s=\"6\"/></row>", SheetFault::Style),
         ("<row><c><v>1,5</v></c></row>", SheetFault::Value),
         ("<row><c><v>inf</v></c></row>", SheetFault::Value),
         (

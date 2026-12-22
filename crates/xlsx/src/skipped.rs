@@ -334,7 +334,7 @@ const SHEET_EXTENSIONS: [KnownExtension; 8] = [
 
 /// Every program that writes these files uses Excel's folders, so a part's name tells its kind.
 /// A name here is the start of a part's name.
-const PARTS: [(&str, Content); 38] = [
+const PARTS: [(&str, Content); 37] = [
     // Counted by the element that leads to them, or by the cells that use them.
     ("xl/worksheets/", Content::Ignored),
     ("xl/tables/", Content::Ignored),
@@ -349,7 +349,6 @@ const PARTS: [(&str, Content); 38] = [
     ("customXml/", Content::Kept("custom XML")),
     ("xl/xmlMaps.xml", Content::Kept("custom XML")),
     ("_xmlsignatures/", Content::Kept("digital signatures")),
-    ("xl/styles.xml", Content::Kept("cell styles")),
     ("xl/theme/", Content::Kept("theme")),
     ("xl/charts/", Content::Kept("charts")),
     ("xl/chartsheets/", Content::Kept("charts")),
