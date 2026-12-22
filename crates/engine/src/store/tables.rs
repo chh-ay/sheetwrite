@@ -2,6 +2,8 @@
 //! it changes.
 
 use super::*;
+use crate::spill::SpillRange;
+use crate::tables::same_name;
 
 const MAX_TABLES: usize = 1_024;
 const MAX_TABLE_COLUMNS: usize = 16_384;
@@ -15,6 +17,19 @@ const MAX_TABLE_ID_UNITS: usize = 128;
 /// they are now; `None` leaves it unchanged.
 type TableRebind<'a> =
     dyn Fn(&mut FormulaEntry, AbsCellKey, NameScope<'_>) -> Option<FormulaEntry> + 'a;
+
+/// Whether an edit gave the table or one of its columns the same name in
+/// another case.
+fn only_case_differs(previous: &Table, table: &Table) -> bool {
+    let respelled = |old: &str, new: &str| old != new && same_name(old, new);
+    respelled(&previous.name, &table.name)
+        || table.columns.iter().any(|column| {
+            previous
+                .columns
+                .iter()
+                .any(|old| old.id == column.id && respelled(&old.name, &column.name))
+        })
+}
 
 /// `reference`, made when the table in `slot` was `previous`, as a reference
 /// to the same column of the table `names` holds now, found by its stable
@@ -217,7 +232,9 @@ impl CellStore {
     /// the dependency index and they recalculate. A defined name's formula
     /// uses tables through expansions the index does not list, so the users
     /// of such names are bound again too.
-    fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
+    pub(super) fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
+        self.recheck_spills_at(slot, replaced);
+
         if let Some(previous) = replaced {
             self.refresh_table_users(slot, previous);
         }
@@ -232,6 +249,40 @@ impl CellStore {
         self.rebind_name_users(changed);
     }
 
+    /// Whether a spill over `range` of `sheet` starts in a table or reaches
+    /// one, which Excel refuses. A result of one cell is no spill.
+    pub(crate) fn spill_meets_table(&self, sheet: SheetHandle, range: SpillRange) -> bool {
+        !range.is_anchor_only()
+            && self.bindings.tables.iter().any(|(_, table)| {
+                table.sheet == sheet
+                    && table.row_start <= range.row_end
+                    && table.row_end >= range.anchor.0
+                    && table.col_start <= range.col_end
+                    && table.col_end >= range.anchor.1
+            })
+    }
+
+    /// Recalculates the spills that meet the table in `slot`, or met it when
+    /// it was `replaced`: a table blocks them only while it is there.
+    fn recheck_spills_at(&mut self, slot: u16, replaced: Option<&Table>) {
+        let current = self.bindings.tables.get(slot);
+
+        for table in replaced.into_iter().chain(current) {
+            let cells = DirtyRect {
+                row_start: table.row_start,
+                col_start: table.col_start,
+                row_end: table.row_end,
+                col_end: table.col_end,
+            };
+            let data = &mut self.sheets[table.sheet];
+            let mut anchors = Vec::new();
+
+            data.spill
+                .for_each_anchor_intersecting(&[cells], |anchor| anchors.push(anchor));
+            data.formulas.mark_cells_dirty(anchors);
+        }
+    }
+
     /// Refreshes the cells of the formulas that use the table in `slot`,
     /// which was `previous`, by stable column id.
     fn refresh_table_users(&mut self, slot: u16, previous: &Table) {
@@ -241,11 +292,23 @@ impl CellStore {
             .get(slot)
             .is_some_and(|table| rows_only_grew(previous, table));
         let users = self.formula_slots.table_users(slot, own_rows);
+        let respelled = self
+            .bindings
+            .tables
+            .get(slot)
+            .is_some_and(|table| only_case_differs(previous, table));
+        let renamed = if respelled { users.clone() } else { Vec::new() };
         self.rebind_table_users(users, &|entry, _, names| {
             let refresh =
                 |reference: &StructuredRef| refreshed_reference(names, slot, previous, reference);
             entry.refresh_table(slot, names, &refresh)
         });
+        let names = NameScope::new(&self.bindings, SheetHandle::NONE).written(&self.sheet_names);
+        for formula in renamed {
+            if let Some(entry) = self.formula_slots.get_mut(formula) {
+                entry.respell(&names);
+            }
+        }
     }
 
     /// Give each of `formulas` the entry `rebind` makes of it, if any, through

@@ -3,9 +3,7 @@
 //! public `shiftA1Refs` and `remapFormulaA1Refs`, which call these
 //! rewrites; the cases here are the ones it does not reach.
 
-use crate::formula_rewrite::{move_formula_axis, shift_formula_axis, translate_formula};
-
-const ROWS: bool = false;
+use crate::formula_rewrite::{formula_after_edit, rename_formula_sheet, translate_formula};
 
 #[test]
 fn copies_move_relative_parts_and_leave_the_rest_as_written() {
@@ -39,19 +37,21 @@ fn copies_move_relative_parts_and_leave_the_rest_as_written() {
 
 #[test]
 fn row_edits_move_the_references_on_their_sheet() {
-    assert_eq!(
-        shift_formula_axis("=SUM(A1:A5)", ROWS, 3, -2),
-        "=SUM(A1:A3)"
-    );
-    assert_eq!(shift_formula_axis("=$A$2+A:A", ROWS, 0, 2), "=$A$4+A:A");
-    assert_eq!(
-        shift_formula_axis("=Sheet2!A3+A3", ROWS, 0, 1),
-        "=Sheet2!A3+A4"
-    );
-    assert_eq!(
-        move_formula_axis("=SUM(A1:A10)", ROWS, 1, 2, 8),
-        "=SUM(A1:A8)"
-    );
+    // (source, edit, rewritten source)
+    let edits = [
+        ("=SUM(A1:A5)", &[1, 3, 2][..], "=SUM(A1:A3)"),
+        ("=$A$2+A:A", &[0, 0, 2], "=$A$4+A:A"),
+        ("=Sheet2!A3+A3", &[0, 0, 1], "=Sheet2!A3+A4"),
+        ("=SUM(A1:A10)", &[2, 1, 2, 8], "=SUM(A1:A8)"),
+    ];
+
+    for (source, edit, rewritten) in edits {
+        assert_eq!(
+            formula_after_edit(source, "Data", true, edit),
+            rewritten,
+            "{source} after {edit:?}"
+        );
+    }
 }
 
 /// A sort moves each row as a unit and adjusts the formulas of that row for
@@ -176,4 +176,95 @@ mod structured_renames {
             "=[Revenue]/orders[total sales]+[Other]"
         );
     }
+}
+
+#[test]
+fn a_kept_formula_text_follows_an_edit_of_any_sheet() {
+    let after = |source: &str, on_edited_sheet, edit: &[u32]| {
+        formula_after_edit(source, "O'Neil", on_edited_sheet, edit)
+    };
+    let row_above = [0, 0, 1];
+    for (source, on_the_sheet, on_another) in [
+        ("=B8*2", "=B9*2", "=B8*2"),
+        (
+            "= sum( $B$8 , a1:A3 )",
+            "= sum( $B$9 , A2:A4 )",
+            "= sum( $B$8 , a1:A3 )",
+        ),
+        (
+            "='O''Neil'!B8+Other!B8",
+            "='O''Neil'!B9+Other!B8",
+            "='O''Neil'!B9+Other!B8",
+        ),
+        ("='o''neil'!B8#", "='o''neil'!B9#", "='o''neil'!B9#"),
+        (
+            "=SUM('O''Neil:Other'!B8)",
+            "=SUM('O''Neil:Other'!B8)",
+            "=SUM('O''Neil:Other'!B8)",
+        ),
+        (
+            "='[Book.xlsx]O''Neil'!B8",
+            "='[Book.xlsx]O''Neil'!B8",
+            "='[Book.xlsx]O''Neil'!B8",
+        ),
+        (
+            "=Sales[Qty]+Rate&\"B8\"",
+            "=Sales[Qty]+Rate&\"B8\"",
+            "=Sales[Qty]+Rate&\"B8\"",
+        ),
+        (
+            "=SUM(A5:A1048576,A:A)",
+            "=SUM(A6:A1048576,A:A)",
+            "=SUM(A5:A1048576,A:A)",
+        ),
+        ("=B8&\"", "=B8&\"", "=B8&\""),
+    ] {
+        assert_eq!(after(source, true, &row_above), on_the_sheet, "{source}");
+        assert_eq!(after(source, false, &row_above), on_another, "{source}");
+    }
+}
+
+#[test]
+fn a_kept_formula_text_follows_every_kind_of_edit() {
+    let after = |edit: &[u32]| formula_after_edit("=C5+SUM(B2:D9)", "Data", true, edit);
+    for (edit, expected) in [
+        (&[0, 4, 2][..], "=C7+SUM(B2:D11)"),
+        (&[1, 4, 1], "=#REF!+SUM(B2:D8)"),
+        (&[2, 4, 1, 9], "=C10+SUM(B2:D8)"),
+        (&[3, 2, 1], "=D5+SUM(B2:E9)"),
+        (&[4, 1, 1], "=B5+SUM(B2:C9)"),
+        (&[5, 2, 1, 5], "=F5+SUM(B2:C9)"),
+        (&[6, 4, 2, 1, 1, 0, 0], "=A1+SUM(B2:D9)"),
+        (&[6, 8, 1, 1, 3, 19, 1], "=C5+SUM(B2:D20)"),
+        (&[7, 1, 1, 100, 3, 3, 1], "=C7+SUM(B4:D11)"),
+        // Neither an edit nor lines that exist.
+        (&[0, 4], "=C5+SUM(B2:D9)"),
+        (&[9, 4, 1], "=C5+SUM(B2:D9)"),
+        (&[0, 1_048_576, 1], "=C5+SUM(B2:D9)"),
+    ] {
+        assert_eq!(after(edit), expected, "{edit:?}");
+    }
+}
+
+#[test]
+fn a_kept_formula_text_follows_a_renamed_sheet() {
+    for (source, renamed) in [
+        ("=Data!B8*2", "='O''Neil 2'!B8*2"),
+        (
+            "= sum('data'!$B$8, Other!A1 )",
+            "= sum('O''Neil 2'!$B$8, Other!A1 )",
+        ),
+        ("=Data!Rate+Data!A1#", "='O''Neil 2'!Rate+'O''Neil 2'!A1#"),
+        ("=SUM(Data:Other!B8)", "=SUM('O''Neil 2:Other'!B8)"),
+        ("=[Book.xlsx]Data!B8", "=[Book.xlsx]Data!B8"),
+        ("=Database!B8&\"Data!B8\"", "=Database!B8&\"Data!B8\""),
+    ] {
+        assert_eq!(rename_formula_sheet(source, "Data", "O'Neil 2"), renamed);
+    }
+
+    let quoted = "='O''Neil 2'!B8+'My Data'!B8";
+    assert_eq!(
+        rename_formula_sheet(quoted, "o'neil 2", "Data"),
+        "=Data!B8+'My Data'!B8"
+    );
 }

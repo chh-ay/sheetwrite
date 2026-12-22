@@ -40,21 +40,23 @@ use uses::{
 
 use super::{workbook_name_key, CellStore};
 use crate::calc::{
-    bind_defined_names, for_each_table_ref, invalidate_sheet_refs, is_external_sheet, move_refs,
-    moved_span, parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs,
-    sheet_name_key, sheet_name_needs_quotes, shift_cols, shift_range, shift_rows,
-    translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef, NodeVisit,
-    RefFlags, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    bind_defined_names, carry_bounds, for_each_table_ref, invalidate_sheet_refs, is_external_sheet,
+    parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs, rewrite_axis,
+    sheet_name_key, sheet_name_needs_quotes, translate_name_refs, write_sheet_name, ArrayLiteral,
+    Ast, AxisEdit, NameId, NamedRangeRef, NodeVisit, RefFlags, WrittenNames, SHEET_COLS,
+    SHEET_ROWS,
 };
-use crate::cell_move::{move_cell_refs, CellMove};
+use crate::cell_move::{area_between, move_cell_refs, CellMove, Fate};
 use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
-use crate::formula_rewrite::write_references;
+use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError, Value};
+use sheetwrite_base::Axis;
+use sheetwrite_base::LineShift;
 
 #[cfg(test)]
 thread_local! {
@@ -147,79 +149,49 @@ impl NameEntry {
             })
     }
 
-    /// Follows `count` rows (or, with `columns`, columns) of `edited_sheet`
-    /// moved from `from` to `to` in each definition; whether the name reads
-    /// differently.
-    fn move_references(
-        &mut self,
-        sheets: &[String],
-        edited_sheet: SheetHandle,
-        columns: bool,
-        moved_lines: (u32, u32, u32),
-    ) -> bool {
-        let mut moved = false;
-        for (_, definition) in &mut self.definitions {
-            moved |= match definition {
-                DefinedName::Formula(formula) => {
-                    formula.move_references(sheets, edited_sheet, columns, moved_lines)
-                }
-                DefinedName::Range(range) if range.sheet == edited_sheet => {
-                    move_range_lines(range, columns, moved_lines)
-                }
-                DefinedName::Range(_) => false,
-            };
-        }
-        moved
-    }
-
     /// Follows a block of cells that moves in each definition; whether the
     /// name reads differently.
     fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
         let mut moved = false;
         for (_, definition) in &mut self.definitions {
-            moved |= match definition {
-                DefinedName::Formula(formula) => formula.move_cells(sheets, edit),
-                DefinedName::Range(range) => move_range_cells(range, edit),
-            };
+            moved |= definition.move_cells(sheets, edit);
         }
+
         moved
     }
 }
 
-/// Follows `count` rows (or, with `columns`, columns) moved from `from` to
-/// `to` in a named range on the edited sheet; whether its span changed.
-fn move_range_lines(
-    range: &mut NamedRangeRef,
-    columns: bool,
-    (from, count, to): (u32, u32, u32),
-) -> bool {
-    let (start, end) = if columns {
-        (&mut range.col_start, &mut range.col_end)
-    } else {
-        (&mut range.row_start, &mut range.row_end)
-    };
-    let moved_to = moved_span(*start, *end, from, count, to);
-    let differs = moved_to.is_some_and(|span| span != (*start, *end));
-    if let Some(span) = moved_to {
-        (*start, *end) = span;
+/// Follows a change of the rows or columns of the range's sheet; `false` when
+/// the change removes the whole range.
+fn move_range_lines(range: &mut NamedRangeRef, shift: LineShift) -> bool {
+    match shift.axis() {
+        Axis::Row => carry_bounds(shift, &mut range.row_start, &mut range.row_end),
+        Axis::Column => carry_bounds(shift, &mut range.col_start, &mut range.col_end),
     }
-    differs
 }
 
 /// Follows a block of cells that moves in a named range, as a range in a
-/// formula does; whether the range moved.
-fn move_range_cells(range: &mut NamedRangeRef, edit: &CellMove) -> bool {
-    let moved_to = edit.moved_range(
-        range.sheet,
+/// formula does; whether the range moved. `None` when all its cells were
+/// deleted or pasted over.
+fn move_range_cells(range: &mut NamedRangeRef, edit: &CellMove) -> Option<bool> {
+    let Some(area) = area_between(
         (range.row_start, range.col_start),
         (range.row_end, range.col_end),
-    );
-    if let Some(moved) = moved_to {
-        range.sheet = moved.sheet;
-        (range.row_start, range.col_start) = (moved.row_start, moved.col_start);
-        (range.row_end, range.col_end) = (moved.row_end, moved.col_end);
-    }
-    moved_to.is_some()
+    ) else {
+        return Some(false);
+    };
+
+    let (sheet, after) = match edit.fate(range.sheet, area) {
+        Fate::Kept => return Some(false),
+        Fate::Lost => return None,
+        Fate::Moved(sheet, after) => (sheet, after),
+    };
+
+    range.sheet = sheet;
+    (range.row_start, range.col_start) = (after.first().row.index(), after.first().col.index());
+    (range.row_end, range.col_end) = (after.last().row.index(), after.last().col.index());
+
+    Some(true)
 }
 
 /// An entry's role while formulas read it. One field holds both cases, as
@@ -273,6 +245,47 @@ pub(super) type FormulaSource<'a> = (Option<SheetHandle>, &'a str, &'a str);
 pub(super) enum DefinedName {
     Range(NamedRangeRef),
     Formula(Box<Definition>),
+}
+
+impl DefinedName {
+    /// A name whose cells are gone. It stays and reads `#REF!`, as in Excel.
+    fn lost(name: String) -> Self {
+        let source = format!("={}", FormulaError::Ref.shown_text());
+
+        Self::Formula(Box::new(Definition::parsed(name, source, Ast::InvalidRef)))
+    }
+
+    /// Follows a change of rows or columns; whether the name reads differently.
+    fn follow_lines(&mut self, sheets: &[String], edit: AxisEdit) -> bool {
+        let range = match self {
+            Self::Formula(formula) => return formula.follow_edit(sheets, edit),
+            Self::Range(range) if range.sheet != edit.edited_sheet => return false,
+            Self::Range(range) => range,
+        };
+        let cells = |of: &NamedRangeRef| (of.row_start, of.col_start, of.row_end, of.col_end);
+        let before = cells(range);
+
+        if move_range_lines(range, edit.shift) {
+            return cells(range) != before;
+        }
+
+        *self = Self::lost(std::mem::take(&mut range.name));
+        true
+    }
+
+    /// Follows a block of cells that moves; whether the name reads differently.
+    fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
+        let range = match self {
+            Self::Formula(formula) => return formula.move_cells(sheets, edit),
+            Self::Range(range) => range,
+        };
+        if let Some(moved) = move_range_cells(range, edit) {
+            return moved;
+        }
+
+        *self = Self::lost(std::mem::take(&mut range.name));
+        true
+    }
 }
 
 pub(super) struct Definition {
@@ -566,6 +579,16 @@ impl<'a> NameScope<'a> {
 
     pub(crate) const fn table(self) -> &'a NameTable {
         &self.bindings.names
+    }
+
+    /// What formula text writes for bound references, with `sheets` the
+    /// current sheet names.
+    pub(crate) const fn written(self, sheets: &'a [String]) -> WrittenNames<'a> {
+        WrittenNames {
+            sheets,
+            tables: Some(self.tables()),
+            names: Some(self.table()),
+        }
     }
 
     /// The table slots, which place a name's table references.
@@ -1286,19 +1309,9 @@ fn set_bound_expression(formula: &mut Definition, expression: Ast) {
 }
 
 impl Definition {
-    /// Follows `count` rows (or, with `columns`, columns) of `edited_sheet`
-    /// moved from `from` to `to`; whether the formula reads differently.
-    fn move_references(
-        &mut self,
-        sheets: &[String],
-        edited_sheet: SheetHandle,
-        columns: bool,
-        moved_lines: (u32, u32, u32),
-    ) -> bool {
-        self.positional
-            | self.rewrite(sheets, |ast| {
-                move_refs(ast, edited_sheet, SheetHandle::NONE, columns, moved_lines)
-            })
+    /// Follows `edit`; whether the formula reads differently.
+    fn follow_edit(&mut self, sheets: &[String], edit: AxisEdit) -> bool {
+        self.positional | self.rewrite(sheets, |ast| rewrite_axis(ast, edit))
     }
 
     /// Follows a block of cells that moves, as a cell's formula does;
@@ -1346,13 +1359,19 @@ impl Definition {
         if !rewrite(&mut self.ast) {
             return false;
         }
+        self.source = self.source_of(&self.ast, sheets, Spelling::Typed);
+        true
+    }
+
+    /// The formula's text with the references of `ast`, its tree after a
+    /// rewrite.
+    fn source_of(&self, ast: &Ast, sheets: &[String], spelling: Spelling) -> String {
         let names = WrittenNames {
             sheets,
             tables: None,
             names: None,
         };
-        self.source = write_references(&self.source, &self.ast, &names);
-        true
+        write_references_as(&self.source, ast, &names, spelling)
     }
 }
 
@@ -1604,50 +1623,62 @@ impl CellStore {
         self.mark_definition_shapes();
     }
 
-    /// Follow a row (or, with `columns`, column) insertion or deletion on
-    /// `edited_sheet` in every name's formula. Adds to `changed` the names
-    /// that read differently: a name whose formula changed, and a name
+    /// Follows a change of the rows or columns of `edited_sheet` in every name.
+    /// Returns the names that read differently: a name that changed, and a name
     /// placed by the cell that reads it, since formulas moved.
-    pub(super) fn shift_named_formulas(
+    pub(super) fn follow_lines_in_names(
         &mut self,
+        shift: LineShift,
         edited_sheet: SheetHandle,
-        (at, delta): (u32, i64),
-        columns: bool,
-        changed: &mut Vec<String>,
-    ) {
-        let sheets = &self.sheet_names;
-        let shift = if columns { shift_cols } else { shift_rows };
-        let shift_definition =
-            |ast: &mut Ast| shift(ast, at, delta, SheetHandle::NONE, edited_sheet);
-        for entry in self.bindings.names.entries_mut() {
-            let mut moved = false;
-            for formula in entry.formulas_mut() {
-                let shifted = formula.rewrite(sheets, shift_definition);
-                moved |= formula.positional || shifted;
-            }
-            if moved {
-                changed.push(workbook_name_key(&entry.spelling));
-            }
-        }
+    ) -> Vec<String> {
+        let edit = AxisEdit {
+            shift,
+            formula_sheet: SheetHandle::NONE,
+            edited_sheet,
+        };
+
+        self.update_names(|definition, sheets| definition.follow_lines(sheets, edit))
     }
 
-    /// Follow `count` rows (or, with `columns`, columns) of `edited_sheet`
-    /// moved from `from` to `to` in every name: a named range's span and the
-    /// references of a name's formula. Adds to `changed` the names that read
-    /// differently.
-    pub(super) fn move_named_references(
+    /// Cuts each named range where `edited_sheet` lost its last lines. Returns
+    /// the names that changed.
+    pub(super) fn cut_named_ranges(
         &mut self,
+        removed: LineShift,
         edited_sheet: SheetHandle,
-        columns: bool,
-        (from, count, to): (u32, u32, u32),
-        changed: &mut Vec<String>,
-    ) {
+    ) -> Vec<String> {
+        let edit = AxisEdit {
+            shift: removed,
+            formula_sheet: SheetHandle::NONE,
+            edited_sheet,
+        };
+
+        self.update_names(|definition, sheets| {
+            matches!(definition, DefinedName::Range(_)) && definition.follow_lines(sheets, edit)
+        })
+    }
+
+    /// Runs `update`, which tells whether a name reads differently, on every
+    /// definition. Returns the names that do.
+    fn update_names(
+        &mut self,
+        mut update: impl FnMut(&mut DefinedName, &[String]) -> bool,
+    ) -> Vec<String> {
         let sheets = &self.sheet_names;
-        for entry in self.bindings.names.entries_mut() {
-            if entry.move_references(sheets, edited_sheet, columns, (from, count, to)) {
+        let mut changed = Vec::new();
+
+        for entry in self.bindings.names.settled().entries_mut() {
+            let mut differs = false;
+            for (_, definition) in &mut entry.definitions {
+                differs |= update(definition, sheets);
+            }
+
+            if differs {
                 changed.push(workbook_name_key(&entry.spelling));
             }
         }
+
+        changed
     }
 
     /// Follow a block of cells that moves in every name: a name's formula
@@ -1679,9 +1710,12 @@ impl CellStore {
             .iter_mut()
             .flat_map(NameEntry::formulas_mut);
         for formula in formulas {
-            formula.rewrite(sheets, |ast| {
+            let renamed = formula.rewrite(sheets, |ast| {
                 rename_sheet_refs(ast, handle, name) | rename_qualified_names(ast, old_name, name)
             });
+            if renamed && sheet_name_key(old_name) == sheet_name_key(name) {
+                formula.source = formula.source_of(&formula.ast, sheets, Spelling::Current);
+            }
         }
     }
 
@@ -1844,45 +1878,6 @@ impl CellStore {
             Ok(sheet) if self.is_live(sheet) => Ok(Some(sheet)),
             Ok(_) => Err(UnusableName),
         }
-    }
-
-    /// Follow a row (or, with `columns`, column) insertion or deletion of
-    /// `delta` at `at` on `edited_sheet` in every named range, adding the
-    /// names it moved or removed to `changed`. A range the edit deletes
-    /// whole is removed.
-    pub(super) fn rebase_named_ranges(
-        &mut self,
-        edited_sheet: SheetHandle,
-        (at, delta): (u32, i64),
-        columns: bool,
-        changed: &mut Vec<String>,
-    ) {
-        self.bindings
-            .names
-            .settled()
-            .retain(&mut |_, spelling, definition| {
-                let DefinedName::Range(range) = definition else {
-                    return true;
-                };
-                if range.sheet != edited_sheet {
-                    return true;
-                }
-                let (start, end) = if columns {
-                    (&mut range.col_start, &mut range.col_end)
-                } else {
-                    (&mut range.row_start, &mut range.row_end)
-                };
-                let shifted = shift_range(*start, *end, at, delta);
-                if shifted == Some((*start, *end)) {
-                    return true;
-                }
-                changed.push(workbook_name_key(spelling));
-                let Some(span) = shifted else {
-                    return false;
-                };
-                (*start, *end) = span;
-                true
-            });
     }
 }
 

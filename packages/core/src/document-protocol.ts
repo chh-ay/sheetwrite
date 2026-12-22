@@ -2498,8 +2498,8 @@ interface OperationSchema {
 const ON_SHEET: OperationSchema = { fields: fieldRules({ sheet: "id" }) };
 const SHEET_ITEM_ID: OperationSchema = { fields: fieldRules({ sheet: "id", id: "id" }) };
 const ITEM_ID: OperationSchema = { fields: fieldRules({ id: "id" }) };
-const AXIS_SPAN: OperationSchema = {
-  fields: fieldRules({ sheet: "id", at: "index", count: "count" }),
+const RESIZE: OperationSchema = {
+  fields: fieldRules({ sheet: "id", at: "index", count: "count", atEnd: "boolean?" }),
 };
 const AXIS_MOVE: OperationSchema = {
   fields: fieldRules({ sheet: "id", from: "index", count: "count", to: "index" }),
@@ -2525,11 +2525,11 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   clearRange: {},
   permuteRows: {},
   moveCells: {},
-  addRows: AXIS_SPAN,
-  removeRows: AXIS_SPAN,
+  addRows: RESIZE,
+  removeRows: RESIZE,
   moveRows: AXIS_MOVE,
-  addColumns: on_sheet_at("at", "index"),
-  removeColumns: AXIS_SPAN,
+  addColumns: { fields: fieldRules({ sheet: "id", at: "index", atEnd: "boolean?" }) },
+  removeColumns: RESIZE,
   moveColumns: AXIS_MOVE,
   setColumn: on_sheet_at("col", "index"),
   setRowMeta: on_sheet_at("row", "index"),

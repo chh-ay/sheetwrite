@@ -1254,6 +1254,7 @@ interface DataModel
 interface DataSource
   export interface DataSource {
     readonly capabilities: DataSourceCapabilities;
+    readonly retry?: boolean;
     getRows(request: DataSourceRequest): Promise<DataSourcePage>;
   }
 
@@ -1268,6 +1269,13 @@ interface DataSourceColumnBand
     start: number;
     end: number;
     keys: readonly string[];
+  }
+
+interface DataSourceErrorEvent
+  export interface DataSourceErrorEvent {
+    request: Omit<DataSourceRequest, "signal">;
+    error: SheetwriteError;
+    retryInMs: number | null;
   }
 
 interface DataSourcePage
@@ -1480,13 +1488,15 @@ type DocumentOp
     op: "addRows";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: boolean
   }
     | {
     op: "removeRows";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: boolean
   }
     | {
     op: "moveRows";
@@ -1499,13 +1509,15 @@ type DocumentOp
     op: "addColumns";
     sheet: SheetId;
     at: number;
-    columns: Column[]
+    columns: Column[];
+    atEnd?: boolean
   }
     | {
     op: "removeColumns";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: boolean
   }
     | {
     op: "moveColumns";
@@ -2277,7 +2289,8 @@ interface GridEvents
       direction: "undo"
         | "redo";
       step: string;
-      range: Range | null
+      range: Range | null;
+      shortened: boolean;
     };
     "hyperlink-activate": HyperlinkActivationEvent;
     "theme-change": {
@@ -2287,10 +2300,7 @@ interface GridEvents
       requested: "worker";
       error: SheetwriteError
     };
-    "datasource-error": {
-      request: Omit<DataSourceRequest, "signal">;
-      error: SheetwriteError;
-    };
+    "datasource-error": DataSourceErrorEvent;
     "loading-change": {
       sheet: SheetId;
       waiting: boolean

@@ -134,7 +134,7 @@ impl CellStore {
             let mut changed = false;
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
-                .rewrite_entries(&mut self.formula_slots, |entry| {
+                .rewrite_entries(&mut self.formula_slots, |_, entry| {
                     changed |= entry.rename_sheet(handle, name, names);
                 });
 
@@ -146,6 +146,9 @@ impl CellStore {
 
         self.sheet_lookup.retain(|_, held| *held != handle);
         let old_name = std::mem::replace(&mut self.sheet_names[handle], name.to_owned());
+        if sheet_name_key(&old_name) == name_key {
+            self.respell_changed_formulas(&affected);
+        }
         self.sheet_lookup.insert(name_key, handle);
         self.rename_sheet_in_named_formulas(handle, &old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(id, name) {
@@ -178,7 +181,7 @@ impl CellStore {
             let mut changed = false;
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
-                .rewrite_entries(&mut self.formula_slots, |entry| {
+                .rewrite_entries(&mut self.formula_slots, |_, entry| {
                     changed |= entry.invalidate_sheet(handle, names);
                 });
 
@@ -402,6 +405,17 @@ impl CellStore {
             .map(|(_, data)| data.cells.local_paged_cells())
             .fold(0usize, usize::saturating_add);
         others.saturating_add(cells) <= self.local_paged_cell_limit
+    }
+
+    /// Writes the formulas of `sheets` that an edit has marked again, after a
+    /// rename that changed only the case of a name.
+    fn respell_changed_formulas(&mut self, sheets: &[SheetHandle]) {
+        for &sheet in sheets {
+            let names = NameScope::new(&self.bindings, sheet).written(&self.sheet_names);
+            self.sheets[sheet]
+                .formulas
+                .rewrite_entries(&mut self.formula_slots, |_, entry| entry.respell(&names));
+        }
     }
 
     /// The one rule for naming a sheet: the sheet is live and the name is

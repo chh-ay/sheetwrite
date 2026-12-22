@@ -5,6 +5,7 @@
 // document cancels the pending cut.
 
 import { cellA1, shiftA1Refs } from "./a1.js";
+import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
 import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";
@@ -1416,9 +1417,7 @@ export class ClipboardController {
     try {
       result = this.deps.commit(
         [
-          ...(added_rows > 0
-            ? [{ op: "addRows" as const, sheet: sheet.id, at: sheet.rowCount, count: added_rows }]
-            : []),
+          ...(added_rows > 0 ? [addBlankRows(sheet, sheet.rowCount, added_rows)] : []),
           {
             op: "moveCells",
             range: cut.range,
@@ -1960,9 +1959,7 @@ export class ClipboardController {
       };
     }
     const grow: DocumentOp[] =
-      added_rows > 0
-        ? [{ op: "addRows", sheet: active_sheet, at: sheet_rows, count: added_rows }]
-        : [];
+      added_rows > 0 ? [addBlankRows(this.deps.sheet(), sheet_rows, added_rows)] : [];
     const hidden_rows =
       rows === "sheet"
         ? this.hidden_rows_in(first_data_row, Math.min(available_rows, sheet_rows - first_data_row))

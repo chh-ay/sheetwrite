@@ -2,17 +2,17 @@
 //! read sets, formula entries and the string pool.
 
 use crate::calc::{
-    bind_sheet_refs, has_unresolved_local_sheets, invalidate_sheet_refs, move_refs,
-    refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RangeFlags,
-    RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, TableRefresh,
-    UnresolvedStructuredRef, WrittenNames,
+    bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
+    invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
+    rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
+    RangeFlags, RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit,
+    TableRefresh, UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::place::{read_shifted, reference_shift, shifted_cell, shifted_range};
 use crate::eval::{expand_let_reachable_ast, intersection_range, read_envelopes};
-use crate::formula_rewrite::write_references;
+use crate::formula_rewrite::{write_references, write_references_as, Spelling};
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
@@ -529,6 +529,35 @@ const _: () = assert!(
     "FormulaEntry changed size: measure, then update this number"
 );
 
+/// What a cell held before an edit that lost a reference of it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SourceBefore {
+    Formula(String),
+    Reference(AbsCellKey),
+}
+
+/// The cell that `ast`, one cell reference of a formula on `formula_sheet`,
+/// names.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other formula has no target cell"
+)]
+const fn referenced_cell(ast: &Ast, formula_sheet: SheetHandle) -> Option<AbsCellKey> {
+    match ast {
+        Ast::Cell(row, column, _) => Some(AbsCellKey {
+            sheet: formula_sheet,
+            row: *row,
+            column: *column,
+        }),
+        Ast::AbsCell(sheet, row, column, _) => Some(AbsCellKey {
+            sheet: sheet.handle,
+            row: *row,
+            column: *column,
+        }),
+        _ => None,
+    }
+}
+
 impl FormulaEntry {
     const ERROR_MASK: u16 = 0x0f;
     const VOLATILE: u16 = 1 << 4;
@@ -818,6 +847,8 @@ impl FormulaEntry {
         self.flags & Self::REFERENCE != 0
     }
 
+    /// The cell a plain reference on `formula_sheet` shows; `None` for a
+    /// formula, and for a reference whose cell an edit removed.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other formula has no target cell"
@@ -826,19 +857,7 @@ impl FormulaEntry {
         if !self.is_reference() {
             return None;
         }
-        match self.ast.as_ref()? {
-            Ast::Cell(row, column, _) => Some(AbsCellKey {
-                sheet: formula_sheet,
-                row: *row,
-                column: *column,
-            }),
-            Ast::AbsCell(sheet, row, column, _) => Some(AbsCellKey {
-                sheet: sheet.handle,
-                row: *row,
-                column: *column,
-            }),
-            _ => None,
-        }
+        referenced_cell(self.ast.as_ref()?, formula_sheet)
     }
 
     pub(crate) fn error(source: &str, error: FormulaError) -> Self {
@@ -949,28 +968,38 @@ impl FormulaEntry {
         Some(replacement)
     }
 
-    pub(crate) fn shift_rows(
+    /// Follows a row or column edit; the references that the edit back does
+    /// not restore go to `lost`. Returns whether any reference changed.
+    pub(crate) fn follow_edit(
         &mut self,
-        at: u32,
-        delta: i64,
+        edit: &impl StructuralEdit,
         names: NameScope<'_>,
-        edited_sheet: SheetHandle,
+        lost: &mut LostReferences,
     ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            shift_rows(ast, at, delta, names.sheet, edited_sheet)
-        })
+        self.rewrite_ast(names, |ast| follow_edit(ast, edit, lost))
     }
 
-    pub(crate) fn shift_cols(
-        &mut self,
-        at: u32,
-        delta: i64,
-        names: NameScope<'_>,
-        edited_sheet: SheetHandle,
-    ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            shift_cols(ast, at, delta, names.sheet, edited_sheet)
-        })
+    /// What the cell of this entry on `sheet` held before the edit that lost
+    /// `lost`: the references `edit` puts back, and the lost ones as they were.
+    /// `None` only for an entry without a tree, which no edit changes.
+    pub(crate) fn source_before(
+        &self,
+        edit: &impl StructuralEdit,
+        lost: &LostReferences,
+        sheet: SheetHandle,
+        names: &WrittenNames<'_>,
+    ) -> Option<SourceBefore> {
+        let mut ast = self.ast.clone()?;
+        follow_edit_back(&mut ast, edit);
+        lost.put_back(&mut ast);
+        if self.is_reference() {
+            return referenced_cell(&ast, sheet).map(SourceBefore::Reference);
+        }
+        Some(SourceBefore::Formula(write_references(
+            &self.source,
+            &ast,
+            names,
+        )))
     }
 
     /// Follow the rename of the sheet `handle` to `name`. A name qualified
@@ -989,6 +1018,17 @@ impl FormulaEntry {
         })
     }
 
+    /// Writes the references of a text that an edit marked as the workbook
+    /// spells its names now, after a rename that changed only the case of one.
+    /// [`Self::source`] does so by itself after any other rename.
+    pub(crate) fn respell(&mut self, names: &WrittenNames<'_>) {
+        let stale = self.flags & Self::STALE_REFERENCES != 0;
+        if let Some(ast) = self.ast.as_ref().filter(|_| stale) {
+            self.source = write_references_as(&self.source, ast, names, Spelling::Current);
+            self.set_flag(Self::STALE_REFERENCES, false);
+        }
+    }
+
     /// Make the references to the removed sheet `handle` `#REF!`, as Excel
     /// does; a name qualified by it reads and is written as `#REF!` too.
     /// Only a formula that may use a name is walked for qualified names.
@@ -997,20 +1037,6 @@ impl FormulaEntry {
         self.rewrite_ast(names, |ast| {
             invalidate_sheet_refs(ast, handle)
                 | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
-        })
-    }
-
-    /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,
-    /// columns of `edited_sheet` that moved; see [`move_refs`].
-    pub(crate) fn move_axis(
-        &mut self,
-        edited_sheet: SheetHandle,
-        names: NameScope<'_>,
-        columns: bool,
-        block: (u32, u32, u32),
-    ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            move_refs(ast, edited_sheet, names.sheet, columns, block)
         })
     }
 

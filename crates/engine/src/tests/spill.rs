@@ -65,6 +65,43 @@ fn an_obstructed_spill_is_an_error_until_the_obstruction_is_cleared() {
     );
 }
 
+/// Recorded from Excel 16.0.20625.
+#[test]
+fn a_spill_in_a_table_or_into_one_is_an_error_while_the_table_is_there() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(6, 8);
+    let place_table = |store: &mut CellStore, cells| {
+        let columns = [("left", "Left"), ("right", "Right")];
+        assert!(set_header_table(store, ("t", "T"), sheet, cells, &columns));
+    };
+    place_table(&mut store, [0, 1, 3, 2]);
+
+    store.set_formula(sheet, 2, 1, "=SEQUENCE(1,3)", 0);
+    store.set_formula(sheet, 3, 1, "=SEQUENCE(1)", 0);
+    store.set_formula(sheet, 1, 0, "=SEQUENCE(1,2)", 0);
+    store.set_formula(sheet, 5, 0, "=SEQUENCE(1,3)", 0);
+    store.set_formula(sheet, 1, 4, "=SEQUENCE(2,2)", 0);
+    store.recompute(sheet);
+
+    let is_blocked = |store: &CellStore, row, column| {
+        string(store, sheet, row, column).as_deref() == Some("#SPILL!")
+    };
+    assert!(is_blocked(&store, 2, 1), "starts in the table");
+    assert!(is_blocked(&store, 1, 0), "reaches the table");
+    assert_close(number(&store, sheet, 3, 1), 1.0);
+    assert_close(number(&store, sheet, 5, 2), 3.0);
+    assert_close(number(&store, sheet, 2, 5), 4.0);
+
+    place_table(&mut store, [0, 3, 3, 4]);
+    assert!(is_blocked(&store, 1, 4), "the table moved over it");
+    assert_eq!(store.spill_anchor_row(sheet, 2, 5), u32::MAX);
+    assert_close(number(&store, sheet, 1, 1), 2.0);
+
+    assert!(store.remove_table("t"));
+    assert_close(number(&store, sheet, 2, 5), 4.0);
+    assert_close(number(&store, sheet, 2, 3), 3.0);
+}
+
 #[test]
 fn a_resized_spill_invalidates_a_dependent_of_its_dropped_cell() {
     let (mut store, sheet) = spill_store();
@@ -419,4 +456,31 @@ fn array_sizes_read_from_cells_still_spend_the_pass_budget() {
         errors,
         ["#SPILL!", "#SPILL!", "#NUM!"].map(|error| Some(error.to_owned()))
     );
+}
+
+#[test]
+fn a_spill_goes_when_its_source_on_another_sheet_is_deleted() {
+    let mut store = CellStore::new();
+    let source = store.add_sheet(3, 6);
+    let reader = store.add_sheet(3, 6);
+    store.set_sheet_name(source, "source", "Source");
+    store.set_sheet_name(reader, "reader", "Reader");
+    store.set_number(source, 1, 1, 7.0, 0);
+    store.set_formula(reader, 1, 1, "=Source!B2:B4*2", 0);
+    store.set_formula(reader, 0, 0, "=SUM(B3:B4)+COUNT(B3:B4)", 0);
+    store.recompute(reader);
+    assert_eq!(store.get_cell(reader, 1, 1).num(), 14.0);
+    assert_eq!(store.get_cell(reader, 0, 0).num(), 2.0);
+
+    assert!(store.remove_cols(source, 1, 1).is_some());
+    store.recompute_changed();
+
+    assert_eq!(
+        store.get_cell(reader, 1, 1).string().as_deref(),
+        Some("#REF!")
+    );
+    for row in 2..4 {
+        assert_eq!(store.get_cell(reader, row, 1).kind(), 0, "row {row}");
+    }
+    assert_eq!(store.get_cell(reader, 0, 0).num(), 0.0);
 }

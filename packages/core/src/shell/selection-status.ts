@@ -123,9 +123,12 @@ function circular_mark(cell_a1: string): HTMLElement {
 }
 
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
-function describe_history_step({ direction, step, range }: GridEvents["history-step"]): string {
+function describe_history_step(event: GridEvents["history-step"]): string {
+  const { direction, step, range, shortened } = event;
+  const name = `${direction === "undo" ? "Undo" : "Redo"}: ${step}`;
+  if (!range && shortened) return `${name} skipped, because someone else deleted its cells`;
   const place = range ? ` in ${range_a1(range)}` : "";
-  return `${direction === "undo" ? "Undo" : "Redo"}: ${step}${place}`;
+  return `${name}${place}${shortened ? ", without the cells someone else deleted" : ""}`;
 }
 
 /**

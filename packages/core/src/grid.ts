@@ -25,6 +25,7 @@ import {
   setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
+import { addBlankColumns, addBlankRows, DEFAULT_COL_WIDTH } from "./blank-lines.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import {
   cellWrapsText,
@@ -55,11 +56,12 @@ import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
+import { datasourceRequestError } from "./datasource-failures.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog-host.js";
 import type { DialogSurface } from "./dialog.js";
 import { DISPOSE } from "./dispose.js";
-import { DocumentController } from "./document-controller.js";
+import { DocumentController, type ReportedStep } from "./document-controller.js";
 import {
   admitTransactionResources,
   assertWorkbookAllocationLimits,
@@ -80,12 +82,7 @@ import {
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
-import {
-  isSheetwriteError,
-  normalizeSheetwriteError,
-  SheetwriteError,
-  unknownSheetError,
-} from "./errors.js";
+import { normalizeSheetwriteError, SheetwriteError, unknownSheetError } from "./errors.js";
 import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
@@ -328,8 +325,6 @@ export function measureMaxElementHeight(
 }
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
-/** Width of synthesized workbook and presentation-padding columns, in CSS pixels. */
-export const DEFAULT_COL_WIDTH = 100;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
 const FLASH_MS = 600;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
@@ -395,9 +390,6 @@ const COMMAND_STATE_CELL_LIMIT = 4_096;
 const ACTIVITY_ON = 1;
 const ACTIVITY_OFF = 2;
 const ACTIVITY_MIXED = ACTIVITY_ON | ACTIVITY_OFF;
-
-/** Column bands copied into a datasource failure; the full count goes beside them. */
-const MAX_DATASOURCE_ERROR_COLUMN_BANDS = 64;
 
 function is_formatting_command(command: GridCommandName): boolean {
   return (
@@ -1237,36 +1229,11 @@ export class GridImpl implements Grid {
             for (const fn of this.listeners["loading-change"]) fn(event);
           });
         },
-        onError: (request, error) => {
-          // Identifiers and numbers only: column keys are host text, and a wide
-          // request can hold thousands of bands.
-          const context = {
-            sheet: request.sheet,
-            start: request.start,
-            end: request.end,
-            revision: request.revision,
-            columnBandCount: request.columns.length,
-            columns: request.columns
-              .slice(0, MAX_DATASOURCE_ERROR_COLUMN_BANDS)
-              .map(({ start, end }) => ({ start, end })),
-          };
+        onError: (request, cause, retry_in_ms) => {
+          const error = datasourceRequestError(request, cause);
 
-          const failure =
-            isSheetwriteError(error) && error.code !== "datasource-request-failed"
-              ? normalizeSheetwriteError(error, "datasource-request-failed", "datasource-request")
-              : new SheetwriteError(
-                  "datasource-request-failed",
-                  "datasource-request",
-                  error instanceof Error
-                    ? errorMessage("datasource-request-error", `${error.message}`)
-                    : errorMessage(
-                        "datasource-request-failed-unknown",
-                        "Sheetwrite datasource-request failed",
-                      ),
-                  { cause: error, context },
-                );
           for (const fn of this.listeners["datasource-error"]) {
-            fn({ request, error: failure });
+            fn({ request, error, retryInMs: retry_in_ms });
           }
         },
       },
@@ -1434,7 +1401,7 @@ export class GridImpl implements Grid {
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
-      commitJoined: (patches, join) => this.document.commit(patches, "api", undefined, [], join),
+      commitJoined: (patches, join) => this.document.commit(patches, "api", undefined, join),
       revertLast: (join) => {
         if (!this.read_only) this.document.revert(join);
         this.queue_command_state_change();
@@ -3117,7 +3084,7 @@ export class GridImpl implements Grid {
    */
   private show_history_step(
     patches: readonly DocumentOp[],
-    step: { readonly direction: "undo" | "redo"; readonly name: string },
+    { direction, name, shortened }: ReportedStep,
   ): void {
     const sheet = this.active_sheet;
     const flash: Range[] = [];
@@ -3146,7 +3113,7 @@ export class GridImpl implements Grid {
         ? null
         : { sheet, start: { row: top, col: left }, end: { row: bottom, col: right } };
     for (const fn of this.listeners["history-step"]) {
-      fn({ direction: step.direction, step: step.name, range });
+      fn({ direction, step: name, range, shortened });
     }
   }
 
@@ -3720,7 +3687,7 @@ export class GridImpl implements Grid {
     }
     if (patches.length === 0) return;
     this.with_store_resource_operation("auto-fit", () =>
-      this.document.commit(patches, "structure", undefined, [], join),
+      this.document.commit(patches, "structure", undefined, join),
     );
   }
 
@@ -5264,10 +5231,7 @@ export class GridImpl implements Grid {
   insertRows(at: number, count = 1): void {
     if (count <= 0) return;
     this.report_rejected_insert(
-      this.document.commit(
-        [{ op: "addRows", sheet: this.active_sheet, at: Math.max(0, at), count }],
-        "structure",
-      ),
+      this.document.commit([addBlankRows(this.sheet(), Math.max(0, at), count)], "structure"),
     );
   }
 
@@ -5301,17 +5265,7 @@ export class GridImpl implements Grid {
     if (count <= 0) return;
     const insert_at = Math.max(0, Math.min(at, this.sheet().columns.length));
     this.report_rejected_insert(
-      this.document.commit(
-        [
-          {
-            op: "addColumns",
-            sheet: this.active_sheet,
-            at: insert_at,
-            columns: this.make_blank_columns(insert_at, count),
-          },
-        ],
-        "structure",
-      ),
+      this.document.commit([addBlankColumns(this.sheet(), insert_at, count)], "structure"),
     );
   }
 
@@ -5826,21 +5780,6 @@ export class GridImpl implements Grid {
     );
   }
 
-  private make_blank_columns(at: number, count: number): Column[] {
-    const used = new Set(this.sheet().columns.map((column) => column.key));
-    const columns: Column[] = [];
-    for (let i = 0; i < count; i++) {
-      const col = at + i;
-      const base = `col_${col}`;
-      let key = base;
-      let suffix = 1;
-      while (used.has(key)) key = `${base}_${suffix++}`;
-      used.add(key);
-      columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
-    }
-    return columns;
-  }
-
   private materialize_virtual_columns(patches: DocumentOp[]): DocumentOp[] {
     // A write is measured against the width its sheet has when it runs, so
     // column inserts and deletes earlier in the batch count. Undoing a
@@ -5879,7 +5818,7 @@ export class GridImpl implements Grid {
     for (const [sheet_id, missing] of missing_by_sheet) {
       const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
       if (!stored || missing <= 0) continue;
-      additions.push(trailing_columns(stored, missing));
+      additions.push(addBlankColumns(stored, stored.columns.length, missing));
     }
     return additions.length > 0 ? [...additions, ...patches] : patches;
   }
@@ -5902,10 +5841,9 @@ export class GridImpl implements Grid {
       if (!stored || isDashboard(stored)) continue;
       const extent = engine.pivotExtent(sheet_id);
       const rows = Math.min(extent.rows, EXCEL_ROWS) - stored.rowCount;
-      if (rows > 0)
-        growth.push({ op: "addRows", sheet: sheet_id, at: stored.rowCount, count: rows });
+      if (rows > 0) growth.push(addBlankRows(stored, stored.rowCount, rows));
       const cols = Math.min(extent.cols, EXCEL_COLUMNS) - stored.columns.length;
-      if (cols > 0) growth.push(trailing_columns(stored, cols));
+      if (cols > 0) growth.push(addBlankColumns(stored, stored.columns.length, cols));
     }
     return growth;
   }
@@ -6517,6 +6455,7 @@ export class GridImpl implements Grid {
   }
 
   refresh(): void {
+    this.datasource_controller.retryFailed();
     this.render();
   }
 
@@ -6765,7 +6704,7 @@ export class GridImpl implements Grid {
     if (row < count) return true;
     if (this.presentation === "data-grid" || row >= EXCEL_ROWS) return false;
     const outcome = this.document.commit(
-      [{ op: "addRows", sheet: this.active_sheet, at: count, count: row + 1 - count }],
+      [addBlankRows(this.sheet(), count, row + 1 - count)],
       "structure",
     );
     this.report_rejected_insert(outcome);
@@ -7333,22 +7272,4 @@ function auto_fit_cell(
   const cell_style = view.styles[view.styleIds[value_index] ?? 0] ?? EMPTY_STYLE;
   const style = column.cellStyle ? { ...column.cellStyle, ...cell_style } : cell_style;
   return { value, style, column };
-}
-
-/** Adds `count` blank columns after the last column of `sheet`, each with a key it does not use. */
-function trailing_columns(
-  sheet: Pick<Sheet, "id" | "columns">,
-  count: number,
-): Extract<DocumentOp, { op: "addColumns" }> {
-  const used = new Set(sheet.columns.map((column) => column.key));
-  const columns: Column[] = [];
-  for (let col = sheet.columns.length; col < sheet.columns.length + count; col++) {
-    const base = `col_${col}`;
-    let key = base;
-    let suffix = 1;
-    while (used.has(key)) key = `${base}_${suffix++}`;
-    used.add(key);
-    columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
-  }
-  return { op: "addColumns", sheet: sheet.id, at: sheet.columns.length, columns };
 }

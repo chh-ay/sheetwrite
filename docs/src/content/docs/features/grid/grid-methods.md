@@ -365,7 +365,7 @@ if (saved) grid.restoreViewState(JSON.parse(saved));
 | Method | Purpose |
 | --- | --- |
 | [`on(evt, fn)`](/docs/api/core/grid/#grid-on) | Subscribe to an [event](/docs/reference/events/); returns an unsubscribe function. |
-| [`refresh()`](/docs/api/core/grid/#grid-refresh) | Force a re-render, for example after mutating the workbook directly. |
+| [`refresh()`](/docs/api/core/grid/#grid-refresh) | Force a re-render, for example after mutating the workbook directly. Also asks the datasource again for rows it failed to load. |
 | [`getRuntimeResourceSnapshot(operation, phase, runtime?)`](/docs/api/core/grid/#grid-get-runtime-resource-snapshot) | Resolves the memory each owner holds, for diagnostics. The first call waits for the engine's `memory` family, so call it from a timer or a diagnostics action, never while a user types or the grid paints. |
 | [`destroy()`](/docs/api/core/grid/#grid-destroy) | Tear down listeners, DOM, and ARIA attributes. |
 

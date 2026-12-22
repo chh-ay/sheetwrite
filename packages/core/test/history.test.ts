@@ -108,6 +108,7 @@ describe("UndoManager joined steps", () => {
     expect(history.undo()).toEqual({
       action: [...patches(width(1, 64)), ...patches(width(0, 64))],
       name: "PivotTable",
+      shortened: false,
     });
     expect(history.redo()?.action).toEqual([
       { kind: "patches", patches: [width(0, 80), width(1, 120)] },
