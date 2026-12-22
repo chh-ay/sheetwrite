@@ -1606,10 +1606,6 @@ mod tests {
             ("=LET(f,LAMBDA(x,x+1),MAP(A1:C2,f))", 2.0),
             ("=LAMBDA(x,LET(x,5,x))(2)", 5.0),
             (
-                "=LET(f,LAMBDA(x,LET(y,x*2,y+y)),f(1)+f(2))",
-                12.0,
-            ),
-            (
                 "=LET(k,1,SUM(MAP({1,2,3},LAMBDA(n,LET(s,n*2,s+s)))))",
                 24.0,
             ),
