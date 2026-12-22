@@ -100,6 +100,26 @@ impl Lines {
         self.first <= other.first && other.last <= self.last
     }
 
+    pub(crate) const fn contains(self, line: u32) -> bool {
+        self.first <= line && line <= self.last
+    }
+
+    /// What is left without the end that `held` contains. It contains one of
+    /// the two.
+    pub(crate) const fn without_end(self, held: Self) -> Self {
+        if held.contains(self.first) {
+            Self {
+                first: held.last + 1,
+                ..self
+            }
+        } else {
+            Self {
+                last: held.first - 1,
+                ..self
+            }
+        }
+    }
+
     pub(crate) const fn meets(self, other: Self) -> bool {
         self.first <= other.last && other.first <= self.last
     }
