@@ -231,7 +231,9 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
         (Value::Blank, Value::Blank) => return Ordering::Equal,
         (Value::Blank, _) => return Ordering::Greater,
         (_, Value::Blank) => return Ordering::Less,
-        (Value::Text(left), Value::Text(right)) => compare_text_case_insensitive(left, right),
+        (Value::Text(left_text), Value::Text(right_text)) => {
+            compare_text_case_insensitive(left_text, right_text)
+        }
         (Value::Error(left_error), Value::Error(right_error)) => {
             error_number(*left_error).cmp(&error_number(*right_error))
         }
