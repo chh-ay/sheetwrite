@@ -85,13 +85,15 @@ export class MoveGrips {
     const width = block.axis === "rows" ? GRIP_WIDTH : GRIP_LENGTH;
     // Only a right-to-left sheet reads the viewport's width, to mirror the box.
     const left = geometry.rightToLeft ? geometry.mirrorX(at.x, width, viewport.clientWidth) : at.x;
-    const placed = `${block.axis} ${left} ${at.y}`;
+    const color = this.host.theme().headerFg;
+    const placed = `${block.axis} ${left} ${at.y} ${color}`;
     if (placed === this.placed) return;
 
     this.placed = placed;
     this.grip.dataset.axis = block.axis;
     this.grip.style.left = `${left}px`;
     this.grip.style.top = `${at.y}px`;
+    this.grip.style.color = color;
   }
 
   /** The grip's layout place: on the block's first row in view, or at its first edge in view. */

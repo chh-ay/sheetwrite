@@ -998,10 +998,10 @@
   cursor: grab;
   background: radial-gradient(
       circle,
-      var(--sheetwrite-header-fg) var(--sheetwrite-hairline),
+      currentcolor var(--sheetwrite-hairline),
       transparent calc(1.5 * var(--sheetwrite-hairline))
     )
-    center / var(--sheetwrite-dot-pitch) var(--sheetwrite-dot-pitch) content-box;
+    0 0 / var(--sheetwrite-dot-pitch) var(--sheetwrite-dot-pitch) content-box;
 }
 
 .sheetwrite-move-grip[data-axis="rows"] {

@@ -1,6 +1,6 @@
 ---
 title: Resize, merge and fill
-description: Resize rows and columns, merge cells, and fill a range with the fill handle.
+description: Resize and move rows and columns, merge cells, and fill a range with the fill handle.
 ---
 
 Users drag header boundaries to resize, merge a range into one cell, and drag the fill handle to repeat cells; code can do the first two through the `Grid`.
@@ -74,6 +74,22 @@ Column A is 160 px wide. `merge()` merges before it returns: A1's value spans bo
 ## Resizing
 
 Drag a column-header boundary or a row-header boundary to preview its size. The preview changes geometry only: the document and undo history stay the same until release. Release submits one undoable size change. Cancellation, capture loss, or a rejected change restores the document's size. Turning read-only on ends an active resize without committing.
+
+## Moving rows and columns
+
+Select whole rows or columns and drag the six dots on their header. A line shows where they land. The drop moves them as one undo step and keeps them selected; Escape leaves everything in place. Holding the pointer outside the cells scrolls the sheet. Dragging across the rest of the header still selects.
+
+Without a drag, **Row › Move Up** and **Move Down** and **Column › Move Left** and **Move Right** in the cell menu move the selected rows or columns past the next shown one. On a touch screen these take the place of the dots. For rows, Alt + Shift + Up and Down do the same. In code, call `grid.actions.moveRowUp()`, `moveRowDown()`, `moveColumnLeft()` or `moveColumnRight()`.
+
+Formulas and names follow the moved cells, as with Excel's Cut and Insert Cut Cells.
+
+Only the rows or columns you see selected ever move:
+
+- With hidden ones inside the selection, nothing moves. Unhide them first.
+- Next to hidden rows, the block lands beside the shown row you drop it at.
+- A [sorted view](/docs/features/data/data-operations/#display-views) shows another order than the sheet has, so nothing moves until you clear it.
+- Nothing moves in a read-only grid, on a sheet with a protected range that your `protectionResolver` doesn't allow, or while the sheet's cells are still loading.
+- A move that would split a table or PivotTable is refused, and the grid says so.
 
 ## Merged cells
 

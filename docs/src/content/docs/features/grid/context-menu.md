@@ -107,7 +107,7 @@ The built-in action names are:
 
 | Clipboard/content | Cells | Rows | Columns | View/export |
 | --- | --- | --- | --- | --- |
-| `cut`, `copy`, `paste`, `pasteValues`, `pasteFormulas`, `pasteFormatting`, `pasteTranspose`, `pasteLink`, `pasteVisibleRows`, `pasteSpecial`, `clearContents`, `pickFromList`, `editNote`, `deleteNote`, `showHideNote` | `insertCells`, `deleteCells`, `formatCells` | `insertRowAbove`, `insertRowBelow`, `deleteRow`, `hideRow`, `showAllRows`, `autoFitRow` | `insertColumnLeft`, `insertColumnRight`, `deleteColumn`, `hideColumn`, `showAllColumns`, `autoFitColumn`, `sortAscending`, `sortDescending`, `sortViewAscending`, `sortViewDescending` | `clearFilter`, `filterBySelection`, `reapplyFilter`, `merge`, `unmerge`, `pivotFields`, `exportCsv`, `exportXlsx` |
+| `cut`, `copy`, `paste`, `pasteValues`, `pasteFormulas`, `pasteFormatting`, `pasteTranspose`, `pasteLink`, `pasteVisibleRows`, `pasteSpecial`, `clearContents`, `pickFromList`, `editNote`, `deleteNote`, `showHideNote` | `insertCells`, `deleteCells`, `formatCells` | `insertRowAbove`, `insertRowBelow`, `deleteRow`, `moveRowUp`, `moveRowDown`, `hideRow`, `showAllRows`, `autoFitRow` | `insertColumnLeft`, `insertColumnRight`, `deleteColumn`, `moveColumnLeft`, `moveColumnRight`, `hideColumn`, `showAllColumns`, `autoFitColumn`, `sortAscending`, `sortDescending`, `sortViewAscending`, `sortViewDescending` | `clearFilter`, `filterBySelection`, `reapplyFilter`, `merge`, `unmerge`, `pivotFields`, `exportCsv`, `exportXlsx` |
 
 `separator` draws a line between groups.
 
@@ -115,7 +115,7 @@ The default menu has these groups, in this order:
 
 - Cut, Copy, the Paste Options row (Paste, Values, Formulas, Transpose, Formatting, Paste Link, and Paste into visible rows only after a paste over hidden rows), and **Paste Special…**
 - Insert and Delete submenus (Cells…, which opens Excel's Insert or Delete dialog, rows and columns), and **Clear Contents**.
-- Row and Column submenus: **Hide**, **Unhide** and **AutoFit Row Height** or **AutoFit Column Width**. The Column submenu also sorts in place and sorts the view.
+- Row and Column submenus: **Hide**, **Unhide** and **AutoFit Row Height** or **AutoFit Column Width**, then **Move Up** and **Move Down** or **Move Left** and **Move Right**. The Column submenu also sorts in place and sorts the view.
 - A Filter submenu: filter by the selected cell's value, reapply, and clear the column's filter.
 - A Merge submenu, **Format Cells…** and **Pick From Drop-down List…**
 - **Show Field List**, which opens the PivotTable Fields panel, in a pivot table only.

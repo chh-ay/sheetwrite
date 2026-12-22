@@ -54,7 +54,7 @@ function selected_rows(): [first: number, last: number] | null {
   return selection?.kind === "range" ? [selection.range.start.row, selection.range.end.row] : null;
 }
 
-/** The customers' numbers down column A, which name the rows wherever they move. */
+/** The customers' numbers down column A, which name the rows wherever they move; NaN for a blank row. */
 function order(count = 10): number[] {
   return Array.from({ length: count }, (_, row) =>
     Number(String(store.getCell(at(row)).resolved).replace("Customer ", "")),
@@ -128,6 +128,42 @@ describe("the move grip", () => {
     expect(order()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(grid.getCommandState("undo").disabled).toBe(true);
   });
+
+  it.each([
+    {
+      change: "inserts a row above",
+      theirs: { op: "addRows", sheet: "s1", at: 0, count: 1 },
+      moved: [NaN, 0, 3, 4, 5, 1, 2, 6, 7, 8, 9],
+      undone: [NaN, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    },
+    {
+      change: "moves another row to the top",
+      theirs: { op: "moveRows", sheet: "s1", from: 8, count: 1, to: 0 },
+      moved: [8, 0, 3, 4, 5, 1, 2, 6, 7, 9],
+      undone: [8, 0, 1, 2, 3, 4, 5, 6, 7, 9],
+    },
+  ] satisfies {
+    change: string;
+    theirs: DocumentOp;
+    moved: number[];
+    undone: number[];
+  }[])(
+    "undo takes back only the dragged rows after someone else $change",
+    async ({ theirs, moved, undone }) => {
+      mount();
+      select_rows(1, 2);
+      const handle = await grip();
+      pointer(handle, "pointerdown", GUTTER - 5, HEADER + 1.5 * ROW);
+      pointer(handle, "pointermove", GUTTER - 5, HEADER + 6 * ROW);
+      pointer(handle, "pointerup", GUTTER - 5, HEADER + 6 * ROW);
+
+      expect(grid.applyRemoteOperations([theirs]).status).toBe("applied");
+      expect(order(moved.length)).toEqual(moved);
+
+      grid.undo();
+      expect(order(undone.length)).toEqual(undone);
+    },
+  );
 
   it("drags whole columns", async () => {
     mount();
