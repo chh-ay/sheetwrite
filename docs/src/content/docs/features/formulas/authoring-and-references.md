@@ -91,6 +91,8 @@ The [function reference](/docs/reference/formula-functions/) lists every functio
 
 Function names are case-insensitive. Commas are the only documented argument separator. Interior omitted optional arguments are preserved (`XLOOKUP(key, keys, results,, 0)`). Locale-specific separators are not accepted.
 
+As in Excel, an argument left empty is not the same as one left out. It is an empty value, which reads as 0, empty text or `FALSE`: `=ROUND(2.567,)` is 3 and `=AVERAGE(5,)` is 2.5. Some options, such as those of `XLOOKUP` and `CEILING.MATH`, use their default when they are empty.
+
 ## Values, type conversion and errors
 
 Persisted literals and evaluated formula results use `string | number | boolean | null`. Boolean literals entered as `TRUE`/`FALSE`, formula comparisons, XLSX boolean cells, snapshots, visible windows, clipboard output, and CSV/TSV output remain booleans end to end. Display and text export use uppercase `TRUE` and `FALSE`.

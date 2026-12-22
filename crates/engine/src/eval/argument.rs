@@ -9,10 +9,11 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 
 use super::areas::intersected_cell;
 use super::array::ast_produces_array;
-use super::functions::treats_cell_as_reference;
+use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::{is_runtime_reference, range_ast, reference_ast};
+use super::shape::Extent;
 use super::{EvalAt, EvalPass};
 
 pub(super) enum Reference {
@@ -183,6 +184,43 @@ impl CellStore {
             && can_be_reference(argument, self.name_scope(at.sheet));
 
         is_passed.then(|| self.eval_argument(argument, at, pass))
+    }
+
+    /// Adds an argument that [`Self::passed_argument`] evaluated to `values`.
+    #[inline(never)]
+    pub(super) fn push_passed_argument(
+        &self,
+        passed: &Argument,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+        values: &mut FuncAccumulator,
+    ) -> FormulaResult<Extent> {
+        match passed {
+            Argument::Reference(Reference::Range(area)) => {
+                self.eval_range_values(*area, pass, depth, values)
+            }
+            Argument::Reference(Reference::Union(areas)) => {
+                let read = areas.iter().map(|&area| Ok((area, depth))).collect();
+                self.eval_area_values(read, pass, values)
+            }
+            Argument::Array(matrix) => {
+                for value in &matrix.values {
+                    if let (Value::Error(error), false) = (value, values.keeps_errors()) {
+                        return Err(*error);
+                    }
+                    values.push_range(value.clone())?;
+                }
+                Ok(Extent {
+                    rows: matrix.rows,
+                    columns: matrix.columns,
+                })
+            }
+            Argument::Value(Value::Error(error)) if !values.keeps_errors() => Err(*error),
+            Argument::Value(value) => {
+                values.push_scalar(value.clone())?;
+                Ok(Extent::CELL)
+            }
+        }
     }
 
     /// Evaluates `argument` once, without reading a reference's cells.
