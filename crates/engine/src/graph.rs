@@ -668,10 +668,8 @@ impl SheetFormulas {
                 continue;
             };
             {
-                let _origin = entry
-                    .uses_names()
-                    .then(|| FormulaOriginGuard::push(origin.unwrap_or_default()));
-                rewrite(entry);
+                let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(cell));
+                rewrite(cell, entry);
             }
             slots.track(id);
             volatile_count += usize::from(slots.is_volatile(id));
@@ -695,9 +693,7 @@ impl SheetFormulas {
     ) {
         self.move_entries(slots, |(row, column), entry| {
             let moved = edit.moved_cell((row, column))?;
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push(moved));
+            let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(moved));
             lost.follow(entry, edit, names, (row, column));
             Some(moved)
         });

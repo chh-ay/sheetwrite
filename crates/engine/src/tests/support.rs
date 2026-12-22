@@ -2,6 +2,7 @@
 //! crate that need loaded data.
 
 use super::*;
+use crate::calc::{rewrite_axis, Ast, Axis, AxisChange, AxisEdit};
 
 /// Loads numeric fixture data with the packed column writer.
 pub(crate) fn write_number_column(
@@ -221,7 +222,7 @@ pub(crate) fn tree_address(
     sheet: u32,
     row: u32,
     column: u32,
-) -> Option<*const calc::Ast> {
+) -> Option<*const Ast> {
     let entry = store.sheets[SheetHandle::from_raw(sheet)]
         .formulas
         .get((row, column), &store.formula_slots)?;
@@ -333,4 +334,45 @@ fn rule_masks(section: &[u32], cells: usize) -> Vec<u64> {
                 .fold(0, |mask, (_, &rule)| mask | (1u64 << rule))
         })
         .collect()
+}
+
+/// Inserts `delta` rows at `at` on `edited`, or removes `-delta`, as `ast`, a
+/// formula on `formula_sheet`, follows it.
+pub(super) fn shift_rows(
+    ast: &mut Ast,
+    at: u32,
+    delta: i64,
+    formula_sheet: SheetHandle,
+    edited: SheetHandle,
+) -> bool {
+    shift(ast, Axis::Row, (at, delta), formula_sheet, edited)
+}
+
+/// Column counterpart of [`shift_rows`].
+pub(super) fn shift_cols(
+    ast: &mut Ast,
+    at: u32,
+    delta: i64,
+    formula_sheet: SheetHandle,
+    edited: SheetHandle,
+) -> bool {
+    shift(ast, Axis::Col, (at, delta), formula_sheet, edited)
+}
+
+fn shift(
+    ast: &mut Ast,
+    axis: Axis,
+    (at, delta): (u32, i64),
+    formula_sheet: SheetHandle,
+    edited_sheet: SheetHandle,
+) -> bool {
+    rewrite_axis(
+        ast,
+        AxisEdit {
+            axis,
+            change: AxisChange::Shift { at, delta },
+            formula_sheet,
+            edited_sheet,
+        },
+    )
 }

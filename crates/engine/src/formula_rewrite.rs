@@ -10,8 +10,8 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, parse_a1, rewrite_axis, sheet_name_key, translate_relative_refs,
-    write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, AxisEdit, CellRef, Func,
+    area, lex_token, parse_a1, rewrite_axis, sheet_name_key, translate_relative_refs, write_ast,
+    write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, AxisEdit, CellRef, Func,
     NodeVisit, Tok, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};

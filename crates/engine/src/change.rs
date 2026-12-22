@@ -68,7 +68,12 @@ impl<'a> LostSources<'a> {
         let mut lost = LostReferences::default();
         entry.follow_edit(edit, names, &mut lost);
         if !lost.is_empty() {
-            self.keep(entry, edit, &lost, AbsCellKey::from_local(names.sheet, cell));
+            self.keep(
+                entry,
+                edit,
+                &lost,
+                AbsCellKey::from_local(names.sheet, cell),
+            );
         }
     }
 
@@ -82,9 +87,8 @@ impl<'a> LostSources<'a> {
         lost: &LostReferences,
         at: AbsCellKey,
     ) {
-        self.formulas.push(FormulaBefore {
-            at,
-            source: entry.source_before(edit, lost, &self.written),
-        });
+        let source = entry.source_before(edit, lost, at.sheet, &self.written);
+        self.cells
+            .extend(source.map(|source| CellBefore { at, source }));
     }
 }

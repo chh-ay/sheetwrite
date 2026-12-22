@@ -233,7 +233,7 @@ impl CellStore {
     /// the dependency index and they recalculate. A defined name's formula
     /// uses tables through expansions the index does not list, so the users
     /// of such names are bound again too.
-    fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
+    pub(super) fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
         if let Some(previous) = replaced {
             self.refresh_table_users(slot, previous);
         }

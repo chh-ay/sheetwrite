@@ -1663,6 +1663,39 @@ impl CellStore {
         changed
     }
 
+    /// Defines each name of `names` as it was before an edit.
+    pub(super) fn restore_names(&mut self, names: Vec<NameBefore>) {
+        let mut changed = Vec::with_capacity(names.len());
+        for before in names {
+            let (name, scope, definition) = match before {
+                NameBefore::Range(range) => {
+                    (range.name.clone(), range.scope, DefinedName::Range(range))
+                }
+                NameBefore::Formula {
+                    name,
+                    scope,
+                    source,
+                } => {
+                    // It was defined before the edit, so it parses.
+                    let Some(ast) = parse_name(&source)
+                        .ok()
+                        .and_then(|ast| self.resolve_sheets(ast).ok())
+                    else {
+                        continue;
+                    };
+                    let definition = Definition::parsed(name.clone(), source, ast);
+                    (name, scope, DefinedName::Formula(Box::new(definition)))
+                }
+            };
+            let key = workbook_name_key(&name);
+            self.bindings
+                .names
+                .insert(scope, key.clone(), &name, definition);
+            changed.push(key);
+        }
+        self.rebind_name_users(changed);
+    }
+
     /// Follow a block of cells that moves in every name: a name's formula
     /// as a cell's formula follows it, and a named range as a range in a
     /// formula does.

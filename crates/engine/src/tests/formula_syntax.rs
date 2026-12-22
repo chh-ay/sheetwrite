@@ -2,7 +2,8 @@
 //! rows, the sheet limits of cell references, and the range operator and
 //! trim references.
 
-use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_refs, Ast};
+use super::support::{shift_cols, shift_rows};
+use crate::calc::{parse, serialize, translate_relative_refs, Ast};
 use crate::sheet_handle::SheetHandle;
 
 const SHEET: SheetHandle = SheetHandle::from_raw(0);

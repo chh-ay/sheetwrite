@@ -76,6 +76,7 @@ mod recalculation;
 mod related_measure_tests;
 #[cfg(feature = "analysis")]
 pub(crate) mod relationships;
+mod restore;
 mod sheets;
 #[cfg(test)]
 mod sparse_tests;
@@ -87,6 +88,8 @@ pub(crate) mod stored_tables;
 mod structural;
 mod tables;
 mod transfer;
+#[cfg(test)]
+mod undo_tests;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;

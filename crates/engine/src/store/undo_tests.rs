@@ -1,0 +1,245 @@
+//! A structural edit, the edit back and the record of what that does not
+//! restore give the workbook as it was.
+
+use super::names::DefinedName;
+use super::*;
+use crate::calc::Axis;
+use crate::change::Before;
+
+const ROWS: usize = 12;
+const COLUMNS: usize = 6;
+
+/// A small xorshift generator, so a failing seed names one sequence.
+struct Random(u32);
+
+impl Random {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 >> 5) as usize % limit
+    }
+
+    fn pick<'a>(&mut self, options: &[&'a str]) -> &'a str {
+        options[self.below(options.len())]
+    }
+
+    fn cell(&mut self) -> String {
+        let column = self.pick(&["A", "b", "C", "$D", "E", "f"]);
+        let row = 1 + self.below(ROWS);
+        format!("{column}{}{row}", self.pick(&["", "$"]))
+    }
+
+    fn reference(&mut self) -> String {
+        let sheet = self.pick(&["", "", "Data!", "data!", "'My Calc'!", "Calc2!"]);
+        let (first, last) = (self.cell(), self.cell());
+        match self.below(6) {
+            0 | 1 => format!("{sheet}{first}"),
+            2 => format!("{sheet}b:D"),
+            3 => format!("{sheet}2:5"),
+            _ => format!("{sheet}{first}:{last}"),
+        }
+    }
+
+    fn formula(&mut self) -> String {
+        let (one, two) = (self.reference(), self.reference());
+        match self.below(6) {
+            0 => format!("=sum( {one},{two} )"),
+            1 => format!("=SUM({one}) + 1"),
+            2 => format!("=COUNT({one})*Rate"),
+            3 => "=SUM(sales[qty])".to_owned(),
+            4 => format!("=Total-counta({two})"),
+            _ => format!("=IF(TRUE,SUM({one}),{two})"),
+        }
+    }
+}
+
+struct Book {
+    store: CellStore,
+    sheets: [u32; 3],
+}
+
+impl Book {
+    fn new(random: &mut Random) -> Self {
+        let mut store = CellStore::new();
+        let sheets = ["Data", "My Calc", "Calc2"].map(|name| {
+            let sheet = store.add_sheet(COLUMNS, ROWS);
+            store.set_sheet_name(sheet, name, name);
+            sheet
+        });
+        store.begin_mutation();
+        for (row, text) in ["Item", "Qty"].into_iter().enumerate() {
+            store.set_string(sheets[0], 3, row + 1, text, 0);
+        }
+        store.commit_sources();
+        assert!(store.set_table(
+            "t",
+            "Sales",
+            sheets[0],
+            3,
+            1,
+            6,
+            2,
+            true,
+            false,
+            vec!["item".into(), "qty".into()],
+            vec!["Item".into(), "Qty".into()],
+        ));
+        let row = random.below(ROWS);
+        assert!(store.set_named_range("Rate", -1, sheets[0], row, 1, row, 1));
+        assert!(store.set_named_range("Block", -1, sheets[1], 2, 1, 6, 3));
+        assert!(store.set_named_formula("Total", -1, "=SUM(data!$a$2:$A$9)"));
+        store.begin_mutation();
+        for _ in 0..24 {
+            let (sheet, row, column) = (
+                sheets[random.below(3)],
+                random.below(ROWS),
+                random.below(COLUMNS),
+            );
+            if sheet == sheets[0] && (3..7).contains(&row) {
+                continue;
+            }
+            store.set_formula(sheet, row, column, &random.formula(), 0);
+        }
+        store.commit_sources();
+        Self { store, sheets }
+    }
+
+    /// Every formula with its value, and every name and table.
+    fn read(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for sheet in self.sheets {
+            for row in 0..self.store.row_count(sheet) {
+                for column in 0..columns(&self.store, sheet) {
+                    let source = self.store.formula_source(sheet, row, column);
+                    let value = self.store.get_cell(sheet, row, column);
+                    if source.is_some() || value.kind() != KIND_EMPTY {
+                        out.push(format!(
+                            "{sheet} {row} {column} {source:?} {} {} {:?}",
+                            value.kind(),
+                            value.num(),
+                            value.string()
+                        ));
+                    }
+                }
+            }
+        }
+        for (slot, table) in self.store.bindings.tables.iter() {
+            out.push(format!("{slot} {table:?}"));
+        }
+        for (scope, name, definition) in self.store.bindings.names.definitions() {
+            out.push(match definition {
+                DefinedName::Range(range) => format!("{scope:?} {name} {range:?}"),
+                DefinedName::Formula(_) => {
+                    let source = self.store.named_formula_source(name, -1);
+                    format!("{scope:?} {name} {source:?}")
+                }
+            });
+        }
+        out
+    }
+}
+
+#[test]
+fn a_removal_and_its_record_restore_every_other_formula_name_and_table() {
+    for seed in 1..=RUNS {
+        let mut random = Random(seed.wrapping_mul(2_654_435_761) | 1);
+        let mut book = Book::new(&mut random);
+        for _ in 0..4 {
+            let sheet = book.sheets[random.below(3)];
+            let handle = SheetHandle::from_raw(sheet);
+            let axis = [Axis::Row, Axis::Col][random.below(2)];
+            let length = match axis {
+                Axis::Row => book.store.row_count(sheet),
+                Axis::Col => columns(&book.store, sheet),
+            };
+            let at = random.below(length);
+            let count = 1 + random.below(2);
+            let expected = book.read();
+            let inserts = random.below(2) == 0;
+
+            book.store.begin_mutation();
+            let removed = removed_cells(&book.store, sheet, axis, at, count);
+            let before: Option<Before> = if inserts {
+                book.store.insert_lines(handle, axis, at, count)
+            } else {
+                book.store.remove_lines(handle, axis, at, count)
+            };
+            let before = before.expect("the sheet has room for the edit");
+            book.store.commit_sources();
+            let edited = book.read();
+            book.store.begin_mutation();
+            let back = if inserts {
+                book.store.remove_lines(handle, axis, at, count)
+            } else {
+                book.store
+                    .insert_lines(handle, axis, at, count.min(length - at))
+            };
+            assert!(back.is_some(), "the edit back fits");
+            if !inserts {
+                put_back(&mut book.store, sheet, &removed);
+            }
+            assert!(book.store.restore(before));
+            book.store.commit_sources();
+            let restored = book.read();
+            let first = (0..expected.len().max(restored.len()))
+                .find(|&line| expected.get(line) != restored.get(line));
+            assert_eq!(
+                first.map(|line| (expected.get(line), restored.get(line))),
+                None,
+                "seed {seed}, sheet {sheet}, columns {}, at {at}, count {count}, inserts {inserts}\nedited {edited:#?}",
+                matches!(axis, Axis::Col)
+            );
+        }
+    }
+}
+
+fn columns(store: &CellStore, sheet: u32) -> usize {
+    store.sheets[SheetHandle::from_raw(sheet)].cells.n_cols()
+}
+
+/// Runs of the comparison; one takes well under a millisecond.
+const RUNS: u32 = 500;
+
+/// A removed cell: its row, its column and what it held.
+type RemovedCell = (usize, usize, Option<String>, CellOut);
+
+/// The cells of the removed lines, which the record leaves to its caller.
+fn removed_cells(
+    store: &CellStore,
+    sheet: u32,
+    axis: Axis,
+    at: usize,
+    count: usize,
+) -> Vec<RemovedCell> {
+    let mut cells = Vec::new();
+    for row in 0..store.row_count(sheet) {
+        for column in 0..columns(store, sheet) {
+            let line = match axis {
+                Axis::Row => row,
+                Axis::Col => column,
+            };
+            if (at..at + count).contains(&line) {
+                cells.push((
+                    row,
+                    column,
+                    store.formula_source(sheet, row, column),
+                    store.get_cell(sheet, row, column),
+                ));
+            }
+        }
+    }
+    cells
+}
+
+fn put_back(store: &mut CellStore, sheet: u32, cells: &[RemovedCell]) {
+    for (row, column, source, value) in cells {
+        match (source, value.string()) {
+            (Some(text), _) => {
+                store.set_formula(sheet, *row, *column, text, 0);
+            }
+            (None, Some(text)) => store.set_string(sheet, *row, *column, &text, 0),
+            (None, None) => {}
+        }
+    }
+}
