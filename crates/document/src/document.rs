@@ -50,10 +50,21 @@ pub struct MovedDocument {
     pub previous_objects: ObjectChanges,
     /// What an undo has to change after it has moved the cells back.
     pub not_restored_by_moving_back: DocumentChanges,
-    /// The objects of [`Self::not_restored_by_moving_back`] as moving the cells
-    /// back leaves them.
-    pub objects_after_moving_back: ObjectChanges,
 }
+
+/// What moving cells did to the objects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MovedObjects {
+    /// The changed objects as they were before.
+    pub previous: ObjectChanges,
+    /// What an undo has to change after it has moved the cells back.
+    pub not_restored_by_moving_back: ObjectChanges,
+    /// The same objects as moving the cells back leaves them.
+    pub after_moving_back: ObjectChanges,
+}
+
+/// The tabs change before the objects, as in [`DocumentChanges`].
+pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
@@ -140,43 +151,58 @@ impl Document {
     /// Changes that belong together should come in one set: each call compares
     /// them with every merge and note of their sheet.
     pub fn change(&mut self, changes: DocumentChanges) -> Result<DocumentChanges, DocumentRefusal> {
-        let tabs = self
-            .tabs
-            .change(changes.tabs)
-            .map_err(DocumentRefusal::Tab)?;
-        let removed_sheets = self.removed_by(&tabs);
+        let (tabs, objects) = self.change_tabs_and_objects(changes.tabs, changes.objects)?;
 
         let mut settings_undo = Vec::new();
-        for sheet_id in &removed_sheets {
-            if let Ok(place) = self.place_of_settings(sheet_id) {
+        for sheet_id in self.removed_by(&tabs) {
+            if let Ok(place) = self.place_of_settings(&sheet_id) {
                 let (_, settings) = self.settings.remove(place);
                 let restoring = settings.into_changes();
                 settings_undo.extend(restoring.map(|change| (sheet_id.clone(), change)));
             }
         }
 
-        let outcome = self
-            .change_settings(changes.settings, &mut settings_undo)
-            .and_then(|()| self.change_objects(changes.objects, !removed_sheets.is_empty()));
-
+        let outcome = self.change_settings(changes.settings, &mut settings_undo);
         settings_undo.reverse();
-        match outcome {
-            Ok(objects) => {
-                // The undo removes an added sheet, and its settings with it.
-                settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
-                Ok(DocumentChanges {
-                    tabs,
-                    settings: settings_undo,
-                    objects,
-                })
-            }
+        if let Err(refusal) = outcome {
+            self.objects.apply(objects);
+            self.restore_tabs(tabs);
+            self.restore_settings(settings_undo);
+            return Err(refusal);
+        }
+
+        // The undo removes an added sheet, and its settings with it.
+        settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
+        Ok(DocumentChanges {
+            tabs,
+            settings: settings_undo,
+            objects,
+        })
+    }
+
+    /// [`Self::change`] for a host that still holds the settings of sheets
+    /// itself. Their code is much of the WebAssembly module, so only callers that
+    /// need it should reach it.
+    pub fn change_tabs_and_objects(
+        &mut self,
+        tabs: Vec<TabChange>,
+        objects: ObjectChanges,
+    ) -> Result<TabAndObjectChanges, DocumentRefusal> {
+        let tabs_undo = self.tabs.change(tabs).map_err(DocumentRefusal::Tab)?;
+        let has_removed_sheets = !self.removed_by(&tabs_undo).is_empty();
+
+        match self.change_objects(objects, has_removed_sheets) {
+            Ok(objects_undo) => Ok((tabs_undo, objects_undo)),
             Err(refusal) => {
-                let taken_back = self.tabs.change(tabs);
-                debug_assert!(taken_back.is_ok(), "the undo of a change that was made");
-                self.restore_settings(settings_undo);
+                self.restore_tabs(tabs_undo);
                 Err(refusal)
             }
         }
+    }
+
+    fn restore_tabs(&mut self, undo: Vec<TabChange>) {
+        let taken_back = self.tabs.change(undo);
+        debug_assert!(taken_back.is_ok(), "the undo of a change that was made");
     }
 
     fn removed_by(&self, undo: &[TabChange]) -> Vec<SheetId> {
@@ -332,19 +358,18 @@ impl Document {
     fn effects_of_removal(&self) -> ObjectChanges {
         let mut effects = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
-            let after = if self.check_sheet(scope).is_err() {
-                None
-            } else {
-                match object.without_missing_sheets(&self.tabs) {
-                    WithoutMissingSheets::Same => continue,
-                    WithoutMissingSheets::Changed(changed) => Some(changed.into()),
-                    WithoutMissingSheets::OnMissingSheet { left, .. } => {
-                        left.map(SharedObject::from)
-                    }
-                }
-            };
+            let key = ObjectKey::of(object, scope);
+            if self.check_sheet(scope).is_err() {
+                effects.push(key, None);
+                continue;
+            }
 
-            effects.push(ObjectKey::of(object, scope), after);
+            let left = match object.without_missing_sheets(&self.tabs) {
+                WithoutMissingSheets::Same => continue,
+                WithoutMissingSheets::Changed(changed) => Some(changed),
+                WithoutMissingSheets::OnMissingSheet { left, .. } => left,
+            };
+            effects.push(key, left.map(SharedObject::from));
         }
 
         effects
@@ -363,6 +388,31 @@ impl Document {
         moved: &MovedCells<'_>,
         changes: ObjectChanges,
     ) -> Result<MovedDocument, DocumentRefusal> {
+        let objects = self.move_objects(moved, changes)?;
+        Ok(MovedDocument {
+            previous_objects: objects.previous,
+            not_restored_by_moving_back: DocumentChanges {
+                tabs: Vec::new(),
+                settings: self.move_settings(moved),
+                objects: objects.not_restored_by_moving_back,
+            },
+        })
+    }
+
+    /// Takes [`Self::move_cells`] back, when the cells couldn't move after all.
+    pub fn take_back(&mut self, moved: &MovedCells<'_>, outcome: MovedDocument) {
+        self.objects.apply(outcome.previous_objects);
+        self.move_settings(&moved.reversed());
+        self.restore_settings(outcome.not_restored_by_moving_back.settings);
+    }
+
+    /// [`Self::move_cells`] without the settings, as
+    /// [`Self::change_tabs_and_objects`].
+    pub fn move_objects(
+        &mut self,
+        moved: &MovedCells<'_>,
+        changes: ObjectChanges,
+    ) -> Result<MovedObjects, DocumentRefusal> {
         let moved_objects = self.objects.apply(self.changes_of_move(moved)?);
         let existing = match self.on_existing_sheets(changes) {
             Ok(existing) => existing,
@@ -383,7 +433,7 @@ impl Document {
         };
 
         // Moving back can also change an object that the move left as it was.
-        let mut not_restored = ObjectChanges::default();
+        let mut not_restored_by_moving_back = ObjectChanges::default();
         let mut after_moving_back = ObjectChanges::default();
         previous.side_by_side(&back, |key, both| {
             let [original, returned] = both.map(|change| match change {
@@ -392,27 +442,21 @@ impl Document {
             });
 
             if returned != original {
-                not_restored.push(key.clone(), original.cloned());
+                not_restored_by_moving_back.push(key.clone(), original.cloned());
                 after_moving_back.push(key.clone(), returned.cloned());
             }
         });
 
-        Ok(MovedDocument {
-            previous_objects: previous,
-            not_restored_by_moving_back: DocumentChanges {
-                tabs: Vec::new(),
-                settings: self.move_settings(moved),
-                objects: not_restored,
-            },
-            objects_after_moving_back: after_moving_back,
+        Ok(MovedObjects {
+            previous,
+            not_restored_by_moving_back,
+            after_moving_back,
         })
     }
 
-    /// Takes [`Self::move_cells`] back, when the cells couldn't move after all.
-    pub fn take_back(&mut self, moved: &MovedCells<'_>, outcome: MovedDocument) {
-        self.objects.apply(outcome.previous_objects);
-        self.move_settings(&moved.reversed());
-        self.restore_settings(outcome.not_restored_by_moving_back.settings);
+    /// Takes [`Self::move_objects`] back.
+    pub fn take_back_objects(&mut self, moved: MovedObjects) {
+        self.objects.apply(moved.previous);
     }
 
     fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {

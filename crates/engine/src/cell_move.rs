@@ -365,7 +365,7 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
-            self.take_back_objects(sheets, cells);
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }

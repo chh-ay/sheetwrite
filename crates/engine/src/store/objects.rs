@@ -7,19 +7,20 @@ use crate::formula_rewrite::shift_from;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
-    refusal_answer, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
-    DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, MovedCells, MovedDocument,
-    ObjectChanges, ObjectKey, ObjectRefusal, OnDemandCode, RecordError, RowOrder, SettingsChange,
+    refusal_answer, to_json, ChangeError, Document, DocumentObject, DocumentRefusal, MovedCells,
+    MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, OnDemandCode, RecordError, RowOrder,
     SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
-/// document is the one that holds tabs and settings.
+/// document holds the tabs and settings that people see.
 #[derive(Debug, Default)]
 pub(crate) struct WorkbookObjects {
     document: Document,
     /// By sheet handle; `None` for a sheet that has no name yet or is gone.
     sheet_ids: Vec<Option<SheetId>>,
+    /// The frozen rows and columns by sheet handle.
+    frozen: Vec<(u32, u32)>,
     last_move: LastMove,
 }
 
@@ -43,7 +44,7 @@ fn request_missing_code(error: &RecordError) {
 enum LastMove {
     #[default]
     Untouched,
-    Moved(MovedDocument),
+    Moved(MovedObjects),
     Refused(ChangeError),
 }
 
@@ -94,20 +95,13 @@ impl CellStore {
     /// How many rows and columns of a sheet are frozen. A merge can't be drawn
     /// across their edge, so an edit that would move one there is refused.
     pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        let Some(sheet_id) = self.objects.sheet_id(SheetHandle::from_raw(sheet)) else {
-            return;
-        };
+        let index = SheetHandle::from_raw(sheet).index();
+        let frozen = &mut self.objects.frozen;
+        if frozen.len() <= index {
+            frozen.resize(index + 1, (0, 0));
+        }
 
-        let frozen = SettingsChange::Frozen(FrozenPanes {
-            rows: FrozenRowCount::new(rows),
-            columns: FrozenColumnCount::new(columns),
-        });
-        let changes = DocumentChanges {
-            settings: vec![(sheet_id.clone(), frozen)],
-            ..DocumentChanges::default()
-        };
-        let outcome = self.objects.document.change(changes);
-        debug_assert!(outcome.is_ok(), "a named sheet has a tab");
+        frozen[index] = (rows, columns);
     }
 
     /// What the last edit that moved cells did, as [`Self::change_objects`]
@@ -116,8 +110,8 @@ impl CellStore {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
             LastMove::Moved(moved) => {
-                let is_untouched = moved.previous_objects.is_empty()
-                    && moved.not_restored_by_moving_back.objects.is_empty();
+                let is_untouched =
+                    moved.previous.is_empty() && moved.not_restored_by_moving_back.is_empty();
                 (!is_untouched).then(|| move_answer(&moved))
             }
             LastMove::Refused(error) => Some(refusal_answer(&error)),
@@ -135,10 +129,11 @@ impl CellStore {
         self.objects.follow(sheets, cells)
     }
 
-    /// Puts the objects back when the cells of this same edit couldn't move after
-    /// all.
-    pub(crate) fn take_back_objects(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
-        self.objects.take_back(sheets, cells);
+    /// Puts the objects back when their cells couldn't move after all.
+    pub(crate) fn take_back_objects(&mut self) {
+        if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
+            self.objects.document.take_back_objects(moved);
+        }
     }
 }
 
@@ -209,11 +204,12 @@ impl WorkbookObjects {
         true
     }
 
-    fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<DocumentChanges, DocumentRefusal> {
-        self.document.change(DocumentChanges {
-            tabs,
-            ..DocumentChanges::default()
-        })
+    /// Returns the changes that undo what this did to objects.
+    fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<ObjectChanges, DocumentRefusal> {
+        let (_, undo) = self
+            .document
+            .change_tabs_and_objects(tabs, ObjectChanges::default())?;
+        Ok(undo)
     }
 
     /// The objects for another instance of the engine, see `store/transfer.rs`.
@@ -238,33 +234,38 @@ impl WorkbookObjects {
         };
 
         self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
-            Ok(undo) => LastMove::Moved(MovedDocument {
-                previous_objects: undo.objects.clone(),
+            Ok(undo) => LastMove::Moved(MovedObjects {
+                previous: undo.clone(),
                 not_restored_by_moving_back: undo,
-                objects_after_moving_back: ObjectChanges::default(),
+                after_moving_back: ObjectChanges::default(),
             }),
             Err(refusal) => LastMove::Refused(refusal.into()),
         };
     }
 
-    /// `frozen` is what the sheets had before their cells moved.
     fn merge_across_frozen_lines(
         &self,
-        moved: &MovedDocument,
-        frozen: &[(SheetId, FrozenPanes)],
+        moved: &MovedObjects,
+        sheets: [SheetHandle; 2],
     ) -> Option<ObjectKey> {
-        let changed = moved.previous_objects.iter().map(|(key, _)| key);
-        let is_across = |key: &&ObjectKey| {
+        let crosses = |key: &&ObjectKey| {
             let Some(DocumentObject::Merge(merge)) = self.document.objects().object(key) else {
                 return false;
             };
 
-            frozen.iter().any(|(sheet_id, panes)| {
-                key.is_on(sheet_id) && is_across(merge.area.area(), *panes)
+            sheets.into_iter().any(|sheet| {
+                let is_there = self.sheet_id(sheet).is_some_and(|id| key.is_on(id));
+                let frozen = self.frozen.get(sheet.index());
+                is_there && frozen.is_some_and(|&lines| is_across(merge.area.area(), lines))
             })
         };
 
-        changed.into_iter().find(is_across).cloned()
+        moved
+            .previous
+            .iter()
+            .map(|(key, _)| key)
+            .find(crosses)
+            .cloned()
     }
 
     fn follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) -> bool {
@@ -275,23 +276,13 @@ impl WorkbookObjects {
             cells,
             ObjectMove::Shift(Shift::Lines(LineShift::Insert(_) | LineShift::Remove(_)))
         );
-        let frozen_panes = |sheet: SheetHandle| {
-            let sheet_id = self.sheet_id(sheet)?;
-            let settings = self.document.settings(sheet_id)?;
-            Some((sheet_id.clone(), settings.frozen))
-        };
-        let frozen: Vec<_> = if moves_edge {
-            Vec::new()
-        } else {
-            sheets.into_iter().filter_map(frozen_panes).collect()
-        };
-
         let followed = self.with_moved_cells(sheets, cells, |objects, moved| {
             let outcome = objects
                 .document
-                .move_cells(moved, ObjectChanges::default())?;
-            if let Some(merge) = objects.merge_across_frozen_lines(&outcome, &frozen) {
-                objects.document.take_back(moved, outcome);
+                .move_objects(moved, ObjectChanges::default())?;
+            let across = objects.merge_across_frozen_lines(&outcome, sheets);
+            if let Some(merge) = across.filter(|_| !moves_edge) {
+                objects.document.take_back_objects(outcome);
                 return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
             }
 
@@ -309,14 +300,6 @@ impl WorkbookObjects {
                 self.last_move = LastMove::Refused(refusal.into());
                 false
             }
-        }
-    }
-
-    fn take_back(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
-        if let LastMove::Moved(outcome) = std::mem::take(&mut self.last_move) {
-            self.with_moved_cells(sheets, cells, |objects, moved| {
-                objects.document.take_back(moved, outcome);
-            });
         }
     }
 
@@ -341,19 +324,10 @@ impl WorkbookObjects {
     }
 }
 
-fn is_across(area: Area, frozen: FrozenPanes) -> bool {
+const fn is_across(area: Area, (frozen_rows, frozen_columns): (u32, u32)) -> bool {
     let (first, last) = (area.first(), area.last());
-    let crosses = |count: Option<u32>, first_line: u32, last_line: u32| {
-        count.is_some_and(|frozen_count| first_line < frozen_count && frozen_count <= last_line)
-    };
+    let crosses_rows = first.row.index() < frozen_rows && frozen_rows <= last.row.index();
+    let crosses_columns = first.col.index() < frozen_columns && frozen_columns <= last.col.index();
 
-    crosses(
-        frozen.rows.map(FrozenRowCount::get),
-        first.row.index(),
-        last.row.index(),
-    ) || crosses(
-        frozen.columns.map(FrozenColumnCount::get),
-        first.col.index(),
-        last.col.index(),
-    )
+    crosses_rows || crosses_columns
 }
