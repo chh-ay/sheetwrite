@@ -24,12 +24,12 @@ use crate::problem::{ProblemCode, ProblemSeverity};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 use crate::validation_rule::ValidationRule;
 use model::{area, clear, skipping, write, Model, TOTALS};
 
 fn with_permission(permission: &str) -> EditOptions {
-    let given = from_json::<ShortText>(&format!("\"{permission}\"")).unwrap();
+    let given = from_json::<KeptText>(&format!("\"{permission}\"")).unwrap();
     EditOptions {
         permissions: Permissions::new(vec![given]).unwrap(),
         ..EditOptions::default()

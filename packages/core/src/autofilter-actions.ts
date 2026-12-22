@@ -4,7 +4,7 @@
 import { colToA1 } from "./a1.js";
 import { AutoFilterMenu, type AutoFilterMenuRequest } from "./autofilter-menu.js";
 import { parseCellInput } from "./cell-input.js";
-import { formatNumber } from "./number-format.js";
+import { formatNumber } from "./number-texts.js";
 import { autoFilterBody, type FilterScope, filterScopeAt, lowerBound } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";

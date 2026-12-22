@@ -9,10 +9,11 @@ use sheetwrite_base::{
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MovedCells;
+use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::sorted_rows::{RowOrder, SortedRows};
-use crate::Document;
+use crate::{Document, DocumentRefusal};
 
 /// The two sheets that the recorded cases use.
 pub(crate) fn empty_document() -> Document {
@@ -141,13 +142,31 @@ pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
         Edit::Sort(rows) => MovedCells::sort(&own, rows),
     };
 
+    let move_cells = |document: &mut Document, how: &MovedCells<'_>| {
+        document
+            .move_cells(how, ObjectChanges::default(), &A1Text)
+            .map_err(|refusal| match refusal {
+                DocumentRefusal::Object(why) => why,
+                DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_) => panic!("{refusal:?}"),
+            })
+    };
+
     let before = objects(document);
-    let rest = document
-        .move_cells(&moved, &A1Text)?
-        .not_restored_by_moving_back;
+    let mut not_moved = document.clone();
+    let outcome = move_cells(&mut not_moved, &moved)?;
+    not_moved.take_back(&moved, outcome);
+    assert_eq!(not_moved, *document, "{words} taken back");
+
+    let mut recorded = document.clone();
+    let of_record = recorded
+        .move_and_record(&moved, ObjectChanges::default(), &A1Text)
+        .unwrap();
+    let rest = move_cells(document, &moved)?.not_restored_by_moving_back;
+    assert_eq!(*document, recorded, "{words}, each object recorded");
+    assert_eq!(rest.objects, of_record.not_restored_by_moving_back);
 
     let mut undone = document.clone();
-    undone.move_cells(&moved.reversed(), &A1Text).unwrap();
+    move_cells(&mut undone, &moved.reversed()).unwrap();
     undone.change(rest).unwrap();
     assert_eq!(objects(&undone), before, "undo of {words}");
 
@@ -157,6 +176,6 @@ pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
 pub(crate) fn objects(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
     let all = document.objects().all();
 
-    all.map(|(scope, object)| (scope.clone(), object.clone()))
+    all.map(|(scope, object)| (scope.clone(), DocumentObject::clone(object)))
         .collect()
 }

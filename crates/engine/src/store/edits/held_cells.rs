@@ -4,7 +4,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellError, CellPos};
 use sheetwrite_document::{BlockCell, CellBlock, CellOffset, CellStep, NoRoom, SheetArea, SheetId};
 
-use crate::cell_move::area_between;
+use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet::SheetData;

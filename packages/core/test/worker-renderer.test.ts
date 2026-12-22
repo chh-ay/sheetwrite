@@ -5,6 +5,7 @@ import type { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { GridEvents, PanePaint, RenderLayout, VisibleWindowView } from "../src/types.js";
+import type { PaintedWindow } from "../src/types/store.js";
 import { WorkerRenderer } from "../src/worker-renderer.js";
 import { createWorkerMessageHandler, type WorkerAcknowledgement } from "../src/worker.js";
 import { makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
@@ -86,7 +87,7 @@ interface TransferablePackedArrays {
   stringPoolUpdateIds?: Uint32Array;
 }
 
-function make_packed_view(): VisibleWindowView {
+function make_packed_view(): PaintedWindow {
   return {
     sheet: "s1",
     stringPoolEpoch: 17,
@@ -102,6 +103,7 @@ function make_packed_view(): VisibleWindowView {
     stringPoolUpdateIds: new Uint32Array([7]),
     stringPoolUpdateValues: ["alpha"],
     localStrings: [],
+    numbers: { texts: [undefined, "42.0"], colors: new Uint8Array(2), narrow: new Map() },
   };
 }
 
@@ -192,7 +194,7 @@ describe("WorkerRenderer", () => {
     const worker = new RecordingWorker();
     Reflect.set(renderer, "worker", worker);
     const packed = make_packed_view();
-    const generic: VisibleWindowView = {
+    const generic: PaintedWindow = {
       sheet: "s1",
       stringPoolEpoch: 0,
       rows: { start: 1, end: 2 },
@@ -200,6 +202,7 @@ describe("WorkerRenderer", () => {
       values: ["fallback"],
       styleIds: new Uint32Array([0]),
       styles: [{}],
+      numbers: { texts: [undefined], colors: new Uint8Array(1), narrow: new Map() },
     };
     const clip = { x: 0, y: 0, w: 100, h: 40 };
     const panes: PanePaint[] = [
@@ -234,6 +237,19 @@ describe("WorkerRenderer", () => {
     ]);
     expect(posted_packed.valueKinds).not.toBe(packed.valueKinds);
     expect(posted_packed.styleIds).not.toBe(packed.styleIds);
+  });
+
+  it("draws a number as its window shows it", () => {
+    const { handler, drawnText: drawn_text, frame } = text_drawing_worker();
+    handler({
+      ...frame,
+      valueKinds: new Uint8Array([1]),
+      numberValues: new Float64Array([1234.5]),
+      stringPoolIds: new Uint32Array([0xffffffff]),
+      numbers: { texts: ["1.234,50 €"], colors: new Uint8Array(1), narrow: new Map() },
+    });
+    expect(drawn_text).toContain("1.234,50 €");
+    handler({ type: "destroy" });
   });
 
   it("drops its cached strings on a trim message", () => {

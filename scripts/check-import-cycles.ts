@@ -28,12 +28,16 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     // What each operation edits, shared with rebasing, history and the grid.
     "../operation-facts.ts",
     "../restore-block.ts",
+    // The longest texts that a person's edit can make; a file can hold longer ones.
+    "../text-limits.ts",
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
     "../types/pivot.ts",
     // A transaction's pending list edits, copied once rather than per operation.
     "list-drafts.ts",
+    // Where protected ranges are after a move, by the engine's rule.
+    "object-changes.ts",
     // Protected ranges by row, so a write is checked only against those on its rows.
     "protection-index.ts",
     "ranges.ts",
@@ -510,7 +514,9 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ResolvedCell",
       "Store",
       "ResourceOwnerBytes",
+      "PaintedWindow",
       "VisibleWindowView",
+      "WindowNumbers",
     ],
   },
   render: {

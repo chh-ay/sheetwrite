@@ -349,7 +349,7 @@ export function createDataToolsScenario(host: HTMLElement): DataToolsScenario {
       });
       grid.setProtectedRange({
         id: "order-identifiers",
-        range: range(COLUMN.order),
+        ranges: [range(COLUMN.order)],
         label: "Order identifiers",
         permissionKey: "dispatch-manager",
       });

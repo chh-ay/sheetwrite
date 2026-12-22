@@ -9,7 +9,7 @@ use sheetwrite_document::{
 };
 
 use super::held_cells::{cells_of, CountedCells};
-use crate::cell_move::area_between;
+use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;

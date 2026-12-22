@@ -11,7 +11,7 @@ import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { parseGeneralNumber, shortDateFormat } from "../general-entry.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
-import { formatNumber } from "../number-format.js";
+import { formatNumber } from "../number-texts.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";

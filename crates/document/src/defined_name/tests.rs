@@ -4,7 +4,7 @@ use crate::document::DocumentChanges;
 use crate::formula::Formula;
 use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
-use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::from_json;
 use crate::tabs::TabChange;
 
@@ -114,9 +114,10 @@ fn a_name_outlives_the_sheet_it_points_to() {
         })
         .unwrap();
     let left = objects(&document);
+    assert_eq!(left.len(), 1);
     assert!(matches!(
-        left.as_slice(),
-        [(_, DocumentObject::DefinedName(defined))]
+        left[0].1.on_demand(),
+        Some(OnDemandObject::DefinedName(defined))
             if defined.target == NameTarget::Formula(Formula::new("=#REF!").unwrap())
     ));
 

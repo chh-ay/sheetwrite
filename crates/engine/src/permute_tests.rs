@@ -4,6 +4,7 @@
 use crate::permute::PERMUTE_PARTIAL_SPILL;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{shown, write_number_column};
+use sheetwrite_document::MadeBy;
 
 const ROWS: usize = 6;
 const COLS: usize = 4;
@@ -176,11 +177,11 @@ fn a_cell_no_page_brought_stays_unread_when_another_client_moves_it() {
         ["? ?", "3 30", "? ?", "1 10", "? ?", "2 20"]
     );
     assert_eq!(
-        half_read(|store, sheet| store.move_rows(sheet, 0, 1, 4)),
+        half_read(|store, sheet| store.move_rows(sheet, 0, 1, 4, MadeBy::ThisPerson)),
         ["2 20", "3 30", "? ?", "? ?", "1 10", "? ?"]
     );
     assert_eq!(
-        half_read(|store, sheet| store.move_cols(sheet, 0, 1, 1)),
+        half_read(|store, sheet| store.move_cols(sheet, 0, 1, 1, MadeBy::ThisPerson)),
         ["10 1", "20 2", "30 3", "? ?", "? ?", "? ?"]
     );
     assert_eq!(

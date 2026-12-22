@@ -7,12 +7,12 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockSize, CalculatedCells, CellBlock, CellStep, Document, DocumentObject, EditedSheet,
     EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState, NoRoom, ObjectScope,
-    ObjectType, Permissions, ProtectedRange, RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell,
-    ValidationRule,
+    ObjectType, OnDemandObject, Permissions, ProtectedRange, RuleAnswer, RuleValue, SheetArea,
+    SheetId, TriedCell, ValidationRule,
 };
 
 use crate::calc::parse;
-use crate::cell_move::area_between;
+use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
 use crate::store::pivots::STATUS_STRIDE;
@@ -135,7 +135,10 @@ impl EditedWorkbook for WorkbookView<'_> {
     fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {
         self.objects_on(sheet_id, ObjectType::ValidationRule)
             .filter_map(|object| {
-                let DocumentObject::ValidationRule(rule) = object else {
+                let DocumentObject::OnDemand(on_demand) = object else {
+                    return None;
+                };
+                let OnDemandObject::ValidationRule(rule) = on_demand.object() else {
                     return None;
                 };
                 Some(&**rule)

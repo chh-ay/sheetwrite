@@ -1,0 +1,60 @@
+//! What cells show for their numbers.
+
+use sheetwrite_engine::NumberFormat;
+use wasm_bindgen::prelude::*;
+
+/// Shows numbers as cells do. It belongs to no workbook.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct NumberFormatter(sheetwrite_engine::NumberFormatter);
+
+#[wasm_bindgen]
+impl NumberFormatter {
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replaces the locales with those of `packed`, as `findTextsFormats`
+    /// takes them. US English needs none. False when the table is not whole.
+    #[wasm_bindgen(js_name = setLocales)]
+    pub fn set_locales(&mut self, packed: Vec<String>) -> bool {
+        self.0.set_locales(&packed)
+    }
+
+    /// What a cell shows for a text in the format `code`.
+    #[wasm_bindgen(js_name = showText)]
+    #[must_use]
+    pub fn show_text(&self, text: &str, code: &str) -> String {
+        self.0.show_text(text, code)
+    }
+
+    /// The texts of `numbers`. `formats` holds two strings for each format:
+    /// its code, empty for General, and its locale's tag, empty for US
+    /// English. `indices` names each number's format. `places` gives a
+    /// General number's room in characters besides a minus sign, 0 for
+    /// enough; it may be shorter.
+    ///
+    /// Returns where each text ends as little-endian `u32` counted in UTF-16
+    /// units, then a byte per number with Excel's color number of its format
+    /// section, 1 to 56, or 0, then all texts as UTF-8. A text of one `#`
+    /// fills its cell.
+    #[wasm_bindgen(js_name = showNumbers)]
+    #[must_use]
+    pub fn show_numbers(
+        &self,
+        numbers: &[f64],
+        indices: &[u32],
+        formats: Vec<String>,
+        places: &[u8],
+    ) -> Vec<u8> {
+        let (pairs, _) = formats.as_chunks::<2>();
+        let formats: Vec<NumberFormat<'_>> = pairs
+            .iter()
+            .map(|[code, locale]| NumberFormat { code, locale })
+            .collect();
+
+        self.0.show_numbers(numbers, indices, &formats, places)
+    }
+}

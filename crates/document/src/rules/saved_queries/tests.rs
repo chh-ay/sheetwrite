@@ -3,7 +3,8 @@ use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::from_json;
 use crate::tabs::TabChange;
 
@@ -27,7 +28,7 @@ fn query_with(id: &str, name: &str, joins: &[&str], output: &str) -> ObjectChang
 
     ObjectChange::Put {
         scope: ObjectScope::Workbook,
-        object: DocumentObject::SavedQuery(from_json(&json).unwrap()),
+        object: OnDemandObject::SavedQuery(from_json(&json).unwrap()).into(),
     }
 }
 
@@ -58,7 +59,7 @@ fn a_query_keeps_no_place_on_a_removed_sheet() {
         .unwrap();
     let has_output = |document: &Document| {
         document.objects().all().any(
-            |(_, object)| matches!(object, DocumentObject::SavedQuery(query) if query.output.is_some()),
+            |(_, object)| matches!(object.on_demand(), Some(OnDemandObject::SavedQuery(query)) if query.output.is_some()),
         )
     };
     assert!(has_output(&before) && !has_output(&document));

@@ -59,7 +59,7 @@ fn places(document: &Document) -> BTreeMap<CellPos, Place> {
     let objects = document.objects().all();
 
     objects
-        .filter_map(|(scope, object)| match (scope, object) {
+        .filter_map(|(scope, object)| match (scope, &**object) {
             (ObjectScope::Sheet(sheet_id), DocumentObject::Note(note)) => {
                 Some((cell(note.id.as_str()), (sheet_id.clone(), note.cell)))
             }
@@ -72,7 +72,7 @@ fn ranges(document: &Document) -> Vec<(SheetId, ProtectedRange)> {
     let objects = document.objects().all();
 
     objects
-        .filter_map(|(scope, object)| match (scope, object) {
+        .filter_map(|(scope, object)| match (scope, &**object) {
             (ObjectScope::Sheet(sheet_id), DocumentObject::ProtectedRange(range)) => {
                 Some((sheet_id.clone(), range.clone()))
             }

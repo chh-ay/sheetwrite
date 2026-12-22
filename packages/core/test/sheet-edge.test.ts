@@ -48,7 +48,7 @@ const AT_THE_EDGE: readonly DocumentOp[] = [
     sheet: "a",
     hyperlink: {
       id: "edge",
-      range: area("a", 11, 5, LAST_ROW, 5),
+      ranges: [area("a", 11, 5, LAST_ROW, 5)],
       target: { kind: "internal", range: area("b", 0, 0, 0, 0) },
     },
   },
@@ -230,7 +230,11 @@ describe("cells inserted above the sheet's last row", () => {
   const link = (range: Range): DocumentOp => ({
     op: "setHyperlink",
     sheet: "a",
-    hyperlink: { id: "link", range, target: { kind: "internal", range: area("b", 0, 0, 0, 0) } },
+    hyperlink: {
+      id: "link",
+      ranges: [range],
+      target: { kind: "internal", range: area("b", 0, 0, 0, 0) },
+    },
   });
   const merge = (first: number): DocumentOp => ({
     op: "addMerge",
@@ -244,7 +248,7 @@ describe("cells inserted above the sheet's last row", () => {
       name: workbook.namedRanges?.[0]?.range ?? workbook.namedRanges?.[0]?.formula,
       rule: sheets[0]?.validationRules?.[0]?.range,
       format: sheets[0]?.conditionalFormats?.[0]?.range,
-      link: sheets[0]?.hyperlinks?.[0]?.range,
+      link: sheets[0]?.hyperlinks?.[0]?.ranges[0],
     };
   };
 
