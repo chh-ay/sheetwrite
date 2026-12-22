@@ -1,6 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "../src/document-protocol.js";
+import {
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+  validateWorkbookSnapshot,
+} from "../src/document-protocol.js";
 import { createGrid, initSheetwrite } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -124,6 +127,31 @@ describe("row and column inserts are held to the document limits", () => {
     // A local sheet is still not datasource-backed, and keeps its cells.
     expect(store.isPaged(SHEET)).toBe(false);
     expect(store.getCell({ ...last, row: rows }).resolved).toBe(7);
+  });
+});
+
+describe("a sheet is never larger than Excel's", () => {
+  it.each([
+    ["maxRowsPerSheet", 1_048_576],
+    ["maxColumnsPerSheet", 16_384],
+  ] as const)("accepts %s up to %i and refuses more when it is set", (resource, most) => {
+    const open = (limit: number): SheetwriteStore =>
+      track(
+        new SheetwriteStore(workbook(10, 4), undefined, {
+          snapshotResourceLimits: { [resource]: limit },
+        }),
+      );
+    expect(() => open(most)).not.toThrow();
+    expect(() => open(most + 1)).toThrow(`${resource} can be at most ${most}`);
+
+    const snapshot = open(most).exportSnapshot();
+    const checked = validateWorkbookSnapshot(snapshot, {
+      resourceLimits: { [resource]: most + 1 },
+    });
+    expect(checked).toMatchObject({
+      ok: false,
+      errors: [{ path: `options.resourceLimits.${resource}`, code: "invalid-value" }],
+    });
   });
 });
 
