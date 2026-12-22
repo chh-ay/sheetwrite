@@ -36,7 +36,8 @@ pub(crate) struct UnfinishedFormulas {
     floor: usize,
     missing: FormulaWork,
     /// The guess on the stack without which the running formula would not read
-    /// a formula that waits for it.
+    /// a formula that waits for it. It stays set until [`CellStore::advance_top`]
+    /// of the level that holds the guess has dropped it.
     refuted_guess: Option<usize>,
     /// What the running formula asked the host, in this run and the ones
     /// before it, and how many of these calls this run has made.
@@ -62,7 +63,7 @@ impl UnfinishedFormulas {
     /// The lowest guess that waits for `id`, directly or not.
     fn guess_after(&self, id: FormulaId) -> Option<usize> {
         let mut lowest = None;
-        for (position, entry) in self.stack.iter().enumerate().skip(self.floor).rev() {
+        for (position, entry) in self.stack.iter().enumerate().rev() {
             if entry.is_started && entry.id == id {
                 return lowest;
             }
@@ -141,7 +142,9 @@ impl CellStore {
         }
 
         if !results.visiting.contains(id) {
-            results.unfinished.missing.insert(id);
+            if results.unfinished.refuted_guess.is_none() {
+                results.unfinished.missing.insert(id);
+            }
             return PLACEHOLDER;
         }
 
@@ -157,7 +160,9 @@ impl CellStore {
         self.back_edge_value(cell)
     }
 
-    /// The result of the started formula `id`, after everything it reads.
+    /// The result of the started formula `id`, after everything it reads. It is
+    /// void when the run refuted a guess that an outer level holds, which only
+    /// a loop that iterates while other formulas wait can do.
     #[inline]
     pub(super) fn run_formula(
         &mut self,
@@ -168,11 +173,14 @@ impl CellStore {
         results.unfinished.forget_host_calls();
         loop {
             let result = self.eval_formula_body(id, &mut EvalPass { affected, results });
-            if results.unfinished.is_run_complete() {
+            if results.unfinished.missing.is_empty() {
                 return result;
             }
 
             self.finish_missing(id, affected, results);
+            if results.unfinished.refuted_guess.is_some() {
+                return PLACEHOLDER;
+            }
         }
     }
 
@@ -195,8 +203,12 @@ impl CellStore {
             host_calls: std::mem::take(&mut unfinished.host_calls),
         });
         unfinished.queue_missing();
-        while results.unfinished.stack.len() > results.unfinished.floor + 1 {
+        let first_waiting = results.unfinished.floor + 1;
+        while results.unfinished.stack.len() > first_waiting {
             self.advance_top(affected, results);
+            if results.unfinished.refuted_guess.is_some() {
+                self.drop_from(first_waiting, results);
+            }
         }
 
         let unfinished = &mut results.unfinished;
@@ -229,25 +241,26 @@ impl CellStore {
         if unfinished.is_run_complete() {
             unfinished.stack.pop();
             self.finish_formula(id, result, affected, results);
-            return;
-        }
-
-        if let Some(top) = unfinished.stack.last_mut() {
+        } else if let Some(top) = unfinished.stack.last_mut() {
             top.host_calls = std::mem::take(&mut unfinished.host_calls);
         }
-        match unfinished.refuted_guess.take() {
-            Some(guess) => {
-                unfinished.missing.clear();
-                self.drop_guess(guess, results);
+
+        let unfinished = &mut results.unfinished;
+        match unfinished.refuted_guess {
+            // The formula below runs without the guess, and asks again if it
+            // does read it.
+            Some(guess) if guess > unfinished.floor => {
+                unfinished.refuted_guess = None;
+                self.drop_from(guess, results);
             }
+            Some(_) => {}
             None => unfinished.queue_missing(),
         }
     }
 
-    /// Takes the guess at `position` and everything that waits for it off the
-    /// stack: the formula below runs without it, and asks again if it does read
-    /// it.
-    fn drop_guess(&self, position: usize, results: &mut FormulaResults) {
+    /// Takes the formulas from `position` up off the stack, as if they had not
+    /// started.
+    fn drop_from(&self, position: usize, results: &mut FormulaResults) {
         let dropped = results.unfinished.stack.drain(position..);
         for entry in dropped.filter(|entry| entry.is_started) {
             results.visiting.remove(entry.id);

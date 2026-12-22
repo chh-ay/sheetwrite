@@ -122,11 +122,22 @@ pub(super) fn enter_runtime_formula(key: AbsCellKey) {
     });
 }
 
-/// Takes back the last [`enter_runtime_formula`].
+/// Takes back the last [`enter_runtime_formula`], and the loops found through
+/// that formula.
 pub(super) fn leave_runtime_formula() {
-    BACK_EDGES.with(|state| {
-        if let Some(edges) = state.borrow_mut().as_mut() {
-            edges.path.pop();
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        let Some(edges) = state.as_mut() else {
+            return;
+        };
+        let Some(key) = edges.path.pop() else {
+            return;
+        };
+        edges.pending.remove(&key);
+        if let Some(active) = &mut edges.active {
+            if active.members.remove(&key) {
+                active.joined.retain(|&joined| joined != key);
+            }
         }
     });
 }
@@ -403,7 +414,7 @@ impl CellStore {
 
     /// Evaluates `member` once more for [`Self::finish_runtime_formula`] and
     /// keeps its new pulled value. Whether the value moved less than `limits`
-    /// allow; `None` when `member` has no formula.
+    /// allow; `None` when `member` refuted a guess, so its loop is void.
     fn resweep_member(
         &mut self,
         member: AbsCellKey,
@@ -413,6 +424,9 @@ impl CellStore {
     ) -> Option<bool> {
         let id = self.formula_id(member)?;
         let next = self.run_formula(id, affected, results);
+        if !results.unfinished.is_run_complete() {
+            return None;
+        }
         let Some(current) = results.pulled_mut(id) else {
             return Some(true);
         };
@@ -424,7 +438,8 @@ impl CellStore {
     /// Ends the evaluation of `key`. When `key` heads a component that a
     /// back edge found, the component iterates now, before any downstream
     /// reader returns, and the result is the head's settled value.
-    /// Discovery already evaluated each member once. Otherwise `None`.
+    /// Discovery already evaluated each member once. Otherwise `None`, also
+    /// when a member refuted a guess: the loop then has no results.
     pub(super) fn finish_runtime_formula(
         &mut self,
         key: AbsCellKey,
@@ -453,15 +468,34 @@ impl CellStore {
         let mut members: Vec<_> = pending.into_iter().collect();
         sort_cells_row_major(&mut members);
         let limits = self.iteration.as_deref().copied()?;
+        let swept = self.resweep_members(&members, affected, results, limits);
+        if swept.is_none() {
+            let ids = members.iter().filter_map(|&member| self.formula_id(member));
+            ids.for_each(|id| results.unsettle(id));
+            return None;
+        }
+
+        results.pulled(self.formula_id(key)?).cloned()
+    }
+
+    /// Sweeps the pulled `members` of a loop until they converge or the limit
+    /// is spent. `None` when one refuted a guess.
+    fn resweep_members(
+        &mut self,
+        members: &[AbsCellKey],
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+        limits: IterationLimits,
+    ) -> Option<()> {
         for _ in 1..limits.max_iterations {
             let mut converged = true;
-            for &member in &members {
+            for &member in members {
                 converged &= self.resweep_member(member, affected, results, limits)?;
             }
             if converged {
                 break;
             }
         }
-        results.pulled(self.formula_id(key)?).cloned()
+        Some(())
     }
 }

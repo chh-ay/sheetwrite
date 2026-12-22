@@ -236,6 +236,37 @@ fn a_formula_that_waits_does_not_repeat_its_host_calls() {
     assert_eq!(calls.get(), 6);
 }
 
+/// E1 and F1 iterate while A1 waits for D1, and F1 reads A1 only after a few
+/// rounds.
+#[test]
+fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
+    for (first, expected) in [
+        (
+            "=INDIRECT(\"C1\")+INDIRECT(\"D1\")",
+            [100.0, 99.0, 100.0, 200.0],
+        ),
+        ("=INDIRECT(\"D1\")", [99.0, 99.0, 100.0, 199.0]),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(7, 1);
+        assert!(store.set_iterative_calculation(true, 100, 0.001));
+        store.set_number(sheet, 0, 6, 1.0, 0);
+        let formulas = [
+            (0, first),
+            (3, "=INDIRECT(\"E1\")"),
+            (4, "=INDIRECT(\"F1\")+1"),
+            (5, "=IF(E1>5,INDIRECT(\"A1\"),0)+E1"),
+        ];
+        for (column, formula) in formulas {
+            store.set_formula(sheet, 0, column, formula, 0);
+        }
+        store.set_formula(sheet, 0, 2, "=INDIRECT(\"G1\")", 0);
+        store.commit_sources();
+        let shown = formulas.map(|(column, _)| number(&store, sheet, 0, column));
+        assert_eq!(shown, expected, "{first}");
+    }
+}
+
 /// Excel 16's results. Only `J1` is a loop, as OFFSET returns `J1` itself.
 #[test]
 fn offset_does_not_read_the_cell_it_starts_from() {
