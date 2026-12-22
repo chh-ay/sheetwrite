@@ -218,6 +218,50 @@ export function argumentOf(
   return fn.arguments[index];
 }
 
+/** The parts of a call's text: where its parentheses open and close, and the commas between. */
+export interface CallParts {
+  /** UTF-16 offset of each argument's first character, spaces included. */
+  readonly starts: readonly number[];
+  /** UTF-16 offset of the `)`, or of the text's end when it is missing. */
+  readonly end: number;
+}
+
+/**
+ * The parts of the call whose name is token `nameIndex` of `tokens`. Commas
+ * inside a nested call or an array constant belong to it. Null for a name
+ * without parentheses.
+ */
+export function callParts(
+  text: string,
+  tokens: readonly FormulaToken[],
+  nameIndex: number,
+): CallParts | null {
+  const starts: number[] = [];
+  let depth = 0;
+  for (const token of tokens.slice(nameIndex + 1)) {
+    const char = text.charAt(token.from);
+    if (token.kind === "paren" && (char === "(" || char === "{")) {
+      depth += 1;
+      if (depth === 1) starts.push(token.to);
+    } else if (token.kind === "paren") {
+      depth -= 1;
+      if (depth === 0) return { starts, end: token.from };
+    } else if (depth === 1 && char === ",") {
+      starts.push(token.to);
+    }
+  }
+
+  return starts.length === 0 ? null : { starts, end: text.length };
+}
+
+/** The text between a call's commas, spaces included; one empty entry for a call without arguments. */
+export function callArguments(text: string, parts: CallParts): string[] {
+  return parts.starts.map((start, index) => {
+    const next = parts.starts[index + 1];
+    return text.slice(start, next === undefined ? parts.end : next - 1);
+  });
+}
+
 /** The innermost call whose parentheses hold `cursor`. */
 function call_at(
   tokens: readonly RawToken[],
@@ -266,18 +310,6 @@ function completion_order(
       (left.key < right.key ? -1 : left.key > right.key ? 1 : 0),
   );
   return ranked.map(({ item }) => item);
-}
-
-/** Every function, to insert at `cursor`, from A to Z; null until the functions have loaded. */
-export function functionCompletion(
-  functions: readonly FormulaFunctionMetadata[],
-  cursor: number,
-): FormulaCompletion | null {
-  if (functions.length === 0) return null;
-
-  const matches = functions.map(function_item);
-  matches.sort((left, right) => (left.name < right.name ? -1 : 1));
-  return { from: cursor, to: cursor, matches };
 }
 
 function function_item(fn: FormulaFunctionMetadata): FormulaCompletionItem {

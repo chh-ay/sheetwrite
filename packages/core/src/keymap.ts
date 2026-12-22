@@ -30,6 +30,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<KeyboardAction, readonly KeyShort
   clearContents: [{ key: "Delete" }],
   // Excel opens the note editor with Shift+F2.
   editNote: ["Shift+F2"],
+  // Excel's Insert Function, also while a formula is edited.
+  insertFunction: ["Shift+F3"],
   // Excel's formatting keys; Ctrl+2, Ctrl+3 and Ctrl+4 are its second keys for the first three.
   bold: ["Mod+B", "Mod+2"],
   italic: ["Mod+I", "Mod+3"],
