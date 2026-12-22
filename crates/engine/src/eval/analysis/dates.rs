@@ -1,6 +1,6 @@
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 
-use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};
+use super::super::date::{date_parts, date_serial, iso_week_number, workdays_arg, YearMonthDay};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
@@ -91,18 +91,26 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<i64>
         Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => {
             require_arity(values, 2, 4)?;
             let start = serial_arg(values, 0)?;
+            let moved = if function == Function::WORKDAY_INTL {
+                Some(workdays_arg(values)?)
+            } else {
+                None
+            };
+            if moved == Some(0) {
+                return Ok(start);
+            }
+
             let weekend = weekend_mask(values)?;
             let holidays = holidays(values, &weekend)?;
-            if function == Function::NETWORKDAYS_INTL {
+            if let Some(offset) = moved {
+                workday_offset(start, offset, &weekend, &holidays)
+            } else {
                 let end = serial_arg(values, 1)?;
                 if start <= end {
                     Ok(workday_count(start, end, &weekend, &holidays))
                 } else {
                     Ok(-workday_count(end, start, &weekend, &holidays))
                 }
-            } else {
-                let offset = integer_arg(values, 1, None)?;
-                workday_offset(start, offset, &weekend, &holidays)
             }
         }
     }

@@ -697,17 +697,27 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     Ok(sorted)
 }
 
+/// The days that WORKDAY and WORKDAY.INTL move. Unlike the months of EDATE they
+/// round down, so -0.5 is one workday back.
+pub(super) fn workdays_arg(values: &FuncAccumulator) -> Result<i64, FormulaError> {
+    let days = number_arg(values, 1, None)?.floor();
+    if days.abs() > MAX_DATE_SCAN as f64 {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(days as i64)
+}
+
 fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
     let current = serial_date_arg(values, 0)?;
-    let days = integer_arg(values, 1, None)?;
-    let mut holidays = holiday_serials(values, 2)?;
+    let days = workdays_arg(values)?;
+    // Excel reads no holidays then: `=WORKDAY(45000,0,"x")` is 45000.
     if days == 0 {
         return Ok(current as f64);
     }
-    if days.unsigned_abs() > MAX_DATE_SCAN as u64 {
-        return Err(FormulaError::Num);
-    }
+
+    let mut holidays = holiday_serials(values, 2)?;
     // Count whole weeks and holidays instead of visiting every calendar day.
     let mut retained = 0;
     for index in 0..holidays.len() {
