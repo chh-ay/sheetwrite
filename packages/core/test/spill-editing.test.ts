@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { DocumentController } from "../src/document-controller.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
-import type { CellScalar, CommitReason, DocumentOp, Range } from "../src/types.js";
+import type { CellScalar, CommitReason, DocumentOp, Range, WorkbookTable } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -35,6 +35,19 @@ const cleared: CellScalar[][] = [
   [null, null],
   [null, null],
 ];
+const blocked_by_table: CellScalar[][] = [["#SPILL!", null], ...cleared.slice(1)];
+/** A table without a header row, so that its cells may all be empty. */
+const table = (cells: Range): WorkbookTable => ({
+  id: "t",
+  name: "T",
+  range: cells,
+  headerRow: false,
+  totalsRow: false,
+  columns: Array.from({ length: cells.end.col - cells.start.col + 1 }, (_, index) => ({
+    id: `c${index}`,
+    name: `Column${index + 1}`,
+  })),
+});
 
 interface EditingCase {
   name: string;
@@ -46,6 +59,16 @@ interface EditingCase {
 }
 
 const cases: EditingCase[] = [
+  {
+    name: "a table over empty spill children blocks the anchor",
+    patches: [{ op: "addTable", table: table(range(3, 4, 2, 2)) }],
+    expected: blocked_by_table,
+  },
+  {
+    name: "a table over the anchor alone blocks it",
+    patches: [{ op: "addTable", table: table(range(0, 1, 0, 1)) }],
+    expected: blocked_by_table,
+  },
   {
     name: "typing into a spill child keeps the value and blocks the anchor",
     patches: [{ op: "set", addr: address(2), value: { kind: "literal", value: 99 } }],
@@ -304,6 +327,34 @@ describe("spill editing and command history", () => {
     controller.undo();
     expect(projection(store)).toEqual(blocked);
     controller.redo();
+    expect(projection(store)).toEqual(original);
+  });
+
+  // Recorded from Excel 16.0.20625.
+  it("a formula in a table calculates one cell, and spills once the table is off it", () => {
+    const { store } = setup();
+    const formula = (src: string): DocumentOp => ({
+      op: "set",
+      addr: address(1),
+      value: { kind: "formula", src },
+    });
+    store.applyTransaction({
+      patches: [formula("=SEQUENCE(1)"), { op: "addTable", table: table(range(1, 3, 0, 1)) }],
+    });
+    expect(store.getCell(address(1)).resolved).toBe(1);
+
+    store.applyTransaction({ patches: [formula(sequence)] });
+    expect(projection(store)).toEqual(blocked_by_table);
+    const reopened = SheetwriteStore.fromSnapshot(store.exportSnapshot());
+    cleanups.push(() => reopened.dispose());
+    expect(projection(reopened)).toEqual(blocked_by_table);
+
+    const { range: smaller, columns } = table(range(1, 3, 0, 0));
+    store.applyTransaction({
+      patches: [
+        { op: "updateTable", sheet: "s1", tableId: "t", patch: { range: smaller, columns } },
+      ],
+    });
     expect(projection(store)).toEqual(original);
   });
 

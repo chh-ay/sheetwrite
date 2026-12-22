@@ -804,7 +804,16 @@ impl CellStore {
             results.pull(id, Value::Error(FormulaError::Num));
             return Vec::new();
         };
+
+        let in_table = self.bindings.tables.block_spill(sheet, range);
         let data = &mut self.sheets[sheet];
+        if in_table {
+            data.spill.register_attempt(range);
+            data.spill.compact(&mut data.cells);
+            results.pull(id, Value::Error(FormulaError::Spill));
+            return Vec::new();
+        }
+
         if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
             results.pull(id, Value::Error(error));
             return Vec::new();
