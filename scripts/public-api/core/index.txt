@@ -245,10 +245,9 @@ interface CellGradientStop
 interface CellHyperlink
   export interface CellHyperlink {
     id: string;
-    range: Range;
+    ranges: Range[];
     target: HyperlinkTarget;
     display?: string;
-    style?: CellStyle;
   }
 
 interface CellInputSnapshot
@@ -2402,6 +2401,9 @@ type HyperlinkTarget
     | {
     kind: "internal";
     range: Range
+  }
+    | {
+    kind: "broken"
   };
 
 variable ICON_NAMES
@@ -3445,7 +3447,7 @@ interface PresenceOverlay
 interface ProtectedRange
   export interface ProtectedRange {
     id: string;
-    range: Range;
+    ranges: Range[];
     label?: string;
     permissionKey?: string;
   }
