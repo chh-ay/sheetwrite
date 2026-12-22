@@ -246,6 +246,7 @@ import type {
   SheetSplit,
   SheetVisibility,
   SortKey,
+  Workbook,
   WorkbookSnapshot,
 } from "./types/document.js";
 import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
@@ -731,7 +732,19 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
     );
   }
 
-  return new GridImpl(host, opts);
+  const { workbook } = opts;
+  return isStore(workbook)
+    ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
+    : new GridImpl(host, { ...opts, workbook });
+}
+
+export function isStore(workbook: Workbook | Store): workbook is Store {
+  return "getWorkbook" in workbook;
+}
+
+/** Options once the store, when the caller gave one, is apart from its workbook. */
+interface GridImplOptions extends GridOptions {
+  workbook: Workbook;
 }
 
 /** One chunked auto-fit run; its scope cancels the pending frame when it closes. */
@@ -1034,7 +1047,7 @@ export class GridImpl implements Grid {
 
   constructor(
     host: HTMLElement,
-    opts: GridOptions,
+    opts: GridImplOptions,
     store?: Store,
     ownsStore = store === undefined,
   ) {

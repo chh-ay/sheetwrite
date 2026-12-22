@@ -17,15 +17,15 @@ export function invalidOption(
   );
 }
 
-function too_large(limit: keyof CsvLimits, value: number, cell: string, hint: string) {
+function too_large(resource: keyof CsvLimits, limit: number, cell: string, hint: string) {
   return new SheetwriteError(
     "resource-limit",
     "csv-import",
     errorMessage(
       "csv-too-large",
-      `Sheetwrite: the CSV file passes \`limits.${limit}\` (${value}) at ${cell}. ${hint}`,
+      `Sheetwrite: the CSV file passes \`limits.${resource}\` (${limit}) at ${cell}. ${hint}`,
     ),
-    { context: { limit, value, at: cell } },
+    { context: { resource, limit, at: cell } },
   );
 }
 
@@ -56,7 +56,7 @@ function read_failure(text: string, limits: CsvLimits): SheetwriteError {
           "csv-too-many-cells",
           `Sheetwrite: the CSV file has more than \`limits.maxCells\` (${limits.maxCells}) cells. ${raise}`,
         ),
-        { context: { limit: "maxCells", value: limits.maxCells } },
+        { context: { resource: "maxCells", limit: limits.maxCells } },
       );
     default:
       return new SheetwriteError(

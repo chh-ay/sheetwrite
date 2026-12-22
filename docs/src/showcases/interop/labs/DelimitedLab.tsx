@@ -122,10 +122,10 @@ export function DelimitedLab() {
       <LabAnswer
         answer={
           <>
-            Yes. Text that starts with <code>=</code>, <code>+</code>, <code>-</code>,{" "}
-            <code>@</code>, a tab or a return is exported with a leading apostrophe, so a
+            Yes. With <code>escapeFormulas</code>, text that starts with <code>=</code>,{" "}
+            <code>+</code>, <code>-</code> or <code>@</code> gets a leading apostrophe, so a
             spreadsheet app shows it as text instead of running it. Numbers, including negative
-            ones, are exported unchanged.
+            ones, stay as they are.
           </>
         }
         figure={
@@ -235,10 +235,10 @@ export function DelimitedLab() {
         </section>
         <section aria-labelledby="delimited-in" class="sw-delimited-pane">
           <h4 class="sw-lab-subhead" id="delimited-in">
-            In: CSV into the grid
+            In: CSV or TSV into the grid
           </h4>
           <label class="sw-delimited-input">
-            <span>CSV with a header row</span>
+            <span>CSV or TSV with a header row</span>
             <textarea
               data-testid="interop-csv-input"
               onInput={(event) => set_paste_text(event.currentTarget.value)}

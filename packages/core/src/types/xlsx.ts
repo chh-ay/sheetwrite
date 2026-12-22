@@ -70,9 +70,8 @@ export interface XlsxTableExportBackend {
 }
 
 /**
- * Pluggable table import backend. Parses raw `.xlsx` bytes into the same
- * `ColumnarData` shape `fromCsv` returns, so your import code can stay
- * format-agnostic.
+ * Pluggable table import backend. Parses raw `.xlsx` bytes into
+ * `ColumnarData`, the form in which a new store or grid takes its cells.
  */
 export interface XlsxTableImportBackend {
   /** Short backend name; failures carry it in their `context.backend`. */

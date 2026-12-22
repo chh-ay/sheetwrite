@@ -20,6 +20,7 @@ import {
   NumberReader,
 } from "./csv-numbers.js";
 import { namesCells, writeProblems } from "./csv-problems.js";
+import { csvBytes } from "./csv-source.js";
 
 const CHUNK_BYTES = 64 * 1024;
 /** Cells written between two looks at the chunk's size. */
@@ -276,8 +277,8 @@ export function exportCsv(store: Store, options: CsvWriteOptions = {}): CsvExpor
     async text() {
       const decoder = new TextDecoder(options.encoding ?? "utf-8");
       const parts: string[] = [];
-      for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
-        parts.push(decoder.decode(chunk, { stream: true }));
+      for await (const piece of csvBytes(stream).pieces) {
+        parts.push(decoder.decode(piece, { stream: true }));
       }
       parts.push(decoder.decode());
       return parts.join("");

@@ -1133,8 +1133,13 @@ export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
  * @see GridConfig
  */
 export interface GridOptions {
-  /** Live workbook schema adopted by the store and updated by document operations. */
-  workbook: Workbook;
+  /**
+   * The workbook to show: its schema, or a store, such as the one `openCsv`
+   * returns. The grid makes its own store for a schema, which it adopts and
+   * updates. A store stays yours: `data` and `datasourceStorage` don't apply,
+   * and you call its `dispose()` after the grid's `destroy()`.
+   */
+  workbook: Workbook | Store;
   /** Eager column-major values loaded into `workbook.activeSheet`; use instead of `datasource`. */
   data?: ColumnarData;
   /** Lazy row provider requested for visible windows; use instead of eager `data`. */

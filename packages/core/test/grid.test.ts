@@ -1018,7 +1018,7 @@ describe("Grid.setMinColumns", () => {
   it("fills the host width with empty columns only for a spreadsheet", () => {
     const column_count = (options: Partial<GridOptions>) => {
       const host = mountHost();
-      const grid = new GridImpl(host, { workbook: makeWorkbook(5), ...options });
+      const grid = new GridImpl(host, { ...options, workbook: makeWorkbook(5) });
       const count = host.querySelector('[role="grid"]')?.getAttribute("aria-colcount");
       grid.destroy();
       return count;

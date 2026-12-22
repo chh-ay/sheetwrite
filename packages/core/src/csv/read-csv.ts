@@ -2,7 +2,6 @@ import type { CsvImport, CsvSheet } from "@sheetwrite/wasm";
 
 import { colToA1 } from "../a1.js";
 import { DEFAULT_COL_WIDTH } from "../column-width.js";
-import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "../document-protocol.js";
 import {
   engineFailedError,
   engineGeneration,
@@ -283,16 +282,18 @@ export async function previewCsv(
     throw invalidOption("csv-import", "rows", "must be a whole number from 1");
   }
   return with_file(source, options, most, (file) => {
-    using sheet = file.sheet;
-    const { report, problems } = describe(sheet, options, sheet_name(source));
-    return { ...report, rows: first_rows(sheet, most), isWhole: file.isWhole, problems };
+    const { sheet, isWhole } = file;
+    try {
+      const { report, problems } = describe(sheet, options, sheet_name(source));
+      return { ...report, rows: first_rows(sheet, most), isWhole, problems };
+    } finally {
+      sheet.free();
+    }
   });
 }
 
 function create_store(sheet: CsvSheet, name: string, options: CsvOpenOptions): SheetwriteStore {
   const [rows = 0, columns = 0] = sheet.size();
-  const row_count = Math.max(1, rows);
-  const column_count = Math.max(1, columns);
   return new SheetwriteStore(
     {
       activeSheet: SHEET_ID,
@@ -300,8 +301,9 @@ function create_store(sheet: CsvSheet, name: string, options: CsvOpenOptions): S
         {
           id: SHEET_ID,
           name,
-          rowCount: row_count,
-          columns: Array.from({ length: column_count }, (_, index) => ({
+          // A sheet has at least one cell.
+          rowCount: Math.max(1, rows),
+          columns: Array.from({ length: Math.max(1, columns) }, (_, index) => ({
             key: colToA1(index),
             header: colToA1(index),
             width: DEFAULT_COL_WIDTH,
@@ -312,17 +314,7 @@ function create_store(sheet: CsvSheet, name: string, options: CsvOpenOptions): S
       ],
     },
     undefined,
-    {
-      ...options.store,
-      snapshotResourceLimits: {
-        // `limits.maxCells` has already bounded the file.
-        maxDenseCells: Math.max(
-          DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxDenseCells,
-          row_count * column_count,
-        ),
-        ...options.store?.snapshotResourceLimits,
-      },
-    },
+    options.store,
   );
 }
 
@@ -340,7 +332,7 @@ function create_store(sheet: CsvSheet, name: string, options: CsvOpenOptions): S
  *   await initSheetwrite();
  *   const { workbook, problems } = await openCsv(file);
  *   for (const problem of problems) console.warn(problem.at, problem.message);
- *   return createGrid(container, { workbook: workbook.getWorkbook(), store: workbook });
+ *   return createGrid(container, { workbook });
  * }
  * ```
  * @param source - The file, its bytes, a stream or its text.

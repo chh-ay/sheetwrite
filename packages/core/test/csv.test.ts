@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import { openCsv, previewCsv } from "../src/csv/read-csv.js";
 import { exportCsv } from "../src/csv/write-csv.js";
 import { releaseEngineMemory } from "../src/engine-memory.js";
-import { initSheetwrite } from "../src/grid.js";
+import { createGrid, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
+import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellScalar, CsvReadOptions, CsvWriteOptions, DocumentOp } from "../src/types.js";
 
 beforeAll(() => initSheetwrite());
@@ -125,7 +126,7 @@ describe("openCsv", () => {
     const failure = openCsv("a\nb\nc\n", { limits: { maxRows: 2 } });
     await expect(failure).rejects.toMatchObject({
       code: "resource-limit",
-      context: { limit: "maxRows", value: 2, at: "A3" },
+      context: { resource: "maxRows", limit: 2, at: "A3" },
     });
   });
 
@@ -151,6 +152,52 @@ describe("openCsv", () => {
     await expect(opening).rejects.toThrow("stopped");
     expect(is_canceled).toBe(true);
     await releaseEngineMemory();
+  });
+});
+
+describe("a grid of an opened file", () => {
+  it("shows the file's cells and leaves the workbook to its owner", async () => {
+    const restore = installCanvasTestStubs();
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      const { workbook } = await openCsv("name,n\nAda,1\n");
+      using store = workbook;
+      const grid = createGrid(host, { workbook });
+      expect(grid.store.getCell({ sheet: "sheet-1", row: 1, col: 0 }).resolved).toBe("Ada");
+      grid.destroy();
+      expect(values(store)[1]).toEqual(["Ada", 1]);
+    } finally {
+      host.remove();
+      restore();
+    }
+  });
+
+  it("downloads column names only where the grid shows them", async () => {
+    const restore = installCanvasTestStubs();
+    const files: Blob[] = [];
+    const create = spyOn(URL, "createObjectURL").mockImplementation((file) => {
+      files.push(file as Blob);
+      return "blob:test";
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      using store = store_of([["Ada", 1]]);
+      for (const presentation of ["data-grid", "spreadsheet"] as const) {
+        const grid = createGrid(host, { workbook: store, presentation });
+        await grid.exportCsv("people.csv");
+        grid.destroy();
+      }
+      const texts = await Promise.all(
+        files.map(async (file) => (await file.text()).replace("\ufeff", "")),
+      );
+      expect(texts).toEqual(["Column 0,Column 1\r\nAda,1\r\n", "Ada,1\r\n"]);
+    } finally {
+      create.mockRestore();
+      host.remove();
+      restore();
+    }
   });
 });
 
@@ -248,6 +295,18 @@ describe("exportCsv", () => {
     expect(await file.text()).toBe("name,n\r\nb,2\r\na,1\r\n");
     expect(await file.report).toMatchObject({ rows: 3, leftOut: { rows: 1, columns: 0 } });
     expect(await exportCsv(store, { rows: "all" }).text()).toContain("hidden,9");
+  });
+
+  it("gives its text where streams cannot be iterated, as in Safari 18", async () => {
+    using store = store_of([["é", 1]]);
+    const prototype = ReadableStream.prototype;
+    const iterate = Object.getOwnPropertyDescriptor(prototype, Symbol.asyncIterator)!;
+    Reflect.deleteProperty(prototype, Symbol.asyncIterator);
+    try {
+      expect(await exportCsv(store).text()).toBe("é,1\r\n");
+    } finally {
+      Object.defineProperty(prototype, Symbol.asyncIterator, iterate);
+    }
   });
 
   it("names the cell of text that starts like a formula, not its place in the file", async () => {

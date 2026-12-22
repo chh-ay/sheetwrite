@@ -48,12 +48,13 @@ import {
   DEFAULT_THEME,
   type DocumentOp,
   type ExternalLink,
-  fromCsv,
+  exportCsv,
   type Grid,
   type GridCommandStateChangeEvent,
   type GridOptions,
   initSheetwrite,
   MemoryPersistenceAdapter,
+  openCsv,
   type PackedCellBlock,
   type Range,
   type RowBridgeProjection,
@@ -105,8 +106,6 @@ const DOCUMENT_ID = "core-paths-bench";
 const EMPTY_ROW: Record<string, CellScalar> = {};
 /** Cells touched by one measured `setBlock`; also its encoded-operation ceiling. */
 const BLOCK_ENCODED_BYTES = 256 * 1024 * 1024;
-/** Aggregate parser ceilings, raised because the default `maxCells` is 1M. */
-const CSV_RESOURCE_LIMITS = { maxCells: 64 * 1024 * 1024 } as const;
 const SPARSE_COLUMNS = 10;
 const SPARSE_ROW_STRIDE = 10;
 const SPARSE_RANGE_START_ROW = 1_000;
@@ -1343,45 +1342,35 @@ function build_csv_text(rows: number, columns: number): string {
   return lines.join("\n");
 }
 
-function import_csv_text(scale: CorePathScale, plan: SamplePlan): CorePathScenarioResult {
+async function import_csv_text(
+  scale: CorePathScale,
+  plan: SamplePlan,
+): Promise<CorePathScenarioResult> {
   const text = build_csv_text(scale.csvRows, scale.csvColumns);
-  const columns: Column[] = Array.from({ length: scale.csvColumns }, (_, index) => ({
-    key: column_key(index),
-    header: `Header ${index + 1}`,
-    width: 120,
-    type: index % 2 === 0 ? "number" : "text",
-  }));
-  const options = { resourceLimits: CSV_RESOURCE_LIMITS };
-  let last: ColumnarData | undefined;
-  const samples_ms = collect(
-    () => {
-      last = fromCsv(text, columns, options);
-    },
-    { warmup: plan.warmup, iters: plan.iters, gcBetween: plan.gcBetween },
-  );
+  const samples_ms: number[] = [];
+  for (let iteration = 0; iteration < plan.warmup + plan.iters; iteration += 1) {
+    if (plan.gcBetween) forceGc();
+    const started = now();
+    const { workbook, csv } = await openCsv(text);
+    const elapsed = now() - started;
+    if (iteration >= plan.warmup) samples_ms.push(elapsed);
 
-  const data = require_value(last, "csv import timed no result");
-  if (data.rowCount !== scale.csvRows) {
-    fail(`csv import produced ${data.rowCount} rows, expected ${scale.csvRows}`);
-  }
-  // Every row and column is compared against the generator formula, so a wrong
-  // parse, a shifted column, or a lost row fails instead of reporting a number.
-  for (let col = 0; col < columns.length; col += 1) {
-    const column = require_value(columns[col], `csv import lost column ${col}`);
-    const source = require_value(data.columns[column.key], `csv import lost column ${column.key}`);
-    const expected_column = col % 2 === 0;
-    for (let row = 0; row < scale.csvRows; row += 1) {
-      const expected = expected_column ? row * scale.csvColumns + col : `row-${row}-c${col}`;
-      if (source[row] !== expected) {
-        fail(
-          `csv import cell ${row}:${col} is ${String(source[row])}, expected ${String(expected)}`,
-        );
-      }
+    if (iteration === plan.warmup + plan.iters - 1) {
+      csv.columns.forEach((column, index) => {
+        const expected = index % 2 === 0 ? "number" : "text";
+        if (column.type !== expected || column.others !== 0) {
+          fail(`csv import read column ${index} as ${column.type}, expected ${expected}`);
+        }
+      });
+      // A wrong value, a shifted column or a lost row changes the exported text.
+      const written = await exportCsv(workbook, { lineEnd: "lf" }).text();
+      if (written !== `${text}\n`) fail("the imported cells do not export as the source text");
     }
+    workbook.dispose();
   }
   return scenario_result(
     "csv-import",
-    `one fromCsv import of ${scale.csvRows.toLocaleString("en-US")} rows by ${scale.csvColumns} columns`,
+    `one openCsv import of ${scale.csvRows.toLocaleString("en-US")} rows by ${scale.csvColumns} columns into a workbook`,
     samples_ms,
     {
       importedRows: scale.csvRows,
@@ -1389,7 +1378,7 @@ function import_csv_text(scale: CorePathScale, plan: SamplePlan): CorePathScenar
       verifiedCells: scale.csvRows * scale.csvColumns,
       inputChars: text.length,
     },
-    "row count matches and every imported cell equals the source value for its row and column, including declared number/text types",
+    "every column has the type of its source values, and exporting the workbook gives the source text back",
   );
 }
 
