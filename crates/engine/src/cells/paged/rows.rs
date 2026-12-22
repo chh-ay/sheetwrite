@@ -6,6 +6,7 @@ mod tests;
 use crate::sorting::{key96, sort_by_key96};
 
 use super::{CleanPage, Directory, PagedStorage, BITS_PER_WORD, FREE_SLOT};
+use crate::graph::DirtyRect;
 use crate::slab_id::SlabId;
 
 /// An edit maps the retained suffix `from..old_rows` to `to..new_rows`.
@@ -244,6 +245,29 @@ impl PagedStorage {
             self.store_moved_page(column, page, &scratch);
         }
         self.move_dirty_rows(movement);
+    }
+
+    pub(in crate::cells) fn can_dirty_rects(&self, rects: &[DirtyRect]) -> bool {
+        if self.local {
+            return true;
+        }
+
+        // The rectangles fit while their clean cells number at most the slots
+        // left; the scan stops at the first one past them.
+        let room = self.max_dirty_cells.saturating_sub(self.dirty_cells());
+        rects
+            .iter()
+            .enumerate()
+            .flat_map(|(index, rect)| {
+                (rect.col_start..=rect.col_end)
+                    .flat_map(|column| {
+                        (rect.row_start..=rect.row_end).map(move |row| (row, column))
+                    })
+                    .filter(move |&cell| !rects[..index].iter().any(|seen| seen.contains(cell)))
+            })
+            .filter(|&(row, column)| !self.is_dirty(row as usize, column as usize))
+            .nth(room)
+            .is_none()
     }
 
     pub(in crate::cells) fn unload(&mut self, row: usize, column: usize) {
