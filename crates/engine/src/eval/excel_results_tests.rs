@@ -870,7 +870,7 @@ fn information_functions() {
         ("=HYPERLINK(1/0,\"Docs\")", "#DIV/0!"),
         ("=HYPERLINK()", "#VALUE!"),
         ("=HYPERLINK(\"https://example.com\",Data!D1)", "5"),
-        ("=CELL(\"address\",Data!B3)", "'Data'!$B$3"),
+        ("=CELL(\"address\",Data!B3)", "Data!$B$3"),
         ("=CELL(\"Address\",B3)", "$B$3"),
         ("=CELL(\"type\",Data!D2)", "l"),
         ("=CELL(\"type\",Data!D1)", "v"),
