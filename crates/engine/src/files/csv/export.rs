@@ -9,7 +9,9 @@ use crate::query::find::formats::{FindFormats, FormattedText};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
+use crate::types::{
+    FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Values {
@@ -26,6 +28,34 @@ pub(crate) struct ExportOptions {
     /// Puts `'` before text that a spreadsheet may run as a formula.
     pub(crate) escape_formulas: bool,
     pub(crate) columns: Vec<u32>,
+}
+
+/// Rows and columns up to the last cell with a value.
+pub(crate) fn used_size(
+    store: &CellStore,
+    sheet: SheetHandle,
+    columns: &[u32],
+    rows: Option<&[u32]>,
+) -> (usize, usize) {
+    let Some(data) = store.sheets.get(sheet.index()) else {
+        return (0, 0);
+    };
+    let row_at = |index: usize| rows.map_or(index, |order| order[index] as usize);
+    let has_value = |index: usize, column: u32| {
+        let (row, column) = (row_at(index), column as usize);
+        data.cells.contains_cell(row, column)
+            && data.cells.kind_at(data.cells.index(row, column)) != KIND_EMPTY
+    };
+    let row_count = rows.map_or(data.cells.row_count(), <[u32]>::len);
+    let used_rows = (0..row_count)
+        .rev()
+        .find(|&index| columns.iter().any(|&column| has_value(index, column)))
+        .map_or(0, |last| last + 1);
+    let used_columns = columns
+        .iter()
+        .rposition(|&column| (0..used_rows).any(|index| has_value(index, column)))
+        .map_or(0, |last| last + 1);
+    (used_rows, used_columns)
 }
 
 pub(crate) struct Export {
@@ -175,25 +205,21 @@ impl Export {
             self.formula_like.add(self.place);
         }
         self.place.column += 1;
-        let quotes = if self.options.values == Values::Shown {
-            Quotes::WhereNeeded
-        } else {
-            self.quotes_for(text)
-        };
         if is_formula_like && self.options.escape_formulas {
+            // Text after `'` never reads as anything else.
             self.text.clear();
             self.text.push('\'');
             self.text.push_str(text);
-            self.writer.field(&self.text, quotes);
+            self.writer.field(&self.text, Quotes::WhereNeeded);
         } else {
-            self.writer.field(text, quotes);
+            self.writer.field(text, self.quotes_for(text));
         }
     }
 
     fn quotes_for(&self, text: &str) -> Quotes {
-        let is_text = !text.is_empty()
+        let reads_as_text = !text.is_empty()
             && convert(text, Convert::Excel, &self.conventions) == FieldValue::Text;
-        if is_text {
+        if reads_as_text || self.options.values == Values::Shown {
             Quotes::WhereNeeded
         } else {
             Quotes::Always

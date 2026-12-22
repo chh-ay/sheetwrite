@@ -4,7 +4,6 @@
 
 use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
 use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
-use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{StringStorage, NO_STRING};
 
@@ -128,41 +127,22 @@ impl SheetLoad {
         Ok(())
     }
 
-    /// `sheet` is live and holds nothing yet.
-    pub(crate) fn attach(
-        mut self,
-        store: &mut CellStore,
-        sheet: SheetHandle,
-        styles: StyleIds<'_>,
-    ) -> Result<(), LoadRefusal> {
-        let size = self.rows.saturating_mul(self.columns);
-        let is_dense =
-            matches!(self.cells, Cells::Staged(_)) && store.dense_cells_fit(Some(sheet), size);
-        if !is_dense {
-            if !store.local_paged_cells_fit(Some(sheet), size) {
-                return Err(LoadRefusal::TooManyCells);
+    /// `sheet` holds nothing yet and is at least as large as the load.
+    pub(crate) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: StyleIds<'_>) {
+        let target = &mut store.sheets[sheet].cells;
+        match self.cells {
+            Cells::Staged(blocks) => write_blocks(target, blocks),
+            Cells::Paged(mut cells) => {
+                cells.grow_local(target.n_cols(), target.row_count());
+                *target = cells;
             }
-            self.move_to_pages()?;
         }
-        let mut cells = match self.cells {
-            Cells::Paged(cells) => cells,
-            Cells::Staged(blocks) => {
-                let mut cells = CellStorage::try_new(self.columns, self.rows)
-                    .map_err(|_message| LoadRefusal::OutOfMemory)?;
-                write_blocks(&mut cells, blocks);
-                cells
-            }
-        };
-
-        let texts = store.strings.adopt(self.strings);
-        if let Some(texts) = texts {
-            cells.remap_string_ids(&texts);
+        if let Some(texts) = store.strings.adopt(self.strings) {
+            target.remap_string_ids(&texts);
         }
         if styles.iter().enumerate().any(|(own, &id)| own as u32 != id) {
-            cells.remap_styles(styles);
+            target.remap_styles(styles);
         }
-        store.sheets[sheet] = SheetData::with_cells(cells);
-        Ok(())
     }
 }
 

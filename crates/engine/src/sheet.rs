@@ -60,7 +60,7 @@ impl SheetData {
         Ok(Self::with_cells(CellStorage::new_paged(shape)?))
     }
 
-    pub(crate) fn with_cells(cells: CellStorage) -> Self {
+    fn with_cells(cells: CellStorage) -> Self {
         Self {
             cells,
             formulas: SheetFormulas::default(),

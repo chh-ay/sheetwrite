@@ -58,9 +58,10 @@ fn read(bytes: &[u8], options: ImportOptions) -> LoadedFile {
 
 /// Attaches `import` to a new sheet of `store`, each format as its own style.
 fn attach(store: &mut CellStore, file: LoadedFile) -> SheetHandle {
-    let sheet = store.try_add_sheet(0, 0).expect("an empty sheet");
+    let (rows, columns) = file.size();
+    let sheet = store.try_add_sheet(columns, rows).expect("the cells fit");
     let styles: Vec<u32> = (0..EntryFormat::ALL.len() as u32).collect();
-    file.attach(store, sheet, &styles).expect("the cells fit");
+    file.attach(store, sheet, &styles);
     store.commit_sources();
     sheet
 }

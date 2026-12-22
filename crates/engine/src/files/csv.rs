@@ -290,9 +290,9 @@ impl CsvSheet {
         numbers
     }
 
-    /// What the file had that a reader should know: invalid characters,
-    /// text after a closing quote, a quote never closed and rows of another
-    /// length, each as `[count, places, row, column, …]`.
+    /// Invalid characters, text after a closing quote, a quote never closed,
+    /// rows of another length and texts longer than Excel's cells, each as
+    /// `[count, places, row, column, …]`.
     pub fn problems(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
         let none = Occurrences::default();
@@ -300,6 +300,7 @@ impl CsvSheet {
             let found = self.file.problems().map_or(&none, |all| all.of(kind));
             push_occurrences(&mut numbers, found);
         }
+        push_occurrences(&mut numbers, self.file.long_texts());
         numbers
     }
 
@@ -332,19 +333,36 @@ impl CsvSheet {
         self.file.used_formats()
     }
 
-    /// Gives the cells to `sheet` of `store`, which holds nothing yet.
-    /// `styles` has the style of each of `formats`. Throws as `push`, for
-    /// `cells` and `memory`.
+    /// Gives the cells to `sheet` of `store`, which holds nothing yet and is
+    /// at least as large as `size`. `styles` has the style of each of
+    /// `formats`.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: the copy of the array is Rust's"
     )]
-    pub fn attach(self, store: &mut CellStore, sheet: u32, styles: Vec<u32>) -> Result<(), String> {
-        let handle = SheetHandle::from_raw(sheet);
+    pub fn attach(self, store: &mut CellStore, sheet: u32, styles: Vec<u32>) {
         self.file
-            .attach(store, handle, &styles)
-            .map_err(refusal_text)
+            .attach(store, SheetHandle::from_raw(sheet), &styles);
     }
+}
+
+/// `[rows, columns]` up to the last cell with a value, of `columns` of
+/// `sheet` in the order of `rows`, or of every row without it.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a WebAssembly export: the copy of the array is Rust's"
+)]
+#[wasm_bindgen(js_name = csvUsedSize)]
+#[must_use]
+pub fn csv_used_size(
+    store: &CellStore,
+    sheet: u32,
+    columns: &[u32],
+    rows: Option<Vec<u32>>,
+) -> Vec<u32> {
+    let handle = SheetHandle::from_raw(sheet);
+    let (used_rows, used_columns) = export::used_size(store, handle, columns, rows.as_deref());
+    vec![used_rows as u32, used_columns as u32]
 }
 
 /// Rows of a sheet on their way into a file.

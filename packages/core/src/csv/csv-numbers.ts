@@ -1,0 +1,80 @@
+// The numbers that the engine's CSV exports use for settings and answers, by
+// position in these lists.
+
+import type { CsvColumnType, CsvEncoding, CsvReport } from "../types/csv.js";
+
+export const ENCODINGS: readonly CsvEncoding[] = ["utf-8", "utf-16le", "utf-16be", "windows-1252"];
+
+export const DELIMITER_SOURCES: readonly CsvReport["delimiterFrom"][] = [
+  "given",
+  "sep-line",
+  "consistent",
+  "guessed",
+  "none",
+];
+
+export const ENCODING_SOURCES: readonly CsvReport["encodingFrom"][] = [
+  "given",
+  "byte-order-mark",
+  "bytes",
+  "guessed",
+];
+
+export const COLUMN_REQUESTS: readonly (CsvColumnType | "auto" | "skip")[] = [
+  "auto",
+  "text",
+  "number",
+  "date",
+  "boolean",
+  "skip",
+];
+
+/** What the engine's writer needs to know, in its own numbers. */
+export interface CsvExportSettings {
+  /** An ASCII code. */
+  readonly delimiter: number;
+  /** A place in {@link ENCODINGS}. */
+  readonly encoding: number;
+  readonly hasLineFeedOnly: boolean;
+  readonly hasMark: boolean;
+  /** 0 for exact values, 1 for the text the cells show, 2 for formulas. */
+  readonly values: number;
+  readonly escapeFormulas: boolean;
+}
+
+/** Places of one problem: how many, and the first few. */
+export interface Occurrences {
+  readonly count: number;
+  readonly places: readonly { readonly row: number; readonly column: number }[];
+}
+
+/** Reads the engine's packed answers from front to back. */
+export class NumberReader {
+  private at = 0;
+
+  constructor(private readonly numbers: Uint32Array) {}
+
+  get isAtEnd(): boolean {
+    return this.at >= this.numbers.length;
+  }
+
+  next(): number {
+    return this.numbers[this.at++] ?? 0;
+  }
+
+  occurrences(): Occurrences {
+    const count = this.next();
+    const places = Array.from({ length: this.next() }, () => ({
+      row: this.next(),
+      column: this.next(),
+    }));
+    return { count, places };
+  }
+}
+
+/** The ASCII code of a delimiter, or `undefined` when `delimiter` can't separate fields. */
+export function delimiterCode(delimiter: string): number | undefined {
+  const code = delimiter.charCodeAt(0);
+  const separates = delimiter.length === 1 && code > 0 && code < 0x80;
+  return separates && !'"\r\n'.includes(delimiter) ? code : undefined;
+}

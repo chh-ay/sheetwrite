@@ -92,6 +92,8 @@ export const SHEETWRITE_ERROR_OPERATIONS = [
   "renderer-worker",
   "xlsx-import",
   "xlsx-export",
+  "csv-import",
+  "csv-export",
   "delimited-parse",
   "delimited-import",
   "delimited-encode",

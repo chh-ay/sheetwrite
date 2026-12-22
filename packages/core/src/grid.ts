@@ -51,6 +51,7 @@ import {
   CircularReferences,
 } from "./circular-references.js";
 import { ClipboardController } from "./clipboard-controller.js";
+import { DEFAULT_COL_WIDTH } from "./column-width.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -330,8 +331,6 @@ export function measureMaxElementHeight(
 }
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
-/** Width of synthesized workbook and presentation-padding columns, in CSS pixels. */
-export const DEFAULT_COL_WIDTH = 100;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
 const FLASH_MS = 600;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */

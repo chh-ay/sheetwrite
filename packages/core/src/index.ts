@@ -85,6 +85,9 @@ export {
   type SheetwriteErrorOptions,
 } from "./errors.js";
 
+export { type CsvOpenOptions, openCsv, type OpenedCsv, previewCsv } from "./csv/read-csv.js";
+export { exportCsv } from "./csv/write-csv.js";
+
 export {
   downloadBytes,
   fromCsv,

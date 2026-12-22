@@ -1,6 +1,6 @@
 use sheetwrite_delimited::{
-    Dialect, Encoding, EncodingSource, Field, FileSink, Place, Problems, ReadError, ReadOptions,
-    Reader, RecordSink, Sample,
+    Dialect, Encoding, EncodingSource, Field, FileSink, Occurrences, Place, Problems, ReadError,
+    ReadOptions, Reader, RecordSink, Sample,
 };
 
 use super::column::{Column, ColumnRequest};
@@ -101,6 +101,10 @@ impl LoadedFile {
         &self.cells.columns
     }
 
+    pub(crate) const fn long_texts(&self) -> &Occurrences {
+        &self.cells.long_texts
+    }
+
     pub(crate) const fn used_formats(&self) -> u32 {
         self.cells.used_formats
     }
@@ -109,19 +113,14 @@ impl LoadedFile {
         &self.cells.first_rows
     }
 
-    /// `sheet` holds nothing yet; `styles` has the store's style of each [`EntryFormat`].
-    pub(crate) fn attach(
-        self,
-        store: &mut CellStore,
-        sheet: SheetHandle,
-        styles: &[u32],
-    ) -> Result<(), LoadRefusal> {
+    /// `sheet` holds nothing yet and is at least as large as [`Self::size`];
+    /// `styles` has the store's style of each [`EntryFormat`].
+    pub(crate) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
         let CellSink { load, formulas, .. } = self.cells;
-        load.attach(store, sheet, styles)?;
+        load.attach(store, sheet, styles);
         for formula in formulas {
             store.enter_file_formula(sheet, formula);
         }
-        Ok(())
     }
 }
 
@@ -146,6 +145,8 @@ struct CellSink {
     block: RowBlock,
     columns: Vec<Column>,
     formulas: Vec<FileFormula>,
+    /// Texts that Excel would split over several cells.
+    long_texts: Occurrences,
     first_rows: Vec<Vec<String>>,
     dialect: Option<Dialect>,
     has_unquoted: bool,
@@ -163,6 +164,7 @@ impl CellSink {
             block: RowBlock::default(),
             columns: Vec::new(),
             formulas: Vec::new(),
+            long_texts: Occurrences::default(),
             first_rows: Vec::new(),
             dialect: None,
             has_unquoted: false,
@@ -272,6 +274,9 @@ impl RecordSink for CellSink {
             } else {
                 let value = self.value(field, is_text);
                 self.columns[place.column].note(value, place);
+                if is_past_excels_cell(field.text) {
+                    self.long_texts.add(place);
+                }
                 self.cell(value, field.text)
             };
             self.block.push_cell(cell);
@@ -330,6 +335,12 @@ impl FileSink for CellSink {
         }
         Ok(())
     }
+}
+
+fn is_past_excels_cell(text: &str) -> bool {
+    const UNITS_MAX: usize = 32_767;
+
+    text.len() > UNITS_MAX && text.encode_utf16().count() > UNITS_MAX
 }
 
 struct Survey<'a> {

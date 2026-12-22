@@ -523,6 +523,30 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "Viewport",
     ],
   },
+  problem: {
+    source: "packages/core/src/types/problem.ts",
+    dependencies: [],
+    exports: ["Problem", "ProblemCode"],
+  },
+  csv: {
+    source: "packages/core/src/types/csv.ts",
+    dependencies: ["coordinates", "problem"],
+    exports: [
+      "CsvColumn",
+      "CsvColumnType",
+      "CsvEncoding",
+      "CsvExport",
+      "CsvLimits",
+      "CsvPreview",
+      "CsvPreviewOptions",
+      "CsvProgress",
+      "CsvReadOptions",
+      "CsvReport",
+      "CsvSource",
+      "CsvWriteOptions",
+      "CsvWriteReport",
+    ],
+  },
   xlsx: {
     source: "packages/core/src/types/xlsx.ts",
     dependencies: [
