@@ -7,7 +7,7 @@ use sheetwrite_base::CellError;
 use crate::error::{PackageFault, Result, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
-use crate::number::parse_flag;
+use crate::number::{parse_flag, parse_index};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -39,6 +39,14 @@ pub(crate) fn is_root(tag: StartTag<'_>, name: &[u8]) -> bool {
 pub(crate) fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
     tag.attribute(name)
         .is_some_and(|flag| parse_flag(flag.bytes()))
+}
+
+/// 0 without the attribute, `None` for one that is no number.
+pub(crate) fn number_or_zero(tag: StartTag<'_>, name: &[u8]) -> Option<u32> {
+    match tag.attribute(name) {
+        Some(written) => parse_index(written.bytes()),
+        None => Some(0),
+    }
 }
 
 /// The value of `r:id`, whose prefix is the file's choice.

@@ -6,8 +6,8 @@ use sheetwrite_document::{BlockCell, CellOffset};
 
 use crate::{
     ColumnSettings, ColumnWidth, DateSystem, Error, ErrorKind, FileFormula, FormulaKind,
-    FormulaText, Limits, PackageFault, PackageWriter, ProblemKind, Result, SheetFault, Skipped,
-    SkippedEffect, Target, Visibility, WorkbookReader,
+    FormulaText, Limits, PackageFault, PackageWriter, ProblemKind, Result, RowHeight, RowSettings,
+    SheetFault, Skipped, SkippedEffect, Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -510,7 +510,11 @@ fn says_what_it_skipped_and_what_that_can_change() {
     let mut sheet = workbook.sheet(0).unwrap().unwrap();
     while sheet.next_block(&mut Spelled).unwrap().is_some() {}
 
-    assert_eq!(sheet.hidden_rows(), [[0, 0], [2, 3]]);
+    let hidden = sheet.rows().iter().filter(|run| run.hides_cells());
+    let hidden_rows: Vec<_> = hidden
+        .map(|run| (run.rows.first(), run.rows.last()))
+        .collect();
+    assert_eq!(hidden_rows, [(0, 0), (2, 2), (3, 3)]);
     assert_eq!(
         spell(sheet.skipped()),
         [
@@ -615,6 +619,59 @@ fn reads_the_newer_errors() {
             "0,5 0 #N/A"
         ]
     );
+}
+
+fn read_row_settings(rows: &str) -> Result<Vec<RowSettings>> {
+    let sheet = format!("<sheetData>{rows}</sheetData>");
+    let file = write_workbook(ONE_SHEET, "", &sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    let mut sheet = workbook.sheet(0)?.unwrap();
+    while sheet.next_block(&mut Spelled)?.is_some() {}
+
+    Ok(sheet.rows().to_vec())
+}
+
+#[test]
+fn joins_rows_with_the_same_settings() {
+    let read = read_row_settings(
+        "<row r=\"1\"/><row r=\"2\" ht=\"30.5\" customHeight=\"1\" s=\"1\"/>\
+         <row ht=\"30.5\" customHeight=\"1\"/><row r=\"5\" ht=\"30.5\" customHeight=\"1\"/>\
+         <row r=\"6\" s=\"1\" customFormat=\"1\" hidden=\"1\" outlineLevel=\"2\" collapsed=\"1\"/>",
+    );
+
+    let tall = |first, last| RowSettings {
+        rows: Lines::between(Axis::Row, first, last).unwrap(),
+        height: Some(RowHeight {
+            points: 30.5,
+            is_custom: true,
+        }),
+        style: None,
+        is_hidden: false,
+        outline_level: 0,
+        is_collapsed: false,
+    };
+    let closed = RowSettings {
+        height: None,
+        style: Some(1),
+        is_hidden: true,
+        outline_level: 2,
+        is_collapsed: true,
+        ..tall(5, 5)
+    };
+    assert_eq!(read.unwrap(), [tall(1, 2), tall(4, 4), closed]);
+}
+
+#[test]
+fn refuses_impossible_rows() {
+    for (attributes, fault) in [
+        ("ht=\"-1\"", SheetFault::Row),
+        ("ht=\"tall\"", SheetFault::Row),
+        ("outlineLevel=\"8\"", SheetFault::Row),
+        ("s=\"999\" customFormat=\"1\"", SheetFault::Style),
+    ] {
+        let refused = read_row_settings(&format!("<row r=\"1\" {attributes}/>")).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Sheet(fault));
+    }
 }
 
 fn read_column_settings(columns: &str) -> Result<Vec<ColumnSettings>> {

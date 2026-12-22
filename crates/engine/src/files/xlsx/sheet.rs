@@ -62,7 +62,10 @@ impl LoadedSheet {
 
         let set_columns = reader.columns().iter();
         self.last_set_column = set_columns.map(|run| run.columns.last()).max();
-        self.hidden.rows = reader.hidden_rows().to_vec();
+        let hidden_rows = reader.rows().iter().filter(|run| run.hides_cells());
+        self.hidden.rows = hidden_rows
+            .map(|run| [run.rows.first(), run.rows.last()])
+            .collect();
         self.hidden.filtered_areas.extend(reader.filtered_area());
         Ok(())
     }
