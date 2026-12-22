@@ -286,6 +286,12 @@ class FormulaSyntaxError
     to: number
   }
 
+interface FormulaTables
+  export interface FormulaTables {
+    readonly names?: readonly string[];
+    readonly holder?: string;
+  }
+
 type InitInput
   export type InitInput = RequestInfo
     | URL
@@ -522,7 +528,7 @@ interface InitOutput
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
     readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;
-    readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: any) => [number,
+    readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any) => [number,
       number,
       number,
       number];
@@ -575,7 +581,7 @@ interface InitOutput
       number];
     readonly distinctcolumn_takeTexts: (a: number) => [number,
       number];
-    readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number, i: number, j: any) => [number,
+    readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any, l: number, m: number, n: any) => [number,
       number,
       number,
       number];
@@ -757,7 +763,7 @@ function checkFormulaSyntax
     | undefined
 
 function convertXlsxFormulas
-  (joined: string, ends: Uint32Array | number[], exporting: boolean, legacy: boolean, changed_indices: Uint32Array): string[]
+  (joined: string, ends: Uint32Array | number[], exporting: boolean, legacy: boolean, table_names: string[], table: string, changed_indices: Uint32Array): string[]
 
 function createEngine
   (source?: EngineSource | WebAssembly.Module): Promise<EngineInstance>
@@ -766,7 +772,7 @@ function csvUsedSize
   (store: CellStore, sheet: number, columns: Uint32Array | number[], rows?: Uint32Array | number[] | null): Uint32Array
 
 function exportXlsxFormulas
-  (joined: string, ends: Uint32Array | number[], changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
+  (joined: string, ends: Uint32Array | number[], table_names: string[], table: string, changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
 
 variable families
   {
@@ -783,16 +789,16 @@ function formulaTokens
   (source: string): Uint32Array
 
 function formulasForXlsxExport
-  (engine: Pick<typeof WasmExports, "exportXlsxFormulas">, formulas: readonly string[]): {
+  (engine: Pick<typeof WasmExports, "exportXlsxFormulas">, formulas: readonly string[], tables?: FormulaTables): {
     formulas: string[];
     arrayIndices: Uint32Array;
   }
 
 function formulasFromXlsx
-  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[], legacy?: boolean): string[]
+  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[], legacy?: boolean, tables?: FormulaTables): string[]
 
 function formulasToXlsx
-  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[]): string[]
+  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[], tables?: FormulaTables): string[]
 
 function functionNames
   (): string[]

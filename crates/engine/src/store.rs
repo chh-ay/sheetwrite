@@ -5,8 +5,8 @@ use std::borrow::Cow;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::calc::{
-    ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
-    parse, parse_bound_with_features, place_span, sheet_name_key, Ast, ParseFeatures,
+    ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_sheets, parse,
+    parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
     ParsedFormula, StructuredRef, WrittenNames,
 };
 use crate::cell_move::CellMove;
@@ -91,13 +91,6 @@ pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
 pub use cell_reads::CellSnapshot;
 use range_transfer::RangeSnapshot;
-
-/// The lookup key of a defined name: the name without case. A name of a
-/// linked workbook, such as `Budget.xlsx!Total`, has the key of
-/// `external_name_key`, so every spelling of it finds the same name.
-pub(crate) fn workbook_name_key(value: &str) -> String {
-    external_name_key(value).unwrap_or_else(|| value.to_uppercase())
-}
 
 /// The workbook-wide store: every sheet, one string pool.
 pub struct CellStore {
@@ -1467,7 +1460,10 @@ impl CellStore {
             row: formula_row,
             column: formula_col,
         };
-        let ParsedFormula { mut ast, features } = parse_bound_with_features(
+        let ParsedFormula {
+            mut ast,
+            mut features,
+        } = parse_bound_with_features(
             source,
             &|name| self.sheet_called(name),
             &|span| place_span(span, &self.tab_order()),
@@ -1475,7 +1471,7 @@ impl CellStore {
         )?;
 
         if features.names {
-            ast = self.bind_formula_names(ast, formula_sheet);
+            ast = self.bind_formula_names(ast, formula_sheet, &mut features.table_refs);
         }
 
         // A LAMBDA reads its parameters from the call frame. Numbering them

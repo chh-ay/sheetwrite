@@ -72,8 +72,8 @@ use std::fmt::Write;
 use std::ops::Range;
 
 use crate::calc::{
-    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, SHEET_COLS,
-    SHEET_ROWS,
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId,
+    LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
@@ -807,13 +807,17 @@ impl CellStore {
             Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
             Ast::UnknownFunc(call) => self.eval_unknown_call_family(call, sheet, pass, depth),
             Ast::Name(_) | Ast::UnresolvedStructured(_) => Value::Error(FormulaError::Name),
-            Ast::Structured(reference) if reference.row_start == reference.row_end => self.eval_at(
-                EvalAt::new(reference.sheet, depth + 1),
-                reference.row_start as usize,
-                reference.column as usize,
-                pass,
-            ),
-            Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
+            Ast::Structured(reference) => match reference.cells() {
+                Ok(_) if reference.covers_many() => Value::Error(FormulaError::Value),
+                Ok(cell) => self.eval_at(
+                    EvalAt::new(cell.sheet, depth + 1),
+                    cell.row_start as usize,
+                    cell.col_start as usize,
+                    pass,
+                ),
+                Err(error) => Value::Error(error),
+            },
+            Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
                 Value::Error(FormulaError::Value)
             }
             // Excel's unary plus returns its operand unchanged: text stays text.
@@ -901,7 +905,7 @@ impl CellStore {
             name,
             args: arguments,
         } = call;
-        if name == analysis::lambda::CALL {
+        if name == LAMBDA_CALL {
             return analysis::lambda::evaluate(
                 self,
                 analysis::lambda::Invocation::Call,

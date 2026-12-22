@@ -2,7 +2,7 @@
 //! decides, before anything is evaluated: the checks every argument and
 //! every spill decision start from.
 
-use crate::calc::{Ast, Func, Shape};
+use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
 
 use crate::eval::index::index_selects_whole_axis;
 
@@ -94,7 +94,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             analysis_produces_array_family(ast, _shapes)
         }
         Ast::DefinedName(_, produces_array) => *produces_array,
-        Ast::Structured(reference) => reference.row_start != reference.row_end,
+        Ast::Structured(reference) => reference.covers_many(),
         Ast::LetSlot { expression, .. } => ast_produces_array(expression, _shapes),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             ast_produces_array(left, _shapes) || ast_produces_array(right, _shapes)
@@ -134,7 +134,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
 fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
     match ast {
         Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
-        Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
+        Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
             crate::eval::analysis::lambda::produces_array(
                 crate::eval::analysis::lambda::Invocation::Call,
                 &call.args,

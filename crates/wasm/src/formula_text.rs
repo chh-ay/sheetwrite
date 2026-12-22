@@ -215,7 +215,9 @@ pub fn check_formula_syntax(
 )]
 #[expect(
     clippy::fn_params_excessive_bools,
-    reason = "wasm-bindgen export: the host passes `exporting` and `legacy` as JavaScript booleans"
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    reason = "wasm-bindgen export: the host passes flat values and lists, and wasm-bindgen gives a list of strings as a `Vec`"
 )]
 pub fn convert_xlsx_formulas(
     #[wasm_bindgen(
@@ -233,12 +235,28 @@ pub fn convert_xlsx_formulas(
     )]
     legacy: bool,
     #[wasm_bindgen(
+        param_description = "The names of the workbook's tables. A file writes a whole table, `Sales`, as `Sales[]`, and only this tells it from other names."
+    )]
+    table_names: Vec<String>,
+    #[wasm_bindgen(
+        param_description = "The name of the table that holds the cells of all these formulas, or empty for none. A file writes `[@Price]` in table `Sales` as `Sales[[#This Row],[Price]]`."
+    )]
+    table: &str,
+    #[wasm_bindgen(
         param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
     )]
     changed_indices: &mut [u32],
 ) -> Result<Vec<String>, JsError> {
-    sheetwrite_engine::convert_xlsx_formulas(joined, ends, exporting, legacy, changed_indices)
-        .map_err(JsError::new)
+    sheetwrite_engine::convert_xlsx_formulas(
+        joined,
+        ends,
+        exporting,
+        legacy,
+        &table_names,
+        table,
+        changed_indices,
+    )
+    .map_err(JsError::new)
 }
 
 /// Find the formulas of a joined batch that an XLSX file must mark as
@@ -271,6 +289,11 @@ pub fn xlsx_array_formulas(
     js_name = exportXlsxFormulas,
     return_description = "The XLSX spelling of each changed formula, in input order; throws when an end splits a surrogate pair or falls outside `joined`."
 )]
+#[expect(
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    reason = "wasm-bindgen export: the host passes flat values and lists, and wasm-bindgen gives a list of strings as a `Vec`"
+)]
 pub fn export_xlsx_formulas(
     #[wasm_bindgen(
         param_description = "Every formula's text in editor spelling, one after another, without separators."
@@ -278,6 +301,14 @@ pub fn export_xlsx_formulas(
     joined: &str,
     #[wasm_bindgen(param_description = "Where each formula ends in `joined`, as a UTF-16 offset.")]
     ends: &[u32],
+    #[wasm_bindgen(
+        param_description = "The names of the workbook's tables. A file writes a whole table, `Sales`, as `Sales[]`, and only this tells it from other names."
+    )]
+    table_names: Vec<String>,
+    #[wasm_bindgen(
+        param_description = "The name of the table that holds the cells of all these formulas, or empty for none."
+    )]
+    table: &str,
     #[wasm_bindgen(
         param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
     )]
@@ -287,8 +318,15 @@ pub fn export_xlsx_formulas(
     )]
     dynamic_arrays: &mut [u8],
 ) -> Result<Vec<String>, JsError> {
-    sheetwrite_engine::export_xlsx_formulas(joined, ends, changed_indices, dynamic_arrays)
-        .map_err(JsError::new)
+    sheetwrite_engine::export_xlsx_formulas(
+        joined,
+        ends,
+        &table_names,
+        table,
+        changed_indices,
+        dynamic_arrays,
+    )
+    .map_err(JsError::new)
 }
 
 /// Names the engine accepts.

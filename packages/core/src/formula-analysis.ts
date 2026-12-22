@@ -14,6 +14,7 @@ import {
 } from "./formula-syntax.js";
 import { FUNCTION_FREQUENCY } from "./function-frequency.js";
 import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "./functions/types.js";
+import { tableColumnText } from "./table-column-text.js";
 
 export type { FormulaDiagnostic };
 
@@ -138,10 +139,13 @@ const CHOICE_PREFIX = /^-?"?[\w.]*$/;
 
 const NO_NAMES: FormulaNames = { names: [], tables: [] };
 
-/** The sections that the engine reads in `Table1[[#Headers],[Column]]`. */
+/** The rows a table reference can name, as in `Table1[[#Headers],[Column]]`. */
 const TABLE_SECTIONS: readonly (readonly [name: string, description: string])[] = [
-  ["#Headers", "The header row of the column."],
-  ["#Totals", "The totals row of the column."],
+  ["#All", "The header row, the data and the totals row."],
+  ["#Data", "The rows between the header row and the totals row."],
+  ["#Headers", "The header row."],
+  ["#Totals", "The totals row."],
+  ["#This Row", "The formula's own row."],
 ];
 
 const NOT_A_FORMULA: FormulaAnalysis = {
@@ -330,7 +334,7 @@ function name_completion(
 
 /**
  * Inside the brackets of a table reference: the table's columns, or after
- * `[[` the sections `#Headers` and `#Totals`, that start with the text
+ * `[[` the sections such as `#Headers`, that start with the text
  * between the innermost open `[` and the cursor. `Table1[` names the table;
  * a `[` with no name before it names the table that holds the formula's cell.
  */
@@ -357,7 +361,8 @@ function table_completion(
   const open: number[] = [];
   for (let at = token.from; at < cursor; at++) {
     const char = text.charAt(at);
-    if (char === "[") open.push(at);
+    if (char === "'") at++;
+    else if (char === "[") open.push(at);
     else if (char === "]") open.pop();
   }
   const start = open.at(-1);
@@ -365,7 +370,7 @@ function table_completion(
 
   const from = start + 1;
   const prefix = text.slice(from, cursor);
-  const to = cursor + (/^[^[\],]*/.exec(text.slice(cursor, token.to))?.[0].length ?? 0);
+  const to = cursor + (/^(?:'.|[^[\],'])*/su.exec(text.slice(cursor, token.to))?.[0].length ?? 0);
   const section = text.charAt(start - 1) === "[" && start - 1 === token.from;
   const matches: FormulaCompletionItem[] = section
     ? TABLE_SECTIONS.filter(([name]) => starts_with(name, prefix)).map(([name, description]) => ({
@@ -375,11 +380,12 @@ function table_completion(
         description,
       }))
     : table.columns
-        .filter((column) => starts_with(column, prefix))
-        .map((column) => ({
+        .map((name) => ({ name, insert: tableColumnText(name) }))
+        .filter(({ name, insert }) => starts_with(name, prefix) || starts_with(insert, prefix))
+        .map(({ name, insert }) => ({
           kind: "column" as const,
-          name: column,
-          insert: column,
+          name,
+          insert,
           description: `Column of ${table.name}`,
         }));
   return matches.length === 0 ? null : { from, to, matches };
