@@ -56,6 +56,19 @@ impl Sample<'_> {
     }
 }
 
+/// Reads a whole text whose [`is_delimiter`](crate::is_delimiter) byte is known.
+pub fn read_text<S: RecordSink>(
+    text: &str,
+    delimiter: u8,
+    limits: Limits,
+    sink: &mut S,
+) -> Result<Problems, Stop<S>> {
+    let mut scanner = Scanner::new(delimiter, QuotedBreak::Text, limits);
+    scanner.scan(text, sink)?;
+    scanner.finish(sink)?;
+    Ok(scanner.into_problems())
+}
+
 pub trait FileSink: RecordSink {
     /// Comes once, before the first record.
     fn start(&mut self, sample: &Sample<'_>) -> Result<(), Self::Refusal>;

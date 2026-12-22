@@ -6,13 +6,13 @@ const NAMES: [&str; 3] = ["a", "b", "c"];
 
 /// Three text columns, written `|` between fields and `/` between rows, with
 /// `null` for null.
-fn read(bytes: &[u8], options: CsvOptions) -> Result<String, String> {
+fn read(text: &str, options: CsvOptions) -> Result<String, String> {
     let columns = NAMES.map(|name| ColumnSpec {
         id: name.to_owned(),
         name: name.to_owned(),
         column_type: ColumnType::Text,
     });
-    let batch = parse(bytes, &columns, options, &Limits::default()).map_err(|error| error.code)?;
+    let batch = parse(text, &columns, options, &Limits::default()).map_err(|error| error.code)?;
 
     let cell = |row, column| {
         let value = batch.value(column, row).unwrap();
@@ -67,21 +67,8 @@ fn records_fill_the_declared_columns() {
         // The first line isn't an instruction here, as when Excel opens a file.
         ("sep=;\n1,2,3", PLAIN, "sep=;|null|null/1|2|3"),
     ] {
-        assert_eq!(
-            read(text.as_bytes(), options).as_deref(),
-            Ok(expected),
-            "{text:?}"
-        );
-
-        let marked = [b"\xEF\xBB\xBF", text.as_bytes()].concat();
-        assert_eq!(read(&marked, options).as_deref(), Ok(expected), "{text:?}");
+        assert_eq!(read(text, options).as_deref(), Ok(expected), "{text:?}");
     }
-
-    let utf16: Vec<u8> = "\u{feff}1,é,3"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    assert_eq!(read(&utf16, PLAIN).as_deref(), Ok("1|é|3"));
 }
 
 #[test]
@@ -90,19 +77,18 @@ fn malformed_text_and_headers_are_refused() {
         headers: true,
         ..PLAIN
     };
-    for (bytes, options, code) in [
-        (&b"\"open"[..], PLAIN, "csv"),
-        (b"\"a\"b,c", PLAIN, "csv"),
-        (b"1,\xff", PLAIN, "csv"),
-        (b"", with_header, "column"),
-        (b"a,b", with_header, "column"),
-        (b"a,b,c,b", with_header, "duplicate-column"),
+    for (text, options, code) in [
+        ("\"open", PLAIN, "csv"),
+        ("\"a\"b,c", PLAIN, "csv"),
+        ("", with_header, "column"),
+        ("a,b", with_header, "column"),
+        ("a,b,c,b", with_header, "duplicate-column"),
     ] {
-        assert_eq!(read(bytes, options), Err(code.to_owned()), "{bytes:?}");
+        assert_eq!(read(text, options), Err(code.to_owned()), "{text:?}");
     }
 
     for delimiter in [b'"', b'\n', b'\r', 0, 0xc3] {
         let options = CsvOptions { delimiter, ..PLAIN };
-        assert_eq!(read(b"a", options), Err("csv-options".to_owned()));
+        assert_eq!(read("a", options), Err("csv-options".to_owned()));
     }
 }

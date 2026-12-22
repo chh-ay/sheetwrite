@@ -82,6 +82,10 @@ impl Scanner {
         &self.problems
     }
 
+    pub(crate) fn into_problems(self) -> Problems {
+        self.problems
+    }
+
     pub(crate) const fn rows(&self) -> usize {
         self.place.row
     }

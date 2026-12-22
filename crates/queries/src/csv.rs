@@ -1,8 +1,8 @@
 //! CSV text straight into the declared typed columns.
 
 use sheetwrite_delimited::{
-    is_delimiter, Encoding, Field, FileSink, Limits as ReadLimits, ProblemKind, Problems,
-    QuotedBreak, ReadError, ReadOptions, Reader, RecordSink, Sample, SeparatorLine,
+    is_delimiter, read_text, Field, Limits as ReadLimits, ProblemKind, Problems, ReadError,
+    RecordSink,
 };
 
 use crate::budget::OutputBudget;
@@ -19,7 +19,7 @@ pub(crate) struct CsvOptions {
 }
 
 pub(crate) fn parse(
-    bytes: &[u8],
+    text: &str,
     columns: &[ColumnSpec],
     options: CsvOptions,
     limits: &Limits,
@@ -48,23 +48,13 @@ pub(crate) fn parse(
     };
 
     // `limits` counts the source, the rows and what the columns hold.
-    let mut reader = Reader::new(ReadOptions {
-        encoding: Some(Encoding::Utf8),
-        delimiter: Some(options.delimiter),
-        separator_line: SeparatorLine::Record,
-        quoted_break: QuotedBreak::Text,
-        limits: ReadLimits {
-            rows_max: usize::MAX,
-            columns_max: usize::MAX,
-            field_bytes_max: usize::MAX,
-        },
-    });
-    reader
-        .push(bytes, &mut rows)
-        .and_then(|()| reader.finish(&mut rows))
-        .map_err(refusal)?;
-
-    if reader.problems().is_some_and(is_malformed) {
+    let no_limits = ReadLimits {
+        rows_max: usize::MAX,
+        columns_max: usize::MAX,
+        field_bytes_max: usize::MAX,
+    };
+    let problems = read_text(text, options.delimiter, no_limits, &mut rows).map_err(refusal)?;
+    if is_malformed(&problems) {
         return Err(Diagnostic::new("csv"));
     }
 
@@ -84,13 +74,9 @@ fn refusal(error: ReadError<Diagnostic>) -> Diagnostic {
 }
 
 fn is_malformed(problems: &Problems) -> bool {
-    [
-        ProblemKind::InvalidCharacter,
-        ProblemKind::TextAfterQuote,
-        ProblemKind::UnclosedQuote,
-    ]
-    .into_iter()
-    .any(|kind| problems.of(kind).count > 0)
+    [ProblemKind::TextAfterQuote, ProblemKind::UnclosedQuote]
+        .into_iter()
+        .any(|kind| problems.of(kind).count > 0)
 }
 
 enum Stage {
@@ -166,12 +152,6 @@ impl RecordSink for TypedRows<'_> {
             Stage::Header(_) | Stage::Rows(_) => {}
         }
 
-        Ok(())
-    }
-}
-
-impl FileSink for TypedRows<'_> {
-    fn start(&mut self, _sample: &Sample<'_>) -> Result<(), Diagnostic> {
         Ok(())
     }
 }

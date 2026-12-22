@@ -1,6 +1,5 @@
 ---
 "@sheetwrite/core": minor
-"@sheetwrite/queries": minor
 "@sheetwrite/wasm": minor
 ---
 
@@ -20,5 +19,4 @@ CSV and TSV files open as workbooks and are written as streams, through the engi
 - **Changed default:** copied cells follow the same rule. Text such as `=1+1` reaches other apps exactly as it is, without the `'` that 0.8.1 put before it. To get the `'`, use `exportCsv(store, { scope: { range }, delimiter: "\t", prefixFormulaLikeText: true })`.
 - Pasted text from elsewhere that reads as a formula, such as `=SUM(A1)`, is stored as exactly that text and still never runs; 0.8.1 stored it with a `'` before it.
 - `grid.exportCsv(filename)` becomes `grid.downloadCsv(filename)` and returns a promise with what it wrote. The action `exportCsv` of `grid.actions`, context menus and toolbars becomes `downloadCsv` too.
-- A query's CSV source can also be UTF-16 when the file starts with a byte order mark.
 - A file past a limit fails with a `SheetwriteError` whose `code` is `resource-limit`; `context` names the limit and the cell.

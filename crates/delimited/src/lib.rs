@@ -23,6 +23,7 @@ pub use problem::Place;
 pub use problem::ProblemKind;
 pub use problem::Problems;
 pub use problem::ReadError;
+pub use reader::read_text;
 pub use reader::Dialect;
 pub use reader::FileSink;
 pub use reader::ReadOptions;
