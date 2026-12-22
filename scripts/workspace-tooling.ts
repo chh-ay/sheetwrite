@@ -272,6 +272,10 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
     command: ["cargo", "test", "--manifest-path", "crates/base/Cargo.toml"],
   },
   {
+    id: "test:rust:command-line",
+    command: ["cargo", "test", "--manifest-path", "crates/command-line/Cargo.toml"],
+  },
+  {
     id: "test:rust:document",
     command: ["cargo", "test", "--manifest-path", "crates/document/Cargo.toml"],
   },
