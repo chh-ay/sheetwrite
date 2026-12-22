@@ -1,0 +1,85 @@
+use crate::record::{checked_text, one_of, record, whole_number};
+
+record! {
+    /// What people can't do on a sheet, besides changing locked cells. It guards
+    /// against mistakes: whoever has the file can take it off.
+    #[derive(Default)]
+    SheetProtection {
+        password: Option<PasswordCheck> = "password",
+        allows_formatting_cells: bool = "allowsFormattingCells",
+        allows_formatting_rows: bool = "allowsFormattingRows",
+        allows_formatting_columns: bool = "allowsFormattingColumns",
+        allows_inserting_rows: bool = "allowsInsertingRows",
+        allows_inserting_columns: bool = "allowsInsertingColumns",
+        allows_inserting_links: bool = "allowsInsertingLinks",
+        allows_deleting_rows: bool = "allowsDeletingRows",
+        allows_deleting_columns: bool = "allowsDeletingColumns",
+        allows_sorting: bool = "allowsSorting",
+        allows_filtering: bool = "allowsFiltering",
+        allows_pivots: bool = "allowsPivots",
+        allows_editing_objects: bool = "allowsEditingObjects",
+        allows_editing_scenarios: bool = "allowsEditingScenarios",
+        refuses_selecting_locked_cells: bool = "refusesSelectingLockedCells",
+        refuses_selecting_unlocked_cells: bool = "refusesSelectingUnlockedCells",
+    }
+}
+
+record! {
+    #[derive(Default)]
+    WorkbookProtection {
+        password: Option<PasswordCheck> = "password",
+        /// Sheets can't be added, removed, renamed, moved, hidden or shown.
+        locks_sheets: bool = "locksSheets",
+        locks_windows: bool = "locksWindows",
+    }
+}
+
+one_of! {
+    /// Tells whether a password is the right one, without holding it.
+    PasswordCheck {
+        Hash(PasswordHash) = "hash",
+        /// Of files from before Excel 2013. Many passwords have the same one.
+        LegacyHash(LegacyHash) = "legacyHash",
+    }
+}
+
+record! {
+    PasswordHash {
+        /// As the file names it, such as `SHA-512`.
+        algorithm: AlgorithmName = "algorithm",
+        salt: Base64Text = "salt",
+        hash: Base64Text = "hash",
+        round_count: RoundCount = "roundCount",
+    }
+}
+
+whole_number! {
+    LegacyHash(u16), 0..=65_535
+}
+
+whole_number! {
+    /// Excel does 100,000 and refuses to read more than this.
+    RoundCount(u32), 0..=10_000_000
+}
+
+checked_text! {
+    AlgorithmName: is_algorithm_name
+}
+
+fn is_algorithm_name(text: &str) -> bool {
+    (1..=32).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+checked_text! {
+    Base64Text: is_base64
+}
+
+fn is_base64(text: &str) -> bool {
+    let digits = text.trim_end_matches('=');
+    text.len() <= 256
+        && text.len().is_multiple_of(4)
+        && text.len() - digits.len() <= 2
+        && digits
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+}

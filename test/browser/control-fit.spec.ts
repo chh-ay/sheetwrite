@@ -98,8 +98,9 @@ async function check_dialog(page: Page, title: string, problems: string[]): Prom
 }
 
 /**
- * Run a ribbon command. On a phone the ribbon folds tabs into More tabs and
- * each group into one button, so the command is found there.
+ * Run a ribbon command. On a phone the ribbon folds tabs into More tabs, each
+ * group into one button, and the groups that still do not fit into More
+ * groups, which shows their commands.
  */
 async function ribbon_command(
   page: Page,
@@ -114,7 +115,9 @@ async function ribbon_command(
   }
   const command_button = page.getByRole("button", { name: command, exact: true }).first();
   if (!(await command_button.isVisible())) {
-    await page.getByRole("group", { name: group }).getByRole("button", { name: group }).click();
+    const folded = page.getByRole("group", { name: group }).getByRole("button", { name: group });
+    const more = page.getByRole("button", { name: "More groups" });
+    await ((await folded.isVisible()) ? folded : more).click();
   }
   await page.getByRole("button", { name: command, exact: true }).last().click();
 }

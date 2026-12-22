@@ -97,12 +97,7 @@ impl RewriteScope {
     /// unknown shape on every recalculation.
     fn resolved_node(self, resolved: Result<CellRange, FormulaError>) -> Option<Ast> {
         match resolved {
-            Ok(range) if self == Self::Nested && is_single_cell(range) => Some(Ast::AbsCell(
-                sheet_ref(range.sheet),
-                range.row_start,
-                range.col_start,
-                RefFlags::ABSOLUTE,
-            )),
+            Ok(range) if self == Self::Nested => Some(reference_ast(range)),
             Ok(range) => Some(range_ast(range)),
             Err(FormulaError::Ref) => Some(Ast::InvalidRef),
             Err(error) if self == Self::Root => {
@@ -183,6 +178,20 @@ fn rewrite_replaces(ast: &Ast) -> bool {
 
 const fn sheet_ref(handle: SheetHandle) -> SheetRef {
     SheetRef { handle }
+}
+
+/// [`range_ast`], but one cell is a cell, which also reads as a value.
+pub(super) const fn reference_ast(range: CellRange) -> Ast {
+    if !is_single_cell(range) {
+        return range_ast(range);
+    }
+
+    Ast::AbsCell(
+        sheet_ref(range.sheet),
+        range.row_start,
+        range.col_start,
+        RefFlags::ABSOLUTE,
+    )
 }
 
 /// A reference this evaluation computed. It names the cells it was computed

@@ -1,9 +1,14 @@
-use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, PartShift, Shift};
+use sheetwrite_base::{
+    Area, Axis, Carried, Col, Cut, CutAway, LineShift, Lines, PartShift, Row, Shift,
+};
 
+use crate::anchor::Anchor;
 use crate::areas::Areas;
 use crate::change::SheetArea;
 use crate::ids::{ObjectScope, SheetId};
+use crate::sheet_cell::SheetCell;
 use crate::sorted_rows::{RowPlaces, SortedRows};
+use crate::tabs::Tabs;
 
 /// What moving cells makes of an object. An object that is on no cells and
 /// points to none stays as it is.
@@ -12,9 +17,27 @@ pub(crate) trait FollowsCells: Clone {
         AfterMove::Same
     }
 
+    /// What is left of an object when a sheet that it points to isn't among
+    /// `tabs`. Its own sheet is.
+    fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self>;
+
     /// Whole again, if these are two parts of one object on two sheets.
     fn joined_with(&self, _part: &Self) -> Option<Self> {
         None
+    }
+}
+
+impl<T: FollowsCells> FollowsCells for Box<T> {
+    fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        T::without_missing_sheets(self, tabs).map(Self::new)
+    }
+
+    fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        T::after_move(self, scope, moved).map(Self::new)
+    }
+
+    fn joined_with(&self, part: &Self) -> Option<Self> {
+        T::joined_with(self, part).map(Self::new)
     }
 }
 
@@ -39,6 +62,12 @@ enum Movement<'a> {
     },
 }
 
+pub(crate) struct CutBetweenSheets<'a> {
+    pub(crate) source_id: &'a SheetId,
+    pub(crate) target_id: &'a SheetId,
+    pub(crate) cut: Cut,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveRefusal {
     /// Only a part of a merge would move.
@@ -58,6 +87,34 @@ pub enum AfterMove<T> {
         on_target_sheet: Option<T>,
     },
     Refused(MoveRefusal),
+}
+
+/// What becomes of an object that points to other sheets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub(crate) enum WithoutMissingSheets<T> {
+    Same,
+    Changed(T),
+    /// The object belongs to the workbook, but its own place is on a missing
+    /// sheet, so it can't be put there.
+    OnMissingSheet {
+        sheet_id: SheetId,
+        /// What stays when that sheet is removed.
+        left: Option<T>,
+    },
+}
+
+impl<T> WithoutMissingSheets<T> {
+    pub(crate) fn map<U>(self, change: impl FnOnce(T) -> U) -> WithoutMissingSheets<U> {
+        match self {
+            Self::Same => WithoutMissingSheets::Same,
+            Self::Changed(object) => WithoutMissingSheets::Changed(change(object)),
+            Self::OnMissingSheet { sheet_id, left } => WithoutMissingSheets::OnMissingSheet {
+                sheet_id,
+                left: left.map(change),
+            },
+        }
+    }
 }
 
 impl<T> AfterMove<T> {
@@ -164,6 +221,39 @@ impl<'a> MovedCells<'a> {
         })
     }
 
+    pub(crate) const fn is_cut(&self) -> bool {
+        matches!(
+            self.0,
+            Movement::ToOtherSheet { .. }
+                | Movement::OnSheet {
+                    shift: Shift::Cut(_),
+                    ..
+                }
+        )
+    }
+
+    pub(crate) const fn shift_on_sheet(&self) -> Option<(&SheetId, Shift)> {
+        match self.0 {
+            Movement::OnSheet { sheet_id, shift } => Some((sheet_id, shift)),
+            Movement::ToOtherSheet { .. } | Movement::Sort { .. } => None,
+        }
+    }
+
+    pub(crate) const fn cut_between_sheets(&self) -> Option<CutBetweenSheets<'_>> {
+        match self.0 {
+            Movement::ToOtherSheet {
+                source_sheet_id,
+                target_sheet_id,
+                cut,
+            } => Some(CutBetweenSheets {
+                source_id: source_sheet_id,
+                target_id: target_sheet_id,
+                cut,
+            }),
+            Movement::OnSheet { .. } | Movement::Sort { .. } => None,
+        }
+    }
+
     pub(crate) const fn target_sheet_id(&self) -> Option<&SheetId> {
         match self.0 {
             Movement::OnSheet { .. } | Movement::Sort { .. } => None,
@@ -268,6 +358,94 @@ impl<'a> MovedCells<'a> {
         };
 
         after.unless_same(&area)
+    }
+
+    /// The whole rows or columns that the edit inserts.
+    pub(crate) fn inserted_lines(&self, scope: &ObjectScope) -> Option<Lines> {
+        if let Some(EffectOnSheet::Shift(Shift::Lines(LineShift::Insert(inserted)))) =
+            self.effect_in(scope)
+        {
+            Some(inserted)
+        } else {
+            None
+        }
+    }
+
+    /// Cells pasted under an object leave it where it is.
+    pub(crate) fn follow_anchor(&self, scope: &ObjectScope, anchor: &Anchor) -> AfterMove<Anchor> {
+        let follows_cut = |cut: Cut| {
+            let source = [Axis::Row, Axis::Column].map(|axis| cut.source().lines(axis));
+            anchor.follows_cut(&source)
+        };
+
+        let after = match self.effect_in(scope) {
+            Some(EffectOnSheet::Shift(Shift::Lines(shift))) => {
+                AfterMove::on_own_sheet(anchor.after_shift(shift))
+            }
+            Some(EffectOnSheet::Shift(Shift::Part(part)))
+                if anchor.follows_across(part.across()) =>
+            {
+                AfterMove::on_own_sheet(anchor.after_shift(part.shift()))
+            }
+            Some(EffectOnSheet::Shift(Shift::Cut(cut))) if follows_cut(cut) => {
+                AfterMove::on_own_sheet(Some(anchor.after_cut(cut)))
+            }
+            Some(EffectOnSheet::CutAway(cut)) if follows_cut(cut) => AfterMove::Changed {
+                on_own_sheet: None,
+                on_target_sheet: Some(anchor.after_cut(cut)),
+            },
+            Some(
+                EffectOnSheet::Shift(Shift::Part(_) | Shift::Cut(_))
+                | EffectOnSheet::CutAway(_)
+                | EffectOnSheet::PastedOver(_)
+                | EffectOnSheet::Sorted(_),
+            )
+            | None => AfterMove::Same,
+        };
+
+        after.unless_same(anchor)
+    }
+
+    /// Where a cell is afterwards. The next cell takes the place of one that was
+    /// deleted, and a cell that was pasted over keeps its own.
+    pub(crate) fn follow_cell(&self, start: &SheetCell) -> SheetCell {
+        let SheetCell { sheet_id, cell } = start;
+        let reference = SheetArea {
+            sheet_id: sheet_id.clone(),
+            area: Area::new(*cell, *cell),
+        };
+
+        if let Some(followed) = self.follow_reference(&reference) {
+            return SheetCell {
+                sheet_id: followed.sheet_id,
+                cell: followed.area.first(),
+            };
+        }
+
+        let shift = match self.effect_on(sheet_id) {
+            Some(EffectOnSheet::Shift(Shift::Lines(shift))) => Some(shift),
+            Some(EffectOnSheet::Shift(Shift::Part(part))) => Some(part.shift()),
+            Some(
+                EffectOnSheet::Shift(Shift::Cut(_))
+                | EffectOnSheet::CutAway(_)
+                | EffectOnSheet::PastedOver(_)
+                | EffectOnSheet::Sorted(_),
+            )
+            | None => None,
+        };
+
+        let mut next = *cell;
+        if let Some(LineShift::Remove(removed)) = shift {
+            match removed.axis() {
+                Axis::Row => next.row = Row::new(removed.first()).unwrap_or(next.row),
+                Axis::Column => next.col = Col::new(removed.first()).unwrap_or(next.col),
+            }
+        }
+
+        SheetCell {
+            sheet_id: sheet_id.clone(),
+            cell: next,
+        }
     }
 
     /// Where a reference points afterwards, as in a formula; `None` when its

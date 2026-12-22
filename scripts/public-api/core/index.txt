@@ -1196,6 +1196,7 @@ interface DashboardItemExport
     readonly numberFormats: readonly (readonly (string | null)[])[];
     readonly headerRows?: number;
     readonly labelCols?: number;
+    readonly reportCols?: number;
     readonly chart?: ChartView;
   }
 
@@ -2194,6 +2195,7 @@ interface GridActions
     exportXlsx(filename?: string): Promise<void>;
     importXlsx(): Promise<void>;
     editNote(): void;
+    insertFunction(): void;
     deleteNote(): void;
     previousNote(): void;
     nextNote(): void;
@@ -2730,6 +2732,7 @@ type KeyboardAction
     | "replace"
     | "clearContents"
     | "editNote"
+    | "insertFunction"
     | "bold"
     | "italic"
     | "underline"
@@ -3289,6 +3292,7 @@ interface PivotResultView
     headerRows: number;
     pageRows: number;
     labelCols: number;
+    reportCols: number;
     cells: CellScalar[];
   }
 

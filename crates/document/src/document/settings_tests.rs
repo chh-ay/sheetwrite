@@ -1,0 +1,426 @@
+use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
+
+use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
+use super::{Document, DocumentChanges, DocumentRefusal};
+use crate::areas::Areas;
+use crate::change::SheetArea;
+use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
+use crate::ids::{ObjectScope, SheetId};
+use crate::line_runs::LineRuns;
+use crate::line_settings::{ColumnPatch, HeightInPoints, HeightSource, RowHeight, RowPatch};
+use crate::line_settings::{GroupDepth, WidthInDigits};
+use crate::link::LinkTarget;
+use crate::moved_cells::MovedCells;
+use crate::named_view::{HiddenRow, NamedView, ViewFilters};
+use crate::object::change::ObjectChange;
+use crate::object::refusal::ObjectRefusal;
+use crate::object::DocumentObject;
+use crate::page_setup::{PageBreaks, PageSetup, TitleColumns, TitleRows};
+use crate::pivot::PivotSource;
+use crate::sheet_cell::SheetCell;
+use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
+use crate::sheet_settings::SettingsChange;
+use crate::short_text::ShortText;
+use crate::sort_keys::{SortBy, SortKey, SortKeys, ValueOrder};
+use crate::tabs::{SheetVisibility, TabChange, TabRefusal};
+
+fn sheet(id: &str) -> SheetId {
+    SheetId::new(id).unwrap()
+}
+
+fn two_sheets() -> Document {
+    Document::with_sheets(&["s1", "s2"])
+}
+
+fn tab_changes(tabs: Vec<TabChange>) -> DocumentChanges {
+    DocumentChanges {
+        tabs,
+        ..DocumentChanges::default()
+    }
+}
+
+fn settings_change(sheet_id: &str, change: SettingsChange) -> DocumentChanges {
+    DocumentChanges {
+        settings: vec![(sheet(sheet_id), change)],
+        ..DocumentChanges::default()
+    }
+}
+
+fn of_lines(rows: Lines, columns: Lines) -> Area {
+    Area::new(
+        cell(rows.first(), columns.first()),
+        cell(rows.last(), columns.last()),
+    )
+}
+
+fn frozen(rows: u32, columns: u32) -> SettingsChange {
+    SettingsChange::Frozen(FrozenPanes {
+        rows: FrozenRowCount::new(rows),
+        columns: FrozenColumnCount::new(columns),
+    })
+}
+
+#[test]
+fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
+    let mut document = two_sheets();
+    let to = |sheet_id, at| {
+        LinkTarget::Cells(SheetArea {
+            sheet_id: sheet(sheet_id),
+            area: at,
+        })
+    };
+
+    let at = area((0, 0), (1, 1));
+    let areas = || Areas::new(vec![at]).unwrap();
+    document
+        .change(changes(vec![
+            put_on(&on_sheet("s1"), note("n1", cell(0, 0))),
+            put_on(&on_sheet("s2"), note("n2", cell(0, 0))),
+            put_on(&on_sheet("s2"), link("l1", areas(), to("s1", at))),
+            put_on(&on_sheet("s2"), link("l2", areas(), to("s2", at))),
+        ]))
+        .unwrap();
+    document
+        .change(settings_change("s1", frozen(2, 1)))
+        .unwrap();
+
+    let before = document.clone();
+    let remove = |id| TabChange::Remove {
+        sheet_id: sheet(id),
+    };
+    let undo = document.change(tab_changes(vec![remove("s1")])).unwrap();
+
+    assert_eq!(document.settings(&sheet("s1")), None);
+    let ids: Vec<_> = document
+        .objects()
+        .all()
+        .map(|(scope, object)| (scope.clone(), object.id().as_str().to_owned()))
+        .collect();
+    let on_s2 = |id: &str| (ObjectScope::Sheet(sheet("s2")), id.to_owned());
+    assert_eq!(ids, [on_s2("n2"), on_s2("l1"), on_s2("l2")]);
+    let broken = link("l1", areas(), LinkTarget::Broken);
+    assert!(document
+        .objects()
+        .all()
+        .any(|(_, object)| *object == broken));
+
+    let after = document.clone();
+    let redo = document.change(undo).unwrap();
+    assert_eq!(document, before);
+
+    document.change(redo).unwrap();
+    assert_eq!(document, after);
+
+    // The last sheet can't go with the other changes, so none of them is made.
+    let mut last = settings_change("s2", frozen(1, 1));
+    last.tabs = vec![TabChange::Show {
+        sheet_id: sheet("s2"),
+        visibility: SheetVisibility::Hidden,
+    }];
+    let refusal = Err(DocumentRefusal::Tab(TabRefusal::NoVisibleSheet));
+    assert_eq!(document.change(last), refusal);
+    assert_eq!(document, after);
+
+    let mut to_unknown = settings_change("s2", frozen(1, 1));
+    to_unknown.settings.push((sheet("s1"), frozen(1, 1)));
+    let refusal = Err(DocumentRefusal::NoSuchSheet(sheet("s1")));
+    assert_eq!(document.change(to_unknown), refusal);
+    assert_eq!(document, after);
+}
+
+#[test]
+fn new_objects_are_on_sheets_that_exist_and_point_to_them() {
+    let at = area((0, 0), (1, 1));
+    let link_to = |sheet_id| {
+        let cells = SheetArea {
+            sheet_id: sheet(sheet_id),
+            area: at,
+        };
+        let areas = Areas::new(vec![at]).unwrap();
+        link("l1", areas, LinkTarget::Cells(cells))
+    };
+    let removing = |object: ObjectChange| DocumentChanges {
+        tabs: vec![TabChange::Remove {
+            sheet_id: sheet("s1"),
+        }],
+        ..changes(vec![object])
+    };
+
+    let before = two_sheets();
+    for (change, missing) in [
+        (changes(vec![put_on(&on_sheet("s9"), link_to("s1"))]), "s9"),
+        (removing(put_on(&on_sheet("s1"), link_to("s2"))), "s1"),
+    ] {
+        let mut document = before.clone();
+        let refusal = Err(DocumentRefusal::NoSuchSheet(sheet(missing)));
+        assert_eq!(document.change(change), refusal);
+        assert_eq!(document, before);
+    }
+
+    for change in [
+        changes(vec![put_on(&on_sheet("s2"), link_to("s9"))]),
+        removing(put_on(&on_sheet("s2"), link_to("s1"))),
+    ] {
+        let mut document = before.clone();
+        let undo = document.change(change).unwrap();
+        let objects: Vec<_> = document.objects().all().collect();
+        let areas = Areas::new(vec![at]).unwrap();
+        let broken = link("l1", areas, LinkTarget::Broken);
+        assert_eq!(objects, [(&on_sheet("s2"), &broken)]);
+
+        document.change(undo).unwrap();
+        assert_eq!(document, before);
+    }
+}
+
+#[test]
+fn a_pivot_is_not_put_on_a_missing_sheet() {
+    let pivot_on = |sheet_id| {
+        let cells = SheetArea {
+            sheet_id: sheet("s2"),
+            area: area((5, 0), (9, 1)),
+        };
+        let start_cell = SheetCell {
+            sheet_id: sheet(sheet_id),
+            cell: cell(0, 0),
+        };
+        changes(vec![put_on(
+            &ObjectScope::Workbook,
+            pivot("p", &cells, &start_cell),
+        )])
+    };
+
+    let mut document = two_sheets();
+    let refusal = Err(DocumentRefusal::NoSuchSheet(sheet("s9")));
+    assert_eq!(document.change(pivot_on("s9")), refusal);
+
+    // One that is there already stays as it was.
+    document.change(pivot_on("s1")).unwrap();
+    let before = document.clone();
+    assert_eq!(document.change(pivot_on("s9")), refusal);
+    assert_eq!(document, before);
+
+    let mut with_removal = pivot_on("s1");
+    with_removal.tabs = vec![TabChange::Remove {
+        sheet_id: sheet("s1"),
+    }];
+    let on_removed = Err(DocumentRefusal::NoSuchSheet(sheet("s1")));
+    assert_eq!(document.change(with_removal), on_removed);
+    assert_eq!(document, before);
+}
+
+#[test]
+fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
+    let pivot_at = |id: &str, reads, sheet_id| {
+        let cells = SheetArea {
+            sheet_id: sheet(reads),
+            area: area((5, 0), (9, 1)),
+        };
+        let start_cell = SheetCell {
+            sheet_id: sheet(sheet_id),
+            cell: cell(0, 0),
+        };
+        put_on(&ObjectScope::Workbook, pivot(id, &cells, &start_cell))
+    };
+
+    let mut document = two_sheets();
+    let pivots = vec![
+        pivot_at("elsewhere", "s2", "s2"),
+        pivot_at("on it", "s2", "s1"),
+        pivot_at("reads it", "s1", "s2"),
+    ];
+    document.change(changes(pivots)).unwrap();
+
+    let before = document.clone();
+    let remove = TabChange::Remove {
+        sheet_id: sheet("s1"),
+    };
+    let undo = document.change(tab_changes(vec![remove])).unwrap();
+
+    let left: Vec<_> = document
+        .objects()
+        .all()
+        .map(|(_, object)| {
+            let is_broken = matches!(
+                object,
+                DocumentObject::Pivot(pivot) if matches!(pivot.source, PivotSource::Broken(_))
+            );
+            (object.id().as_str(), is_broken)
+        })
+        .collect();
+    assert_eq!(left, [("elsewhere", false), ("reads it", true)]);
+
+    document.change(undo).unwrap();
+    assert_eq!(document, before);
+}
+
+#[test]
+fn views_of_a_sheet_have_different_names() {
+    let view = |view_id: &str, name: &str| {
+        DocumentObject::NamedView(NamedView {
+            id: id(view_id),
+            name: ShortText::new(name).unwrap(),
+            filters: ViewFilters::new(Vec::new()).unwrap(),
+            hidden_rows: LineRuns::default(),
+        })
+    };
+
+    let mut document = two_sheets();
+    let first = vec![
+        put_on(&on_sheet("s1"), view("v1", "Open")),
+        put_on(&on_sheet("s2"), view("v1", "Open")),
+    ];
+    document.change(changes(first)).unwrap();
+
+    let same_name = vec![put_on(&on_sheet("s1"), view("v2", "OPEN"))];
+    let refusal = document.change(changes(same_name)).unwrap_err();
+    assert!(matches!(
+        refusal,
+        DocumentRefusal::Object(ObjectRefusal::NameTaken(key)) if key.id == id("v1")
+    ));
+}
+
+impl Random {
+    fn lines(&mut self, axis: Axis) -> Lines {
+        Lines::new(axis, self.below(10), 1 + self.below(4)).unwrap()
+    }
+
+    fn may(&mut self) -> bool {
+        self.below(2) == 1
+    }
+
+    fn settings(&mut self) -> SettingsChange {
+        match self.below(6) {
+            0 => {
+                let points = HeightInPoints::new([12.5, 40.0][usize::from(self.may())]).unwrap();
+                let height = RowHeight {
+                    points,
+                    source: HeightSource::Set,
+                };
+                let patch = RowPatch {
+                    height: self.may().then_some(Some(height)),
+                    is_hidden: self.may().then_some(true),
+                    group_depth: self.may().then_some(GroupDepth::new(1)),
+                    ..RowPatch::default()
+                };
+                SettingsChange::Rows(LineRuns::new([(self.lines(Axis::Row), patch)]).unwrap())
+            }
+            1 => {
+                let patch = ColumnPatch {
+                    width: Some(WidthInDigits::new(f64::from(self.below(3) * 10))),
+                    ..ColumnPatch::default()
+                };
+                let lines = self.lines(Axis::Column);
+                SettingsChange::Columns(LineRuns::new([(lines, patch)]).unwrap())
+            }
+            2 => frozen(self.below(5), self.below(4)),
+            3 => SettingsChange::PageSetup(Box::new(self.page_setup())),
+            _ => SettingsChange::Filter(Some(self.filter())),
+        }
+    }
+
+    fn view(&mut self) -> DocumentObject {
+        let row = HiddenRow { is_hidden: true };
+        let hidden_rows = LineRuns::new([(self.lines(Axis::Row), row)]).unwrap();
+        DocumentObject::NamedView(NamedView {
+            id: id("v1"),
+            name: ShortText::new("Mine").unwrap(),
+            filters: ViewFilters::new(vec![self.filter()]).unwrap(),
+            hidden_rows,
+        })
+    }
+
+    fn page_setup(&mut self) -> PageSetup {
+        let (rows, columns) = (self.lines(Axis::Row), self.lines(Axis::Column));
+        let first_break = 1 + self.below(8);
+        PageSetup {
+            areas: Areas::new(vec![of_lines(rows, columns)]),
+            title_rows: TitleRows::new(rows.first(), rows.last()),
+            title_columns: TitleColumns::new(columns.first(), columns.last()),
+            row_breaks: PageBreaks::new(vec![first_break, first_break + 1, first_break + 4]),
+            column_breaks: PageBreaks::new(vec![first_break]),
+            ..PageSetup::default()
+        }
+    }
+
+    fn filter(&mut self) -> SheetFilter {
+        let first = cell(self.below(8), self.below(5));
+        let last = CellPos {
+            row: cell(first.row.index() + 1 + self.below(8), 0).row,
+            col: Col::new(first.col.index() + 2).unwrap(),
+        };
+        let columns = [first.col, last.col].map(|column| FilterColumn {
+            column,
+            condition: None,
+            hides_button: true,
+        });
+        let key = SortKey {
+            column: last.col,
+            by: SortBy::Value(ValueOrder {
+                custom_list: None,
+                is_case_sensitive: false,
+            }),
+            is_descending: true,
+        };
+
+        SheetFilter::new(
+            Area::new(first, last),
+            FilterColumns::new(columns.to_vec()).unwrap(),
+            SortKeys::new(vec![key]).unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// Often of whole rows or columns, which take their settings along.
+    fn line_cut(&mut self) -> Cut {
+        let axis = [Axis::Row, Axis::Column][usize::from(self.may())];
+        let lines = self.lines(axis);
+        let whole = Lines::new(axis.other(), 0, axis.other().length()).unwrap();
+        let (source, to) = match axis {
+            Axis::Row => (of_lines(lines, whole), cell(self.below(10), 0)),
+            Axis::Column => (of_lines(whole, lines), cell(0, self.below(10))),
+        };
+
+        Cut::new(source, to).unwrap()
+    }
+}
+
+#[test]
+fn undoing_a_move_restores_the_settings() {
+    let mut random = Random(11);
+    let (own, other) = (sheet("s1"), sheet("s2"));
+    let mut kept_count = 0;
+    for round in 0..4_000 {
+        let mut document = two_sheets();
+        for _ in 0..random.below(9) {
+            let sheet_id = ["s1", "s2"][usize::from(random.may())];
+            let change = settings_change(sheet_id, random.settings());
+            document.change(change).unwrap();
+        }
+
+        let view = put_on(&on_sheet("s1"), random.view());
+        document.change(changes(vec![view])).unwrap();
+
+        let before = document.clone();
+        let moved = match random.below(4) {
+            0 => MovedCells::cut(&own, &other, random.line_cut()),
+            1 => MovedCells::on_sheet(&own, Shift::Cut(random.line_cut())),
+            _ => MovedCells::on_sheet(&own, random.shift()),
+        };
+
+        let outcome = document.move_cells(&moved).unwrap();
+        let after = document.clone();
+        kept_count += u32::from(!outcome.not_restored_by_moving_back.settings.is_empty());
+
+        document.move_cells(&moved.reversed()).unwrap();
+        document
+            .change(outcome.not_restored_by_moving_back)
+            .unwrap();
+        assert_eq!(document, before, "round {round}: {moved:?}");
+
+        document.move_cells(&moved).unwrap();
+        assert_eq!(document, after, "round {round}: {moved:?}");
+    }
+
+    assert!(kept_count > 300, "{kept_count}");
+}
