@@ -269,6 +269,26 @@
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6660,
       "reason": "circular references: the engine's loops and a loaded formula's saved value"
+    },
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 2007,
+      "reason": "growing a sheet at its end, an option of four operations (#2133)"
+    },
+    {
+      "file": "packages/core/src/clipboard-controller.ts",
+      "lines": 2482,
+      "reason": "growing a sheet at its end, an option of four operations (#2133)"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7371,
+      "reason": "growing a sheet at its end, an option of four operations (#2133)"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6682,
+      "reason": "growing a sheet at its end, an option of four operations (#2133)"
     }
   ]
 }
