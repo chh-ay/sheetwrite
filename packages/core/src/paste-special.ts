@@ -228,7 +228,7 @@ export function planPasteSpecial(
         // Each copy shifts by its own offset; a transposed cell by its own move.
         const d_row = origin.delta.row + repeat.row + row - source_row;
         const d_col = origin.delta.col + repeat.col + col - source_col;
-        value = { kind: "formula", src: shiftA1Refs(cell.value.src, d_row, d_col) };
+        value = { ...cell.value, src: shiftA1Refs(cell.value.src, d_row, d_col) };
       } else value = cell.value;
       if (operation !== "none" && parts.content !== null) {
         const combined = combine(operation, target(), value, cell.resolved);

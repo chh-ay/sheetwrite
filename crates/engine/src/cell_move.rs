@@ -13,7 +13,7 @@
 use crate::calc::{sheet_name_needs_quotes, Ast, RangeFlags, SheetRef};
 use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
-use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
+use crate::permute::MovedColumn;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
@@ -374,9 +374,6 @@ impl CellStore {
         if edit.from == edit.to {
             return BLOCK_OK;
         }
-        if !self.spills_inside(&edit) {
-            return PERMUTE_PARTIAL_SPILL;
-        }
 
         let revision = self.local_dirty_revision();
         if revision.is_some() && !self.can_dirty(&edit) {
@@ -519,18 +516,6 @@ impl CellStore {
             return cells.can_dirty_rects(&[from, to]);
         }
         cells.can_dirty_rects(&[from]) && self.sheets[edit.to.sheet].cells.can_dirty_rects(&[to])
-    }
-
-    /// Excel moves a spill range only with its formula. A formula that shows `#SPILL!` holds
-    /// no range, so the cell in its way can move.
-    fn spills_inside(&self, edit: &CellMove) -> bool {
-        let rect = edit.block(edit.from);
-        let spill = &self.sheets[edit.from.sheet].spill;
-        let mut inside = true;
-        spill.for_each_anchor_intersecting(&[rect], |anchor| {
-            inside &= rect.contains(anchor) || spill.installed(anchor).is_none();
-        });
-        inside
     }
 
     /// A deletion that shifts cells up (or left) by more than the block it

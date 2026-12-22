@@ -297,6 +297,57 @@ describe("ClipboardController", () => {
     ]);
   });
 
+  // Recorded from Excel 16.0, with the array in D1:D4 and copies four columns to the right.
+  it.each([
+    [
+      "one of its cells",
+      [1, 1, 1, 1],
+      [1, 2],
+      { "1:2": ["=B2:B5*2", 1] },
+      [null, 8, null, null, null],
+    ],
+    [
+      "its first cell",
+      [0, 1, 0, 1],
+      [0, 2],
+      { "0:2": ["=B1:B4*2", 1] },
+      [4, null, null, null, null],
+    ],
+    ["all of it", [0, 1, 3, 1], [1, 2], { "1:2": ["=B2:B5*2", 4] }, [null, 8, 12, 16, 0]],
+  ] as const)(
+    "copies an array formula entered with Ctrl+Shift+Enter: %s",
+    async (_case, [r0, c0, r1, c1], [row, col], arrays, shown) => {
+      const h = clipboard_harness();
+      for (const [index, value] of [1, 2, 3, 4].entries()) h.set(index, 0, value);
+      h.apply([
+        {
+          op: "setBlock",
+          range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
+          block: {
+            rowCount: 4,
+            colCount: 1,
+            values: [null, null, null, null],
+            formulas: [[0, "=A1:A4*2", { rows: 4, cols: 1 }]],
+          },
+        },
+      ]);
+
+      await h.copy(r0, c0, r1, c1);
+      expect(await h.paste(row, col)).toBe("done");
+
+      expect([0, 1, 2, 3, 4].map((at) => h.value(at, 2))).toEqual([...shown]);
+      const written = h.store
+        .exportSnapshot()
+        .sheets[0]!.cells.flatMap((block) => block.cells)
+        .flatMap(({ rowOffset, colOffset, value }) =>
+          colOffset === 2 && value.kind === "formula"
+            ? [[`${rowOffset}:${colOffset}`, [value.src, value.array?.rows]]]
+            : [],
+        );
+      expect(Object.fromEntries(written)).toEqual(arrays);
+    },
+  );
+
   it("marks the captured source when selection changes during the clipboard write", async () => {
     const h = clipboard_harness();
     const { promise: pending_write, resolve: finish_write } = Promise.withResolvers<void>();

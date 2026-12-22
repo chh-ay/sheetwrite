@@ -1,5 +1,6 @@
+import { shiftA1Refs } from "./a1.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
-import { packedCellValue, packedSources } from "./packed-cell.js";
+import { formulaValue, packedCellValue, packedSources } from "./packed-cell.js";
 import type { ArraySize, CellValue } from "./types/cell.js";
 import type { Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -29,9 +30,7 @@ export function asCorners(list: Uint32Array, index = 0): Corners {
 }
 
 export function overlaps(one: Corners, other: Corners): boolean {
-  return (
-    one[0] <= other[2] && other[0] <= one[2] && one[1] <= other[3] && other[1] <= one[3]
-  );
+  return one[0] <= other[2] && other[0] <= one[2] && one[1] <= other[3] && other[1] <= one[3];
 }
 
 export function holdsSeveral([top, left, bottom, right]: Corners): boolean {
@@ -40,29 +39,39 @@ export function holdsSeveral([top, left, bottom, right]: Corners): boolean {
 
 /** The array formulas of one sheet that were entered with Ctrl+Shift+Enter. */
 export class SheetArrays {
-  constructor(private readonly corners: Uint32Array) {}
+  /** Where each array's corners start in `corners`, by its first cell. */
+  private readonly starts = new Map<number, number>();
+
+  constructor(private readonly corners: Uint32Array) {
+    for (let index = 0; index < corners.length; index += CORNERS) {
+      this.starts.set(position(corners[index]!, corners[index + 1]!), index);
+    }
+  }
+
+  get isEmpty(): boolean {
+    return this.corners.length === 0;
+  }
 
   /** The area of the array formula in a cell; undefined for any other cell. */
   sizeAt(row: number, col: number): ArraySize | undefined {
-    const { corners } = this;
-    for (let index = 0; index < corners.length; index += CORNERS) {
-      if (corners[index] !== row || corners[index + 1] !== col) continue;
+    if (this.isEmpty) return undefined;
 
-      return {
-        rows: corners[index + 2]! - row + 1,
-        cols: corners[index + 3]! - col + 1,
-      };
+    const index = this.starts.get(position(row, col));
+    return index === undefined ? undefined : size_of(asCorners(this.corners, index));
+  }
+
+  /** The areas of the arrays that reach into `area`. */
+  *within(area: Corners): Generator<Corners> {
+    for (let index = 0; index < this.corners.length; index += CORNERS) {
+      const array = asCorners(this.corners, index);
+      if (overlaps(array, area)) yield array;
     }
-
-    return undefined;
   }
 
   /** Whether an array of several cells reaches into `area`. */
   reachesInto(area: Corners): boolean {
-    const { corners } = this;
-    for (let index = 0; index < corners.length; index += CORNERS) {
-      const array = asCorners(corners, index);
-      if (holdsSeveral(array) && overlaps(array, area)) return true;
+    for (const array of this.within(area)) {
+      if (holdsSeveral(array)) return true;
     }
 
     return false;
@@ -73,6 +82,87 @@ export function isArraySize(value: unknown): value is ArraySize {
   if (typeof value !== "object" || value === null) return false;
   const { rows, cols } = value as Partial<Record<keyof ArraySize, unknown>>;
   return [rows, cols].every((size) => Number.isSafeInteger(size) && Number(size) >= 1);
+}
+
+function position(row: number, col: number): number {
+  return row * EXCEL_COLUMNS + col;
+}
+
+function size_of([top, left, bottom, right]: Corners): ArraySize {
+  return { rows: bottom - top + 1, cols: right - left + 1 };
+}
+
+/** One copied cell of an array formula, by its place among the copied rows and columns. */
+export interface CopiedArrayCell {
+  readonly row: number;
+  readonly col: number;
+  readonly value: CellValue;
+}
+
+/**
+ * What copying gives for the cells of array formulas, as in Excel: an array that is copied whole
+ * stays one, and any other copied cell becomes an array of its own, with the references moved by
+ * its distance from the array's first cell. `rows` are the copied data rows from `cols.first` on;
+ * `source` reads a formula.
+ */
+export function copiedArrays(
+  arrays: SheetArrays,
+  rows: readonly number[],
+  cols: { readonly first: number; readonly last: number },
+  source: (row: number, col: number) => string | null,
+): CopiedArrayCell[] {
+  const places = new Map(rows.map((row, index) => [row, index]));
+  const [first_row, last_row] = bounds_of(rows);
+  const area: Corners = [first_row, cols.first, last_row, cols.last];
+  const copied: CopiedArrayCell[] = [];
+
+  for (const array of arrays.within(area)) {
+    const [top, left, bottom, right] = array;
+    const src = source(top, left);
+    if (src === null) continue;
+
+    const size = size_of(array);
+    const first = places.get(top);
+    const whole =
+      first !== undefined &&
+      left >= cols.first &&
+      right <= cols.last &&
+      Array.from({ length: size.rows }, (_, offset) => rows[first + offset]).every(
+        (row, offset) => row === top + offset,
+      );
+
+    if (whole) {
+      copied.push({ row: first, col: left - cols.first, value: formulaValue(src, size) });
+      continue;
+    }
+
+    for (let row = Math.max(top, first_row); row <= Math.min(bottom, last_row); row++) {
+      const place = places.get(row);
+      if (place === undefined) continue;
+
+      for (let col = Math.max(left, cols.first); col <= Math.min(right, cols.last); col++) {
+        copied.push({
+          row: place,
+          col: col - cols.first,
+          value: formulaValue(shiftA1Refs(src, row - top, col - left), { rows: 1, cols: 1 }),
+        });
+      }
+    }
+  }
+
+  return copied;
+}
+
+/** The lowest and the highest of `rows`. */
+function bounds_of(rows: readonly number[]): [first: number, last: number] {
+  let first = Number.POSITIVE_INFINITY;
+  let last = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    first = Math.min(first, row);
+    last = Math.max(last, row);
+  }
+
+  return [first, last];
 }
 
 /** Whether `patch` writes an array formula. */

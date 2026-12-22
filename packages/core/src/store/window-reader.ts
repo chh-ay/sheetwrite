@@ -1,6 +1,6 @@
 import type { CellStore, SourceSnapshot, WindowView } from "@sheetwrite/wasm";
-import { SheetArrays } from "../array-formulas.js";
 
+import { SheetArrays } from "../array-formulas.js";
 import { cellErrorCode } from "../cell-error.js";
 import type { ConditionalPaint } from "../conditional-draw.js";
 import {

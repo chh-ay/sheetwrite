@@ -1,5 +1,5 @@
-// Row and column inserts and deletes, and how two of them that were made at the
-// same time move past each other.
+// Row and column inserts, deletes and moves, and how an insert or delete moves
+// past another edit that was made at the same time.
 
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -11,6 +11,21 @@ export interface AxisResize {
   readonly at: number;
   readonly delta: number;
 }
+
+/** A move of rows or columns: two neighbouring blocks change places, `first` lines from `at` and the `second` after them. */
+export interface AxisSwap {
+  readonly sheet: SheetId;
+  readonly axis: AxisResize["axis"];
+  readonly at: number;
+  readonly first: number;
+  readonly second: number;
+  /** The block that was moved: ranges follow it, and close up where it was. */
+  readonly moved: "first" | "second";
+}
+
+export type AxisChange = AxisResize | AxisSwap;
+
+export const isSwap = (change: AxisChange): change is AxisSwap => "first" in change;
 
 export type ResizeOperation = Extract<
   DocumentOp,
@@ -40,6 +55,24 @@ export function axisResize(operation: ResizeOperation): AxisResize {
   }
 }
 
+type AxisMoveOperation = Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>;
+
+function axis_swap({ op, sheet, from, count, to }: AxisMoveOperation): AxisSwap {
+  const axis = op === "moveRows" ? "row" : "col";
+
+  return from < to
+    ? { sheet, axis, at: from, first: count, second: to - from, moved: "first" }
+    : { sheet, axis, at: to, first: from - to, second: count, moved: "second" };
+}
+
+/** What `operation` does to the rows or columns of a sheet; null when it leaves them. */
+export function axisChange(operation: DocumentOp): AxisChange | null {
+  if (isResizeOperation(operation)) return axisResize(operation);
+  if (operation.op !== "moveRows" && operation.op !== "moveColumns") return null;
+
+  return operation.from === operation.to ? null : axis_swap(operation);
+}
+
 /** `operation` with the place and the number of lines of `resize`, which has its direction. */
 function resized_operation(operation: ResizeOperation, resize: AxisResize): ResizeOperation {
   // An insert past other edits keeps all its columns, so only its place changes.
@@ -49,27 +82,41 @@ function resized_operation(operation: ResizeOperation, resize: AxisResize): Resi
 }
 
 /** Where an insert or a delete puts a row or column; null when it deletes it. */
-export function indexAfterResize(at: number, delta: number): (index: number) => number | null {
+function index_after_resize(at: number, delta: number): (index: number) => number | null {
   if (delta >= 0) return (index) => (index >= at ? index + delta : index);
   const count = -delta;
   return (index) => (index < at ? index : index < at + count ? null : index - count);
 }
 
+/** Where `change` puts a row or column; null when it deletes it. */
+export function indexAfterChange(change: AxisChange): (index: number) => number | null {
+  if (!isSwap(change)) return index_after_resize(change.at, change.delta);
+
+  const { at, first, second } = change;
+  const middle = at + first;
+  const end = middle + second;
+  return (index) => {
+    if (index < at || index >= end) return index;
+    return index < middle ? index + second : index - first;
+  };
+}
+
 /** Edits that apply one after the other. */
-export type ResizeSequence = readonly AxisResize[];
+type ResizeSequence = readonly AxisResize[];
+export type ChangeSequence = readonly AxisChange[];
 
 /** One row or column operation of ours moved past the edits of a peer. */
 export interface ResizeCrossing {
   readonly own: AxisResize;
   /** Both apply to the sheet before our operation. */
-  readonly theirs: ResizeSequence;
+  readonly theirs: ChangeSequence;
   readonly ours_after: ResizeSequence;
-  readonly theirs_after: ResizeSequence;
+  readonly theirs_after: ChangeSequence;
 }
 
-export function crossResize(operation: ResizeOperation, theirs: ResizeSequence): ResizeCrossing {
+export function crossResize(operation: ResizeOperation, theirs: ChangeSequence): ResizeCrossing {
   const own = axisResize(operation);
-  const [ours_after, theirs_after] = resizes_past_each_other([own], theirs);
+  const [ours_after, theirs_after] = edits_past_each_other([own], theirs);
   return { own, theirs, ours_after, theirs_after };
 }
 
@@ -105,12 +152,12 @@ export function movedReverse(
 }
 
 /** Whether line `offset` of `own` is still there after `edits`. */
-function survives(own: AxisResize, offset: number, edits: ResizeSequence): boolean {
+function survives(own: AxisResize, offset: number, edits: ChangeSequence): boolean {
   let index: number | null = own.at + offset;
   for (const edit of edits) {
     if (index === null) return false;
     if (edit.sheet === own.sheet && edit.axis === own.axis) {
-      index = indexAfterResize(edit.at, edit.delta)(index);
+      index = indexAfterChange(edit)(index);
     }
   }
   return index !== null;
@@ -123,25 +170,84 @@ function survives(own: AxisResize, offset: number, edits: ResizeSequence): boole
  * theirs come first. A delete never takes a line the other side inserted, so
  * it splits around one.
  */
-function resizes_past_each_other(
+function edits_past_each_other(
   ours: ResizeSequence,
-  theirs: ResizeSequence,
-): [ours: ResizeSequence, theirs: ResizeSequence] {
+  theirs: ChangeSequence,
+): [ours: ResizeSequence, theirs: ChangeSequence] {
   const [our_first, ...our_rest] = ours;
   const [their_first, ...their_rest] = theirs;
   if (!our_first || !their_first) return [ours, theirs];
 
   if (our_rest.length > 0) {
-    const [first, theirs_between] = resizes_past_each_other([our_first], theirs);
-    const [rest, theirs_after] = resizes_past_each_other(our_rest, theirs_between);
+    const [first, theirs_between] = edits_past_each_other([our_first], theirs);
+    const [rest, theirs_after] = edits_past_each_other(our_rest, theirs_between);
     return [[...first, ...rest], theirs_after];
   }
   if (their_rest.length > 0) {
-    const [ours_between, first] = resizes_past_each_other(ours, [their_first]);
-    const [ours_after, rest] = resizes_past_each_other(ours_between, their_rest);
+    const [ours_between, first] = edits_past_each_other(ours, [their_first]);
+    const [ours_after, rest] = edits_past_each_other(ours_between, their_rest);
     return [ours_after, [...first, ...rest]];
   }
+  if (isSwap(their_first)) return resize_past_swap(our_first, their_first);
+
   return [resize_after(our_first, their_first, true), resize_after(their_first, our_first, false)];
+}
+
+/**
+ * An insert or delete of ours and a peer's swap, each as it applies after the
+ * other. Lines that come or go change the length of a block and never its place
+ * beside the other one, so the swap stays a swap. Lines inserted between the
+ * blocks belong to the first.
+ */
+function resize_past_swap(
+  edit: AxisResize,
+  swap: AxisSwap,
+): [ours: ResizeSequence, theirs: ChangeSequence] {
+  if (edit.sheet !== swap.sheet || edit.axis !== swap.axis) return [[edit], [swap]];
+
+  const { at, delta } = edit;
+  const middle = swap.at + swap.first;
+  const end = middle + swap.second;
+
+  if (delta > 0) {
+    if (at <= swap.at) return [[edit], [{ ...swap, at: swap.at + delta }]];
+    if (at >= end) return [[edit], [swap]];
+    if (at <= middle) {
+      return [[{ ...edit, at: at + swap.second }], [{ ...swap, first: swap.first + delta }]];
+    }
+    return [[{ ...edit, at: at - swap.first }], [{ ...swap, second: swap.second + delta }]];
+  }
+
+  const first = swap.first - (lines_before(middle, edit) - lines_before(swap.at, edit));
+  const second = swap.second - (lines_before(end, edit) - lines_before(middle, edit));
+  const left = { ...swap, at: swap.at - lines_before(swap.at, edit), first, second };
+
+  return [deletes_after_swap(edit, swap), first > 0 && second > 0 ? [left] : []];
+}
+
+/** The deleted lines where `swap` puts them, in their old order, each as it applies after the ones before. */
+function deletes_after_swap(edit: AxisResize, swap: AxisSwap): ResizeSequence {
+  const deleted_end = edit.at - edit.delta;
+  const middle = swap.at + swap.first;
+  const end = middle + swap.second;
+  const place = indexAfterChange(swap);
+  const runs: { readonly at: number; readonly count: number }[] = [];
+
+  for (const [from, to] of [
+    [edit.at, swap.at],
+    [swap.at, middle],
+    [middle, end],
+    [end, deleted_end],
+  ] as const) {
+    const first = Math.max(from, edit.at);
+    const count = Math.min(to, deleted_end) - first;
+    if (count > 0) runs.push({ at: place(first) ?? first, count });
+  }
+
+  return runs.map(({ at, count }, index) => {
+    const gone = runs.slice(0, index).reduce((sum, run) => sum + (run.at < at ? run.count : 0), 0);
+    return { ...edit, at: at - gone, delta: -count };
+  });
 }
 
 /** `edit` as it applies after `other`; `leads` decides between two inserts at one place. */

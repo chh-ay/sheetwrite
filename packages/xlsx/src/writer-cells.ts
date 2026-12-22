@@ -197,7 +197,9 @@ function area_reference(
   { rows, cols }: { readonly rows: number; readonly cols: number },
 ): string {
   const first = cell_reference(row, col);
-  return rows > 1 || cols > 1 ? `${first}:${cell_reference(row + rows - 1, col + cols - 1)}` : first;
+  return rows > 1 || cols > 1
+    ? `${first}:${cell_reference(row + rows - 1, col + cols - 1)}`
+    : first;
 }
 
 /**

@@ -245,9 +245,19 @@ describe("an edit of an array formula entered with Ctrl+Shift+Enter", () => {
       [2, 4, 6, 8, null, null],
     ],
     ["a larger array over it", [enterArray("D1", "=A1:A5", 5)], "D", [1, 2, 3, 4, 0, null]],
-    ["sorting an array in one cell", [reverseRows("F1", "F4")], "F", [null, null, null, 1, null, null]],
+    [
+      "sorting an array in one cell",
+      [reverseRows("F1", "F4")],
+      "F",
+      [null, null, null, 1, null, null],
+    ],
     ["typing over an array in one cell", [set("F1", 5)], "F", [5, null, null, null, null, null]],
-    ["a table over an array in one cell", [table("F1", "F2")], "F", [1, null, null, null, null, null]],
+    [
+      "a table over an array in one cell",
+      [table("F1", "F2")],
+      "F",
+      [1, null, null, null, null, null],
+    ],
     ["a value beside an array in one cell", [set("G1", 9)], "F", [1, null, null, null, null, null]],
   ];
 

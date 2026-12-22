@@ -1,7 +1,7 @@
 // Formulas saved in an undo step, changed as the sheet's own are by someone else's edits.
 
-import { lineEditNumbers } from "./a1.js";
-import type { AxisResize } from "./axis-resize.js";
+import { type FormulaAxisEdit, lineEditNumbers } from "./a1.js";
+import { type AxisChange, isSwap } from "./axis-resize.js";
 import { getEngine } from "./engine.js";
 import type { CellValue } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
@@ -19,18 +19,20 @@ export type FormulaChange =
     }
   | { readonly kind: "renamed"; readonly from: string; readonly to: string };
 
-export function linesChange(
-  { sheet, axis, at, delta }: AxisResize,
-  sheetName: string,
-): FormulaChange {
-  const lines = axis === "row" ? "row" : "column";
+function formula_edit(change: AxisChange): FormulaAxisEdit {
+  if (!isSwap(change)) return { kind: "shift", at: change.at, delta: change.delta };
 
-  return {
-    kind: "lines",
-    sheet,
-    sheetName,
-    edits: lineEditNumbers(lines, { kind: "shift", at, delta }),
-  };
+  const { at, first, second } = change;
+  return change.moved === "first"
+    ? { kind: "move", from: at, count: first, to: at + second }
+    : { kind: "move", from: at + first, count: second, to: at };
+}
+
+export function linesChange(change: AxisChange, sheetName: string): FormulaChange {
+  const lines = change.axis === "row" ? "row" : "column";
+  const edits = lineEditNumbers(lines, formula_edit(change));
+
+  return { kind: "lines", sheet: change.sheet, sheetName, edits };
 }
 
 /**

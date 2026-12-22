@@ -69,6 +69,9 @@ pub(crate) mod pivot_output;
 #[cfg(test)]
 mod pivot_tests;
 pub(crate) mod pivots;
+mod precedents;
+#[cfg(test)]
+mod precedents_tests;
 pub(crate) mod range_transfer;
 mod recalculation;
 #[cfg(test)]

@@ -235,7 +235,8 @@ export async function ingestWorksheetRows(
           if (!spill_areas.add(area)) {
             emitWarning(row_context, {
               code: "unsupported-feature",
-              message: "Array formula overlaps another one; the values saved in its cells were kept",
+              message:
+                "Array formula overlaps another one; the values saved in its cells were kept",
               sheet: reference.name,
               cell: address_text,
             });

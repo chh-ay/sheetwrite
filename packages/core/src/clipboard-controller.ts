@@ -5,6 +5,7 @@
 // document cancels the pending cut.
 
 import { shiftA1Refs } from "./a1.js";
+import { type CopiedArrayCell, copiedArrays, isArraySize } from "./array-formulas.js";
 import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
@@ -26,6 +27,7 @@ import {
 } from "./hyperlink.js";
 import { markOwnedArray } from "./json-bytes.js";
 import { editedCells, isAxisEdit } from "./operation-facts.js";
+import { formulaValue } from "./packed-cell.js";
 import {
   conditionalFormatPastePatches,
   copyConditionalFormats,
@@ -551,6 +553,7 @@ function parse_clipboard_value(value: unknown): CellValue | null {
     value?: unknown;
     error?: unknown;
     src?: unknown;
+    array?: unknown;
     target?: { sheet?: unknown; row?: unknown; col?: unknown };
   };
 
@@ -571,7 +574,7 @@ function parse_clipboard_value(value: unknown): CellValue | null {
 
   if (candidate.kind === "formula") {
     return typeof candidate.src === "string" && candidate.src.startsWith("=")
-      ? { kind: "formula", src: candidate.src }
+      ? formulaValue(candidate.src, isArraySize(candidate.array) ? candidate.array : undefined)
       : null;
   }
 
@@ -749,7 +752,7 @@ function value_of_copy(cell: {
 /** Re-anchor a copied value's relative A1 refs by (d_row, d_col); literals pass through. */
 function shift_value(value: CellValue, d_row: number, d_col: number): CellValue {
   if (value.kind === "formula") {
-    return { kind: "formula", src: shiftA1Refs(value.src, d_row, d_col) };
+    return { ...value, src: shiftA1Refs(value.src, d_row, d_col) };
   }
   return value;
 }
@@ -1912,7 +1915,7 @@ export class ClipboardController {
       );
     if (rectangular) {
       const values: CellScalar[] = new Array(available_rows * width);
-      const formulas: Array<[number, string]> = [];
+      const formulas: NonNullable<PackedCellBlock["formulas"]> = [];
       const errors: Array<[number, CellErrorCode]> = [];
       const style_table: CellStyle[] = [];
       const style_lookup = new Map<string, number>();
@@ -1940,7 +1943,8 @@ export class ClipboardController {
           const offset = row * width + col;
           if (write.value.kind === "formula") {
             values[offset] = null;
-            formulas.push([offset, write.value.src]);
+            const { src, array } = write.value;
+            formulas.push(array ? [offset, src, array] : [offset, src]);
           } else if (write.value.kind === "error") {
             values[offset] = write.value.error;
             errors.push([offset, write.value.error]);
@@ -2120,6 +2124,22 @@ export class ClipboardController {
     };
   }
 
+  /** The copied cells of array formulas; see `copiedArrays`. */
+  private copied_arrays(
+    sheet: SheetId,
+    rows: readonly number[],
+    first: number,
+    last: number,
+  ): CopiedArrayCell[] {
+    const { store } = this.deps;
+    const arrays = storeEngine(store)?.arraysOf(sheet);
+    if (!arrays || arrays.isEmpty) return [];
+
+    return copiedArrays(arrays, rows, { first, last }, (row, col) =>
+      store.getFormula({ sheet, row, col }),
+    );
+  }
+
   /**
    * The active cell on a row the view hides, copied or cut alone, as Excel's
    * Copy and Cut take the active cell that Go To left on a hidden row. A cut
@@ -2138,8 +2158,10 @@ export class ClipboardController {
 
     const cell = store.getCell(addr);
     const formula = store.getFormula(addr);
-    const value: CellValue =
-      formula !== null
+    const [array_cell] = this.copied_arrays(addr.sheet, [addr.row], addr.col, addr.col);
+    const value: CellValue = array_cell
+      ? array_cell.value
+      : formula !== null
         ? { kind: "formula", src: formula }
         : child
           ? { kind: "literal", value: null }
@@ -2352,6 +2374,12 @@ export class ClipboardController {
 
       cells.push(cell_line);
       values.push(value_line);
+    }
+
+    const data_rows = cells.map((_, index) => data_row_at(index));
+    for (const copy of this.copied_arrays(active_sheet, data_rows, rect.c0, rect.c1)) {
+      const line = cells[copy.row]!;
+      line[copy.col] = { ...line[copy.col]!, value: copy.value };
     }
 
     const anchor = { row: first_data_row, col: rect.c0 };
