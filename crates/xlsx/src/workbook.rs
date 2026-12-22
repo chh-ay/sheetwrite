@@ -11,6 +11,7 @@ use crate::package::PackageReader;
 use crate::problem::Problem;
 use crate::shared_strings::SharedStrings;
 use crate::sheet::SheetReader;
+use crate::skipped::{Skipped, SkippedList};
 use crate::spreadsheet::check_root;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -31,6 +32,7 @@ pub struct WorkbookReader<F> {
     sheets: Vec<Sheet>,
     date_system: DateSystem,
     strings: SharedStrings,
+    skipped: SkippedList,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,9 +60,27 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let relationships = package.relationships(&main_part)?;
 
         let mut xml = package.xml(&main_part)?;
-        let listed = Listed::read(&mut xml, &relationships)?;
+        let mut listed = Listed::read(&mut xml, &relationships)?;
 
-        let strings = match related_part(&relationships, "sharedStrings") {
+        let strings_part = related_part(&relationships, "sharedStrings");
+        let sheet_parts = listed
+            .sheets
+            .iter()
+            .filter_map(|sheet| sheet.part.as_deref());
+        let read_parts: Vec<&str> = sheet_parts
+            .chain(strings_part)
+            .chain([main_part.as_str()])
+            .collect();
+        for name in package.part_names() {
+            if !read_parts
+                .iter()
+                .any(|part| part.eq_ignore_ascii_case(name))
+            {
+                listed.skipped.add_part(name);
+            }
+        }
+
+        let strings = match strings_part {
             Some(part) => SharedStrings::read(package.xml(part)?)?,
             None => SharedStrings::default(),
         };
@@ -70,6 +90,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             sheets: listed.sheets,
             date_system: listed.date_system,
             strings,
+            skipped: listed.skipped,
         })
     }
 
@@ -84,6 +105,11 @@ impl<F: Read + Seek> WorkbookReader<F> {
     /// What was read of the shared strings but not kept as the file has it.
     pub fn problems(&self) -> &[Problem] {
         self.strings.problems()
+    }
+
+    /// What the file holds besides its sheets and nothing reads. Each sheet has its own list.
+    pub fn skipped(&self) -> &[Skipped] {
+        self.skipped.as_slice()
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
@@ -108,6 +134,7 @@ struct Unlisted<'a> {
 struct Listed {
     sheets: Vec<Sheet>,
     date_system: DateSystem,
+    skipped: SkippedList,
 }
 
 impl Listed {
@@ -125,7 +152,10 @@ impl Listed {
         loop {
             match xml.next_token()? {
                 Token::Start(tag) => match tag.local_name() {
-                    b"workbookPr" => listed.date_system = DateSystem::parse(tag),
+                    b"workbookPr" => {
+                        listed.date_system = DateSystem::parse(tag);
+                        listed.skipped.add_date_system(listed.date_system);
+                    }
                     b"sheet" => {
                         let sheet = Sheet::parse(tag, &mut unlisted);
                         listed
@@ -133,7 +163,10 @@ impl Listed {
                             .push(sheet.map_err(|error| xml.locate(error))?);
                     }
                     b"sheets" => {}
-                    _ => xml.skip_element()?,
+                    _ => {
+                        let rest = listed.skipped.add_workbook_element(tag);
+                        listed.skipped.skip(rest, xml)?;
+                    }
                 },
                 Token::Finish => return Ok(listed),
                 Token::End | Token::Text(_) => {}

@@ -17,6 +17,7 @@ mod part_name;
 mod problem;
 mod shared_strings;
 mod sheet;
+mod skipped;
 mod spreadsheet;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,7 @@ pub use sheet::FormulaKind;
 pub use sheet::FormulaText;
 pub use sheet::PlacedBlock;
 pub use sheet::SheetReader;
+pub use skipped::Skipped;
 pub use workbook::PartSheetReader;
 pub use workbook::Sheet;
 pub use workbook::Visibility;

@@ -1,6 +1,6 @@
 use std::fmt;
 
-use sheetwrite_document::BlockError;
+use sheetwrite_document::{BlockError, Problem, ProblemCode};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -90,10 +90,6 @@ pub enum Limit {
     CompressionRatio,
 }
 
-const SAVE_AGAIN: &str = "open the file in Excel and save it again";
-const FETCH_AGAIN: &str = "the file is damaged, so download or export it again";
-const RAISE_LIMIT: &str = "raise the limit if you trust the file";
-
 impl Error {
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
@@ -112,6 +108,13 @@ impl Error {
         self.0.place.as_ref().and_then(|place| place.offset)
     }
 
+    /// The message is the error as text; the code brings its hint.
+    #[must_use]
+    pub fn to_problem(&self) -> Problem {
+        let (_, code) = self.0.kind.description();
+        Problem::new(code, self.to_string())
+    }
+
     #[cold]
     #[must_use]
     pub(crate) fn at(mut self, part: &str, offset: Option<u64>) -> Self {
@@ -125,26 +128,29 @@ impl Error {
 }
 
 impl ErrorKind {
-    /// What was wrong, and what to do about it.
-    const fn description(self) -> (&'static str, &'static str) {
+    /// What was wrong, and the code that says what to do about it.
+    const fn description(self) -> (&'static str, ProblemCode) {
         match self {
             Self::Io(std::io::ErrorKind::FileTooLarge) => (
-                "the workbook is too large for an .xlsx file",
-                "save fewer sheets or rows",
+                "The workbook is too large for an .xlsx file",
+                ProblemCode::TooLargeToSave,
             ),
             Self::Io(_) => (
-                "the file could not be read or written",
-                "check that it exists and try again",
+                "The file could not be read or written",
+                ProblemCode::FileAccess,
             ),
             Self::Zip(fault) => fault.description(),
-            Self::Xml(fault) => (fault.description(), SAVE_AGAIN),
-            Self::Package(fault) => (fault.description(), SAVE_AGAIN),
-            Self::Sheet(fault) => (fault.description(), SAVE_AGAIN),
+            Self::Xml(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
+            Self::Package(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
+            Self::Sheet(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::TooLarge(excess) => match excess.limit {
-                Limit::InflatedBytes => ("the file is too large once it is unpacked", RAISE_LIMIT),
+                Limit::InflatedBytes => (
+                    "The file is too large once it is unpacked",
+                    ProblemCode::FileTooLarge,
+                ),
                 Limit::CompressionRatio => (
-                    "a part of the file is compressed too strongly, as in a ZIP bomb",
-                    RAISE_LIMIT,
+                    "A part of the file is compressed too strongly, as in a ZIP bomb",
+                    ProblemCode::FileTooLarge,
                 ),
             },
         }
@@ -152,24 +158,39 @@ impl ErrorKind {
 }
 
 impl ZipFault {
-    const fn description(self) -> (&'static str, &'static str) {
+    const fn description(self) -> (&'static str, ProblemCode) {
         match self {
-            Self::NotAnArchive => ("this is not an .xlsx file", "choose an .xlsx file"),
+            Self::NotAnArchive => ("This is not an .xlsx file", ProblemCode::NotAWorkbook),
             Self::CompoundFile => (
-                "this is an .xls file or a workbook with a password",
-                "remove the password in Excel, or save it as .xlsx",
+                "This is an .xls file or a workbook with a password",
+                ProblemCode::OldOrLockedWorkbook,
             ),
-            Self::Truncated => ("the file ends early", FETCH_AGAIN),
-            Self::Unsupported => ("the file needs ZIP64 or spans disks", SAVE_AGAIN),
+            Self::Truncated => ("The file ends early", ProblemCode::DamagedFile),
+            Self::Unsupported => (
+                "The file needs ZIP64 or spans disks",
+                ProblemCode::InvalidWorkbook,
+            ),
             Self::Method => (
-                "a part is encrypted or compressed in an unknown way",
-                SAVE_AGAIN,
+                "A part is encrypted or compressed in an unknown way",
+                ProblemCode::InvalidWorkbook,
             ),
-            Self::Name => ("a part has an unsafe name or occurs twice", SAVE_AGAIN),
-            Self::Header => ("the archive's records contradict each other", FETCH_AGAIN),
-            Self::Deflate => ("a compressed part is corrupt", FETCH_AGAIN),
-            Self::Size => ("a part does not have its declared size", FETCH_AGAIN),
-            Self::Checksum => ("a part does not match its checksum", FETCH_AGAIN),
+            Self::Name => (
+                "A part has an unsafe name or occurs twice",
+                ProblemCode::InvalidWorkbook,
+            ),
+            Self::Header => (
+                "The archive's records contradict each other",
+                ProblemCode::DamagedFile,
+            ),
+            Self::Deflate => ("A compressed part is corrupt", ProblemCode::DamagedFile),
+            Self::Size => (
+                "A part does not have its declared size",
+                ProblemCode::DamagedFile,
+            ),
+            Self::Checksum => (
+                "A part does not match its checksum",
+                ProblemCode::DamagedFile,
+            ),
         }
     }
 }
@@ -177,15 +198,15 @@ impl ZipFault {
 impl XmlFault {
     const fn description(self) -> &'static str {
         match self {
-            Self::Syntax => "a part is not well-formed XML",
-            Self::Truncated => "a part ends in the middle of its XML",
-            Self::Mismatch => "an end tag closes the wrong element",
-            Self::Encoding => "a part is not UTF-8",
-            Self::Reference => "a part uses an unknown entity or a forbidden character",
-            Self::Doctype => "a part declares a document type, which no workbook does",
-            Self::Depth => "elements are nested too deeply",
-            Self::Attributes => "an element has too many attributes",
-            Self::Length => "a tag or a text is too long",
+            Self::Syntax => "A part is not well-formed XML",
+            Self::Truncated => "A part ends in the middle of its XML",
+            Self::Mismatch => "An end tag closes the wrong element",
+            Self::Encoding => "A part is not UTF-8",
+            Self::Reference => "A part uses an unknown entity or a forbidden character",
+            Self::Doctype => "A part declares a document type, which no workbook does",
+            Self::Depth => "Elements are nested too deeply",
+            Self::Attributes => "An element has too many attributes",
+            Self::Length => "A tag or a text is too long",
         }
     }
 }
@@ -193,10 +214,10 @@ impl XmlFault {
 impl PackageFault {
     const fn description(self) -> &'static str {
         match self {
-            Self::MissingPart => "a part the workbook needs is missing",
-            Self::Root => "a part has an unexpected root element",
-            Self::Relationship => "a relationship is incomplete, repeated or leaves the file",
-            Self::TooManyRelationships => "a part refers to too many others",
+            Self::MissingPart => "A part the workbook needs is missing",
+            Self::Root => "A part has an unexpected root element",
+            Self::Relationship => "A relationship is incomplete, repeated or leaves the file",
+            Self::TooManyRelationships => "A part refers to too many others",
         }
     }
 }
@@ -205,14 +226,14 @@ impl SheetFault {
     const fn description(self) -> &'static str {
         match self {
             Self::Listing => {
-                "a sheet in the list has no name, no part or the part of another sheet"
+                "A sheet in the list has no name, no part or the part of another sheet"
             }
-            Self::Address => "a row or cell has an impossible address",
-            Self::RowOrder => "the rows are not in order",
-            Self::Value => "a cell's number can't be read",
-            Self::SharedString => "a cell refers to a text that doesn't exist",
-            Self::Style => "a cell's style can't be read",
-            Self::Formula => "a formula is incomplete or fills an area that starts elsewhere",
+            Self::Address => "A row or cell has an impossible address",
+            Self::RowOrder => "The rows are not in order",
+            Self::Value => "A cell's number can't be read",
+            Self::SharedString => "A cell refers to a text that doesn't exist",
+            Self::Style => "A cell's style can't be read",
+            Self::Formula => "A formula is incomplete or fills an area that starts elsewhere",
         }
     }
 }
@@ -220,8 +241,8 @@ impl SheetFault {
 impl fmt::Display for Error {
     #[cold]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (problem, advice) = self.0.kind.description();
-        formatter.write_str(problem)?;
+        let (fault, _) = self.0.kind.description();
+        formatter.write_str(fault)?;
         match self.0.kind {
             ErrorKind::Io(kind) => write!(formatter, " ({kind})")?,
             ErrorKind::TooLarge(Excess { max, actual, .. }) => {
@@ -238,7 +259,7 @@ impl fmt::Display for Error {
             }
         }
 
-        write!(formatter, "; {advice}")
+        formatter.write_str(".")
     }
 }
 

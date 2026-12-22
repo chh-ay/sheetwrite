@@ -6,7 +6,7 @@ use sheetwrite_document::{BlockCell, CellOffset};
 
 use crate::{
     DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageFault,
-    PackageWriter, ProblemKind, Result, SheetFault, Target, Visibility, WorkbookReader,
+    PackageWriter, ProblemKind, Result, SheetFault, Skipped, Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -412,4 +412,54 @@ fn lists_the_sheets() {
     assert!(workbook.sheet(0).unwrap().is_some());
     assert!(workbook.sheet(1).unwrap().is_none());
     assert!(workbook.sheet(2).unwrap().is_none());
+}
+
+#[test]
+fn says_what_it_skipped_and_what_that_can_change() {
+    let workbook_xml = format!(
+        "<workbookPr date1904=\"1\"/>{ONE_SHEET}<definedNames>\
+         <definedName name=\"_xlnm.Print_Area\">A!$A$1</definedName>\
+         <definedName name=\"Rate\">A!$A$1</definedName><definedName name=\"Tax\">2</definedName>\
+         </definedNames><calcPr calcId=\"1\" iterate=\"1\" fullPrecision=\"0\"/><novelty/>"
+    );
+    let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\"/></cols>\
+         <sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\" t=\"e\" vm=\"1\"><v>#VALUE!</v></c>\
+         <c r=\"B1\" t=\"e\" vm=\"1\"><f>X</f><v>#VALUE!</v></c></row><row r=\"2\"/></sheetData>\
+         <mergeCells><mergeCell ref=\"A1:B1\"/><mergeCell ref=\"A2:B2\"/></mergeCells>\
+         <novelty><tableParts/></novelty><tableParts count=\"0\"/>";
+    let file = write_workbook(&workbook_xml, "", sheet_xml);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let spell = |skipped: &[Skipped]| -> Vec<String> {
+        let line = |content: &Skipped| {
+            let mark = if content.can_change_results { "!" } else { "" };
+            format!("{}{mark} {}", content.name, content.count)
+        };
+        skipped.iter().map(line).collect()
+    };
+
+    assert_eq!(
+        spell(workbook.skipped()),
+        [
+            "the 1904 date system! 1",
+            "print areas, print titles and filter ranges 1",
+            "defined names! 2",
+            "iterative calculation! 1",
+            "calculation with displayed precision! 1",
+            "the unknown workbook element <novelty>! 1",
+        ]
+    );
+
+    let mut sheet = workbook.sheet(0).unwrap().unwrap();
+    while sheet.next_block(&mut Spelled).unwrap().is_some() {}
+
+    assert_eq!(
+        spell(sheet.skipped()),
+        [
+            "column widths and styles 1",
+            "hidden rows! 1",
+            "pictures and data types in cells! 1",
+            "merged cells 2",
+            "the unknown sheet element <novelty>! 1",
+        ]
+    );
 }
