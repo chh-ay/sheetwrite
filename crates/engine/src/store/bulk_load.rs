@@ -49,7 +49,10 @@ impl RowBlock {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadRefusal {
-    TooManyCells,
+    /// A sheet of only the first `rows_that_fit` rows has few enough cells.
+    TooManyCells {
+        rows_that_fit: usize,
+    },
     OutOfMemory,
 }
 
@@ -99,7 +102,9 @@ impl SheetLoad {
         let columns = self.columns.max(block.width());
         let size = rows.saturating_mul(columns);
         if size > self.cells_max {
-            return Err(LoadRefusal::TooManyCells);
+            return Err(LoadRefusal::TooManyCells {
+                rows_that_fit: self.rows_that_fit(&block),
+            });
         }
 
         self.rows = rows;
@@ -117,6 +122,22 @@ impl SheetLoad {
         }
 
         Ok(())
+    }
+
+    /// The loaded rows and those of `block` before the first one that is too many or too wide.
+    fn rows_that_fit(&self, block: &RowBlock) -> usize {
+        let mut columns = self.columns;
+        let mut rows = self.rows;
+        for row in block.each_row() {
+            columns = columns.max(row.len());
+            if (rows + 1).saturating_mul(columns) > self.cells_max {
+                break;
+            }
+
+            rows += 1;
+        }
+
+        rows
     }
 
     fn move_to_pages(&mut self) -> Result<(), LoadRefusal> {

@@ -552,3 +552,39 @@ fn every_element_of_a_list_reads_one_shared_source() {
         ],
     );
 }
+
+/// A position just below a whole number is that number in Excel, less than
+/// 2^-22 below it, or 2^-23 below zero. CHOOSE cuts exactly.
+#[test]
+fn a_position_almost_whole_counts_as_whole() {
+    assert_results_on(
+        &[
+            &["1", "11"],
+            &["2", "12"],
+            &["3", "13"],
+            &["4", "14"],
+            &["5", "15"],
+            &["6", "16"],
+        ],
+        &[
+            ("=INDEX(A1:A6,3-2.3E-7)", "3"),
+            ("=INDEX(A1:A6,3-2.4E-7)", "2"),
+            ("=INDEX(A1:B6,3,2-2.3E-7)", "13"),
+            ("=INDEX(A1:B6,3,2-2.4E-7)", "3"),
+            ("=INDEX(A1:B6,3,-1.2E-7)", "#VALUE!"),
+            ("=INDEX(A1:B6,3,-0.5)", "#VALUE!"),
+            ("=INDEX((A1:A3,B1:B6),3,1,1-1E-7)", "3"),
+            ("=INDEX((A1:A3,B1:B6),3,1,1-4E-7)", "#VALUE!"),
+            ("=INDEX((A1:A3,B1:B6),3,1,-1E-9)", "#VALUE!"),
+            ("=INDEX(A1:B6,52197,-1E-9)", "#REF!"),
+            ("=INDEX(A1:B6,52197,-0.5)", "#VALUE!"),
+            ("=INDEX(A1:A6,-1.2E-7)", "#VALUE!"),
+            ("=ROWS(SEQUENCE(3-1E-12))", "3"),
+            ("=ROWS(SEQUENCE(3-4.863739E-07))", "2"),
+            ("=VLOOKUP(1,{1,2,3,4},3-4.673004E-07,FALSE)", "2"),
+            ("=VLOOKUP(1,{1,2,3,4},3-2.336502E-07,FALSE)", "3"),
+            ("=ROWS(SEQUENCE(3-2.336502E-07))", "3"),
+            ("=CHOOSE(3-1E-15,1,2,3,4)", "2"),
+        ],
+    );
+}

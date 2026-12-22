@@ -53,6 +53,13 @@ pub struct CellPos {
     pub col: Col,
 }
 
+impl CellPos {
+    pub const A1: Self = Self {
+        row: Row(0),
+        col: Col(0),
+    };
+}
+
 /// A rectangle of at least one cell; its last row and column belong to it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Area {

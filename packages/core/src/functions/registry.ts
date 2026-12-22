@@ -3,7 +3,7 @@ import type { CellStore } from "@sheetwrite/wasm";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError, type SheetwriteErrorMessage } from "../errors.js";
 import type { HostFunctionHooks } from "../store/data-engine.js";
-import type { SheetId } from "../types/coordinates.js";
+import type { SheetRegistry } from "../store/sheet-registry.js";
 import { type AsyncCallHost, AsyncCalls } from "./async-calls.js";
 import { type HostCall, hostCall, type HostImplementation } from "./host-call.js";
 import type { FormulaFunctionMetadata } from "./types.js";
@@ -100,24 +100,20 @@ function frozen_metadata(metadata: FormulaFunctionMetadata): FormulaFunctionMeta
 
 /**
  * Host functions of one store. The registry keeps them in JavaScript, because
- * the WASM store that calls them can be replaced when engine memory is
- * released; the engine hands each new WASM store to `adopt`.
+ * the WASM store that calls them can be replaced: when engine memory is
+ * released (`restore`, then `adopt`) and when the store takes over another
+ * workbook (`moveTo`).
  */
 export class HostFunctionRegistry implements HostFunctionHooks {
   private readonly entries = new Map<string, HostFunctionEntry>();
   private running_calls = 0;
   private wasm: CellStore | undefined;
+  private sheets: SheetRegistry | undefined;
   /** The async calls of the store's host functions. */
   readonly calls: AsyncCalls;
 
-  /**
-   * `host` recalculates and reads the store; `sheetId` names the sheet of an
-   * engine sheet handle, for the cell a call comes from.
-   */
-  constructor(
-    host: AsyncCallHost,
-    private readonly sheetId: (handle: number) => SheetId | undefined,
-  ) {
+  /** `host` recalculates and reads the store. */
+  constructor(host: AsyncCallHost) {
     this.calls = new AsyncCalls(host);
   }
 
@@ -142,8 +138,16 @@ export class HostFunctionRegistry implements HostFunctionHooks {
   }
 
   /** Later registrations change `wasm`; the engine calls this once `wasm` is live. */
-  adopt(wasm: CellStore): void {
+  adopt(wasm: CellStore, sheets: SheetRegistry): void {
     this.wasm = wasm;
+    this.sheets = sheets;
+  }
+
+  /** The store shows another workbook: async calls that no cell of it waits for stop. */
+  moveTo(wasm: CellStore, sheets: SheetRegistry): void {
+    this.restore(wasm);
+    this.adopt(wasm, sheets);
+    this.calls.afterChange();
   }
 
   /**
@@ -183,7 +187,7 @@ export class HostFunctionRegistry implements HostFunctionHooks {
       name: frozen.name,
       volatile: frozen.volatile === true,
       calls: this.calls,
-      sheetId: this.sheetId,
+      sheetId: (handle) => this.sheets?.idsByHandle[handle],
       onCall: (running) => {
         this.running_calls += running ? 1 : -1;
       },
