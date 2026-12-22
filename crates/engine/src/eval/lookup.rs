@@ -403,11 +403,10 @@ impl LookupStates {
         stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
         stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
         for (_, state) in &self.states {
-            if let Some(index) = state.search.exact.get() {
-                index.add_memory_stats(stats);
-            }
-            if let Some(index) = state.search.letters.get() {
-                index.add_memory_stats(stats);
+            for index in [&state.search.equal, &state.search.letters] {
+                if let Some(built) = index.get() {
+                    built.add_memory_stats(stats);
+                }
             }
         }
     }

@@ -1,10 +1,13 @@
 //! Searches of a lookup list, and the index a pass keeps for a shared one.
 
+use std::hash::Hasher;
+
 use super::*;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::analysis::lookup_pattern_matches_family;
 use crate::families::{self, Module};
 use crate::sorting::{key_index, number_key, sort_u64};
+use rustc_hash::FxHasher;
 use sheetwrite_base::push_text_key;
 
 /// A paged sheet's range as a search list: entry `i` is the cell
@@ -161,8 +164,10 @@ pub(crate) struct SearchState {
     descending: OnceCell<bool>,
     /// The length up to the last entry that isn't empty.
     filled_len: OnceCell<usize>,
-    pub(super) exact: OnceCell<ExactIndex>,
-    pub(super) letters: OnceCell<LetterIndex>,
+    /// For the equality of `=`.
+    pub(super) equal: OnceCell<HashIndex>,
+    /// For texts that differ only in case.
+    pub(super) letters: OnceCell<HashIndex>,
 }
 
 impl SearchState {
@@ -273,15 +278,23 @@ fn scan<L: SearchList>(
         (Some(state), _) if state.is_sorted(list, SortOrder::Ascending) => {
             return sorted_scan(list, key, fallback, occurrence);
         }
-        (Some(state), _) => state
-            .exact
-            .get_or_init(|| ExactIndex::build(list))
-            .find(key, occurrence),
+        (Some(state), _) => {
+            let mut candidates = state
+                .equal
+                .get_or_init(|| HashIndex::build(list, equality_hash))
+                .candidates(equality_hash(key, &mut Vec::new()));
+            let is_equal = |position: &usize| compare(list.entry(*position), key).is_eq();
+            match occurrence {
+                Occurrence::First => candidates.find(is_equal),
+                Occurrence::Last => candidates.rfind(is_equal),
+            }
+        }
         (None, Entry::Number(number)) => list.find_number(number, occurrence),
         (None, _) => occurrence.find(list.len(), |position| {
             compare(list.entry(position), key).is_eq()
         }),
     };
+
     equal.or_else(|| nearest(list, key, fallback, occurrence))
 }
 
@@ -299,8 +312,8 @@ fn first_with_same_letters<L: SearchList>(
     match shared {
         Some(state) => state
             .letters
-            .get_or_init(|| LetterIndex::build(list))
-            .candidates(wanted)
+            .get_or_init(|| HashIndex::build(list, letters_hash))
+            .candidates(letters_hash(key, &mut Vec::new()))
             .find(is_same),
         None => (0..list.len()).find(is_same),
     }
@@ -516,235 +529,72 @@ pub(super) fn find_stored_number(
     })
 }
 
-/// Exact-match classes: an entry equals a key of its own type only.
-const CLASS_BLANK: u8 = 0;
-const CLASS_NUMBER: u8 = 1;
-const CLASS_TEXT: u8 = 2;
-const CLASS_BOOL: u8 = 3;
-
-/// One list position under its class and value. A number value is its bits
-/// with `-0` as `0`, text the rank of its key, and a logical 0 or 1.
-#[derive(Clone, Copy)]
-struct IndexEntry {
-    class: u8,
-    value: u64,
-    position: u32,
+/// The hash of an entry that lookups can find, the same for all entries that
+/// `=` calls equal. `text_key` is room for the key of a text.
+fn equality_hash(entry: Entry<'_>, text_key: &mut Vec<u8>) -> Option<u64> {
+    let mut hasher = FxHasher::default();
+    match entry {
+        Entry::Error(_) => return None,
+        Entry::Blank => {}
+        Entry::Number(number) => hasher.write_u64(number_key(number)),
+        Entry::Bool(value) => hasher.write_u8(u8::from(value)),
+        Entry::Text(text) => {
+            text_key.clear();
+            push_text_key(text, text_key);
+            hasher.write(text_key);
+        }
+    }
+    Some(hasher.finish())
 }
 
-/// Every position sorted by class, value and position, so an equal run is
-/// contiguous and its ends are its first and last position. Text is ranked
-/// once by its text key, so the main sort compares integers only.
-pub(super) struct ExactIndex {
-    entries: Vec<IndexEntry>,
-    /// The distinct text keys in rank order, end to end.
-    text_bytes: Vec<u8>,
-    /// The end of each rank's text in `text_bytes`.
-    text_ends: Vec<u32>,
-}
-
-impl ExactIndex {
-    fn build<L: SearchList>(list: &L) -> Self {
-        let mut entries = Vec::with_capacity(list.len());
-        // Text keys end to end, in list order, with their entries.
-        let mut keys = Vec::new();
-        let mut key_ends: Vec<u32> = Vec::new();
-        let mut text_entries: Vec<u32> = Vec::new();
-        for position in 0..list.len() {
-            let (class, value) = match list.entry(position) {
-                Entry::Error(_) => continue,
-                Entry::Blank => (CLASS_BLANK, 0),
-                Entry::Number(number) => (CLASS_NUMBER, number_key(number)),
-                Entry::Text(text) => {
-                    push_text_key(text, &mut keys);
-                    key_ends.push(keys.len() as u32);
-                    text_entries.push(entries.len() as u32);
-                    (CLASS_TEXT, 0)
-                }
-                Entry::Bool(value) => (CLASS_BOOL, u64::from(value)),
-            };
-            entries.push(IndexEntry {
-                class,
-                value,
-                position: position as u32,
-            });
-        }
-
-        let text = |slot_id: u32| {
-            let slot = slot_id as usize;
-            let start = slot.checked_sub(1).map_or(0, |previous| key_ends[previous]);
-            &keys[start as usize..key_ends[slot] as usize]
-        };
-        let mut order: Vec<u32> = (0..text_entries.len() as u32).collect();
-        merge_sort(&mut order, &mut |left, right| text(left).cmp(text(right)));
-
-        let mut text_bytes = Vec::new();
-        let mut text_ends: Vec<u32> = Vec::new();
-        for &slot in &order {
-            let bytes = text(slot);
-            let last_start = text_ends
-                .len()
-                .checked_sub(2)
-                .map_or(0, |previous| text_ends[previous] as usize);
-            if text_ends.is_empty() || &text_bytes[last_start..] != bytes {
-                text_bytes.extend_from_slice(bytes);
-                text_ends.push(text_bytes.len() as u32);
-            }
-            let entry = text_entries[slot as usize] as usize;
-            entries[entry].value = (text_ends.len() - 1) as u64;
-        }
-        _ = (order, text_entries, key_ends);
-
-        let mut order: Vec<u32> = (0..entries.len() as u32).collect();
-        merge_sort(&mut order, &mut |left_index, right_index| {
-            let (left, right) = (entries[left_index as usize], entries[right_index as usize]);
-            (left.class, left.value).cmp(&(right.class, right.value))
-        });
-        let sorted_entries = order.iter().map(|&index| entries[index as usize]).collect();
-        Self {
-            entries: sorted_entries,
-            text_bytes,
-            text_ends,
-        }
-    }
-
-    /// The rank of a text key, by binary search over the ranks.
-    fn text_rank(&self, wanted: &[u8]) -> Option<usize> {
-        let text = |rank: usize| {
-            let start = rank
-                .checked_sub(1)
-                .map_or(0, |previous| self.text_ends[previous]);
-            &self.text_bytes[start as usize..self.text_ends[rank] as usize]
-        };
-        let (mut low, mut high) = (0, self.text_ends.len());
-        while low < high {
-            let middle = low + (high - low).div_euclid(2);
-            match text(middle).cmp(wanted) {
-                Ordering::Less => low = middle + 1,
-                Ordering::Greater => high = middle,
-                Ordering::Equal => return Some(middle),
-            }
-        }
-        None
-    }
-
-    fn find(&self, key: Entry<'_>, occurrence: Occurrence) -> Option<usize> {
-        let run = self.equal_run(key);
-        let found = match occurrence {
-            Occurrence::First => run.first(),
-            Occurrence::Last => run.last(),
-        };
-        found.map(|entry| usize_from_u32(entry.position))
-    }
-
-    /// The entries equal to `key`, by position.
-    fn equal_run(&self, key: Entry<'_>) -> &[IndexEntry] {
-        let wanted = match key {
-            Entry::Blank => (CLASS_BLANK, 0),
-            Entry::Number(number) => (CLASS_NUMBER, number_key(number)),
-            Entry::Text(text) => {
-                let mut text_key = Vec::with_capacity(text.len());
-                push_text_key(text, &mut text_key);
-                let Some(rank) = self.text_rank(&text_key) else {
-                    return &[];
-                };
-                (CLASS_TEXT, rank as u64)
-            }
-            Entry::Bool(value) => (CLASS_BOOL, u64::from(value)),
-            Entry::Error(_) => return &[],
-        };
-        let class_and_value = |entry: &IndexEntry| (entry.class, entry.value);
-        let start = self
-            .entries
-            .partition_point(|entry| class_and_value(entry) < wanted);
-        let rest = &self.entries[start..];
-        &rest[..rest.partition_point(|entry| class_and_value(entry) == wanted)]
-    }
-
-    pub(super) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
-        stats.add_vec::<IndexEntry>(self.entries.len(), self.entries.capacity());
-        stats.add_vec::<u8>(self.text_bytes.len(), self.text_bytes.capacity());
-        stats.add_vec::<u32>(self.text_ends.len(), self.text_ends.capacity());
+/// The hash of a text, the same for all texts that differ only in case.
+fn letters_hash(entry: Entry<'_>, _: &mut Vec<u8>) -> Option<u64> {
+    match entry {
+        Entry::Text(text) => Some(case_hash(text)),
+        Entry::Blank | Entry::Number(_) | Entry::Bool(_) | Entry::Error(_) => None,
     }
 }
 
-/// The position of every text, sorted by the low half of its [`case_hash`],
-/// which stands above the position in one integer.
-pub(super) struct LetterIndex {
+/// The positions of a list's entries, sorted by the low half of each entry's
+/// hash, which stands above the position in one integer.
+pub(super) struct HashIndex {
     entries: Vec<u64>,
 }
 
-impl LetterIndex {
-    fn build<L: SearchList>(list: &L) -> Self {
-        let mut entries: Vec<u64> = (0..list.len())
-            .filter_map(|position| match list.entry(position) {
-                Entry::Text(text) => {
-                    Some(case_hash(text) << u32::BITS | u64::from(u32_from_usize(position)))
-                }
-                Entry::Blank | Entry::Number(_) | Entry::Bool(_) | Entry::Error(_) => None,
-            })
-            .collect();
+impl HashIndex {
+    /// `hash` runs for every entry, so it is generic and can be inlined.
+    fn build<L: SearchList>(
+        list: &L,
+        hash: impl Fn(Entry<'_>, &mut Vec<u8>) -> Option<u64>,
+    ) -> Self {
+        let mut text_key = Vec::new();
+        let mut entries = Vec::with_capacity(list.len());
+        for position in 0..list.len() {
+            if let Some(entry_hash) = hash(list.entry(position), &mut text_key) {
+                entries.push(entry_hash << u32::BITS | u64::from(u32_from_usize(position)));
+            }
+        }
         sort_u64(&mut entries);
         Self { entries }
     }
 
-    /// The positions whose text has the hash of `wanted`, in list order: those
-    /// with the same letters and, rarely, another text.
-    fn candidates(&self, wanted: &str) -> impl Iterator<Item = usize> + '_ {
-        let first = case_hash(wanted) << u32::BITS;
-        let last = first | u64::from(u32::MAX);
-        let start = self.entries.partition_point(|&entry| entry < first);
+    /// The positions of the entries with this hash, in list order. Rarely, one
+    /// of them is another entry.
+    fn candidates(&self, hash: Option<u64>) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        let found = hash.map_or(&[][..], |wanted| {
+            let first = wanted << u32::BITS;
+            let last = first | u64::from(u32::MAX);
+            let start = self.entries.partition_point(|&entry| entry < first);
+            let end = self.entries.partition_point(|&entry| entry <= last);
+            &self.entries[start..end]
+        });
 
-        self.entries[start..]
+        found
             .iter()
-            .take_while(move |&&entry| entry <= last)
             .map(|&entry| usize_from_u32(key_index(u128::from(entry))))
     }
 
     pub(super) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
         stats.add_vec::<u64>(self.entries.len(), self.entries.capacity());
     }
-}
-
-/// A stable bottom-up merge sort. One copy serves every comparator, so the
-/// index adds no generic sort to the module.
-fn merge_sort(items: &mut [u32], compare: &mut dyn FnMut(u32, u32) -> Ordering) {
-    let count = items.len();
-    let mut scratch = vec![0u32; count];
-    let mut width = 1;
-    while width < count {
-        let mut start = 0;
-        while start < count {
-            let middle = (start + width).min(count);
-            let end = (start + 2 * width).min(count);
-            merge_runs(items, &mut scratch, (start, middle, end), compare);
-            start = end;
-        }
-        items.copy_from_slice(&scratch);
-        width *= 2;
-    }
-}
-
-/// Merges the sorted runs `start..middle` and `middle..end` of `items` into
-/// the same positions of `scratch`, the left run first among equal items.
-#[inline]
-fn merge_runs(
-    items: &[u32],
-    scratch: &mut [u32],
-    (start, middle, end): (usize, usize, usize),
-    compare: &mut dyn FnMut(u32, u32) -> Ordering,
-) {
-    let (mut left, mut right, mut write) = (start, middle, start);
-    while left < middle && right < end {
-        if compare(items[right], items[left]).is_lt() {
-            scratch[write] = items[right];
-            right += 1;
-        } else {
-            scratch[write] = items[left];
-            left += 1;
-        }
-        write += 1;
-    }
-    scratch[write..write + middle - left].copy_from_slice(&items[left..middle]);
-    write += middle - left;
-    scratch[write..write + end - right].copy_from_slice(&items[right..end]);
 }
