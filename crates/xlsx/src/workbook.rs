@@ -1,17 +1,22 @@
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_document::Style;
 
 use crate::date_system::DateSystem;
-use crate::error::{PackageFault, Result, SheetFault};
+use crate::defined_names::{DefinedName, DefinedNames};
+use crate::error::{Error, PackageFault, Result, SheetFault};
 use crate::input::Input;
 use crate::limits::Limits;
+use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
-use crate::problem::Problem;
+use crate::problem::{Problem, Problems};
 use crate::shared_strings::SharedStrings;
-use crate::sheet::SheetReader;
-use crate::spreadsheet::check_root;
+use crate::sheet::{Shared, SheetReader};
+use crate::spreadsheet::{check_root, relationship_id};
+use crate::styles::{Palette, Styles};
+use crate::tables::Table;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
@@ -24,13 +29,19 @@ const RELATIONSHIPS: [&str; 2] = [
 
 pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
 
-/// An open workbook. Its sheets are read one at a time, in any order.
+/// An open workbook. Everything but the cells is read; the cells follow one sheet at a time, in
+/// any order.
 #[derive(Debug)]
 pub struct WorkbookReader<F> {
     package: PackageReader<F>,
     sheets: Vec<Sheet>,
     date_system: DateSystem,
     strings: SharedStrings,
+    styles: Styles,
+    names: Vec<DefinedName>,
+    tables: Vec<Table>,
+    linked_workbooks: Vec<Option<LinkedWorkbook>>,
+    problems: Problems,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,11 +76,33 @@ impl<F: Read + Seek> WorkbookReader<F> {
             None => SharedStrings::default(),
         };
 
+        let styles = match related_part(&relationships, "styles") {
+            Some(part) => {
+                let palette = Palette::read(package.xml(part)?)?;
+                Styles::read(package.xml(part)?, &palette)?
+            }
+            None => Styles::default(),
+        };
+
+        let mut problems = listed.problems;
+        let tables = read_tables(&mut package, &listed.sheets, &listed.names, &mut problems)?;
+        let mut linked_workbooks = Vec::new();
+        for part in &listed.links {
+            let related = package.relationships(part)?;
+            let linked = LinkedWorkbook::read(package.xml(part)?, &related, &mut problems)?;
+            linked_workbooks.push(linked);
+        }
+
         Ok(Self {
             package,
             sheets: listed.sheets,
             date_system: listed.date_system,
             strings,
+            styles,
+            names: listed.names,
+            tables,
+            linked_workbooks,
+            problems,
         })
     }
 
@@ -81,9 +114,44 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.date_system
     }
 
-    /// What was read of the shared strings but not kept as the file has it.
-    pub fn problems(&self) -> &[Problem] {
-        self.strings.problems()
+    pub fn names(&self) -> &[DefinedName] {
+        &self.names
+    }
+
+    /// The tables of all sheets.
+    pub fn tables(&self) -> &[Table] {
+        &self.tables
+    }
+
+    /// The workbooks that formulas refer to by number: `[1]` is the first. `None` for a link to a
+    /// running program.
+    pub fn linked_workbooks(&self) -> &[Option<LinkedWorkbook>] {
+        &self.linked_workbooks
+    }
+
+    /// What was read outside the sheets but not kept as the file has it.
+    pub fn problems(&self) -> impl Iterator<Item = &Problem> {
+        let of_texts = self.strings.problems().iter();
+        of_texts
+            .chain(self.styles.problems())
+            .chain(self.problems.as_slice())
+    }
+
+    /// How many formats the cells of the workbook choose from.
+    pub fn cell_format_count(&self) -> u32 {
+        self.styles.cell_format_count()
+    }
+
+    /// The format of the cells with style `index`. It is complete: what is unset is off, whatever
+    /// the cell's column has.
+    pub fn cell_format(&self, index: u32) -> Option<Style> {
+        self.styles.cell_format(index)
+    }
+
+    /// What conditional formats and table styles change of a cell's format, in the order they refer
+    /// to. What is unset stays as the cell has it.
+    pub fn format_changes(&self) -> &[Style] {
+        self.styles.changes()
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
@@ -93,34 +161,66 @@ impl<F: Read + Seek> WorkbookReader<F> {
             return Ok(None);
         };
 
-        SheetReader::new(self.package.xml(part)?, &self.strings, self.date_system).map(Some)
+        let shared = Shared {
+            strings: &self.strings,
+            date_system: self.date_system,
+            cell_format_count: self.styles.cell_format_count(),
+        };
+
+        SheetReader::new(self.package.xml(part)?, shared).map(Some)
     }
 }
 
-/// What the list of sheets can still refer to.
+/// What the lists of sheets and of linked workbooks can still refer to.
 struct Unlisted<'a> {
     relationships: FxHashMap<&'a str, &'a Relationship>,
     /// The parts already listed, in lower case.
     listed_parts: FxHashSet<String>,
 }
 
+impl<'a> Unlisted<'a> {
+    fn new(relationships: &'a [Relationship]) -> Self {
+        Self {
+            relationships: relationships
+                .iter()
+                .map(|relationship| (relationship.id.as_str(), relationship))
+                .collect(),
+            listed_parts: FxHashSet::default(),
+        }
+    }
+
+    fn take(&mut self, tag: StartTag<'_>) -> Option<&'a Relationship> {
+        self.relationships.remove(&*relationship_id(tag)?)
+    }
+
+    /// Gives `false` for a part that was listed before. A small file could otherwise list one
+    /// large part again and again.
+    fn list_part(&mut self, name: &str) -> bool {
+        self.listed_parts.insert(name.to_ascii_lowercase())
+    }
+
+    fn take_link(&mut self, tag: StartTag<'_>) -> Option<String> {
+        let part = part_of(self.take(tag)?, "externalLink")?;
+        self.list_part(part).then(|| part.to_owned())
+    }
+}
+
 #[derive(Default)]
 struct Listed {
     sheets: Vec<Sheet>,
     date_system: DateSystem,
+    names: Vec<DefinedName>,
+    /// The parts of the linked workbooks.
+    links: Vec<String>,
+    problems: Problems,
 }
 
 impl Listed {
     fn read(xml: &mut XmlReader<impl Input>, relationships: &[Relationship]) -> Result<Self> {
         check_root(xml, b"workbook")?;
 
-        let mut unlisted = Unlisted {
-            relationships: relationships
-                .iter()
-                .map(|relationship| (relationship.id.as_str(), relationship))
-                .collect(),
-            listed_parts: FxHashSet::default(),
-        };
+        let mut unlisted = Unlisted::new(relationships);
+        let mut names = DefinedNames::default();
         let mut listed = Self::default();
         loop {
             match xml.next_token()? {
@@ -132,10 +232,23 @@ impl Listed {
                             .sheets
                             .push(sheet.map_err(|error| xml.locate(error))?);
                     }
-                    b"sheets" => {}
+                    b"externalReference" => {
+                        let part = unlisted.take_link(tag).ok_or(SheetFault::Link);
+                        listed.links.push(part.map_err(|fault| xml.locate(fault))?);
+                    }
+                    b"definedName" => {
+                        let parsed = DefinedName::parse(tag, &mut listed.problems);
+                        let defined = parsed.ok_or_else(|| xml.locate(SheetFault::Name))?;
+                        names.read(defined, xml)?;
+                    }
+                    b"sheets" | b"externalReferences" | b"definedNames" => {}
                     _ => xml.skip_element()?,
                 },
-                Token::Finish => return Ok(listed),
+                Token::Finish => {
+                    let finished = names.finish(listed.sheets.len());
+                    listed.names = finished.ok_or_else(|| xml.locate(SheetFault::Name))?;
+                    return Ok(listed);
+                }
                 Token::End | Token::Text(_) => {}
             }
         }
@@ -145,17 +258,7 @@ impl Listed {
 impl Sheet {
     fn parse(tag: StartTag<'_>, unlisted: &mut Unlisted<'_>) -> Result<Self> {
         let name = tag.attribute(b"name").ok_or(SheetFault::Listing)?;
-        // The prefix of `r:id` is the file's choice.
-        let id = tag
-            .attributes()
-            .find(|attribute| attribute.name.ends_with(b":id"))
-            .ok_or(SheetFault::Listing)?
-            .value
-            .decode();
-        let relationship = unlisted
-            .relationships
-            .remove(&*id)
-            .ok_or(PackageFault::Relationship)?;
+        let relationship = unlisted.take(tag).ok_or(PackageFault::Relationship)?;
 
         let visibility = match tag.attribute(b"state").map(|state| state.bytes()) {
             Some(b"hidden") => Visibility::Hidden,
@@ -167,9 +270,8 @@ impl Sheet {
             return Err(PackageFault::Relationship.into());
         }
 
-        // A small file could otherwise list one large sheet again and again.
         let part = part_of(relationship, "worksheet");
-        if part.is_some_and(|name| !unlisted.listed_parts.insert(name.to_ascii_lowercase())) {
+        if part.is_some_and(|part_name| !unlisted.list_part(part_name)) {
             return Err(SheetFault::Listing.into());
         }
 
@@ -179,6 +281,47 @@ impl Sheet {
             part: part.map(str::to_owned),
         })
     }
+}
+
+/// Excel opens no workbook where a table has no name of its own. It also refuses tables that
+/// overlap and names it doesn't allow; whoever puts the tables into a document checks those.
+fn read_tables<F: Read + Seek>(
+    package: &mut PackageReader<F>,
+    sheets: &[Sheet],
+    names: &[DefinedName],
+    problems: &mut Problems,
+) -> Result<Vec<Table>> {
+    let mut tables = Vec::new();
+    let mut parts = FxHashSet::default();
+    let mut used_names: FxHashSet<String> = names
+        .iter()
+        .filter(|defined| defined.sheet.is_none())
+        .map(|defined| defined.name.to_lowercase())
+        .collect();
+    for (index, sheet) in sheets.iter().enumerate() {
+        let Some(sheet_part) = &sheet.part else {
+            continue;
+        };
+
+        for relationship in package.relationships(sheet_part)? {
+            let Some(part) = part_of(&relationship, "table") else {
+                continue;
+            };
+
+            if !parts.insert(part.to_ascii_lowercase()) {
+                return Err(Error::from(SheetFault::Table).at(part, None));
+            }
+
+            let table = Table::read(package.xml(part)?, index, problems)?;
+            if table.name.is_empty() || !used_names.insert(table.name.to_lowercase()) {
+                return Err(Error::from(SheetFault::Table).at(part, None));
+            }
+
+            tables.push(table);
+        }
+    }
+
+    Ok(tables)
 }
 
 fn related_part<'a>(relationships: &'a [Relationship], kind: &str) -> Option<&'a str> {
