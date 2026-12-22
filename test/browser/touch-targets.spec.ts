@@ -331,7 +331,7 @@ test.describe("on a touch screen", () => {
 
     await button.tap();
     await expect(more).toBeVisible();
-    await page.getByRole("textbox", { name: "Cell reference" }).first().tap();
+    await page.getByRole("combobox", { name: "Cell reference" }).first().tap();
     await expect(more).toBeHidden();
   });
 
@@ -803,7 +803,7 @@ test.describe("on a touch screen", () => {
   }) => {
     await page.goto("/showcases/spreadsheet/");
     await spreadsheetShowcaseReady(page);
-    const name_box = page.getByRole("textbox", { name: "Cell reference" });
+    const name_box = page.getByRole("combobox", { name: "Cell reference" });
     // Scroll the name box to just under the site header, where a sticky bar would sit.
     await name_box.evaluate((box) => {
       const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
@@ -1042,7 +1042,7 @@ test.describe("on a touch screen", () => {
       });
     });
     const open = async (): Promise<void> => {
-      const name_box = page.getByRole("textbox", { name: "Cell reference" }).first();
+      const name_box = page.getByRole("combobox", { name: "Cell reference" }).first();
       await name_box.fill("G2");
       await name_box.press("Enter");
       await page.keyboard.press("F2");
@@ -1136,7 +1136,7 @@ test.describe("on a touch screen", () => {
     await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
     // The name box scrolls the grid to a cell beside or under an object, so
     // the object lies whole in the grid's view.
-    const name_box = page.getByRole("textbox", { name: "Cell reference" });
+    const name_box = page.getByRole("combobox", { name: "Cell reference" });
     const show = async (
       anchor: { row: number; col: number } | undefined,
       right: number,

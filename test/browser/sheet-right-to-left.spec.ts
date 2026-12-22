@@ -41,7 +41,7 @@ async function sheet_right_to_left(page: Page): Promise<void> {
 }
 
 async function go_to(page: Page, reference: string): Promise<void> {
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill(reference);
   await name_box.press("Enter");
 }

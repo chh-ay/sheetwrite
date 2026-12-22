@@ -57,7 +57,7 @@ function track<T extends { destroy(): void }>(piece: T): T {
 /** A name box over a 20-row grid; `enter` types a reference and presses Enter. */
 function mount_name_box(options: Parameters<typeof createNameBox>[2] = {}) {
   const { grid, host } = make_grid();
-  const input = track(createNameBox(host, grid, options)).element as HTMLInputElement;
+  const input = track(createNameBox(host, grid, options)).field;
   const enter = (reference: string): void => {
     input.value = reference;
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
@@ -68,8 +68,7 @@ function mount_name_box(options: Parameters<typeof createNameBox>[2] = {}) {
 function mount_formula_bar() {
   const { grid, store, host } = make_grid();
   const piece = track(createFormulaBar(host, grid, {}));
-  const input = piece.element as HTMLTextAreaElement;
-  return { grid, store, host, piece, input };
+  return { grid, store, host, piece, input: piece.field };
 }
 
 function multi_sheet_workbook(): Workbook {
@@ -315,8 +314,8 @@ describe("createNameBox", () => {
 
   it("edits, clears and leaves a cell on a hidden row, as Excel's Go To does", () => {
     const { grid, store, host } = make_grid();
-    const box = track(createNameBox(host, grid, {})).element as HTMLInputElement;
-    const field = track(createFormulaBar(host, grid, {})).element as HTMLTextAreaElement;
+    const box = track(createNameBox(host, grid, {})).field;
+    const field = track(createFormulaBar(host, grid, {})).field;
     const press = (target: HTMLElement, key: string): void => {
       target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     };
@@ -471,6 +470,61 @@ describe("createNameBox", () => {
     grid.setSelection({ kind: "range", range });
     expect(input.value).toBe(shows);
   });
+
+  it("lists names from A to Z without constants, and Escape goes to none of them", async () => {
+    const { grid, host, input } = mount_name_box();
+    const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };
+    const named = grid.applyTransaction({
+      patches: [
+        { op: "setNamedRange", namedRange: { name: "zeta", range } },
+        { op: "setNamedRange", namedRange: { name: "Rate", formula: "=0.07" } },
+        { op: "setNamedRange", namedRange: { name: "Local", scope: "s1", range } },
+        { op: "setNamedRange", namedRange: { name: "alpha", range } },
+      ],
+    });
+    expect(named.status).toBe("applied");
+
+    const selection = grid.getSelection();
+    const shown = input.value;
+    const press = (key: string, alt_key = false): void => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: alt_key, cancelable: true }));
+    };
+
+    press("ArrowDown", true);
+    const list = await elementAdded(host, "[role=listbox]", HTMLElement);
+    const options = [...list.querySelectorAll("[role=option]")];
+    expect(options.map((option) => option.textContent)).toEqual(["alpha", "Local", "zeta"]);
+
+    press("ArrowDown");
+    expect(input.value).toBe("alpha");
+
+    press("Escape");
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(input.value).toBe(shown);
+    expect(grid.getSelection()).toEqual(selection);
+  });
+
+  it("shows the reference again when the focus leaves a name that was only browsed to", async () => {
+    const { grid, host, input } = mount_name_box();
+    const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };
+    grid.applyTransaction({
+      patches: [{ op: "setNamedRange", namedRange: { name: "alpha", range } }],
+    });
+    const shown = input.value;
+    const press = (key: string, alt_key = false): void => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: alt_key, cancelable: true }));
+    };
+
+    input.focus();
+    press("ArrowDown", true);
+    await elementAdded(host, "[role=listbox]", HTMLElement);
+    press("ArrowDown");
+    expect(input.value).toBe("alpha");
+
+    press("Tab");
+    input.blur();
+    expect(input.value).toBe(shown);
+  });
 });
 
 describe("createFormulaBar", () => {
@@ -559,8 +613,8 @@ describe("createFormulaBar", () => {
       expect(bar.value).toBe("Customer 2");
     });
 
-    it("shows typing in the bar in the cell without moving focus, and commits from the bar", () => {
-      const { store, bar, cellEditor: cell_editor, type } = setup();
+    it("shows typing in the bar in the cell without moving focus, and Enter commits and moves down", () => {
+      const { grid, store, bar, cellEditor: cell_editor, type } = setup();
       bar.focus();
       type(bar, "Typed");
       expect(cell_editor()?.value).toBe("Typed");
@@ -570,7 +624,8 @@ describe("createFormulaBar", () => {
       bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
       expect(cell_editor()).toBeNull();
       expect(store.getCell({ sheet: "s1", row: 2, col: 0 }).resolved).toBe("Typed in bar");
-      expect(bar.value).toBe("Typed in bar");
+      expect(grid.getActiveSheetCell()).toEqual({ sheet: "s1", row: 3, col: 0 });
+      expect(bar.value).toBe("Customer 3");
     });
 
     it("cancels the cell's draft when Escape is pressed in the bar", () => {
@@ -736,7 +791,7 @@ describe("the formula bar's formula help", () => {
       () => store.dispose(),
       () => grid.destroy(),
     );
-    const input = track(createFormulaBar(host, grid, {})).element as HTMLTextAreaElement;
+    const input = track(createFormulaBar(host, grid, {})).field;
 
     input.focus();
     input.value = "=SUM(";

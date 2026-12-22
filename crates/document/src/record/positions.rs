@@ -1,61 +1,39 @@
+//! Cells and areas are text, `B2` and `B2:C5`, in the one spelling that
+//! [`write_area`] gives them.
+
+use sheetwrite_base::a1_notation::{read_written_area, write_area};
 use sheetwrite_base::{Area, CellPos, Col, Row};
 
-use super::{Fields, Input, ObjectWriter, Record};
+use super::{Input, Record};
 
 const FIRST_CELL: CellPos = match (Row::new(0), Col::new(0)) {
     (Some(row), Some(column)) => CellPos { row, col: column },
     _ => unreachable!(),
 };
 
-impl Record for Row {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let index = u32::read(input);
-        input.checked(Self::new(index), || FIRST_CELL.row)
-    }
-
-    fn write(&self, out: &mut String) {
-        self.index().write(out);
-    }
-}
-
-impl Record for Col {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let index = u32::read(input);
-        input.checked(Self::new(index), || FIRST_CELL.col)
-    }
-
-    fn write(&self, out: &mut String) {
-        self.index().write(out);
-    }
-}
-
 impl Record for CellPos {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let fields = Fields::open(input, &["rowIndex", "columnIndex"]);
-        Self {
-            row: fields.field("rowIndex"),
-            col: fields.field("columnIndex"),
-        }
+        let area = Area::read(input);
+        let cell = area.first();
+        input.checked((cell == area.last()).then_some(cell), || FIRST_CELL)
     }
 
     fn write(&self, out: &mut String) {
-        let mut object = ObjectWriter::open(out);
-        object.field("rowIndex", &self.row);
-        object.field("columnIndex", &self.col);
-        object.close();
+        Area::new(*self, *self).write(out);
     }
 }
 
 impl Record for Area {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let fields = Fields::open(input, &["first", "last"]);
-        Self::new(fields.field("first"), fields.field("last"))
+        let text = input.string();
+        input.checked(read_written_area(&text), || {
+            Self::new(FIRST_CELL, FIRST_CELL)
+        })
     }
 
     fn write(&self, out: &mut String) {
-        let mut object = ObjectWriter::open(out);
-        object.field("first", &self.first());
-        object.field("last", &self.last());
-        object.close();
+        out.push('"');
+        write_area(*self, out);
+        out.push('"');
     }
 }

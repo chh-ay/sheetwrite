@@ -2,17 +2,17 @@
 //! read sets, formula entries and the string pool.
 
 use crate::calc::{
-    bind_sheet_refs, has_unresolved_local_sheets, invalidate_sheet_refs, move_refs,
-    refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RangeFlags,
-    RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, TableRefresh, UnresolvedStructuredRef,
-    WrittenNames,
+    bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
+    invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
+    rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
+    RangeFlags, RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit, TableRefresh,
+    UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::place::{read_shifted, reference_shift, shifted_cell, shifted_range};
 use crate::eval::{expand_let_reachable_ast, intersection_range, read_envelopes};
-use crate::formula_rewrite::write_references;
+use crate::formula_rewrite::{write_references, write_references_as, Spelling};
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
@@ -20,7 +20,6 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use sheetwrite_base::is_source_kind;
 pub(crate) use sheetwrite_base::CellError as FormulaError;
 pub(crate) use sheetwrite_base::KIND_BOOL;
@@ -45,7 +44,7 @@ pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 /// parser.
 pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 
-pub(crate) type CellKey = (u32, u32);
+pub type CellKey = (u32, u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct AbsCellKey {
@@ -73,7 +72,7 @@ pub(crate) type EvalResult = Value;
 pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Value {
+pub enum Value {
     Number(f64),
     Text(Rc<str>),
     Bool(bool),
@@ -89,7 +88,8 @@ assert_size!(Value, wasm32: 16, native: 24);
 assert_size!(Option<EvalResult>, wasm32: 16, native: 24);
 
 impl Value {
-    pub(crate) const fn number(value: f64) -> Self {
+    #[must_use]
+    pub const fn number(value: f64) -> Self {
         if value.is_finite() {
             Self::Number(crate::convert::flush_subnormal(value))
         } else {
@@ -97,7 +97,7 @@ impl Value {
         }
     }
 
-    pub(crate) fn text(text: impl Into<Rc<str>>) -> Self {
+    pub fn text(text: impl Into<Rc<str>>) -> Self {
         Self::Text(text.into())
     }
 }
@@ -739,7 +739,6 @@ impl FormulaEntry {
     /// and cached flags. Only the tree is prepared again (name shapes, LET
     /// names) with the flags that come from the parse; the caller sets the
     /// carried flags. Deriving the reads again would discard runtime reads.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn transferred_source(
         mut ast: Option<Ast>,
         source: String,
@@ -883,28 +882,31 @@ impl FormulaEntry {
         Some(replacement)
     }
 
-    pub(crate) fn shift_rows(
+    /// Follows a row or column edit; the references that the edit back does
+    /// not restore go to `lost`. Returns whether any reference changed.
+    pub(crate) fn follow_edit(
         &mut self,
-        at: u32,
-        delta: i64,
+        edit: &impl StructuralEdit,
         names: NameScope<'_>,
-        edited_sheet: SheetHandle,
+        lost: &mut LostReferences,
     ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            shift_rows(ast, at, delta, names.sheet, edited_sheet)
-        })
+        self.rewrite_ast(names, |ast| follow_edit(ast, edit, lost))
     }
 
-    pub(crate) fn shift_cols(
-        &mut self,
-        at: u32,
-        delta: i64,
-        names: NameScope<'_>,
-        edited_sheet: SheetHandle,
-    ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            shift_cols(ast, at, delta, names.sheet, edited_sheet)
-        })
+    /// The text of this formula before the edit that lost `lost`: the references
+    /// `edit` puts back, and the lost ones as they were. `None` only for an entry
+    /// without a tree, which no edit changes.
+    pub(crate) fn source_before(
+        &self,
+        edit: &impl StructuralEdit,
+        lost: &LostReferences,
+        names: &WrittenNames<'_>,
+    ) -> Option<String> {
+        let mut ast = self.ast.clone()?;
+        follow_edit_back(&mut ast, edit);
+        lost.put_back(&mut ast);
+
+        Some(write_references(&self.source, &ast, names))
     }
 
     /// Follow the rename of the sheet `handle` to `name`. A name qualified
@@ -923,6 +925,17 @@ impl FormulaEntry {
         })
     }
 
+    /// Writes the references of a text that an edit marked as the workbook
+    /// spells its names now, after a rename that changed only the case of one.
+    /// [`Self::source`] does so by itself after any other rename.
+    pub(crate) fn respell(&mut self, names: &WrittenNames<'_>) {
+        let stale = self.flags & Self::STALE_REFERENCES != 0;
+        if let Some(ast) = self.ast.as_ref().filter(|_| stale) {
+            self.source = write_references_as(&self.source, ast, names, Spelling::Current);
+            self.set_flag(Self::STALE_REFERENCES, false);
+        }
+    }
+
     /// Make the references to the removed sheet `handle` `#REF!`, as Excel
     /// does; a name qualified by it reads and is written as `#REF!` too.
     /// Only a formula that may use a name is walked for qualified names.
@@ -931,20 +944,6 @@ impl FormulaEntry {
         self.rewrite_ast(names, |ast| {
             invalidate_sheet_refs(ast, handle)
                 | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
-        })
-    }
-
-    /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,
-    /// columns of `edited_sheet` that moved; see [`move_refs`].
-    pub(crate) fn move_axis(
-        &mut self,
-        edited_sheet: SheetHandle,
-        names: NameScope<'_>,
-        columns: bool,
-        block: (u32, u32, u32),
-    ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            move_refs(ast, edited_sheet, names.sheet, columns, block)
         })
     }
 

@@ -1,0 +1,70 @@
+//! `_x000D_`: how the format spells a character that XML cannot hold, one UTF-16 unit each.
+
+const ESCAPE_BYTES: usize = 7;
+const UNDERSCORE: u16 = 0x5F;
+
+#[inline]
+pub(crate) fn decode_escapes(text: &mut String, start: usize) {
+    let may_start = |pair: &[u8]| pair[0] == b'_' && matches!(pair[1], b'x' | b'X');
+    if text.as_bytes()[start..].windows(2).any(may_start) {
+        let source = text.split_off(start);
+        push_decoded(text, &source);
+    }
+}
+
+#[cold]
+fn push_decoded(target: &mut String, source: &str) {
+    let mut rest = source;
+    while let Some(index) = rest.find('_') {
+        let (plain, escaped) = rest.split_at(index);
+        target.push_str(plain);
+
+        let Some(unit) = escaped_unit(escaped) else {
+            target.push('_');
+            rest = &escaped[1..];
+            continue;
+        };
+
+        rest = &escaped[ESCAPE_BYTES..];
+
+        // `_x005F_x000D_` is the text `_x000D_`, so what follows the underscore stays as it is.
+        if unit == UNDERSCORE {
+            target.push('_');
+            let is_literal = escaped_unit(&escaped[ESCAPE_BYTES - 1..]).is_some();
+            if is_literal {
+                let literal_end = ESCAPE_BYTES - 1;
+                target.push_str(&rest[..literal_end]);
+                rest = &rest[literal_end..];
+            }
+
+            continue;
+        }
+
+        let pair = escaped_unit(rest).and_then(|low| surrogate_pair(unit, low));
+        if let Some(character) = pair {
+            target.push(character);
+            rest = &rest[ESCAPE_BYTES..];
+        } else {
+            let character = char::from_u32(u32::from(unit));
+            target.push(character.unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+    }
+
+    target.push_str(rest);
+}
+
+/// The unit of the escape at the start of `text`.
+fn escaped_unit(text: &str) -> Option<u16> {
+    match text.as_bytes().first_chunk::<ESCAPE_BYTES>()? {
+        [b'_', b'x' | b'X', digits @ .., b'_'] if digits.iter().all(u8::is_ascii_hexdigit) => {
+            u16::from_str_radix(&text[2..6], 16).ok()
+        }
+        _ => None,
+    }
+}
+
+fn surrogate_pair(high: u16, low: u16) -> Option<char> {
+    let mut decoded = char::decode_utf16([high, low]);
+    let character = decoded.next()?.ok()?;
+    decoded.next().is_none().then_some(character)
+}

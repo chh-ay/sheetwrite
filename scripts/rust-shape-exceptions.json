@@ -64,5 +64,6 @@
     "crates/engine/src/store.rs": 1,
     "crates/queries/src/lib.rs": 4,
     "crates/queries/src/power_query.rs": 2
-  }
+  },
+  "javascript_throws": {}
 }

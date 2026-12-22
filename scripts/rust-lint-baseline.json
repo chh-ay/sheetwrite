@@ -1,7 +1,7 @@
 {
   "base": {},
   "document": {},
-  "wasm": {
+  "engine": {
     "clippy::as_conversions": 1422,
     "clippy::cast_possible_truncation": 373,
     "clippy::cast_possible_wrap": 46,
@@ -13,5 +13,7 @@
     "clippy::too_many_lines": 12
   },
   "history": {},
-  "queries": {}
+  "queries": {},
+  "wasm": {},
+  "xlsx": {}
 }

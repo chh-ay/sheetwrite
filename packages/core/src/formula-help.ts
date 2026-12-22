@@ -4,9 +4,11 @@
 // formula edit. Every feature reads one `analyzeFormula` result.
 
 import { h } from "./dom.js";
+import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
 import {
   analyzeFormula,
   argumentOf,
+  functionCompletion,
   type FormulaAnalysis,
   type FormulaCall,
   type FormulaCompletion,
@@ -24,6 +26,7 @@ import { storeFunctions } from "./functions/function-list.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { listStep } from "./list-step.js";
+import { fillsScreen, POPUP_VIEWPORT_MARGIN } from "./menu-surface.js";
 import { sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { FormulaPreview, FormulaPreviewValue } from "./store/formula-preview-result.js";
@@ -349,6 +352,27 @@ const GHOST_FILL_ALPHA = "22";
 /** A suggestion is announced to screen readers once it has held this long, not on every key. */
 const ANNOUNCE_DELAY_MS = 400;
 
+/** Rows the function list shows before it scrolls. A phone's rows have two lines. */
+const LIST_ROWS = 8;
+const PHONE_LIST_ROWS = 4;
+
+/**
+ * The lowest visible point of `layer`'s surroundings: above a phone's
+ * keyboard, and inside every ancestor that clips it, as the grid does.
+ */
+function visible_bottom(layer: HTMLElement): number {
+  const view = globalThis.visualViewport;
+  let bottom = view ? view.offsetTop + view.height : document.documentElement.clientHeight;
+
+  for (let parent = layer.parentElement; parent !== null; parent = parent.parentElement) {
+    if (parent === document.body) break;
+    if (getComputedStyle(parent).overflowY === "visible") continue;
+    bottom = Math.min(bottom, parent.getBoundingClientRect().bottom);
+  }
+
+  return bottom;
+}
+
 /** Formula help bound to one editor field at a time. */
 export class FormulaHelp {
   private readonly deps: AssistDeps;
@@ -361,6 +385,8 @@ export class FormulaHelp {
   private layer: HTMLDivElement | null = null;
   private guide: HTMLDivElement | null = null;
   private list: HTMLDivElement | null = null;
+  /** The menu surface around the list: its inset stays put while the rows scroll. */
+  private list_frame: HTMLDivElement | null = null;
   private preview: HTMLDivElement | null = null;
   private preview_timer: ReturnType<typeof setTimeout> | undefined;
   private mirror: TextMirror | null = null;
@@ -373,6 +399,8 @@ export class FormulaHelp {
   private active_index = 0;
   /** The text at which Escape closed the list; the list stays closed until the text changes. */
   private dismissed_text: string | null = null;
+  /** The text at which every function is listed, until it changes or Escape closes the list. */
+  private listing_text: string | null = null;
   /** The call at the caret and the errors shown, which the guide reads. */
   private call: FormulaCall | null = null;
   private diagnostics: readonly FormulaDiagnostic[] = [];
@@ -421,6 +449,7 @@ export class FormulaHelp {
     }
     field.addEventListener("scroll", this.on_scroll);
     document.addEventListener("selectionchange", this.on_selection_change);
+    globalThis.visualViewport?.addEventListener("resize", this.on_viewport_change);
     this.update();
 
     // Host functions can change between edits, so every edit reads the list.
@@ -445,6 +474,7 @@ export class FormulaHelp {
     this.cancel_preview();
     field.removeEventListener("scroll", this.on_scroll);
     document.removeEventListener("selectionchange", this.on_selection_change);
+    globalThis.visualViewport?.removeEventListener("resize", this.on_viewport_change);
     for (const name of FIELD_ATTRIBUTES) field.removeAttribute(name);
     this.mirror?.remove();
     this.layer?.remove();
@@ -455,16 +485,25 @@ export class FormulaHelp {
     this.layer = null;
     this.guide = null;
     this.list = null;
+    this.list_frame = null;
     this.preview = null;
     this.guide_text = "";
     this.completion = null;
     this.dismissed_text = null;
+    this.listing_text = null;
     this.ghost?.close();
     clearTimeout(this.announce_timer);
     this.ghost_status = null;
     this.announced = "";
     this.ghost = null;
     this.analysis = null;
+  }
+
+  /** List every function at the caret, as if the start of its name were typed. */
+  listFunctions(): void {
+    this.dismissed_text = null;
+    this.listing_text = this.field?.value ?? null;
+    this.update();
   }
 
   /** Show help for the field's current text and caret. */
@@ -488,6 +527,7 @@ export class FormulaHelp {
       text.length,
     );
     if (this.dismissed_text !== null && this.dismissed_text !== text) this.dismissed_text = null;
+    if (this.listing_text !== text) this.listing_text = null;
     const collapsed = field.selectionStart === field.selectionEnd;
     const ghost = this.ghost?.update(text, collapsed ? cursor : -1, analysis) ?? null;
 
@@ -498,7 +538,10 @@ export class FormulaHelp {
         : analyzeFormula(text + ghost.text, text.length, this.functions, this.names);
     this.paint_references(painted.references, text.length);
     this.paint_text(field, text, analysis.references, diagnostics, ghost?.text ?? "");
-    this.show_completion(this.dismissed_text === null ? analysis.completion : null);
+    const completion =
+      analysis.completion ??
+      (this.listing_text === null ? null : functionCompletion(this.functions, cursor));
+    this.show_completion(this.dismissed_text === null ? completion : null);
     if (ghost !== null && ghost.listIndex !== null && this.completion !== null) {
       this.active_index = ghost.listIndex;
       this.render_active();
@@ -609,12 +652,38 @@ export class FormulaHelp {
     const layer = this.layer;
     if (field === null || layer === null) return;
 
-    const box = boxIn(field, layerParent(field));
+    // Under the whole formula bar, whose buttons take a phone's row half.
+    const surface = field.closest<HTMLElement>(`[${EDIT_SURFACE_ATTRIBUTE}]`) ?? field;
+    const box = boxIn(surface, layerParent(field));
     layer.style.left = `${box.left}px`;
     layer.style.top = `${box.top + box.height}px`;
-    layer.style.minWidth = `${box.width}px`;
+    layer.style.minWidth = `min(${box.width}px, var(--sheetwrite-width-md))`;
     this.mirror?.sync();
+    this.fit_list();
   }
+
+  /** Make the list as tall as the whole rows that fit, so no row is cut. */
+  private fit_list(): void {
+    const { layer, list, list_frame: frame } = this;
+    const row = list?.firstElementChild;
+    if (layer === null || list === null || frame === null || !row) return;
+
+    const row_height = row.getBoundingClientRect().height;
+    if (row_height === 0) return;
+
+    const inset = frame.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+    const top = list.getBoundingClientRect().top;
+    const room = visible_bottom(layer) - top - inset - POPUP_VIEWPORT_MARGIN;
+    const most = fillsScreen() ? PHONE_LIST_ROWS : LIST_ROWS;
+    const rows = Math.max(1, Math.min(most, Math.floor(room / row_height)));
+    list.style.maxHeight = `${rows * row_height}px`;
+  }
+
+  /** The window or a phone's keyboard changed the room under the field. */
+  private readonly on_viewport_change = (): void => {
+    this.reposition();
+    this.render_active();
+  };
 
   private readonly on_scroll = (): void => {
     this.mirror?.sync();
@@ -754,7 +823,8 @@ export class FormulaHelp {
     const previous = this.completion;
     this.completion = completion;
     if (completion === null) {
-      this.list?.remove();
+      this.list_frame?.remove();
+      this.list_frame = null;
       this.list = null;
       this.field?.removeAttribute("aria-controls");
       this.field?.removeAttribute("aria-activedescendant");
@@ -776,8 +846,7 @@ export class FormulaHelp {
     const list =
       this.list ??
       h("div", {
-        class: "sheetwrite-menu sheetwrite-assist",
-        "data-density": "compact",
+        class: "sheetwrite-assist",
         id: `${this.id}-list`,
         role: "listbox",
         "aria-label": "Formula AutoComplete",
@@ -810,7 +879,10 @@ export class FormulaHelp {
         return option;
       }),
     );
-    if (this.list === null) this.layer.append(list);
+    if (this.list === null) {
+      this.list_frame = h("div", { class: "sheetwrite-menu", "data-density": "compact" }, list);
+      this.layer.append(this.list_frame);
+    }
     this.list = list;
 
     field.setAttribute("aria-controls", list.id);
@@ -883,7 +955,8 @@ export class FormulaHelp {
   /**
    * The guide shows the active function in the open list, else the call at
    * the caret with its current argument in bold, then the first error and
-   * the button that fixes it.
+   * the button that fixes it. On a phone the list's own rows describe their
+   * functions, so the guide does not say it again.
    */
   private show_guide(): void {
     const guide = this.guide;
@@ -891,7 +964,8 @@ export class FormulaHelp {
 
     const call = this.call;
     const listed = this.completion?.matches[this.active_index]?.function;
-    const fn = listed ?? call?.function;
+    const is_in_row = listed !== undefined && fillsScreen();
+    const fn = is_in_row ? undefined : (listed ?? call?.function);
     const active = listed === undefined ? (call?.argumentIndex ?? null) : null;
     const error = this.diagnostics[0]?.message;
     const fix = this.fix;

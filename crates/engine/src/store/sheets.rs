@@ -5,34 +5,28 @@ use super::*;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::convert::usize_from_u32;
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Allocate a sheet grid and return its numeric handle.
-    #[wasm_bindgen(js_name = addSheet)]
-    pub fn add_sheet(&mut self, n_cols: usize, row_count: usize) -> u32 {
-        match self.try_add_sheet(n_cols, row_count) {
-            Ok(sheet) => {
-                self.recompute_with_volatile_sheets(Vec::new());
-                sheet.raw()
-            }
-            Err(error) => wasm_bindgen::throw_str(&error),
-        }
+    /// Fails when the sheet is too large to hold.
+    pub fn new_sheet(&mut self, n_cols: usize, row_count: usize) -> Result<u32, String> {
+        let sheet = self.try_add_sheet(n_cols, row_count)?;
+        self.recompute_with_volatile_sheets(Vec::new());
+
+        Ok(sheet.raw())
     }
 
-    /// Allocate a logical sheet whose cell chunks materialize on page load or edit.
-    #[wasm_bindgen(js_name = addPagedSheet)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet's shape and budgets as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
-    pub fn add_paged_sheet(
+    /// Fails when the chunk size isn't supported.
+    pub fn new_paged_sheet(
         &mut self,
         n_cols: usize,
         row_count: usize,
         chunk_rows: usize,
         byte_budget: usize,
         max_dirty_cells: usize,
-    ) -> u32 {
+    ) -> Result<u32, String> {
         let shape = PagedShape {
             n_cols,
             row_count,
@@ -40,18 +34,14 @@ impl CellStore {
             byte_budget,
             max_dirty_cells,
         };
-        match self.try_add_paged_sheet(shape) {
-            Ok(sheet) => {
-                self.recompute_with_volatile_sheets(Vec::new());
-                sheet.raw()
-            }
-            Err(error) => wasm_bindgen::throw_str(&error),
-        }
+        let sheet = self.try_add_paged_sheet(shape)?;
+        self.recompute_with_volatile_sheets(Vec::new());
+
+        Ok(sheet.raw())
     }
 
-    /// Like [`Self::add_paged_sheet`], but returns an error, such as an
-    /// unsupported chunk size, instead of throwing a JavaScript exception, and
-    /// does not recalculate volatile formulas.
+    /// Like [`Self::new_paged_sheet`], but does not recalculate volatile
+    /// formulas.
     pub(crate) fn try_add_paged_sheet(&mut self, shape: PagedShape) -> Result<SheetHandle, String> {
         check_sheet_size(shape.row_count, shape.n_cols)?;
         let sheet = SheetHandle::from_index(self.sheets.len());
@@ -78,10 +68,6 @@ impl CellStore {
         Ok(sheet)
     }
 
-    /// Gives the live `sheet` its stable `id` and display `name`, replacing
-    /// earlier ones. Returns false, changing nothing, when another sheet holds
-    /// `id` or the name is refused (see `admitted_sheet_name_key`).
-    #[wasm_bindgen(js_name = setSheetName)]
     pub fn set_sheet_name(&mut self, sheet: u32, id: &str, name: &str) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         if self
@@ -108,10 +94,6 @@ impl CellStore {
         true
     }
 
-    /// Rename a live stable sheet handle and rewrite every resolved formula AST
-    /// reference. Returns false, changing nothing, when `id` is not the sheet's
-    /// or the name is refused (see `admitted_sheet_name_key`).
-    #[wasm_bindgen(js_name = renameSheet)]
     pub fn rename_sheet(&mut self, sheet: u32, id: &str, name: &str) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         if self.sheet_ids.get(id) != Some(&handle) {
@@ -131,7 +113,7 @@ impl CellStore {
             let mut changed = false;
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
-                .rewrite_entries(&mut self.formula_slots, |entry| {
+                .rewrite_entries(&mut self.formula_slots, |_, entry| {
                     changed |= entry.rename_sheet(handle, name, names);
                 });
 
@@ -143,6 +125,9 @@ impl CellStore {
 
         self.sheet_lookup.retain(|_, held| *held != handle);
         let old_name = std::mem::replace(&mut self.sheet_names[handle], name.to_owned());
+        if sheet_name_key(&old_name) == name_key {
+            self.respell_changed_formulas(&affected);
+        }
         self.sheet_lookup.insert(name_key, handle);
         self.rename_sheet_in_named_formulas(handle, &old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(name) {
@@ -157,8 +142,6 @@ impl CellStore {
         true
     }
 
-    /// Tombstone a stable sheet handle and invalidate every formula reference to it.
-    #[wasm_bindgen(js_name = removeSheet)]
     pub fn remove_sheet(&mut self, sheet: u32) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         if !self.is_live(handle) {
@@ -175,7 +158,7 @@ impl CellStore {
             let mut changed = false;
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
-                .rewrite_entries(&mut self.formula_slots, |entry| {
+                .rewrite_entries(&mut self.formula_slots, |_, entry| {
                     changed |= entry.invalidate_sheet(handle, names);
                 });
 
@@ -241,14 +224,6 @@ impl CellStore {
         true
     }
 
-    /// Gives the sheet added last the handle of the removed sheet `retired`
-    /// and drops its own. The host calls it, before it names the sheet, when
-    /// it adds back a sheet it removed: undoing the removal, or applying
-    /// another client's restore. A sheet then keeps one handle for as long as
-    /// the store lives, so what still holds the handle (a range snapshot's
-    /// references, a conditional format's formula, the host's maps) reads the
-    /// same sheet again.
-    #[wasm_bindgen(js_name = reviveSheet)]
     pub fn revive_sheet(&mut self, retired: u32) {
         let handle = SheetHandle::from_raw(retired);
         // The added sheet is the last tab, with or without a stored order.
@@ -264,12 +239,6 @@ impl CellStore {
         self.sheet_alive.swap_remove(handle.index());
     }
 
-    /// Set the workbook tab order: every live sheet handle exactly once.
-    /// 3-D references such as `Sheet1:Sheet3!A1` span the tabs between their
-    /// endpoints, so formulas whose span changed are re-placed, their
-    /// dependencies patched, and their results recomputed. Rejects an order
-    /// that omits, repeats or adds a handle.
-    #[wasm_bindgen(js_name = setSheetOrder)]
     pub fn set_sheet_order(&mut self, order: &[u32]) -> bool {
         let mut seen = vec![false; self.sheet_alive.len()];
         let current = self.tab_order();
@@ -300,10 +269,6 @@ impl CellStore {
         true
     }
 
-    /// Row and column pairs of the formulas on `sheet` that hold a 3-D
-    /// reference. A tab move can rewrite their text, so the host records
-    /// their sources before the move to undo it exactly.
-    #[wasm_bindgen(js_name = sheetSpanFormulaCells)]
     pub fn sheet_span_formula_cells(&self, sheet: u32) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -316,10 +281,6 @@ impl CellStore {
             .collect()
     }
 
-    /// Rows in `sheet`; 0 when there is no such sheet.
-    ///
-    /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
-    #[wasm_bindgen(js_name = rowCount)]
     pub fn row_count(&self, sheet: u32) -> usize {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -327,10 +288,6 @@ impl CellStore {
             .map_or(0, |data| data.cells.row_count())
     }
 
-    /// Columns in `sheet`; 0 when there is no such sheet.
-    ///
-    /// @enginePublic Engine hosts can read sheet dimensions without core metadata.
-    #[wasm_bindgen(js_name = colCount)]
     pub fn col_count(&self, sheet: u32) -> usize {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -396,6 +353,17 @@ impl CellStore {
             .map(|(_, data)| data.cells.local_paged_cells())
             .fold(0usize, usize::saturating_add);
         others.saturating_add(cells) <= self.local_paged_cell_limit
+    }
+
+    /// Writes the formulas of `sheets` that an edit has marked again, after a
+    /// rename that changed only the case of a name.
+    fn respell_changed_formulas(&mut self, sheets: &[SheetHandle]) {
+        for &sheet in sheets {
+            let names = NameScope::new(&self.bindings, sheet).written(&self.sheet_names);
+            self.sheets[sheet]
+                .formulas
+                .rewrite_entries(&mut self.formula_slots, |_, entry| entry.respell(&names));
+        }
     }
 
     /// The one rule for naming a sheet: the sheet is live and the name is

@@ -1,15 +1,11 @@
 use super::*;
 use crate::cells::StyledCell;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
-use crate::transfer::{Reader, TransferInput, TransferResult};
+use crate::transfer::{Reader, TransferResult, TransferSource};
 
 const RANGE_TAG: u32 = 0x3348_4d53;
 
-#[wasm_bindgen]
 impl RangeSnapshot {
-    /// Transfer packed scalars and the local dictionary, never JS cell patches.
-    #[wasm_bindgen(js_name = exportMemoryState)]
     #[must_use]
     pub fn export_memory_state(&self) -> Vec<u8> {
         let mut out = Writer::new(RANGE_TAG);
@@ -35,7 +31,6 @@ impl RangeSnapshot {
 
 /// Check each cell's source kind, and that each string payload names a
 /// string of the range's own pool, before any cell reaches the store.
-#[cfg(any(target_arch = "wasm32", test))]
 fn check_range_cells(kind: &[u8], payload: &[u64], strings: usize) -> TransferResult<()> {
     let kinds_valid = kind
         .iter()
@@ -51,15 +46,15 @@ fn check_range_cells(kind: &[u8], payload: &[u64], strings: usize) -> TransferRe
     Ok(())
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl CellStore {
-    fn read_range_memory(
+    /// The range starts at (`row_start`, `col_start`), which `bytes` don't hold.
+    pub fn read_range_memory(
         &self,
-        bytes: TransferInput<'_>,
+        bytes: &dyn TransferSource,
         sheet: SheetHandle,
         row_start: u32,
         col_start: u32,
-    ) -> TransferResult<RangeSnapshot> {
+    ) -> Result<RangeSnapshot, String> {
         let mut input = Reader::new(bytes, RANGE_TAG)?;
         let rows = input.usize()?;
         let columns = input.usize()?;
@@ -115,29 +110,8 @@ impl CellStore {
     }
 }
 
-#[wasm_bindgen]
-impl CellStore {
-    /// Rebuilds a range snapshot from the bytes `exportMemoryState` wrote, for
-    /// the range that starts at row `row_start`, column `col_start` of `sheet`.
-    /// Throws when the bytes are not a valid range transfer.
-    #[cfg(target_arch = "wasm32")]
-    #[wasm_bindgen(js_name = importRangeMemoryState)]
-    pub fn import_range_memory_state(
-        &self,
-        bytes: js_sys::Uint8Array,
-        sheet: u32,
-        row_start: u32,
-        col_start: u32,
-    ) -> RangeSnapshot {
-        let handle = SheetHandle::from_raw(sheet);
-        self.read_range_memory(bytes, handle, row_start, col_start)
-            .unwrap_or_else(|error| wasm_bindgen::throw_str(&error))
-    }
-}
-
 /// The saved formulas and spill anchors of one range, in a compact form you
 /// can serialize. Offsets are row-major and sorted.
-#[wasm_bindgen]
 pub struct SourceSnapshot {
     formula_offsets: Vec<u32>,
     formula_sources: Vec<String>,
@@ -155,26 +129,17 @@ impl std::fmt::Debug for SourceSnapshot {
     }
 }
 
-#[wasm_bindgen]
 impl SourceSnapshot {
-    /// Row-major offset, among the captured cells, of each cell with formula
-    /// text, ascending; [`Self::formula_sources`] holds the matching text.
-    #[wasm_bindgen(js_name = formulaOffsets)]
     #[must_use]
     pub fn formula_offsets(&self) -> Vec<u32> {
         self.formula_offsets.clone()
     }
 
-    /// The formula text of each cell in [`Self::formula_offsets`], in order.
-    #[wasm_bindgen(js_name = formulaSources)]
     #[must_use]
     pub fn formula_sources(&self) -> Vec<String> {
         self.formula_sources.clone()
     }
 
-    /// One byte per captured cell, row-major: 1 where another cell's spill
-    /// fills it. Empty when no captured cell is spill-filled.
-    #[wasm_bindgen(js_name = spillDerived)]
     #[must_use]
     pub fn spill_derived(&self) -> Vec<u8> {
         self.spill_derived.clone()
@@ -187,7 +152,6 @@ impl SourceSnapshot {
 /// saved document. Its text lives in its own dictionary, apart from the store's
 /// string pool. Formula text is written out when the copy is taken, so history
 /// needs no record of sheet names.
-#[wasm_bindgen]
 pub struct RangeSnapshot {
     rows: usize,
     columns: usize,
@@ -218,11 +182,7 @@ impl std::fmt::Debug for RangeSnapshot {
     }
 }
 
-#[wasm_bindgen]
 impl RangeSnapshot {
-    /// Packed `[row, column]` pairs, relative to the range's first cell, of the
-    /// cells with formula text; [`Self::formula_sources`] holds the text.
-    #[wasm_bindgen(js_name = formulaOffsets)]
     #[must_use]
     pub fn formula_offsets(&self) -> Vec<u32> {
         self.formulas
@@ -231,24 +191,16 @@ impl RangeSnapshot {
             .collect()
     }
 
-    /// The kind of each cell's stored value (`KIND_*`), one byte per cell,
-    /// column by column.
-    #[wasm_bindgen(js_name = kinds)]
     #[must_use]
     pub fn kinds(&self) -> Vec<u8> {
         self.kind.clone()
     }
 
-    /// The style id of each cell, column by column, as in [`Self::kinds`].
-    #[wasm_bindgen(js_name = styleIds)]
     #[must_use]
     pub fn style_ids(&self) -> Vec<u32> {
         self.style.clone()
     }
 
-    /// Bytes the snapshot holds: cell data, its text and formulas. History
-    /// counts it against its memory budget.
-    #[wasm_bindgen(js_name = byteLength)]
     #[must_use]
     pub fn byte_length(&self) -> usize {
         self.kind.len()
@@ -265,8 +217,6 @@ impl RangeSnapshot {
                 .sum::<usize>()
     }
 
-    /// The formula text of each cell in [`Self::formula_offsets`], in order.
-    #[wasm_bindgen(js_name = formulaSources)]
     #[must_use]
     pub fn formula_sources(&self) -> Vec<String> {
         self.formulas
@@ -276,14 +226,10 @@ impl RangeSnapshot {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Capture only the formulas of a rectangle. The returned opaque object is
-    /// compact in formula count, not cell count.
-    #[wasm_bindgen(js_name = captureSources)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn capture_sources(
         &self,
@@ -333,10 +279,6 @@ impl CellStore {
         })
     }
 
-    /// Capture formulas and derived-spill identity for arbitrary row/column
-    /// coordinates in one boundary crossing. Offsets follow the caller's
-    /// row-major coordinate order.
-    #[wasm_bindgen(js_name = captureSourcesForRows)]
     pub fn capture_sources_for_rows(
         &self,
         sheet: u32,
@@ -389,12 +331,6 @@ impl CellStore {
         })
     }
 
-    /// Sparse persisted-cell records. Each record starts with
-    /// `[row, column, kind, number, style, string_id, source_length]`, where a
-    /// typed error's number is its error slot and `source_length` is the UTF-8
-    /// length of the cell's formula, 0 without one. The formula follows, packed
-    /// into little-endian u32 words.
-    #[wasm_bindgen(js_name = persistedCellData)]
     pub fn persisted_cell_data(&self, sheet: u32) -> Vec<f64> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -437,11 +373,9 @@ impl CellStore {
         cells
     }
 
-    /// Capture a dense rectangle into an opaque store-local history resource.
-    #[wasm_bindgen(js_name = captureRange)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn capture_range(
         &self,
@@ -509,8 +443,6 @@ impl CellStore {
         })
     }
 
-    /// Restore a captured block at a destination of the same dimensions.
-    #[wasm_bindgen(js_name = restoreRange)]
     pub fn restore_range(
         &mut self,
         sheet: u32,

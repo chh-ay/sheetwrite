@@ -75,6 +75,24 @@ fn data_edge_follows_google_ctrl_arrow_semantics() {
     assert_eq!(store.data_edge(sheet, 50, 0, 1, 0), 0);
 }
 
+/// Any app can call `Grid.dataEdge`, so a call without a direction has to end,
+/// on a filled cell and on an empty one.
+#[test]
+fn data_edge_without_a_direction_stays_where_it_is() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, 4);
+    store.set_string(sheet, 1, 2, "x", 0);
+
+    for row in [1, 3] {
+        assert_eq!(store.data_edge(sheet, row, 2, 0, 0), 2, "row {row}");
+        assert_eq!(
+            store.data_edge_ordered(sheet, &[0, 1, 2, 3], row, 2, 0, 0),
+            2,
+            "row {row} in a view order"
+        );
+    }
+}
+
 /// A formula is data whatever it returns: Excel's Ctrl+Arrow stops at a
 /// formula that shows nothing (`=""`), and the scan in a view order agrees.
 #[test]
@@ -313,12 +331,11 @@ fn multi_filter_kinds_match_resolved_cell_values() {
 /// A COUNTIF criterion and the rows a custom filter with it keeps.
 type CriterionCase = (&'static str, &'static [u32]);
 
-/// Excel's custom `AutoFilter` matches as COUNTIF criteria do: each row of the
-/// table is a condition, as the filter dialog writes it, and the rows it keeps.
+/// Unlike in COUNTIF, `=` compares the text a cell shows.
 #[test]
 fn custom_filters_match_as_countif_criteria() {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(1, 10);
+    let sheet = store.add_sheet(1, 14);
     store.set_number(sheet, 0, 0, 5.0, 0);
     store.set_number(sheet, 1, 0, 10.0, 0);
     store.set_string(sheet, 2, 0, "apple", 0);
@@ -329,6 +346,10 @@ fn custom_filters_match_as_countif_criteria() {
     store.set_string(sheet, 7, 0, "a*b", 0);
     store.set_string(sheet, 8, 0, "grape", 0);
     store.set_formula(sheet, 9, 0, "=1/0", 0);
+    store.set_string(sheet, 10, 0, "5", 0);
+    store.set_string(sheet, 11, 0, "5.0", 0);
+    store.set_string(sheet, 12, 0, "TRUE", 0);
+    store.set_string(sheet, 13, 0, "", 0);
     store.recompute(sheet);
 
     let custom = |criteria: &[&str], any: bool| {
@@ -346,29 +367,27 @@ fn custom_filters_match_as_countif_criteria() {
     };
 
     let table: &[CriterionCase] = &[
-        // Numbers compare with numbers only.
-        ("=5", &[0]),
+        ("=5", &[0, 10]),
         (">5", &[1]),
         (">=5", &[0, 1]),
         ("<10", &[0]),
         ("<=10", &[0, 1]),
         // Does not equal keeps every other cell, blanks and errors included.
-        ("<>5", &[1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        ("<>5", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
         // Text compares without case.
         ("=APPLE", &[2]),
-        (">b", &[4, 8]),
+        (">b", &[4, 8, 12]),
         // Begins with, ends with, contains and does not contain are wildcards.
         ("=a*", &[2, 3, 7]),
         ("=*na", &[4]),
         ("=*an*", &[4]),
-        ("<>*an*", &[0, 1, 2, 3, 5, 6, 7, 8, 9]),
+        ("<>*an*", &[0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
         ("=?pple", &[2]),
         // `~` escapes a wildcard.
         ("=a~*b", &[7]),
-        // Equals nothing keeps blanks; does not equal nothing keeps the rest.
-        ("=", &[5]),
-        ("<>", &[0, 1, 2, 3, 4, 6, 7, 8, 9]),
-        ("=TRUE", &[6]),
+        ("=", &[5, 13]),
+        ("<>", &[0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12]),
+        ("=TRUE", &[6, 12]),
         ("=#DIV/0!", &[9]),
     ];
     for (criterion, expected) in table {

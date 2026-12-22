@@ -14,8 +14,6 @@
 //! a data validation custom formula checks a typed value before it is
 //! stored, and puts the cell's own content back afterwards.
 
-use wasm_bindgen::prelude::*;
-
 use crate::calc::{Ast, NameId};
 use crate::cells::{encode_num, encode_str_id};
 use crate::convert::usize_from_u32;
@@ -175,15 +173,7 @@ impl FormulaPreview {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// The result `source` (a formula with its leading `=`) would have in the
-    /// cell `[sheet, row, column]`, without changing the store, as
-    /// [`Self::preview_formula`] gives it. Writes five numbers into `out`
-    /// (status, kind, number, rows, columns; see `formula-preview-result.ts`
-    /// in core) and returns the text of a text or error value. Plain numbers
-    /// keep the export free of an object that JavaScript must free.
-    #[wasm_bindgen(js_name = previewFormula)]
     #[must_use]
     pub fn preview_formula_fields(
         &self,
@@ -201,14 +191,6 @@ impl CellStore {
         preview.text
     }
 
-    /// The sub-type an Excel file keeps beside a `#CALC!` result: why the
-    /// formula `source` in the cell `[sheet, row, column]` returns `#CALC!`, as a
-    /// preview evaluates it (1 a nested array, 3 an empty array, 24 a LAMBDA
-    /// that nothing called). 0 when the formula only passes on another
-    /// cell's `#CALC!`, which Excel marks propagated, or when its preview
-    /// does not show `#CALC!`. An XLSX export asks for each formula that
-    /// shows `#CALC!`.
-    #[wasm_bindgen(js_name = calcErrorSubType)]
     #[must_use]
     pub fn calc_error_sub_type(&self, cell: &[u32], source: &str) -> u8 {
         let &[sheet, row, column] = cell else {
@@ -236,16 +218,10 @@ pub(crate) enum TrialValue<'a> {
     Boolean(bool),
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// As [`Self::preview_formula_fields`], with a value in the cell
-    /// `[sheet, row, column]` instead of its content. `kind` numbers the value
-    /// as a preview's kind does: 0 blank, 1 the number `number`, 2 the text
-    /// `text`, 3 the logical `number != 0`.
-    #[wasm_bindgen(js_name = previewFormulaWith)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     #[must_use]
     pub fn preview_formula_with_fields(

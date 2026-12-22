@@ -6,7 +6,7 @@
  * follows the block by the rule the engine uses for formula references
  * (`moveCellRange`). A shifting move (Excel's Insert or Delete with Shift
  * cells) moves every item and range by the rule of inserted and deleted
- * cells instead (`shift_cell_range`), and refuses to cut through a merged
+ * cells instead, and refuses to cut through a merged
  * cell.
  */
 import { moveFormulaCellRefs } from "../a1.js";
@@ -16,11 +16,19 @@ import {
   ruleOverAreas,
   ruleWithAreas,
 } from "../conditional-format.js";
+import { getEngine } from "../engine.js";
 import { movedBlock } from "../operation-facts.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
-import type { CellNote, DataValidationRule, DocumentOp, Sheet } from "../types/document.js";
-import { cellRange, normalizedRange } from "./ranges.js";
+import type {
+  CellNote,
+  DataValidationRule,
+  DocumentOp,
+  NamedRangeSnapshot,
+  Sheet,
+} from "../types/document.js";
+import { nameWithoutCells } from "./line-items.js";
+import { cellRange, normalizedRange, SHEET_LAST } from "./ranges.js";
 
 export type MoveCellsOperation = Extract<DocumentOp, { op: "moveCells" }>;
 
@@ -75,124 +83,43 @@ function shifted(range: Range, move: CellBlockMove): Range {
   };
 }
 
-/**
- * The span `start..end` after the indices `from..from + count - 1` move to
- * `to`, when they hold exactly one end of it; `null` otherwise.
- */
-function moved_edge(
-  start: number,
-  end: number,
-  from: number,
-  count: number,
-  to: number,
-): [number, number] | null {
-  const inside = (index: number) => index >= from && index < from + count;
-  let span: [number, number];
-  if (!inside(start) && inside(end)) span = [start, end - from + to];
-  else if (inside(start) && !inside(end)) span = [start - from + to, end];
-  else return null;
-  return span[0] <= span[1] ? span : null;
-}
-
 /** The axis a block moves along, then the axis it must cover the range on. */
 const AXES = [
   ["row", "col"],
   ["col", "row"],
 ] as const;
 
-/** The last row and column of every sheet: a range that reaches one from the first keeps spanning its axis. */
-const SHEET_LAST = { row: 1_048_575, col: 16_383 } as const;
-
 /**
- * Where `range` is after `move`, as the engine moves a reference. A range
- * inside the source block moves with it. A range inside the cells the block
- * lands on is lost: `null`, which a formula shows as `#REF!`. A range the
- * block covers only in part moves the edge the block holds when the block
- * moves along it, so `A1:A10` becomes `A1:A15` when A10 moves to A15. Any
- * other range keeps its place, and a whole row or column keeps spanning its
- * sheet.
+ * Where `range` is after `move`, by the rule of the engine's formula
+ * references; `null` when all its cells were deleted or pasted over, which a
+ * formula shows as `#REF!`. Returns `range` itself when it keeps its place.
  */
 export function moveCellRange(range: Range, move: CellBlockMove): Range | null {
-  if (move.shift) return shift_cell_range(range, move);
-  const bounds = normalizedRange(range);
-  const { from, to } = move;
-  if (holds_range(from, bounds)) return shifted(bounds, move);
-  if (holds_range(to, bounds)) return null;
-  if (bounds.sheet !== from.sheet || to.sheet !== from.sheet) return range;
+  const { from, to, shift } = move;
+  if (range.sheet !== from.sheet && range.sheet !== to.sheet) return range;
 
-  const { start, end } = bounds;
-  for (const [axis, across] of AXES) {
-    const along =
-      from.start[across] === to.start[across] &&
-      from.start[across] <= start[across] &&
-      end[across] <= from.end[across] &&
-      !(start[axis] === 0 && end[axis] >= SHEET_LAST[axis]);
-    if (!along) continue;
-    const count = from.end[axis] - from.start[axis] + 1;
-    const span = moved_edge(start[axis], end[axis], from.start[axis], count, to.start[axis]);
-    if (!span) return range;
-    return {
-      sheet: bounds.sheet,
-      start: { ...start, [axis]: span[0] },
-      end: { ...end, [axis]: span[1] },
-    };
-  }
-  return range;
-}
+  const { start, end } = normalizedRange(range);
+  const sheet_number = (sheet: SheetId) => (sheet === from.sheet ? 0 : 1);
+  const after = getEngine().rangeAfterCellMove(
+    Uint32Array.of(sheet_number(range.sheet), start.row, start.col, end.row, end.col),
+    Uint32Array.of(
+      from.start.row,
+      from.start.col,
+      from.end.row - from.start.row + 1,
+      from.end.col - from.start.col + 1,
+      sheet_number(to.sheet),
+      to.start.row,
+      to.start.col,
+    ),
+    shift,
+  );
+  if (after === undefined) return range;
+  if (after.length === 0) return null;
 
-/**
- * The span `start..end` after `delta` indices are inserted (positive) or
- * deleted (negative) at `at`, as inserted and deleted rows change a range:
- * it grows or shrinks, and `null` when every index of it is deleted.
- */
-function shifted_span(
-  start: number,
-  end: number,
-  at: number,
-  delta: number,
-): [number, number] | null {
-  if (delta >= 0) return [start >= at ? start + delta : start, end >= at ? end + delta : end];
-  const deleted_end = at - delta;
-  if (end < at) return [start, end];
-  if (start >= deleted_end) return [start + delta, end + delta];
-  if (start < at) return [start, end >= deleted_end ? end + delta : at - 1];
-  return end >= deleted_end ? [at, end + delta] : null;
-}
-
-/**
- * Where `range` is after a shifting move, as the engine moves a reference
- * (`CellMove::shift_fate`): inside the block's columns (rows, for a move
- * along a row), inserting moves everything from the block's first row down
- * and deleting removes the cells between where the block lands and where it
- * starts. A range in deleted cells, or pushed past the sheet's edge, is
- * lost: `null`. A range that also covers a column beside the block, or
- * spans its sheet, keeps its place.
- */
-function shift_cell_range(range: Range, move: CellBlockMove): Range | null {
-  const bounds = normalizedRange(range);
-  const { from, to } = move;
-  if (bounds.sheet !== from.sheet) return range;
-  const [axis, across] = from.start.col === to.start.col ? AXES[0] : AXES[1];
-  const { start, end } = bounds;
-  const last = SHEET_LAST[axis];
-  if (
-    start[across] < from.start[across] ||
-    end[across] > from.end[across] ||
-    (start[axis] === 0 && end[axis] >= last)
-  ) {
-    return range;
-  }
-  const block_start = from.start[axis];
-  const landing = to.start[axis];
-  const at = Math.min(block_start, landing);
-  const span = shifted_span(start[axis], end[axis], at, landing - block_start);
-  if (!span || span[0] > last) return null;
-  const moved_end = Math.min(span[1], last);
-  if (span[0] === start[axis] && moved_end === end[axis]) return range;
   return {
-    sheet: bounds.sheet,
-    start: { ...start, [axis]: span[0] },
-    end: { ...end, [axis]: moved_end },
+    sheet: after[0] === 0 ? from.sheet : to.sheet,
+    start: { row: after[1]!, col: after[2]! },
+    end: { row: after[3]!, col: after[4]! },
   };
 }
 
@@ -256,7 +183,7 @@ function moved_items<T>(
     const items: T[] = [];
     for (const item of from_items) {
       const range = kind.rangeOf(item);
-      const moved = shift_cell_range(range, move);
+      const moved = moveCellRange(range, move);
       if (moved === range) items.push(item);
       else if (moved) items.push(kind.placed(item, moved, move));
     }
@@ -353,7 +280,7 @@ function shifted_rules(
   const shifted_list: ConditionalFormatRule[] = [];
   for (const rule of rules) {
     const areas = ruleAreas(rule).map(normalizedRange);
-    const moved = areas.map((area) => shift_cell_range(area, move));
+    const moved = areas.map((area) => moveCellRange(area, move));
     if (moved.every((area, index) => area === areas[index])) {
       shifted_list.push(rule);
       continue;
@@ -433,6 +360,16 @@ function merge_range(sheet: SheetId, merge: MergeRange): Range {
   };
 }
 
+/** A name's range follows as a formula's range does. */
+export function movedName(name: NamedRangeSnapshot, move: CellBlockMove): NamedRangeSnapshot {
+  if (!name.range) return name;
+
+  const range = moveCellRange(name.range, move);
+  if (!range) return nameWithoutCells(name);
+
+  return range === name.range ? name : { ...name, range };
+}
+
 /**
  * Merged cells of both sheets after the move, or `null` when the move would
  * cut through a merged cell: one that the source block or the cells it lands
@@ -456,7 +393,7 @@ export function movedMerges(
         merges.push(merge);
         continue;
       }
-      const moved = shift_cell_range(range, move);
+      const moved = moveCellRange(range, move);
       if (moved === null) continue;
       if (moved === range || size(moved) !== size(range)) return null;
       merges.push({

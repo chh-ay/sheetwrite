@@ -43,7 +43,7 @@ const RUST_CRATES = [
     directory: "crates/document",
   },
   {
-    name: "wasm",
+    name: "engine",
     directory: "crates/engine",
   },
   {
@@ -53,6 +53,10 @@ const RUST_CRATES = [
   {
     name: "queries",
     directory: "crates/queries",
+  },
+  {
+    name: "xlsx",
+    directory: "crates/xlsx",
   },
 ] as const;
 
