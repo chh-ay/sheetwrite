@@ -36,8 +36,9 @@ fn areas_that_only_touch_share_no_cell() {
 }
 
 #[test]
-fn the_last_number_is_no_row_or_column() {
-    assert_eq!(Row::new(u32::MAX), None);
-    assert_eq!(Col::new(u32::MAX), None);
-    assert_eq!(Row::new(u32::MAX - 1).map(Row::index), Some(u32::MAX - 1));
+fn rows_and_columns_end_where_excels_do() {
+    assert_eq!(Row::new(1_048_575).map(Row::index), Some(1_048_575));
+    assert_eq!(Row::new(1_048_576), None);
+    assert_eq!(Col::new(16_383).map(Col::index), Some(16_383));
+    assert_eq!(Col::new(16_384), None);
 }
