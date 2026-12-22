@@ -198,8 +198,19 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
     ))
 }
 
+impl CellStore {
+    /// The references in a rule's formula, read the way they follow moved cells.
+    pub(super) fn object_formulas(&self) -> ObjectFormulas<'_> {
+        ObjectFormulas {
+            sheet_by_name: &self.sheet_lookup,
+            sheet_names: &self.sheet_names,
+            sheet_ids: &self.objects.sheet_ids,
+        }
+    }
+}
+
 impl WorkbookObjects {
-    fn sheet_id(&self, sheet: SheetHandle) -> Option<&SheetId> {
+    pub(super) fn sheet_id(&self, sheet: SheetHandle) -> Option<&SheetId> {
         self.sheet_ids.get(sheet.index())?.as_ref()
     }
 

@@ -168,6 +168,8 @@ struct UniqueItems {
     representatives: Vec<Representative>,
     /// Item comparisons so far, bounded by `SPILL_MAX_RECOMPUTE_CELLS`.
     comparisons: usize,
+    /// The text key of the value being hashed, one buffer for all of them.
+    text_key: Vec<u8>,
 }
 
 impl UniqueItems {
@@ -176,6 +178,7 @@ impl UniqueItems {
             buckets: FxHashMap::default(),
             representatives: Vec::with_capacity(items),
             comparisons: 0,
+            text_key: Vec::new(),
         }
     }
 
@@ -189,7 +192,7 @@ impl UniqueItems {
         item: usize,
         by_col: bool,
     ) -> Result<(), FormulaError> {
-        let hash = item_hash(reader, item, by_col);
+        let hash = item_hash(reader, item, by_col, &mut self.text_key);
         let mut position = self.buckets.get(&hash).map(|chain| chain.first);
         while let Some(index) = position {
             let candidate = self.representatives[index];
@@ -1036,7 +1039,7 @@ mod tests {
 
         let hash = |value: &Value| {
             let mut hasher = DefaultHasher::new();
-            hash_item_value(Some(value), &mut hasher);
+            hash_item_value(Some(value), &mut hasher, &mut Vec::new());
             hasher.finish()
         };
         let values = [

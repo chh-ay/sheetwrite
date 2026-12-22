@@ -111,7 +111,9 @@ describe("packed file classification", () => {
     expect(classifyPackedPath("dist/icons.svg")).toBe("assets");
     // The icon sheet's layout manifest is the only JSON asset.
     expect(classifyPackedPath("dist/icons.json")).toBe("assets");
+    expect(classifyPackedPath("UNICODE-LICENSE.txt")).toBe("metadata");
     expect(() => classifyPackedPath("dist/unexpected.json")).toThrow("Unclassified");
+    expect(() => classifyPackedPath("OTHER-LICENSE.txt")).toThrow("Unclassified");
     expect(() => classifyPackedPath("dist/unexpected.bin")).toThrow("Unclassified");
     expect(() =>
       summarizePack("test", {

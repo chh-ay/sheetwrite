@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 
-use super::super::super::value::{aggregate_number, compare_sorted};
+use super::super::super::value::{aggregate_number, compare_sorted, differ_only_in_case};
 use crate::types::{FormulaError, Value};
 
 /// The label of a subtotal or grand-total row or column.
@@ -13,12 +13,15 @@ pub(crate) const TOTAL_LABEL: &str = "Total";
 
 /// A hash bucket for a group key. A blank, zero, `FALSE` and empty text are
 /// four keys, as Excel groups them; [`compare_group_values`] then
-/// separates unequal keys inside a bucket (text without case).
+/// separates unequal keys inside a bucket.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum KeyPart {
     Blank,
     Number(u64),
+    /// Of a pivot table: the text in small letters.
     Text(String),
+    /// Of GROUPBY and PIVOTBY: the text key, so "straße" and "strasse" are one group.
+    TextKey(Vec<u8>),
     Bool(bool),
     Error(FormulaError),
 }
@@ -41,9 +44,13 @@ pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
     compare_sorted(left, right, false)
 }
 
-/// Whether `candidate` is a key value equal to `item` without case.
+/// Whether `candidate` is a key value in the same pivot group as `item`: texts
+/// differ at most in case.
 pub(crate) fn same_group_value(candidate: &Value, item: &Value) -> bool {
-    key_part(candidate).is_ok() && compare_group_values(candidate, item).is_eq()
+    match (candidate, item) {
+        (Value::Text(left), Value::Text(right)) => differ_only_in_case(left, right),
+        _ => key_part(candidate).is_ok() && compare_group_values(candidate, item).is_eq(),
+    }
 }
 
 /// How a value from a range takes part in `SUM`, `AVERAGE`, `MIN` and `MAX`:

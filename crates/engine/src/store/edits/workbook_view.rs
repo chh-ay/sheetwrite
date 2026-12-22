@@ -67,7 +67,8 @@ impl FormulaReferences for WorkbookView<'_> {
         formula: &str,
         replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
     ) -> String {
-        self.store.borrow().with_references(formula, replace)
+        let store = self.store.borrow();
+        store.object_formulas().with_references(formula, replace)
     }
 }
 

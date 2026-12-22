@@ -141,7 +141,7 @@ impl CellStore {
     /// @internal
     #[wasm_bindgen(js_name = beginRemoteLoad)]
     pub fn begin_remote_load(&mut self) {
-        self.0.begin_remote_load()
+        self.0.begin_peer_edit()
     }
 
     /// Commit staged user or host sources. Admission metadata must be staged

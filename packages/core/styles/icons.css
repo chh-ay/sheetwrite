@@ -825,6 +825,14 @@
   --sheetwrite-icon-x: -18;
   --sheetwrite-icon-y: -18;
 }
+.sheetwrite-icon[data-icon="moveLeft"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="moveRight"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -18;
+}
 .sheetwrite-icon[data-icon="pasteVisibleRows"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -19.5;
