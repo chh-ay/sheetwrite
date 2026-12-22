@@ -1454,16 +1454,12 @@ impl PagedStorage {
         self.scratch = touched.into_iter().map(SlabId::from_raw).collect();
     }
 
-    /// Appends the page record of (`column`, `page`) to `next`; replacing the
-    /// pins removes duplicates. One out-of-line copy of the record lookup for
-    /// the pin loops: inlined into each, `pinReadWindow` grew by 686 bytes.
-    ///
-    /// An app may ask for any column and row. A page outside Excel's sheet has no
-    /// record, which would need a list as long as the column's number.
+    /// Appends the page record of (`column`, `page`) to `next`, unless the page is
+    /// outside Excel's sheet, where an app may look. Replacing the pins removes
+    /// duplicates. Inlined into each pin loop, it made `pinReadWindow` 686 bytes larger.
     fn collect_pin(&mut self, column: usize, page: usize, next: &mut Vec<SlabId<PageRecord>>) {
-        let first_row = u32_from_usize(page << self.page_shift);
-
-        if Row::new(first_row).is_some() && Col::new(u32_from_usize(column)).is_some() {
+        let first_row = Row::new(u32_from_usize(page << self.page_shift));
+        if first_row.is_some() && Col::new(u32_from_usize(column)).is_some() {
             next.push(self.record_or_insert(column, page));
         }
     }
