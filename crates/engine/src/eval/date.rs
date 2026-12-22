@@ -1,6 +1,7 @@
 //! Excel serial date conversion, parsing, and formatting.
 
 use crate::calc::Func;
+use crate::clock::unix_milliseconds;
 use crate::convert::div_floor;
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::types::FormulaError;
@@ -32,18 +33,8 @@ pub(crate) struct YearMonthDay {
 /// The host's current instant as a UTC serial, the conversion the TypeScript
 /// store uses for `recalculateVolatile`, so both clocks agree to the
 /// millisecond in every host timezone.
-#[cfg(target_arch = "wasm32")]
 pub(super) fn host_clock_serial() -> f64 {
-    js_sys::Date::now() / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn host_clock_serial() -> f64 {
-    // A clock set before 1970 reads as the Unix epoch.
-    let milliseconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis());
-    milliseconds as f64 / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
+    unix_milliseconds() / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
 }
 
 /// The days from 1970-01-01 to a date of the real (proleptic Gregorian)

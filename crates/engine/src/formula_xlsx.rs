@@ -11,7 +11,6 @@ use crate::eval::{ast_produces_array, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope};
-use wasm_bindgen::prelude::wasm_bindgen;
 
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
@@ -1152,39 +1151,17 @@ fn changed_formula_batch(
     Ok(formulas)
 }
 
-/// Convert joined formula sources, separated by cumulative UTF-16 ends (JavaScript string lengths).
-/// Return only the changed formulas, and write their input indices to the front of
-/// `changed_indices`, which holds at least one slot per source. Unchanged inputs keep their
-/// JavaScript strings. An empty batch has empty text and ends. An end inside a surrogate pair or
-/// outside the text fails.
-#[wasm_bindgen(
-    js_name = convertXlsxFormulas,
-    return_description = "The text of each changed formula, in input order; throws when an end splits a surrogate pair or falls outside `joined`."
-)]
 #[expect(
     clippy::fn_params_excessive_bools,
-    reason = "wasm-bindgen export: the host passes `exporting` and `legacy` as JavaScript booleans"
+    reason = "takes its JavaScript export's flat arguments"
 )]
 pub fn convert_xlsx_formulas(
-    #[wasm_bindgen(
-        param_description = "Every formula's text, one after another, without separators."
-    )]
     joined: &str,
-    #[wasm_bindgen(param_description = "Where each formula ends in `joined`, as a UTF-16 offset.")]
     ends: &[u32],
-    #[wasm_bindgen(
-        param_description = "`true` to write XLSX spelling (with `_xlfn.` and `_xlpm.` prefixes), `false` to read it."
-    )]
     exporting: bool,
-    #[wasm_bindgen(
-        param_description = "When reading, `true` for cell formulas without dynamic-array metadata (no `cm`), which Excel reads with implicit intersection: they gain `@` where it applies, as `=A1:A10` reads as `=@A1:A10`."
-    )]
     legacy: bool,
-    #[wasm_bindgen(
-        param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
-    )]
     changed_indices: &mut [u32],
-) -> Result<Vec<String>, wasm_bindgen::JsError> {
+) -> Result<Vec<String>, &'static str> {
     let conversion = if exporting {
         Conversion::Export
     } else if legacy {
@@ -1193,7 +1170,6 @@ pub fn convert_xlsx_formulas(
         Conversion::Import
     };
     changed_formula_batch(joined, ends, conversion, changed_indices)
-        .map_err(wasm_bindgen::JsError::new)
 }
 
 /// Whether Excel must read `source` as a dynamic array: its legacy reading
@@ -1289,54 +1265,17 @@ fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static 
     Ok(arrays)
 }
 
-/// Find the formulas of a joined batch that an XLSX file must mark as
-/// dynamic arrays: those whose result is an array, such as `=SEQUENCE(3)` or
-/// `=A1:A3`, which Excel spills, and those that read a range as an array
-/// where Excel's legacy evaluation would intersect it, such as
-/// `=SUM(A1:A3*B1:B3)`. Each formula is read on its own, without a
-/// workbook, so a name that stands for a range does not count. The batch is
-/// split as in `convertXlsxFormulas`.
-#[wasm_bindgen(
-    js_name = xlsxArrayFormulas,
-    return_description = "The input index of each formula that Excel must read as a dynamic array, ascending; throws when an end splits a surrogate pair or falls outside `joined`."
-)]
-pub fn xlsx_array_formulas(
-    #[wasm_bindgen(
-        param_description = "Every formula's text in editor spelling, one after another, without separators."
-    )]
-    joined: &str,
-    #[wasm_bindgen(param_description = "Where each formula ends in `joined`, as a UTF-16 offset.")]
-    ends: &[u32],
-) -> Result<Vec<u32>, wasm_bindgen::JsError> {
-    array_formula_batch(joined, ends).map_err(wasm_bindgen::JsError::new)
+pub fn xlsx_array_formulas(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static str> {
+    array_formula_batch(joined, ends)
 }
 
-/// Write a joined batch of editor-spelling formulas for an XLSX file in one
-/// pass: what `convertXlsxFormulas` returns when exporting, and the formulas
-/// `xlsxArrayFormulas` lists, from one lexing of each formula. The batch is
-/// split as in `convertXlsxFormulas`.
-#[wasm_bindgen(
-    js_name = exportXlsxFormulas,
-    return_description = "The XLSX spelling of each changed formula, in input order; throws when an end splits a surrogate pair or falls outside `joined`."
-)]
 pub fn export_xlsx_formulas(
-    #[wasm_bindgen(
-        param_description = "Every formula's text in editor spelling, one after another, without separators."
-    )]
     joined: &str,
-    #[wasm_bindgen(param_description = "Where each formula ends in `joined`, as a UTF-16 offset.")]
     ends: &[u32],
-    #[wasm_bindgen(
-        param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
-    )]
     changed_indices: &mut [u32],
-    #[wasm_bindgen(
-        param_description = "Receives 1 for each formula that Excel must read as a dynamic array and 0 for the others; needs a slot per formula."
-    )]
     dynamic_arrays: &mut [u8],
-) -> Result<Vec<String>, wasm_bindgen::JsError> {
+) -> Result<Vec<String>, &'static str> {
     export_formula_batch(joined, ends, changed_indices, dynamic_arrays)
-        .map_err(wasm_bindgen::JsError::new)
 }
 
 #[cfg(test)]

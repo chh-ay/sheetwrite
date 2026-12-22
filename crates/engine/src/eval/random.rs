@@ -19,10 +19,6 @@ const MIX_MULTIPLIER_2: u64 = 0x94D0_49BB_1331_11EB;
 const UNIT_BITS: u32 = 53;
 const UNIT_SCALE: f64 = 1.0 / (1u64 << UNIT_BITS) as f64;
 
-/// Native builds start from this seed, so Rust tests are deterministic.
-#[cfg(not(target_arch = "wasm32"))]
-const NATIVE_SEED: u64 = 0x5EED_5EED_5EED_5EED;
-
 /// `SplitMix64`: one word of state, a handful of integer operations per draw,
 /// and a full 2^64 period. Any seed is valid, including zero, because the
 /// state advances by an odd constant before mixing. It is not a
@@ -60,20 +56,6 @@ impl SplitMix64 {
 pub(crate) struct RandomSource(Cell<SplitMix64>);
 
 impl RandomSource {
-    /// Each WASM instance seeds itself from the host, so two workbooks do not
-    /// share one sequence. `Math.random` gives 53 bits; `SplitMix64` spreads
-    /// them over the whole state on the first draw.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn from_host() -> Self {
-        let seed = (js_sys::Math::random() * (1u64 << UNIT_BITS) as f64) as u64;
-        Self::from_state(seed)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) const fn from_host() -> Self {
-        Self::from_state(NATIVE_SEED)
-    }
-
     pub(crate) const fn from_state(state: u64) -> Self {
         Self(Cell::new(SplitMix64::new(state)))
     }

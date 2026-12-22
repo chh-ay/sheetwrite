@@ -12,7 +12,6 @@
 //! before the first engine call.
 
 use std::cell::Cell;
-use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::eval::not_loaded;
 use crate::sheet_handle::SheetHandle;
@@ -74,31 +73,18 @@ fn note_pending(module: Module) {
     not_loaded::wait();
 }
 
-/// Sets which families are resident. The loader of a split engine passes the
-/// families it instantiated with the primary, before the first other call.
-/// Only the package's loader calls it, so its type is not published.
-#[wasm_bindgen(js_name = setResidentFamilies, skip_typescript)]
 pub fn set_resident_families(mask: u32) {
     RESIDENT.with(|resident| resident.set(mask));
     PENDING.with(|pending| pending.set(pending.get() & !mask));
 }
 
-/// Returns and clears the families that engine calls needed while they were
-/// not resident, one bit per family. Only the package's loader calls it.
-#[wasm_bindgen(js_name = takePendingFamilies, skip_typescript)]
 #[must_use]
 pub fn take_pending_families() -> u32 {
     let resident = RESIDENT.with(Cell::get);
     PENDING.with(|pending| pending.replace(0)) & !resident
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Recalculates the formulas that show `#GETTING_DATA`, and the model
-    /// pivots when `mask` holds the DAX family, after the loader made the
-    /// families in `mask` resident. Their dependents follow, as after an edit.
-    /// A formula that waits for another family asks for it again.
-    #[wasm_bindgen(js_name = recalculateFamilies)]
     pub fn recalculate_families(&mut self, mask: u32) {
         self.reset_recalculation();
         let mut seeds = Vec::new();

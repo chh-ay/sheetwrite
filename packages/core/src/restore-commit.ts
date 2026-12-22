@@ -29,14 +29,12 @@ export function restoreProvenanceOf(
 }
 
 /**
- * Commit `operations` on `grid` as one atomic restore transaction. `guards`
- * run at the end of its undo; see `DocumentController.commit`. Returns `null`
- * when a cell block cannot be cut small enough to fit one server version.
+ * Commit `operations` on `grid` as one atomic restore transaction. Returns
+ * `null` when a cell block cannot be cut small enough to fit one server version.
  */
 export function commitRestore(
   grid: Grid,
   operations: readonly DocumentOp[],
-  guards: readonly DocumentOp[],
   restore: RestoreProvenance,
 ): ApplyTransactionResult | null {
   const controller = controllers.get(grid);
@@ -53,5 +51,5 @@ export function commitRestore(
   const batch = markAtomicBatch(split.operations);
   provenance.set(batch, { ...restore });
 
-  return controller.commit(batch, "restore", undefined, guards);
+  return controller.commit(batch, "restore");
 }
