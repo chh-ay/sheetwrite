@@ -28,6 +28,11 @@
       "file": "packages/core/src/pivot.ts",
       "lines": 1790,
       "reason": "The undo history uses the pivot's own rule for moved lines."
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1578,
+      "reason": "A transaction says that it undoes an edit, so that rows it brings back show where they were."
     }
   ]
 }
