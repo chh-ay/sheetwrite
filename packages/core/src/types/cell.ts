@@ -479,7 +479,6 @@ export type CellErrorCode =
 export type CellValue =
   | { kind: "literal"; value: CellScalar }
   | { kind: "error"; error: CellErrorCode }
-  | { kind: "ref"; target: CellAddress }
   | { kind: "formula"; src: string };
 
 /** Schema and default presentation for one workbook column. */

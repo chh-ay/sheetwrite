@@ -453,7 +453,6 @@ impl CellStore {
         self.move_cell_references(&edit);
         let written =
             self.move_block_cells(&edit, revision) && self.clear_shift_gap(&edit, revision);
-        self.drop_invalid_references();
         self.graph.invalidate();
         if written {
             BLOCK_OK
@@ -526,7 +525,7 @@ impl CellStore {
                 .map(move |((row, column), entry)| (sheet, row, column, entry))
         });
         for (sheet, row, column, entry) in formulas {
-            let Some(ast) = entry.ast.as_ref().filter(|_| entry.is_formula()) else {
+            let Some(ast) = &entry.ast else {
                 continue;
             };
             if skip(sheet, row, column) {
@@ -749,7 +748,7 @@ impl CellStore {
         let target = (to.row + row_offset, to.column + col_offset);
         let entry = cell_key(row as usize, column as usize)
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
-            .and_then(|entry| self.moved_entry(edit, entry, target));
+            .map(|entry| self.moved_entry(edit, entry, target));
         let Some(moved) = entry else {
             slots.push(StyledCell::empty(style));
             return;
@@ -758,24 +757,21 @@ impl CellStore {
         sources.insert(target, moved);
     }
 
-    /// The entry a formula or reference cell has at `target` after the move.
-    /// Its references were moved already; a formula that changes sheet
-    /// writes them as the target sheet reads them.
+    /// The entry of a formula at `target` after the move, whose references
+    /// moved already. One that changes sheet writes them as the target sheet
+    /// reads them.
     fn moved_entry(
         &self,
         edit: &CellMove,
         entry: &FormulaEntry,
         (row, column): (u32, u32),
-    ) -> Option<FormulaEntry> {
-        if let Some(target) = entry.reference_target(edit.from.sheet) {
-            return Some(FormulaEntry::reference(target));
-        }
+    ) -> FormulaEntry {
         let names = self.written_names();
         let text = if edit.from.sheet == edit.to.sheet {
             entry.source(&names).into_owned()
         } else {
             entry.source_with(&names, |ast| rehome_refs(ast, edit))
         };
-        Some(self.parse_formula_entry(&text, edit.to.sheet, row, column))
+        self.parse_formula_entry(&text, edit.to.sheet, row, column)
     }
 }

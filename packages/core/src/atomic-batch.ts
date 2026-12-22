@@ -332,12 +332,6 @@ function slice_block(
     if (target !== null) formulas.push([target, source]);
   }
 
-  const refs: Array<[number, CellAddress]> = [];
-  for (const [offset, address] of block.refs ?? []) {
-    const target = in_band(offset);
-    if (target !== null) refs.push([target, address]);
-  }
-
   const errors: Array<[number, CellErrorCode]> = [];
   for (const [offset, error] of block.errors ?? []) {
     const target = in_band(offset);
@@ -358,7 +352,6 @@ function slice_block(
       colCount: col_count,
       values,
       ...(formulas.length > 0 ? { formulas } : {}),
-      ...(refs.length > 0 ? { refs } : {}),
       ...(errors.length > 0 ? { errors } : {}),
       ...(style_ids ? { styleTable: style_table, styleIds: style_ids } : {}),
     },

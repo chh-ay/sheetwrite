@@ -1473,15 +1473,12 @@ export class DocumentController {
 
   private snapshot_cell(addr: CellAddress): Extract<DocumentOp, { op: "set" }> {
     const formula = this.options.loadable?.getFormula(addr) ?? this.options.store.getFormula(addr);
-    const ref_target = this.options.store.getRefTarget(addr);
     const cell = this.options.store.getCell(addr);
     const owner = this.options.store.getSpillAnchor(addr);
     const is_spill_child = owner !== null && (owner.row !== addr.row || owner.col !== addr.col);
     const value: CellValue = formula
       ? { kind: "formula", src: formula }
-      : ref_target
-        ? { kind: "ref", target: ref_target }
-        : { kind: "literal", value: is_spill_child ? null : cell.resolved };
+      : { kind: "literal", value: is_spill_child ? null : cell.resolved };
     return { op: "set", addr, value, style: cell.style };
   }
 
@@ -1691,17 +1688,11 @@ export class DocumentController {
       const engine = storeEngine(this.options.store);
       if (engine) {
         const sources = engine.captureSheetSources(sheet.id);
-        const offsets = new Set([
-          ...(sources?.formulaOffsets ?? []),
-          ...(sources?.referenceOffsets ?? []),
-        ]);
-        const addresses = [...offsets]
-          .sort((left, right) => left - right)
-          .map((offset) => ({
-            sheet: sheet.id,
-            row: Math.floor(offset / sheet.columns.length),
-            col: offset % sheet.columns.length,
-          }));
+        const addresses = Array.from(sources?.formulaOffsets ?? [], (offset) => ({
+          sheet: sheet.id,
+          row: Math.floor(offset / sheet.columns.length),
+          col: offset % sheet.columns.length,
+        }));
         const captured = engine.captureCells(sheet.id, addresses);
         for (const [index, addr] of addresses.entries()) {
           const cell = captured[index];
@@ -1714,9 +1705,7 @@ export class DocumentController {
         for (let row = 0; row < sheet.rowCount; row++) {
           for (let col = 0; col < sheet.columns.length; col++) {
             const addr = { sheet: sheet.id, row, col };
-            if (this.options.store.getFormula(addr) || this.options.store.getRefTarget(addr)) {
-              patches.push(this.snapshot_cell(addr));
-            }
+            if (this.options.store.getFormula(addr)) patches.push(this.snapshot_cell(addr));
           }
         }
       }

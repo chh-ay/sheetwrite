@@ -226,8 +226,7 @@ impl<'a> CriteriaCells<'a> {
                 self.store.sheets[range.sheet]
                     .formulas
                     .get(key, &self.store.formula_slots)
-            })
-            .filter(|entry| entry.is_formula())?
+            })?
             .ast
             .as_ref()?;
         let at = CellRange::new(range.sheet, cell_row, cell_column, cell_row, cell_column);

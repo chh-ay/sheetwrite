@@ -213,8 +213,6 @@ impl CellStore {
             let _ = self.formula_slots.retire(id);
         }
         self.sheets[handle] = SheetData::empty();
-        // A cell reference into the removed sheet has no target left.
-        self.drop_invalid_references();
         self.conditional_rules.remove_sheet(handle);
         self.sheet_alive[handle] = false;
         self.forget_pivot_sheet(handle);

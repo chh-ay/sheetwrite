@@ -273,9 +273,7 @@ fn host_source_hydration_obstructs_spills_without_erasing_the_source() {
             &[0],
             &[0],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         0
     );
@@ -331,7 +329,7 @@ fn persisted_cell_data_stays_sparse_at_one_billion_rows() {
 
     let data = store.persisted_cell_data(sheet);
     assert_eq!(
-        &data[..8],
+        &data[..7],
         &[
             999_999_999.0,
             1.0,
@@ -339,13 +337,12 @@ fn persisted_cell_data_stays_sparse_at_one_billion_rows() {
             0.0,
             7.0,
             -1.0,
-            1.0,
             f64_from_usize(source.len()),
         ]
     );
-    assert_eq!(data.len(), 8 + source.len().div_ceil(4));
+    assert_eq!(data.len(), 7 + source.len().div_ceil(4));
     let mut bytes = Vec::new();
-    for word in &data[8..] {
+    for word in &data[7..] {
         let packed = u32::try_from(excel_integer(*word).unwrap()).unwrap();
         bytes.extend_from_slice(&packed.to_le_bytes());
     }

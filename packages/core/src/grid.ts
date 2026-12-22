@@ -2058,8 +2058,7 @@ export class GridImpl implements Grid {
       return;
     }
     const sources = engine.captureSheetSources(this.active_sheet);
-    this.sheet_has_sources =
-      !sources || sources.formulaOffsets.length > 0 || sources.referenceOffsets.length > 0;
+    this.sheet_has_sources = !sources || sources.formulaOffsets.length > 0;
   }
 
   /** Bring every grid part up to date with one committed store change. */
@@ -2329,10 +2328,7 @@ export class GridImpl implements Grid {
       let range: Range | CellAddress;
       switch (patch.op) {
         case "set":
-          if (
-            patch.addr.sheet === this.active_sheet &&
-            (patch.value.kind === "formula" || patch.value.kind === "ref")
-          )
+          if (patch.addr.sheet === this.active_sheet && patch.value.kind === "formula")
             this.sheet_has_sources = true;
           range = patch.addr;
           break;
@@ -2340,17 +2336,14 @@ export class GridImpl implements Grid {
         case "setRange":
           if (
             patch.range.sheet === this.active_sheet &&
-            patch.cells.some((cell) => cell.value.kind === "formula" || cell.value.kind === "ref")
+            patch.cells.some((cell) => cell.value.kind === "formula")
           )
             this.sheet_has_sources = true;
           range = patch.range;
           break;
 
         case "setBlock":
-          if (
-            patch.range.sheet === this.active_sheet &&
-            (patch.block.formulas?.length || patch.block.refs?.length)
-          )
+          if (patch.range.sheet === this.active_sheet && patch.block.formulas?.length)
             this.sheet_has_sources = true;
           range = patch.range;
           break;

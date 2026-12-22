@@ -223,53 +223,32 @@ impl<'a> BlockStrings<'a> {
     }
 }
 
-/// The formula and reference cells of a block write. Each offset names an
-/// entry of a sparse block, or a cell of a packed block in its input order.
+/// The formula cells of a block write. Each offset names an entry of a sparse
+/// block, or a cell of a packed block in its input order.
 #[derive(Clone, Copy)]
 struct BlockSources<'a> {
     formula_offsets: &'a [u32],
     formula_sources: &'a [String],
-    reference_offsets: &'a [u32],
-    /// The sheet, row and column of each reference's target.
-    reference_targets: &'a [u32],
 }
 
-impl<'a> BlockSources<'a> {
-    /// Whether each formula has its source and each reference its target.
+impl BlockSources<'_> {
     const fn shape_fits(&self) -> bool {
         self.formula_offsets.len() == self.formula_sources.len()
-            && self.reference_targets.len() == self.reference_offsets.len().saturating_mul(3)
     }
 
     const fn is_empty(&self) -> bool {
-        self.formula_offsets.is_empty() && self.reference_offsets.is_empty()
+        self.formula_offsets.is_empty()
     }
 
     const fn len(&self) -> usize {
-        self.formula_offsets
-            .len()
-            .saturating_add(self.reference_offsets.len())
+        self.formula_offsets.len()
     }
 
-    /// Each reference's offset with its target.
-    fn references(&self) -> impl Iterator<Item = (u32, AbsCellKey)> + 'a {
-        let targets = self.reference_targets.as_chunks::<3>().0;
-        self.reference_offsets
-            .iter()
-            .zip(targets)
-            .map(|(&offset, &[sheet, row, column])| {
-                (
-                    offset,
-                    AbsCellKey::new(SheetHandle::from_raw(sheet), row, column),
-                )
-            })
-    }
-
-    /// The offsets of every formula and reference, or `None` when one is
-    /// repeated or `listed` refuses it.
+    /// The offset of every formula, or `None` when one is repeated or
+    /// `listed` refuses it.
     fn distinct_offsets(&self, listed: impl Fn(u32) -> bool) -> Option<FxHashSet<u32>> {
         let mut seen = FxHashSet::with_capacity_and_hasher(self.len(), FxBuildHasher);
-        for &offset in self.formula_offsets.iter().chain(self.reference_offsets) {
+        for &offset in self.formula_offsets {
             if !listed(offset) || !seen.insert(offset) {
                 return None;
             }
@@ -425,18 +404,13 @@ struct PackedSources {
 /// keeps it; `None` when an offset lies outside the block or repeats.
 fn packed_source_kinds(sources: BlockSources<'_>, cell_count: usize) -> Option<Vec<u8>> {
     sources.distinct_offsets(|offset| (offset as usize) < cell_count)?;
-    // A block without formulas or references, such as a columnar import,
-    // needs no per-cell source kinds; reads treat a missing entry as a
-    // literal.
+    // Reads treat a missing entry as a literal.
     if sources.is_empty() {
         return Some(Vec::new());
     }
     let mut kinds = vec![0u8; cell_count];
     for &offset in sources.formula_offsets {
         kinds[offset as usize] = 1;
-    }
-    for &offset in sources.reference_offsets {
-        kinds[offset as usize] = 2;
     }
     Some(kinds)
 }
@@ -498,8 +472,6 @@ impl CellStore {
         styles: &[u32],
         formula_offsets: &[u32],
         formula_sources: Vec<String>,
-        reference_offsets: &[u32],
-        reference_targets: &[u32],
     ) -> u32 {
         self.write_sparse_block(&SparseBlock {
             sheet: SheetHandle::from_raw(sheet),
@@ -518,14 +490,11 @@ impl CellStore {
             sources: BlockSources {
                 formula_offsets,
                 formula_sources: &formula_sources,
-                reference_offsets,
-                reference_targets,
             },
         })
     }
 
-    /// Atomically write one row-major mixed literal/formula/reference block
-    /// whose text payload arrives packed instead of once per cell.
+    /// Atomically write one row-major mixed literal/formula block whose text payload arrives packed instead of once per cell.
     ///
     /// `text_buf` holds the UTF-8 bytes of every `KIND_STRING` cell of `kinds`
     /// in cell-offset order. `text_offsets` carries their byte boundaries: the
@@ -554,8 +523,6 @@ impl CellStore {
         styles: &[u32],
         formula_offsets: &[u32],
         formula_sources: Vec<String>,
-        reference_offsets: &[u32],
-        reference_targets: &[u32],
     ) -> u32 {
         self.write_packed_block(&PackedBlock {
             order: BlockInputOrder::RowMajor,
@@ -574,14 +541,12 @@ impl CellStore {
             sources: BlockSources {
                 formula_offsets,
                 formula_sources: &formula_sources,
-                reference_offsets,
-                reference_targets,
             },
         })
     }
 
-    /// Atomically write one column-major mixed literal/formula/reference block
-    /// whose text payload arrives packed.
+    /// Atomically write one column-major mixed literal/formula block whose
+    /// text payload arrives packed.
     ///
     /// This is [`Self::set_block_packed`] with the flat input arrays in the
     /// store's own column-major order: cell `(row, column)` sits at
@@ -607,8 +572,6 @@ impl CellStore {
         styles: &[u32],
         formula_offsets: &[u32],
         formula_sources: Vec<String>,
-        reference_offsets: &[u32],
-        reference_targets: &[u32],
     ) -> u32 {
         self.write_packed_block(&PackedBlock {
             order: BlockInputOrder::ColumnMajor,
@@ -627,8 +590,6 @@ impl CellStore {
             sources: BlockSources {
                 formula_offsets,
                 formula_sources: &formula_sources,
-                reference_offsets,
-                reference_targets,
             },
         })
     }
@@ -749,9 +710,8 @@ impl CellStore {
         self.write_sparse_cells(block, &string_ids, prepared_sources, dirty_revision)
     }
 
-    /// The entries the formula and reference entries of `block` write, by
-    /// entry offset; `None` when a formula's cell has no key or a
-    /// reference's target is gone.
+    /// The formulas `block` writes, by entry offset; `None` when a cell has
+    /// no key.
     fn prepare_sparse_sources(
         &self,
         block: &SparseBlock<'_>,
@@ -766,9 +726,6 @@ impl CellStore {
                 offset,
                 self.parse_formula_entry(source, block.sheet, key.0, key.1),
             );
-        }
-        for (offset, target) in sources.references() {
-            prepared.insert(offset, self.reference_entry(target)?);
         }
         Some(prepared)
     }
@@ -834,16 +791,6 @@ impl CellStore {
         let cells = &mut self.sheets[sheet].cells;
         let index = cells.index(row, column);
         cells.set_derived(index, saved.0, saved.1);
-    }
-
-    /// The entry of a reference to `target`, or `None` when its sheet was
-    /// deleted or the cell lies past that sheet's edge.
-    pub(super) fn reference_entry(&self, target: AbsCellKey) -> Option<FormulaEntry> {
-        let live = self.is_live(target.sheet)
-            && self.sheets[target.sheet]
-                .cells
-                .contains_cell(target.row as usize, target.column as usize);
-        live.then(|| FormulaEntry::reference(target))
     }
 
     /// Interns the text of each string entry of `kinds` that a source does
@@ -999,8 +946,7 @@ impl CellStore {
     }
 
     /// The sources of `block`'s `cell_count` cells; `None` when an offset
-    /// lies outside the block or repeats, a cell has no key, or a
-    /// reference's target is gone.
+    /// lies outside the block or repeats, or a cell has no key.
     fn prepare_packed_sources(
         &self,
         block: &PackedBlock<'_>,
@@ -1015,10 +961,6 @@ impl CellStore {
                 key,
                 self.parse_formula_entry(source, block.sheet, key.0, key.1),
             );
-        }
-        for (offset, target) in sources.references() {
-            let entry = self.reference_entry(target)?;
-            entries.insert(block.cell_key(offset)?, entry);
         }
         Some(PackedSources { kinds, entries })
     }

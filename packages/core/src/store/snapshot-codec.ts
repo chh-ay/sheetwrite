@@ -7,7 +7,6 @@ import {
   WORKBOOK_SCHEMA_VERSION,
 } from "../document-protocol.js";
 import { cloneJsonValue } from "../plain-data.js";
-import { RangeSourceProjection } from "../reference.js";
 import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -136,7 +135,6 @@ export class StoreSnapshotCodec {
   constructor(
     private readonly workbook: Workbook,
     private readonly windowReader: StoreWindowReader,
-    private readonly sheetIdsByHandle: readonly SheetId[],
   ) {}
 
   encode(documentId: string | undefined, documentVersion: number | undefined): WorkbookSnapshot {
@@ -159,15 +157,7 @@ export class StoreSnapshotCodec {
         );
 
       const persisted = this.windowReader.capturePersistedCells(sheet.id);
-      const sources = new RangeSourceProjection(
-        persisted.formulaOffsets,
-        persisted.formulaSources,
-        persisted.referenceOffsets,
-        persisted.referenceTargets,
-        this.sheetIdsByHandle,
-      );
       const cells: SnapshotCell[] = [];
-      const has_references = persisted.referenceOffsets.length > 0;
       // Formula offsets ascend with the cells, so one cursor finds each cell's source.
       let next_formula = 0;
       for (let index = 0; index < persisted.values.length; index++) {
@@ -178,16 +168,13 @@ export class StoreSnapshotCodec {
           formula = persisted.formulaSources[next_formula];
           next_formula += 1;
         }
-        const target = has_references ? sources.referenceAt(index) : null;
         const style = persisted.styles[index] ?? {};
         const error = persisted.errors.get(index);
         const value: CellValue = formula
           ? { kind: "formula", src: formula }
-          : target
-            ? { kind: "ref", target: { ...target } }
-            : error !== undefined
-              ? { kind: "error", error }
-              : { kind: "literal", value: persisted.values[index] ?? null };
+          : error !== undefined
+            ? { kind: "error", error }
+            : { kind: "literal", value: persisted.values[index] ?? null };
         cells.push(
           has_own_field(style)
             ? { rowOffset: row, colOffset: col, value, style: cloneJsonValue(style) }

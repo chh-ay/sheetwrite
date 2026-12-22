@@ -779,9 +779,7 @@ export class SearchController {
         ? this.cell_replacement(addr, replacement)
         : cell.value.kind === "formula"
           ? this.formula_replacement(addr, replacement, cell.value.src, cell.style)
-          : cell.value.kind === "ref"
-            ? null
-            : this.replacement_from_cell(addr, replacement, cell);
+          : this.replacement_from_cell(addr, replacement, cell);
       if (!planned) continue;
       add_change(plan, planned.change);
       if (!writes) continue;
@@ -879,12 +877,10 @@ export class SearchController {
   }
 
   /**
-   * The change that rewrites `addr` for the current query, or null when the
-   * cell is not eligible (a reference, or a formula in a value search) or
-   * holds no occurrence to replace. The cell keeps its style.
+   * The change that rewrites `addr` for the current query, or null when it
+   * holds a formula in a value search or no occurrence to replace.
    */
   private cell_replacement(addr: CellAddress, replacement: string): Planned | null {
-    if (this.deps.store.getRefTarget(addr) !== null) return null;
     const formula = this.deps.store.getFormula(addr);
     if (formula !== null) {
       return this.formula_replacement(

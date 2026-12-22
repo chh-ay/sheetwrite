@@ -156,9 +156,7 @@ fn a_loaded_loop_keeps_its_saved_values_until_an_edit_reaches_it() {
                 "=B1".to_owned(),
                 "=C1+A1+NOW()*0".to_owned(),
                 "=A1*2".to_owned(),
-            ],
-            &[],
-            &[],
+            ]
         ),
         0
     );

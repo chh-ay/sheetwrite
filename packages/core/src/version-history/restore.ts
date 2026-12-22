@@ -133,25 +133,14 @@ function reference_guards(
       continue;
     }
 
-    const offsets = new Set<number>();
-    sources.formulaOffsets.forEach((offset, index) => {
-      const source = sources.formulaSources[index]?.toLowerCase() ?? "";
+    const width = sheet.columns.length;
+    const addresses: { row: number; col: number }[] = [];
+    for (const [offset, formula] of sources.formulas()) {
+      const source = formula.toLowerCase();
       if (names.some((name) => source.includes(name))) {
-        offsets.add(offset);
-      }
-    });
-
-    for (const offset of sources.referenceOffsets) {
-      const target = sources.referenceAt(offset);
-      if (target && shrinking.has(target.sheet)) {
-        offsets.add(offset);
+        addresses.push({ row: Math.floor(offset / width), col: offset % width });
       }
     }
-
-    const width = sheet.columns.length;
-    const addresses = [...offsets]
-      .sort((left, right) => left - right)
-      .map((offset) => ({ row: Math.floor(offset / width), col: offset % width }));
     const cells = engine.captureCells(sheet.id, addresses);
 
     addresses.forEach((address, index) => {

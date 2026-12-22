@@ -34,9 +34,6 @@ import {
   KIND_NUMBER,
   KIND_STRING,
   NO_STRING,
-  PERSISTED_SOURCE_FORMULA,
-  PERSISTED_SOURCE_NONE,
-  PERSISTED_SOURCE_REFERENCE,
   CONDITIONAL_GREATER_THAN,
   CONDITIONAL_LESS_THAN,
   CONDITIONAL_EQUAL_NUMBER,
@@ -235,8 +232,6 @@ export interface PersistedCellView {
   readonly styles: readonly CellStyle[];
   readonly formulaOffsets: Uint32Array;
   readonly formulaSources: readonly string[];
-  readonly referenceOffsets: Uint32Array;
-  readonly referenceTargets: Uint32Array;
   /** The typed error constant of each cell that holds one, by its offset. */
   readonly errors: ReadonlyMap<number, CellErrorCode>;
 }
@@ -321,8 +316,6 @@ export class StoreWindowReader {
     const styles: CellStyle[] = [];
     const formula_offsets: number[] = [];
     const formula_sources: string[] = [];
-    const reference_offsets: number[] = [];
-    const reference_targets: number[] = [];
     // Each distinct pool string crosses from WASM once; text cells repeat a few strings.
     const string_ids: number[] = [];
     const string_slots = new Map<number, number>();
@@ -336,7 +329,7 @@ export class StoreWindowReader {
     let cursor = 0;
 
     while (cursor < packed.length) {
-      if (packed.length - cursor < 8) {
+      if (packed.length - cursor < 7) {
         throw new Error("Sheetwrite: truncated persisted-cell projection");
       }
 
@@ -346,7 +339,6 @@ export class StoreWindowReader {
       const number = packed[cursor++]!;
       const style_id = packed[cursor++]!;
       const string_id = packed[cursor++]!;
-      const source_kind = packed[cursor++]!;
       const source_length = packed[cursor++]!;
 
       if (
@@ -358,7 +350,6 @@ export class StoreWindowReader {
         kind < 0 ||
         !Number.isSafeInteger(style_id) ||
         style_id < 0 ||
-        !Number.isSafeInteger(source_kind) ||
         !Number.isSafeInteger(source_length) ||
         source_length < 0
       ) {
@@ -391,7 +382,7 @@ export class StoreWindowReader {
         string_cells.push(slot);
       }
 
-      if (source_kind === PERSISTED_SOURCE_FORMULA) {
+      if (source_length > 0) {
         const word_count = Math.ceil(source_length / 4);
         if (cursor + word_count > packed.length) {
           throw new Error("Sheetwrite: truncated persisted formula source");
@@ -416,29 +407,6 @@ export class StoreWindowReader {
 
         formula_offsets.push(offset);
         source_units.push(units);
-      } else if (source_kind === PERSISTED_SOURCE_REFERENCE) {
-        if (source_length !== 3 || cursor + 3 > packed.length) {
-          throw new Error("Sheetwrite: invalid persisted reference source");
-        }
-
-        const target_sheet = packed[cursor++]!;
-        const target_row = packed[cursor++]!;
-        const target_col = packed[cursor++]!;
-        if (
-          !Number.isSafeInteger(target_sheet) ||
-          target_sheet < 0 ||
-          !Number.isSafeInteger(target_row) ||
-          target_row < 0 ||
-          !Number.isSafeInteger(target_col) ||
-          target_col < 0
-        ) {
-          throw new Error("Sheetwrite: invalid persisted reference target");
-        }
-
-        reference_offsets.push(offset);
-        reference_targets.push(target_sheet, target_row, target_col);
-      } else if (source_kind !== PERSISTED_SOURCE_NONE || source_length !== 0) {
-        throw new Error("Sheetwrite: invalid persisted source kind");
       }
     }
 
@@ -470,8 +438,6 @@ export class StoreWindowReader {
       styles,
       formulaOffsets: Uint32Array.from(formula_offsets),
       formulaSources: formula_sources,
-      referenceOffsets: Uint32Array.from(reference_offsets),
-      referenceTargets: Uint32Array.from(reference_targets),
       errors,
     };
   }

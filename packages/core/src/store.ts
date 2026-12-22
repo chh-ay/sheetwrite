@@ -701,10 +701,6 @@ export class SheetwriteStore implements Store {
     return this.engine.getSpillAnchor(addr);
   }
 
-  getRefTarget(addr: CellAddress): CellAddress | null {
-    return this.engine.getRefTarget(addr);
-  }
-
   circularReferences(): readonly (readonly CellAddress[])[] {
     return this.engine.circularReferences();
   }
@@ -1504,12 +1500,6 @@ export class SheetwriteStore implements Store {
 /** Every sheet a new sheet's snapshot refers to, which must exist once it is added. */
 function added_sheet_references(sheet: SheetSnapshot): SheetId[] {
   const required_sheets: SheetId[] = [];
-  for (const block of sheet.cells) {
-    for (const cell of block.cells) {
-      if (cell.value.kind === "ref") required_sheets.push(cell.value.target.sheet);
-    }
-  }
-
   for (const rule of sheet.conditionalFormats ?? []) {
     required_sheets.push(rule.range.sheet);
   }
@@ -1548,21 +1538,7 @@ function required_operation_sheets(operation: DocumentOp, include_primary: boole
   const primary_sheet = patchSheetId(operation);
   if (include_primary && primary_sheet !== null) required_sheets.push(primary_sheet);
 
-  if (operation.op === "set" && operation.value.kind === "ref") {
-    required_sheets.push(operation.value.target.sheet);
-  } else if (operation.op === "setRange") {
-    for (const cell of operation.cells) {
-      if (cell.value.kind === "ref") required_sheets.push(cell.value.target.sheet);
-    }
-  } else if (operation.op === "setBlock" || operation.op === "restoreBlock") {
-    if (operation.op === "restoreBlock") {
-      required_sheets.push(
-        ...preparedRestore(operation, validateDocumentOperationShape).requiredSheets,
-      );
-    } else {
-      for (const [, target] of operation.block.refs ?? []) required_sheets.push(target.sheet);
-    }
-  } else if (operation.op === "setNamedRange") {
+  if (operation.op === "setNamedRange") {
     if (operation.namedRange.range) required_sheets.push(operation.namedRange.range.sheet);
     if (operation.namedRange.scope !== undefined) {
       required_sheets.push(operation.namedRange.scope);

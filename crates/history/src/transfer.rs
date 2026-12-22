@@ -8,7 +8,7 @@
 
 use crate::convert::usize_from_u32;
 
-const RANGE_TAG: u32 = 0x3248_4d53;
+const RANGE_TAG: u32 = 0x3348_4d53;
 
 /// Source kinds, as the engine stores them (`crates/engine/src/types.rs`). A
 /// typed error constant (kind 4) compares by its payload, the error's slot.
@@ -252,13 +252,9 @@ pub(crate) fn read_block(bytes: &[u8], block: &mut Block) -> Result<(), InvalidT
     Ok(())
 }
 
-/// Skip the fields after a formula source: reference target, compile state and
-/// read set. The diff compares sources only.
+/// Skip the fields after a formula source: compile state and read set. The
+/// diff compares sources only.
 fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
-    if input.u8()? != 0 {
-        input.skip_words(3)?;
-    }
-
     // Compiled flag, error slot, volatile, spill references and array flags.
     input.u8()?;
     let error = input.u32()?;
@@ -373,7 +369,6 @@ pub(crate) mod tests {
             out.u32(row);
             out.u32(column);
             out.runs(source.as_bytes());
-            out.0.push(0);
             out.0.push(1);
             out.u32(NO_ERROR);
             out.0.extend_from_slice(&[0, 0, 0]);

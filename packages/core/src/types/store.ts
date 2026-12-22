@@ -101,11 +101,6 @@ interface ClipboardFormulaEntry {
   readonly source: string;
 }
 
-interface ClipboardRefEntry {
-  readonly offset: number;
-  readonly target: CellAddress;
-}
-
 /** Packed base-state selection read used by clipboard serialization. */
 export interface ClipboardWindowView {
   readonly sheet: SheetId;
@@ -118,7 +113,6 @@ export interface ClipboardWindowView {
   /** `1` for runtime spill children that have no independent clipboard identity. */
   readonly spillDerived: Uint8Array;
   readonly formulas: readonly ClipboardFormulaEntry[];
-  readonly refs: readonly ClipboardRefEntry[];
   /**
    * The cells that hold a typed error constant, such as `#N/A`, by offset.
    * Absent from a store that reads no typed errors.
@@ -178,8 +172,6 @@ export interface Store {
   getFormula(addr: CellAddress): string | null;
   /** Owning dynamic-array formula cell, or null when `addr` is not spilled. */
   getSpillAnchor(addr: CellAddress): CellAddress | null;
-  /** Plain-reference target at `addr`, or null when the cell is not a ref. */
-  getRefTarget(addr: CellAddress): CellAddress | null;
   /**
    * The circular references of the workbook: each loop's cells, sheet by
    * sheet in row-major order. A formula on a loop, or one that reads a loop,

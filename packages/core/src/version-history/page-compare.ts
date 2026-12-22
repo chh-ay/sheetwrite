@@ -485,10 +485,7 @@ export function calculatedDetails(
       list.map(({ row, col }) => ({ row, col })),
     );
     list.forEach((item, at) => {
-      const kind = sources[at]?.value.kind;
-      if (kind === "formula" || kind === "ref") {
-        calculated.push(item);
-      }
+      if (sources[at]?.value.kind === "formula") calculated.push(item);
     });
   }
 

@@ -17,13 +17,8 @@ const MAX_BLOCK_CELLS = 2 ** 32;
 
 /**
  * The run of `set` operations from `patches[start]` that one sparse block
- * write takes: on one sheet, each cell in bounds and written once. A
- * reference value runs alone, since a reference to a missing cell fails its
- * write, which would fail the block whole. Null when `patches[start]` is no
- * `set` in bounds.
- *
- * One engine write per cell, each packing its own arrays, made a one-call
- * write of 3,000 cells cost as much as 3,000 separate calls.
+ * write takes: on one sheet, each cell in bounds and written once. Null when
+ * `patches[start]` is no `set` in bounds.
  */
 export function setRunAt(
   patches: readonly DocumentOp[],
@@ -40,9 +35,9 @@ export function setRunAt(
   let right = left;
   const run: SetOp[] = [first];
   const written = new Set<string>([`${top}:${left}`]);
-  for (let index = start + 1; first.value.kind !== "ref" && index < patches.length; index++) {
+  for (let index = start + 1; index < patches.length; index++) {
     const patch = patches[index]!;
-    if (patch.op !== "set" || patch.value.kind === "ref" || patch.addr.sheet !== sheet) break;
+    if (patch.op !== "set" || patch.addr.sheet !== sheet) break;
     const { row, col } = patch.addr;
     const key = `${row}:${col}`;
     if (written.has(key) || !inBounds(patch.addr)) break;
