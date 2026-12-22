@@ -90,6 +90,10 @@ import type {
   TransactionResourceLimits,
 } from "./types/transaction.js";
 
+export interface ReportedStep extends Omit<HistoryStep, "action"> {
+  readonly direction: "undo" | "redo";
+}
+
 export interface DocumentControllerOptions {
   store: Store;
   readOnly: () => boolean;
@@ -106,10 +110,7 @@ export interface DocumentControllerOptions {
    * Called after an undo or redo applies, with the operations it applied and
    * the step: its direction and its name, such as "Paste".
    */
-  onHistoryApplied: (
-    patches: readonly DocumentOp[],
-    step: { readonly direction: "undo" | "redo"; readonly name: string },
-  ) => void;
+  onHistoryApplied: (patches: readonly DocumentOp[], step: ReportedStep) => void;
   transactionResourceLimits?: Readonly<TransactionResourceLimits>;
   admitTransaction?: (operations: readonly DocumentOp[]) => GridTransactionAdmissionDecision;
   /** Only engine-owned callbacks may preserve payload measurements by identity. */
@@ -356,6 +357,7 @@ export class DocumentController {
   undo(): void {
     const step = this.history.undo();
     if (!step) return;
+    if (step.action.length === 0) return this.report_empty_step(step, "undo");
 
     let outcome: ApplyTransactionResult | null;
 
@@ -382,6 +384,7 @@ export class DocumentController {
   redo(): void {
     const step = this.history.redo();
     if (!step) return;
+    if (step.action.length === 0) return this.report_empty_step(step, "redo");
 
     try {
       if (this.apply_history_patches(step, "redo")?.status !== "applied")
@@ -390,6 +393,10 @@ export class DocumentController {
       this.history.restoreRedo();
       throw error;
     }
+  }
+
+  private report_empty_step({ name, shortened }: HistoryStep, direction: "undo" | "redo"): void {
+    this.options.onHistoryApplied([], { direction, name, shortened });
   }
 
   getHistoryResourceStats(): HistoryResourceStats {
@@ -726,6 +733,7 @@ export class DocumentController {
             sheet: patch.table.range.sheet,
             tableId: patch.table.id,
           },
+          ...this.auto_filter_restore(patch.table.range.sheet),
         ];
 
       case "updateTable": {
@@ -781,6 +789,8 @@ export class DocumentController {
       case "setSheetMeta": {
         const sheet = this.sheet_by_id(patch.sheet);
         if (!sheet) return [];
+        // A table put over the sheet's AutoFilter brings it back when the table goes.
+        const { filters, autoFilter: auto_filter } = under_table(sheet) ? {} : patch.patch;
 
         return [
           {
@@ -804,11 +814,11 @@ export class DocumentController {
                   ? undefined
                   : (sheet.sortKeys?.map((key) => ({ ...key })) ?? []),
               filters:
-                patch.patch.filters === undefined
+                filters === undefined
                   ? undefined
                   : (sheet.filters?.map(([col, filter]) => [col, structuredClone(filter)]) ?? []),
               autoFilter:
-                patch.patch.autoFilter === undefined
+                auto_filter === undefined
                   ? undefined
                   : sheet.autoFilter
                     ? structuredClone(sheet.autoFilter)
@@ -1378,6 +1388,7 @@ export class DocumentController {
     this.options.onHistoryApplied(outcome.transaction.patches, {
       direction: reason,
       name: step.name,
+      shortened: step.shortened,
     });
     return outcome;
   }
@@ -1500,6 +1511,13 @@ export class DocumentController {
     if (range.start.row >= row_count) return null;
     return { ...range, end: { row: row_count - 1, col: range.end.col } };
   }
+}
+
+function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
+  return (
+    auto_filter !== undefined &&
+    (tables ?? []).some(({ range }) => rangesIntersect(range, auto_filter.range))
+  );
 }
 
 function exceeds_transaction_limit(issue: MutationIssue): boolean {

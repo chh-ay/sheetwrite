@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
-import { DocumentController } from "../src/document-controller.js";
+import { DocumentController, type ReportedStep } from "../src/document-controller.js";
 import { initSheetwrite, SheetwriteStore } from "../src/index.js";
 import type { CellScalar } from "../src/types/cell.js";
 import type { DocumentOp } from "../src/types/document.js";
@@ -18,6 +18,21 @@ const insert_rows = (at: number, count: number): DocumentOp => ({
   sheet: SHEET,
   at,
   count,
+});
+const cells = (from: number, to: number) => ({
+  sheet: SHEET,
+  start: { row: from, col: 0 },
+  end: { row: to, col: 0 },
+});
+const move_cells = (from: number, to: number, target: number): DocumentOp => ({
+  op: "moveCells",
+  range: cells(from, to),
+  to: { sheet: SHEET, row: target, col: 0 },
+});
+const merge_rows = (r0: number, r1: number): DocumentOp => ({
+  op: "addMerge",
+  sheet: SHEET,
+  merge: { r0, c0: 0, r1, c1: 0 },
 });
 const delete_rows = (at: number, count: number): DocumentOp => ({
   op: "removeRows",
@@ -42,6 +57,7 @@ function open_document() {
   store.applyTransaction({
     patches: Array.from({ length: ROWS }, (_, row) => type_number(row, row + 1)),
   });
+  const reported: ReportedStep[] = [];
   const controller = new DocumentController({
     store,
     readOnly: () => false,
@@ -50,7 +66,7 @@ function open_document() {
     onMutationRejected: (issues) => {
       throw new Error(`Rejected: ${JSON.stringify(issues)}`);
     },
-    onHistoryApplied: () => {},
+    onHistoryApplied: (_operations, step) => reported.push(step),
   });
   const values = () => {
     const row_count = store.getWorkbook().sheets[0]?.rowCount ?? 0;
@@ -61,9 +77,10 @@ function open_document() {
   };
   return {
     controller,
+    reported,
     values,
-    edit: (operation: DocumentOp) => {
-      expect(controller.commit([operation], "api").status).toBe("applied");
+    edit: (...operations: DocumentOp[]) => {
+      expect(controller.commit(operations, "api").status).toBe("applied");
     },
     peer_edits: (operation: DocumentOp) => {
       expect(controller.applyRemoteOperations([operation]).status).toBe("applied");
@@ -82,10 +99,11 @@ interface ModelRow {
   deleted_by_peer: boolean;
 }
 
-/** What one step did, by the rows' identity instead of their numbers. */
-type ModelStep =
+/** What one operation did, by the rows' identity instead of their numbers. */
+type ModelOperation =
   | { kind: "type"; row: ModelRow; before: CellScalar; after: CellScalar }
   | { kind: "insert" | "delete"; rows: ModelRow[] };
+type ModelStep = ModelOperation[];
 
 /**
  * The sheet as a list in which deleted rows keep their place, so undo and redo
@@ -114,12 +132,33 @@ class SheetModel {
   }
 
   apply(step: ModelStep, direction: "undo" | "redo"): void {
-    if (step.kind === "type") {
-      step.row.value = direction === "undo" ? step.before : step.after;
-      return;
+    for (const operation of direction === "undo" ? step.toReversed() : step) {
+      if (operation.kind === "type") {
+        operation.row.value = direction === "undo" ? operation.before : operation.after;
+        continue;
+      }
+      const hides = (operation.kind === "delete") === (direction === "redo");
+      for (const row of operation.rows) row.hidden = hides;
     }
-    const hides = (step.kind === "delete") === (direction === "redo");
-    for (const row of step.rows) row.hidden = hides;
+  }
+
+  /** The operation that `kind` makes at a visible row, applied here too. */
+  edit(kind: ModelOperation["kind"], value: number, random: (below: number) => number) {
+    const rows = this.visible();
+    const at = random(rows.length);
+    const count = 1 + random(Math.min(3, rows.length - at));
+    const row = rows[at]!;
+    if (kind === "type") {
+      const change = { kind, row, before: row.value, after: value };
+      row.value = value;
+      return { change, operation: type_number(at, value) };
+    }
+    if (kind === "insert") {
+      return { change: { kind, rows: this.insert(at, count) }, operation: insert_rows(at, count) };
+    }
+    const deleted = rows.slice(at, at + count);
+    for (const gone of deleted) gone.hidden = true;
+    return { change: { kind, rows: deleted }, operation: delete_rows(at, count) };
   }
 }
 
@@ -139,8 +178,12 @@ describe("undo and redo step by step", () => {
     await initSheetwrite();
   });
 
-  const sequences: [string, DocumentOp[]][] = [
+  const sequences: [string, (DocumentOp | DocumentOp[])[]][] = [
     ["a value typed into an inserted row", [insert_rows(1, 1), type_number(1, 42)]],
+    ["one step that deletes a row and types under it", [[delete_rows(1, 1), type_number(4, 555)]]],
+    ["one step that moves cells and merges over them", [[move_cells(5, 5, 3), merge_rows(2, 4)]]],
+    ["one step that moves cells and types into them", [[move_cells(5, 6, 2), type_number(2, 42)]]],
+    ["a merge moved onto part of itself", [merge_rows(8, 9), move_cells(7, 9, 6)]],
     ["a value typed into a row that is then deleted", [type_number(2, 42), delete_rows(2, 1)]],
     [
       "values around several row edits",
@@ -158,8 +201,8 @@ describe("undo and redo step by step", () => {
   test.each(sequences)("%s comes back at every step", (_name, operations) => {
     const { controller, values, edit, close } = open_document();
     const states = [values()];
-    for (const operation of operations) {
-      edit(operation);
+    for (const step of operations) {
+      edit(...[step].flat());
       states.push(values());
     }
 
@@ -236,6 +279,24 @@ describe("undo and redo step by step", () => {
     close();
   });
 
+  test("a step whose cells a peer deleted is skipped and does not undo the one before it", () => {
+    const { controller, reported, values, edit, peer_edits, close } = open_document();
+    edit(type_number(0, 40));
+    edit(type_number(4, 42));
+    peer_edits(delete_rows(4, 1));
+    const left = [40, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12];
+
+    controller.undo();
+    expect(values()).toEqual(left);
+    expect(reported).toEqual([{ direction: "undo", name: "Change", shortened: true }]);
+    controller.redo();
+    expect(values()).toEqual(left);
+    controller.undo();
+    controller.undo();
+    expect(values()).toEqual([1, ...left.slice(1)]);
+    close();
+  });
+
   test("random edits of the user and a peer", () => {
     for (let seed = 1; seed <= 150; seed++) {
       const random = random_numbers(seed);
@@ -250,9 +311,9 @@ describe("undo and redo step by step", () => {
         const at = random(rows.length);
         const count = 1 + random(Math.min(3, rows.length - at));
         const row = rows[at];
-        if (!row || rows.length < 5) break;
+        if (!row || rows.length < 8) break;
 
-        const kind = ["type", "insert", "delete", "undo", "undo", "redo", "peer-in", "peer-out"][
+        const kind = ["edit", "edit", "edit", "undo", "undo", "redo", "peer-in", "peer-out"][
           random(8)
         ];
         log.push(`${kind} ${at}+${count}`);
@@ -270,23 +331,14 @@ describe("undo and redo step by step", () => {
         } else if (kind === "peer-out") {
           peer_edits(delete_rows(at, count));
           for (const gone of rows.slice(at, at + count)) gone.deleted_by_peer = true;
-          drop_empty_steps(done);
-          drop_empty_steps(undone);
         } else {
           undone.length = 0;
-          if (kind === "type") {
-            edit(type_number(at, 100 + turn));
-            done.push({ kind, row, before: row.value, after: 100 + turn });
-            row.value = 100 + turn;
-          } else if (kind === "insert") {
-            edit(insert_rows(at, count));
-            done.push({ kind, rows: model.insert(at, count) });
-          } else {
-            edit(delete_rows(at, count));
-            const deleted = rows.slice(at, at + count);
-            for (const gone of deleted) gone.hidden = true;
-            done.push({ kind: "delete", rows: deleted });
-          }
+          const edits = Array.from({ length: 1 + random(3) }, () =>
+            model.edit((["type", "insert", "delete"] as const)[random(3)]!, random(1000), random),
+          );
+          edit(...edits.map(({ operation }) => operation));
+          done.push(edits.map(({ change }) => change));
+          log.push(JSON.stringify(edits.map(({ operation }) => operation)));
         }
         const expected = model.visible().map((visible) => visible.value);
         expect({ seed, log, values: values() }).toEqual({ seed, log, values: expected });
@@ -295,11 +347,3 @@ describe("undo and redo step by step", () => {
     }
   });
 });
-
-/** History drops a step once a peer has deleted every row it is about. */
-function drop_empty_steps(steps: ModelStep[]): void {
-  const left = steps.filter((step) =>
-    (step.kind === "type" ? [step.row] : step.rows).some((row) => !row.deleted_by_peer),
-  );
-  steps.splice(0, steps.length, ...left);
-}

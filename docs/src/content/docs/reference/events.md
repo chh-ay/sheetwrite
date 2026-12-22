@@ -35,7 +35,7 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `command-state-change` | `{ states }`: every command's `GridCommandState`. See [Command state for your own controls](/docs/features/grid/toolbar-and-ribbon/#command-state-for-your-own-controls). |
 | `mutation-rejected` | `{ issues: MutationIssue[] }` |
 | `active-sheet` | `{ sheet: SheetId }`, after the visible sheet changes (direct call or cross-sheet scroll). |
-| `history-step` | `{ direction: "undo" \| "redo"; step: string; range: Range \| null }`, after an undo or redo. `step` names it, such as "Paste"; `range` is the changed cells in data rows, or `null`. |
+| `history-step` | `{ direction: "undo" \| "redo"; step: string; range: Range \| null; shortened: boolean }`, after an undo or redo. `step` names it, such as "Paste"; `range` is the changed cells in data rows, or `null`. `shortened` is `true` when someone else deleted cells of the step. |
 | `hyperlink-activate` | `HyperlinkActivationEvent`: `{ address; hyperlink; target; defaultPrevented; preventDefault() }`, before the grid follows a link. `preventDefault()` keeps it from opening or going to `target`. |
 | `theme-change` | `{ theme: Theme }`, after `setTheme` or `replaceTheme` changes the base theme. |
 | `renderer-fallback` | `{ requested: "worker"; error: SheetwriteError }`, once, when the worker renderer could not start or stopped. `error.context.failure` is `spawn`, `crash`, `protocol`, `timeout` or `fatal`. |

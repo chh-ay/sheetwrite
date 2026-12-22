@@ -1181,9 +1181,10 @@ export class SheetwriteStore implements Store {
           !this.protection_resolver,
         replayPivotSources:
           source === "remote" || commit_reason === "undo" || commit_reason === "redo",
-        ...(inverses
-          ? { inverses, inverseCount: requested_inverses ? effective_tx.patches.length : prefix }
-          : {}),
+        beforeApply:
+          inverses &&
+          ((operations, index) =>
+            requested_inverses || index < prefix ? inverses.before(operations, index) : null),
       });
     } catch (error) {
       inverses?.dispose();

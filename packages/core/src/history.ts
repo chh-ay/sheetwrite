@@ -1,5 +1,7 @@
+import { sliceBlock } from "./atomic-batch.js";
 import {
   type AxisResize,
+  axisResize,
   crossResize,
   indexAfterResize,
   isResizeOperation,
@@ -8,10 +10,12 @@ import {
   type ResizeCrossing,
   type ResizeOperation,
 } from "./axis-resize.js";
+import { editedCells } from "./operation-facts.js";
 import { pivotAxisPlan, rebasePivot } from "./pivot.js";
+import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
-import type { CommitReason, DocumentOp } from "./types/document.js";
+import type { CommitReason, DocumentOp, SnapshotCell } from "./types/document.js";
 import type { PivotDefinition } from "./types/pivot.js";
 
 export type HistoryPart =
@@ -25,6 +29,8 @@ export type HistoryPart =
         preparation?: TransactionPreparation,
       ) => Extract<DocumentOp, { op: "setBlock" }>;
       dispose: () => void;
+      /** What a peer's edits left of `range`; unset while it is whole. */
+      pieces?: readonly RangePiece[];
     };
 
 export type HistoryAction = HistoryPart[];
@@ -34,12 +40,15 @@ interface UndoEntry {
   redo: DocumentOp[];
   /** The step's name, such as "Paste", for the status bar after undo or redo. */
   name: string;
+  /** A peer deleted cells the step wrote or lines it added. */
+  shortened?: boolean;
 }
 
 /** An entry undo or redo applies: the parts to apply and the step's name. */
 export interface HistoryStep {
   readonly action: HistoryAction;
   readonly name: string;
+  readonly shortened: boolean;
 }
 
 /** Excel's undo-list names for the commits that say what they did. */
@@ -292,11 +301,14 @@ export class UndoManager {
     for (let index = entries.length - 1; index >= 0 && change.edits.length > 0; index--) {
       const entry = entries[index];
       if (!entry) continue;
+      const size = entry_size(entry);
       change = rebase(entry, change);
-      if (entry.undo.length === 0 || entry.redo.length === 0) {
-        dispose_entry(entry);
-        entries.splice(index, 1);
-      }
+      if (entry_size(entry) < size) entry.shortened = true;
+      if (entry.undo.length > 0 && entry.redo.length > 0) continue;
+      // The empty step stays, so that undoing it does not undo the step before it instead.
+      dispose_entry(entry);
+      entry.undo = [];
+      entry.redo = [];
     }
   }
 
@@ -315,14 +327,9 @@ export class UndoManager {
         continue;
       }
 
-      let range: Range | null = part.range;
-      for (const edit of change.edits) range = range && rebase_range(range, address_mapper(edit));
-      if (range) {
-        part.range = range;
-        moved.push(part);
-      } else {
-        part.dispose();
-      }
+      if (change.edits.length > 0) part.pieces = pieces_after(snapshot_pieces(part), change.edits);
+      if (part.pieces?.length === 0) part.dispose();
+      else moved.push(part);
     }
     return { moved, change };
   }
@@ -345,7 +352,7 @@ export class UndoManager {
       let rebased: DocumentOp[] = [operation];
       for (const edit of change.edits) {
         const map_pivot = this.pivot_mapper(edit, change.extent);
-        rebased = rebase_patches(rebased, address_mapper(edit), map_pivot);
+        rebased = rebase_patches(rebased, edit, map_pivot);
       }
       moved.push(...rebased);
     }
@@ -385,7 +392,7 @@ export class UndoManager {
     if (!entry) return null;
 
     this.redo_stack.push(entry);
-    return { action: entry.undo, name: entry.name };
+    return { action: entry.undo, name: entry.name, shortened: entry.shortened === true };
   }
 
   /** Restore the most recently moved undo entry after its transaction was rejected. */
@@ -408,7 +415,11 @@ export class UndoManager {
     if (!entry) return null;
 
     this.push_undo(entry);
-    return { action: [{ kind: "patches", patches: entry.redo }], name: entry.name };
+    return {
+      action: entry.redo.length > 0 ? [{ kind: "patches", patches: entry.redo }] : [],
+      name: entry.name,
+      shortened: entry.shortened === true,
+    };
   }
 
   /** Restore the most recently moved redo entry after its transaction was rejected. */
@@ -465,6 +476,58 @@ export class UndoManager {
   }
 }
 
+/** The cells and lines an entry names, to see whether a peer's edit took some of them. */
+function entry_size(entry: UndoEntry): number {
+  let size = 0;
+  const count = (operation: DocumentOp): void => {
+    const range = editedCells(operation);
+    if (range) size += cellCount(range);
+    else size += isResizeOperation(operation) ? Math.abs(axisResize(operation).delta) : 1;
+  };
+  for (const part of entry.undo) {
+    if (part.kind === "patches") part.patches.forEach(count);
+    else for (const { range } of snapshot_pieces(part)) size += cellCount(range);
+  }
+  entry.redo.forEach(count);
+  return size;
+}
+
+type RangeSnapshotPart = Extract<HistoryPart, { kind: "rangeSnapshot" }>;
+
+function snapshot_pieces(part: RangeSnapshotPart): readonly RangePiece[] {
+  return part.pieces ?? [wholeRange(part.range)];
+}
+
+function pieces_after(
+  pieces: readonly RangePiece[],
+  edits: readonly AxisResize[],
+): readonly RangePiece[] {
+  let left = pieces;
+  for (const edit of edits) left = left.flatMap((piece) => piecesAfterResize(piece, edit));
+  return left;
+}
+
+function snapshot_patches(
+  part: RangeSnapshotPart,
+  preparation: TransactionPreparation | undefined,
+): DocumentOp[] {
+  const [first, ...others] = snapshot_pieces(part);
+  if (!first) return [];
+  if (others.length === 0 && cellCount(first.range) === cellCount(part.range)) {
+    return [part.toPatch(first.range, preparation)];
+  }
+  const whole = part.toPatch(part.range);
+  return [first, ...others].map((piece) => block_piece(whole, piece));
+}
+
+function block_piece(
+  operation: Extract<DocumentOp, { op: "setBlock" }>,
+  { range, rowOffset: row_offset, colOffset: col_offset }: RangePiece,
+): DocumentOp {
+  const rows = range.end.row - range.start.row + 1;
+  return { ...sliceBlock(operation, row_offset, rows, col_offset, column_count(range)), range };
+}
+
 function entry_snapshot_bytes(entry: UndoEntry): number {
   let bytes = 0;
   for (const part of entry.undo) if (part.kind === "rangeSnapshot") bytes += part.byteLength;
@@ -477,7 +540,7 @@ export function materializeHistoryAction(
   const patches: DocumentOp[] = [];
   for (const part of action) {
     if (part.kind === "patches") patches.push(...part.patches);
-    else patches.push(part.toPatch(part.range, preparation));
+    else patches.push(...snapshot_patches(part, preparation));
   }
   return patches;
 }
@@ -533,9 +596,10 @@ function rebase_range(range: Range, map_addr: AddressMapper): Range | null {
 
 function rebase_patches(
   patches: readonly DocumentOp[],
-  map_addr: AddressMapper,
+  edit: AxisResize,
   map_pivot: PivotMapper,
 ): DocumentOp[] {
+  const map_addr = address_mapper(edit);
   const out: DocumentOp[] = [];
   for (const patch of patches) {
     switch (patch.op) {
@@ -546,12 +610,31 @@ function rebase_patches(
       }
 
       case "setRange":
+        for (const piece of piecesAfterResize(wholeRange(patch.range), edit)) {
+          const cells = cells_in(patch.cells, piece);
+          if (cells.length > 0) out.push({ ...patch, range: piece.range, cells });
+        }
+        break;
+
       case "setBlock":
-      case "restoreBlock":
+        for (const piece of piecesAfterResize(wholeRange(patch.range), edit)) {
+          out.push(block_piece(patch, piece));
+        }
+        break;
+
       case "setRangeStyle":
-      case "clearRange": {
-        const range = rebase_range(patch.range, map_addr);
-        if (range) out.push({ ...patch, range });
+      case "clearRange":
+        for (const { range } of piecesAfterResize(wholeRange(patch.range), edit)) {
+          out.push({ ...patch, range });
+        }
+        break;
+
+      case "restoreBlock": {
+        // Its packed data cannot be cut, so it applies whole or not at all.
+        const [first] = piecesAfterResize(wholeRange(patch.range), edit);
+        if (first && cellCount(first.range) === cellCount(patch.range)) {
+          out.push({ ...patch, range: first.range });
+        }
         break;
       }
 
@@ -595,6 +678,18 @@ function rebase_patches(
   }
 
   return out;
+}
+
+function cells_in(cells: readonly SnapshotCell[], piece: RangePiece): SnapshotCell[] {
+  const { range, rowOffset: row_offset, colOffset: col_offset } = piece;
+  const rows = range.end.row - range.start.row + 1;
+  const cols = column_count(range);
+  return cells.flatMap((cell) => {
+    const row = cell.rowOffset - row_offset;
+    const col = cell.colOffset - col_offset;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return [];
+    return [{ ...cell, rowOffset: row, colOffset: col }];
+  });
 }
 
 function column_count(range: Range): number {
