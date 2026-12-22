@@ -42,6 +42,9 @@ choice! {
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
         NoChange = "no-change",
+        NotChecked = "not-checked",
+        FileExists = "file-exists",
+        FileChanged = "file-changed",
     }
 }
 
@@ -72,8 +75,12 @@ impl ProblemCode {
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::NotLoaded
-            | Self::NoRoom => ProblemSeverity::Error,
-            Self::CircularReference | Self::SavedResultDiffers => ProblemSeverity::Warning,
+            | Self::NoRoom
+            | Self::FileExists
+            | Self::FileChanged => ProblemSeverity::Error,
+            Self::CircularReference | Self::SavedResultDiffers | Self::NotChecked => {
+                ProblemSeverity::Warning
+            }
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
     }
@@ -119,6 +126,9 @@ impl ProblemCode {
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::NoChange => "Nothing needs to be done.",
+            Self::NotChecked => "Look at the cells in Excel.",
+            Self::FileExists => "Choose another name for the new file.",
+            Self::FileChanged => "Run the command again, with the file as it is now.",
         }
     }
 }

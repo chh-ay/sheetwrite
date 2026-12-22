@@ -42,6 +42,19 @@ impl CellContent {
         })
     }
 
+    /// What someone would type to get the cell: its formula, or its value.
+    pub(crate) fn input_of(cell: BlockCell<'_>) -> Self {
+        match cell {
+            BlockCell::Formula(formula) => Self::Text(formula.text().to_owned()),
+            BlockCell::Blank
+            | BlockCell::NotLoaded
+            | BlockCell::Number(_)
+            | BlockCell::Bool(_)
+            | BlockCell::Text(_)
+            | BlockCell::Error(_) => Self::value_of(cell).unwrap_or(Self::Blank),
+        }
+    }
+
     pub(crate) fn from_engine(cell: &CellOut) -> Self {
         const LOGICAL: u8 = sheetwrite_base::CellKind::Bool.byte();
         const BLANK: u8 = sheetwrite_base::CellKind::Empty.byte();

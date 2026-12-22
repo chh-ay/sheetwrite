@@ -164,7 +164,7 @@ fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
     assert_eq!(
         report,
         json!({
-            "now": "2026-12-31T23:30:00", "seed": 7, "formulaCount": 5,
+            "savedTo": null, "now": "2026-12-31T23:30:00", "seed": 7, "formulaCount": 5,
             "changedCount": 2, "changesByItselfCount": 2, "circularCount": 0,
             "changes": [
                 {"cell": "Data!B1", "formula": "=A1*2", "saved": 5, "calculated": 4},
@@ -210,7 +210,7 @@ fn a_cell_past_the_used_part_of_a_sheet_reads_blank() {
 
     let ran = run(&["recalc", path.to_str().unwrap()]);
 
-    assert_eq!(ran.output, "0 of 3 results would change.\n");
+    assert_eq!(ran.output, "0 of 3 results differ from the file.\n");
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn recalc_calculates_beside_hidden_rows_that_no_formula_asks_about() {
 
     assert_eq!(
         (ran.exit_code, ran.output.as_str()),
-        (0, "0 of 1 results would change.\n")
+        (0, "0 of 1 results differ from the file.\n")
     );
 }
 

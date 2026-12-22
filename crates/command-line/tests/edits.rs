@@ -1,0 +1,242 @@
+//! Runs the built program with lists of edits and checks its output and the files it writes.
+
+// Clippy lets only test code unwrap, and it knows that code by this attribute.
+#[cfg(test)]
+#[path = "commands/support.rs"]
+mod support;
+
+#[cfg(test)]
+#[path = "edits/files.rs"]
+mod files;
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+
+use crate::files::{new_path, sheet_xml, write_edits};
+use crate::support::{one_sheet, run, run_for_json, write_workbook, Written};
+
+const ROWS: &str = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1+1</f><v>2</v></c></row>\
+                    <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><f>B1*A2</f><v>4</v></c></row>";
+
+#[test]
+fn edits_show_every_changed_cell_and_save_only_when_asked() {
+    let book = one_sheet("edit-preview.xlsx", ROWS);
+    let original = fs::read(&book).unwrap();
+    let edits = write_edits(
+        "edit-preview.json",
+        &json!([
+            {"action": "writeCells", "target": "data!A1", "values": 5},
+            {"action": "writeCells", "target": "Data!C1:C2", "values": "=B1&\"<\""},
+            {"action": "clearCells", "target": "Data!A2"},
+        ]),
+    );
+    let expected = |saved_to: Value| {
+        json!({
+            "savedTo": saved_to, "status": "changed", "problems": [],
+            "writtenCount": 4, "omittedWrittenCount": 0,
+            "written": [
+                {"cell": "Data!A1", "before": 1, "after": 5},
+                {"cell": "Data!C1", "before": null, "after": "=B1&\"<\""},
+                {"cell": "Data!A2", "before": 2, "after": null},
+                {"cell": "Data!C2", "before": null, "after": "=B2&\"<\""},
+            ],
+            "results": {
+                "now": "2026-01-01T00:00:00", "seed": 0, "formulaCount": 4, "changedCount": 4,
+                "changesByItselfCount": 0, "circularCount": 0, "omittedCount": 0,
+                "changes": [
+                    {"cell": "Data!B1", "formula": "=A1+1", "saved": 2, "calculated": 6},
+                    {"cell": "Data!C1", "formula": "=B1&\"<\"", "saved": null, "calculated": "6<"},
+                    {"cell": "Data!B2", "formula": "=B1*A2", "saved": 4, "calculated": 0},
+                    {"cell": "Data!C2", "formula": "=B2&\"<\"", "saved": null, "calculated": "0<"},
+                ],
+            },
+        })
+    };
+
+    let command = [
+        "edit",
+        &book,
+        "--edits",
+        &edits,
+        "--now",
+        "2026-01-01T00:00",
+    ];
+    assert_eq!(run_for_json(&command), (0, expected(Value::Null)));
+
+    let output = new_path("edit-saved.xlsx");
+    let save = [&command[..], &["--output", &output]].concat();
+    assert_eq!(run_for_json(&save), (0, expected(json!(output))));
+    assert!(sheet_xml(&output).ends_with(
+        "<sheetData><row r=\"1\"><c r=\"A1\"><v>5</v></c><c r=\"B1\"><f>A1+1</f><v>6</v></c>\
+         <c r=\"C1\" t=\"str\"><f>B1&amp;&quot;&lt;&quot;</f><v>6&lt;</v></c></row>\
+         <row r=\"2\"><c r=\"B2\"><f>B1*A2</f><v>0</v></c>\
+         <c r=\"C2\" t=\"str\"><f>B2&amp;&quot;&lt;&quot;</f><v>0&lt;</v></c></row></sheetData></worksheet>"
+    ));
+    assert_eq!(
+        fs::read(&book).unwrap(),
+        original,
+        "the workbook itself stays"
+    );
+
+    let again = run(&save);
+    assert_eq!(again.exit_code, 4);
+    assert!(
+        again.messages.contains("exists already"),
+        "{}",
+        again.messages
+    );
+}
+
+#[test]
+fn recalc_and_edit_can_save_in_place() {
+    let stale = ROWS.replace("<v>4</v>", "<v>99</v>");
+    let book = one_sheet("in-place.xlsx", &stale);
+
+    assert_eq!(run(&["recalc", &book, "--in-place"]).exit_code, 0);
+    assert!(sheet_xml(&book).contains("<f>B1*A2</f><v>4</v>"));
+
+    let edits = write_edits(
+        "in-place.json",
+        &json!([{"action": "writeCells", "target": "Data!A2", "values": 10}]),
+    );
+    assert_eq!(
+        run(&["edit", &book, "--edits", &edits, "--in-place"]).exit_code,
+        0
+    );
+    assert!(sheet_xml(&book).contains("<f>B1*A2</f><v>20</v>"));
+
+    let bytes = fs::read(&book).unwrap();
+    let ran = run(&["edit", &book, "--edits", &edits, "--in-place"]);
+    assert_eq!(ran.exit_code, 0);
+    assert!(ran.output.contains("Nothing to save"), "{}", ran.output);
+    assert_eq!(fs::read(&book).unwrap(), bytes);
+}
+
+/// Each refusal leaves no new file.
+#[test]
+fn what_cannot_be_done_is_refused_with_its_reason() {
+    let array = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">{1;2}</f><v>1</v></c></row>\
+                 <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>";
+    let write = |target: &str, values: Value| json!([{"action": "writeCells", "target": target, "values": values}]);
+
+    for (name, rows, edits, exit_code, code) in [
+        (
+            "array",
+            array,
+            write("Data!A2", json!(5)),
+            4,
+            "splits-spill",
+        ),
+        (
+            "sheet",
+            ROWS,
+            write("Other!A2", json!(5)),
+            4,
+            "sheet-not-found",
+        ),
+        (
+            "syntax",
+            ROWS,
+            write("Data!A2", json!("=SUM(")),
+            4,
+            "formula-syntax",
+        ),
+        (
+            "dynamic",
+            ROWS,
+            write("Data!D1", json!("=SEQUENCE(3)")),
+            4,
+            "edit-not-supported",
+        ),
+        (
+            "unknown",
+            ROWS,
+            json!([{"action": "paint"}]),
+            2,
+            "unknown-edit",
+        ),
+        (
+            "macro",
+            ROWS,
+            write("Data!D1", json!("=MYMACRO(1)")),
+            4,
+            "unknown-name",
+        ),
+    ] {
+        let book = one_sheet(&format!("refused-{name}.xlsx"), rows);
+        let list = write_edits(&format!("refused-{name}.json"), &edits);
+        let output = new_path(&format!("refused-{name}-saved.xlsx"));
+
+        let (exit, report) = run_for_json(&["edit", &book, "--edits", &list, "--output", &output]);
+
+        assert_eq!(
+            (exit, &report["problems"][0]["code"]),
+            (exit_code, &json!(code)),
+            "{name}"
+        );
+        assert!(!PathBuf::from(&output).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_protected_sheet_is_changed_only_when_asked() {
+    let book = write_workbook(&Written {
+        file_name: "protected.xlsx",
+        after_sheets: "",
+        sheets: &[(
+            "Data",
+            &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\"/>"),
+        )],
+        table: None,
+    });
+    let edits = write_edits(
+        "protected.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+    let command = ["edit", book.to_str().unwrap(), "--edits", &edits];
+
+    let (exit_code, report) = run_for_json(&command);
+    assert_eq!(
+        (exit_code, &report["problems"][0]["code"]),
+        (4, &json!("protected"))
+    );
+
+    let asked = [&command[..], &["--ignore-protection"]].concat();
+    assert_eq!(run(&asked).exit_code, 0);
+}
+
+/// Excel shows only the part of the result that fits the area.
+#[test]
+fn recalc_refuses_an_old_array_formula_whose_result_has_another_size() {
+    for (name, formula, area, exit_code) in [
+        ("fits", "{1;2}", "C1:C2", 0),
+        ("one-cell", "{1;2}", "C1", 4),
+        ("too-small", "{1;2;3}", "C1:C2", 4),
+        ("one-value", "SUM({1;2})", "C1", 0),
+    ] {
+        let book = one_sheet(
+            &format!("old-array-{name}.xlsx"),
+            &format!(
+                "<row r=\"1\"><c r=\"C1\"><f t=\"array\" ref=\"{area}\">{formula}</f><v>1</v></c></row>"
+            ),
+        );
+
+        assert_eq!(run(&["recalc", &book]).exit_code, exit_code, "{name}");
+    }
+}
+
+#[test]
+fn a_new_file_keeps_the_ending_of_the_workbook() {
+    let book = one_sheet("ending.xlsx", ROWS);
+
+    let ran = run(&["recalc", &book, "--output", &new_path("ending.xlsm")]);
+
+    assert_eq!(ran.exit_code, 2);
+    assert!(
+        ran.messages.contains("needs the ending .xlsx"),
+        "{}",
+        ran.messages
+    );
+}

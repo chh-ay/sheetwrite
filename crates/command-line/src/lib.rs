@@ -1,16 +1,20 @@
-//! The `sheetwrite` program: it looks into Excel workbooks and recalculates them, without Excel and
-//! without a browser. Each command reads the file, asks the engine where it has to, and gives a
-//! report as text or JSON. Nothing here writes a workbook or decides what a formula means.
+//! The `sheetwrite` program: it looks into Excel workbooks, recalculates and edits them, without
+//! Excel and without a browser. Each command reads the file, asks the engine where it has to, and
+//! gives a report as text or JSON. Nothing here decides what a formula means or how a file spells
+//! a cell.
 
 mod arguments;
 mod calculation;
 mod cell_content;
+mod edit;
+mod edited_workbook;
 mod formula_text;
 mod formula_tokens;
 mod inspect;
 mod moment;
 mod recalculate;
 mod report;
+mod saved_workbook;
 mod sheet_size;
 mod uncalculable;
 mod validate;
@@ -41,6 +45,7 @@ pub fn run(
         Command::Inspect(asked) => inspect::run(asked),
         Command::Validate(asked) => validate::run(asked),
         Command::Recalc(asked) => recalculate::run(asked),
+        Command::Edit(asked) => edit::run(asked),
     };
 
     let written = match result {

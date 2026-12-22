@@ -1,4 +1,4 @@
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
@@ -31,12 +31,22 @@ pub(crate) struct Calculation<'a> {
     pub(crate) formulas: Vec<CalculatedFormula<'a>>,
     /// The cells of each circle of formulas.
     pub(crate) circles: Vec<Vec<A1Reference>>,
+    pub(crate) spills: Vec<Spill>,
+}
+
+/// The cells that a formula fills with its result.
+#[derive(Debug)]
+pub(crate) struct Spill {
+    pub(crate) sheet_index: usize,
+    pub(crate) area: Area,
+    /// Of every cell but the first.
+    pub(crate) results: Vec<(CellPos, CellContent)>,
 }
 
 #[derive(Debug)]
 pub(crate) struct CalculatedFormula<'a> {
     pub(crate) sheet: &'a FileSheet,
-    sheet_index: u32,
+    pub(crate) sheet_index: u32,
     pub(crate) at: CellPos,
     pub(crate) text: &'a str,
     /// `None` when the file has no result.
@@ -75,6 +85,7 @@ impl<'a> Calculation<'a> {
             seed: asked.seed,
             formulas: Vec::new(),
             circles: Vec::new(),
+            spills: Vec::new(),
         };
         if workbook.formula_count() == 0 {
             return Ok(calculation);
@@ -93,6 +104,12 @@ impl<'a> Calculation<'a> {
 
         if let Some(chain) = possible_long_chain(&calculation.formulas) {
             return Err(vec![chain]);
+        }
+
+        calculation.spills = spills_of(workbook, &store);
+        let resized = resized_arrays(workbook, &store, &calculation.spills);
+        if !resized.is_empty() {
+            return Err(resized);
         }
 
         find_changing_results(&mut store, &mut calculation.formulas, moment);
@@ -234,6 +251,92 @@ fn possible_long_chain(formulas: &[CalculatedFormula<'_>]) -> Option<Problem> {
          row up to it, that is wrong: this program can't calculate such a chain yet."
     );
     Some(Problem::new(ProblemCode::NotCalculated, message).at(suspect.location()))
+}
+
+fn spills_of(workbook: &WorkbookFile, store: &CellStore) -> Vec<Spill> {
+    let mut spills = Vec::new();
+    for sheet_index in 0..workbook.sheets.len() {
+        let handle = u32_from_usize(sheet_index);
+        // Each is its first row and column, then its last.
+        for &[first_row, first_column, last_row, last_column] in
+            store.spill_ranges(handle).as_chunks().0
+        {
+            let (Some(first), Some(last)) = (
+                cell_at(first_row, first_column),
+                cell_at(last_row, last_column),
+            ) else {
+                continue;
+            };
+
+            let rows = first_row..=last_row;
+            let cells = rows.flat_map(|row| {
+                (first_column..=last_column).filter_map(move |column| cell_at(row, column))
+            });
+            spills.push(Spill {
+                sheet_index,
+                area: Area::new(first, last),
+                results: cells
+                    .filter(|at| *at != first)
+                    .map(|at| (at, read_result(store, handle, at)))
+                    .collect(),
+            });
+        }
+    }
+
+    spills
+}
+
+pub(crate) fn cell_at(row: u32, column: u32) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(row)?,
+        col: Col::new(column)?,
+    })
+}
+
+/// The place of a sheet, and a cell of it.
+type SheetCell = (usize, CellPos);
+
+/// The array formulas entered with Ctrl+Shift+Enter that fill another area here than in Excel,
+/// where the area never changes. One problem for a sheet.
+fn resized_arrays(workbook: &WorkbookFile, store: &CellStore, spills: &[Spill]) -> Vec<Problem> {
+    let areas: FxHashMap<SheetCell, Area> = spills
+        .iter()
+        .map(|spill| ((spill.sheet_index, spill.area.first()), spill.area))
+        .collect();
+
+    let mut problems = Vec::new();
+    for (sheet_index, sheet) in workbook.sheets.iter().enumerate() {
+        let is_resized = |area: &Area| {
+            let first = area.first();
+            let handle = u32_from_usize(sheet_index);
+            let is_blocked =
+                read_result(store, handle, first) == CellContent::Error(CellError::Spill);
+            let alone = Area::new(first, first);
+            is_blocked || areas.get(&(sheet_index, first)).unwrap_or(&alone) != area
+        };
+        let old_arrays = sheet
+            .filled_areas
+            .iter()
+            .filter(|filled| filled.is_old_array);
+        let resized: Vec<Area> = old_arrays
+            .map(|filled| filled.area)
+            .filter(is_resized)
+            .collect();
+
+        if let Some(first) = resized.first() {
+            let message = "This array formula has a result of another size than its area, which \
+                           this program can't calculate yet.";
+            let problem = Problem::new(ProblemCode::NotCalculated, message);
+            let location = A1Reference::new(Some(&sheet.name), *first);
+            problems.push(
+                problem
+                    .at(location)
+                    .in_places(u32_from_usize(resized.len())),
+            );
+        }
+    }
+
+    problems
 }
 
 fn find_changing_results(
