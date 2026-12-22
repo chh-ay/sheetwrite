@@ -91,7 +91,6 @@ use sheetwrite_base::number_conversion as convert;
 pub use clock::ChosenClock;
 pub use clock::Clock;
 pub use clock::ClockConflict;
-pub use clock::SYSTEM_CLOCK;
 pub use dax::check_dax_syntax;
 pub use dax::rename_dax_reference;
 pub use eval::custom::CustomArgument;
