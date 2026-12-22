@@ -1445,20 +1445,6 @@ export function pivotOwner(sheets: readonly Sheet[], id: string): Sheet | undefi
   return sheets.find((sheet) => sheet.pivots?.some((pivot) => pivot.id === id));
 }
 
-/** The pivot with ID `id` and its sheet; pivot IDs are unique in the workbook. */
-export function findPivot(
-  sheets: readonly Sheet[],
-  id: string | undefined,
-): { sheet: Sheet; pivot: PivotDefinition } | undefined {
-  if (id === undefined) return undefined;
-  for (const sheet of sheets) {
-    const pivot = sheet.pivots?.find((candidate) => candidate.id === id);
-    if (pivot !== undefined) return { sheet, pivot };
-  }
-
-  return undefined;
-}
-
 /** Clones of the pivots on `sheet`, or on every sheet in sheet order. */
 export function clonePivots(sheets: readonly Sheet[], sheet?: SheetId): PivotDefinition[] {
   const pivots: PivotDefinition[] = [];

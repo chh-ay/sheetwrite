@@ -9,7 +9,7 @@
 // pivots its slicers and timelines read their items or dates from.
 
 import { baseTable, relatedTables, withModelField } from "../panels/pivot-model.js";
-import { findPivot } from "../pivot.js";
+import { findPivot } from "../find-pivot.js";
 import { slicerPivots } from "../slicers.js";
 import type { CellScalar } from "../types/cell.js";
 import type {

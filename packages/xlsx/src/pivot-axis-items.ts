@@ -2,9 +2,10 @@
 // `colItems`). Without both, Excel drops the series formats of its PivotChart
 // when it refreshes the file (verified in Excel 16.0.20625).
 
-import type { PivotAxisLine } from "@sheetwrite/core";
+import type { CellScalar, PivotAxisLine, PivotCollapsed } from "@sheetwrite/core";
 
 import type { PivotAreaFields } from "./pivot-area.js";
+import { samePivotItem } from "./pivot-groups.js";
 
 /** An axis as the definition has it. */
 interface PivotAxisFields {
@@ -75,4 +76,9 @@ export function axisItemsXml(
 
   const xml = entries.map((entry, at) => entry_xml(entry, entries[at - 1]));
   return `<${name} count="${xml.length}">${xml.join("")}</${name}>`;
+}
+
+/** Whether `item` is collapsed: with `all`, the listed items are the ones that stay open. */
+export function isCollapsedItem({ all, items = [] }: PivotCollapsed, item: CellScalar): boolean {
+  return (all === true) !== items.some((entry) => samePivotItem(entry, item));
 }

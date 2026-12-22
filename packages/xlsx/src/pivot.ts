@@ -54,7 +54,7 @@ import {
   relationshipTypeMatches,
 } from "./opc.js";
 import { type PivotAreaFields, sortScopeXml, VALUES_REFERENCE } from "./pivot-area.js";
-import { axisItemsXml } from "./pivot-axis-items.js";
+import { axisItemsXml, isCollapsedItem } from "./pivot-axis-items.js";
 import { chartFormatsXml, chartsOfPivot, type PivotTableChart } from "./pivot-chart-formats.js";
 import type { ChartedPivot } from "./pivot-chart-source.js";
 import { readPivotSeries } from "./pivot-columns-read.js";
@@ -2525,9 +2525,7 @@ function pivot_table_xml(
       const name = pivot.itemNames?.find(
         (entry) => cache_of(entry.field) === field && samePivotItem(entry.item, item),
       )?.name;
-      // With `all`, the listed items are the ones that stay open.
-      const listed = collapsed?.items?.some((entry) => samePivotItem(entry, item)) === true;
-      const folded = collapsed !== undefined && (collapsed.all === true) !== listed;
+      const folded = collapsed !== undefined && isCollapsedItem(collapsed, item);
       xml.append(
         `<item${name !== undefined ? ` n="${escapeXml(encodeXstring(name))}"` : ""} x="${index}"${hidden ? ' h="1"' : ""}${folded ? ' sd="0"' : ""}/>`,
       );

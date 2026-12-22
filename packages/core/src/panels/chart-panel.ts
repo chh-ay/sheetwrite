@@ -17,7 +17,7 @@ import { findMeasure } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
-import { findPivot } from "../pivot.js";
+import { findPivot } from "../find-pivot.js";
 import type { ChartDefinition, ChartRef, ChartSeries, ChartSource } from "../types/chart.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import { pivotValueCaptions, plotsPivotValue, withPivotValue } from "./chart-model.js";

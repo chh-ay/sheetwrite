@@ -14,7 +14,7 @@ import { engineFieldItems } from "./panels/pivot-items.js";
 import { setSortOrder } from "./panels/pivot-model.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { sourceDataRange } from "./pivot-source-cells.js";
-import { findPivot } from "./pivot.js";
+import { findPivot } from "./find-pivot.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { PivotDefinition } from "./types/pivot.js";

@@ -302,6 +302,7 @@ import {
   tableSortState,
   tableWithBody,
 } from "./permute-rows.js";
+import { computesPivots, readAxisLines, splitCellPath } from "./pivot-queries.js";
 import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
 import {
   deleteRemap,
@@ -377,10 +378,6 @@ const QUERY_EXPAND_BUTTONS = 2;
 const QUERY_CALCULATED_COLUMN = 3;
 const QUERY_FIELD_ITEMS = 4;
 const QUERY_AXIS_LINES = 5;
-/** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
-const CELL_PATH_HEADER = 7;
-/** The kinds of an axis line, by their code in `QUERY_AXIS_LINES`. */
-const PIVOT_LINE_KINDS: readonly PivotAxisLine["kind"][] = ["item", "total", "blank"];
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
 const BUTTON_STRIDE = 4;
 
@@ -528,18 +525,6 @@ function moved_span_range(
         start: { row: 0, col: first },
         end: { row: sheet.rowCount - 1, col: last },
       };
-}
-
-/**
- * Whether the engine computes pivots for `sheet`: its own, or the hidden
- * copies its charts and slicers read, whose pivots can be on other sheets.
- */
-function computes_pivots(sheet: Sheet): boolean {
-  return Boolean(
-    sheet.pivots?.length ||
-    sheet.slicers?.length ||
-    sheet.charts?.some((chart) => chart.pivot !== undefined),
-  );
 }
 
 /** A store failure caused by the workbook, options or call the host gave. */
@@ -2169,67 +2154,18 @@ export class StoreDataEngine {
       return null;
     }
 
-    return { record, ...this.output_cell_path(sheet, index, out_row, out_col) };
+    const handle = this.sheets.handleOf(sheet);
+    const path = this.query_scalars(handle, index, QUERY_CELL_PATH, out_row, out_col) ?? [];
+    return { record, ...splitCellPath(path) };
   }
 
-  /**
-   * Every data row (`on_rows`) or value column of the pivot at `index` in a
-   * sheet's payload, hidden pivots included, in output order.
-   */
+  /** The rows (`on_rows`) or columns of the pivot at `index` in a sheet's payload, hidden ones included. */
   pivotAxisLines(sheet: SheetId, index: number, on_rows: boolean): PivotAxisLine[] {
     if (index < 0 || !isEngineFamilyLoaded("pivot")) return [];
 
     const handle = this.sheets.handleOf(sheet);
     const words = this.query_scalars(handle, index, QUERY_AXIS_LINES, on_rows ? 1 : 0, 0) ?? [];
-
-    const lines: PivotAxisLine[] = [];
-    for (let at = 0; at < words.length;) {
-      // Each line leads with its kind, slot + 1 and item count.
-      const [kind, slot, count] = [Number(words[at]), Number(words[at + 1]), Number(words[at + 2])];
-      const start = at + 3;
-      at = start + count;
-      lines.push({
-        kind: PIVOT_LINE_KINDS[kind] ?? "item",
-        items: words.slice(start, at),
-        value: slot === 0 ? null : slot - 1,
-      });
-    }
-    return lines;
-  }
-
-  private output_cell_path(
-    sheet: SheetId,
-    index: number,
-    row: number,
-    col: number,
-  ): { info: Uint32Array; keys: CellScalar[] } {
-    const path = this.wasm.pivotQuery(
-      this.sheets.handleOf(sheet),
-      index,
-      QUERY_CELL_PATH,
-      Uint32Array.of(row, col),
-    );
-    try {
-      const kinds = path.takeKinds();
-      const numbers = path.takeNumbers();
-      const texts = path.takeTexts();
-      // The info words lead as numbers: seven, then each item's field.
-      const words = CELL_PATH_HEADER + (numbers[5] ?? 0) + (numbers[6] ?? 0);
-      const info = Uint32Array.from(numbers.subarray(0, words));
-      let text = 0;
-      const keys = Array.from(kinds.subarray(words), (kind, offset): CellScalar => {
-        const at = words + offset;
-        const number = numbers[at] ?? 0;
-        if (kind === KIND_NUMBER) return number;
-        if (kind === KIND_STRING) return texts[text++] ?? "";
-        if (kind === KIND_BOOL) return number !== 0;
-        if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
-        return null;
-      });
-      return { info, keys };
-    } finally {
-      path.free();
-    }
+    return readAxisLines(words);
   }
 
   /**
@@ -2566,7 +2502,7 @@ export class StoreDataEngine {
       // refuses leaves its pivots showing their errors.
       if (has_model) this.sync_relationships(model);
       for (const sheet of this.workbook.sheets) {
-        if (computes_pivots(sheet)) this.sync_pivots(sheet);
+        if (computesPivots(sheet)) this.sync_pivots(sheet);
       }
     } finally {
       this.commit_engine_sources();
@@ -5568,7 +5504,7 @@ export class StoreDataEngine {
       if (!sheetChartsFit(charts, sheet, [...this.workbook.sheets, sheet])) return false;
 
       sheet.charts = charts;
-      if (computes_pivots(sheet)) this.pivot_sheets_dirty.add(sheet.id);
+      if (computesPivots(sheet)) this.pivot_sheets_dirty.add(sheet.id);
     }
 
     try {
@@ -6298,7 +6234,7 @@ export class StoreDataEngine {
         throw new Error("Sheetwrite: the replacement engine refused the relationships");
       }
       for (const sheet of this.workbook.sheets) {
-        if (computes_pivots(sheet)) this.sync_pivots(sheet, replacement);
+        if (computesPivots(sheet)) this.sync_pivots(sheet, replacement);
       }
       // Installing definitions marks pivots dirty, so commit the replacement's
       // sources to calculate them before it becomes observable. A workbook
