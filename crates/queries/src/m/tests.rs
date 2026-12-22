@@ -1,6 +1,6 @@
 //! Exported M must read back to the same plans, and unsupported M must stay text.
 
-use super::{emit_section, import_section, Loss, MQuery, MSource, MSourceKind};
+use super::{emit_section, import_section, Loss, MQuery, MSource, MSourceKind, SectionImport};
 use crate::plan::{
     Aggregate, AggregateOp, ColumnSpec, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal,
     OutputColumn, Predicate, Step,
@@ -175,7 +175,12 @@ fn fixtures() -> Vec<MQuery> {
 fn exported_sections_import_to_the_same_plans() {
     let queries = fixtures();
     let section = emit_section(&queries);
-    let (imported, unsupported) = import_section(&section.text).unwrap();
+    let SectionImport {
+        queries: imported,
+        losses: import_losses,
+        unsupported,
+    } = import_section(&section.text).unwrap();
+    assert_eq!(import_losses, vec![]);
 
     assert_eq!(unsupported, vec![], "{}", section.text);
     assert_eq!(imported.len(), queries.len());
@@ -283,7 +288,7 @@ in
 
 shared Narrow = let
     Source = Csv.Document(Web.Contents("https://example.test/wide.csv"), [Delimiter = ",", Columns = 3, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-    Named = Table.RenameColumns(Source, {{"Column1", "Region"}, {"Column2", "Amount"}}),
+    Named = Table.PromoteHeaders(Source),
     Typed = Table.TransformColumnTypes(Named, {{"Region", type text}, {"Amount", type number}})
 in
     Typed;
@@ -296,7 +301,20 @@ in
 )]
 fn workbook_queries_from_m_documentation_forms_import() {
     let text = WORKBOOK_SECTION;
-    let (queries, unsupported) = import_section(text).unwrap();
+    let SectionImport {
+        queries,
+        losses,
+        unsupported,
+    } = import_section(text).unwrap();
+    // The amounts are whole numbers in M, which rounds them; the plan does not.
+    assert_eq!(
+        losses,
+        vec![Loss {
+            query: 0,
+            step: None,
+            code: "number-type",
+        }]
+    );
 
     assert_eq!(queries.len(), 1);
     assert!(matches!(queries[0].source.kind, MSourceKind::Host));
@@ -347,9 +365,9 @@ fn workbook_queries_from_m_documentation_forms_import() {
         vec![
             ("Files", "source", "Folder.Files"),
             ("Lambda", "syntax", "syntax"),
+            ("Joined", "dependency", "Files"),
             ("Unfiltered", "step", "Table.Join"),
             ("Narrow", "source", "Csv.Document Columns"),
-            ("Joined", "dependency", ""),
         ]
     );
 
@@ -376,9 +394,20 @@ fn malformed_or_hostile_text_fails_without_evaluation() {
         "(".repeat(500),
         ")".repeat(500)
     );
-    let (queries, unsupported) = import_section(&deep).unwrap();
-    assert!(queries.is_empty());
-    assert_eq!(unsupported[0].reason, "limit");
+    // A chain without brackets makes a tree as deep as the text is long.
+    let accesses = format!(
+        "section Section1;\nshared Deep = Source{};\n",
+        "[A]".repeat(100_000)
+    );
+    let sums = format!(
+        "section Section1;\nshared Deep = 1{};\n",
+        " + 1".repeat(100_000)
+    );
+    for text in [deep, accesses, sums] {
+        let section = import_section(&text).unwrap();
+        assert!(section.queries.is_empty());
+        assert_eq!(section.unsupported[0].reason, "limit");
+    }
 }
 
 #[test]
@@ -390,7 +419,7 @@ fn query_lists_round_trip_through_host_lanes() {
     let mut queries = fixtures();
     queries[1].output = Some(String::from("Regions table"));
 
-    let mut writer = super::PlanWriter::default();
+    let mut writer = crate::plan_wire::PlanWriter::default();
     super::encode_queries(&queries, &mut writer);
     let lanes = writer.finish();
     let decoded = super::decode_queries(
@@ -426,7 +455,7 @@ fn query_lists_round_trip_through_host_lanes() {
         .take(fixture_copies_past_the_code_bound)
         .flatten()
         .collect();
-    let mut long = super::PlanWriter::default();
+    let mut long = crate::plan_wire::PlanWriter::default();
     super::encode_queries(&many, &mut long);
     let long_lanes = long.finish();
     let oversized = super::decode_queries(

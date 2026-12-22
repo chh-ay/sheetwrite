@@ -15,6 +15,12 @@ fn syntax() -> Diagnostic {
     Diagnostic::new("csv")
 }
 
+/// Whether fields can be separated by `byte`: ASCII, so it splits no UTF-8 sequence, and
+/// without a meaning of its own.
+pub(crate) const fn is_delimiter(byte: u8) -> bool {
+    byte.is_ascii() && !matches!(byte, QUOTE | LINE_FEED | CARRIAGE_RETURN | 0)
+}
+
 /// One reusable record: decoded field text and flat end offsets, with no per-field allocation.
 #[derive(Default)]
 pub(crate) struct Record {
@@ -49,9 +55,8 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// Rejects a delimiter that could split a UTF-8 sequence or clash with quoting.
     pub(crate) fn new(bytes: &'a [u8], delimiter: u8) -> Result<Self, Diagnostic> {
-        if !delimiter.is_ascii() || matches!(delimiter, QUOTE | LINE_FEED | CARRIAGE_RETURN | 0) {
+        if !is_delimiter(delimiter) {
             return Err(Diagnostic::new("csv-options"));
         }
 

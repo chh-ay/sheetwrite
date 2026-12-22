@@ -9,31 +9,15 @@
 //! the engine's order.
 
 use super::text::{field, identifier, member_name, text};
-use super::{MQuery, MSourceKind};
+use super::{
+    dependency_order, join_form, JoinForm, Loss, MQuery, MSourceKind, CULTURE, HOST_SOURCE_MESSAGE,
+    HOST_SOURCE_REASON, LEFT_ROW, MATCHES, RIGHT_ROW, UTF8_CODE_PAGE,
+};
 use crate::column::number_text_family;
 use crate::name_key::{nfc, same_lower};
 use crate::plan::{
     Aggregate, AggregateOp, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal, Predicate, Step,
 };
-
-/// Culture for every type conversion, so a refresh does not depend on the user's locale.
-const CULTURE: &str = "en-US";
-/// The `Encoding` option of `Csv.Document` takes a Windows code page; 65001 is UTF-8, the
-/// encoding the engine reads.
-const UTF8_CODE_PAGE: u32 = 65_001;
-const LEFT_ROW: &str = "Sheetwrite.LeftRow";
-const RIGHT_ROW: &str = "Sheetwrite.RightRow";
-
-/// A difference between the engine's behavior and the exported M, reported with the export.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Loss {
-    /// Position of the query in the list given to [`emit_section`].
-    pub query: usize,
-    /// Zero-based index of the step, or `None` when the difference is in the source.
-    pub step: Option<usize>,
-    /// Stable code that names the difference, such as `member-name`.
-    pub code: &'static str,
-}
 
 /// The output of [`emit_section`].
 #[derive(Debug)]
@@ -50,7 +34,6 @@ pub struct Section {
 struct Column {
     id: String,
     name: String,
-    kind: ColumnType,
 }
 
 const fn type_value(kind: ColumnType) -> &'static str {
@@ -102,6 +85,37 @@ fn type_conversion(input: &str, name: &str, column_type: ColumnType) -> String {
     text(&mut conversion, CULTURE);
     conversion.push(')');
     conversion
+}
+
+/// The bindings of one `let` expression, as names and M expressions.
+struct Bindings<'a> {
+    /// Names of the section's members. Inside a `let`, its bindings hide members of the same
+    /// name, so a binding takes another name and a join still reaches the member.
+    members: &'a [String],
+    list: Vec<(String, String)>,
+}
+
+impl Bindings<'_> {
+    fn push(&mut self, base: &str, expression: String) {
+        let mut name = base.to_owned();
+        let mut suffix = 2;
+        while self.members.contains(&name) {
+            name = format!("{base} ({suffix})");
+            suffix += 1;
+        }
+
+        self.list.push((name, expression));
+    }
+
+    /// The identifier of the last binding, which the next step reads and the `in` clause returns.
+    fn last(&self) -> String {
+        let mut last = String::new();
+        if let Some((name, _)) = self.list.last() {
+            identifier(&mut last, name);
+        }
+
+        last
+    }
 }
 
 struct Writer<'a> {
@@ -157,6 +171,7 @@ impl Writer<'_> {
                 field(out, self.name(column));
                 out.push_str(" = null");
             }
+            Predicate::IsTrue { column } => field(out, self.name(column)),
             Predicate::Contains {
                 column,
                 text: needle,
@@ -248,10 +263,6 @@ impl Writer<'_> {
                 } else {
                     out.push_str(&conversion);
                 }
-
-                if let Some(target) = self.columns.iter_mut().find(|entry| &entry.id == column) {
-                    target.kind = *column_type;
-                }
             }
             Step::Join {
                 input: other,
@@ -288,12 +299,10 @@ impl Writer<'_> {
                 self.columns.push(Column {
                     id: attribute.id.clone(),
                     name: attribute.name.clone(),
-                    kind: ColumnType::Text,
                 });
                 self.columns.push(Column {
                     id: value.id.clone(),
                     name: value.name.clone(),
-                    kind: ColumnType::Mixed,
                 });
             }
         }
@@ -337,26 +346,6 @@ impl Writer<'_> {
         }
     }
 
-    /// The M list function of `aggregate` and the type of the column it makes:
-    /// a minimum or maximum keeps its source column's type.
-    fn aggregate_function(&self, aggregate: &Aggregate) -> (&'static str, ColumnType) {
-        let source_kind = || {
-            aggregate
-                .column
-                .as_deref()
-                .and_then(|id| self.columns.iter().find(|column| column.id == id))
-                .map_or(ColumnType::Mixed, |column| column.kind)
-        };
-        match aggregate.op {
-            AggregateOp::CountRows => ("Table.RowCount", ColumnType::Number),
-            AggregateOp::Count => ("List.NonNullCount", ColumnType::Number),
-            AggregateOp::Sum => ("List.Sum", ColumnType::Number),
-            AggregateOp::Average => ("List.Average", ColumnType::Number),
-            AggregateOp::Min => ("List.Min", source_kind()),
-            AggregateOp::Max => ("List.Max", source_kind()),
-        }
-    }
-
     fn group(&mut self, out: &mut String, input: &str, keys: &[String], aggregates: &[Aggregate]) {
         let key_names: Vec<String> = keys.iter().map(|id| self.name(id).to_owned()).collect();
         let key_refs: Vec<&str> = key_names.iter().map(String::as_str).collect();
@@ -383,8 +372,14 @@ impl Writer<'_> {
             grouped.push('{');
             text(&mut grouped, &aggregate.name);
             grouped.push_str(", each ");
-            let (function, kind) = self.aggregate_function(aggregate);
-            grouped.push_str(function);
+            grouped.push_str(match aggregate.op {
+                AggregateOp::CountRows => "Table.RowCount",
+                AggregateOp::Count => "List.NonNullCount",
+                AggregateOp::Sum => "List.Sum",
+                AggregateOp::Average => "List.Average",
+                AggregateOp::Min => "List.Min",
+                AggregateOp::Max => "List.Max",
+            });
             grouped.push('(');
             match &source {
                 Some(name) => field(&mut grouped, name),
@@ -395,7 +390,6 @@ impl Writer<'_> {
             next.push(Column {
                 id: aggregate.id.clone(),
                 name: aggregate.name.clone(),
-                kind,
             });
         }
         grouped.push_str("})");
@@ -412,7 +406,8 @@ impl Writer<'_> {
             out.push_str(input);
             return;
         };
-        let member = schema.member.clone();
+        let mut member = String::new();
+        identifier(&mut member, &schema.member);
         let right = schema.columns.clone();
         let right_name = |id: &str| -> String {
             right
@@ -425,33 +420,29 @@ impl Writer<'_> {
             .map(|pair| self.name(&pair.0).to_owned())
             .collect();
         let right_keys: Vec<String> = keys.iter().map(|pair| right_name(&pair.1)).collect();
-        let keep_left = !matches!(join, JoinKind::RightSemi | JoinKind::RightAnti);
-        let keep_right = !matches!(join, JoinKind::LeftSemi | JoinKind::LeftAnti);
-
-        let joined = indexed_join(
-            input,
-            &member,
-            &left_keys.iter().map(String::as_str).collect::<Vec<_>>(),
-            &right_keys.iter().map(String::as_str).collect::<Vec<_>>(),
-            join,
-        );
-
-        // Key order, then original left and right row positions, as in the engine.
-        let mut order: Vec<&str> = Vec::new();
-        let mut helpers: Vec<&str> = Vec::new();
-        if keep_left {
-            order.extend(left_keys.iter().map(String::as_str));
-        } else {
-            order.extend(right_keys.iter().map(String::as_str));
-        }
-        if keep_left {
-            order.push(LEFT_ROW);
-            helpers.push(LEFT_ROW);
-        }
-        if keep_right {
-            order.push(RIGHT_ROW);
-            helpers.push(RIGHT_ROW);
-        }
+        let left_names: Vec<&str> = left_keys.iter().map(String::as_str).collect();
+        let right_names: Vec<&str> = right_keys.iter().map(String::as_str).collect();
+        let left = (input, left_names.as_slice());
+        let right_side = (member.as_str(), right_names.as_slice());
+        let (joined, keys_kept, helpers) = match join_form(join) {
+            JoinForm::Both(kind) => (
+                indexed_join(left, right_side, kind),
+                &left_names,
+                [LEFT_ROW, RIGHT_ROW].as_slice(),
+            ),
+            JoinForm::KeepsLeft(kind) => (
+                filtering_join(left, right_side, kind),
+                &left_names,
+                [LEFT_ROW].as_slice(),
+            ),
+            JoinForm::KeepsRight(kind) => (
+                filtering_join(right_side, left, kind),
+                &right_names,
+                [LEFT_ROW].as_slice(),
+            ),
+        };
+        // Key order, then the row positions of the tables whose rows it keeps, as in the engine.
+        let order: Vec<&str> = keys_kept.iter().chain(helpers).copied().collect();
 
         if matches!(join, JoinKind::Right | JoinKind::Full) {
             // Unmatched right rows have null left keys in M, so they sort first instead of by key.
@@ -463,61 +454,65 @@ impl Writer<'_> {
         out.push_str("Table.RemoveColumns(");
         out.push_str(&sorted);
         out.push_str(", ");
-        name_list(out, &helpers);
+        if matches!(join_form(join), JoinForm::Both(_)) {
+            name_list(out, helpers);
+        } else {
+            name_list(out, &[LEFT_ROW, MATCHES]);
+        }
         out.push(')');
 
-        let mut next = Vec::new();
-        if keep_left {
-            next.extend(self.columns.iter().cloned());
+        if !join.keeps_left() {
+            self.columns.clear();
         }
-        if keep_right {
-            next.extend(right.iter().cloned());
+        if join.keeps_right() {
+            self.columns.extend(right);
         }
-        self.columns = next;
     }
 }
 
-const fn join_kind_name(join: JoinKind) -> &'static str {
-    match join {
-        JoinKind::Inner => "JoinKind.Inner",
-        JoinKind::Left => "JoinKind.LeftOuter",
-        JoinKind::Right => "JoinKind.RightOuter",
-        JoinKind::Full => "JoinKind.FullOuter",
-        JoinKind::LeftSemi => "JoinKind.LeftSemi",
-        JoinKind::RightSemi => "JoinKind.RightSemi",
-        JoinKind::LeftAnti => "JoinKind.LeftAnti",
-        JoinKind::RightAnti => "JoinKind.RightAnti",
-    }
+/// One table of a join: its identifier and the names of its key columns.
+type JoinSide<'a> = (&'a str, &'a [&'a str]);
+
+/// The table with an added row-index column, so the result can be sorted back to the engine's
+/// row order, then its keys.
+fn indexed_side(out: &mut String, side: JoinSide<'_>, helper: &str) {
+    out.push_str("Table.AddIndexColumn(");
+    out.push_str(side.0);
+    out.push_str(", ");
+    text(out, helper);
+    out.push_str(", 0, 1), ");
+    name_list(out, side.1);
 }
 
-/// `Table.Join` of `input` and the `member` query, each with an added row-index column, so the
-/// result can be sorted back to the engine's row order.
-fn indexed_join(
-    input: &str,
-    member: &str,
-    left_keys: &[&str],
-    right_keys: &[&str],
-    join: JoinKind,
-) -> String {
-    let mut joined = String::from("Table.Join(Table.AddIndexColumn(");
-    joined.push_str(input);
+/// `Table.Join` of both sides, which returns the columns of both.
+fn indexed_join(left: JoinSide<'_>, right: JoinSide<'_>, kind: &str) -> String {
+    let mut joined = String::from("Table.Join(");
+    indexed_side(&mut joined, left, LEFT_ROW);
     joined.push_str(", ");
-    text(&mut joined, LEFT_ROW);
-    joined.push_str(", 0, 1), ");
-    name_list(&mut joined, left_keys);
-    joined.push_str(", Table.AddIndexColumn(");
-    identifier(&mut joined, member);
+    indexed_side(&mut joined, right, RIGHT_ROW);
     joined.push_str(", ");
-    text(&mut joined, RIGHT_ROW);
-    joined.push_str(", 0, 1), ");
-    name_list(&mut joined, right_keys);
-    joined.push_str(", ");
-    joined.push_str(join_kind_name(join));
+    joined.push_str(kind);
     joined.push(')');
     joined
 }
 
-fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Vec<(String, String)>) {
+/// `Table.NestedJoin`, which keeps or drops the rows of `kept` by whether `other` matches them.
+fn filtering_join(kept: JoinSide<'_>, other: JoinSide<'_>, kind: &str) -> String {
+    let mut joined = String::from("Table.NestedJoin(");
+    indexed_side(&mut joined, kept, LEFT_ROW);
+    joined.push_str(", ");
+    joined.push_str(other.0);
+    joined.push_str(", ");
+    name_list(&mut joined, other.1);
+    joined.push_str(", ");
+    text(&mut joined, MATCHES);
+    joined.push_str(", ");
+    joined.push_str(kind);
+    joined.push(')');
+    joined
+}
+
+fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings<'_>) {
     let source = &query.source;
     let names: Vec<&str> = source
         .columns
@@ -541,7 +536,7 @@ fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Vec<(Str
                 "source-locator"
             },
         );
-        bindings.push((String::from("Source"), host_source_error(&source.source_id)));
+        bindings.push("Source", host_source_error(&source.source_id));
         typed_binding(writer, query, bindings);
         return;
     };
@@ -568,28 +563,31 @@ fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Vec<(Str
             document.push_str(&format!(
                 ", Encoding = {UTF8_CODE_PAGE}, QuoteStyle = QuoteStyle.Csv])"
             ));
-            bindings.push((String::from("Source"), document));
+            bindings.push("Source", document);
 
             if *headers {
-                bindings.push((
-                    String::from("Promoted"),
-                    String::from("Table.PromoteHeaders(Source, [PromoteAllScalars = true])"),
-                ));
-                let mut selected = String::from("Table.SelectColumns(Promoted, ");
+                let promoted = format!(
+                    "Table.PromoteHeaders({}, [PromoteAllScalars = true])",
+                    bindings.last()
+                );
+                bindings.push("Promoted", promoted);
+                let mut selected = format!("Table.SelectColumns({}, ", bindings.last());
                 name_list(&mut selected, &names);
                 selected.push(')');
-                bindings.push((String::from("Selected"), selected));
+                bindings.push("Selected", selected);
             } else {
-                bindings.push((String::from("Selected"), numbered_renames(&names)));
+                let renamed = numbered_renames(&bindings.last(), &names);
+                bindings.push("Selected", renamed);
             }
 
             if *empty_is_null {
-                let mut blanks = String::from(
-                    "Table.ReplaceValue(Selected, \"\", null, Replacer.ReplaceValue, ",
+                let mut blanks = format!(
+                    "Table.ReplaceValue({}, \"\", null, Replacer.ReplaceValue, ",
+                    bindings.last()
                 );
                 name_list(&mut blanks, &names);
                 blanks.push(')');
-                bindings.push((String::from("Blanks"), blanks));
+                bindings.push("Blanks", blanks);
             }
         }
         MSourceKind::Json { path } => json_steps(&fetched, path, &names, bindings),
@@ -601,11 +599,10 @@ fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Vec<(Str
 
 /// An M error that names a host-supplied source, which no M connector can read.
 fn host_source_error(source_id: &str) -> String {
-    let mut expression = String::from("error Error.Record(\"Sheetwrite.HostSource\", ");
-    text(
-        &mut expression,
-        "The host application supplies this source.",
-    );
+    let mut expression = String::from("error Error.Record(");
+    text(&mut expression, HOST_SOURCE_REASON);
+    expression.push_str(", ");
+    text(&mut expression, HOST_SOURCE_MESSAGE);
     expression.push_str(", [SourceId = ");
     text(&mut expression, source_id);
     expression.push_str("])");
@@ -613,8 +610,8 @@ fn host_source_error(source_id: &str) -> String {
 }
 
 /// Renames the `Column1`, `Column2`, ... columns of a CSV document without headers.
-fn numbered_renames(names: &[&str]) -> String {
-    let mut named = String::from("Table.RenameColumns(Source, {");
+fn numbered_renames(input: &str, names: &[&str]) -> String {
+    let mut named = format!("Table.RenameColumns({input}, {{");
     for (position, name) in names.iter().enumerate() {
         if position > 0 {
             named.push_str(", ");
@@ -631,14 +628,9 @@ fn numbered_renames(names: &[&str]) -> String {
 }
 
 /// Reads the records at `path` of a fetched JSON document as a table of the declared columns.
-fn json_steps(
-    fetched: &str,
-    path: &[String],
-    names: &[&str],
-    bindings: &mut Vec<(String, String)>,
-) {
-    bindings.push((String::from("Source"), format!("Json.Document({fetched})")));
-    let mut records = String::from("Source");
+fn json_steps(fetched: &str, path: &[String], names: &[&str], bindings: &mut Bindings<'_>) {
+    bindings.push("Source", format!("Json.Document({fetched})"));
+    let mut records = bindings.last();
     for member in path {
         field(&mut records, member);
     }
@@ -649,17 +641,14 @@ fn json_steps(
     table.push_str(", ");
     name_list(&mut table, names);
     table.push_str(", MissingField.UseNull)");
-    bindings.push((String::from("Selected"), table));
+    bindings.push("Selected", table);
 }
 
 /// The explicit typed schema. Every conversion uses one fixed culture, which is reported as
 /// a `conversion-culture` difference.
-fn typed_binding(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Vec<(String, String)>) {
+fn typed_binding(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings<'_>) {
     let source = &query.source;
-    let previous = last_binding(bindings);
-    let mut typed = String::from("Table.TransformColumnTypes(");
-    typed.push_str(&previous);
-    typed.push_str(", {");
+    let mut typed = format!("Table.TransformColumnTypes({}, {{", bindings.last());
     for (position, column) in source.columns.iter().enumerate() {
         if position > 0 {
             typed.push_str(", ");
@@ -674,49 +663,23 @@ fn typed_binding(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Vec<(St
     typed.push_str("}, ");
     text(&mut typed, CULTURE);
     typed.push(')');
-    bindings.push((String::from("Typed"), typed));
+    bindings.push("Typed", typed);
     writer.loss(None, "conversion-culture");
 }
 
-/// Query indexes in an order where each joined input comes before the queries that join it.
-/// A join to an id outside the list does not hold a query back.
-fn dependency_order(queries: &[MQuery]) -> Vec<usize> {
-    let mut order: Vec<usize> = Vec::with_capacity(queries.len());
-
-    while order.len() < queries.len() {
-        let before = order.len();
-        for (index, query) in queries.iter().enumerate() {
-            if order.contains(&index) {
-                continue;
+/// The positions of the queries that `query` joins. An id outside the list has none.
+fn joined_queries(query: &MQuery, queries: &[MQuery]) -> Vec<usize> {
+    query
+        .steps
+        .iter()
+        .filter_map(|step| {
+            if let Step::Join { input, .. } = step {
+                queries.iter().position(|candidate| &candidate.id == input)
+            } else {
+                None
             }
-
-            let ready = query.steps.iter().all(|step| match step {
-                Step::Join { input, .. } => queries
-                    .iter()
-                    .position(|candidate| &candidate.id == input)
-                    .is_none_or(|position| order.contains(&position)),
-                Step::Filter { .. }
-                | Step::Select { .. }
-                | Step::Rename { .. }
-                | Step::ChangeType { .. }
-                | Step::Group { .. }
-                | Step::Unpivot { .. } => true,
-            });
-            if ready {
-                order.push(index);
-            }
-        }
-
-        // A cycle cannot be saved; any remaining queries keep their order.
-        if order.len() == before {
-            let remaining: Vec<usize> = (0..queries.len())
-                .filter(|index| !order.contains(index))
-                .collect();
-            order.extend(remaining);
-        }
-    }
-
-    order
+        })
+        .collect()
 }
 
 /// Member names for every query, unique as Excel requires for query names: compared in NFC
@@ -752,29 +715,22 @@ fn member_names(queries: &[MQuery], losses: &mut Vec<Loss>) -> Vec<String> {
     members
 }
 
-/// The name of the last binding, which the next step reads and the `in` clause returns.
-fn last_binding(bindings: &[(String, String)]) -> String {
-    bindings
-        .last()
-        .map_or_else(String::new, |binding| binding.0.clone())
-}
-
 /// A `let` expression with one line per binding that returns the last binding.
-fn let_body(bindings: &[(String, String)]) -> String {
+fn let_body(bindings: &Bindings<'_>) -> String {
     let mut body = String::from("let\n");
-    for (position, (name, expression)) in bindings.iter().enumerate() {
+    for (position, (name, expression)) in bindings.list.iter().enumerate() {
         body.push_str("    ");
         identifier(&mut body, name);
         body.push_str(" = ");
         body.push_str(expression);
-        body.push_str(if position + 1 < bindings.len() {
+        body.push_str(if position + 1 < bindings.list.len() {
             ",\n"
         } else {
             "\n"
         });
     }
     body.push_str("in\n    ");
-    identifier(&mut body, &last_binding(bindings));
+    body.push_str(&bindings.last());
     body
 }
 
@@ -785,8 +741,12 @@ pub fn emit_section(queries: &[MQuery]) -> Section {
     let members = member_names(queries, &mut losses);
     let mut schemas: Vec<MemberSchema> = Vec::new();
     let mut bodies: Vec<String> = vec![String::new(); queries.len()];
+    let inputs: Vec<Vec<usize>> = queries
+        .iter()
+        .map(|query| joined_queries(query, queries))
+        .collect();
 
-    for index in dependency_order(queries) {
+    for index in dependency_order(&inputs) {
         let (Some(query), Some(member)) = (queries.get(index), members.get(index)) else {
             continue;
         };
@@ -799,22 +759,23 @@ pub fn emit_section(queries: &[MQuery]) -> Section {
                 .map(|column| Column {
                     id: column.id.clone(),
                     name: column.name.clone(),
-                    kind: column.column_type,
                 })
                 .collect(),
             losses: &mut losses,
             schemas: &schemas,
         };
 
-        let mut bindings: Vec<(String, String)> = Vec::new();
+        let mut bindings = Bindings {
+            members: &members,
+            list: Vec::new(),
+        };
         source_steps(&mut writer, query, &mut bindings);
 
         for (position, step) in query.steps.iter().enumerate() {
-            let mut input = String::new();
-            identifier(&mut input, &last_binding(&bindings));
+            let input = bindings.last();
             let mut expression = String::new();
             writer.step(&mut expression, &input, step, position);
-            bindings.push((format!("Step {}", position + 1), expression));
+            bindings.push(&format!("Step {}", position + 1), expression);
         }
 
         let columns = writer.columns;

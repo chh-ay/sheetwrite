@@ -6,15 +6,21 @@ use crate::column::{Batch, Column, Value};
 use crate::execute::push_converted;
 use crate::plan::{ColumnSpec, Diagnostic, ErrorPolicy, Limits, SourceSpec};
 
+/// The byte order mark that may start a UTF-8 document, as in Excel's "CSV UTF-8" files. It is
+/// not part of the text, so it must not reach a header, a cell or the JSON grammar.
+const UTF8_BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+
 /// Parses host-supplied UTF-8 bytes; it never fetches a locator or infers column types.
 pub fn parse_source(bytes: &[u8], spec: &SourceSpec, limits: &Limits) -> Result<Batch, Diagnostic> {
     if bytes.len() > limits.max_source_bytes {
         return Err(Diagnostic::limit());
     }
 
+    let document = bytes.strip_prefix(UTF8_BYTE_ORDER_MARK).unwrap_or(bytes);
+
     match spec {
         SourceSpec::Json { columns, path } => {
-            crate::source_json::parse(bytes, columns, path, limits)
+            crate::source_json::parse(document, columns, path, limits)
         }
         SourceSpec::Csv {
             columns,
@@ -25,7 +31,7 @@ pub fn parse_source(bytes: &[u8], spec: &SourceSpec, limits: &Limits) -> Result<
             let mut output: Vec<Column> = columns.iter().cloned().map(Column::new).collect();
             crate::column::validate_names(&output)?;
 
-            let mut reader = crate::csv::Reader::new(bytes, *delimiter)?;
+            let mut reader = crate::csv::Reader::new(document, *delimiter)?;
             let mut record = crate::csv::Record::default();
             let positions: Vec<u32> = if *headers {
                 reader.read(&mut record)?;

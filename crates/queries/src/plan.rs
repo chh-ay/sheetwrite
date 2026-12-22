@@ -163,7 +163,7 @@ pub enum Literal {
 }
 
 /// Relational operators use M null semantics; equality keeps null equal to itself.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompareOp {
     Eq,
     Neq,
@@ -185,6 +185,11 @@ pub enum Predicate {
     },
     IsNull {
         /// Stable id of the column to test.
+        column: String,
+    },
+    /// The value of a logical column itself; unlike `= true`, null stays null.
+    IsTrue {
+        /// Stable id of a logical or mixed column.
         column: String,
     },
     /// True when a text column contains the given text.
@@ -233,6 +238,20 @@ pub enum JoinKind {
     LeftAnti,
     /// Right rows that have no match.
     RightAnti,
+}
+
+impl JoinKind {
+    /// Whether the result has the left columns.
+    #[must_use]
+    pub const fn keeps_left(self) -> bool {
+        !matches!(self, Self::RightSemi | Self::RightAnti)
+    }
+
+    /// Whether the result has the right columns.
+    #[must_use]
+    pub const fn keeps_right(self) -> bool {
+        !matches!(self, Self::LeftSemi | Self::LeftAnti)
+    }
 }
 
 /// Every fold except `CountRows` skips nulls, and an error in the input column makes the

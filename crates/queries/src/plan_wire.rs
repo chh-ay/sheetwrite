@@ -12,6 +12,9 @@ use crate::plan::{
 };
 use crate::wire::{decode_strings, decode_type};
 
+mod writer;
+pub(crate) use writer::PlanWriter;
+
 /// Code and literal lanes above this length are rejected before decoding; saved plans and
 /// query lists are small.
 const MAX_PLAN_CODES: usize = 256 * 1024;
@@ -20,62 +23,84 @@ const MAX_PLAN_CODES: usize = 256 * 1024;
 /// `changeType`: id, type, policy. `join`: input, kind, count, left/right pairs. `group`: count,
 /// ids, count, aggregates as id, name, op, column or `NO_COLUMN`. `unpivot`: count, ids,
 /// attribute id/name, value id/name.
-pub(crate) const STEP_FILTER: u32 = 1;
-pub(crate) const STEP_SELECT: u32 = 2;
-pub(crate) const STEP_RENAME: u32 = 3;
-pub(crate) const STEP_CHANGE_TYPE: u32 = 4;
-pub(crate) const STEP_JOIN: u32 = 5;
-pub(crate) const STEP_GROUP: u32 = 6;
-pub(crate) const STEP_UNPIVOT: u32 = 7;
+const STEP_FILTER: u32 = 1;
+const STEP_SELECT: u32 = 2;
+const STEP_RENAME: u32 = 3;
+const STEP_CHANGE_TYPE: u32 = 4;
+const STEP_JOIN: u32 = 5;
+const STEP_GROUP: u32 = 6;
+const STEP_UNPIVOT: u32 = 7;
 
-/// Predicate codes. `compare`: column, op, literal. `isNull`: column. `contains`: column, text.
-/// `and`/`or`: count, predicates. `not`: predicate.
-pub(crate) const PREDICATE_COMPARE: u32 = 1;
-pub(crate) const PREDICATE_IS_NULL: u32 = 2;
-pub(crate) const PREDICATE_CONTAINS: u32 = 3;
-pub(crate) const PREDICATE_AND: u32 = 4;
-pub(crate) const PREDICATE_OR: u32 = 5;
-pub(crate) const PREDICATE_NOT: u32 = 6;
+/// Predicate codes. `compare`: column, op, literal. `isNull` and `isTrue`: column. `contains`:
+/// column, text. `and`/`or`: count, predicates. `not`: predicate.
+const PREDICATE_COMPARE: u32 = 1;
+const PREDICATE_IS_NULL: u32 = 2;
+const PREDICATE_IS_TRUE: u32 = 3;
+const PREDICATE_CONTAINS: u32 = 4;
+const PREDICATE_AND: u32 = 5;
+const PREDICATE_OR: u32 = 6;
+const PREDICATE_NOT: u32 = 7;
 
 /// Literal codes; `number` and `text` are followed by a lane or string-table index.
-pub(crate) const LITERAL_NULL: u32 = 0;
-pub(crate) const LITERAL_FALSE: u32 = 1;
-pub(crate) const LITERAL_TRUE: u32 = 2;
-pub(crate) const LITERAL_NUMBER: u32 = 3;
-pub(crate) const LITERAL_TEXT: u32 = 4;
+const LITERAL_NULL: u32 = 0;
+const LITERAL_FALSE: u32 = 1;
+const LITERAL_TRUE: u32 = 2;
+const LITERAL_NUMBER: u32 = 3;
+const LITERAL_TEXT: u32 = 4;
 
 /// Marks an absent string: the source column of a row-count aggregate, or an optional string
 /// in a query list.
 pub(crate) const NO_COLUMN: u32 = u32::MAX;
 
-/// Operator codes are one-based positions in these tables; zero is never valid.
-const COMPARE_OPS: [CompareOp; 6] = [
-    CompareOp::Eq,
-    CompareOp::Neq,
-    CompareOp::Lt,
-    CompareOp::Lte,
-    CompareOp::Gt,
-    CompareOp::Gte,
-];
-const ERROR_POLICIES: [ErrorPolicy; 2] = [ErrorPolicy::Error, ErrorPolicy::Null];
-const JOIN_KINDS: [JoinKind; 8] = [
-    JoinKind::Inner,
-    JoinKind::Left,
-    JoinKind::Right,
-    JoinKind::Full,
-    JoinKind::LeftSemi,
-    JoinKind::RightSemi,
-    JoinKind::LeftAnti,
-    JoinKind::RightAnti,
-];
-const AGGREGATE_OPS: [AggregateOp; 6] = [
-    AggregateOp::CountRows,
-    AggregateOp::Count,
-    AggregateOp::Sum,
-    AggregateOp::Average,
-    AggregateOp::Min,
-    AggregateOp::Max,
-];
+/// Gives an enum its lane codes, both ways from one table. A variant without a code does not
+/// compile, so the reader and the writer cannot disagree.
+macro_rules! lane_codes {
+    ($name:ident { $($variant:ident = $code:literal),+ $(,)? }) => {
+        impl $name {
+            const fn code(self) -> u32 {
+                match self {
+                    $(Self::$variant => $code),+
+                }
+            }
+
+            fn from_code(code: u32) -> Result<Self, Diagnostic> {
+                match code {
+                    $($code => Ok(Self::$variant),)+
+                    _ => Err(definition()),
+                }
+            }
+        }
+    };
+}
+
+// Operator codes start at one; zero is never valid.
+lane_codes!(CompareOp {
+    Eq = 1,
+    Neq = 2,
+    Lt = 3,
+    Lte = 4,
+    Gt = 5,
+    Gte = 6,
+});
+lane_codes!(ErrorPolicy { Error = 1, Null = 2 });
+lane_codes!(JoinKind {
+    Inner = 1,
+    Left = 2,
+    Right = 3,
+    Full = 4,
+    LeftSemi = 5,
+    RightSemi = 6,
+    LeftAnti = 7,
+    RightAnti = 8,
+});
+lane_codes!(AggregateOp {
+    CountRows = 1,
+    Count = 2,
+    Sum = 3,
+    Average = 4,
+    Min = 5,
+    Max = 6,
+});
 
 /// Borrowed host lanes for one plan. The decoder copies the string table once, then clones
 /// each string that the plan uses.
@@ -198,10 +223,13 @@ impl<'a> Cursor<'a> {
         Ok(match self.code()? {
             PREDICATE_COMPARE => Predicate::Compare {
                 column: self.string()?,
-                op: compare_op(self.code()?)?,
+                op: CompareOp::from_code(self.code()?)?,
                 value: self.literal()?,
             },
             PREDICATE_IS_NULL => Predicate::IsNull {
+                column: self.string()?,
+            },
+            PREDICATE_IS_TRUE => Predicate::IsTrue {
                 column: self.string()?,
             },
             PREDICATE_CONTAINS => Predicate::Contains {
@@ -230,7 +258,7 @@ impl<'a> Cursor<'a> {
     fn aggregate(&mut self) -> Result<Aggregate, Diagnostic> {
         let id = self.string()?;
         let name = self.string()?;
-        let op = aggregate_op(self.code()?)?;
+        let op = AggregateOp::from_code(self.code()?)?;
         let column = match self.code()? {
             NO_COLUMN => None,
             index => Some(
@@ -266,11 +294,11 @@ impl<'a> Cursor<'a> {
                     .ok()
                     .and_then(|code| decode_type(code).ok())
                     .ok_or_else(definition)?,
-                on_error: error_policy(self.code()?)?,
+                on_error: ErrorPolicy::from_code(self.code()?)?,
             },
             STEP_JOIN => Step::Join {
                 input: self.string()?,
-                join: join_kind(self.code()?)?,
+                join: JoinKind::from_code(self.code()?)?,
                 keys: self.pairs()?,
             },
             STEP_GROUP => {
@@ -290,28 +318,6 @@ impl<'a> Cursor<'a> {
             _ => return Err(definition()),
         })
     }
-}
-
-fn one_based<T: Copy>(table: &[T], code: u32) -> Result<T, Diagnostic> {
-    let index = row_index(code)?.checked_sub(1).ok_or_else(definition)?;
-
-    table.get(index).copied().ok_or_else(definition)
-}
-
-fn compare_op(code: u32) -> Result<CompareOp, Diagnostic> {
-    one_based(&COMPARE_OPS, code)
-}
-
-fn error_policy(code: u32) -> Result<ErrorPolicy, Diagnostic> {
-    one_based(&ERROR_POLICIES, code)
-}
-
-fn join_kind(code: u32) -> Result<JoinKind, Diagnostic> {
-    one_based(&JOIN_KINDS, code)
-}
-
-fn aggregate_op(code: u32) -> Result<AggregateOp, Diagnostic> {
-    one_based(&AGGREGATE_OPS, code)
 }
 
 impl Cursor<'_> {

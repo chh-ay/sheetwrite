@@ -3,6 +3,7 @@
 //! `formulaNameKey` does, and query names in lower case, as core's saved-query check does.
 
 use std::borrow::Cow;
+use std::cmp::Ordering;
 
 /// `name` in NFC. ASCII text is already in that form, so a plain name never leaves the engine.
 pub(crate) fn nfc(name: &str) -> Cow<'_, str> {
@@ -13,12 +14,12 @@ pub(crate) fn nfc(name: &str) -> Cow<'_, str> {
     }
 }
 
-/// Whether two NFC names are equal once every character is upper-cased. Compares the
-/// characters without building upper-case copies.
-pub(crate) fn same_upper(left: &str, right: &str) -> bool {
+/// Orders two NFC names as if every character were upper-cased. Compares the characters without
+/// building upper-case copies.
+pub(crate) fn compare_upper(left: &str, right: &str) -> Ordering {
     left.chars()
         .flat_map(char::to_uppercase)
-        .eq(right.chars().flat_map(char::to_uppercase))
+        .cmp(right.chars().flat_map(char::to_uppercase))
 }
 
 /// Whether two NFC names are equal once every character is lower-cased. Compares the

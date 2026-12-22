@@ -5,9 +5,9 @@ use std::mem;
 use wasm_bindgen::prelude::*;
 
 use crate::buffers::saturating_u32;
-use crate::m::{decode_queries, emit_section, encode_queries, import_section, PlanWriter};
+use crate::m::{decode_queries, emit_section, encode_queries, import_section, Loss};
 use crate::plan::{Diagnostic, Limits};
-use crate::plan_wire::{PlanWire, NO_COLUMN};
+use crate::plan_wire::{PlanWire, PlanWriter, NO_COLUMN};
 use crate::transport::error;
 
 /// Section documents above this size are rejected before lexing.
@@ -39,7 +39,32 @@ impl Strings {
     }
 }
 
-/// Section text, member names, and differences as (query, step or `NO_COLUMN`, code) triples.
+/// Differences as (query, step or `NO_COLUMN`, index of the code) triples, with the codes.
+#[derive(Debug)]
+struct LossLanes {
+    triples: Vec<u32>,
+    codes: Strings,
+}
+
+impl LossLanes {
+    fn new(losses: &[Loss]) -> Self {
+        let mut triples = Vec::with_capacity(losses.len() * 3);
+        let mut codes = Strings::default();
+        for (position, loss) in losses.iter().enumerate() {
+            triples.push(saturating_u32(loss.query));
+            triples.push(loss.step.map_or(NO_COLUMN, saturating_u32));
+            triples.push(saturating_u32(position));
+            codes.push(loss.code);
+        }
+
+        Self {
+            triples,
+            codes: codes.finish(),
+        }
+    }
+}
+
+/// Section text, member names, and where Excel runs the M differently from the engine.
 #[wasm_bindgen(js_name = PowerQuerySection)]
 #[derive(Debug)]
 #[expect(
@@ -49,8 +74,7 @@ impl Strings {
 pub struct PowerQuerySection {
     text: String,
     members: Strings,
-    losses: Vec<u32>,
-    loss_codes: Strings,
+    losses: LossLanes,
 }
 
 #[wasm_bindgen]
@@ -73,17 +97,17 @@ impl PowerQuerySection {
     /// Three codes per difference; the third indexes the loss code strings.
     #[wasm_bindgen(js_name = takeLosses)]
     pub fn take_losses(&mut self) -> Vec<u32> {
-        mem::take(&mut self.losses)
+        mem::take(&mut self.losses.triples)
     }
 
     #[wasm_bindgen(js_name = takeLossText)]
     pub fn take_loss_text(&mut self) -> Vec<u8> {
-        mem::take(&mut self.loss_codes.text)
+        mem::take(&mut self.losses.codes.text)
     }
 
     #[wasm_bindgen(js_name = takeLossOffsets)]
     pub fn take_loss_offsets(&mut self) -> Vec<u32> {
-        mem::take(&mut self.loss_codes.offsets)
+        mem::take(&mut self.losses.codes.offsets)
     }
 }
 
@@ -113,25 +137,15 @@ pub fn emit_power_query(
         members.push(member);
     }
 
-    let mut losses = Vec::with_capacity(section.losses.len() * 3);
-    let mut loss_codes = Strings::default();
-    for (position, loss) in section.losses.iter().enumerate() {
-        losses.push(saturating_u32(loss.query));
-        losses.push(loss.step.map_or(NO_COLUMN, saturating_u32));
-        losses.push(saturating_u32(position));
-        loss_codes.push(loss.code);
-    }
-
     Ok(PowerQuerySection {
         text: section.text,
         members: members.finish(),
-        losses,
-        loss_codes: loss_codes.finish(),
+        losses: LossLanes::new(&section.losses),
     })
 }
 
-/// Imported queries as query-list lanes, and unsupported members as
-/// (start, end) byte spans with name, reason and detail strings.
+/// Imported queries as query-list lanes, where the engine runs them differently from Excel, and
+/// unsupported members as (start, end) byte spans with name, reason and detail strings.
 #[wasm_bindgen(js_name = PowerQueryImport)]
 #[derive(Debug)]
 #[expect(
@@ -140,6 +154,7 @@ pub fn emit_power_query(
 )]
 pub struct PowerQueryImport {
     queries: PlanWriter,
+    losses: LossLanes,
     spans: Vec<u32>,
     unsupported: Strings,
 }
@@ -164,6 +179,22 @@ impl PowerQueryImport {
     #[wasm_bindgen(js_name = takeOffsets)]
     pub fn take_offsets(&mut self) -> Vec<u32> {
         mem::take(&mut self.queries.offsets)
+    }
+
+    /// Three codes per difference; the third indexes the loss code strings.
+    #[wasm_bindgen(js_name = takeLosses)]
+    pub fn take_losses(&mut self) -> Vec<u32> {
+        mem::take(&mut self.losses.triples)
+    }
+
+    #[wasm_bindgen(js_name = takeLossText)]
+    pub fn take_loss_text(&mut self) -> Vec<u8> {
+        mem::take(&mut self.losses.codes.text)
+    }
+
+    #[wasm_bindgen(js_name = takeLossOffsets)]
+    pub fn take_loss_offsets(&mut self) -> Vec<u32> {
+        mem::take(&mut self.losses.codes.offsets)
     }
 
     /// Two UTF-8 byte offsets per unsupported member: start and end of its text.
@@ -192,15 +223,14 @@ pub fn import_power_query(text: &str) -> Result<PowerQueryImport, JsValue> {
         return Err(error(Diagnostic::limit()));
     }
 
-    let (queries, unsupported) =
-        import_section(text).map_err(|reason| error(Diagnostic::new(reason)))?;
+    let section = import_section(text).map_err(|reason| error(Diagnostic::new(reason)))?;
 
     let mut writer = PlanWriter::default();
-    encode_queries(&queries, &mut writer);
+    encode_queries(&section.queries, &mut writer);
 
-    let mut spans = Vec::with_capacity(unsupported.len() * 2);
+    let mut spans = Vec::with_capacity(section.unsupported.len() * 2);
     let mut strings = Strings::default();
-    for entry in &unsupported {
+    for entry in &section.unsupported {
         spans.push(saturating_u32(entry.span.start));
         spans.push(saturating_u32(entry.span.end));
         strings.push(&entry.member);
@@ -210,6 +240,7 @@ pub fn import_power_query(text: &str) -> Result<PowerQueryImport, JsValue> {
 
     Ok(PowerQueryImport {
         queries: writer.finish(),
+        losses: LossLanes::new(&section.losses),
         spans,
         unsupported: strings.finish(),
     })

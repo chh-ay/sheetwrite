@@ -3,7 +3,7 @@
 use crate::budget::OutputBudget;
 use crate::buffers::{at, flat_index, row_index, Bits, Texts};
 use crate::mixed::Mixed;
-use crate::name_key::{nfc, same_upper};
+use crate::name_key::{compare_upper, nfc};
 use crate::plan::{ColumnSpec, ColumnType, Diagnostic, Limits};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -221,7 +221,7 @@ impl Column {
 }
 
 /// Columns have equal physical lengths; selection entries are checked physical row ids.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Batch {
     pub(crate) columns: Vec<Column>,
     pub(crate) rows: usize,
@@ -312,40 +312,26 @@ impl Batch {
 /// and names must be unique as table headers require: compared in NFC with letter case ignored
 /// in every alphabet, as core's `workbookTableNameKey` compares them. This holds even when the
 /// batch has no rows.
+///
+/// Sorting brings equal ones together, so a table of 16,384 columns takes thousands of
+/// comparisons per column fewer than comparing every pair.
 pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
-    // Plain names are their own NFC form, so only a list with another name normalizes copies.
-    let normalized: Vec<Cow<'_, str>> = if columns.iter().all(|column| column.name().is_ascii()) {
-        Vec::new()
-    } else {
-        columns.iter().map(|column| nfc(column.name())).collect()
-    };
+    let mut ids: Vec<&str> = columns.iter().map(Column::id).collect();
+    ids.sort_unstable();
+    let mut names: Vec<Cow<'_, str>> = columns.iter().map(|column| nfc(column.name())).collect();
+    names.sort_unstable_by(|left, right| compare_upper(left, right));
 
-    for (index, column) in columns.iter().enumerate() {
-        let name = header(&normalized, column, index);
-        if column.id().is_empty()
-            || column.name().trim().is_empty()
-            || columns
-                .iter()
-                .enumerate()
-                .take(index)
-                .any(|(prior_index, prior)| {
-                    prior.id() == column.id()
-                        || same_upper(header(&normalized, prior, prior_index), name)
-                })
-        {
-            return Err(Diagnostic::new("duplicate-column"));
-        }
+    let has_blank = ids.first().is_some_and(|id| id.is_empty())
+        || names.iter().any(|name| name.trim().is_empty());
+    let has_repeated = ids.windows(2).any(|pair| pair.first() == pair.last())
+        || names
+            .windows(2)
+            .any(|pair| matches!(pair, [left, right] if compare_upper(left, right).is_eq()));
+    if has_blank || has_repeated {
+        return Err(Diagnostic::new("duplicate-column"));
     }
 
     Ok(())
-}
-
-/// The name of `column`, the one at `index`, as headers compare it: its NFC form when
-/// `normalized` holds the list's NFC names, else the name itself.
-fn header<'a>(normalized: &'a [Cow<'_, str>], column: &'a Column, index: usize) -> &'a str {
-    normalized
-        .get(index)
-        .map_or_else(|| column.name(), |name| name)
 }
 
 /// A total key order keeps joins and groups deterministic across source batches. Values of

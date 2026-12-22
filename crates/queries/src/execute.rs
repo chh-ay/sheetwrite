@@ -37,7 +37,9 @@ pub fn execute(
     batch.materialize(limits)
 }
 
-fn apply_step(
+/// Runs one step. On a batch without rows it gives the step's output columns, which depend on
+/// the input columns alone for every step a plan can hold.
+pub(crate) fn apply_step(
     batch: Batch,
     step: &Step,
     inputs: &[(String, Batch)],
