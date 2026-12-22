@@ -479,15 +479,21 @@ impl<'a> MovedCells<'a> {
 }
 
 fn after_line_shift(shift: LineShift, area: Area) -> AfterMove<Area> {
-    if let LineShift::Move(moved) = shift {
-        let (from, lines) = (moved.from(), area.lines(moved.from().axis()));
-        if from == moved.landing() {
-            return AfterMove::Same;
-        }
+    let LineShift::Move(moved) = shift else {
+        return match Shift::Lines(shift).carry(area) {
+            Carried::Same => AfterMove::Same,
+            Carried::At(after) => AfterMove::on_own_sheet(Some(after)),
+            Carried::Gone => AfterMove::on_own_sheet(None),
+        };
+    };
 
-        if from.meets(lines) && !from.covers(lines) {
-            return AfterMove::Refused(MoveRefusal::Torn);
-        }
+    let (from, lines) = (moved.from(), area.lines(moved.from().axis()));
+    if from == moved.landing() {
+        return AfterMove::Same;
+    }
+
+    if from.meets(lines) && !from.covers(lines) {
+        return AfterMove::Refused(MoveRefusal::Torn);
     }
 
     match Shift::Lines(shift).pieces(area).as_slice() {

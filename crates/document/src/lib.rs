@@ -167,6 +167,8 @@ pub use document::Document;
 pub use document::DocumentChanges;
 pub use document::DocumentRefusal;
 pub use document::MovedDocument;
+pub use document::MovedObjects;
+pub use document::TabAndObjectChanges;
 pub use emu::Emu;
 pub use filter::Comparison;
 pub use filter::ComparisonJoin;

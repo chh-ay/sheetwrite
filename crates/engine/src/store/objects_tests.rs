@@ -91,7 +91,7 @@ fn objects_go_back_when_their_cells_could_not_move() {
     assert!(store.objects_follow([sheet, other], ObjectMove::Cut(cut)));
     assert_eq!(notes(&store, other), format!("[{}]", note(7)));
 
-    store.take_back_objects([sheet, other], ObjectMove::Cut(cut));
+    store.take_back_objects();
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
     assert_eq!(notes(&store, other), "[]");
     assert_eq!(store.take_moved_objects(), None);

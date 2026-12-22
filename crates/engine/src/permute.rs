@@ -96,7 +96,7 @@ impl CellStore {
         if self.permute_block_rows(block, order, revision, true) {
             BLOCK_OK
         } else {
-            self.take_back_objects(sheets, cells);
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }
@@ -509,7 +509,7 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
-            self.take_back_objects([sheet; 2], cells);
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }

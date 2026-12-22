@@ -115,7 +115,7 @@ impl CellStore {
         }
 
         if !self.begin_structural_edit(sheet, rows, columns) {
-            self.take_back_objects(sheets, moved_cells);
+            self.take_back_objects();
             return None;
         }
 
@@ -141,7 +141,7 @@ impl CellStore {
             // Memory ran out: the cells and formulas stay where they were, but
             // the spills they showed are detached.
             data.formulas.mark_all_dirty();
-            self.take_back_objects(sheets, moved_cells);
+            self.take_back_objects();
             return None;
         }
 

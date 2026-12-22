@@ -1,4 +1,4 @@
-use crate::document::{Document, DocumentRefusal, MovedDocument};
+use crate::document::{Document, DocumentRefusal, MovedObjects};
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
@@ -28,7 +28,7 @@ impl From<DocumentRefusal> for ChangeError {
 }
 
 impl Document {
-    /// [`Self::change`] with changes of objects as JSON.
+    /// [`Self::change_tabs_and_objects`] with changes of objects as JSON.
     pub fn change_from_json(&mut self, changes: &str) -> Result<ObjectChanges, ChangeError> {
         self.change_from_json_with(changes, OnDemandCode::Loaded)
     }
@@ -40,7 +40,8 @@ impl Document {
         code: OnDemandCode,
     ) -> Result<ObjectChanges, ChangeError> {
         let objects: ObjectChanges = from_json_with(changes, code)?;
-        Ok(self.change(objects.into())?.objects)
+        let (_, undo) = self.change_tabs_and_objects(Vec::new(), objects)?;
+        Ok(undo)
     }
 }
 
@@ -59,15 +60,11 @@ pub fn change_answer(undo: &ObjectChanges) -> String {
 /// is left to do after moving the cells back, and `afterMovingBack` holds the same
 /// objects as they are then.
 #[must_use]
-pub fn move_answer(moved: &MovedDocument) -> String {
+pub fn move_answer(moved: &MovedObjects) -> String {
     let mut out = "{".to_owned();
-    write_changed_places(&mut out, &moved.previous_objects);
-    write_changes(&mut out, "undo", &moved.not_restored_by_moving_back.objects);
-    write_changes(
-        &mut out,
-        "afterMovingBack",
-        &moved.objects_after_moving_back,
-    );
+    write_changed_places(&mut out, &moved.previous);
+    write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
+    write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
     out.push('}');
     out
 }
