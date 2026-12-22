@@ -5,6 +5,7 @@
 
 mod active_filter;
 mod address;
+mod columns;
 mod convert;
 mod date_system;
 mod date_text;
@@ -20,6 +21,7 @@ mod number;
 mod package;
 mod part_name;
 mod problem;
+mod rich_errors;
 mod shared_strings;
 mod sheet;
 mod skipped;
@@ -37,6 +39,8 @@ mod workbook_writer;
 mod xml;
 mod zip;
 
+pub use columns::ColumnSettings;
+pub use columns::ColumnWidth;
 pub use date_system::DateSystem;
 pub use defined_names::DefinedName;
 pub use error::ChangeFault;

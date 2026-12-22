@@ -21,6 +21,7 @@ pub use self::written_cell::WrittenFormula;
 pub use self::written_cell::WrittenValue;
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
+use crate::columns::{read_columns, ColumnSettings};
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;
 use crate::error::{Result, SheetFault};
@@ -28,6 +29,7 @@ use crate::escaped_text::decode_escapes;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{Problem, ProblemKind, Problems};
+use crate::rich_errors::RichErrors;
 use crate::shared_strings::SharedStrings;
 use crate::skipped::{Skipped, SkippedList};
 use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, Rich};
@@ -64,6 +66,7 @@ pub enum FormulaKind {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Shared<'a> {
     pub(crate) strings: &'a SharedStrings,
+    pub(crate) rich_errors: &'a RichErrors,
     pub(crate) date_system: DateSystem,
     pub(crate) cell_format_count: u32,
 }
@@ -79,6 +82,7 @@ pub struct SheetReader<'a, I> {
     value: String,
     formula: String,
     kept_formula: String,
+    columns: Vec<ColumnSettings>,
     hidden_rows: Vec<[u32; 2]>,
     filtered_area: Option<Area>,
     problems: Problems,
@@ -99,8 +103,8 @@ struct CellTag {
     style: u32,
     kind: CellType,
     is_marked: bool,
-    /// Its value is not in the cell but in a part of its own (`vm`).
-    has_rich_value: bool,
+    /// Its value is not in the cell but in a part of its own (`vm`). 0 for a usual cell.
+    rich_value: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,6 +147,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             value: String::new(),
             formula: String::new(),
             kept_formula: String::new(),
+            columns: Vec::new(),
             hidden_rows: Vec::new(),
             filtered_area: None,
             problems: Problems::default(),
@@ -164,6 +169,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Phase::Finished => return Ok(None),
             }
         }
+    }
+
+    /// The settings of columns, which come before the cells. Where two overlap, the later counts.
+    pub fn columns(&self) -> &[ColumnSettings] {
+        &self.columns
     }
 
     /// The first and last row of each run of hidden rows so far, hidden by a person or a filter.
@@ -194,6 +204,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Token::Start(tag) if tag.local_name() == b"sheetData" => {
                     self.phase = Phase::InCells;
                     return Ok(());
+                }
+                Token::Start(tag) if tag.local_name() == b"cols" => {
+                    let format_count = self.shared.cell_format_count;
+                    read_columns(&mut self.xml, format_count, &mut self.columns)?;
                 }
                 Token::Start(tag) => {
                     let rest = self.skipped.add_sheet_element(tag);
@@ -353,7 +367,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
-        if tag.is_none() && cell.has_rich_value {
+        let rich_error = self.shared.rich_errors.get(cell.rich_value).filter(|_| {
+            cell.kind == CellType::Error && self.value == CellError::Value.shown_text()
+        });
+        if tag.is_none() && cell.rich_value > 0 && rich_error.is_none() {
             self.skipped.add_rich_value();
         }
 
@@ -367,9 +384,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
             None
         };
 
-        let value = match date {
-            Some(number) => Value::Number(number),
-            None => parse_value(cell, &self.value, self.shared.strings, &mut self.problems)
+        let value = match (rich_error, date) {
+            (Some(error), _) => Value::Error(error),
+            (None, Some(number)) => Value::Number(number),
+            (None, None) => parse_value(cell, &self.value, self.shared.strings, &mut self.problems)
                 .map_err(|fault| self.xml.locate(fault))?,
         };
         let Some(kind) = formula else {
@@ -441,7 +459,7 @@ impl CellTag {
         let mut cell_type = CellType::Number;
         let mut style = 0;
         let mut is_marked = false;
-        let mut has_rich_value = false;
+        let mut rich_value = 0;
 
         for attribute in tag.attributes() {
             let value = attribute.value.bytes();
@@ -450,7 +468,7 @@ impl CellTag {
                 b"s" => style = parse_index(value).ok_or(SheetFault::Style)?,
                 b"t" => cell_type = CellType::parse(value),
                 b"cm" => is_marked = parse_index(value).is_some_and(|index| index > 0),
-                b"vm" => has_rich_value = parse_index(value).is_some_and(|index| index > 0),
+                b"vm" => rich_value = parse_index(value).unwrap_or(0),
                 _ => {}
             }
         }
@@ -469,7 +487,7 @@ impl CellTag {
             style,
             kind: cell_type,
             is_marked,
-            has_rich_value,
+            rich_value,
         })
     }
 }
