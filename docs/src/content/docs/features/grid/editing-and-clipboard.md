@@ -162,8 +162,12 @@ The arrow in the name box, or **Alt+Down** in it, lists the names and tables you
 
 `createSpreadsheetShell` shows the whole row. To put it in your own layout, call `createNameBox` and `createFormulaBar` with the same row element; the buttons come with the bar:
 
-```ts prelude="core" partial="requires a grid and a flex row element" title="The name box and formula bar in your own layout"
+```ts prelude="core" partial="requires a grid and its host element" title="The name box and formula bar in your own layout"
 import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
+
+const row = document.createElement("div");
+row.style.display = "flex";
+host.before(row);
 
 const nameBox = createNameBox(row, grid);
 const formulaBar = createFormulaBar(row, grid);
