@@ -85,7 +85,10 @@ fn a_call_with_one_empty_argument_gives_what_excel_gives() {
             let expected: Vec<&str> = fields.collect();
             let is_equal = is_as_wide
                 && cells.len() == expected.len()
-                && cells.iter().zip(&expected).all(|(a, b)| agrees(a, b));
+                && cells
+                    .iter()
+                    .zip(&expected)
+                    .all(|(actual, wanted)| agrees(actual, wanted));
             (!is_equal).then(|| format!("{formula}: Excel {recorded}, got {cells:?}"))
         })
         .collect();
