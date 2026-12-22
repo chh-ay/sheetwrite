@@ -591,10 +591,11 @@ impl CellStore {
             if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
             }
-            if func == Func::Type {
-                if let Some(code) = self.type_of_written(&arguments[0], sheet, pass) {
-                    return Value::Number(code);
-                }
+            let written_type = (func == Func::Type)
+                .then(|| self.type_of_written(&arguments[0], sheet, pass))
+                .flatten();
+            if let Some(code) = written_type {
+                return Value::Number(code);
             }
             // N and T take a reference: given a range they read its top-left
             // cell, as Excel does (`=SUM(N(A1:A3))` is A1's number).

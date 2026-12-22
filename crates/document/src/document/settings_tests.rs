@@ -3,8 +3,8 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
 use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
-use crate::change::SheetArea;
 use crate::filter::{DynamicFilter, FilterCondition};
+use crate::formula::a1_text::A1Text;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
 use crate::ids::{ObjectScope, SheetId};
 use crate::line_runs::LineRuns;
@@ -20,6 +20,7 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::page_setup::{PageBreaks, PageSetup, TitleColumns, TitleRows};
 use crate::pivot::PivotSource;
+use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
 use crate::sheet_settings::SettingsChange;
@@ -421,17 +422,17 @@ fn undoing_a_move_restores_the_settings() {
             _ => MovedCells::on_sheet(&own, random.shift()),
         };
 
-        let outcome = document.move_cells(&moved).unwrap();
+        let outcome = document.move_cells(&moved, &A1Text).unwrap();
         let after = document.clone();
         kept_count += u32::from(!outcome.not_restored_by_moving_back.settings.is_empty());
 
-        document.move_cells(&moved.reversed()).unwrap();
+        document.move_cells(&moved.reversed(), &A1Text).unwrap();
         document
             .change(outcome.not_restored_by_moving_back)
             .unwrap();
         assert_eq!(document, before, "round {round}: {moved:?}");
 
-        document.move_cells(&moved).unwrap();
+        document.move_cells(&moved, &A1Text).unwrap();
         assert_eq!(document, after, "round {round}: {moved:?}");
     }
 
