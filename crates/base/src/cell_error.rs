@@ -124,6 +124,18 @@ impl CellError {
         }
     }
 
+    /// The error with this [`Self::shown_text`], if a cell can have it as its own value.
+    #[must_use]
+    pub fn from_shown_text(text: &str) -> Option<Self> {
+        if !text.starts_with('#') {
+            return None;
+        }
+
+        (0..)
+            .map_while(Self::from_stored)
+            .find(|error| error.shown_text() == text)
+    }
+
     /// `None` for a number that names no error, and for [`Self::Loading`] and
     /// [`Self::Circular`], which are never a cell's own value.
     #[must_use]

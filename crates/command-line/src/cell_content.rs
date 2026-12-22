@@ -48,7 +48,7 @@ impl CellContent {
 
         match cell.string() {
             // The engine gives an error as its text.
-            Some(text) => match error_shown_as(&text) {
+            Some(text) => match CellError::from_shown_text(&text) {
                 Some(error) => Self::Error(error),
                 None => Self::from_text(&text),
             },
@@ -90,16 +90,6 @@ impl CellContent {
             Self::Text(text.to_owned())
         }
     }
-}
-
-fn error_shown_as(text: &str) -> Option<CellError> {
-    if !text.starts_with('#') {
-        return None;
-    }
-
-    (0..)
-        .map_while(CellError::from_stored)
-        .find(|error| error.shown_text() == text)
 }
 
 impl Serialize for CellContent {

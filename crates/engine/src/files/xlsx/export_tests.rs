@@ -10,7 +10,7 @@ use super::test_workbook::write_workbook;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-/// Knows no other workbook, and takes `RTD` for live data.
+/// Knows one other workbook.
 struct Host;
 
 impl HostSpelling for Host {
@@ -18,10 +18,6 @@ impl HostSpelling for Host {
         formula
             .contains("[Budget.xlsx]")
             .then(|| formula.replace("[Budget.xlsx]", "[1]"))
-    }
-
-    fn reads_live_data(&mut self, formula: &str) -> bool {
-        formula.contains("RTD(")
     }
 }
 

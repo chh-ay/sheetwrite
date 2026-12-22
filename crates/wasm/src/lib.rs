@@ -23,3 +23,4 @@ pub mod sheets;
 pub mod window;
 pub mod workbook;
 pub mod xlsx;
+pub mod xlsx_export;

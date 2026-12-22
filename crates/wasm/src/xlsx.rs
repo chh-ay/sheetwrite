@@ -22,7 +22,7 @@ fn failure(error: ImportError) -> JsError {
 }
 
 /// First row, first column, last row, last column.
-fn parse_area(area: &[u32]) -> Result<Area, JsError> {
+pub(crate) fn parse_area(area: &[u32]) -> Result<Area, JsError> {
     let cell = |row: u32, column: u32| {
         Some(CellPos {
             row: Row::new(row)?,

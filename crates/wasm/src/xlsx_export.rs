@@ -1,0 +1,491 @@
+//! A workbook into the bytes of an `.xlsx` file, a few rows at a time.
+
+use std::cell::RefCell;
+use std::io::{self, Write};
+use std::rc::Rc;
+
+use js_sys::Function;
+use sheetwrite_base::number_conversion::excel_integer;
+use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
+use sheetwrite_engine::files::xlsx::export::{
+    column_styles, ExportWarning, HostSpelling, SheetExport, SheetOptions,
+};
+use sheetwrite_xlsx::{
+    CellFormats, DateSystem, Error, ExtraPart, NewRelationship, NewSheet, NewWorkbook,
+    Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target, Visibility,
+    WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+};
+use wasm_bindgen::prelude::*;
+
+use crate::cell_store::CellStore;
+use crate::javascript::javascript_error;
+use crate::xlsx::parse_area;
+
+/// The bytes that JavaScript hasn't taken yet.
+#[derive(Clone, Debug, Default)]
+struct Output(Rc<RefCell<Vec<u8>>>);
+
+impl Write for Output {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+enum Stage {
+    Description(NewWorkbook),
+    BetweenSheets(WorkbookWriter<Output>),
+    InSheet(SheetWriter<Output>, Option<SheetExport>),
+    /// After an error, or at the end.
+    Over,
+}
+
+/// The formula speller of the page.
+struct Speller<'a> {
+    spell: Option<&'a Function>,
+    failure: Option<JsValue>,
+}
+
+impl HostSpelling for Speller<'_> {
+    fn spell(&mut self, formula: &str) -> Option<String> {
+        let answer = self
+            .spell?
+            .call1(&JsValue::UNDEFINED, &JsValue::from_str(formula));
+        match answer {
+            Ok(text) => text.as_string(),
+            Err(failure) => {
+                self.failure.get_or_insert(failure);
+                None
+            }
+        }
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "`map_err` hands the error over"
+)]
+fn failure(error: Error) -> JsValue {
+    javascript_error(error.to_string()).into()
+}
+
+fn misuse(expected: &str) -> JsValue {
+    javascript_error(format!("the export expects {expected} here")).into()
+}
+
+/// Relationships as four texts each: a name, the kind, `part`, `location` or `external`, and the
+/// target.
+fn relationships(fields: &[String]) -> Result<Vec<NewRelationship>, JsValue> {
+    let (listed, rest) = fields.as_chunks::<4>();
+    if !rest.is_empty() {
+        return Err(misuse("four texts for each relationship"));
+    }
+
+    let relationship = |[name, kind, place, target]: &[String; 4]| {
+        let address = target.clone();
+        Ok(NewRelationship {
+            name: name.clone(),
+            kind: kind.clone(),
+            target: match place.as_str() {
+                "part" => Target::Part(address),
+                "location" => Target::Location(address),
+                "external" => Target::External(address),
+                _ => return Err(misuse("a kind of target")),
+            },
+        })
+    };
+    listed.iter().map(relationship).collect()
+}
+
+/// As `XlsxImport.rowSettings` gives them.
+fn row_settings(numbers: &[f64]) -> Result<Vec<RowSettings>, JsValue> {
+    let (runs, _) = numbers.as_chunks::<6>();
+    let whole = |number: f64| u32::try_from(excel_integer(number).ok()?).ok();
+    let run = |&[first, last, height, style, level, marks]: &[f64; 6]| {
+        let settings = whole(marks)?;
+        Some(RowSettings {
+            rows: Lines::between(Axis::Row, whole(first)?, whole(last)?)?,
+            height: (height >= 0.0).then_some(RowHeight {
+                points: height,
+                is_custom: settings & 1 != 0,
+            }),
+            style: whole(style),
+            is_hidden: settings & 2 != 0,
+            outline_level: whole(level)?,
+            is_collapsed: settings & 4 != 0,
+        })
+    };
+    let parsed: Option<Vec<_>> = runs.iter().map(run).collect();
+    parsed.ok_or_else(|| misuse("rows of a sheet"))
+}
+
+/// The pieces of XML in `texts`, by position; one that is missing is empty.
+fn piece(texts: &mut [String], place: usize) -> String {
+    texts.get_mut(place).map(std::mem::take).unwrap_or_default()
+}
+
+/// An `.xlsx` file on its way out. First the workbook is described, then each sheet written in
+/// order, with other parts between them. After an error it is of no more use.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct XlsxExport {
+    stage: Stage,
+    output: Output,
+    warnings: Vec<String>,
+}
+
+#[wasm_bindgen]
+impl XlsxExport {
+    /// `formats` is the whole of `xl/styles.xml`.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(formats: String, is_from_1904: bool, recalculates_on_open: bool) -> Self {
+        let workbook = NewWorkbook {
+            cell_formats: CellFormats::Part(formats),
+            date_system: if is_from_1904 {
+                DateSystem::From1904
+            } else {
+                DateSystem::default()
+            },
+            recalculates_on_open,
+            ..NewWorkbook::default()
+        };
+        Self {
+            stage: Stage::Description(workbook),
+            output: Output::default(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Elements of `workbook.xml`: the views, more linked workbooks, names, the attributes of
+    /// `<calcPr>`, and what follows it. In them, `\u{1}name\u{1}` becomes the id of the
+    /// relationship of that name. `of_package` has the relationships of the package itself.
+    #[wasm_bindgen(js_name = setWorkbookPieces)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a WebAssembly export: a list of texts comes as a `Vec`"
+    )]
+    pub fn set_workbook_pieces(
+        &mut self,
+        mut pieces: Vec<String>,
+        relationship_fields: Vec<String>,
+        of_package: Vec<String>,
+    ) -> Result<(), JsValue> {
+        let Stage::Description(workbook) = &mut self.stage else {
+            return Err(misuse("no description"));
+        };
+
+        workbook.pieces = WorkbookPieces {
+            views: piece(&mut pieces, 0),
+            external_references: piece(&mut pieces, 1),
+            names: piece(&mut pieces, 2),
+            calculation: piece(&mut pieces, 3),
+            after_calculation: piece(&mut pieces, 4),
+            relationships: relationships(&relationship_fields)?,
+            of_package: relationships(&of_package)?,
+        };
+        Ok(())
+    }
+
+    /// Adds a sheet to the description. `visibility` is 0 for a visible sheet, 1 for a hidden one,
+    /// 2 for one that only a program can show. `used_area` is empty or an area, `rows` as
+    /// `XlsxImport.rowSettings` gives them. `pieces` has `<sheetPr>`, the elements up to `<cols>`,
+    /// those after the cells, and the content of `<extLst>`.
+    #[wasm_bindgen(js_name = addSheet)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes plain arguments, and a list of texts comes as a `Vec`"
+    )]
+    pub fn add_sheet(
+        &mut self,
+        name: String,
+        visibility: u8,
+        used_area: &[u32],
+        rows: &[f64],
+        mut pieces: Vec<String>,
+        relationship_fields: Vec<String>,
+    ) -> Result<(), JsValue> {
+        let Stage::Description(workbook) = &mut self.stage else {
+            return Err(misuse("no more sheets"));
+        };
+
+        workbook.sheets.push(NewSheet {
+            name,
+            visibility: match visibility {
+                0 => Visibility::Visible,
+                1 => Visibility::Hidden,
+                _ => Visibility::VeryHidden,
+            },
+            used_area: if used_area.is_empty() {
+                None
+            } else {
+                Some(parse_area(used_area)?)
+            },
+            rows: row_settings(rows)?,
+            pieces: SheetPieces {
+                properties: piece(&mut pieces, 0),
+                before_cells: piece(&mut pieces, 1),
+                after_cells: piece(&mut pieces, 2),
+                extensions: piece(&mut pieces, 3),
+                relationships: relationships(&relationship_fields)?,
+            },
+        });
+        Ok(())
+    }
+
+    /// Starts the next sheet with the cells of `sheet` in `store`. `formats` has three numbers for
+    /// each pair that `xlsxColumnStyles` gives: the pair and its place in the file's formats.
+    /// `merged` has four numbers for each merged area.
+    #[wasm_bindgen(js_name = startSheet)]
+    pub fn start_sheet(
+        &mut self,
+        store: &mut CellStore,
+        sheet: u32,
+        formats: &[u32],
+        merged: &[u32],
+    ) -> Result<(), JsValue> {
+        let (areas, _) = merged.as_chunks::<4>();
+        let (pairs, _) = formats.as_chunks::<3>();
+        let options = SheetOptions {
+            formats: pairs
+                .iter()
+                .map(|&[column, style, format]| ((column, style), format))
+                .collect(),
+            merged: areas
+                .iter()
+                .map(|area| parse_area(area))
+                .collect::<Result<_, JsError>>()?,
+        };
+        let export = SheetExport::new(&mut store.0, sheet, options);
+        self.open_sheet(Some(export))
+    }
+
+    /// Starts the next sheet with cells that no store has, which `cells` then writes.
+    #[wasm_bindgen(js_name = startPlainSheet)]
+    pub fn start_plain_sheet(&mut self) -> Result<(), JsValue> {
+        self.open_sheet(None)
+    }
+
+    /// Writes up to `count` more rows that have cells; false after the last one. `spell` gives a
+    /// formula's text another form, for a linked workbook or a measure, or `undefined`.
+    pub fn rows(
+        &mut self,
+        store: &CellStore,
+        count: usize,
+        spell: Option<Function>,
+    ) -> Result<bool, JsValue> {
+        let Stage::InSheet(writer, Some(export)) = &mut self.stage else {
+            return Err(misuse("a sheet of a store"));
+        };
+
+        let mut speller = Speller {
+            spell: spell.as_ref(),
+            failure: None,
+        };
+        let has_more = export
+            .rows(&store.0, writer, &mut speller, count)
+            .map_err(failure)?;
+        match speller.failure {
+            Some(thrown) => Err(thrown),
+            None => Ok(has_more),
+        }
+    }
+
+    /// Whether the store still has the values it had when the open sheet was started.
+    #[wasm_bindgen(js_name = isCurrent)]
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        match &self.stage {
+            Stage::InSheet(_, Some(export)) => export.is_current(),
+            Stage::Description(_) | Stage::BetweenSheets(_) | Stage::InSheet(..) | Stage::Over => {
+                true
+            }
+        }
+    }
+
+    /// Writes cells of a plain sheet, by row and column. `places` has four numbers for each: its
+    /// row, its column, its format in the file, and its kind, as `XlsxValues.places` has them, or 4
+    /// for a blank cell. `texts` has one for each text and error.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a WebAssembly export: a list of texts comes as a `Vec`"
+    )]
+    pub fn cells(
+        &mut self,
+        places: &[u32],
+        numbers: &[f64],
+        texts: Vec<String>,
+    ) -> Result<(), JsValue> {
+        let Stage::InSheet(writer, None) = &mut self.stage else {
+            return Err(misuse("a plain sheet"));
+        };
+
+        let (listed, _) = places.as_chunks::<4>();
+        let mut left_texts = texts.iter();
+        for (&[row, column, style, kind], &number) in listed.iter().zip(numbers) {
+            let at = Row::new(row).zip(Col::new(column));
+            let (row, col) = at.ok_or_else(|| misuse("a cell of a sheet"))?;
+            let mut text = || {
+                let next = left_texts.next();
+                next.ok_or_else(|| misuse("a text for the cell"))
+            };
+            let value = match kind {
+                0 => WrittenValue::Number(number),
+                1 => WrittenValue::Bool(number != 0.0),
+                2 => WrittenValue::TypedText(text()?),
+                3 => {
+                    let error = CellError::from_shown_text(text()?);
+                    WrittenValue::Error(error.ok_or_else(|| misuse("an error"))?)
+                }
+                _ => WrittenValue::Blank,
+            };
+            let mut cell = WrittenCell::new(CellPos { row, col }, value);
+            cell.style = style;
+            writer.write_cell(&cell).map_err(failure)?;
+        }
+
+        Ok(())
+    }
+
+    /// Ends the open sheet.
+    #[wasm_bindgen(js_name = finishSheet)]
+    pub fn finish_sheet(&mut self) -> Result<(), JsValue> {
+        let Stage::InSheet(writer, export) = self.take_stage() else {
+            return Err(misuse("an open sheet"));
+        };
+
+        if let Some(mut finished) = export {
+            for warning in finished.take_warnings() {
+                self.warnings.extend(warning_fields(warning));
+            }
+        }
+        self.stage = Stage::BetweenSheets(writer.finish().map_err(failure)?);
+        Ok(())
+    }
+
+    /// Adds a part that was made elsewhere, such as a chart. Its relationships are those of
+    /// `setWorkbookPieces`; those of `kept` have their id for a name, because the part has it
+    /// already.
+    #[wasm_bindgen(js_name = addPart)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a WebAssembly export: a list of texts comes as a `Vec`"
+    )]
+    pub fn add_part(
+        &mut self,
+        name: String,
+        content_type: String,
+        relationship_fields: Vec<String>,
+        kept: Vec<String>,
+        bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        self.start()?;
+        let Stage::BetweenSheets(workbook) = self.take_stage() else {
+            return Err(misuse("no open sheet"));
+        };
+
+        let kept_relationships = relationships(&kept)?
+            .into_iter()
+            .map(|NewRelationship { name, kind, target }| Relationship {
+                id: name,
+                kind,
+                target,
+            })
+            .collect();
+        let part = ExtraPart {
+            name,
+            content_type,
+            relationships: relationships(&relationship_fields)?,
+            kept_relationships,
+        };
+        self.stage = Stage::BetweenSheets(workbook.add_part(part, bytes).map_err(failure)?);
+        Ok(())
+    }
+
+    /// The bytes since the last call.
+    #[must_use]
+    pub fn take(&self) -> Vec<u8> {
+        self.output.0.take()
+    }
+
+    /// Four texts for each formula that wasn't written as one: `refused` or `live-data`, its cell as
+    /// `row column`, the formula, and the reason. Empty the second time.
+    #[wasm_bindgen(js_name = takeWarnings)]
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings)
+    }
+
+    /// Ends the file. Its last bytes are there for `take`.
+    pub fn finish(&mut self) -> Result<(), JsValue> {
+        self.start()?;
+        let Stage::BetweenSheets(workbook) = self.take_stage() else {
+            return Err(misuse("no open sheet"));
+        };
+        workbook.finish().map_err(failure)?;
+        Ok(())
+    }
+}
+
+impl XlsxExport {
+    fn take_stage(&mut self) -> Stage {
+        std::mem::replace(&mut self.stage, Stage::Over)
+    }
+
+    /// Ends the description, once.
+    fn start(&mut self) -> Result<(), JsValue> {
+        self.stage = match self.take_stage() {
+            Stage::Description(workbook) => {
+                let output = self.output.clone();
+                Stage::BetweenSheets(workbook.write_to(output).map_err(failure)?)
+            }
+            later => later,
+        };
+        Ok(())
+    }
+
+    fn open_sheet(&mut self, export: Option<SheetExport>) -> Result<(), JsValue> {
+        self.start()?;
+        let Stage::BetweenSheets(workbook) = self.take_stage() else {
+            return Err(misuse("no open sheet"));
+        };
+        self.stage = Stage::InSheet(workbook.start_sheet().map_err(failure)?, export);
+        Ok(())
+    }
+}
+
+fn warning_fields(warning: ExportWarning) -> [String; 4] {
+    match warning {
+        ExportWarning::RefusedFormula {
+            at: (row, column),
+            formula,
+            reason,
+        } => [
+            "refused".to_owned(),
+            format!("{row} {column}"),
+            formula,
+            reason,
+        ],
+        ExportWarning::LiveData { at: (row, column) } => [
+            "live-data".to_owned(),
+            format!("{row} {column}"),
+            String::new(),
+            String::new(),
+        ],
+    }
+}
+
+/// Each column with a style that a cell of it has, two numbers for each.
+#[wasm_bindgen(js_name = xlsxColumnStyles)]
+#[must_use]
+pub fn xlsx_column_styles(store: &CellStore, sheet: u32) -> Vec<u32> {
+    column_styles(&store.0, sheet)
+        .into_iter()
+        .flat_map(|(column, style)| [column, style])
+        .collect()
+}

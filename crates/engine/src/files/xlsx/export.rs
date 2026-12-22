@@ -10,10 +10,10 @@ use sheetwrite_xlsx::{
     ErrorReason, SheetWriter, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
 };
 
-use crate::cells::{payload_num, payload_str_id, StyledCell};
+use crate::cells::{payload_num, payload_str_id, values_revision, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_tokens::check_formula_syntax;
-use crate::formula_xlsx::FileSpelling;
+use crate::formula_xlsx::{reads_live_data, FileSpelling};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
@@ -56,15 +56,10 @@ pub struct SheetOptions {
     pub merged: Vec<Area>,
 }
 
-/// Something that a formula's file text needs from outside the store: the number of a linked
-/// workbook, or the name of a measure.
+/// What a formula's file text needs from outside the store: the number of a linked workbook, or the
+/// name of a measure. `None` when the text stays as it is.
 pub trait HostSpelling {
-    /// `None` when the text stays as it is.
     fn spell(&mut self, formula: &str) -> Option<String>;
-
-    /// Whether the formula reads live data from outside, such as `RTD`. A file from someone else
-    /// must not start that, so it is written as text.
-    fn reads_live_data(&mut self, formula: &str) -> bool;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +70,8 @@ pub enum ExportWarning {
         formula: String,
         reason: String,
     },
-    /// The formula reads live data, so its cell has its text.
+    /// The formula reads live data from outside, such as `RTD`. A file must not start that where it
+    /// is opened, so the cell has the formula's text.
     LiveData { at: CellKey },
 }
 
@@ -88,6 +84,7 @@ pub struct SheetExport {
     spelling: FileSpelling,
     always_calculated: FxHashSet<CellKey>,
     warnings: Vec<ExportWarning>,
+    values_revision: u64,
 }
 
 impl std::fmt::Debug for SheetExport {
@@ -140,7 +137,15 @@ impl SheetExport {
             spelling: FileSpelling::new(&table_names),
             always_calculated: on_sheet.map(|cell| (cell[1], cell[2])).collect(),
             warnings: Vec::new(),
+            values_revision: values_revision(),
         }
+    }
+
+    /// Whether every cell still has the value it had at the start. If not, the rows so far and the
+    /// next ones belong to two states of the workbook.
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        self.values_revision == values_revision()
     }
 
     #[must_use]
@@ -277,7 +282,7 @@ impl SheetExport {
         at: CellKey,
         formula: &str,
     ) -> Spelled {
-        if host.reads_live_data(formula) {
+        if reads_live_data(formula) {
             self.warnings.push(ExportWarning::LiveData { at });
             return Spelled::Text(formula.to_owned());
         }
