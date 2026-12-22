@@ -5,6 +5,7 @@ import {
   type Column,
   createGrid,
   type DocumentOp,
+  formatNumber,
   type Grid,
   initSheetwrite,
   parseCellLiteralInput,
@@ -20,7 +21,6 @@ import {
   prepareMergeIndex,
   resetMergeIndexResourceStatsForTest,
 } from "../../packages/core/src/canvas-paint.js";
-import { formatNumber } from "../../packages/core/src/number-texts.js";
 import type { InstrumentedVisibleWindowView } from "../../packages/core/src/store/window-reader.js";
 import type { PanePaint } from "../../packages/core/src/types/render.js";
 
