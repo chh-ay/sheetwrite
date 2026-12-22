@@ -254,6 +254,9 @@ test("a visited argument writes no comma until a picked cell fills it @fixture @
   page,
 }) => {
   await open_at_a1(page);
+  // Away from A1, whose own editor would cover the cells to drag over.
+  await page.locator(".sheetwrite-shell-namebox").fill("A4");
+  await page.locator(".sheetwrite-shell-namebox").press("Enter");
   await page.locator(".sheetwrite-shell-formula").fill("=IF(1=2,5)");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Shift+F3");
@@ -269,7 +272,7 @@ test("a visited argument writes no comma until a picked cell fills it @fixture @
   await expect(bar).toHaveValue("=IF(1=2,5)");
   await page.getByRole("button", { name: "Enter" }).click();
   await expect(panel).toBeHidden();
-  await expect_ready(page, "first", "=IF(1=2,5)");
+  await expect_ready(page, "A4", "=IF(1=2,5)");
 });
 
 test("Insert Function pressed again keeps what the panel wrote, and Cancel takes back all of it @fixture @portability", async ({
