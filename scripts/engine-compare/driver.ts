@@ -40,6 +40,7 @@ import type {
   ReadArea,
   Rect,
   Step,
+  StepOp,
   Storage,
 } from "./types.js";
 
@@ -103,6 +104,23 @@ function position(cell: { row: number; col: number }): string {
   return `${cell.row},${cell.col}`;
 }
 
+/** Edits that give no undo exactly when they were refused. */
+const REFUSABLE: ReadonlySet<StepOp> = new Set([
+  "insert",
+  "delete",
+  "moveAxis",
+  "moveCells",
+  "sort",
+  "removeSheet",
+  "renameSheet",
+  "name",
+  "removeName",
+  "table",
+  "removeTable",
+  "pivots",
+  "model",
+]);
+
 /**
  * Applies a case's steps to one store through the exported API, in the order
  * and with the batching a host uses: one mutation for each step, and undo by
@@ -123,6 +141,11 @@ export class CaseDriver {
   rebuildable = true;
   /** The revision of the last edit, which `acknowledge` reports as stored. */
   private revision = 0n;
+  /** The first edit that was refused; everything after it starts from another workbook. */
+  private refused_edit: StepOp | undefined;
+  /** Cells with a formula the engine refused or can't read, and the step that wrote it. */
+  private readonly unread_cells = new Map<string, number>();
+  private steps_applied = 0;
 
   constructor(
     private readonly module: typeof Engine,
@@ -157,6 +180,7 @@ export class CaseDriver {
 
   apply(step: Step): void {
     this.returns = [];
+    this.steps_applied += 1;
     if (step.op === "transfer") {
       this.transfer();
       return;
@@ -172,7 +196,7 @@ export class CaseDriver {
       if (undo) {
         this.undo_stack.push({ undo, redo: this.redo_of(step) });
         this.redo_stack = [];
-      }
+      } else if (REFUSABLE.has(step.op)) this.refused_edit ??= step.op;
     }
 
     this.commit();
@@ -332,8 +356,21 @@ export class CaseDriver {
       inputs.map((input, col) => ({ row: step.row + row, col: step.col + col, input, style })),
     );
 
-    if (step.how === "cells") for (const cell of cells) this.note(this.write_cell(handle, cell));
-    else {
+    for (const { row, col } of cells)
+      this.unread_cells.delete(`${step.sheet}!${cellName(row, col)}`);
+
+    if (step.how === "cells") {
+      for (const cell of cells) {
+        const { input, row, col } = cell;
+        const answer = this.write_cell(handle, cell);
+        this.note(answer);
+        const is_formula = typeof input === "object" && input !== null && "f" in input;
+
+        if (is_formula && (answer === REFUSED || this.engine.checkFormulaSyntax(input.f))) {
+          this.unread_cells.set(`${step.sheet}!${cellName(row, col)}`, this.steps_applied);
+        }
+      }
+    } else {
       const how = step.how === "page" ? "sparse" : step.how;
       this.note(this.write_block(how, handle, { row: step.row, col: step.col, rows, cols }, cells));
     }
@@ -1204,6 +1241,13 @@ export class CaseDriver {
     return `the area of ${rect.rows} by ${rect.cols} at ${index}!${cellName(rect.row, rect.col)} reaches past its sheet`;
   }
 
+  /** What an earlier step should have done and didn't. */
+  private not_done(): string | undefined {
+    if (this.refused_edit !== undefined) return `the edit ${this.refused_edit} was refused`;
+    const earlier = [...this.unread_cells].find(([, step]) => step < this.steps_applied);
+    return earlier && `the formula in ${earlier[0]} can't be read`;
+  }
+
   private has_cells(handle: number, rows: number, cols: number): boolean {
     return rows <= this.store.rowCount(handle) && cols <= this.store.colCount(handle);
   }
@@ -1217,7 +1261,14 @@ export class CaseDriver {
     const spills: Facts = {};
     readRanges(store.spillRanges(sheet.handle), sheet, spills);
     const spill = spills[`${index}!${cellName(rect.row, rect.col)}`];
-    return { values, refused, ...(spill === undefined ? {} : { spill }) };
+    const not_done = this.not_done();
+
+    return {
+      values,
+      refused,
+      ...(spill === undefined ? {} : { spill }),
+      ...(not_done === undefined ? {} : { notDone: not_done }),
+    };
   }
 
   /** Whether every cell of `sheet` is loaded, as it is in one that isn't paged. */
