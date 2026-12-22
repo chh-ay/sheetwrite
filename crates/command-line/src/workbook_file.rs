@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 use std::fs::File;
+use std::io::{Read, Seek};
 use std::path::Path;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{BlockCell, CellOffset, Problem, ProblemCode};
@@ -23,6 +24,8 @@ pub(crate) struct WorkbookFile {
     pub(crate) sheets: Vec<FileSheet>,
     /// What belongs to no sheet and is not read.
     pub(crate) skipped: Vec<Skipped>,
+    /// The names that formulas may use because the workbook defines them, in lower case.
+    pub(crate) own_names: FxHashSet<String>,
 }
 
 #[derive(Debug)]
@@ -123,8 +126,9 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let mut workbook = WorkbookReader::open(File::open(path)?, limits)?;
     let mut skipped = workbook.skipped().to_vec();
     skipped.extend(workbook.problems().map(not_kept));
-    let own_names = workbook.names().iter();
-    let name_count = own_names
+    let own_names = names_defined_by(&workbook);
+    let defined_names = workbook.names().iter();
+    let name_count = defined_names
         .filter(|defined| !defined.name.starts_with("_xlnm."))
         .count();
     skipped.extend(not_calculated("defined names", name_count));
@@ -165,7 +169,21 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         name: path.display().to_string(),
         sheets,
         skipped,
+        own_names,
     })
+}
+
+fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<String> {
+    let names = workbook.names().iter().map(|defined| &defined.name);
+    let tables = workbook.tables().iter().map(|table| &table.name);
+    // Formulas refer to a linked workbook by its number, `[1]` for the first.
+    let links = (1..=workbook.linked_workbooks().len()).map(|number| format!("[{number}]"));
+
+    names
+        .chain(tables)
+        .map(|name| name.to_lowercase())
+        .chain(links)
+        .collect()
 }
 
 /// Content that was read but that the engine doesn't get yet, so formulas with it can't be

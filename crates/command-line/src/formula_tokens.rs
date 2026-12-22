@@ -16,6 +16,13 @@ pub(crate) struct WrittenReference<'a> {
     pub(crate) area: Area,
 }
 
+#[derive(Debug)]
+pub(crate) struct BareName<'a> {
+    pub(crate) name: &'a str,
+    /// The function it is an argument of, or a part of one.
+    pub(crate) given_to: Option<&'a str>,
+}
+
 impl<'a> FormulaTokens<'a> {
     pub(crate) fn of(formula: &'a str) -> Self {
         let mut at = Utf16Position::default();
@@ -92,20 +99,42 @@ impl<'a> FormulaTokens<'a> {
             })
     }
 
-    /// The names that aren't cells, functions, sheets or variables of `LET` and `LAMBDA`.
-    pub(crate) fn defined_names(&self) -> impl Iterator<Item = &'a str> + '_ {
+    /// The names that aren't cells, calls, sheets or variables of `LET` and `LAMBDA`.
+    pub(crate) fn bare_names(&self) -> impl Iterator<Item = BareName<'a>> + '_ {
         let variables = self.variables();
         let positions = 0..self.0.len();
         positions
             .filter(|position| self.is_name(*position) && !self.is_reference(*position))
             .filter(|position| !matches!(self.at(position + 1), Some("(" | "!")))
             .filter(|position| !self.is_column_of_table(*position))
-            .filter_map(|position| self.at(position))
-            .filter(move |name| {
+            .filter_map(|position| {
+                Some(BareName {
+                    name: self.at(position)?,
+                    given_to: self.function_around(position),
+                })
+            })
+            .filter(move |BareName { name, .. }| {
                 let is_logical =
                     name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
                 !is_logical && !variables.contains(&name.to_lowercase())
             })
+    }
+
+    /// The function whose brackets are the nearest around the token.
+    fn function_around(&self, position: usize) -> Option<&'a str> {
+        let mut closed_count = 0_usize;
+        for before in (1..position).rev() {
+            match self.at(before) {
+                Some(")") => closed_count += 1,
+                Some("(") if closed_count == 0 => {
+                    return self.is_name(before - 1).then(|| self.at(before - 1))?;
+                }
+                Some("(") => closed_count -= 1,
+                _ => {}
+            }
+        }
+
+        None
     }
 
     /// In lower case. A variable called as a function is one too.

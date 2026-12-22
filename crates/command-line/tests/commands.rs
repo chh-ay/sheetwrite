@@ -290,6 +290,55 @@ fn recalc_calculates_beside_hidden_rows_that_no_formula_asks_about() {
 }
 
 #[test]
+fn recalc_takes_a_function_by_its_name_only_where_the_engine_does() {
+    for (formula, exit_code) in [
+        ("_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM,0,0)", 0),
+        ("_xlfn.BYROW(A1:B2,_xleta.SUM)", 4),
+    ] {
+        let path = one_sheet(
+            &format!("function-by-name-{exit_code}.xlsx"),
+            &format!(
+                "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>2</v></c>\
+                 <c r=\"D1\"><f t=\"array\" ref=\"D1:E2\">{formula}</f><v>1</v></c></row>\
+                 <row r=\"2\"><c r=\"A2\"><v>3</v></c><c r=\"B2\"><v>4</v></c></row>"
+            ),
+        );
+
+        assert_eq!(run(&["recalc", &path]).exit_code, exit_code, "{formula}");
+    }
+}
+
+#[test]
+fn a_name_of_the_workbook_is_not_called_unknown() {
+    let path = write_workbook(&Written {
+        file_name: "own-name.xlsx",
+        after_sheets:
+            "<definedNames><definedName name=\"Rate\">Data!$A$1</definedName></definedNames>",
+        sheets: &[(
+            "Data",
+            "<sheetData><row r=\"1\"><c r=\"B1\"><f>RATE*2+Tax</f><v>2</v></c></row></sheetData>",
+        )],
+        table: None,
+    });
+
+    let (_, report) = run_for_json(&["recalc", path.to_str().unwrap()]);
+
+    let messages: Vec<&str> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| problem["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "The results may depend on defined names, which this program can't read yet.",
+            "This program doesn't know Tax, which a formula uses.",
+        ]
+    );
+}
+
+#[test]
 fn recalc_refuses_a_chain_of_formulas_that_is_too_long_for_the_engine() {
     // The first row reads the second and so on, so no formula finds its input finished.
     let rows: String = (1..300)

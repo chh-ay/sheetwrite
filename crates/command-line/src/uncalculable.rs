@@ -15,10 +15,13 @@ use crate::workbook_file::WorkbookFile;
 const ANSWERED_BY_CELL: [&str; 5] = ["address", "col", "contents", "row", "type"];
 const ANSWERED_BY_INFO: [&str; 2] = ["numfile", "recalc"];
 
+/// The engine takes a function by its name alone, as in `GROUPBY(A1:A9,B1:B9,SUM)`, only here.
+const TAKING_FUNCTION_NAMES: [&str; 2] = ["GROUPBY", "PIVOTBY"];
+
 /// One problem for each reason, at the first formula it concerns. Empty when every formula can be
 /// calculated.
 pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> {
-    let mut formulas = FormulaReasons::new();
+    let mut formulas = FormulaReasons::new(&workbook.own_names);
     for sheet in &workbook.sheets {
         for (at, formula) in sheet.formulas() {
             formulas.check(formula, || {
@@ -33,8 +36,11 @@ pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> 
 }
 
 /// What the formulas themselves say.
-struct FormulaReasons {
+struct FormulaReasons<'a> {
     known_functions: FxHashSet<String>,
+    /// Those that the workbook defines. Whether it can be calculated with them is said once for the
+    /// workbook, not for each name.
+    own_names: &'a FxHashSet<String>,
     /// In capitals.
     called_functions: FxHashSet<String>,
     found: Vec<FoundReason>,
@@ -47,10 +53,11 @@ struct FoundReason {
     count: u32,
 }
 
-impl FormulaReasons {
-    fn new() -> Self {
+impl<'a> FormulaReasons<'a> {
+    fn new(own_names: &'a FxHashSet<String>) -> Self {
         Self {
             known_functions: function_names().into_iter().collect(),
+            own_names,
             called_functions: FxHashSet::default(),
             found: Vec::new(),
             places: FxHashMap::default(),
@@ -65,20 +72,33 @@ impl FormulaReasons {
         }
 
         let tokens = FormulaTokens::of(formula);
-        let mut unknown: Vec<&str> = Vec::new();
-        for name in tokens.calls() {
-            let function = name.to_uppercase();
-            let is_known = self.known_functions.contains(&function)
-                || tokens.variables().contains(&name.to_lowercase());
-            if !is_known {
-                unknown.push(name);
+        let variables = tokens.variables();
+        for bare in tokens.bare_names() {
+            let is_function = self.known_functions.contains(&bare.name.to_uppercase());
+            let is_taken = bare.given_to.is_some_and(|function| {
+                let mut taking = TAKING_FUNCTION_NAMES.iter();
+                taking.any(|known| known.eq_ignore_ascii_case(function))
+            });
+            if is_function && !is_taken && !self.own_names.contains(&bare.name.to_lowercase()) {
+                let message = format!(
+                    "This program can't calculate yet with {} given by its name alone.",
+                    bare.name
+                );
+                self.add(ProblemCode::NotCalculated, message, location());
             }
-
-            self.called_functions.insert(function);
         }
 
-        unknown.extend(tokens.defined_names());
-        for name in unknown {
+        let bare_names = tokens.bare_names().map(|bare| bare.name);
+        for name in tokens.calls().chain(bare_names) {
+            let function = name.to_uppercase();
+            let is_function = self.known_functions.contains(&function);
+            self.called_functions.insert(function);
+
+            let own_name = name.to_lowercase();
+            if is_function || variables.contains(&own_name) || self.own_names.contains(&own_name) {
+                continue;
+            }
+
             let message = format!("This program doesn't know {name}, which a formula uses.");
             self.add(ProblemCode::UnknownName, message, location());
         }

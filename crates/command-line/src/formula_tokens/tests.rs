@@ -22,7 +22,23 @@ fn a_formula_says_which_functions_and_names_it_needs() {
         let joined = |texts: Vec<&str>| texts.join(" ");
 
         assert_eq!(joined(tokens.calls().collect()), calls, "{formula}");
-        assert_eq!(joined(tokens.defined_names().collect()), names, "{formula}");
+        let bare_names = tokens.bare_names().map(|bare| bare.name);
+        assert_eq!(joined(bare_names.collect()), names, "{formula}");
+    }
+}
+
+#[test]
+fn a_bare_name_knows_the_function_it_is_given_to() {
+    for (formula, function) in [
+        ("=BYROW(A1:B2,SUM)", Some("BYROW")),
+        ("=GROUPBY(ABS(A1:A2),(B1:B2),SUM)", Some("GROUPBY")),
+        ("=ABS(1)+(Rate)", None),
+        ("=Rate", None),
+    ] {
+        let tokens = FormulaTokens::of(formula);
+        let found: Vec<_> = tokens.bare_names().map(|bare| bare.given_to).collect();
+
+        assert_eq!(found, [function], "{formula}");
     }
 }
 

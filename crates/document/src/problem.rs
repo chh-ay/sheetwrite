@@ -73,7 +73,9 @@ impl ProblemCode {
             Self::SheetNotFound => "Use the name of a sheet in the workbook.",
             Self::TooManyCells => "Ask for fewer cells.",
             Self::NotCalculated => "Recalculate the workbook in Excel.",
-            Self::FormulaSyntax => "Correct the formula in Excel.",
+            Self::FormulaSyntax => {
+                "Correct the formula. If Excel accepts it, recalculate the workbook there."
+            }
             Self::UnknownName => {
                 "Check the spelling. If it is a macro or an add-in, recalculate the workbook in Excel."
             }
