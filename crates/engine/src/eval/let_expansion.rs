@@ -1,11 +1,15 @@
 //! LET expansion: a LET call written out as one expression tree whose
 //! binding uses carry the slot their value is kept in.
 
-use crate::calc::{Ast, Func};
-use crate::types::{FormulaError, FormulaResult};
+use crate::calc::{ArrayLiteral, Ast, Func};
+use crate::convert::u32_from_usize;
+use crate::store::CellStore;
+use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis;
-use super::{LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
+use super::lift::literal;
+use super::matrix::EvalMatrix;
+use super::{EvalAt, EvalPass, LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
 
 /// One LET binding in scope during an expansion.
 #[derive(Clone, Copy)]
@@ -29,8 +33,9 @@ struct LetExpansion<'a> {
 
 pub(super) struct ExpandedLet {
     /// The tree, where every binding use carries the slot its value is kept in.
-    pub(super) ast: Ast,
-    pub(super) slots: u32,
+    ast: Ast,
+    slots: u32,
+    nodes: usize,
 }
 
 pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
@@ -39,7 +44,93 @@ pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
     Ok(ExpandedLet {
         ast,
         slots: expansion.next_slot,
+        nodes: expansion.nodes,
     })
+}
+
+impl CellStore {
+    /// Runs `evaluate` on a LET written out as one tree, with its slots open.
+    #[inline(never)]
+    pub(super) fn with_expanded_let<T>(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        evaluate: impl FnOnce(Ast, &mut EvalPass<'_>) -> T,
+    ) -> FormulaResult<T> {
+        let expanded = self.expand_let(arguments, at, pass)?;
+        let enclosing = pass.results.let_frame_mut().open_expanded(expanded.slots);
+        let result = evaluate(expanded.ast, pass);
+        pass.results.let_frame_mut().close_expanded(enclosing);
+        Ok(result)
+    }
+
+    /// The LET with `arguments` written out as one tree. Each use of a name
+    /// copies its expression, so names that use earlier names twice grow the
+    /// tree without limit; a LET too large for that has its large bindings
+    /// calculated first, and their values written instead.
+    fn expand_let(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<ExpandedLet> {
+        match expand_let_ast(arguments) {
+            Err(FormulaError::Num) => {
+                expand_let_ast(&self.calculate_large_bindings(arguments, at, pass)?)
+            }
+            expanded => expanded,
+        }
+    }
+
+    fn calculate_large_bindings(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Vec<Ast>> {
+        let (result, bindings) = arguments.split_last().ok_or(FormulaError::Value)?;
+        let mut calculated = Vec::with_capacity(arguments.len());
+        for [name, expression] in bindings.as_chunks::<2>().0 {
+            let value = self.large_binding_value(&calculated, expression, at, pass)?;
+            calculated.push(name.clone());
+            calculated.push(value.unwrap_or_else(|| expression.clone()));
+        }
+        calculated.push(result.clone());
+        Ok(calculated)
+    }
+
+    /// The value of a binding after the bindings `earlier`; `None` when it can
+    /// stay an expression: a small one, which may be a reference, or a LAMBDA.
+    fn large_binding_value(
+        &self,
+        earlier: &[Ast],
+        expression: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Option<Ast>> {
+        const LARGE_BINDING_NODES: usize = LET_EXPANDED_NODE_LIMIT.div_euclid(LET_BINDING_LIMIT);
+        if earlier.is_empty() {
+            return Ok(None);
+        }
+        let mut arguments = earlier.to_vec();
+        arguments.push(expression.clone());
+        let expanded = expand_let_ast(&arguments)?;
+        if expanded.nodes <= LARGE_BINDING_NODES || matches!(expanded.ast, Ast::Lambda(_)) {
+            return Ok(None);
+        }
+        let call = Ast::call(Func::Let, arguments.into());
+        Ok(Some(
+            match self.eval_array::<EvalMatrix>(&call, at.sheet, pass, at.depth) {
+                Some(Ok(mut matrix)) => Ast::Array(Box::new(ArrayLiteral {
+                    columns: u32_from_usize(matrix.columns),
+                    values: std::mem::take(&mut matrix.values).into(),
+                })),
+                Some(Err(error)) => literal(&Value::Error(error)),
+                None => literal(&self.eval_ast(&call, at.sheet, pass, at.depth)),
+            },
+        ))
+    }
 }
 
 /// Expands every LET reachable from `ast`, for the analysis passes that read
@@ -187,6 +278,7 @@ impl<'a> LetExpansion<'a> {
             let expression = self.expand_binding(binding, lambdas)?;
             return Ok(Ast::LetSlot {
                 slot: binding.slot,
+                lambdas: lambdas - binding.bound_in,
                 expression: Box::new(expression),
             });
         }
@@ -267,12 +359,22 @@ impl<'a> LetExpansion<'a> {
     }
 }
 
-/// Makes the parameter uses in `ast` that reach outside it reach `by`
-/// LAMBDAs further out, for a copy placed under `by` more LAMBDAs.
+/// Makes the parameters and LET names in `ast` that are bound outside it reach
+/// `by` LAMBDAs further out, for a copy placed under `by` more LAMBDAs.
 fn shift_parameters(ast: &mut Ast, by: u16) {
     fn shift(ast: &mut Ast, by: u16, inside: u16) {
         match ast {
             Ast::Parameter { depth, .. } if *depth >= inside => *depth += by,
+            Ast::LetSlot {
+                lambdas,
+                expression,
+                ..
+            } => {
+                if *lambdas >= inside {
+                    *lambdas += by;
+                }
+                shift(expression, by, inside);
+            }
             Ast::Lambda(definition) => {
                 shift(&mut std::rc::Rc::make_mut(definition).body, by, inside + 1);
             }
@@ -302,7 +404,6 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
-            | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array(_) => {
                 ast.fold_children_mut(&mut |child| {

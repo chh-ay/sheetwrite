@@ -1171,6 +1171,29 @@ impl FormulaResults {
         self.scratch.as_deref().map(|scratch| &scratch.let_frame)
     }
 
+    /// Where the slots of the expanded LET being evaluated start.
+    pub(crate) fn let_base(&self) -> usize {
+        self.let_frame()
+            .map_or(0, crate::eval::LetFrame::expanded_base)
+    }
+
+    /// The call that binds a LET name used `lambdas` LAMBDAs inside its LET.
+    pub(crate) fn let_owner(&self, lambdas: u16) -> crate::eval::CallId {
+        self.call_frame()
+            .map(|calls| calls.enclosing_call(lambdas))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn kept_let_binding_mut(
+        &mut self,
+        slot: u32,
+        owner: crate::eval::CallId,
+    ) -> Option<&mut crate::eval::KeptBinding> {
+        let scratch = self.scratch.as_deref_mut()?;
+        let is_running = |call| scratch.call_frame.is_running(call);
+        scratch.let_frame.kept_mut(slot, owner, is_running)
+    }
+
     /// The LET slot frame of this pass to update, once a LET has created it.
     pub(crate) fn existing_let_frame_mut(&mut self) -> Option<&mut crate::eval::LetFrame> {
         self.scratch

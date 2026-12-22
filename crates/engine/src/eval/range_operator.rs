@@ -20,7 +20,7 @@ use super::matrix::{intersection_range, range_from_ast};
 use super::place::current_formula_origin;
 use super::range_view::RangeView;
 use super::reference::is_runtime_reference;
-use super::{expand_let_ast, range_union, sheet_envelopes, EvalAt, EvalPass, ExpandedLet};
+use super::{range_union, sheet_envelopes, EvalAt, EvalPass};
 
 /// The smallest range around `reads`, the reads of a range operator's
 /// operands, on each sheet they touch: a formula with the operator depends
@@ -143,13 +143,9 @@ impl CellStore {
                     intersected_cell(range, current_formula_origin()).ok_or(FormulaError::Value)?;
                 Ok(CellRange::new(range.sheet, row, column, row, column))
             }
-            Func::Let => {
-                let ExpandedLet { ast, slots } = expand_let_ast(arguments)?;
-                let enclosing = pass.results.let_frame_mut().open_expanded(slots);
-                let reference = self.operand_reference(&ast, at.deeper(), pass);
-                pass.results.let_frame_mut().close_expanded(enclosing);
-                reference
-            }
+            Func::Let => self.with_expanded_let(arguments, at.deeper(), pass, |tree, pass| {
+                self.operand_reference(&tree, at.deeper(), pass)
+            })?,
             Func::Index => self.index_reference(arguments, at, pass),
             Func::XLookup => self.xlookup_reference(arguments, at, pass),
             branching => match self.returned_argument(branching, arguments, at, pass) {
