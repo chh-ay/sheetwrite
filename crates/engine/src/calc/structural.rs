@@ -222,7 +222,6 @@ fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
         | Ast::Array { .. } => {
             return ast.fold_children_mut(&mut |child| rewrite_axis(child, edit))
         }
-        #[cfg(feature = "analysis")]
         Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
             return ast.fold_children_mut(&mut |child| rewrite_axis(child, edit))
         }

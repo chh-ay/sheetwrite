@@ -4,37 +4,6 @@
 use super::*;
 use crate::convert::u32_from_usize;
 
-/// Joined text, its UTF-16 lengths and the cells it must produce.
-#[cfg(not(feature = "analysis"))]
-type SavedTextCase<'a> = (&'a str, &'a [u32], &'a [&'a str]);
-
-#[cfg(not(feature = "analysis"))]
-#[test]
-fn saved_pivot_text_survives_hostile_utf16_lengths() {
-    let cases: &[SavedTextCase<'_>] = &[
-        ("abc", &[2, 5, 3], &["ab", "c", ""]),
-        ("abcdef", &[2, 1], &["ab", "c"]),
-        ("𝄞x", &[1, 1], &["𝄞", "x"]),
-        ("é漢z", &[1, 1, 1], &["é", "漢", "z"]),
-    ];
-    for &(text, lengths, expected) in cases {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(1, expected.len());
-        assert!(store.set_saved_pivots(
-            sheet,
-            &[0, 0, u32_from_usize(expected.len()), 1],
-            &vec![KIND_STRING; expected.len()],
-            &vec![0.0; expected.len()],
-            text.into(),
-            lengths,
-        ));
-        store.recompute(sheet);
-        for (row, value) in expected.iter().enumerate() {
-            assert_eq!(string(&store, sheet, row, 0).as_deref(), Some(*value));
-        }
-    }
-}
-
 /// A 2x3 sheet with 5 in A1, `=A1+1` in A2 and `tail` in B3, styled 11,
 /// 12 and 13; recomputed.
 fn snapshot_store() -> (CellStore, u32) {

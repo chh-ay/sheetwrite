@@ -160,13 +160,16 @@ impl Function {
     }
 }
 
+/// A chain of one operator level (`1+2-3`) is one flat node: as a nested tree
+/// it would be as deep as the chain is long, and walking it would overflow
+/// the engine's stack.
 pub(super) enum Expr {
-    Or(Box<Self>, Box<Self>),
-    And(Box<Self>, Box<Self>),
-    Compare(Compare, Box<Self>, Box<Self>),
-    Arithmetic(Arithmetic, Box<Self>, Box<Self>),
+    Or(Vec<Self>),
+    And(Vec<Self>),
+    Compare(Box<Self>, Vec<(Compare, Self)>),
+    Arithmetic(Box<Self>, Vec<(Arithmetic, Self)>),
     Negate(Box<Self>),
-    Union(Box<Self>, Box<Self>),
+    Union(Vec<Self>),
     Literal(Box<str>),
     Number(f64),
     Call(Function, Vec<Self>),
@@ -406,20 +409,38 @@ impl<'a> Parser<'a> {
         expression
     }
 
-    fn or_expr(&mut self) -> Parsed<Expr> {
-        let mut left = self.and_expr()?;
-        while self.eat(Token::Operator("or")) {
-            left = Expr::Or(Box::new(left), Box::new(self.and_expr()?));
+    /// Operands joined by `operator`, as `join` makes them one expression; a
+    /// single operand stands for itself.
+    ///
+    /// The parameters are generic, not `fn` pointers: a pointer's target is in
+    /// the function table, which would put the parser in the primary module.
+    fn joined(
+        &mut self,
+        operator: Token<'_>,
+        operand: impl Fn(&mut Self) -> Parsed<Expr>,
+        join: impl FnOnce(Vec<Expr>) -> Expr,
+    ) -> Parsed<Expr> {
+        let first = operand(self)?;
+        if self.peek() != Some(operator) {
+            return Ok(first);
         }
-        Ok(left)
+        let mut operands = vec![first];
+        while self.eat(operator) {
+            operands.push(operand(self)?);
+        }
+        Ok(join(operands))
+    }
+
+    fn or_expr(&mut self) -> Parsed<Expr> {
+        self.joined(Token::Operator("or"), Self::and_expr, Expr::Or)
     }
 
     fn and_expr(&mut self) -> Parsed<Expr> {
-        let mut left = self.compare_expr(true)?;
-        while self.eat(Token::Operator("and")) {
-            left = Expr::And(Box::new(left), Box::new(self.compare_expr(true)?));
-        }
-        Ok(left)
+        self.joined(
+            Token::Operator("and"),
+            |parser| parser.compare_expr(true),
+            Expr::And,
+        )
     }
 
     /// An equality expression, or with `equality` false a relational one.
@@ -431,47 +452,58 @@ impl<'a> Parser<'a> {
                 parser.additive_expr()
             }
         };
-        let mut left = operand(self)?;
+        let first = operand(self)?;
+        let mut rest = Vec::new();
         while let Some(Token::Compare(compare)) = self.peek() {
             let is_equality = matches!(compare, Compare::Equal | Compare::NotEqual);
             if is_equality != equality {
                 break;
             }
             self.next += 1;
-            left = Expr::Compare(compare, Box::new(left), Box::new(operand(self)?));
+            rest.push((compare, operand(self)?));
         }
-        Ok(left)
+        Ok(if rest.is_empty() {
+            first
+        } else {
+            Expr::Compare(Box::new(first), rest)
+        })
+    }
+
+    /// Operands joined by the operators `operation` knows, which apply from
+    /// left to right.
+    fn calculated(
+        &mut self,
+        operand: impl Fn(&mut Self) -> Parsed<Expr>,
+        operation: impl Fn(Option<Token<'_>>) -> Option<Arithmetic>,
+    ) -> Parsed<Expr> {
+        let first = operand(self)?;
+        let mut rest = Vec::new();
+        while let Some(found) = operation(self.peek()) {
+            self.next += 1;
+            rest.push((found, operand(self)?));
+        }
+        Ok(if rest.is_empty() {
+            first
+        } else {
+            Expr::Arithmetic(Box::new(first), rest)
+        })
     }
 
     fn additive_expr(&mut self) -> Parsed<Expr> {
-        let mut left = self.multiplicative_expr()?;
-        loop {
-            let operation = match self.peek() {
-                Some(Token::Plus) => Arithmetic::Add,
-                Some(Token::Minus) => Arithmetic::Subtract,
-                _ => return Ok(left),
-            };
-            self.next += 1;
-            left = Expr::Arithmetic(
-                operation,
-                Box::new(left),
-                Box::new(self.multiplicative_expr()?),
-            );
-        }
+        self.calculated(Self::multiplicative_expr, |token| match token {
+            Some(Token::Plus) => Some(Arithmetic::Add),
+            Some(Token::Minus) => Some(Arithmetic::Subtract),
+            _ => None,
+        })
     }
 
     fn multiplicative_expr(&mut self) -> Parsed<Expr> {
-        let mut left = self.unary_expr()?;
-        loop {
-            let operation = match self.peek() {
-                Some(Token::Multiply) => Arithmetic::Multiply,
-                Some(Token::Operator("div")) => Arithmetic::Divide,
-                Some(Token::Operator("mod")) => Arithmetic::Modulo,
-                _ => return Ok(left),
-            };
-            self.next += 1;
-            left = Expr::Arithmetic(operation, Box::new(left), Box::new(self.unary_expr()?));
-        }
+        self.calculated(Self::unary_expr, |token| match token {
+            Some(Token::Multiply) => Some(Arithmetic::Multiply),
+            Some(Token::Operator("div")) => Some(Arithmetic::Divide),
+            Some(Token::Operator("mod")) => Some(Arithmetic::Modulo),
+            _ => None,
+        })
     }
 
     fn unary_expr(&mut self) -> Parsed<Expr> {
@@ -484,11 +516,7 @@ impl<'a> Parser<'a> {
             self.depth -= 1;
             return Ok(Expr::Negate(Box::new(operand?)));
         }
-        let mut left = self.path_expr()?;
-        while self.eat(Token::Pipe) {
-            left = Expr::Union(Box::new(left), Box::new(self.path_expr()?));
-        }
-        Ok(left)
+        self.joined(Token::Pipe, Self::path_expr, Expr::Union)
     }
 
     fn path_expr(&mut self) -> Parsed<Expr> {

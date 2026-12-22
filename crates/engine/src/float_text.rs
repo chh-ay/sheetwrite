@@ -1,12 +1,7 @@
 //! Decimal digits of a double without the float formatting of `core::fmt`.
 //!
-//! The engine needs these decimal views of a number: its leading digits
-//! rounded to a fixed count (Excel's 15 significant digits), the shortest
-//! digits that read back as the same double (formula text and search), and,
-//! in the full engine, a fixed number of decimals (BAHTTEXT). Each gives
-//! exactly what `format!("{:.14e}")`, `f64::to_string` and
-//! `format!("{:.2}")` give, without linking the Grisu and Dragon code that
-//! `core` uses for them.
+//! Gives exactly what `format!("{:.14e}")`, `f64::to_string` and
+//! `format!("{:.2}")` give, without linking `core`'s Grisu and Dragon code.
 //!
 //! Every result comes from exact integer arithmetic: the number is
 //! `mantissa × 2^binary_exponent`, and scaling it by `10^places` gives an
@@ -51,12 +46,9 @@ const QUOTIENT_BITS: u32 = 64;
 const SHORT_TEXT_CAPACITY: usize = 32;
 /// The most decimals `fixed_text` writes: a number with a fraction is below
 /// 2^52, so its scaled digits stay below 2^64.
-#[cfg(feature = "analysis")]
 const MAX_FIXED_PLACES: u32 = 3;
 /// Whole numbers below this convert to `u64` exactly.
-#[cfg(feature = "analysis")]
 const U64_LIMIT: f64 = u64::MAX as f64;
-#[cfg(feature = "analysis")]
 const U64_DIGITS: usize = u64::MAX.ilog10() as usize + 1;
 
 /// The leading decimal digits of a positive number.
@@ -212,7 +204,6 @@ fn rounds_up(half: Ordering, digits: u64) -> bool {
 /// `number` (finite, not negative) with `places` decimals, at most
 /// `MAX_FIXED_PLACES`, rounded half to even on the exact binary value: the
 /// text `format!("{number:.places$}")` writes.
-#[cfg(feature = "analysis")]
 pub(crate) fn fixed_text(number: f64, places: u32) -> String {
     debug_assert!(places <= MAX_FIXED_PLACES, "{places} decimal places");
     let place_count = places as usize;
@@ -248,7 +239,6 @@ pub(crate) fn fixed_text(number: f64, places: u32) -> String {
 }
 
 /// The decimal digits of a whole number (finite, not negative).
-#[cfg(feature = "analysis")]
 fn push_integer(number: f64, text: &mut String) {
     if number < U64_LIMIT {
         let mut buffer = [0; U64_DIGITS];
@@ -268,7 +258,6 @@ fn push_integer(number: f64, text: &mut String) {
     push_ascii(text, &digits);
 }
 
-#[cfg(feature = "analysis")]
 fn push_ascii(text: &mut String, digits: &[u8]) {
     text.extend(digits.iter().map(|&digit| char::from(digit)));
 }
@@ -808,13 +797,11 @@ impl Big {
             .cmp(other.limbs[..length].iter().rev())
     }
 
-    #[cfg(feature = "analysis")]
     fn is_zero(&self) -> bool {
         self.limbs[..self.len].iter().all(|&limb| limb == 0)
     }
 
     /// Divides by `divisor` and returns the remainder.
-    #[cfg(feature = "analysis")]
     fn div_small(&mut self, divisor: u32) -> u32 {
         let wide_divisor = u64::from(divisor);
         let mut remainder = 0;
@@ -827,6 +814,6 @@ impl Big {
     }
 }
 
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 #[path = "float_text_tests.rs"]
 mod tests;

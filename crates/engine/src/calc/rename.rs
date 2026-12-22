@@ -53,7 +53,6 @@ pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: SheetHandle, name: &str) 
         | Ast::Array { .. } => {
             ast.fold_children_mut(&mut |child| rename_sheet_refs(child, handle, name))
         }
-        #[cfg(feature = "analysis")]
         Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
             ast.fold_children_mut(&mut |child| rename_sheet_refs(child, handle, name))
         }
