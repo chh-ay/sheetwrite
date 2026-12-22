@@ -6,12 +6,14 @@ use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::repeats::first_repeat;
+use crate::text_rules;
 
 /// Names that differ only in case are the same name.
 pub(super) fn folded(name: &str) -> Cow<'_, str> {
-    Cow::Owned(name.to_lowercase())
+    Cow::Owned(text_rules::folded(name))
 }
 
+#[derive(Clone)]
 pub(super) struct NamedObject<'o> {
     /// The name is its own in this table; without one, among all in the list.
     pub(super) table_id: Option<&'o ObjectId>,
