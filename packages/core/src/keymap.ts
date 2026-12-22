@@ -65,6 +65,12 @@ export const DEFAULT_BINDINGS: Readonly<Record<KeyboardAction, readonly KeyShort
   unhideRows: ["Mod+Shift+9"],
   hideColumns: ["Mod+0"],
   unhideColumns: ["Mod+Shift+0"],
+  // Word's keys for moving a paragraph or a table row; Excel has none. Excel
+  // groups columns with Alt+Shift+Right, so moving them starts without a key.
+  moveRowUp: ["Alt+Shift+ArrowUp"],
+  moveRowDown: ["Alt+Shift+ArrowDown"],
+  moveColumnLeft: [],
+  moveColumnRight: [],
   // Ctrl++ inserts: Ctrl+Shift+= on a US keyboard, the keypad + or a + key of its own.
   // Ctrl+- (or the keypad -) deletes.
   insertCells: ["Mod+Shift+=", { key: "+", mod: true }],

@@ -987,6 +987,68 @@
   white-space: pre;
 }
 
+/* The move grip (src/move-grips.ts): two rows of three dots along the header of
+   the selected rows or columns, and the line where a drag lands them. Touch
+   screens have the Move commands, so a tap there still selects. */
+.sheetwrite-move-grip {
+  --sheetwrite-dot-pitch: calc(4 * var(--sheetwrite-hairline));
+  position: absolute;
+  z-index: var(--sheetwrite-z-editor);
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(
+      circle,
+      var(--sheetwrite-header-fg) var(--sheetwrite-hairline),
+      transparent calc(1.5 * var(--sheetwrite-hairline))
+    )
+    center / var(--sheetwrite-dot-pitch) var(--sheetwrite-dot-pitch) content-box;
+}
+
+.sheetwrite-move-grip[data-axis="rows"] {
+  box-sizing: border-box;
+  width: 10px;
+  height: 16px;
+  padding: 2px 1px;
+}
+
+.sheetwrite-move-grip[data-axis="columns"] {
+  box-sizing: border-box;
+  width: 16px;
+  height: 10px;
+  padding: 1px 2px;
+}
+
+.sheetwrite-move-grip[hidden],
+.sheetwrite-move-line[hidden] {
+  display: none;
+}
+
+.sheetwrite-move-grip[data-active] {
+  cursor: grabbing;
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-move-grip {
+    display: none;
+  }
+}
+
+.sheetwrite-move-line {
+  position: absolute;
+  z-index: var(--sheetwrite-z-editor);
+  pointer-events: none;
+}
+
+.sheetwrite-move-line[data-axis="rows"] {
+  margin-top: calc(var(--sheetwrite-focus-width) / -2);
+  border-top: var(--sheetwrite-focus-width) solid var(--sheetwrite-color-accent);
+}
+
+.sheetwrite-move-line[data-axis="columns"] {
+  margin-inline-start: calc(var(--sheetwrite-focus-width) / -2);
+  border-inline-start: var(--sheetwrite-focus-width) solid var(--sheetwrite-color-accent);
+}
+
 .sheetwrite-dom-cell-bounds > * {
   box-sizing: border-box;
   width: 100%;

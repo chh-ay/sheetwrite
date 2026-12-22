@@ -1305,6 +1305,9 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m16.5 15.5 5 5m0-5-5 5",
       ],
     ],
+    // Move Columns Left and Right: Move Up and Move Down, for a column.
+    ["moveLeft", [tint(frame(9, 3, 6, 10)), frame(9, 3, 6, 10), "M19 18H5m3-3-3 3 3 3"]],
+    ["moveRight", [tint(frame(9, 3, 6, 10)), frame(9, 3, 6, 10), "M5 18h14m-3-3 3 3-3 3"]],
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between

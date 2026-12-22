@@ -69,6 +69,12 @@ export const BUILT_IN_COMMANDS: Readonly<Record<BuiltInCommandName, BuiltInComma
     run: (actions) => actions.insertRowBelow(),
   },
   deleteRow: { label: "Delete Sheet Rows", icon: "delete", run: (actions) => actions.deleteRow() },
+  moveRowUp: { label: "Move Rows Up", icon: "moveUp", run: (actions) => actions.moveRowUp() },
+  moveRowDown: {
+    label: "Move Rows Down",
+    icon: "moveDown",
+    run: (actions) => actions.moveRowDown(),
+  },
   hideRow: { label: "Hide Rows", icon: "hideRows", run: (actions) => actions.hideRows() },
   showAllRows: { label: "Unhide Rows", icon: "unhideRows", run: (actions) => actions.showRows() },
   autoFitRow: {
@@ -90,6 +96,16 @@ export const BUILT_IN_COMMANDS: Readonly<Record<BuiltInCommandName, BuiltInComma
     label: "Delete Sheet Columns",
     icon: "deleteColumns",
     run: (actions) => actions.deleteColumn(),
+  },
+  moveColumnLeft: {
+    label: "Move Columns Left",
+    icon: "moveLeft",
+    run: (actions) => actions.moveColumnLeft(),
+  },
+  moveColumnRight: {
+    label: "Move Columns Right",
+    icon: "moveRight",
+    run: (actions) => actions.moveColumnRight(),
   },
   hideColumn: {
     label: "Hide Columns",

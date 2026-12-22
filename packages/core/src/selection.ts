@@ -289,6 +289,25 @@ export class SelectionModel {
     return null;
   }
 
+  /** The selected rectangle when there is just one; null with none or several. */
+  get onlyRect(): SelRect | null {
+    return this.regions.length === 1 ? (this.regions[0]?.rect ?? null) : null;
+  }
+
+  /** Move the only selected rectangle, with its active cell, as its cells moved. */
+  shift(rows: number, columns: number): void {
+    const region = this.regions[0];
+    if (region === undefined || this.regions.length > 1) return;
+
+    const { r0, c0, r1, c1 } = region.rect;
+    region.rect = { r0: r0 + rows, c0: c0 + columns, r1: r1 + rows, c1: c1 + columns };
+    const moved = (cell: CellRef | null): CellRef | null =>
+      cell && { row: cell.row + rows, col: cell.col + columns };
+    this.anchor = moved(this.anchor);
+    this.focus = moved(this.focus);
+    this.revision += 1;
+  }
+
   forEachRect(cb: (rect: SelRect) => void): void {
     for (const region of this.regions) cb(region.rect);
   }

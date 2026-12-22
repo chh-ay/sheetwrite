@@ -199,6 +199,8 @@ export const ICON_NAMES = [
   "bringToFront",
   "sendToBack",
   "deletePicture",
+  "moveLeft",
+  "moveRight",
   "pasteVisibleRows",
   "pivotTableOptions",
   "clearPivot",
