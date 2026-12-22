@@ -59,7 +59,6 @@ import { cloneQuery, findQuery } from "./saved-query.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
-import { tablesBeforeMoveBack } from "./store/undo-record.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import {
   type GridTransactionAdmissionDecision,
@@ -597,7 +596,6 @@ export class DocumentController {
 
       case "moveRows":
         return [
-          ...tablesBeforeMoveBack(this.sheet_by_id(patch.sheet)?.tables ?? [], patch),
           {
             op: "moveRows",
             sheet: patch.sheet,

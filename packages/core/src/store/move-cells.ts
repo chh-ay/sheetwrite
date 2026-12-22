@@ -185,7 +185,7 @@ function shifted_area(move: CellBlockMove): Range {
  * The cells a shifting move deletes: those between where the block lands
  * and where it started, when it moves up or left; otherwise `null`.
  */
-export function shiftDeletedCells(move: CellBlockMove): Range | null {
+function shift_deleted_cells(move: CellBlockMove): Range | null {
   const { from, to } = move;
   if (!move.shift) return null;
   const [axis] = from.start.col === to.start.col ? AXES[0] : AXES[1];
@@ -270,29 +270,29 @@ const VALIDATION_RULES: ItemKind<DataValidationRule> = {
 
 /** Notes of both sheets after the move; see `moved_items`. */
 function moved_notes(
-  fromNotes: readonly CellNote[],
-  toNotes: readonly CellNote[],
+  from_notes: readonly CellNote[],
+  to_notes: readonly CellNote[],
   move: CellBlockMove,
 ): { from: CellNote[]; to: CellNote[] } {
-  return moved_items(fromNotes, toNotes, move, NOTES);
+  return moved_items(from_notes, to_notes, move, NOTES);
 }
 
 /** Hyperlinks of both sheets after the move; see `moved_items`. */
 function moved_hyperlinks(
-  fromLinks: readonly CellHyperlink[],
-  toLinks: readonly CellHyperlink[],
+  from_links: readonly CellHyperlink[],
+  to_links: readonly CellHyperlink[],
   move: CellBlockMove,
 ): { from: CellHyperlink[]; to: CellHyperlink[] } {
-  return moved_items(fromLinks, toLinks, move, HYPERLINKS);
+  return moved_items(from_links, to_links, move, HYPERLINKS);
 }
 
 /** Validation rules of both sheets after the move; see `moved_items`. */
 function moved_validation_rules(
-  fromRules: readonly DataValidationRule[],
-  toRules: readonly DataValidationRule[],
+  from_rules: readonly DataValidationRule[],
+  to_rules: readonly DataValidationRule[],
   move: CellBlockMove,
 ): { from: DataValidationRule[]; to: DataValidationRule[] } {
-  return moved_items(fromRules, toRules, move, VALIDATION_RULES);
+  return moved_items(from_rules, to_rules, move, VALIDATION_RULES);
 }
 
 /**
@@ -346,18 +346,18 @@ function shifted_rules(
  * on the target sheet. See `moved_items` for the other items.
  */
 function moved_conditional_formats(
-  fromRules: readonly ConditionalFormatRule[],
-  toRules: readonly ConditionalFormatRule[],
+  from_rules: readonly ConditionalFormatRule[],
+  to_rules: readonly ConditionalFormatRule[],
   move: CellBlockMove,
 ): { from: ConditionalFormatRule[]; to: ConditionalFormatRule[] } {
   if (move.shift) {
-    const rules = shifted_rules(fromRules, move);
+    const rules = shifted_rules(from_rules, move);
     return { from: rules, to: rules };
   }
   const same_sheet = move.from.sheet === move.to.sheet;
   const kept_from: ConditionalFormatRule[] = [];
   const moving: ConditionalFormatRule[] = [];
-  for (const rule of fromRules) {
+  for (const rule of from_rules) {
     const areas = ruleAreas(rule).map(normalizedRange);
     const inside = areas.filter((area) => holds_range(move.from, area));
     const outside = areas.filter(
@@ -389,7 +389,7 @@ function moved_conditional_formats(
     return { from: rules, to: rules };
   }
   const kept_to: ConditionalFormatRule[] = [];
-  for (const rule of toRules) {
+  for (const rule of to_rules) {
     const areas = ruleAreas(rule).map(normalizedRange);
     const left = areas.filter((area) => !holds_range(move.to, area));
     const kept = left.length === areas.length ? rule : ruleOverAreas(rule, left);

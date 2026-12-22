@@ -146,7 +146,7 @@ describe("row and column moves", () => {
       .filter((line) => !line.startsWith("#"));
     const ranges = header.split(" ").slice(2);
 
-    const rowsOf = (text: string) => {
+    const rows_of = (text: string) => {
       const [first = 0, last = 0] = text.replaceAll("A", "").split(":").map(Number);
       return { sheet: "data", start: { row: first - 1, col: 0 }, end: { row: last - 1, col: 0 } };
     };
@@ -154,15 +154,15 @@ describe("row and column moves", () => {
     let checked = 0;
     for (const line of moves) {
       const [rows = "", before, ...after] = line.split(" ");
-      const block = rowsOf(rows);
+      const block = rows_of(rows);
       const from = block.start.row;
       const count = block.end.row - from + 1;
       const target = Number(before) - 1;
       const to = target > from ? target - count : target;
 
       for (const [index, range] of ranges.entries()) {
-        const moved = rebaseMovedRange(rowsOf(range), "row", { sheet: "data", from, count, to });
-        expect(moved, `${range} when ${line}`).toEqual(rowsOf(after[index] ?? ""));
+        const moved = rebaseMovedRange(rows_of(range), "row", { sheet: "data", from, count, to });
+        expect(moved, `${range} when ${line}`).toEqual(rows_of(after[index] ?? ""));
         checked += 1;
       }
     }

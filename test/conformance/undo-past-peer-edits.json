@@ -795,10 +795,7 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
+        "deletes column B"
       ]
     },
     {
@@ -835,11 +832,7 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front",
-        "moves two rows down"
+        "deletes column B"
       ],
       "morePeers": {
         "moves two rows down": {

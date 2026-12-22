@@ -20,6 +20,8 @@ import type { WorkbookTable } from "../types/table.js";
 import { mapValidationFormulas } from "../validation-rule.js";
 import { remapWorkbookTableRuleColumns } from "../workbook-table.js";
 import {
+  deleteRemap,
+  insertRemap,
   moveRemap,
   rebaseMovedRange,
   rebaseRangeItems,
@@ -30,6 +32,8 @@ import {
 } from "./ranges.js";
 
 type Remap = (index: number) => number | null;
+
+type MovedLines = { readonly from: number; readonly count: number; readonly to: number };
 
 export type MoveLinesOperation = Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>;
 
@@ -268,11 +272,39 @@ function follow_sheet_settings(sheet: Sheet, edit: LineEdit): void {
   }
 }
 
+function table_after_row_move(table: WorkbookTable, move: MovedLines): WorkbookTable {
+  const { start, end } = table.range;
+  const place = moveRemap(move.from, move.count, move.to);
+
+  if (tableAllowsRowMove(table, move)) {
+    // Rows of the table that move trade places inside it.
+    if (meets_part({ start: start.row, end: end.row }, move)) return table;
+
+    const first = place(start.row)!;
+    if (first === start.row) return table;
+
+    const last = first + end.row - start.row;
+    const range = { ...table.range, start: { ...start, row: first }, end: { ...end, row: last } };
+    return { ...table, range };
+  }
+
+  // Someone else's move pulled the table apart: it goes on with the rows that stayed.
+  const closed = rebaseRangeSpan(table.range, "row", deleteRemap(move.from, move.count));
+  const range = closed && rebaseRangeSpan(closed, "row", insertRemap(move.to, move.count));
+  if (!range) return table;
+
+  return {
+    ...table,
+    range,
+    headerRow: table.headerRow && place(start.row) === range.start.row,
+    totalsRow: table.totalsRow && place(end.row) === range.end.row,
+  };
+}
+
 /** `table` after a move that keeps its lines together; its columns can change places. */
 export function tableAfterMove(table: WorkbookTable, move: LineEdit): WorkbookTable {
   if (move.axis === "row") {
-    const range = rangeAfterLines(table.range, move);
-    return range === null || range === table.range ? table : { ...table, range };
+    return move.formulas.kind === "move" ? table_after_row_move(table, move.formulas) : table;
   }
 
   const { start } = table.range;
@@ -299,6 +331,70 @@ export function tableAfterMove(table: WorkbookTable, move: LineEdit): WorkbookTa
   };
 }
 
+/** Whether deleting the rows takes the table's header but not the whole table, which Excel refuses. */
+export function losesOnlyItsHeader(
+  { headerRow, range }: WorkbookTable,
+  { at, count }: { readonly at: number; readonly count: number },
+): boolean {
+  const { start, end } = range;
+  return headerRow && at <= start.row && start.row < at + count && at + count <= end.row;
+}
+
+/** `table` after rows were inserted or deleted; null when all of its rows are gone. */
+export function tableAfterRows(table: WorkbookTable, remap: Remap): WorkbookTable | null {
+  const range = rebaseRangeSpan(table.range, "row", remap);
+  if (range === null) return null;
+
+  return {
+    ...table,
+    range,
+    headerRow: table.headerRow && remap(table.range.start.row) !== null,
+    totalsRow: table.totalsRow && remap(table.range.end.row) !== null,
+  };
+}
+
+function same_size(left: MergeRange, right: MergeRange): boolean {
+  return left.r1 - left.r0 === right.r1 - right.r0 && left.c1 - left.c0 === right.c1 - right.c0;
+}
+
+/** Whether a block of lines holds some of the lines from `start` to `end`, but not all. */
+function meets_part(
+  { start, end }: { readonly start: number; readonly end: number },
+  { from, count }: { readonly from: number; readonly count: number },
+): boolean {
+  const after = from + count;
+  return start < after && from <= end && !(from <= start && end < after);
+}
+
+/** Whether a move takes some lines of the merge along but not all, which Excel refuses. */
+export function movesPartOfMerge(
+  merge: MergeRange,
+  axis: SheetAxis,
+  move: MoveLinesOperation,
+): boolean {
+  const [start, end] = axis === "row" ? [merge.r0, merge.r1] : [merge.c0, merge.c1];
+  return meets_part({ start, end }, move);
+}
+
+/**
+ * Whether a table keeps exactly its own rows when rows move: they trade places
+ * among the rows of data only, and the header and totals rows never move alone.
+ */
+export function tableAllowsRowMove(
+  { range, headerRow, totalsRow }: WorkbookTable,
+  { from, count, to }: MovedLines,
+): boolean {
+  const [start, end] = [range.start.row, range.end.row];
+  if (!meets_part({ start, end }, { from, count })) {
+    const place = moveRemap(from, count, to);
+    return place(end)! - place(start)! === end - start;
+  }
+
+  const first_of_data = start + (headerRow ? 1 : 0);
+  const last_of_data = end - (totalsRow ? 1 : 0);
+  return first_of_data <= Math.min(from, to) && Math.max(from, to) + count - 1 <= last_of_data;
+}
+
 /** Moves everything but cells and tables in `workbook` with the edited lines. */
 export function followLines(workbook: Workbook, edit: LineEdit): void {
   const { sheet: id, axis, remap, formulas } = edit;
@@ -308,7 +404,12 @@ export function followLines(workbook: Workbook, edit: LineEdit): void {
   if (axis === "row") rebase_row_meta(sheet, remap);
 
   sheet.merges = sheet.merges
-    ?.map((merge) => rebaseMerge(merge, axis, remap))
+    ?.map((merge) => {
+      const moved = rebaseMerge(merge, axis, remap);
+      // A line that lands inside a merged cell takes it apart, as in Excel.
+      const is_apart = formulas.kind === "move" && moved && !same_size(moved, merge);
+      return is_apart ? null : moved;
+    })
     .filter((merge): merge is MergeRange => merge !== null);
 
   sheet.conditionalFormats =

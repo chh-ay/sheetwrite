@@ -311,6 +311,25 @@ impl CellStore {
 /// Follows a change of the rows or columns of the table's sheet; `false` when
 /// the change removes the table.
 fn move_table(table: &mut Table, shift: LineShift) -> bool {
+    if let LineShift::Remove(removed) = shift {
+        if removed.axis() == Axis::Row {
+            let is_removed = |row| removed.first() <= row && row <= removed.last();
+            table.header_row &= !is_removed(table.row_start);
+            table.totals_row &= !is_removed(table.row_end);
+        }
+    }
+    if let LineShift::Move(moved) = shift {
+        let from = moved.from();
+        let is_moved = |row| from.first() <= row && row <= from.last();
+        // Rows that move inside a table trade places there.
+        if from.axis() == Axis::Row
+            && from.first() <= table.row_end
+            && table.row_start <= from.last()
+            && !(is_moved(table.row_start) && is_moved(table.row_end))
+        {
+            return true;
+        }
+    }
     let (first, last) = match shift.axis() {
         Axis::Row => (&mut table.row_start, &mut table.row_end),
         Axis::Column => (&mut table.col_start, &mut table.col_end),

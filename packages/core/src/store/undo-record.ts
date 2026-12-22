@@ -6,15 +6,15 @@
 import type { LostFormulas } from "@sheetwrite/wasm";
 
 import { axisResize, isResizeOperation, type ResizeOperation } from "../axis-resize.js";
-import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
+import type { MergeRange, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot, Sheet, Workbook } from "../types/document.js";
-import type { WorkbookTable } from "../types/table.js";
 import {
   followLines,
   type LineEdit,
   lineMove,
   type MoveLinesOperation,
   rangeAfterLines,
+  tableAfterMove,
 } from "./line-items.js";
 import { cellBlockMove, followCells, type MoveCellsOperation } from "./move-cells.js";
 import { deleteRemap, insertRemap } from "./ranges.js";
@@ -98,9 +98,13 @@ function lost_tables(before: Sheet, after: Sheet, edit: LineEdit): DocumentOp[] 
     const kept = after.tables?.find((candidate) => candidate.id === table.id);
     if (!kept) return [{ op: "addTable", table }];
 
-    const range = rangeAfterLines(kept.range, edit);
+    const range =
+      edit.formulas.kind === "move"
+        ? tableAfterMove(kept, edit).range
+        : rangeAfterLines(kept.range, edit);
     const has_its_columns = kept.columns.length >= table.columns.length;
-    if (same(range, table.range) && has_its_columns) return [];
+    const has_its_rows = kept.headerRow === table.headerRow && kept.totalsRow === table.totalsRow;
+    if (same(range, table.range) && has_its_columns && has_its_rows) return [];
 
     return [
       {
@@ -109,6 +113,8 @@ function lost_tables(before: Sheet, after: Sheet, edit: LineEdit): DocumentOp[] 
         tableId: table.id,
         patch: {
           range: table.range,
+          headerRow: table.headerRow,
+          totalsRow: table.totalsRow,
           columns: table.columns,
           autoFilter: table.autoFilter ?? null,
           sortState: table.sortState ?? null,
@@ -279,40 +285,4 @@ export class UndoRecord {
 
     return [...lost_around, ...this.formulas];
   }
-}
-
-/** `range` over every place its rows have after the move, which keeps them together. */
-function with_all_rows(range: Range, remap: LineEdit["remap"]): Range {
-  let first = Number.POSITIVE_INFINITY;
-  let last = Number.NEGATIVE_INFINITY;
-  for (let row = range.start.row; row <= range.end.row; row++) {
-    const moved = remap(row) ?? row;
-    first = Math.min(first, moved);
-    last = Math.max(last, moved);
-  }
-
-  return {
-    ...range,
-    start: { ...range.start, row: first },
-    end: { ...range.end, row: last },
-  };
-}
-
-/**
- * What has to apply before the move back: a table that lost a row at its edge
- * takes it again. Without that row, the move back would split the table.
- */
-export function tablesBeforeMoveBack(
-  tables: readonly WorkbookTable[],
-  operation: MoveLinesOperation,
-): DocumentOp[] {
-  const move = lineMove(operation);
-  if (move.axis === "column") return [];
-
-  return tables.flatMap((table): DocumentOp[] => {
-    const whole = with_all_rows(table.range, move.remap);
-    if (same(rangeAfterLines(table.range, move), whole)) return [];
-
-    return [{ op: "updateTable", sheet: move.sheet, tableId: table.id, patch: { range: whole } }];
-  });
 }

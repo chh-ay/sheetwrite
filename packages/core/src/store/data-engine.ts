@@ -71,6 +71,7 @@ import {
   withRelationship,
 } from "../data-model.js";
 import { dateToSerial } from "../date-serial.js";
+import { isDevelopmentBuild } from "../development-build.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type DocumentValidationError,
@@ -255,9 +256,13 @@ import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-pr
 import {
   followLines,
   lineMove,
+  losesOnlyItsHeader,
   type MoveLinesOperation,
+  movesPartOfMerge,
   rebaseMerge,
   tableAfterMove,
+  tableAfterRows,
+  tableAllowsRowMove,
 } from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
 import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
@@ -307,7 +312,7 @@ import {
 } from "./ranges.js";
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { SheetRegistry } from "./sheet-registry.js";
-import { StoreSnapshotCodec } from "./snapshot-codec.js";
+import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
@@ -540,7 +545,10 @@ export interface StoreDataEngineEffects {
 /** Refusal messages, in Excel's words where Excel has one. */
 const REFUSED_OFF_SHEET =
   "To prevent possible loss of data, a note, link or merged cell can't be shifted off the sheet.";
+const REFUSED_IN_TABLE =
+  "You can't rearrange cells within a table this way, because it might affect other table cells in an unexpected way.";
 const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
+const REFUSED_HEADER = "A table's header row can't be deleted without the rest of the table.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
 const REFUSED_NOT_AT_END = "`atEnd` is only for rows and columns at the end of the sheet.";
@@ -590,6 +598,7 @@ export class StoreDataEngine {
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
+  private own_edit = false;
 
   /** Set while a row or column edit that undo has to take back applies. */
   private undo_record: UndoRecord | null = null;
@@ -3525,6 +3534,7 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
+      ownEdit = false,
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
@@ -3533,6 +3543,8 @@ export class StoreDataEngine {
       afterApply,
     }: {
       remoteLoad: boolean;
+      /** A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}. */
+      ownEdit?: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
@@ -3546,6 +3558,7 @@ export class StoreDataEngine {
     // A check that spans this write reads its lists again after it.
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
+    this.own_edit = ownEdit;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
     let refused: StoreDataEngineEffects["refused"];
@@ -3981,6 +3994,9 @@ export class StoreDataEngine {
         if (patch.atEnd && patch.at + patch.count !== meta.rowCount) {
           return this.refuse(REFUSED_NOT_AT_END);
         }
+
+        const loses_a_header = meta.tables?.some((table) => losesOnlyItsHeader(table, patch));
+        if (this.forbid(loses_a_header === true, REFUSED_HEADER)) return false;
 
         const applied = patch.atEnd
           ? this.wasm.resizeRows(handle, patch.at)
@@ -4915,11 +4931,24 @@ export class StoreDataEngine {
 
     if (patch.from === patch.to) return true;
 
-    if (!(sheet.tables ?? []).every((table) => staysWholeAfterMove(table.range, axis, patch))) {
-      return this.refuse(REFUSED_OWNED);
+    const move = lineMove(patch);
+    const tables = sheet.tables ?? [];
+    const breaks_a_table =
+      axis === "row" && !tables.every((table) => tableAllowsRowMove(table, patch));
+    if (this.forbid(breaks_a_table, REFUSED_IN_TABLE)) return false;
+
+    const tables_after = tables.map((table) => tableAfterMove(table, move));
+    const overlap = (one: WorkbookTable, index: number) =>
+      tables_after.slice(index + 1).some((other) => rangesIntersect(one.range, other.range));
+    const splits_a_table =
+      axis === "column" && !tables.every((table) => staysWholeAfterMove(table.range, axis, patch));
+    if (splits_a_table || (breaks_a_table && tables_after.some(overlap))) {
+      return this.refuse(REFUSED_IN_TABLE);
     }
 
-    const move = lineMove(patch);
+    const cuts_a_merge = sheet.merges?.some((merge) => movesPartOfMerge(merge, axis, patch));
+    if (this.forbid(cuts_a_merge === true, REFUSED_MERGE)) return false;
+
     const crosses_freeze = sheet.merges?.some((merge) => {
       const moved = rebaseMerge(merge, axis, move.remap);
       return moved !== null && mergeCrossesFreeze(sheet, moved);
@@ -4943,13 +4972,10 @@ export class StoreDataEngine {
     if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
     followLines(this.workbook, move);
-    sheet.tables = sheet.tables?.map((table) => {
-      const moved = tableAfterMove(table, move);
-      // Formulas that read the table hold its rows as a range, which can lose a row that lands at
-      // its edge. The engine binds them to the table again when it gets the table.
-      this.sync_table(moved);
-      return moved;
-    });
+    if (sheet.tables) sheet.tables = tables_after;
+    // Formulas that read a table hold its rows as a range, whose edge goes along with a moved row.
+    // The engine binds them to the table again when it gets the table.
+    for (const table of tables_after) this.follow_table(table);
     if (axis === "column") {
       const columns = sheet.columns.splice(patch.from, patch.count);
       sheet.columns.splice(patch.to, 0, ...columns);
@@ -5079,7 +5105,7 @@ export class StoreDataEngine {
       return this.refuse(REFUSED_OWNED);
     }
 
-    if (pushesOffSheet(from_sheet, move)) return this.refuse(REFUSED_OFF_SHEET);
+    if (this.forbid(pushesOffSheet(from_sheet, move), REFUSED_OFF_SHEET)) return false;
 
     const merges = movedMerges(from_sheet, to_sheet, move);
     if (!merges || merges.to.some((merge) => mergeCrossesFreeze(to_sheet, merge))) {
@@ -5140,6 +5166,15 @@ export class StoreDataEngine {
   private refuse(message: string): false {
     this.refusal = message;
     return false;
+  }
+
+  /**
+   * Refuses what Excel does not let a person do. An edit that someone else
+   * already made still applies, because their document has it: `broken` tables,
+   * merges and notes then give way.
+   */
+  private forbid(broken: boolean, message: string): boolean {
+    return broken && this.own_edit && !this.refuse(message);
   }
 
   /** Refuses to take away the sheet's last rows or columns, and names a cell there that holds data. */
@@ -5498,29 +5533,35 @@ export class StoreDataEngine {
   ): WorkbookTable[] {
     const tables: WorkbookTable[] = [];
     for (const table of meta.tables ?? []) {
-      const range = rebaseRangeSpan(table.range, axis, remap);
       const next =
-        range &&
-        (axis === "row"
-          ? { ...table, range }
-          : this.rebase_table_columns(table, range, remap, edit));
+        axis === "row"
+          ? tableAfterRows(table, remap)
+          : this.rebase_table_columns(table, remap, edit);
       if (!next) {
         this.wasm.removeTable(table.id);
         continue;
       }
 
       tables.push(next);
-      this.sync_table(next);
+      this.follow_table(next);
     }
     return tables;
   }
 
+  /** Gives the engine a table that followed its lines; a refusal would leave the two with different tables. */
+  private follow_table(table: WorkbookTable): void {
+    if (!this.sync_table(table))
+      throw new Error(`the engine refused the edited table ${table.name}`);
+  }
+
   private rebase_table_columns(
     table: WorkbookTable,
-    range: Range,
     remap: (col: number) => number | null,
     edit: { at: number; delta: number; inserted?: readonly Column[] },
   ): WorkbookTable | null {
+    const range = rebaseRangeSpan(table.range, "column", remap);
+    if (range === null) return null;
+
     let columns = table.columns;
     if (edit.delta > 0 && edit.at > table.range.start.col && edit.at <= table.range.end.col) {
       const added = this.inserted_table_columns(table, edit.inserted ?? []);
@@ -5678,7 +5719,9 @@ export class StoreDataEngine {
     for (const sheet of this.workbook.sheets) {
       this.requireCompleteQuery(sheet.id);
     }
-    return this.snapshot_codec.encode(documentId, documentVersion);
+    const snapshot = this.snapshot_codec.encode(documentId, documentVersion);
+    if (isDevelopmentBuild()) reportUnloadableSnapshot(snapshot);
+    return snapshot;
   }
 
   /** Rewrite resolved formula sheet identity without changing the stable WASM handle. */

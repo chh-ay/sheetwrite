@@ -566,7 +566,12 @@ export type { DocumentValidationError } from "./validation-schema.js";
 
 /** Success or structured errors returned by document validation. */
 export type DocumentValidationResult =
-  | { ok: true; value: WorkbookSnapshot }
+  | {
+      ok: true;
+      value: WorkbookSnapshot;
+      /** What an older version saved wrongly and `value` holds corrected. Absent when nothing was. */
+      repairs?: DocumentValidationError[];
+    }
   | { ok: false; errors: DocumentValidationError[] };
 
 /** Issues an error keeps; an untrusted snapshot can break every cell. */
@@ -3531,6 +3536,29 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
   return false;
 }
 
+/**
+ * Sheetwrite 0.8.1 and earlier kept a deleted header or totals row in the
+ * table's settings. With one row left, a table can't have both; the row is the
+ * header when it holds the names of the columns.
+ */
+function table_with_its_rows(table: WorkbookTable, sheet: SheetSnapshot): WorkbookTable {
+  const { start, end } = table.range;
+  if (!table.headerRow || !table.totalsRow || start.row !== end.row) return table;
+
+  const texts = new Map<number, string>();
+  for (const block of sheet.cells) {
+    for (const { rowOffset: row_offset, colOffset: col_offset, value } of block.cells) {
+      if (block.startRow + row_offset !== start.row || value.kind !== "literal") continue;
+      texts.set(block.startCol + col_offset, String(value.value));
+    }
+  }
+  const is_header = table.columns.every(
+    ({ name }, offset) => texts.get(start.col + offset) === name,
+  );
+
+  return is_header ? { ...table, totalsRow: false } : { ...table, headerRow: false };
+}
+
 function validate_json_safe_snapshot(
   input: unknown,
   built_by_caller: boolean,
@@ -3619,6 +3647,7 @@ function validate_json_safe_snapshot(
   const ids = new Set<string>();
   const orders = new Set<number>();
   const normalized_sheets: SheetSnapshot[] = [];
+  const repairs: DocumentValidationError[] = [];
   const accepted_tables: WorkbookTable[] = [];
 
   for (let sheet_index = 0; sheet_index < validated.sheets.length; sheet_index++) {
@@ -3803,7 +3832,15 @@ function validate_json_safe_snapshot(
       );
     }
 
-    for (const [index, table] of (sheet.tables ?? []).entries()) {
+    const tables = sheet.tables?.map((table) => table_with_its_rows(table, sheet));
+    for (const [index, table] of (tables ?? []).entries()) {
+      if (table !== sheet.tables![index]) {
+        invalid(
+          repairs,
+          `${path}.tables[${index}]`,
+          `Table ${table.name} had one row left for its header and its totals`,
+        );
+      }
       if (!validWorkbookTable(table, sheet, accepted_tables)) {
         invalid(
           errors,
@@ -3840,11 +3877,9 @@ function validate_json_safe_snapshot(
       filters: sheet.filters ? [...sheet.filters].sort((a, b) => a[0] - b[0]) : undefined,
       autoFilter: sheet.autoFilter ? structuredClone(sheet.autoFilter) : undefined,
       rowMeta: sheet.rowMeta ? [...sheet.rowMeta].sort((a, b) => a[0] - b[0]) : undefined,
-      tables: sheet.tables
-        ? [...sheet.tables]
-            .sort((a, b) => compareCodeUnits(a.id, b.id))
-            .map((table) => structuredClone(table))
-        : undefined,
+      tables: tables
+        ?.sort((a, b) => compareCodeUnits(a.id, b.id))
+        .map((table) => structuredClone(table)),
       charts: sheet.charts?.map((chart) => structuredClone(chart)),
       dashboard: sheet.dashboard ? cloneDashboard(sheet.dashboard) : undefined,
       pivots: sheet.pivots
@@ -4000,6 +4035,7 @@ function validate_json_safe_snapshot(
       schemaVersion: WORKBOOK_SCHEMA_VERSION,
       sheets: normalized_sheets.sort((a, b) => a.order - b.order),
     },
+    ...(repairs.length > 0 ? { repairs } : {}),
   };
 }
 
