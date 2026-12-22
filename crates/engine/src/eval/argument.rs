@@ -20,6 +20,11 @@ pub(super) enum Reference {
 }
 
 impl Reference {
+    pub(super) fn is_one_cell(&self) -> bool {
+        matches!(self, Self::Range(range)
+            if range.row_start == range.row_end && range.col_start == range.col_end)
+    }
+
     pub(super) fn areas(&self) -> &[CellRange] {
         match self {
             Self::Range(range) => std::slice::from_ref(range),
@@ -119,7 +124,7 @@ fn is_position(func: Func, argument: usize) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "every other node and function gives an array or a value; listing the other Ast and Func variants adds nothing"
 )]
-fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
+pub(super) fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
         Ast::Cell(..)
         | Ast::AbsCell(..)

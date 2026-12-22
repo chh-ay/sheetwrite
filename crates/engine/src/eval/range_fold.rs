@@ -4,10 +4,11 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
+use super::argument::can_be_reference;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
-use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
+use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage, RawCells};
@@ -84,6 +85,11 @@ impl CellStore {
                 SumArg::Scalar { reference } => {
                     let value = self.eval_ast(argument, sheet, pass, depth);
                     push_sum_scalar(&value, reference, &mut fold, &mut deferred)
+                }
+                SumArg::Returned => {
+                    let (value, is_cell) =
+                        self.passed_value(argument, EvalAt::new(sheet, depth), pass);
+                    push_sum_scalar(&value, is_cell, &mut fold, &mut deferred)
                 }
             };
             if let Err(error) = result {
@@ -324,6 +330,8 @@ enum SumArg {
     Scalar {
         reference: bool,
     },
+    /// A call or name that may pass on one cell, as `IF(TRUE,B1)` does.
+    Returned,
 }
 
 /// The accumulator's reading of `arg`, its defined names read through
@@ -343,6 +351,7 @@ fn sum_scalar_or_range<'s>(
         Ast::DefinedName(id, _) => match names.range_family(*id) {
             Some(range) => Some(SumArg::Range(range)),
             None if produces_array_with(argument, &shapes) || has_areas(argument, names) => None,
+            None if can_be_reference(argument, names) => Some(SumArg::Returned),
             None => Some(SumArg::Scalar { reference: false }),
         },
         Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar {
@@ -350,6 +359,7 @@ fn sum_scalar_or_range<'s>(
         }),
         Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
         _ if produces_array_with(argument, &shapes) => None,
+        _ if can_be_reference(argument, names) => Some(SumArg::Returned),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)

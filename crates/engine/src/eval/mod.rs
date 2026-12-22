@@ -91,6 +91,7 @@ use crate::types::{
 };
 
 use areas::has_areas;
+use argument::{can_be_reference, Argument};
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
@@ -1206,6 +1207,59 @@ impl CellStore {
         self.eval_scalar_call_family(func, arguments, sheet, pass, depth)
     }
 
+    /// Adds an argument that is one value to `values`. One cell counts as read
+    /// from a range where `func` takes one, also when a function passes it
+    /// on: with text in B1, `=SUM(5,7,IF(TRUE,B1))` is 12.
+    #[inline(always)]
+    fn push_one_value(
+        &self,
+        func: Func,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        values: &mut FuncAccumulator,
+    ) -> FormulaResult<Extent> {
+        let is_cell = matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
+        let takes_cells = treats_cell_as_reference(func);
+        if takes_cells && !is_cell && can_be_reference(argument, self.name_scope(at.sheet)) {
+            let (value, is_cell) = self.passed_value(argument, at, pass);
+            if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
+                return Err(*error);
+            }
+            if is_cell {
+                values.push_range(value)?;
+            } else {
+                values.push_scalar(value)?;
+            }
+            return Ok(Extent::CELL);
+        }
+
+        let value = self.eval_ast(argument, at.sheet, pass, at.depth);
+        if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
+            return Err(*error);
+        }
+        if is_cell && takes_cells {
+            values.push_range(value)?;
+        } else {
+            values.push_scalar(value)?;
+        }
+        Ok(Extent::CELL)
+    }
+
+    /// The value of an argument that may return a reference, and whether it
+    /// is what one cell holds.
+    #[inline(never)]
+    fn passed_value(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> (Value, bool) {
+        match self.eval_argument(argument, at, pass) {
+            Argument::Reference(reference) if reference.is_one_cell() => {
+                (self.eval_one_cell(&reference, at.depth, pass), true)
+            }
+            Argument::Reference(_) => (self.eval_ast(argument, at.sheet, pass, at.depth), false),
+            Argument::Array(matrix) => (matrix.into_first(), false),
+            Argument::Value(value) => (value, false),
+        }
+    }
+
     /// The argument collection of a scalar built-in and the built-in itself
     /// (`apply_func_inline`). Out of line, so the routing in
     /// [`Self::eval_func_family`] keeps a small frame for the calls it
@@ -1230,6 +1284,7 @@ impl CellStore {
     ) -> EvalResult {
         let mut values = FuncAccumulator::for_func(func);
         let keeps_errors = values.keeps_errors();
+        let at = EvalAt::new(sheet, depth + 1);
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
         let collected = 'collect: {
@@ -1296,40 +1351,16 @@ impl CellStore {
                             shape
                         }
                         Some(Err(error)) => break 'collect Err(error),
-                        None => {
-                            let value = self.eval_ast(argument, sheet, pass, depth + 1);
-                            if let (Value::Error(error), false) = (&value, keeps_errors) {
-                                break 'collect Err(*error);
-                            }
-                            let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
-                                && treats_cell_as_reference(func)
-                            {
-                                values.push_range(value)
-                            } else {
-                                values.push_scalar(value)
-                            };
-                            if let Err(error) = pushed {
-                                break 'collect Err(error);
-                            }
-                            Extent::CELL
-                        }
+                        None => match self.push_one_value(func, argument, at, pass, &mut values) {
+                            Ok(shape) => shape,
+                            Err(error) => break 'collect Err(error),
+                        },
                     }
                 } else {
-                    let value = self.eval_ast(argument, sheet, pass, depth + 1);
-                    if let (Value::Error(error), false) = (&value, keeps_errors) {
-                        break 'collect Err(*error);
+                    match self.push_one_value(func, argument, at, pass, &mut values) {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
                     }
-                    let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
-                        && treats_cell_as_reference(func)
-                    {
-                        values.push_range(value)
-                    } else {
-                        values.push_scalar(value)
-                    };
-                    if let Err(error) = pushed {
-                        break 'collect Err(error);
-                    }
-                    Extent::CELL
                 };
                 if let Err(error) = values.finish_arg_with_missing(
                     shape.rows,
