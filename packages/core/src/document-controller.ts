@@ -332,10 +332,6 @@ export class DocumentController {
     }
 
     const inverse: HistoryAction = [...grown.inverse, ...taken.action];
-    for (const operation of trailingInverse) {
-      inverse.push({ kind: "patches", patches: [operation] });
-    }
-
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
     this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 

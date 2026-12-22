@@ -1489,14 +1489,14 @@ type DocumentOp
     sheet: SheetId;
     at: number;
     count: number;
-    atEnd?: true
+    atEnd?: boolean
   }
     | {
     op: "removeRows";
     sheet: SheetId;
     at: number;
     count: number;
-    atEnd?: true
+    atEnd?: boolean
   }
     | {
     op: "moveRows";
@@ -1510,14 +1510,14 @@ type DocumentOp
     sheet: SheetId;
     at: number;
     columns: Column[];
-    atEnd?: true
+    atEnd?: boolean
   }
     | {
     op: "removeColumns";
     sheet: SheetId;
     at: number;
     count: number;
-    atEnd?: true
+    atEnd?: boolean
   }
     | {
     op: "moveColumns";

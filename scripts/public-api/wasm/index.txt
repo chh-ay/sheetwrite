@@ -139,7 +139,8 @@ class CellStore
     renameSheet: (sheet: number, id: string, name: string) => boolean;
     resetFormulaMatrixResourceStats: () => void;
     resetQueryResourceStats: () => void;
-    resizeSheet: (sheet: number, columns: boolean, length: number) => boolean;
+    resizeColumns: (sheet: number, length: number) => boolean;
+    resizeRows: (sheet: number, length: number) => boolean;
     restoreRange: (sheet: number, r0: number, c0: number, snapshot: RangeSnapshot) => boolean;
     reviveSheet: (retired: number) => void;
     rowCount: (sheet: number) => number;
@@ -423,7 +424,8 @@ interface InitOutput
     readonly cellstore_renameSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_resetFormulaMatrixResourceStats: (a: number) => void;
     readonly cellstore_resetQueryResourceStats: (a: number) => void;
-    readonly cellstore_resizeSheet: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_resizeColumns: (a: number, b: number, c: number) => number;
+    readonly cellstore_resizeRows: (a: number, b: number, c: number) => number;
     readonly cellstore_restoreRange: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_reviveSheet: (a: number, b: number) => void;
     readonly cellstore_rowCount: (a: number, b: number) => number;
