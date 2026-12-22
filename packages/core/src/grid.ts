@@ -908,6 +908,7 @@ export class GridImpl implements Grid {
     "hyperlink-activate": new Set(),
     "renderer-fallback": new Set(),
     "datasource-error": new Set(),
+    "data-problem": new Set(),
     "loading-change": new Set(),
     "mutation-rejected": new Set(),
     "export-error": new Set(),
@@ -1107,6 +1108,7 @@ export class GridImpl implements Grid {
         protectionResolver: opts.protectionResolver,
         mutationPolicy: opts.mutationPolicy,
         transactionResourceLimits: this.transaction_resource_limits,
+        onDataProblem: (problem) => this.report_data_problem(problem),
       });
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
@@ -2460,6 +2462,15 @@ export class GridImpl implements Grid {
     this.skeleton.remove();
     this.skeleton = null;
     this.host.removeAttribute("aria-busy");
+  }
+
+  /** The store may load in the constructor, before a host can listen. */
+  private report_data_problem(problem: Problem): void {
+    warnDataProblem(problem);
+    queueMicrotask(() => {
+      if (this.destroyed) return;
+      for (const fn of this.listeners["data-problem"]) fn(problem);
+    });
   }
 
   private emit_renderer_fallback(error: unknown): void {

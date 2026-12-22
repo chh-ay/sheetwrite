@@ -22,7 +22,6 @@ import {
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
 import { cellErrorCode } from "../cell-error.js";
-import { parseCellLiteralInput } from "../cell-input.js";
 import {
   assertWorkbookCharts,
   type ChartAxisEdit,
@@ -91,6 +90,13 @@ import {
   requestEngineFamily,
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
+import {
+  type HostValue,
+  readHostTexts,
+  UnreadTexts,
+  warnDataProblem,
+} from "../host-data.js";
+import type { Problem } from "../types/problem.js";
 import {
   datasourceFailure,
   SheetwriteError,
@@ -424,6 +430,12 @@ export interface RangeMutationAllocationStats {
 export interface SheetwriteStoreOptions {
   /** Storage engine; defaults to eager `dense` allocation. */
   storage?: "dense" | "paged";
+  /**
+   * Hears of texts in `data` or a loaded page that don't fit their `number`,
+   * `currency` or `date` column and stay text: once for each column, with an
+   * example. A console warning when left out.
+   */
+  onDataProblem?: (problem: Problem) => void;
   /** Paged row chunk size; defaults to 4,096 and is normalized to a power of two. */
   chunkRows?: number;
   /** Per-sheet clean-chunk budget; defaults to 32 MiB. Dirty and pinned chunks may exceed it. */
@@ -598,6 +610,7 @@ export interface HostFunctionHooks {
 export class StoreDataEngine {
   private wasm: CellStore;
   private readonly workbook: Workbook;
+  private readonly reported_columns = new WeakSet<Column>();
   private readonly storage_options: SheetwriteStoreOptions;
   /** The lists of rules this transaction changed; see `ListDrafts`. */
   private list_drafts = new ListDrafts();
@@ -5857,6 +5870,17 @@ export class StoreDataEngine {
     const block_end = columns[columns.length - 1]!.end;
     const block_width = block_end - block_start;
 
+    const page = rows.slice(0, row_count);
+    const read_columns = new Map<number, { values: HostValue[]; unread: UnreadTexts }>();
+    for (const band of columns) {
+      for (let col = band.start; col < band.end; col++) {
+        const column = meta.columns[col]!;
+        const values = page.map((row) => host_value(row[column.key]));
+        readHostTexts(values, column.type);
+        read_columns.set(col, { values, unread: new UnreadTexts(column.type) });
+      }
+    }
+
     const cells: Array<{ offset: number; value: CellValue; style?: CellStyle }> = [];
     const address: CellAddress = { sheet, row: start, col: block_start };
     for (let row_offset = 0; row_offset < row_count; row_offset++) {
@@ -5870,7 +5894,9 @@ export class StoreDataEngine {
           const data_cell = row[column.key];
           const wrapped = is_styled_data_cell(data_cell) ? data_cell : undefined;
 
-          const source = columnar_scalar(data_cell_value(data_cell), column.type);
+          const { values, unread } = read_columns.get(col)!;
+          const source = values[row_offset];
+          unread.note(source, address.row);
           const value: CellValue =
             source && typeof source === "object"
               ? source
@@ -5883,6 +5909,8 @@ export class StoreDataEngine {
         }
       }
     }
+
+    for (const [col, { unread }] of read_columns) this.report_unread(meta, col, unread);
 
     this.loads.pageLoaded(sheet, columns, start, start + row_count);
     if (cells.length === 0) return;
@@ -6144,6 +6172,16 @@ export class StoreDataEngine {
     this.disposed = true;
   }
 
+  /** Tells the host once per column about texts that don't fit the column. */
+  private report_unread(sheet: Sheet, col: number, unread: UnreadTexts): void {
+    const problem = unread.problem(sheet.name, col);
+    const column = sheet.columns[col];
+    if (problem === undefined || column === undefined || this.reported_columns.has(column)) return;
+
+    this.reported_columns.add(column);
+    (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
+  }
+
   /**
    * Ingest one columnar sheet.
    *
@@ -6172,24 +6210,39 @@ export class StoreDataEngine {
         write_number_column(kinds, numbers, base, source, row_count);
         continue;
       }
+      if (source === undefined) continue;
+
+      const others: number[] = [];
+      const values: HostValue[] = [];
       for (let row = 0; row < row_count; row++) {
-        const value = source?.[row];
-        const offset = base + row;
-        // A number, the most common cell, needs no parsing.
-        if (typeof value === "number") {
-          kinds[offset] = KIND_NUMBER;
-          numbers[offset] = value;
-          continue;
-        }
-        const parsed = columnar_scalar(value, column.type);
-        if (parsed && typeof parsed === "object") {
-          if (parsed.kind === "formula") formulas.push([offset, parsed.src]);
-          else if (parsed.kind === "error") write_error_wire(kinds, numbers, offset, parsed.error);
-          else write_columnar_value(kinds, numbers, texts, offset, parsed.value);
+        const cell = source[row];
+        // A number, the most common cell, needs no reading.
+        if (typeof cell === "number") {
+          kinds[base + row] = KIND_NUMBER;
+          numbers[base + row] = cell;
         } else {
-          write_columnar_value(kinds, numbers, texts, offset, parsed);
+          others.push(row);
+          values.push(host_value(cell));
         }
       }
+
+      readHostTexts(values, column.type);
+      const unread = new UnreadTexts(column.type);
+      for (let index = 0; index < others.length; index++) {
+        const row = others[index]!;
+        const value = values[index];
+        const offset = base + row;
+        if (value === null || typeof value !== "object") {
+          unread.note(value, row);
+          write_columnar_value(kinds, numbers, texts, offset, value);
+        } else if (value.kind === "formula") {
+          formulas.push([offset, value.src]);
+        } else {
+          write_error_wire(kinds, numbers, offset, value.error);
+        }
+      }
+
+      this.report_unread(meta, col, unread);
     }
 
     // Column-major, as the column block takes its text.
@@ -6329,22 +6382,20 @@ function data_cell_value(value: DataCell | undefined): CellScalar | CellValue | 
   return is_styled_data_cell(value) ? value.value : value;
 }
 
-function columnar_scalar(
-  value: CellScalar | CellValue | undefined,
-  type: CellFormat,
-): CellScalar | CellValue | undefined {
-  const unwrapped = data_cell_value(value);
-  if (unwrapped && typeof unwrapped === "object" && unwrapped.kind === "literal") {
-    return columnar_scalar(unwrapped.value, type);
-  }
+/** A value of host data out of its `{ value, style }` and `{ kind: "literal" }` forms. */
+function host_value(cell: DataCell | undefined): HostValue {
+  const value = data_cell_value(cell);
+  if (value === null || typeof value !== "object") return value;
+  if (value.kind === "literal") return value.value;
   // Host data is untyped at run time, and an unknown kind would load as a blank cell.
-  if (unwrapped && typeof unwrapped === "object" && (unwrapped.kind as string) === "ref") {
+  if ((value.kind as string) === "ref") {
     throw store_failure(
       "invalid-argument",
       errorMessage("store-reference-value-refused", `Sheetwrite: ${REFERENCE_VALUE_REFUSED}`),
     );
   }
-  return typeof unwrapped === "string" ? parseCellLiteralInput(unwrapped, type) : unwrapped;
+
+  return value;
 }
 
 /** The engine's number for the kind of a trial value: 0 blank, 1 number, 2 text, 3 logical. */

@@ -5,7 +5,7 @@
  * https://support.microsoft.com/en-us/office/turn-automatic-completion-of-cell-entries-on-or-off-0f4aa749-b927-4ff3-a8e0-28d6e2e4d4b4
  */
 
-import { parseAmount, parseCellLiteralInput } from "./cell-input.js";
+import { parseCellEntry } from "./cell-input.js";
 import type { EditCompletion } from "./editor.js";
 import { EntryList } from "./pick-list.js";
 import type { SheetwriteStore } from "./store.js";
@@ -174,6 +174,17 @@ function column_values(sheet: CompletionSheet, row: number, col: number): CellSc
 }
 
 /**
+ * Whether `typed` is an entry already: a number, date or amount without a
+ * letter, or TRUE or FALSE. With a letter it can go on as text: `12 a` is a
+ * time, and also the start of `12 apples`.
+ */
+function is_complete(typed: string): boolean {
+  const { value } = parseCellEntry(typed, "general");
+  if (value.kind !== "literal") return true;
+  return typeof value.value === "number" ? !/\p{L}/u.test(typed) : typeof value.value !== "string";
+}
+
+/**
  * Excel's AutoComplete for an edit of view row `row` in `col`, from the
  * entries {@link column_values} reads on the first lookup. Typed numbers,
  * dates, currency and TRUE or FALSE are neither completed nor listed,
@@ -185,11 +196,7 @@ export function columnCompletions(
   col: number,
 ): (typed: string) => CompletionLookup {
   const completions = new ColumnCompletions(() => column_values(sheet, row, col));
-  // Not as an entry reads: `12 a` is a time, and also the start of `12 apples`.
-  return (typed) =>
-    typeof parseCellLiteralInput(typed, "date") === "string" && parseAmount(typed) === null
-      ? completions.lookup(typed)
-      : NO_MATCH;
+  return (typed) => (is_complete(typed) ? NO_MATCH : completions.lookup(typed));
 }
 
 /** What AutoComplete reads of the grid an edit is in. */

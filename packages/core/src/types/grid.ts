@@ -1456,6 +1456,13 @@ export interface GridEvents {
   /** A `DataSource.getRows` call failed. Fires for each failed try. */
   "datasource-error": DataSourceErrorEvent;
   /**
+   * Texts of `data` or of a loaded page don't fit their `number`, `currency` or
+   * `date` column, such as `59,00`, and stay text. Fires once for each column,
+   * with an example, a microtask after the load, so a listener added right after
+   * `createGrid` hears it. The grid also warns in the console.
+   */
+  "data-problem": Problem;
+  /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
    * `DataSource.getRows`. Fires once per change, a microtask after it, so a
    * listener added right after `createGrid` hears the first wait. `sheet` is
