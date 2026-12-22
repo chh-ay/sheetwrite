@@ -44,6 +44,9 @@ const RULES: readonly (readonly [RegExp, readonly JobGroup[]])[] = [
   [/^\.github\/(?:CODEOWNERS|dependabot\.yml)$/, []],
   [/^(?:CONTRIBUTING|GLOSSARY|SECURITY|SUPPORT)\.md$/, []],
   [/^docs\/contributing\/[^/]+\.md$/, []],
+  [/^scripts\/README\.md$/, []],
+  [/^\.typos\.toml$/, []],
+  [/^scripts\/ts-file-size-ceilings\.json$/, []],
   [/^scripts\/rust-lint(?:-baseline\.json|\.ts)$/, []],
 
   // Tests, and scripts only a developer runs.
@@ -55,7 +58,10 @@ const RULES: readonly (readonly [RegExp, readonly JobGroup[]])[] = [
   [/^packages\/[^/]+\/tests?\//, ["unit"]],
   [/^bench\/test\//, ["unit"]],
   [/^scripts\/[^/]+\.test\.ts$/, ["unit"]],
-  [/^scripts\/(?:engine-compare\/|engine-compare\.ts$|excel-score\.ts$)/, ["unit"]],
+  [/^scripts\/engine-compare\//, ["unit"]],
+  [/^scripts\/(?:engine-compare|excel-score|core-edits|export-calls)\.ts$/, ["unit"]],
+  // Knip runs in Type Checks & Generated Docs.
+  [/^\.knip\.json$/, ["unit"]],
   [/^scripts\/ui-sweep\//, ["unit", "sweep"]],
 
   [/^bench\//, ["unit", "bench", "docs"]],
