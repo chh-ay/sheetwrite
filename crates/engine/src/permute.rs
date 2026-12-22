@@ -103,7 +103,7 @@ impl CellStore {
             return PERMUTE_PARTIAL_SPILL;
         }
 
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
         if revision.is_some()
             && !self.sheets[handle]
                 .cells
@@ -468,7 +468,7 @@ impl CellStore {
         column: &mut MovedColumn,
     ) {
         let data = &self.sheets[sheet];
-        if self.edit.is_loading() && !data.cells.is_loaded(source_row, source_col) {
+        if self.edit.writes_saved_cells() && !data.cells.is_loaded(source_row, source_col) {
             column.push_unread();
             return;
         }
@@ -548,7 +548,7 @@ impl CellStore {
         } else {
             ((start, 0), (span, column_count))
         };
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
         if revision.is_some()
             && !self.sheets[sheet].cells.can_dirty_rect(
                 rect_start.0,

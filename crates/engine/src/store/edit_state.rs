@@ -7,7 +7,8 @@ pub(super) enum WriteMode {
     Load,
     /// An edit that someone else made. What reads the cell recalculates.
     PeerEdit,
-    /// An edit of this store, with the revision from [`EditState::cell_revision`].
+    /// An edit of this store, with the revision from [`EditState::next_cell_revision`].
+    /// Without one, the cell is set while a load is open and counts as saved.
     Edit { revision: Option<u64> },
     /// One cell of an edited range. The caller has taken the spills off the range
     /// and marks it for recalculation as a whole.
@@ -57,8 +58,8 @@ impl EditState {
         ended
     }
 
-    /// Also true while an edit of someone else applies.
-    pub(crate) const fn is_loading(&self) -> bool {
+    /// A load and an edit of someone else write what is saved already.
+    pub(crate) const fn writes_saved_cells(&self) -> bool {
         self.open_loads > 0
     }
 
@@ -67,13 +68,13 @@ impl EditState {
     }
 
     pub(super) const fn is_idle(&self) -> bool {
-        !self.is_loading() && !self.has_open_edit()
+        !self.writes_saved_cells() && !self.has_open_edit()
     }
 
-    /// The revision that marks a cell as edited and not saved yet. `None` while a
-    /// load is open, because what it writes is saved already.
-    pub(crate) const fn cell_revision(&mut self) -> Option<u64> {
-        if self.is_loading() {
+    /// The revision that marks a cell as edited and not saved yet: that of the open
+    /// edit, or a new one. `None` for cells that are saved already.
+    pub(crate) const fn next_cell_revision(&mut self) -> Option<u64> {
+        if self.writes_saved_cells() {
             return None;
         }
 
@@ -89,7 +90,7 @@ impl EditState {
         match self.load_mode() {
             Some(mode) => mode,
             None => WriteMode::Edit {
-                revision: self.cell_revision(),
+                revision: self.next_cell_revision(),
             },
         }
     }
@@ -107,7 +108,7 @@ impl EditState {
     }
 
     const fn load_mode(&self) -> Option<WriteMode> {
-        match (self.is_loading(), self.is_peer_edit) {
+        match (self.writes_saved_cells(), self.is_peer_edit) {
             (false, _) => None,
             (true, false) => Some(WriteMode::Load),
             (true, true) => Some(WriteMode::PeerEdit),

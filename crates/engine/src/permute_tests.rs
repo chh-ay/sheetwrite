@@ -151,7 +151,7 @@ fn half_read(edit: impl FnOnce(&mut CellStore, u32) -> u32) -> Vec<String> {
     store.commit_sources();
     store.recompute(sheet);
 
-    store.begin_remote_load();
+    store.begin_peer_edit();
     assert_eq!(edit(&mut store, sheet), BLOCK_OK);
     store.commit_sources();
     store.recompute(sheet);
