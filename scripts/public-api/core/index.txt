@@ -2457,6 +2457,7 @@ interface GridEvents
       step: string;
       range: Range | null;
       shortened: boolean;
+      spared: number;
     };
     "hyperlink-activate": HyperlinkActivationEvent;
     "theme-change": {
