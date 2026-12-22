@@ -72,12 +72,14 @@ impl SheetFormulas {
         self.saved.insert(at, Saved { style, result });
     }
 
-    /// Reads the formulas against the sheets, names and tables that are in the store.
+    /// Reads the formulas against the sheets, names and tables that are in the store. One that the
+    /// engine can't read goes to `unreadable`, and its saved result stays as a plain value.
     pub(super) fn bind(
         mut self,
         store: &CellStore,
         sheet: SheetHandle,
         styles: &[u32],
+        unreadable: &mut Vec<CellKey>,
     ) -> Vec<LoadedFormula> {
         let mut groups: FxHashMap<u32, SharedFirst> = FxHashMap::default();
         let mut bound = Vec::with_capacity(self.formulas.len());
@@ -101,10 +103,16 @@ impl SheetFormulas {
             };
 
             let Saved { style, result } = self.saved.remove(&at).unwrap_or_default();
+            let is_unreadable = entry.as_ref().is_some_and(|parsed| parsed.ast.is_none());
+            if is_unreadable {
+                unreadable.push(at);
+            }
+
+            let keeps_formula = !is_unreadable || result.is_none();
             let own_style = styles.get(usize_from_u32(style)).copied();
             bound.push(LoadedFormula {
                 at,
-                entry,
+                entry: entry.filter(|_| keeps_formula),
                 style: own_style.unwrap_or(style),
                 saved: result,
             });

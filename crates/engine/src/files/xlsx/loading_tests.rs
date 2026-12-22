@@ -112,6 +112,22 @@ fn keeps_the_value_of_a_shared_formula_whose_first_cell_is_missing() {
 }
 
 #[test]
+fn keeps_the_value_of_a_formula_it_cannot_read() {
+    let (store, attached) = load(write_workbook(&[
+        "<row r=\"1\"><c r=\"A1\"><f>1+</f><v>8</v></c></row>\
+         <row r=\"2\"><c r=\"B2\"><f>SUM(</f></c><c r=\"C2\"><f>A1*2</f></c></row>",
+    ]));
+
+    let sheet = attached.sheets[0];
+    assert_eq!(shown(&store, sheet, 0, 0), "8");
+    assert_eq!(formula(&store, sheet, 0, 0), None);
+    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=SUM("));
+    assert_eq!(shown(&store, sheet, 1, 2), "16");
+    let unreadable = ["Sheet1!A1", "Sheet1!B2"].map(|at| LoadProblem::Formula(at.to_owned()));
+    assert_eq!(attached.problems, unreadable);
+}
+
+#[test]
 fn a_formula_reads_a_sheet_that_comes_later() {
     let (store, sheets) = load_sheets(&[
         "<row r=\"1\"><c r=\"A1\"><f>Sheet2!A1+1</f></c></row>",

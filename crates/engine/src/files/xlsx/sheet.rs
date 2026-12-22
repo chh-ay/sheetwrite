@@ -122,7 +122,10 @@ impl LoadedSheet {
     }
 
     fn add_formula(&mut self, formula: BlockFormula<'_>, at: CellKey, style: u32) {
-        let saved = formula.saved().map(|value| {
+        let result = formula
+            .saved()
+            .filter(|value| !matches!(value, BlockCell::Blank));
+        let saved = result.map(|value| {
             if let BlockCell::Text(text) = value {
                 SavedResult::Text(text.to_owned())
             } else {
