@@ -274,6 +274,43 @@ test("undo is refused for a cell in the first of two rows that I inserted at onc
   expect(cells()).toEqual(before);
 });
 
+test("redo leaves alone what someone else sorted into my cells", () => {
+  const { me, peer, controller, cells } = open_document();
+  me(clear(area(2, 2, 3, 2)));
+  peer(type(6, 2, "theirs"), { op: "removeRows", sheet: "a", at: 4, count: 1 });
+  controller.undo();
+
+  // Their sort puts row 6, which holds their text, on row 3.
+  peer({
+    op: "permuteRows",
+    range: area(0, 0, 8, 3),
+    encoding: "u32le-base64-v1",
+    order: encodeRowOrder(Uint32Array.of(0, 1, 5, 2, 3, 4, 6, 7, 8)),
+  });
+  const sorted = cells();
+  expect(sorted[2]![2]).toBe("theirs");
+
+  controller.redo();
+  expect(cells()).toEqual(sorted);
+});
+
+test("undo leaves alone what someone else sorted into my cell", () => {
+  const { me, peer, controller, cells } = open_document();
+  me(type(2, 2, "mine"));
+  peer(type(5, 2, "theirs"));
+  peer({
+    op: "permuteRows",
+    range: area(0, 0, 9, 3),
+    encoding: "u32le-base64-v1",
+    order: encodeRowOrder(Uint32Array.of(0, 1, 5, 2, 3, 4, 6, 7, 8, 9)),
+  });
+  const sorted = cells();
+  expect(sorted[2]![2]).toBe("theirs");
+
+  controller.undo();
+  expect(cells()).toEqual(sorted);
+});
+
 test("a refusal counts only until the undo has worked", () => {
   const { me, peer, controller, value } = open_document();
   me(insert_rows(3, 1));

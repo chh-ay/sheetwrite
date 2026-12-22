@@ -21,6 +21,8 @@ export function writtenCells(operation: DocumentOp): Range | null {
     case "setBlock":
     case "restoreBlock":
     case "clearRange":
+    // Every row of a sorted range may hold another row's cells.
+    case "permuteRows":
       return normalizedRange(operation.range);
     case "moveCells":
       return movedBlock(operation);
