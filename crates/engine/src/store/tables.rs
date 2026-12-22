@@ -189,7 +189,6 @@ impl CellStore {
             None => (self.bindings.tables.insert(definition), None),
         };
         self.after_table_edit(slot, previous.as_ref());
-        #[cfg(feature = "analysis")]
         self.invalidate_table_pivots();
         self.recompute_all_sheets();
         true
@@ -204,7 +203,6 @@ impl CellStore {
         };
         let removed = self.bindings.tables.remove(slot);
         self.after_table_edit(slot, removed.as_ref());
-        #[cfg(feature = "analysis")]
         self.invalidate_table_pivots();
         self.recompute_all_sheets();
         true

@@ -270,12 +270,7 @@ jobs:
         run: |
           mbx setup --yes
           echo "${XDG_DATA_HOME:-$HOME/.local/share}/mbx/bin" >> "$GITHUB_PATH"
-      # The coverage run below runs the analysis build and the other crates.
       # Any rustc warning in a test build fails the job (docs/contributing/rust.md).
-      - name: Default-feature engine tests
-        env:
-          RUSTFLAGS: "-D warnings"
-        run: cargo test --manifest-path crates/engine/Cargo.toml
       - name: Rust tests under coverage
         env:
           RUSTFLAGS: "-D warnings"
