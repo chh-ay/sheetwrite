@@ -26,7 +26,7 @@ export interface Rect {
   cols: number;
 }
 
-export type NameTarget = { formula: string } | { sheet: number; rect: Rect };
+type NameTarget = { formula: string } | { sheet: number; rect: Rect };
 
 /** A conditional-format rule: a kind of `CONDITIONAL_*` in core's wire tags, with its operands. */
 export interface ConditionalRule {
@@ -59,6 +59,7 @@ export type SheetPart =
   | { kind: "column"; col: number; width: number }
   | { kind: "groups"; groups: { start: number; end: number; collapsed: boolean }[] }
   | { kind: "filter"; rect: Rect }
+  | { kind: "viewSort"; col: number; ascending: boolean }
   | { kind: "rule"; rect: Rect; above: number }
   | { kind: "validation" | "link" | "protection"; id: string; rect: Rect };
 
@@ -238,6 +239,8 @@ export interface AreaReading {
   spill?: string;
   /** Whether the step entered a formula that the engine refused. */
   refused: boolean;
+  /** An earlier edit that was refused or formula that can't be read, so the area isn't the recorded one. */
+  notDone?: string;
 }
 
 export interface CaseRun {

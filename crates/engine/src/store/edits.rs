@@ -1,0 +1,13 @@
+//! What the plan of a list of edits asks of the cells and formulas of the
+//! workbook.
+
+mod cells_before;
+mod held_cells;
+pub(crate) mod made_changes;
+mod room;
+pub(crate) mod rule_formulas;
+mod tried_values;
+pub(crate) mod workbook_view;
+
+#[cfg(test)]
+mod tests;

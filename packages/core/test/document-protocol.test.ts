@@ -465,7 +465,7 @@ describe("workbook document protocol", () => {
     }
   });
 
-  it("returns structured errors for invalid identities, bounds, merges, and schemas", () => {
+  it("returns structured errors for invalid identities, bounds, and schemas", () => {
     const future = { ...rich_snapshot(), schemaVersion: 2 };
     const future_result = validateWorkbookSnapshot(future);
     expect(future_result.ok).toBe(false);
@@ -478,10 +478,6 @@ describe("workbook document protocol", () => {
       ...invalid.sheets[0]!.columns[0]!,
       key: invalid.sheets[0]!.columns[0]!.key,
     });
-    invalid.sheets[0]!.merges = [
-      { r0: 0, c0: 0, r1: 1, c1: 0 },
-      { r0: 1, c0: 0, r1: 1, c1: 1 },
-    ];
     invalid.sheets[0]!.cells[0]!.cells.push({
       rowOffset: 99,
       colOffset: 0,
@@ -492,8 +488,31 @@ describe("workbook document protocol", () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error("invalid snapshot unexpectedly accepted");
     expect(new Set(result.errors.map((error) => error.code))).toEqual(
-      new Set(["duplicate-id", "overlapping-merge", "out-of-bounds"]),
+      new Set(["duplicate-id", "out-of-bounds"]),
     );
+  });
+
+  it("leaves out each merge that overlaps an earlier one that stays, and names it", () => {
+    const merge = (r0: number, r1: number) => ({ r0, c0: 0, r1, c1: 1 });
+    // The last one overlaps only A7:B9, which is left out itself.
+    const merges = [merge(4, 6), merge(0, 1), merge(6, 8), merge(1, 2), merge(8, 9)];
+
+    const result = validateWorkbookSnapshot(merge_snapshot(merges, 10, 3));
+
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(result.value.sheets[0]!.merges).toEqual([merge(4, 6), merge(0, 1), merge(8, 9)]);
+    expect(result.repairs).toEqual([
+      {
+        path: "sheets[0].merges[2]",
+        code: "overlapping-merge",
+        message: "The merge A7:B9 overlaps an earlier one and is left out",
+      },
+      {
+        path: "sheets[0].merges[3]",
+        code: "overlapping-merge",
+        message: "The merge A2:B3 overlaps an earlier one and is left out",
+      },
+    ]);
   });
 
   it("accepts a kept XLSX part of many megabytes and checks its base64 to the last character", () => {
@@ -594,7 +613,7 @@ describe("workbook document protocol", () => {
 
   it("orders canonical identifiers independently of the runtime locale", () => {
     const snapshot = rich_snapshot();
-    const range = { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
+    const ranges = [{ sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }];
     const input = {
       ...snapshot,
       sheets: snapshot.sheets.map((sheet) =>
@@ -602,8 +621,8 @@ describe("workbook document protocol", () => {
           ? {
               ...sheet,
               protectedRanges: [
-                { id: "a", range },
-                { id: "B", range },
+                { id: "a", ranges },
+                { id: "B", ranges },
               ],
             }
           : sheet,
@@ -982,11 +1001,13 @@ describe("workbook document protocol", () => {
     sheet.protectedRanges = [
       {
         id: "outside",
-        range: {
-          sheet: sheet.id,
-          start: { row: 0, col: 0 },
-          end: { row: 0, col: sheet.columns.length },
-        },
+        ranges: [
+          {
+            sheet: sheet.id,
+            start: { row: 0, col: 0 },
+            end: { row: 0, col: sheet.columns.length },
+          },
+        ],
       },
     ];
     sheet.notes = [
@@ -1007,7 +1028,7 @@ describe("workbook document protocol", () => {
         "sheets[1].merges[0]",
         "sheets[1].cells[0]",
         "sheets[1].validationRules[0].range",
-        "sheets[1].protectedRanges[0].range",
+        "sheets[1].protectedRanges[0].ranges[0]",
         "sheets[1].notes[0].addr",
       ]),
     );

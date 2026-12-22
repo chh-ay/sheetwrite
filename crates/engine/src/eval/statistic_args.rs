@@ -8,7 +8,8 @@
 //! the same: an error cell or argument stops the evaluation at once, and an
 //! error that only reading a number reveals (text that isn't a number, a
 //! number that isn't finite) is reported when the statistic reads that
-//! argument.
+//! argument. Only CORREL and the covariances keep errors in their place,
+//! because Excel compares the sizes of their lists first.
 
 use std::rc::Rc;
 
@@ -25,10 +26,11 @@ use super::argument::{ArgumentList, ArgumentSlot};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
+use super::paired_sums::PairedCell;
 use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
 use super::shape::Extent;
-use super::statistics::{self, NumberStatistic, PairedCell, PairedKind, PairedMoments};
+use super::statistics::{self, NumberStatistic, PairedKind};
 use super::value::aggregate_number;
 use super::{EvalAt, EvalPass};
 
@@ -71,6 +73,19 @@ impl NumberSink for PairedList<'_> {
     #[inline]
     fn skipped(&mut self) {
         self.0.push(PairedCell::Skipped);
+    }
+
+    /// An error that only says that a value isn't known yet ends the call.
+    fn error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        if matches!(
+            error,
+            FormulaError::Loading | FormulaError::Busy | FormulaError::Circular
+        ) {
+            return Err(error);
+        }
+
+        self.0.push(PairedCell::Error(error));
+        Ok(())
     }
 }
 
@@ -228,6 +243,15 @@ impl StatisticArgs {
         }
     }
 
+    /// Keeps `error` in its place in a paired list; any other statistic ends
+    /// with it.
+    fn push_error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        match &mut self.cells {
+            Cells::Numbers(_) => Err(error),
+            Cells::Paired(cells) => PairedList(cells).error(error),
+        }
+    }
+
     fn finish_arg(&mut self, first: Value) {
         let Some(mut argument) = self.current.take() else {
             return;
@@ -246,6 +270,14 @@ impl StatisticArgs {
 
     pub(super) fn arg_value(&self, index: usize) -> Option<&Value> {
         self.args.get(index).map(|argument| &argument.first)
+    }
+
+    /// The value of argument `index` when it holds only one.
+    pub(super) fn lone_value(&self, index: usize) -> Option<&Value> {
+        self.args
+            .get(index)
+            .filter(|argument| argument.cells == 1)
+            .map(|argument| &argument.first)
     }
 
     /// Whether an argument is empty, or one empty cell given alone rather than
@@ -490,7 +522,10 @@ impl Reader<'_> {
                 self.store
                     .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
             {
-                let matrix = result?;
+                let matrix = match result {
+                    Ok(matrix) => matrix,
+                    Err(error) => return self.lone_error(error),
+                };
                 matrix.validate_copies(2)?;
                 self.push_matrix_values(&matrix.values)?;
                 return Ok(matrix.values.first().map_or(Value::Blank, Clone::clone));
@@ -514,7 +549,7 @@ impl Reader<'_> {
 
         let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
         if let Value::Error(error) = value {
-            return Err(error);
+            return self.lone_error(error);
         }
         let from_range = treats_cell_as_reference(self.func)
             && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
@@ -523,14 +558,24 @@ impl Reader<'_> {
         Ok(value)
     }
 
-    /// Pushes the `values` of an array argument; the first error stops.
+    /// An argument that is one error, for a statistic that keeps errors.
+    fn lone_error(&mut self, error: FormulaError) -> Result<Value, FormulaError> {
+        self.values.push_error(error)?;
+        self.values.count_cells(1)?;
+        Ok(Value::Error(error))
+    }
+
+    /// Pushes the `values` of an array argument; the first error stops,
+    /// unless the statistic keeps errors.
     fn push_matrix_values(&mut self, values: &[Value]) -> Result<(), FormulaError> {
         for value in values {
             if let Value::Error(error) = value {
-                return Err(*error);
+                self.values.push_error(*error)?;
+                self.values.count_cells(1)?;
+            } else {
+                self.values.count_cells(1)?;
+                self.values.push_value(value, true);
             }
-            self.values.count_cells(1)?;
-            self.values.push_value(value, true);
         }
         Ok(())
     }
@@ -608,8 +653,8 @@ pub(super) struct StatisticCall<'a> {
 
 impl CellStore {
     /// CORREL or COVARIANCE of two written ranges of dense literal cells of
-    /// the same size, read pair by pair without keeping the cells. `None`
-    /// leaves the call to the general reader, before any cell is evaluated.
+    /// the same size, read in place without keeping the cells. `None` leaves
+    /// the call to the general reader, before any cell is evaluated.
     fn literal_paired(
         &self,
         kind: PairedKind,
@@ -631,14 +676,8 @@ impl CellStore {
             return None;
         }
 
-        let mut moments = PairedMoments::default();
-        let mut moment_error = None;
-        let read = left.literal_pairs(&right, |left_cell, right_cell| {
-            if let (Some(x_value), Some(y_value), None) = (left_cell, right_cell, moment_error) {
-                moment_error = moments.push(x_value, y_value).err();
-            }
-        })?;
-        Some(read.and_then(|()| moment_error.map_or_else(|| moments.finish(kind), Err)))
+        let read = left.literal_pair_sums(&right)?;
+        Some(read.and_then(|sums| kind.result(&sums)))
     }
 
     /// A statistic that reads numbers, with its range arguments read in

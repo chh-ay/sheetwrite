@@ -371,7 +371,7 @@ describe("pinned external XLSX behavioral vectors", () => {
     expect(views(reread)).toEqual(expected);
   });
 
-  it("ports case 28: writes merged cells and refuses overlapping merges", async () => {
+  it("ports case 28: writes merged cells and leaves out one that overlaps, with a warning", async () => {
     const merged = sheet(
       "s",
       "Sheet1",
@@ -390,7 +390,44 @@ describe("pinned external XLSX behavioral vectors", () => {
       ...merged,
       merges: [...(merged.merges ?? []), { r0: 0, c0: 1, r1: 0, c1: 2 }],
     };
-    await expect(backend.toXlsxWorkbook(book([overlapping]))).rejects.toThrow();
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = await backend.toXlsxWorkbook(book([overlapping]), { onWarning: on_warning });
+
+    expect(sheetAt(await backend.fromXlsxWorkbook(file)).merges).toEqual(merged.merges!);
+    expect(warnings).toEqual([
+      {
+        code: "unsupported-feature",
+        message: "The merge B1:C1 overlaps an earlier one and is left out",
+        sheet: "Sheet1",
+      },
+    ]);
+  });
+
+  it("opens a file with overlapping merges and warns about the one it leaves out", async () => {
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const file = rawXlsx({
+      sheets: [
+        {
+          name: "Sheet1",
+          xml: worksheet(
+            '<sheetData/><mergeCells count="2"><mergeCell ref="A1:B2"/><mergeCell ref="B1:C1"/></mergeCells>',
+          ),
+        },
+      ],
+    });
+
+    const read = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
+    // What the grid's File > Open calls.
+    const check = await backend.readCheckedFile(new Blob([new Uint8Array(file)]), {
+      onWarning: on_warning,
+    });
+    const opened = check().snapshot;
+
+    const warning = ["Sheet1", "The merge B1:C1 overlaps an earlier one and is left out"];
+    expect(warnings.map(({ message, sheet: name }) => [name, message])).toEqual([warning, warning]);
+    for (const workbook of [read, opened]) {
+      expect(sheetAt(workbook).merges).toEqual([{ r0: 0, c0: 0, r1: 1, c1: 1 }]);
+    }
   });
 
   // Excel's Name Manager keeps constants and formulas as names, not only cell ranges.
@@ -561,11 +598,13 @@ describe("pinned external XLSX behavioral vectors", () => {
     expect(imported_sheet.hyperlinks).toEqual([
       {
         id: "xlsx-hyperlink-1-1",
-        range: {
-          sheet: imported_sheet.id,
-          start: { row: 0, col: 0 },
-          end: { row: 0, col: 0 },
-        },
+        ranges: [
+          {
+            sheet: imported_sheet.id,
+            start: { row: 0, col: 0 },
+            end: { row: 0, col: 0 },
+          },
+        ],
         target: {
           kind: "external",
           url: "https://invalid.example/never-fetch",

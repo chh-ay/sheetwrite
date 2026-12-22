@@ -1,5 +1,6 @@
 //! Inserting, deleting, moving and reordering rows, columns and cells.
 
+use sheetwrite_engine::MadeBy;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -16,6 +17,14 @@ pub struct LostFormulas(pub(crate) sheetwrite_engine::LostFormulas);
 #[derive(Debug)]
 pub struct MoveLosses(pub(crate) sheetwrite_engine::MoveLosses);
 
+const fn edit_made_by(peer: bool) -> MadeBy {
+    if peer {
+        MadeBy::Peer
+    } else {
+        MadeBy::ThisPerson
+    }
+}
+
 #[wasm_bindgen]
 impl CellStore {
     /// Move the `rows` by `columns` block whose top-left cell is `row`, `column` of
@@ -30,7 +39,7 @@ impl CellStore {
     /// Spilled values belong to their formula: only its cell takes them along,
     /// and every other cell of the spill moves as an empty one.
     /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
-    /// capacity, or a cell write that failed).
+    /// capacity, or a cell write that failed), `5` an object that refuses the move.
     #[wasm_bindgen(js_name = moveCells)]
     #[expect(
         clippy::too_many_arguments,
@@ -83,7 +92,9 @@ impl CellStore {
     /// `order` must be a permutation of `0..order.len()`. Status: `0`
     /// success, `1` invalid shape, bounds or order, `3` resource limit (dirty
     /// capacity, or a cell write that failed), `4` a spill range that the
-    /// rectangle moves only in part.
+    /// rectangle moves only in part, `5` an object that refuses the move. With
+    /// `takes_spills_apart`, for a peer's sort and for undo, such a spill gives
+    /// way instead, and its formula fills a new range after the sort.
     #[wasm_bindgen(js_name = permuteRows)]
     #[expect(
         clippy::too_many_arguments,
@@ -96,9 +107,16 @@ impl CellStore {
         start_col: usize,
         columns: usize,
         order: &[u32],
+        takes_spills_apart: bool,
     ) -> u32 {
-        self.0
-            .permute_rows(sheet, start_row, start_col, columns, order)
+        self.0.permute_rows(
+            sheet,
+            start_row,
+            start_col,
+            columns,
+            order,
+            takes_spills_apart,
+        )
     }
 
     /// Move `count` whole rows from row `from`, so that the first of them is
@@ -106,16 +124,41 @@ impl CellStore {
     /// rows. Each cell keeps its value, style and formula, and every
     /// reference in the workbook follows the cells it names. Status: `0`
     /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
-    /// cell write that failed).
+    /// cell write that failed), `5` an object that refuses the move. A peer's move takes a
+    /// merge apart where the person's own is refused.
     #[wasm_bindgen(js_name = moveRows)]
-    pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        self.0.move_rows(sheet, from, count, to)
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
+    )]
+    pub fn move_rows(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by_peer: bool,
+    ) -> u32 {
+        self.0
+            .move_rows(sheet, from, count, to, edit_made_by(made_by_peer))
     }
 
     /// Column counterpart of [`CellStore::move_rows`].
     #[wasm_bindgen(js_name = moveCols)]
-    pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        self.0.move_cols(sheet, from, count, to)
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
+    )]
+    pub fn move_cols(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by_peer: bool,
+    ) -> u32 {
+        self.0
+            .move_cols(sheet, from, count, to, edit_made_by(made_by_peer))
     }
 
     /// The formulas, at their cells before the move, and the names that a move

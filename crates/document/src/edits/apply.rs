@@ -4,7 +4,7 @@ use crate::edits::problems::no_room_problem;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::record::{checked_list, choice, record};
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 
 choice! {
     /// What to do about a cell that a permission or a validation rule refuses.
@@ -17,7 +17,7 @@ choice! {
 }
 
 checked_list! {
-    Permissions of ShortText, up to 1_000
+    Permissions of KeptText, up to 1_000
 }
 
 record! {
@@ -27,6 +27,12 @@ record! {
         /// its user may not do. Such edits aren't in the list of what the user can
         /// undo.
         permissions: Permissions = "permissions",
+        /// Writes values without asking the validation rules, as Excel does when
+        /// it pastes and fills. Protected cells stay closed.
+        ignores_validation: bool = "ignoreValidation",
+        /// Refuses the list when the workbook has changed since this revision.
+        /// Without it, the list is planned on the workbook as it is now.
+        expected_local_revision: Option<u32> = "expectedLocalRevision",
     }
 }
 
@@ -35,12 +41,14 @@ impl Default for EditOptions {
         Self {
             on_refused_cell: OnRefusedCell::RejectBatch,
             permissions: Permissions(Vec::new()),
+            ignores_validation: false,
+            expected_local_revision: None,
         }
     }
 }
 
 impl Permissions {
-    pub(super) fn contains(&self, needed: &ShortText) -> bool {
+    pub(super) fn contains(&self, needed: &KeptText) -> bool {
         self.0.contains(needed)
     }
 }

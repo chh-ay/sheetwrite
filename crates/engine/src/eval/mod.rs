@@ -25,7 +25,7 @@ mod lookup;
 #[cfg(test)]
 mod lookup_rule_tests;
 mod math;
-mod matrix;
+pub(crate) mod matrix;
 pub(crate) mod not_loaded;
 pub(crate) mod number_format;
 #[cfg(test)]
@@ -36,6 +36,7 @@ pub(crate) mod number_locale;
 #[cfg(test)]
 mod number_locale_tests;
 mod operators;
+mod paired_sums;
 #[cfg(test)]
 mod pass_rule_tests;
 pub(crate) mod place;
@@ -54,6 +55,7 @@ mod recompute;
 mod reference;
 pub(crate) mod regex_patterns;
 mod shape;
+mod stale_readers;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -71,7 +73,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::fmt::Write;
-use std::ops::Range;
 
 use crate::calc::{
     excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, RefFlags,
@@ -82,8 +83,7 @@ use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork}
 use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
-use crate::sorting::{key96, sort_by_key96};
-use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
+use crate::spill::{SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -128,16 +128,12 @@ pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use unfinished::UnfinishedFormulas;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
-pub(crate) use value::compare_text_case_insensitive;
 pub(crate) use value::fold_case_into;
 pub(crate) use value::number_from_text;
 pub(crate) use value::text_entry;
 pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
-
-const LET_BINDING_LIMIT: usize = 126;
-const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
 
 #[cfg(test)]
 thread_local! {
@@ -330,15 +326,6 @@ fn address_text(
     Ok(output)
 }
 
-struct SpillChange {
-    sheet: SheetHandle,
-    sequence: usize,
-    cells: Vec<(u32, u32)>,
-    /// How many leading `cells` are spill output. The rest is the anchor,
-    /// which a reader evaluates on demand, so runtime readers ignore it.
-    output_cells: usize,
-}
-
 /// The bounding range of some cells of one sheet, or `None` without cells.
 fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
     let (&(row, column), rest) = cells.split_first()?;
@@ -359,23 +346,6 @@ fn range_union(left: CellRange, right: CellRange) -> CellRange {
     )
 }
 
-const fn ranges_intersect(left: CellRange, right: CellRange) -> bool {
-    left.sheet.raw() == right.sheet.raw()
-        && spans_overlap(left.row_start, left.row_end, right.row_start, right.row_end)
-        && spans_overlap(left.col_start, left.col_end, right.col_start, right.col_end)
-}
-
-/// Whether the inclusive spans `first_start..=first_end` and
-/// `second_start..=second_end` share a value.
-const fn spans_overlap(
-    first_start: u32,
-    first_end: u32,
-    second_start: u32,
-    second_end: u32,
-) -> bool {
-    first_start <= second_end && second_start <= first_end
-}
-
 /// One bounding range per sheet that covers every range of `ranges`.
 fn sheet_envelopes(ranges: impl IntoIterator<Item = CellRange>) -> Vec<CellRange> {
     let mut envelopes: Vec<CellRange> = Vec::new();
@@ -389,127 +359,6 @@ fn sheet_envelopes(ranges: impl IntoIterator<Item = CellRange>) -> Vec<CellRange
         }
     }
     envelopes
-}
-
-/// A formula that may have read a spill output changed after it was
-/// evaluated.
-struct StaleReader {
-    reader: AbsCellKey,
-    /// The sequence of the latest such change.
-    changed_at: usize,
-    /// Only merged runtime reads cover the change, so the reader may not
-    /// have read it.
-    approximate: bool,
-}
-
-/// The spill outputs changed in one round, sorted by sheet and first row,
-/// with a max tree over their last rows. A read visits only outputs whose
-/// row band meets its own, so checking n readers against m changes costs
-/// about (n + k) log m for k row-overlapping pairs instead of n * m.
-struct ChangedOutputs {
-    outputs: Vec<(CellRange, usize)>,
-    /// Node `i` holds the largest last row below it; its children are `2i`
-    /// and `2i + 1`, and leaf `leaves + k` is output `k`.
-    last_rows: Vec<u32>,
-    leaves: usize,
-}
-
-impl ChangedOutputs {
-    fn new(changes: &[SpillChange]) -> Self {
-        let mut outputs: Vec<(CellRange, usize)> = changes
-            .iter()
-            .filter_map(|change| {
-                let bounds = cells_bounds(change.sheet, &change.cells[..change.output_cells])?;
-                Some((bounds, change.sequence))
-            })
-            .collect();
-        sort_by_key96(&mut outputs, |(bounds, _)| {
-            key96(0, bounds.sheet.raw(), bounds.row_start)
-        });
-
-        let leaves = outputs.len().next_power_of_two();
-        let mut last_rows = vec![0; leaves * 2];
-        for (index, (bounds, _)) in outputs.iter().enumerate() {
-            last_rows[leaves + index] = bounds.row_end;
-        }
-        for node in (1..leaves).rev() {
-            last_rows[node] = last_rows[2 * node].max(last_rows[2 * node + 1]);
-        }
-
-        Self {
-            outputs,
-            last_rows,
-            leaves,
-        }
-    }
-
-    /// The latest change among the outputs that meet `read`.
-    fn latest_meeting(&self, read: CellRange) -> Option<usize> {
-        // Outputs of the read's sheet that start at or above its last row;
-        // the tree then skips those that end above its first row.
-        let first = self
-            .outputs
-            .partition_point(|(bounds, _)| bounds.sheet < read.sheet);
-        let end = self.outputs.partition_point(|(bounds, _)| {
-            (bounds.sheet, bounds.row_start) <= (read.sheet, read.row_end)
-        });
-
-        if first < end {
-            self.visit(1, 0..self.leaves, first..end, read)
-        } else {
-            None
-        }
-    }
-
-    /// The latest change among the outputs at `outputs` that meet `read`,
-    /// within the subtree of `node`, which covers the leaves at `leaves`.
-    fn visit(
-        &self,
-        node: usize,
-        leaves: Range<usize>,
-        outputs: Range<usize>,
-        read: CellRange,
-    ) -> Option<usize> {
-        if leaves.end <= outputs.start
-            || outputs.end <= leaves.start
-            || self.last_rows[node] < read.row_start
-        {
-            return None;
-        }
-
-        if leaves.len() == 1 {
-            let (bounds, sequence) = self.outputs[leaves.start];
-            return ranges_intersect(read, bounds).then_some(sequence);
-        }
-
-        let middle = leaves.start + leaves.len().div_euclid(2);
-        let left = self.visit(2 * node, leaves.start..middle, outputs.clone(), read);
-        let right = self.visit(2 * node + 1, middle..leaves.end, outputs, read);
-        left.max(right)
-    }
-}
-
-/// Runtime readers whose recorded reads meet a spill output changed in this
-/// round, each with the latest such change.
-fn stale_runtime_readers(
-    readers: &FxHashMap<AbsCellKey, RuntimeReads>,
-    outputs: &ChangedOutputs,
-) -> Vec<StaleReader> {
-    readers
-        .iter()
-        .filter_map(|(&reader, reads)| {
-            reads
-                .ranges
-                .iter()
-                .filter_map(|&read| outputs.latest_meeting(read))
-                .max()
-                .map(|changed_at| StaleReader {
-                    reader,
-                    changed_at,
-                    approximate: reads.merged,
-                })
-        })
-        .collect()
 }
 
 /// Where [`CellStore::eval_conditional_ast`] evaluates an expression: the
@@ -589,7 +438,7 @@ impl CellStore {
         if !pass.results.is_settled(id) {
             return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
         }
-        if self.iteration.is_some() && pass.results.unfinished.is_run_complete() {
+        if self.circular.is_iterating() && pass.results.unfinished.is_run_complete() {
             iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
         }
         // This pass wrote the whole result, errors included, to the

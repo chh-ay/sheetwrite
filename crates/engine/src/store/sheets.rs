@@ -4,6 +4,7 @@
 use super::*;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::convert::usize_from_u32;
+use sheetwrite_base::{CellPos, Col, Row};
 
 impl CellStore {
     /// Fails when the sheet is too large to hold.
@@ -80,6 +81,9 @@ impl CellStore {
         let Some(name_key) = self.admitted_sheet_name_key(handle, name) else {
             return false;
         };
+        if !self.objects.name_sheet(handle, id, name) {
+            return false;
+        }
 
         self.sheet_ids.retain(|_, held| *held != handle);
         self.sheet_lookup.retain(|_, held| *held != handle);
@@ -102,6 +106,9 @@ impl CellStore {
         let Some(name_key) = self.admitted_sheet_name_key(handle, name) else {
             return false;
         };
+        if !self.objects.name_sheet(handle, id, name) {
+            return false;
+        }
 
         let mut affected = Vec::new();
 
@@ -200,6 +207,7 @@ impl CellStore {
         }
         self.sheets[handle] = SheetData::empty();
         self.conditional_rules.remove_sheet(handle);
+        self.objects.remove_sheet(handle);
         self.sheet_alive[handle] = false;
         self.forget_pivot_sheet(handle);
         if let Some(order) = &mut self.sheet_order {
@@ -281,6 +289,16 @@ impl CellStore {
             .collect()
     }
 
+    /// `None` for a sheet without cells.
+    pub(crate) fn last_cell(&self, sheet: u32) -> Option<CellPos> {
+        let last = |count: usize| u32::try_from(count.checked_sub(1)?).ok();
+
+        Some(CellPos {
+            row: Row::new(last(self.row_count(sheet))?)?,
+            col: Col::new(last(self.col_count(sheet))?)?,
+        })
+    }
+
     pub fn row_count(&self, sheet: u32) -> usize {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -311,7 +329,7 @@ impl CellStore {
         } else {
             return Err(format!(
                 "local sheet resource limit exceeded: {n_cols} columns by {row_count} rows passes {} cells across the workbook",
-                self.local_paged_cell_limit
+                self.limits.local_paged()
             ));
         };
         let handle = SheetHandle::from_index(self.sheets.len());
@@ -342,7 +360,7 @@ impl CellStore {
             })
             .map(|(_, data)| data.cells.row_count().saturating_mul(data.cells.n_cols()))
             .fold(0usize, usize::saturating_add);
-        others.saturating_add(cells) <= self.dense_cell_limit
+        self.limits.admit_dense(others.saturating_add(cells))
     }
 
     /// Whether local sheets fit the local-cell limit with one sheet,
@@ -352,7 +370,7 @@ impl CellStore {
             .filter(|&(other, _)| Some(other) != sheet && self.sheet_alive[other])
             .map(|(_, data)| data.cells.local_paged_cells())
             .fold(0usize, usize::saturating_add);
-        others.saturating_add(cells) <= self.local_paged_cell_limit
+        self.limits.admit_local_paged(others.saturating_add(cells))
     }
 
     /// Writes the formulas of `sheets` that an edit has marked again, after a

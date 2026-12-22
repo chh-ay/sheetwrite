@@ -19,19 +19,19 @@ const SPILL_MARK: &str = " cm=\"1\"";
 const BLOCKED_SPILL: &str = " aca=\"1\" ca=\"1\"";
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct WrittenCell<'a> {
-    pub(crate) at: CellPos,
+pub struct WrittenCell<'a> {
+    pub at: CellPos,
     /// Its place in the workbook's list of formats. 0 is the usual one and is left out.
-    pub(crate) style: u32,
+    pub style: u32,
     /// More attributes as XML, each with a space before it.
-    pub(crate) other_attributes: &'a str,
-    pub(crate) formula: Option<WrittenFormula<'a>>,
-    pub(crate) value: WrittenValue<'a>,
+    pub other_attributes: &'a str,
+    pub formula: Option<WrittenFormula<'a>>,
+    pub value: WrittenValue<'a>,
 }
 
 /// The texts are spelled as in a file, without `=`.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum WrittenFormula<'a> {
+pub enum WrittenFormula<'a> {
     Normal(&'a str),
     /// Entered with Ctrl+Shift+Enter: it fills this area, whatever the size of its result.
     Array {
@@ -57,7 +57,7 @@ pub(crate) enum WrittenFormula<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum WrittenValue<'a> {
+pub enum WrittenValue<'a> {
     Blank,
     Number(f64),
     Bool(bool),
@@ -70,11 +70,21 @@ pub(crate) enum WrittenValue<'a> {
     SharedText(u32),
 }
 
+impl WrittenCell<'_> {
+    /// Whether there is nothing to write: no format, no formula and no value.
+    pub(crate) fn is_nothing(&self) -> bool {
+        self.is_empty() && self.style == 0 && self.other_attributes.is_empty()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.formula.is_none() && self.value == WrittenValue::Blank
+    }
+}
+
 /// Appends the cell to `xml`; a blank one without a format or a formula is left out. `prefix` is
 /// the namespace prefix of the file with its colon, mostly empty.
 pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>) {
-    let is_empty = cell.formula.is_none() && cell.value == WrittenValue::Blank;
-    if is_empty && cell.style == 0 && cell.other_attributes.is_empty() {
+    if cell.is_nothing() {
         return;
     }
 
@@ -94,7 +104,7 @@ pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>)
     }
 
     xml.push_str(type_attribute(cell.value));
-    if is_empty {
+    if cell.is_empty() {
         xml.push_str("/>");
         return;
     }
@@ -120,7 +130,7 @@ const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
     }
 }
 
-fn write_formula(
+pub(super) fn write_formula(
     xml: &mut String,
     prefix: &str,
     formula: &WrittenFormula<'_>,
@@ -171,7 +181,8 @@ fn write_formula(
     push_parts(xml, &["</", prefix, "f>"]);
 }
 
-fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_>) {
+/// Writes the `<v>` of a cell, or the `<is>` of a typed text.
+pub(crate) fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_>) {
     if value == WrittenValue::Blank {
         return;
     }
@@ -215,7 +226,7 @@ fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_>) {
 
 /// The shortest text that reads back as the same number. Excel has no subnormal numbers and takes
 /// them for 0.
-fn push_number(xml: &mut String, number: f64) {
+pub(crate) fn push_number(xml: &mut String, number: f64) {
     let _infallible = if number.is_subnormal() {
         write!(xml, "0")
     } else if number == 0.0 || PLAIN_NUMBERS.contains(&number.abs()) {

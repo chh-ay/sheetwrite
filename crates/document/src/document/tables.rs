@@ -6,7 +6,8 @@ use super::Document;
 use crate::column_id::ColumnId;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::{ObjectChange, ObjectChanges};
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::table::{HeaderText, Table};
 
 /// Texts put into header cells rename columns.
@@ -60,7 +61,7 @@ impl Document {
             renamed.extend(renamed_columns(table, &after));
             list.push(ObjectChange::Put {
                 scope: scope.clone(),
-                object: DocumentObject::Table(Box::new(after)),
+                object: OnDemandObject::Table(Box::new(after)).into(),
             });
         }
 
@@ -117,7 +118,7 @@ impl Document {
         let objects = self.objects.iter(scope, ObjectType::Table);
 
         objects.filter_map(|object| {
-            let DocumentObject::Table(table) = object else {
+            let Some(OnDemandObject::Table(table)) = object.on_demand() else {
                 return None;
             };
 

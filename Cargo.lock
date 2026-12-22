@@ -363,6 +363,8 @@ dependencies = [
  "rustc-hash",
  "sheetwrite-base",
  "sheetwrite-delimited",
+ "sheetwrite-document",
+ "sheetwrite-xlsx",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 
 use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
+use crate::cell_area::area_at;
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::sort_formula;
@@ -20,9 +21,11 @@ use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
+use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{LineMove, LineShift};
+use sheetwrite_document::MadeBy;
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formulas keyed by target cell.
@@ -83,6 +86,7 @@ impl CellStore {
         start_col: usize,
         columns: usize,
         order: &[u32],
+        takes_spills_apart: bool,
     ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
@@ -96,11 +100,12 @@ impl CellStore {
             return BLOCK_INVALID;
         }
 
-        if !self.spills_move_whole(block) {
+        let cut = self.spills_cut_by(block);
+        if !cut.is_empty() && !takes_spills_apart {
             return PERMUTE_PARTIAL_SPILL;
         }
 
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.next_cell_revision();
         if revision.is_some()
             && !self.sheets[handle]
                 .cells
@@ -109,21 +114,63 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
+        let Some(area) = area_at(
+            (u32_from_usize(start_row), u32_from_usize(start_col)),
+            (u32_from_usize(block.rows), u32_from_usize(columns)),
+        ) else {
+            return BLOCK_INVALID;
+        };
+        let (sheets, cells) = ([handle; 2], ObjectMove::Sort(area, order));
+        if !self.objects_follow(sheets, cells) {
+            return REFUSED_BY_OBJECT;
+        }
+
+        // Their formulas fill new ranges after the move.
+        let data = &mut self.sheets[handle];
+        for rect in cut {
+            data.spill
+                .clear((rect.row_start, rect.col_start), &mut data.cells);
+            data.formulas.mark_dirty_rect(rect);
+        }
+
         if self.permute_block_rows(block, order, revision, true) {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }
 
-    pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
+    pub fn move_rows(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by: MadeBy,
+    ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, false, (from, count, to))
+        self.move_block(handle, false, (from, count, to), made_by)
     }
 
-    pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
+    pub fn move_cols(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by: MadeBy,
+    ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, true, (from, count, to))
+        self.move_block(handle, true, (from, count, to), made_by)
     }
 
     #[expect(
@@ -272,32 +319,34 @@ impl CellStore {
         fits && order_targets(order).is_some()
     }
 
-    /// Excel moves a spill range only with its anchor, and only when it stays inside one row.
-    fn spills_move_whole(&self, block: PermutedBlock) -> bool {
+    /// The spills that the sort would take apart: a spill moves only with its
+    /// anchor, and only when it stays inside one row. Each starts at its anchor.
+    fn spills_cut_by(&self, block: PermutedBlock) -> Vec<DirtyRect> {
+        let mut cut = Vec::new();
         let Some(rect) = DirtyRect::new(
             block.start_row,
             block.start_col,
             block.start_row + block.rows - 1,
             block.start_col + block.columns - 1,
         ) else {
-            return false;
+            return cut;
         };
 
         let spill = &self.sheets[block.sheet].spill;
-        let mut whole = true;
         spill.for_each_anchor_intersecting(&[rect], |anchor| {
             let Some(range) = spill.installed(anchor) else {
                 return;
             };
-            let anchor_inside = anchor.0 >= rect.row_start
-                && anchor.0 <= rect.row_end
-                && anchor.1 >= rect.col_start
-                && anchor.1 <= rect.col_end;
-            if !anchor_inside || range.row_end != anchor.0 {
-                whole = false;
+            if !rect.contains(anchor) || range.row_end != anchor.0 {
+                cut.push(DirtyRect {
+                    row_start: anchor.0,
+                    col_start: anchor.1,
+                    row_end: range.row_end,
+                    col_end: range.col_end,
+                });
             }
         });
-        whole
+        cut
     }
 
     fn permute_block_rows(
@@ -431,7 +480,7 @@ impl CellStore {
         column: &mut MovedColumn,
     ) {
         let data = &self.sheets[sheet];
-        if self.is_loading_page() && !data.cells.is_loaded(source_row, source_col) {
+        if self.edit.writes_saved_cells() && !data.cells.is_loaded(source_row, source_col) {
             column.push_unread();
             return;
         }
@@ -478,6 +527,7 @@ impl CellStore {
         sheet: SheetHandle,
         columns: bool,
         (from, count, to): (usize, usize, usize),
+        made_by: MadeBy,
     ) -> u32 {
         let Some(data) = self
             .sheets
@@ -510,7 +560,7 @@ impl CellStore {
         } else {
             ((start, 0), (span, column_count))
         };
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.next_cell_revision();
         if revision.is_some()
             && !self.sheets[sheet].cells.can_dirty_rect(
                 rect_start.0,
@@ -520,6 +570,11 @@ impl CellStore {
             )
         {
             return BLOCK_RESOURCE_LIMIT;
+        }
+
+        let cells = ObjectMove::MoveLines(moved, made_by);
+        if !self.objects_follow([sheet; 2], cells) {
+            return REFUSED_BY_OBJECT;
         }
 
         self.move_references(sheet, moved);
@@ -542,6 +597,7 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }

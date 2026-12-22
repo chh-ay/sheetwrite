@@ -1,12 +1,13 @@
 /**
  * What an edit that moves cells takes from the workbook besides the cells:
- * notes it deletes, rules it shortens, names it breaks. The record takes the
+ * rules it shortens, names it breaks. The engine gives back notes, links,
+ * merges and protected ranges itself. The record takes the
  * edit back on a copy of the lists and compares it with the workbook before.
  */
 import type { LostFormulas } from "@sheetwrite/wasm";
 
 import { axisResize, isResizeOperation, type ResizeOperation } from "../axis-resize.js";
-import type { MergeRange, SheetId } from "../types/coordinates.js";
+import type { SheetId } from "../types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot, Sheet, Workbook } from "../types/document.js";
 import {
   followLines,
@@ -18,10 +19,23 @@ import {
 } from "./line-items.js";
 import { cellBlockMove, followCells, type MoveCellsOperation } from "./move-cells.js";
 import { deleteRemap, insertRemap } from "./ranges.js";
+import { OBJECT_LISTS } from "./sheet-objects.js";
 
-/** A workbook whose lists stay as they are: an edit replaces lists, never their items. */
+/**
+ * A workbook whose lists stay as they are: an edit replaces lists, never their
+ * items. The lists that the engine restores aren't in it, because a copy would
+ * read an outdated one.
+ */
 function keep_lists(workbook: Workbook): Workbook {
-  return { ...workbook, sheets: workbook.sheets.map((sheet) => ({ ...sheet })) };
+  const kept = (sheet: Sheet): Sheet => {
+    const fields: Partial<Record<keyof Sheet, PropertyDescriptor>> =
+      Object.getOwnPropertyDescriptors(sheet);
+    for (const name of OBJECT_LISTS) delete fields[name];
+
+    return Object.defineProperties({}, fields as PropertyDescriptorMap) as Sheet;
+  };
+
+  return { ...workbook, sheets: workbook.sheets.map(kept) };
 }
 
 const same = (one: unknown, other: unknown): boolean =>
@@ -36,18 +50,6 @@ function lost<T>(
   const held = new Map(back?.map((item) => [key(item), item]));
 
   return (before ?? []).filter((item) => !same(item, held.get(key(item))));
-}
-
-const merge_key = (merge: MergeRange): string => `${merge.r0},${merge.c0},${merge.r1},${merge.c1}`;
-
-function lost_merges(before: Sheet, back: Sheet): DocumentOp[] {
-  const missing = lost(before.merges, back.merges, merge_key);
-  const wrong = lost(back.merges, before.merges, merge_key);
-
-  return [
-    ...wrong.map((merge): DocumentOp => ({ op: "removeMerge", sheet: before.id, merge })),
-    ...missing.map((merge): DocumentOp => ({ op: "addMerge", sheet: before.id, merge })),
-  ];
 }
 
 function lost_row_meta(before: Sheet, back: Sheet): DocumentOp[] {
@@ -131,25 +133,16 @@ function lost_in_sheet(before: Sheet, back: Sheet, undoing: LineEdit | null): Do
 
   return [
     ...lost_row_meta(before, back),
-    ...lost_merges(before, back),
     ...lost_sheet_meta(before, back, undoing),
     ...lost(before.validationRules, back.validationRules, by_id).map((rule): DocumentOp => ({
       op: "setValidationRule",
       sheet: id,
       rule,
     })),
-    ...lost(before.protectedRanges, back.protectedRanges, by_id).map((range): DocumentOp => ({
-      op: "setProtectedRange",
-      sheet: id,
-      protectedRange: range,
-    })),
-    ...lost(before.notes, back.notes, (note) => `${note.addr.row},${note.addr.col}`).map(
-      (note): DocumentOp => ({ op: "setNote", ...note }),
-    ),
   ];
 }
 
-/** The same for the workbook: its names, the sheets of the edit, and links, which any sheet can hold. */
+/** The same for the workbook: its names and the sheets of the edit. */
 function lost_items(
   before: Workbook,
   back: Workbook,
@@ -167,11 +160,6 @@ function lost_items(
     ...pairs
       .filter(([sheet]) => sheets.has(sheet.id))
       .flatMap(([sheet, sheet_back]) => lost_in_sheet(sheet, sheet_back, undoing)),
-    ...pairs.flatMap(([owner, owner_back]) =>
-      lost(owner.hyperlinks, owner_back.hyperlinks, (link) => link.id).map(
-        (hyperlink): DocumentOp => ({ op: "setHyperlink", sheet: owner.id, hyperlink }),
-      ),
-    ),
   ];
 }
 
@@ -251,8 +239,9 @@ function undoing(operation: LineOperation): LineEdit {
 }
 
 /**
- * What one edit that moves cells takes from the workbook around those cells. Made before the edit, it gives the operations that undo needs
- * besides the edit back.
+ * What one edit that moves cells takes from the workbook around those cells.
+ * Made before the edit, it gives the operations that undo needs besides the
+ * edit back.
  */
 export class UndoRecord {
   private readonly before: Workbook;

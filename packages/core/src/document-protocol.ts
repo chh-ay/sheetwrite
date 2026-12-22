@@ -6,6 +6,7 @@
 // state. Callers: the store and its data engine, the document controller, the
 // codec, persistence and the history archive.
 
+import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
@@ -57,7 +58,9 @@ import {
   MAX_HYPERLINKS_PER_SHEET,
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
+import { mergesToLeaveOut } from "./merge-repair.js";
 import { formulaNameKey } from "./name-key.js";
+import { upgradeOldSnapshot } from "./old-saves.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
   MAX_PICTURES_PER_SHEET,
@@ -70,7 +73,13 @@ import {
 } from "./picture.js";
 import { validateSnapshotPivots } from "./pivot-references.js";
 import { clonePivot, validatePivotShape } from "./pivot.js";
-import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
+import {
+  compareCodeUnits,
+  isPlainRecord,
+  MAX_ITEM_RANGES,
+  ownValue,
+  type PlainRecord,
+} from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
 import { MAX_SLICERS_PER_SHEET, sanitizeSlicer, slicerAdmitted } from "./slicers.js";
@@ -1470,6 +1479,18 @@ function validate_chart_shape(
   }
 }
 
+function validate_ranges_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ITEM_RANGES) {
+    return invalid(errors, path, `Must be a list of 1 to ${MAX_ITEM_RANGES} ranges`);
+  }
+
+  value.forEach((range, index) => validate_range_shape(range, `${path}[${index}]`, errors));
+}
+
 function validate_hyperlink_shape(
   value: unknown,
   path: string,
@@ -1488,7 +1509,7 @@ function validate_hyperlink_shape(
   }
 
   checkValue(id, path, errors, "id", "id");
-  validate_range_shape(ownValue(hyperlink, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(hyperlink, "ranges"), `${path}.ranges`, errors);
   const display = ownValue(hyperlink, "display");
   if (
     display !== undefined &&
@@ -1502,8 +1523,6 @@ function validate_hyperlink_shape(
     );
   }
 
-  const style = ownValue(hyperlink, "style");
-  if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
   const target_path = `${path}.target`;
   const target = recordAt(ownValue(hyperlink, "target"), target_path, errors);
   if (!target) return;
@@ -1520,7 +1539,7 @@ function validate_hyperlink_shape(
     }
   } else if (kind === "internal") {
     validate_range_shape(ownValue(target, "range"), `${target_path}.range`, errors);
-  } else {
+  } else if (kind !== "broken") {
     invalid(errors, `${target_path}.kind`, "Hyperlink target kind is invalid");
   }
 
@@ -2318,7 +2337,7 @@ function validate_protected_range_shape(
   const protected_range = recordAt(entry, path, errors);
   if (!protected_range) return;
   checkField(protected_range, path, errors, "id", "id");
-  validate_range_shape(ownValue(protected_range, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(protected_range, "ranges"), `${path}.ranges`, errors);
   checkFields(protected_range, path, errors, PROTECTED_RANGE_FIELDS);
 }
 
@@ -3128,7 +3147,7 @@ function check_unique_inside<T, K>(
 
 /** Report each entry whose ID an earlier one has, and each whose range is outside `sheet`. */
 function check_ids_in_sheet(
-  entries: readonly { id: string; range: Range }[] | undefined,
+  entries: readonly ({ id: string } & ({ range: Range } | { ranges: Range[] }))[] | undefined,
   sheet: SheetSnapshot,
   base: string,
   errors: DocumentValidationError[],
@@ -3138,9 +3157,12 @@ function check_ids_in_sheet(
   entries?.forEach((entry, index) => {
     if (ids.has(entry.id)) invalid(errors, `${base}[${index}].id`, duplicate, "duplicate-id");
     ids.add(entry.id);
-    if (!rangeInSheet(entry.range, sheet)) {
-      invalid(errors, `${base}[${index}].range`, outside, "out-of-bounds");
-    }
+
+    const has_one = "range" in entry;
+    (has_one ? [entry.range] : entry.ranges).forEach((range, area) => {
+      const place = `${base}[${index}].${has_one ? "range" : `ranges[${area}]`}`;
+      if (!rangeInSheet(range, sheet)) invalid(errors, place, outside, "out-of-bounds");
+    });
   });
 }
 
@@ -3668,16 +3690,14 @@ function validate_json_safe_snapshot(
       merges.push(merge);
     }
 
-    const overlapping_merges = overlappingMergeIndices(merges);
-    for (let merge_index = 0; merge_index < overlapping_merges.length; merge_index++) {
-      if (!overlapping_merges[merge_index]) continue;
-      invalid(
-        errors,
-        `${path}.merges[${merge_index}]`,
-        "Merged regions may not overlap",
-        "overlapping-merge",
-      );
+    const is_left_out = mergesToLeaveOut(merges, overlappingMergeIndices(merges));
+    for (const [index, { r0, c0, r1, c1 }] of merges.entries()) {
+      if (!is_left_out[index]) continue;
+      const cells = rangeA1({ row: r0, col: c0 }, { row: r1, col: c1 });
+      const problem = `The merge ${cells} overlaps an earlier one and is left out`;
+      invalid(repairs, `${path}.merges[${index}]`, problem, "overlapping-merge");
     }
+    const kept_merges = merges.filter((_merge, index) => !is_left_out[index]);
 
     // Only a sheet with a duplicate address pays for the Set that names each
     // duplicate in cell order.
@@ -3832,7 +3852,7 @@ function validate_json_safe_snapshot(
 
     const normalized_sheet: SheetSnapshot = {
       ...sheet,
-      merges: merges.length > 0 ? merges : undefined,
+      merges: kept_merges.length > 0 ? kept_merges : undefined,
       activeCell: sheet.activeCell && { ...sheet.activeCell },
       split: sheet.split && structuredClone(sheet.split),
       conditionalFormats: sheet.conditionalFormats
@@ -4103,7 +4123,7 @@ function validate_snapshot(
     if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
     if (size) size.bytes = bytes;
 
-    return validate_json_safe_snapshot(input, built_by_caller);
+    return validate_json_safe_snapshot(upgradeOldSnapshot(input), built_by_caller);
   } catch (error) {
     const resource_failure = error instanceof RangeError;
     return {

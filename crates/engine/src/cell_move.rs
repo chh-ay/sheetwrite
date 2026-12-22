@@ -11,15 +11,17 @@
 //! sheet's edge in their columns (rows, for a move along a row).
 
 use crate::calc::{sheet_name_needs_quotes, Ast, RangeFlags, SheetRef};
+use crate::cell_area::{area_at, area_between};
 use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::MovedColumn;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
+use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
-    Area, Axis, Carried, CellPos, Col, Cut, CutAway, LineShift, Lines, PartShift, Row, Shift,
+    Area, Axis, Carried, CellPos, Cut, CutAway, LineShift, Lines, PartShift, Shift,
 };
 
 /// One corner of a block: its sheet and its top-left cell.
@@ -52,37 +54,6 @@ pub(crate) enum Fate {
     Kept,
     Moved(SheetHandle, Area),
     Lost,
-}
-
-/// The area between two corners, each a row and a column; `None` past Excel's
-/// sheet.
-pub(crate) const fn area_between(first: (u32, u32), last: (u32, u32)) -> Option<Area> {
-    let (Some(top), Some(left), Some(bottom), Some(right)) = (
-        Row::new(first.0),
-        Col::new(first.1),
-        Row::new(last.0),
-        Col::new(last.1),
-    ) else {
-        return None;
-    };
-    Some(Area::new(
-        CellPos {
-            row: top,
-            col: left,
-        },
-        CellPos {
-            row: bottom,
-            col: right,
-        },
-    ))
-}
-
-/// `rows` by `columns` cells from (`row`, `column`); `None` for none and for
-/// cells past Excel's sheet.
-pub(crate) fn area_at((row, column): (u32, u32), (rows, columns): (u32, u32)) -> Option<Area> {
-    let last_row = Lines::new(Axis::Row, row, rows)?.last();
-    let last_column = Lines::new(Axis::Column, column, columns)?.last();
-    area_between((row, column), (last_row, last_column))
 }
 
 /// How references follow a block that Excel's Insert or Delete with Shift
@@ -375,9 +346,22 @@ impl CellStore {
             return BLOCK_OK;
         }
 
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.next_cell_revision();
         if revision.is_some() && !self.can_dirty(&edit) {
             return BLOCK_RESOURCE_LIMIT;
+        }
+
+        let sheets = [edit.from.sheet, edit.to.sheet];
+        let cells = match edit.follows {
+            Shift::Cut(cut) => ObjectMove::Cut(cut),
+            Shift::Part(part) => match self.last_cell(sheet) {
+                Some(last_cell) => ObjectMove::ShiftPart(part, last_cell),
+                None => return BLOCK_INVALID,
+            },
+            shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
+        };
+        if !self.objects_follow(sheets, cells) {
+            return REFUSED_BY_OBJECT;
         }
 
         self.move_cell_references(&edit);
@@ -387,6 +371,7 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }
@@ -499,7 +484,7 @@ impl CellStore {
             && column
                 .checked_add(columns)
                 .is_some_and(|end| end <= sheet_cols);
-        fits && (self.is_loading_page()
+        fits && (self.edit.writes_saved_cells()
             || data
                 .cells
                 .range_fully_loaded(row, column, row + rows - 1, column + columns - 1))

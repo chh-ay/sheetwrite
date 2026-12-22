@@ -152,6 +152,7 @@ fn unreadable(place: &str, error: &RecordError) -> Problem {
 
     match error {
         RecordError::NotJson => invalid("The text is not JSON.".to_owned()),
+        RecordError::NotLoaded => invalid(format!("{place} needs code that isn't loaded yet.")),
         RecordError::MissingField(field) => invalid(format!("{} is missing.", at(field))),
         RecordError::InvalidField(field) if field.is_empty() => invalid(format!(
             "{place} is not a list, such as [{{\"action\": …}}]."

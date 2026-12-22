@@ -12,7 +12,7 @@ use crate::edits::result::Problems;
 use crate::edits::target::{sheet_of, Target};
 use crate::edits::workbook::{EditedSheet, EditedWorkbook};
 use crate::formula::EndFromCell;
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 

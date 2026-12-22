@@ -2,7 +2,8 @@ type BuiltSnapshotCheck
   export type BuiltSnapshotCheck =
     | {
     ok: true;
-    checked: CheckedSnapshot
+    checked: CheckedSnapshot;
+    repairs?: DocumentValidationError[]
   }
     | {
     ok: false;
@@ -414,6 +415,9 @@ function setChartThemeColors
 
 function sheetNameKey
   (name: string): string
+
+function sortScalars
+  (values: Iterable<CellScalar>): CellScalar[]
 
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {

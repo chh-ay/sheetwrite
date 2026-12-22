@@ -4,9 +4,9 @@ use sheetwrite_base::{CellError, CellPos, Col, Row};
 
 use crate::address::parse_area;
 use crate::{
-    ColumnFormula, ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedSheet,
-    LinkedValue, LinkedWorkbook, PackageWriter, ProblemKind, Result, SheetFault, Table,
-    TableColumn, Target, TotalFunction, WorkbookReader,
+    ColumnFormula, ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
+    LinkedSheet, LinkedValue, LinkedWorkbook, PackageWriter, ProblemKind, Result, SheetFault,
+    Table, TableColumn, Target, TotalFunction, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -177,6 +177,7 @@ fn reads_a_table() {
         area: parse_area(b"B2:E9").unwrap(),
         has_header_row: true,
         has_totals_row: true,
+        is_filtered: false,
         columns: vec![
             column("Two\nlines", Some(ColumnTotal::Label("All".to_owned()))),
             column(
@@ -249,12 +250,12 @@ fn reads_a_linked_workbook() {
     let workbook = Parts {
         after_sheets: LINK_LIST,
         link: "<externalBook r:id=\"rId1\"><sheetNames><sheetName val=\"Q &amp; A\"/>\
-               <sheetName val=\"Empty\"/></sheetNames>\
+               <sheetName val=\"Unread\"/><sheetName val=\"Unlisted\"/></sheetNames>\
                <definedNames><definedName name=\"Rate\" refersTo=\"='Q'!$A$1\"/></definedNames>\
                <sheetDataSet><sheetData sheetId=\"0\"><row r=\"2\"><cell r=\"B2\"><v>7.5</v></cell>\
                <cell r=\"C2\" t=\"str\"><v>x</v></cell><cell r=\"D2\" t=\"b\"><v>1</v></cell>\
                <cell r=\"E2\" t=\"e\"><v>#N/A</v></cell><cell r=\"F2\"/></row></sheetData>\
-               </sheetDataSet></externalBook>",
+               <sheetData sheetId=\"1\" refreshError=\"1\"/></sheetDataSet></externalBook>",
         ..Parts::default()
     }
     .open()
@@ -278,16 +279,28 @@ fn reads_a_linked_workbook() {
                     cell(3, LinkedValue::Bool(true)),
                     cell(4, LinkedValue::Error(CellError::Na)),
                 ],
+                is_unread: false,
             },
             LinkedSheet {
-                name: "Empty".to_owned(),
+                name: "Unread".to_owned(),
                 cells: Vec::new(),
+                is_unread: true,
+            },
+            LinkedSheet {
+                name: "Unlisted".to_owned(),
+                cells: Vec::new(),
+                is_unread: true,
             },
         ],
+        names: vec![LinkedName {
+            name: "Rate".to_owned(),
+            sheet: None,
+            formula: "'Q'!$A$1".to_owned(),
+        }],
     };
     assert_eq!(workbook.linked_workbooks(), [Some(linked)]);
 
-    assert_eq!(problems(&workbook), [ProblemKind::LinkedName]);
+    assert_eq!(problems(&workbook), []);
 }
 
 /// Formulas count the links, so one to a running program keeps its place.

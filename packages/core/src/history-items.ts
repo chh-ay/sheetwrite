@@ -1,6 +1,6 @@
 // What a step writes beside the cells: notes, merges, names, rules, links and the settings of rows
 // and sheets. Undo never writes one of them over a peer's work: a step leaves an item out once a
-// peer wrote the same item, or moved the rows or columns it lies on.
+// peer wrote the same item.
 
 import { type AxisChange, axisChange, indexAfterChange } from "./axis-resize.js";
 import { ruleAreas } from "./conditional-format.js";
@@ -101,8 +101,8 @@ function item_of(operation: Exclude<DocumentOp, SheetMetaOperation>): StepItem |
       return { kind: "name", id: name_id(operation.name, operation.scope), places: [] };
 
     case "setHyperlink": {
-      const { id, range, target } = operation.hyperlink;
-      const places = target.kind === "internal" ? [range, target.range] : [range];
+      const { id, ranges, target } = operation.hyperlink;
+      const places = target.kind === "internal" ? [...ranges, target.range] : ranges;
       return { kind: "link", id, places: places.map(place) };
     }
     case "removeHyperlink":
@@ -114,8 +114,8 @@ function item_of(operation: Exclude<DocumentOp, SheetMetaOperation>): StepItem |
       return { kind: "rule", id: operation.id, places: [] };
 
     case "setProtectedRange": {
-      const { id, range } = operation.protectedRange;
-      return { kind: "protected range", id, places: [place(range)] };
+      const { id, ranges } = operation.protectedRange;
+      return { kind: "protected range", id, places: ranges.map(place) };
     }
     case "removeProtectedRange":
       return { kind: "protected range", id: operation.id, places: [] };
@@ -208,11 +208,6 @@ function moves({ range, along }: Place, edit: AxisChange): boolean {
   const after = range_after(range, edit);
   const key = edit.axis;
   return after?.start[key] !== range.start[key] || after.end[key] !== range.end[key];
-}
-
-/** `operation` without the items that lie on rows or columns that a peer's `edit` moves. */
-export function withoutMovedItems(operation: DocumentOp, edit: AxisChange): DocumentOp | null {
-  return without_items(operation, (item) => item.places.some((place) => moves(place, edit)));
 }
 
 function item_after(item: StepItem, edit: AxisChange): StepItem {

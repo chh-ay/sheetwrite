@@ -55,6 +55,7 @@ class CellStore
     cellSnapshots: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => CellSnapshot | undefined;
     cellState: (sheet: number, row: number, column: number) => number;
     cellStyleId: (sheet: number, row: number, column: number) => number;
+    changeObjects: (changes: string) => string;
     circularReferences: () => Uint32Array;
     circularRevision: () => number;
     clearCell: (sheet: number, row: number, column: number, style: number) => void;
@@ -91,13 +92,15 @@ class CellStore
     memoryStats: () => Float64Array;
     moveCells: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => number;
     moveCellsLosses: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => MoveLosses;
-    moveCols: (sheet: number, from: number, count: number, to: number) => number;
+    moveCols: (sheet: number, from: number, count: number, to: number, made_by_peer: boolean) => number;
     moveLosses: (sheet: number, columns: boolean, from: number, count: number, to: number) => MoveLosses;
-    moveRows: (sheet: number, from: number, count: number, to: number) => number;
+    moveRows: (sheet: number, from: number, count: number, to: number, made_by_peer: boolean) => number;
     namedFormulaSource: (name: string, scope: number) => string | undefined;
+    openMerges: (sheet: number, start: number, areas: Uint32Array | number[]) => boolean;
+    openNotes: (sheet: number, start: number, cells: Uint32Array | number[], texts: string, shown: Uint32Array | number[]) => boolean;
     pagedDirtyCoordinates: (sheet: number) => Float64Array;
     pagedStats: (sheet: number) => Float64Array;
-    permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => number;
+    permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
     permuteRowsLosses: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => Uint32Array;
     persistedCellData: (sheet: number) => Float64Array;
     pinReadWindow: (sheet: number, start_row: number, end_row: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => void;
@@ -147,6 +150,7 @@ class CellStore
     setConditionalRules: (sheet: number, kinds: Uint8Array | number[], bounds: Uint32Array | number[], nums: Float64Array | number[], strs: string[], flags: Uint8Array | number[], thresholds: Float64Array | number[], threshold_formulas: string[], areas: Uint32Array | number[]) => void;
     setError: (sheet: number, row: number, column: number, slot: number, style: number) => boolean;
     setFormula: (sheet: number, row: number, column: number, source: string, style: number) => number;
+    setFrozenLines: (sheet: number, rows: number, columns: number) => void;
     setHostFunction: (name: string, callback: Function | null | undefined, volatile: boolean, recalculate: boolean) => boolean;
     setIterativeCalculation: (enabled: boolean, max_iterations: number, max_change: number) => boolean;
     setNamedFormula: (name: string, scope: number, source: string) => boolean;
@@ -167,6 +171,8 @@ class CellStore
     setStoredTextColumn: (table: string, column: number, ids: Int32Array | number[], text: string, ends: Uint32Array | number[]) => boolean;
     setString: (sheet: number, row: number, column: number, value: string, style: number) => void;
     setTable: (id: string, name: string, sheet: number, row_start: number, col_start: number, row_end: number, col_end: number, header_row: boolean, totals_row: boolean, column_ids: string[], column_names: string[]) => boolean;
+    sheetObjectAreas: (sheet: number, object_type: string) => Uint32Array | undefined;
+    sheetObjects: (sheet: number, object_type: string) => string | undefined;
     sheetSpanFormulaCells: (sheet: number) => Uint32Array;
     snapshotNumbers: (snapshot: RangeSnapshot) => Float64Array;
     snapshotTexts: (snapshot: RangeSnapshot) => string[];
@@ -176,6 +182,7 @@ class CellStore
     spillDerivedMask: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => Uint8Array;
     spillRanges: (sheet: number) => Uint32Array;
     stringPoolEpoch: () => number;
+    takeMovedObjects: () => string | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     wasmCommittedBytes: () => number;
     static importMemoryState: (bytes: Uint8Array) => CellStore
@@ -249,7 +256,8 @@ type EngineFamily
     | "memory"
     | "dax"
     | "forecast"
-    | "csv";
+    | "csv"
+    | "objects";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
@@ -361,6 +369,8 @@ interface InitOutput
     readonly cellstore_cellSnapshots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_cellState: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_cellStyleId: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_changeObjects: (a: number, b: number, c: number) => [number,
+      number];
     readonly cellstore_circularReferences: (a: number) => [number,
       number];
     readonly cellstore_circularRevision: (a: number) => number;
@@ -413,19 +423,21 @@ interface InitOutput
       number];
     readonly cellstore_moveCells: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_moveCellsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
-    readonly cellstore_moveCols: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly cellstore_moveCols: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_moveLosses: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly cellstore_moveRows: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly cellstore_moveRows: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_namedFormulaSource: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_new: () => [number,
       number,
       number];
+    readonly cellstore_openMerges: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly cellstore_openNotes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_pagedDirtyCoordinates: (a: number, b: number) => [number,
       number];
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
-    readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_permuteRowsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number];
     readonly cellstore_persistedCellData: (a: number, b: number) => [number,
@@ -491,6 +503,7 @@ interface InitOutput
     readonly cellstore_setConditionalRules: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => void;
     readonly cellstore_setError: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setFormula: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly cellstore_setFrozenLines: (a: number, b: number, c: number, d: number) => void;
     readonly cellstore_setHostFunction: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setIterativeCalculation: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_setNamedFormula: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -511,6 +524,10 @@ interface InitOutput
     readonly cellstore_setStoredTextColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_setString: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly cellstore_setTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => number;
+    readonly cellstore_sheetObjectAreas: (a: number, b: number, c: number, d: number) => [number,
+      number];
+    readonly cellstore_sheetObjects: (a: number, b: number, c: number, d: number) => [number,
+      number];
     readonly cellstore_sheetSpanFormulaCells: (a: number, b: number) => [number,
       number];
     readonly cellstore_snapshotNumbers: (a: number, b: number) => [number,
@@ -526,6 +543,8 @@ interface InitOutput
     readonly cellstore_spillRanges: (a: number, b: number) => [number,
       number];
     readonly cellstore_stringPoolEpoch: (a: number) => number;
+    readonly cellstore_takeMovedObjects: (a: number) => [number,
+      number];
     readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
     readonly checkDaxSyntax: (a: number, b: number) => number;
@@ -616,6 +635,8 @@ interface InitOutput
       number];
     readonly numberformatter_showText: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
+    readonly objectChangesAfterEdit: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
+      number];
     readonly pivotfields_takeDateGroups: (a: number) => [number,
       number];
     readonly pivotfields_takeNames: (a: number) => [number,
@@ -631,6 +652,8 @@ interface InitOutput
     readonly pivotoutput_takeTexts: (a: number) => [number,
       number];
     readonly rangeAfterCellMove: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
+    readonly rangeWithout: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly rangesnapshot_byteLength: (a: number) => number;
     readonly rangesnapshot_exportMemoryState: (a: number) => [number,
@@ -660,6 +683,8 @@ interface InitOutput
     readonly sourcesnapshot_spillDerived: (a: number) => [number,
       number];
     readonly takePendingFamilies: () => number;
+    readonly textRanks: (a: number, b: number) => [number,
+      number];
     readonly translateFormula: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly windowview_nCols: (a: number) => number;
@@ -835,6 +860,10 @@ function isLoaded
 function load
   (source?: EngineSource): Promise<void>
 
+function objectChangesAfterEdit
+  (changes: string, sheet_id: string, edit: Uint32Array | number[]): string
+    | undefined
+
 function packTexts
   (texts: readonly string[]): {
     textBuf: Uint8Array;
@@ -844,6 +873,9 @@ function packTexts
 function rangeAfterCellMove
   (range: Uint32Array | number[], block: Uint32Array | number[], shift: boolean): Uint32Array
     | undefined
+
+function rangeWithout
+  (range: Uint32Array | number[], holes: Uint32Array | number[]): Uint32Array
 
 function removeFormulaSheet
   (source: string, sheet: string): string
@@ -866,6 +898,9 @@ function setColumnBlockCells
 
 function setSparseCells
   (store: Pick<WasmExports.CellStore, "setSparseBlock">, sheet: number, cells: SparseCellBlock): number
+
+function textRanks
+  (texts: string[]): Uint32Array
 
 function translateFormula
   (source: string, row_delta: number, col_delta: number): string

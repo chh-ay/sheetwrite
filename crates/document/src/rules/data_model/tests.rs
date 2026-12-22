@@ -3,7 +3,9 @@ use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, Record};
 
 fn key(object_type: ObjectType, id: &str) -> ObjectKey {
@@ -37,27 +39,31 @@ fn relationship(id: &str, link: &str) -> ObjectChange {
     let (from, to) = active_link.split_once('>').unwrap();
     let (foreign, primary) = (column(from), column(to));
 
-    put(DocumentObject::Relationship(read(&format!(
+    put(OnDemandObject::Relationship(read(&format!(
         r#"{{"id":"{id}","foreignKey":{foreign},"primaryKey":{primary},"inactive":{is_inactive}}}"#
-    ))))
+    )))
+    .into())
 }
 
 fn measure(id: &str, name: &str) -> ObjectChange {
-    put(DocumentObject::Measure(read(&format!(
+    put(OnDemandObject::Measure(read(&format!(
         r#"{{"id":"{id}","name":"{name}","tableId":"t","formula":"=1"}}"#
-    ))))
+    )))
+    .into())
 }
 
 fn calculated_column(id: &str, table: &str, name: &str) -> ObjectChange {
-    put(DocumentObject::CalculatedColumn(read(&format!(
+    put(OnDemandObject::CalculatedColumn(read(&format!(
         r#"{{"id":"{id}","name":"{name}","tableId":"{table}","formula":"=1","position":0}}"#
-    ))))
+    )))
+    .into())
 }
 
 fn hierarchy(id: &str, table: &str, name: &str) -> ObjectChange {
-    put(DocumentObject::Hierarchy(read(&format!(
+    put(OnDemandObject::Hierarchy(read(&format!(
         r#"{{"id":"{id}","name":"{name}","tableId":"{table}","levels":["a"]}}"#
-    ))))
+    )))
+    .into())
 }
 
 #[test]

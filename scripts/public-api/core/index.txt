@@ -245,10 +245,9 @@ interface CellGradientStop
 interface CellHyperlink
   export interface CellHyperlink {
     id: string;
-    range: Range;
+    ranges: Range[];
     target: HyperlinkTarget;
     display?: string;
-    style?: CellStyle;
   }
 
 interface CellInputSnapshot
@@ -1101,6 +1100,10 @@ type ContextMenuActionName
     | "insertColumnLeft"
     | "insertColumnRight"
     | "deleteColumn"
+    | "moveRowUp"
+    | "moveRowDown"
+    | "moveColumnLeft"
+    | "moveColumnRight"
     | "hideRow"
     | "showAllRows"
     | "autoFitRow"
@@ -2311,6 +2314,10 @@ interface GridActions
     insertColumnLeft(): void;
     insertColumnRight(): void;
     deleteColumn(): void;
+    moveRowUp(): void;
+    moveRowDown(): void;
+    moveColumnLeft(): void;
+    moveColumnRight(): void;
     insertCells(options?: {
       entire?: "row"
         | "column";
@@ -2457,6 +2464,7 @@ interface GridEvents
       step: string;
       range: Range | null;
       shortened: boolean;
+      spared: number;
     };
     "hyperlink-activate": HyperlinkActivationEvent;
     "theme-change": {
@@ -2575,6 +2583,9 @@ type HyperlinkTarget
     | {
     kind: "internal";
     range: Range
+  }
+    | {
+    kind: "broken"
   };
 
 variable ICON_NAMES
@@ -2776,6 +2787,8 @@ variable ICON_NAMES
     "bringToFront",
     "sendToBack",
     "deletePicture",
+    "moveLeft",
+    "moveRight",
     "pasteVisibleRows",
     "pivotTableOptions",
     "clearPivot",
@@ -2919,6 +2932,10 @@ type KeyboardAction
     | "unhideRows"
     | "hideColumns"
     | "unhideColumns"
+    | "moveRowUp"
+    | "moveRowDown"
+    | "moveColumnLeft"
+    | "moveColumnRight"
     | "insertCells"
     | "deleteCells"
     | "formatCells"
@@ -3665,7 +3682,7 @@ type ProblemCode
 interface ProtectedRange
   export interface ProtectedRange {
     id: string;
-    range: Range;
+    ranges: Range[];
     label?: string;
     permissionKey?: string;
   }

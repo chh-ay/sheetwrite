@@ -70,7 +70,7 @@
     "test:coverage:ts": "bun scripts/coverage.ts ts",
     "test:coverage:rust": "bun scripts/coverage.ts rust",
     "test:coverage": "bun run test:coverage:ts && bun run test:coverage:rust",
-    "lint": "oxlint && bun fmt --check && bun scripts/check-local-paths.ts && bun scripts/check-path-case.ts && bun scripts/check-fixture-specs.ts && bun scripts/check-css-tokens.ts && bun scripts/check-ts-file-size.ts && bun scripts/icon-sheet.ts --check && bun scripts/formula-signatures.ts --check && bun scripts/typescript-wasm-pin.ts --check",
+    "lint": "oxlint && bun fmt --check && bun scripts/check-local-paths.ts && bun scripts/check-path-case.ts && bun scripts/check-fixture-specs.ts && bun scripts/check-css-tokens.ts && bun scripts/check-ts-file-size.ts && bun scripts/icon-sheet.ts --check && bun scripts/formula-signatures.ts --check && bun scripts/text-order.ts --check && bun scripts/typescript-wasm-pin.ts --check",
     "icons:generate": "bun scripts/icon-sheet.ts",
     "lint:rust": "bun run format:rust:check && bun scripts/check-crate-dependencies.ts && bun scripts/rust-lint.ts",
     "format": "bun fmt",

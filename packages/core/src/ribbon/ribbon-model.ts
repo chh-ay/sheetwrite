@@ -352,7 +352,7 @@ const hyperlink: RibbonFormSpec = {
     const range = { sheet: cell.sheet, start: { row: cell.row, col: cell.col } };
     grid.setHyperlink({
       id: existing?.id ?? createHyperlinkId(),
-      range: existing?.range ?? { ...range, end: range.start },
+      ranges: existing?.ranges ?? [{ ...range, end: range.start }],
       target: { kind: "external", url },
     });
     return null;

@@ -971,7 +971,7 @@ impl Axis {
         let mut group = *self.by_hash.get(&hash)?;
         while group != NO_GROUP {
             let candidate = &self.groups[group as usize];
-            if candidate.parent == parent && compare_group_values(&candidate.label, value).is_eq() {
+            if candidate.parent == parent && same_group_value(&candidate.label, value) {
                 return Some(group);
             }
             group = candidate.next_same_hash;
@@ -1128,7 +1128,7 @@ impl Axis {
             let same = if entry.donor == row {
                 entry.label == *key
             } else {
-                key_part(key).is_ok() && compare_group_values(&entry.label, key).is_eq()
+                same_group_value(key, &entry.label)
             };
             if !same {
                 return false;

@@ -9,7 +9,7 @@ use crate::eval::calculated_slot;
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
-use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
+use crate::spill::{SpillRange, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 use sheetwrite_base::LineShift;
 
@@ -144,9 +144,7 @@ impl CellStore {
         let within_budget = current_owner_cells
             .map(|total| total - vacated_spill.owned_cells().min(total))
             .and_then(|total| total.checked_add(cells))
-            .is_some_and(|owners| {
-                owners <= self.spill_owner_cell_limit && spill_ownership_within_budget(owners)
-            });
+            .is_some_and(|owners| self.limits.admit_spilled(owners));
         if !within_budget || !data.spill.reserve(range, &mut data.cells) {
             data.spill.compact(&mut data.cells);
             vacated_cells(&mut changed);

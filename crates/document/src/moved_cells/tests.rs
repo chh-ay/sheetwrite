@@ -4,6 +4,7 @@ use sheetwrite_base::{
     Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, PartShift, Row, Shift,
 };
 
+use super::MadeBy;
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
 use crate::ids::SheetId;
@@ -13,9 +14,10 @@ use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::FollowsCells;
 use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
@@ -89,7 +91,7 @@ fn range(at: &str) -> ProtectedRange {
     ProtectedRange {
         id: id(),
         areas: Areas::new(areas(at)).unwrap(),
-        label: ShortText::new("Totals"),
+        label: KeptText::new("Totals"),
         permission: None,
         locked_when: None,
     }
@@ -140,29 +142,31 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         DocumentObject::Link(link) => cells_of(link.areas.as_slice()),
         DocumentObject::Merge(merge) => cells_of(&[merge.area.area()]),
         DocumentObject::ProtectedRange(range) => cells_of(range.areas.as_slice()),
-        // They float over the cells; `anchor/tests.rs` has their cases.
-        DocumentObject::Picture(_)
-        | DocumentObject::Chart(_)
-        | DocumentObject::Slicer(_)
-        | DocumentObject::Timeline(_) => BTreeSet::new(),
-        DocumentObject::SparklineGroup(group) => {
-            let sparklines = group.sparklines.as_slice().iter();
-            sparklines.map(|sparkline| sparkline.cell).collect()
-        }
-        DocumentObject::NamedView(_)
-        | DocumentObject::Relationship(_)
-        | DocumentObject::Measure(_)
-        | DocumentObject::CalculatedColumn(_)
-        | DocumentObject::DateTable(_)
-        | DocumentObject::Hierarchy(_)
-        | DocumentObject::StoredTable(_)
-        | DocumentObject::SavedQuery(_)
-        | DocumentObject::Pivot(_)
-        | DocumentObject::DashboardItem(_)
-        | DocumentObject::ValidationRule(_)
-        | DocumentObject::ConditionalFormat(_)
-        | DocumentObject::Table(_)
-        | DocumentObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
+        DocumentObject::OnDemand(on_demand) => match on_demand.object() {
+            // They float over the cells; `anchor/tests.rs` has their cases.
+            OnDemandObject::Picture(_)
+            | OnDemandObject::Chart(_)
+            | OnDemandObject::Slicer(_)
+            | OnDemandObject::Timeline(_) => BTreeSet::new(),
+            OnDemandObject::SparklineGroup(group) => {
+                let sparklines = group.sparklines.as_slice().iter();
+                sparklines.map(|sparkline| sparkline.cell).collect()
+            }
+            OnDemandObject::NamedView(_)
+            | OnDemandObject::Relationship(_)
+            | OnDemandObject::Measure(_)
+            | OnDemandObject::CalculatedColumn(_)
+            | OnDemandObject::DateTable(_)
+            | OnDemandObject::Hierarchy(_)
+            | OnDemandObject::StoredTable(_)
+            | OnDemandObject::SavedQuery(_)
+            | OnDemandObject::Pivot(_)
+            | OnDemandObject::DashboardItem(_)
+            | OnDemandObject::ValidationRule(_)
+            | OnDemandObject::ConditionalFormat(_)
+            | OnDemandObject::Table(_)
+            | OnDemandObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
+        },
     }
 }
 
@@ -257,9 +261,9 @@ fn a_link_follows_its_cells() {
     }
 }
 
-/// Recorded in Excel: both removals, the whole cut to another sheet, and the
-/// row that moves out of a merge, which Excel refuses too. Where a row moves in
-/// or a paste or a shift hits a part, Excel drops the merge.
+/// Recorded in Excel: both removals, the whole cut to another sheet, the row
+/// that moves out of a merge, which Excel refuses too, and the row that moves in,
+/// which drops the merge. Where a paste or a shift hits a part, Excel drops it too.
 #[test]
 fn a_merge_stays_whole_or_the_edit_is_refused() {
     let cases = [
@@ -271,7 +275,7 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
         ("C3:D6", Here(move_rows(2, 7, 12)), "C7:D10"),
         ("C3:D6", Here(move_rows(4, 4, 10)), "refused"),
         ("C3:D6", Here(move_rows(3, 3, 5)), "refused"),
-        ("C3:D6", Here(move_rows(10, 10, 5)), "refused"),
+        ("C3:D6", Here(move_rows(10, 10, 5)), ""),
         ("C3:D4", Here(Shift::Cut(cut("F3", "D4"))), "refused"),
         ("C3:D4", Here(Shift::Cut(cut("F3:G3", "C3"))), "refused"),
         ("C3:D4", Here(delete_and_shift_up("C1")), "refused"),
@@ -291,6 +295,57 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
         let left = after(&DocumentObject::Merge(merge(at)), edit);
         assert_eq!(left, covered(expected), "{at}: {edit:?}");
     }
+}
+
+/// The peer's document has the move already, so only a merge can give way.
+#[test]
+fn a_peers_row_move_takes_a_merge_apart_and_never_refuses() {
+    let sheet = SheetId::new("s1").unwrap();
+    let cases = [
+        (move_rows(4, 4, 10), ""),
+        (move_rows(3, 3, 5), ""),
+        (move_rows(10, 10, 5), ""),
+        (move_rows(2, 7, 12), "C7:D10"),
+    ];
+
+    for (edit, expected) in cases {
+        let moved = MovedCells::on_sheet(&sheet, edit).made_by(MadeBy::Peer);
+        let left = after_edit(&DocumentObject::Merge(merge("C3:D6")), &moved);
+        assert_eq!(left, covered(expected), "{edit:?}");
+    }
+}
+
+/// `D10` is the last cell of the sheet, and a cell is inserted at `C5`.
+#[test]
+fn what_a_shift_pushes_past_the_sheets_end_goes() {
+    let sheet = SheetId::new("s1").unwrap();
+    let pushed = area("C5");
+    let shift = LineShift::Insert(pushed.lines(Axis::Row));
+    let part = PartShift::new(shift, pushed.lines(Axis::Column)).unwrap();
+    let moved = MovedCells::on_sheet(&sheet, Shift::Part(part)).ending_at(area("D10").first());
+
+    let target = SheetArea {
+        sheet_id: sheet.clone(),
+        area: area("C10"),
+    };
+    let cases = [
+        (DocumentObject::Note(note("C10")), ""),
+        (DocumentObject::Note(note("C9")), "C10"),
+        (DocumentObject::Merge(merge("C8:C9")), "C9:C10"),
+        (DocumentObject::Merge(merge("C9:C10")), "refused"),
+        (DocumentObject::ProtectedRange(range("C8:C10")), "C9:C10"),
+        (
+            DocumentObject::Link(link("C10,A1", LinkTarget::Broken)),
+            "A1",
+        ),
+    ];
+
+    for (object, expected) in cases {
+        let left = after_edit(&object, &moved);
+        assert_eq!(left, covered(expected), "{object:?}");
+    }
+
+    assert_eq!(moved.follow_reference(&target), None);
 }
 
 /// Recorded in Excel, but for the removed and the moved row.

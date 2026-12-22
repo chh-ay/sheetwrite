@@ -801,9 +801,21 @@ impl CellStorage {
             }
         }
 
+        self.reserve_unsaved(additional, written, revision)
+    }
+
+    /// Reserves room for `written` writes under `revision`, `additional` of them to
+    /// cells that aren't unsaved yet. Once it succeeds, none of them can fail.
+    pub(crate) fn reserve_unsaved(
+        &mut self,
+        additional: usize,
+        written: usize,
+        revision: u64,
+    ) -> bool {
         self.paged
             .as_mut()
-            .is_some_and(|paged| paged.reserve_dirty(additional, written, revision))
+            .filter(|paged| !paged.local)
+            .is_none_or(|paged| paged.reserve_dirty(additional, written, revision))
     }
 
     pub(crate) fn prepare_dirty_cells(&mut self, cells: &[(usize, usize)], revision: u64) -> bool {
@@ -897,6 +909,13 @@ impl CellStorage {
         self.paged
             .as_ref()
             .is_some_and(|paged| paged.is_dirty(row, column))
+    }
+
+    /// How many unsaved cells a sheet with a data source can keep; `None` for a
+    /// sheet without that limit.
+    pub(crate) fn unsaved_cells_max(&self) -> Option<usize> {
+        let paged = self.paged.as_ref()?;
+        (!paged.local).then_some(paged.max_dirty_cells)
     }
 
     pub(crate) fn dirty_coordinates(&self) -> Vec<f64> {

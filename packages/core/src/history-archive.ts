@@ -7,6 +7,7 @@ import {
 } from "./document-protocol.js";
 import { buildOnEngineInstance, prepareEngineInstance } from "./engine.js";
 import { errorMessage } from "./error-text.js";
+import { upgradeOldOperations } from "./old-saves.js";
 import { commitRestore } from "./restore-commit.js";
 import type { CheckedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
@@ -395,7 +396,8 @@ async function read_commit(
 
   let operations: unknown;
   try {
-    operations = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload));
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(payload);
+    operations = upgradeOldOperations(JSON.parse(text));
   } catch (cause) {
     throw new HistoryError(
       "integrity",

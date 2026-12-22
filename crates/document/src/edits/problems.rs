@@ -7,7 +7,7 @@ use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoRoom};
 use crate::formula::FormulaReferences;
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 
@@ -97,13 +97,15 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
         CalculatedCells::Pivot { id, area } => {
             let reference = A1Reference::new(Some(&sheet.name), area);
             let message = format!("{reference} shows a pivot table.");
-            Problem::new(ProblemCode::PivotOutput, message)
-                .at(reference)
-                .about(ProblemObject {
-                    object_type: ObjectType::Pivot,
-                    id,
-                    name: None,
-                })
+            let object = id.map(|pivot_id| ProblemObject {
+                object_type: ObjectType::Pivot,
+                id: pivot_id,
+                name: None,
+            });
+            Problem {
+                object,
+                ..Problem::new(ProblemCode::PivotOutput, message).at(reference)
+            }
         }
         CalculatedCells::Spill { area } => {
             let reference = A1Reference::new(Some(&sheet.name), area);

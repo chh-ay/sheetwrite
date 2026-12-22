@@ -208,11 +208,6 @@ impl Check<'_, '_> {
         };
 
         let [least, most] = operands(comparison).map(|operand| operand.map(|one| self.bounds(one)));
-        let bound = |bounds: &Option<Vec<RuleValue>>, place: usize| {
-            let own = bounds.as_ref()?;
-            own.get(place).or_else(|| own.last()).copied()
-        };
-
         measured
             .into_iter()
             .enumerate()
@@ -220,16 +215,38 @@ impl Check<'_, '_> {
                 let Some(value) = measured_value else {
                     return RuleAnswer::Fails;
                 };
-                compare(comparison, value, bound(&least, place), bound(&most, place))
+                let bounds = [&least, &most].map(|bounds| bounds.as_ref().map(|own| own.at(place)));
+                if bounds.contains(&Some(None)) {
+                    return RuleAnswer::Fails;
+                }
+
+                let [first, second] = bounds.map(Option::flatten);
+                compare(comparison, value, first, second)
             })
             .collect()
     }
 
-    /// One for each tried cell, or a single one for all.
-    fn bounds(&self, operand: &RuleOperand) -> Vec<RuleValue> {
+    fn bounds(&self, operand: &RuleOperand) -> Bounds {
         match operand {
-            RuleOperand::Number(number) => vec![RuleValue::Number(number.get())],
-            RuleOperand::Formula(formula) => self.values_of(formula),
+            RuleOperand::Number(number) => Bounds::Same(number.get()),
+            RuleOperand::Formula(formula) => Bounds::PerCell(self.values_of(formula)),
+        }
+    }
+}
+
+/// What values are compared with.
+enum Bounds {
+    Same(f64),
+    /// In the order of the tried cells.
+    PerCell(Vec<RuleValue>),
+}
+
+impl Bounds {
+    /// `None` when the workbook gave no answer for the cell.
+    fn at(&self, place: usize) -> Option<RuleValue> {
+        match self {
+            Self::Same(number) => Some(RuleValue::Number(*number)),
+            Self::PerCell(values) => values.get(place).copied(),
         }
     }
 }

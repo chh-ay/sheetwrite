@@ -163,7 +163,7 @@ function with_editors(workbook: Workbook): Workbook {
   workbook.sheets[0]!.protectedRanges = [
     {
       id: "locked",
-      range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
+      ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } }],
     },
   ];
   return workbook;

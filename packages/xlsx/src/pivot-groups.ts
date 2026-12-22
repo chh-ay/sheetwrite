@@ -1,5 +1,5 @@
 import type { CellScalar, PivotDateGroupBy, PivotFieldGroup } from "@sheetwrite/core";
-import type { GroupItem, RangeRule } from "@sheetwrite/core/codec";
+import { type GroupItem, type RangeRule, sortScalars } from "@sheetwrite/core/codec";
 
 import { isoDateSerial, serialIsoDate } from "./format.js";
 import { type XmlElement, xmlAttribute, xmlBoolean } from "./xml.js";
@@ -26,26 +26,6 @@ const DATE_PARTS: readonly PivotDateGroupBy[] = [
   "quarters",
   "years",
 ];
-
-/** Excel's pivot item order: numbers, text, logical values, then blanks. */
-function scalar_rank(value: CellScalar): number {
-  if (typeof value === "number") return 0;
-  if (typeof value === "string") return 1;
-  if (typeof value === "boolean") return 2;
-  return 3;
-}
-
-/** Compares two pivot items in Excel's ascending item order. */
-export function comparePivotItems(left: CellScalar, right: CellScalar): number {
-  const rank = scalar_rank(left) - scalar_rank(right);
-  if (rank !== 0) return rank;
-  if (typeof left === "number" && typeof right === "number") return left - right;
-  if (typeof left === "string" && typeof right === "string") {
-    const folded = left.toLowerCase().localeCompare(right.toLowerCase());
-    return folded !== 0 ? folded : left.localeCompare(right);
-  }
-  return Number(left) - Number(right);
-}
 
 /** Whether two values are one pivot item: text compares without case. */
 export function samePivotItem(left: CellScalar, right: CellScalar): boolean {
@@ -126,7 +106,10 @@ export function itemGroupItems(
   base_items.forEach((value, index) => {
     if ((owner[index] ?? -1) < 0) entries.push({ key: value, label: value });
   });
-  entries.sort((left, right) => comparePivotItems(left.key, right.key));
+  const places = new Map(
+    sortScalars(entries.map(({ key }) => key)).map((key, place) => [key, place]),
+  );
+  entries.sort((left, right) => (places.get(left.key) ?? 0) - (places.get(right.key) ?? 0));
   const members = base_items.map((value, index) => {
     const group = owner[index] ?? -1;
     const key = group < 0 ? value : (groups[group]?.name ?? "");

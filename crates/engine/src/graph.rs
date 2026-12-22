@@ -753,7 +753,7 @@ impl SheetFormulas {
     /// Seeds a remote edit's cells while they are few. From one cell per
     /// `FORMULAS_PER_SEEDED_CELL` formulas of the sheet, recalculating every
     /// formula once costs less than finding the readers of each cell.
-    pub(crate) fn mark_remote_cells_dirty(&mut self, keys: impl IntoIterator<Item = CellKey>) {
+    pub(crate) fn mark_peer_cells_dirty(&mut self, keys: impl IntoIterator<Item = CellKey>) {
         self.mark_cells_dirty(keys);
         if let DirtyState::Cells(cells) = &self.dirty {
             if cells.cells.len().saturating_mul(FORMULAS_PER_SEEDED_CELL) >= self.count {
@@ -1085,6 +1085,7 @@ mod tests {
     use super::DirtyCells;
     use crate::store::CellStore;
     use crate::tests::support::test_clock;
+    use sheetwrite_document::MadeBy;
 
     /// Every occupied formula slot is the formula indexed at its location,
     /// and no sheet indexes more formulas than there are occupied slots.
@@ -1140,13 +1141,13 @@ mod tests {
         assert!(store.remove_cols(data, 4, 1).is_some());
         assert_slots_indexed(&store, "column delete");
 
-        store.move_rows(data, 0, 2, 12);
+        store.move_rows(data, 0, 2, 12, MadeBy::ThisPerson);
         assert_slots_indexed(&store, "row move");
-        store.move_cols(data, 1, 1, 4);
+        store.move_cols(data, 1, 1, 4, MadeBy::ThisPerson);
         assert_slots_indexed(&store, "column move");
 
         let order: Vec<u32> = (0..8).rev().collect();
-        store.permute_rows(data, 0, 0, 5, &order);
+        store.permute_rows(data, 0, 0, 5, &order, false);
         assert_slots_indexed(&store, "sort");
 
         assert!(store.set_named_range("Values", -1, data, 0, 0, 5, 0));

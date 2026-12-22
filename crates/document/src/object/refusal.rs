@@ -1,6 +1,6 @@
 use crate::ids::ObjectId;
 use crate::object::change::ObjectKey;
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::pivot::PivotProblem;
 
 /// Why a change isn't made. A key names the object that is in the way.
@@ -54,4 +54,72 @@ pub enum ObjectRefusal {
     OverlapsDashboardItem(ObjectKey),
     /// The image has to be added before the picture that shows it.
     ImageNotFound(ObjectKey),
+}
+
+impl ObjectRefusal {
+    /// The stable name of the reason, for programs.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => "not-found",
+            Self::CellHasNote(_) => "cell-has-note",
+            Self::CellHasSparkline(_) => "cell-has-sparkline",
+            Self::OverlapsMerge(_) => "overlaps-merge",
+            Self::TearsMerge(_) => "tears-merge",
+            Self::OverlapsTable(_) => "overlaps-table",
+            Self::TearsTable(_) => "tears-table",
+            Self::RemovesTableHeader(_) => "removes-table-header",
+            Self::RemovesTableRows(_) => "removes-table-rows",
+            Self::TableDoesntFitItsArea(_) => "table-doesnt-fit-its-area",
+            Self::FormulaTooLong(_) => "formula-too-long",
+            Self::PartsCellsFromLock(_) => "parts-cells-from-lock",
+            Self::TooManyAreas(_) => "too-many-areas",
+            Self::TooMany(_) => "too-many-objects",
+            Self::NameTaken(_) => "name-taken",
+            Self::RelatesTableToItself(_) => "relates-table-to-itself",
+            Self::ColumnsAlreadyRelated(_) => "columns-already-related",
+            Self::TablesAlreadyRelated(_) => "tables-already-related",
+            Self::ClosesRelationshipCycle(_) => "closes-relationship-cycle",
+            Self::OutputTableTaken(_) => "output-table-taken",
+            Self::JoinsMissingQuery { .. } => "joins-missing-query",
+            Self::JoinsItself(_) => "joins-itself",
+            Self::PivotHasProblem { .. } => "pivot-has-problem",
+            Self::PivotsReadDifferentSources(_) => "pivots-read-different-sources",
+            Self::OverlapsDashboardItem(_) => "overlaps-dashboard-item",
+            Self::ImageNotFound(_) => "image-not-found",
+        }
+    }
+
+    /// The object that is in the way; `None` when there are too many.
+    #[must_use]
+    pub const fn object(&self) -> Option<&ObjectKey> {
+        match self {
+            Self::TooMany(_) => None,
+            Self::NotFound(key)
+            | Self::CellHasNote(key)
+            | Self::CellHasSparkline(key)
+            | Self::OverlapsMerge(key)
+            | Self::TearsMerge(key)
+            | Self::OverlapsTable(key)
+            | Self::TearsTable(key)
+            | Self::RemovesTableHeader(key)
+            | Self::RemovesTableRows(key)
+            | Self::TableDoesntFitItsArea(key)
+            | Self::FormulaTooLong(key)
+            | Self::PartsCellsFromLock(key)
+            | Self::TooManyAreas(key)
+            | Self::NameTaken(key)
+            | Self::RelatesTableToItself(key)
+            | Self::ColumnsAlreadyRelated(key)
+            | Self::TablesAlreadyRelated(key)
+            | Self::ClosesRelationshipCycle(key)
+            | Self::OutputTableTaken(key)
+            | Self::JoinsMissingQuery { query: key, .. }
+            | Self::JoinsItself(key)
+            | Self::PivotHasProblem { pivot: key, .. }
+            | Self::PivotsReadDifferentSources(key)
+            | Self::OverlapsDashboardItem(key)
+            | Self::ImageNotFound(key) => Some(key),
+        }
+    }
 }

@@ -4,8 +4,10 @@ use super::names::{check_names, NamedObject};
 use crate::ids::ObjectScope;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 use crate::pivot::PivotSource;
 use crate::short_text::ShortText;
 use crate::slicer::SlicerConnections;
@@ -82,10 +84,10 @@ fn check_counts(objects: &Objects, previous: &ObjectChanges) -> Result<(), Objec
     Ok(())
 }
 
-const fn name_and_connections(object: &DocumentObject) -> Option<(&ShortText, &SlicerConnections)> {
-    if let DocumentObject::Slicer(slicer) = object {
+fn name_and_connections(object: &DocumentObject) -> Option<(&ShortText, &SlicerConnections)> {
+    if let Some(OnDemandObject::Slicer(slicer)) = object.on_demand() {
         Some((&slicer.name, &slicer.connections))
-    } else if let DocumentObject::Timeline(timeline) = object {
+    } else if let Some(OnDemandObject::Timeline(timeline)) = object.on_demand() {
         Some((&timeline.name, &timeline.connections))
     } else {
         None
@@ -99,7 +101,7 @@ fn source_of(objects: &Objects, pivot_id: crate::ids::ObjectId) -> Option<&Pivot
         id: pivot_id,
     };
 
-    let DocumentObject::Pivot(pivot) = objects.object(&key)? else {
+    let Some(OnDemandObject::Pivot(pivot)) = objects.object(&key)?.on_demand() else {
         return None;
     };
 

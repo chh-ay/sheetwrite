@@ -3,7 +3,7 @@
 use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
-use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
+use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
@@ -891,14 +891,15 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     let hour = date_time_part(values, 0)?;
     let minute = date_time_part(values, 1)?;
     let second = date_time_part(values, 2)?;
-    let limit = MAX_DATE_TIME_PART as f64;
+    let limit = f64_from_i64(MAX_DATE_TIME_PART);
     let total = hour * 3_600.0 + minute * 60.0 + second;
     // One part can be negative as long as the time is not.
     if hour.max(minute).max(second) > limit || total < 0.0 {
         return Err(FormulaError::Num);
     }
     // In integers: a remainder of floats adds 2 KB to the engine.
-    Ok(rem_floor_nonnegative(total as i64, SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
+    let seconds = excel_integer(total)?;
+    Ok(rem_floor_nonnegative(seconds, SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
 }
 
 #[expect(
@@ -908,7 +909,7 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let serial = temporal_serial(values.arg_value(0).ok_or(FormulaError::Value)?)?;
-    if serial >= (MAX_DATE_SERIAL + 1) as f64 {
+    if serial >= f64_from_i64(MAX_DATE_SERIAL + 1) {
         return Err(FormulaError::Num);
     }
     // To the nearest second; one that rounds up to 24:00 is 0:00.
@@ -968,7 +969,7 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
 /// also below zero.
 #[inline(never)]
 fn day_or_month(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
-    let limit = MAX_DATE_TIME_PART as f64;
+    let limit = f64_from_i64(MAX_DATE_TIME_PART);
     let number = date_time_part(values, index)?;
     Ok(if (-limit - 1.0..=limit).contains(&number) {
         number as i64

@@ -468,7 +468,7 @@ impl CellStore {
             return false;
         };
 
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.next_cell_revision();
         let snapshot_rect = DirtyRect::of_block(r0, c0, snapshot.rows, snapshot.columns);
         if let (Some(dirty_revision), Some(rect)) = (revision, snapshot_rect) {
             if !self.sheets[handle]
@@ -607,7 +607,7 @@ impl CellStore {
                 payload,
                 style,
             } = cell(row_offset, col_offset);
-            if !self.replace_prepared_cell_source(CellSourceWrite {
+            if !self.replace_cell_source(CellSourceWrite {
                 sheet,
                 row,
                 column,
@@ -615,8 +615,7 @@ impl CellStore {
                 payload,
                 style,
                 source,
-                revision,
-                hydrating: false,
+                mode: WriteMode::RangeEdit { revision },
             }) {
                 return false;
             }
