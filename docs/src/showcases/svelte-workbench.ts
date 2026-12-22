@@ -376,10 +376,8 @@ export class SvelteWorkbenchSession {
     link.sync.setOnline(true);
     this.attach_presence(link);
     try {
-      const responses = await link.sync.flush();
-      if (!responses.some((response) => response.status === "conflict")) {
-        await this.reconcile_after_drain(link);
-      }
+      const result = await link.sync.flush();
+      if (result.status === "saved") await this.reconcile_after_drain(link);
     } catch (error) {
       this.feed("err", errorText(error));
     }
