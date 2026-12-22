@@ -1,6 +1,6 @@
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
-use super::{write_cell, WrittenCell, WrittenFormula, WrittenValue};
+use super::{write_cell, write_value, WrittenCell, WrittenFormula, WrittenValue};
 use crate::workbook_tests::read_sheet;
 
 const FIRST_COLUMN: u32 = 0;
@@ -65,6 +65,24 @@ fn every_number_reads_back_the_same() {
 
     let subnormal = (None, WrittenValue::Number(5e-324));
     assert_eq!(read_back(&[subnormal]), ["0"], "as Excel reads it");
+
+    let without_a_number = [f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+    let cells = without_a_number.map(|number| (None, WrittenValue::Number(number)));
+    assert_eq!(read_back(&cells), ["#NUM!"; 3]);
+}
+
+/// Without the mark, other programs may leave the space out.
+#[test]
+fn a_result_with_space_at_an_end_is_marked() {
+    let spelled = |text| {
+        let mut xml = String::new();
+        write_value(&mut xml, "", WrittenValue::ResultText(text));
+        xml
+    };
+
+    assert_eq!(spelled("a b"), "<v>a b</v>");
+    assert_eq!(spelled(" a"), "<v xml:space=\"preserve\"> a</v>");
+    assert_eq!(spelled("a "), "<v xml:space=\"preserve\">a </v>");
 }
 
 #[test]
