@@ -383,6 +383,7 @@ impl CellStorage {
                 *style = id;
             }
         };
+
         self.style.iter_mut().for_each(remap);
         if let Some(paged) = &mut self.paged {
             paged.visit_styles_mut(remap);

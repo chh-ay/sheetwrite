@@ -24,6 +24,7 @@ import { namesCells, writeProblems } from "./csv-problems.js";
 import { csvBytes } from "./csv-source.js";
 
 const CHUNK_BYTES = 64 * 1024;
+
 /** Cells written between two looks at the chunk's size. */
 const BLOCK_CELLS = 4096;
 const CONTENTS = ["values", "displayText", "formulaText"] as const;
@@ -43,6 +44,7 @@ function cells_of_range(sheet: Sheet, range: Range): CellsToWrite {
   const last_row = Math.min(sheet.rowCount - 1, Math.max(range.start.row, range.end.row));
   const first_column = Math.min(range.start.col, range.end.col);
   const last_column = Math.min(sheet.columns.length - 1, Math.max(range.start.col, range.end.col));
+
   return {
     columns: Uint32Array.from(
       { length: Math.max(0, last_column - first_column + 1) },
@@ -71,11 +73,14 @@ function cells_in_use(
       omittedByView: { rowCount: 0, columnCount: 0 },
     };
   }
+
   const visible = Uint32Array.from(visibleColumns(sheet));
   const order = engine.viewOrder(sheet.id);
   const used = engine.csvUsedSize(sheet.id, visible, order);
+
   const shown_rows = order ? order.reduce((n, row) => n + Number(row < all.rows), 0) : all.rows;
   const shown_columns = visible.filter((column) => column < all.columns).length;
+
   return {
     columns: visible.subarray(0, Math.max(used.columns, names)),
     rowCount: used.rows,
@@ -139,6 +144,7 @@ class CsvFileWriter {
     await loadEngineFamilies(["csv"]);
     const engine = storeEngine(store);
     if (!engine) throw invalidOption("csv-export", "store", "must be a SheetwriteStore");
+
     const workbook = store.getWorkbook();
     const id = range?.sheet ?? options.sheet ?? workbook.activeSheet;
     const sheet = workbook.sheets.find((candidate) => candidate.id === id);
@@ -151,6 +157,7 @@ class CsvFileWriter {
       : cells_in_use(engine, sheet, scope !== "allUsedCells", options.headerRow?.length ?? 0);
     const file = engine.createCsvExport(id, cells.columns, settings);
     if (options.headerRow) file.names([...options.headerRow]);
+
     return new CsvFileWriter(engine, getEngine(), file, cells, sheet, options, store);
   }
 
@@ -166,8 +173,10 @@ class CsvFileWriter {
       pending = this.engine.writeCsvRows(this.file, this.sheet.id, rows);
       this.next_row += length;
     }
+
     const chunk = this.file.take();
     if (chunk.byteLength === 0) return undefined;
+
     this.bytes += chunk.byteLength;
     this.options.onProgress?.({ rowCount: this.next_row, byteCount: this.bytes });
     return chunk;
@@ -180,6 +189,7 @@ class CsvFileWriter {
     const missing = numbers.occurrences();
     const name_cell = namesCells(this.sheet.name);
     const header_rows = options.headerRow ? 1 : 0;
+
     return {
       dataRowCount: cells.rowCount,
       columnCount: cells.columns.length,
@@ -236,6 +246,7 @@ export function exportCsv(store: Store, options: CsvExportOptions = {}): CsvExpo
   const report = Promise.withResolvers<CsvExportReport>();
   // A reader of the stream sees the same failure; `report` may go unread.
   report.promise.catch(() => {});
+
   const turns = new PageTurns();
   let writer: CsvFileWriter | undefined;
   const end = (): void => {
@@ -256,6 +267,7 @@ export function exportCsv(store: Store, options: CsvExportOptions = {}): CsvExpo
             controller.enqueue(chunk);
             return;
           }
+
           report.resolve(writer.report());
           end();
           controller.close();
@@ -283,6 +295,7 @@ export function exportCsv(store: Store, options: CsvExportOptions = {}): CsvExpo
       for await (const piece of csvBytes(stream).pieces) {
         parts.push(decoder.decode(piece, { stream: true }));
       }
+
       parts.push(decoder.decode());
       return parts.join("");
     },

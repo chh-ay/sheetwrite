@@ -39,6 +39,7 @@ function store_of(rows: readonly (readonly CellScalar[])[]): SheetwriteStore {
       },
     ],
   });
+
   const patches: DocumentOp[] = rows.flatMap((row, at_row) =>
     row.flatMap((value, col) =>
       value === null
@@ -89,6 +90,7 @@ describe("openCsv", () => {
     const { workbook, readReport } = await openCsv("Tag;Preis\r\n31.12.2024;1.234,5\r\n", {
       locale: "de-DE",
     });
+
     using store = workbook;
     expect(readReport.delimiter).toBe(";");
     expect(values(store)[1]).toEqual([45657, 1234.5]);
@@ -103,6 +105,7 @@ describe("openCsv", () => {
       columnRules: ["auto", "skip", "number"],
       sheetName: "My data",
     });
+
     using store = workbook;
     expect(values(store)[2]).toEqual([1, "x"]);
     expect(problems).toHaveLength(1);
@@ -117,6 +120,7 @@ describe("openCsv", () => {
       using store = workbook;
       expect(values(store)).toEqual(whole);
     }
+
     expect(whole[1]).toEqual([1, 'line 1\r\nline "2" 😀']);
   });
 
@@ -185,6 +189,7 @@ describe("files of other programs", () => {
     const { workbook, readReport } = await openCsv(fixture(name), {
       fieldConversion: "likeExcel",
     });
+
     using store = workbook;
     expect(readReport).toMatchObject(expected);
     const rows = values(store);
@@ -264,6 +269,7 @@ describe("a grid of an opened file", () => {
       files.push(file as Blob);
       return "blob:test";
     });
+
     const host = document.createElement("div");
     document.body.append(host);
     try {
@@ -273,6 +279,7 @@ describe("a grid of an opened file", () => {
         await grid.downloadCsv("people.csv");
         grid.destroy();
       }
+
       const texts = await Promise.all(
         files.map(async (file) => (await file.text()).replace("\ufeff", "")),
       );
@@ -295,6 +302,7 @@ describe("previewCsv", () => {
         controller.enqueue(line);
       },
     });
+
     const preview = await previewCsv(endless, { maxPreviewRows: 3, locale: "de-DE" });
     expect(preview.rawRows).toEqual([
       ["00123", "1,5"],
@@ -349,6 +357,7 @@ describe("exportCsv", () => {
       state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
       return TRICKY[state % TRICKY.length]!;
     };
+
     const variants: CsvExportOptions[] = [
       {},
       { delimiter: "\t", lineEnd: "lf" },
@@ -366,6 +375,7 @@ describe("exportCsv", () => {
         delimiter: options.delimiter ?? ",",
         quotedFieldConversion: "keepText",
       });
+
       using reopened = workbook;
       expect(values(reopened)).toEqual(rows);
     }
@@ -385,6 +395,7 @@ describe("exportCsv", () => {
       dataRowCount: 3,
       omittedByView: { rowCount: 1, columnCount: 0 },
     });
+
     expect(await exportCsv(store, { scope: "allUsedCells" }).readAllText()).toContain("hidden,9");
   });
 
@@ -409,6 +420,7 @@ describe("exportCsv", () => {
       headerRow: ["B"],
       scope: { range: { sheet: "s", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } } },
     };
+
     const file = exportCsv(store, options);
     expect(await file.readAllText()).toBe('B\r\n"=1+1"\r\n');
     const prefixed = exportCsv(store, { ...options, prefixFormulaLikeText: true });
@@ -427,6 +439,7 @@ describe("exportCsv", () => {
       await file.readAllText();
       return (await file.reportAfterRead).problems;
     };
+
     expect(await reported()).toMatchObject([
       { at: "Data!A1", count: 2, places: ["Data!A1", "Data!B2"] },
     ]);
@@ -449,6 +462,7 @@ describe("exportCsv", () => {
         },
       ],
     });
+
     await expect(reader.read()).rejects.toMatchObject({ code: "export-failed", retryable: true });
     await expect(file.reportAfterRead).rejects.toMatchObject({ code: "export-failed" });
   });

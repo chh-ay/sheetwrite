@@ -6936,9 +6936,7 @@ export class GridImpl implements Grid {
     const sheet = range?.sheet ?? options.sheet ?? this.active_sheet;
     // A data grid shows its columns' names, a spreadsheet only their letters.
     const names =
-      this.presentation === "data-grid" &&
-      range === undefined &&
-      sheet === this.active_sheet
+      this.presentation === "data-grid" && range === undefined && sheet === this.active_sheet
         ? visibleColumns(this.sheet()).map((column) => this.column_header(column))
         : undefined;
     // Destroy aborts the export; its listeners on the signal go with this scope.

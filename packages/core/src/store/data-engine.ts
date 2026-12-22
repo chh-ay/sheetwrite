@@ -6351,6 +6351,7 @@ export class StoreDataEngine {
       styles: this.styles.table,
       columns: this.sheets.sheetMeta(sheet).columns,
     });
+
     const created = getEngine().CsvExport.create(
       this.wasm,
       this.sheets.handleOf(sheet),

@@ -54,6 +54,7 @@ export function countPasteRow(rows: number, columns: number, cells: number): num
       );
     }
   }
+
   return total;
 }
 
@@ -69,6 +70,7 @@ export function rowsToTsv(rows: readonly (readonly CellScalar[])[]): string {
     // An empty line would read back as no row at the end of the text.
     return line === "" ? '""' : line;
   });
+
   return lines.join("\r\n");
 }
 
@@ -110,6 +112,7 @@ export function parseTsv(text: string): string[][] {
       end += 1;
       code = text.charCodeAt(end);
     }
+
     row.push(field + text.slice(index, end));
     index = end + 1;
 
@@ -118,10 +121,12 @@ export function parseTsv(text: string): string[][] {
       if (index === text.length) row.push("");
       else continue;
     }
+
     if (code === CARRIAGE_RETURN && text.charCodeAt(index) === LINE_FEED) index += 1;
     cells = countPasteRow(rows.length + 1, row.length, cells);
     rows.push(row);
     row = [];
   }
+
   return rows;
 }

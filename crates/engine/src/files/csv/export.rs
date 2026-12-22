@@ -18,8 +18,10 @@ use crate::types::{
 pub(crate) enum Content {
     /// Reads back as the same value; text that would not gets quotes.
     Values,
+
     /// As Excel writes it.
     DisplayText,
+
     /// Values where a cell has no formula.
     FormulaText,
 }
@@ -27,6 +29,7 @@ pub(crate) enum Content {
 pub(crate) struct ExportOptions {
     pub(crate) write: WriteOptions,
     pub(crate) content: Content,
+
     /// Puts `'` before text that a spreadsheet may run as a formula.
     pub(crate) prefix_formula_like_text: bool,
     pub(crate) columns: Vec<u32>,
@@ -42,12 +45,14 @@ pub(crate) fn used_size(
     let Some(data) = store.sheets.get(sheet.index()) else {
         return (0, 0);
     };
+
     let row_at = |index: usize| rows.map_or(index, |order| usize_from_u32(order[index]));
     let has_value = |index: usize, column: usize| {
         let row = row_at(index);
         data.cells.contains_cell(row, column)
             && data.cells.kind_at(data.cells.index(row, column)) != KIND_EMPTY
     };
+
     let row_count = rows.map_or_else(|| data.cells.row_count(), <[u32]>::len);
     let used_rows = (0..row_count)
         .rev()
@@ -70,6 +75,7 @@ pub(crate) struct Export {
     formats: FindFormats,
     forms: Vec<NumberForm>,
     conventions: Conventions,
+
     /// Places in the file of text that starts like a formula or was prefixed.
     formula_like: Occurrences,
     place: Place,
@@ -99,6 +105,7 @@ impl Export {
         for name in names {
             self.push_text(name);
         }
+
         self.end_record();
     }
 
@@ -106,10 +113,12 @@ impl Export {
         let Some(data) = store.sheets.get(sheet.index()) else {
             return;
         };
+
         for &row in rows {
             for index in 0..self.options.columns.len() {
                 self.push_cell(store, (sheet, data), (row, self.options.columns[index]));
             }
+
             self.end_record();
         }
     }
@@ -149,6 +158,7 @@ impl Export {
             self.push_blank();
             return;
         }
+
         if self.options.content == Content::FormulaText
             && data.cells.kind_at(data.cells.index(at_row, at_column)) == KIND_FORMULA
         {
@@ -158,6 +168,7 @@ impl Export {
                 return;
             }
         }
+
         let (kind, payload) = data.resolved_cell(at_row, at_column, &store.formula_slots);
         match kind {
             KIND_NUMBER => {
@@ -192,6 +203,7 @@ impl Export {
                 return;
             }
         }
+
         let form = self
             .formats
             .code_index(style, column)
@@ -211,6 +223,7 @@ impl Export {
         if is_prefixed || text.starts_with(FORMULA_STARTS) {
             self.formula_like.add(self.place);
         }
+
         self.place.column += 1;
         if is_prefixed {
             // Text after `'` never reads as anything else.
@@ -235,5 +248,6 @@ impl Export {
 }
 
 const FORMULA_STARTS: [char; 4] = ['=', '+', '-', '@'];
+
 /// <https://owasp.org/www-community/attacks/CSV_Injection>
 const PREFIXED_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];

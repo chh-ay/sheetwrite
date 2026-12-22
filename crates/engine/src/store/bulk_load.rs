@@ -101,6 +101,7 @@ impl SheetLoad {
         if size > self.cells_max {
             return Err(LoadRefusal::TooManyCells);
         }
+
         self.rows = rows;
         self.columns = columns;
         match &mut self.cells {
@@ -110,9 +111,11 @@ impl SheetLoad {
                 write_block(cells, start, &block);
             }
         }
+
         if size > MAX_DENSE_CELLS {
             self.move_to_pages()?;
         }
+
         Ok(())
     }
 
@@ -120,6 +123,7 @@ impl SheetLoad {
         let Cells::Staged(staged) = &mut self.cells else {
             return Ok(());
         };
+
         let blocks = std::mem::take(staged);
         let mut cells = CellStorage::try_new_local(self.columns, self.rows)
             .map_err(|_message| LoadRefusal::OutOfMemory)?;
@@ -138,9 +142,11 @@ impl SheetLoad {
                 *target = cells;
             }
         }
+
         if let Some(texts) = store.strings.adopt(self.strings) {
             target.remap_string_ids(&texts);
         }
+
         if !styles.iter().copied().eq(0..u32_from_usize(styles.len())) {
             target.remap_styles(styles);
         }
@@ -164,6 +170,7 @@ fn write_block(cells: &mut CellStorage, start: usize, block: &RowBlock) {
         row_starts.push(cell_start);
         cell_start = end;
     }
+
     let mut live: Vec<u32> = Vec::with_capacity(block.rows());
     for column in 0..block.width() {
         live.clear();
@@ -173,9 +180,11 @@ fn write_block(cells: &mut CellStorage, start: usize, block: &RowBlock) {
                 live.push(u32_from_usize(row));
             }
         }
+
         if live.is_empty() {
             continue;
         }
+
         cells.write_column_cells(
             column,
             &live,
@@ -198,6 +207,7 @@ impl StringStorage {
             self.postpone_collection();
             return None;
         }
+
         let ids = (0..u32_from_usize(loaded.len()))
             .map(|id| loaded.get(id).map_or(NO_STRING, |text| self.intern(text)))
             .collect();

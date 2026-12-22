@@ -23,6 +23,7 @@ pub(crate) enum Kind {
 
 impl Kind {
     const COUNT: usize = 6;
+
     /// The kinds a column can have as its type; the rest are exceptions in it.
     const TYPES: [(Self, ColumnType); 4] = [
         (Self::Text, ColumnType::Text),
@@ -52,10 +53,13 @@ impl Kind {
 #[derive(Clone, Debug)]
 pub(crate) struct Column {
     pub(crate) request: ColumnRequest,
+
     /// A sampled field is an identifier, so every field stays text.
     pub(crate) holds_identifiers: bool,
+
     /// First places below the first record, by [`Kind`]; blanks are not counted.
     kinds: [Occurrences; Kind::COUNT],
+
     /// It may name the column, so it does not decide the type.
     first_is_text: bool,
     format: EntryFormat,
@@ -87,11 +91,13 @@ impl Column {
             self.first_is_text = true;
             return;
         }
+
         if let FieldValue::Entry(entry) = value {
             if self.format == EntryFormat::General {
                 self.format = entry.format;
             }
         }
+
         self.kinds[kind.slot()].add(place);
     }
 
@@ -100,6 +106,7 @@ impl Column {
             ColumnRequest::Typed(column_type) => Some(column_type),
             ColumnRequest::Unset | ColumnRequest::Skip => self.commonest_type(),
         };
+
         let mut others = Occurrences::default();
         for (slot, found) in self.kinds.iter().enumerate() {
             let is_type = Kind::TYPES
@@ -110,6 +117,7 @@ impl Column {
                 others.places.extend_from_slice(&found.places);
             }
         }
+
         others.places.sort_unstable_by_key(|place| place.row);
         others.places.truncate(Occurrences::PLACES_MAX);
         ColumnSummary {
@@ -129,6 +137,7 @@ impl Column {
                 most = count;
             }
         }
+
         commonest.or_else(|| self.first_is_text.then_some(ColumnType::Text))
     }
 }

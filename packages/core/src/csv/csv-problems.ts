@@ -85,6 +85,7 @@ export function guessProblems(report: CsvReadReport): Problem[] {
       hint: "Set `delimiter` if the columns look wrong.",
     });
   }
+
   if (report.encodingFrom === "guessed") {
     problems.push({
       code: "guessed-encoding",
@@ -93,6 +94,7 @@ export function guessProblems(report: CsvReadReport): Problem[] {
       hint: "Set `encoding` if letters with accents look wrong.",
     });
   }
+
   return problems;
 }
 
@@ -151,6 +153,7 @@ export function writeProblems(
       ),
     );
   }
+
   if (missing.count > 0) {
     problems.push(
       problem(
@@ -165,5 +168,6 @@ export function writeProblems(
       ),
     );
   }
+
   return problems;
 }

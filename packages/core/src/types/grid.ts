@@ -1887,7 +1887,7 @@ export interface Grid extends Disposable {
   redo(): void;
   /**
    * Download the active sheet as CSV, as `exportCsv` writes it. A data grid
-   * writes its columns' names as the first row, unless `header` says otherwise.
+   * writes its columns' names as the first row, unless `headerRow` says otherwise.
    *
    * @example
    * ```ts

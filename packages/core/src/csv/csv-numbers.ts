@@ -35,10 +35,12 @@ export const COLUMN_REQUESTS: readonly (CsvColumnType | "auto" | "skip")[] = [
 export interface CsvExportSettings {
   /** An ASCII code. */
   readonly delimiter: number;
+
   /** A place in {@link ENCODINGS}. */
   readonly encoding: number;
   readonly hasLineFeedOnly: boolean;
   readonly hasMark: boolean;
+
   /** 0 for values, 1 for the text the cells show, 2 for formulas. */
   readonly content: number;
   readonly prefixFormulaLikeText: boolean;
@@ -86,6 +88,7 @@ export function choiceNumber<Choice extends string>(
     const names = choices.map((choice) => JSON.stringify(choice)).join(", ");
     throw invalidOption(operation, option, `must be one of ${names}`);
   }
+
   return place;
 }
 
@@ -96,5 +99,6 @@ export function delimiterCode(operation: SheetwriteErrorOperation, delimiter: st
   if (!separates || '"\r\n'.includes(delimiter)) {
     throw invalidOption(operation, "delimiter", "must be one ASCII character, and no quote");
   }
+
   return code;
 }

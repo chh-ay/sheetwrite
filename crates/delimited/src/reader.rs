@@ -10,6 +10,7 @@ use crate::scanner::{QuotedBreak, RecordSink, Scanner, Stop};
 pub struct ReadOptions {
     /// `None` finds it; a byte order mark always wins.
     pub encoding: Option<Encoding>,
+
     /// An [`is_delimiter`](crate::is_delimiter) byte; `None` finds it.
     pub delimiter: Option<u8>,
     pub separator_line: SeparatorLine,
@@ -35,6 +36,7 @@ pub struct Dialect {
 #[derive(Clone, Copy, Debug)]
 pub struct Sample<'a> {
     pub text: &'a str,
+
     /// Otherwise the last record may be cut.
     pub is_whole: bool,
     pub dialect: Dialect,
@@ -49,6 +51,7 @@ impl Sample<'_> {
         if self.is_whole {
             scanner.finish(sink)?;
         }
+
         Ok(())
     }
 }
@@ -64,6 +67,7 @@ const SAMPLE_BYTES: usize = 256 * 1024;
 #[derive(Debug, Default)]
 struct Head {
     text: String,
+
     /// Offsets of the U+FFFD that replaced invalid bytes.
     invalid: Vec<usize>,
 }
@@ -97,6 +101,7 @@ impl Reader {
             body: &mut self.body,
             sink,
         };
+
         self.decoder.push(bytes, &mut text_sink)
     }
 
@@ -106,6 +111,7 @@ impl Reader {
             body: &mut self.body,
             sink,
         };
+
         self.decoder.finish(&mut text_sink)?;
         text_sink.start_reading(true)?;
         match text_sink.body {
@@ -150,11 +156,13 @@ impl<S: FileSink> TextSink for BodySink<'_, S> {
             Body::Reading(scanner) => return scanner.scan(text, self.sink),
             Body::Sampling(head) => head,
         };
+
         let room = SAMPLE_BYTES.saturating_sub(head.text.len());
         if text.len() < room {
             head.text.push_str(text);
             return Ok(());
         }
+
         let (sampled, rest) = text.split_at(text.ceil_char_boundary(room));
         head.text.push_str(sampled);
         self.start_reading(false)?;
@@ -166,6 +174,7 @@ impl<S: FileSink> TextSink for BodySink<'_, S> {
             Body::Reading(scanner) => scanner.note(ProblemKind::InvalidCharacter),
             Body::Sampling(head) => head.invalid.push(head.text.len()),
         }
+
         self.text("\u{FFFD}")
     }
 }
@@ -175,11 +184,13 @@ impl<S: FileSink> BodySink<'_, S> {
         let Body::Sampling(head) = &mut *self.body else {
             return Ok(());
         };
+
         let Head { text, invalid } = std::mem::take(head);
         let line = match self.options.separator_line {
             SeparatorLine::Instruction => separator_line(&text),
             SeparatorLine::Record => None,
         };
+
         let skipped = line.map_or(0, |(_, length)| length);
         let records = text.get(skipped..).unwrap_or_default();
         let (delimiter, delimiter_source) = match (self.options.delimiter, line) {
@@ -187,6 +198,7 @@ impl<S: FileSink> BodySink<'_, S> {
             (None, Some((named, _))) => (named, DelimiterSource::SeparatorLine),
             (None, None) => detect(records, is_whole, self.options.limits),
         };
+
         self.sink
             .start(&Sample {
                 text: records,
@@ -206,6 +218,7 @@ impl<S: FileSink> BodySink<'_, S> {
             scanner.note(ProblemKind::InvalidCharacter);
             start = offset;
         }
+
         scanner.scan(text.get(start..).unwrap_or_default(), self.sink)?;
         *self.body = Body::Reading(scanner);
         Ok(())

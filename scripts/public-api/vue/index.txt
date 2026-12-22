@@ -110,7 +110,7 @@ interface Grid
     clearView(): void;
     undo(): void;
     redo(): void;
-    exportCsv(filename: string): void;
+    downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
     exportXlsx(filename: string): Promise<void>;
     confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
     importWorkbook(source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>), options?: {

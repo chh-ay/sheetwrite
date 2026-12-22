@@ -26,9 +26,11 @@ fn block(load: &mut SheetLoad, start: usize, rows: usize) -> RowBlock {
             payload,
             style: 0,
         });
+
         rows_block.push_cell(number(row as f64));
         rows_block.end_row();
     }
+
     rows_block
 }
 
@@ -71,13 +73,16 @@ fn a_load_past_the_dense_limit_keeps_every_cell() {
             for _ in 1..COLUMNS {
                 rows.push_cell(StyledCell::EMPTY);
             }
+
             rows.push_cell(number(-1.0));
         }
+
         rows.end_row();
         if row % 100 == 0 {
             load.append(std::mem::take(&mut rows)).expect("room");
         }
     }
+
     load.append(rows).expect("room");
     assert_eq!((load.rows(), load.columns()), (ROWS, COLUMNS + 1));
 
@@ -91,5 +96,6 @@ fn a_load_past_the_dense_limit_keeps_every_cell() {
     for row in (0..ROWS).step_by(499) {
         assert_eq!(store.get_cell(sheet.raw(), row, 0).num(), row as f64);
     }
+
     assert_eq!(store.get_cell(sheet.raw(), 5007, COLUMNS).num(), -1.0);
 }

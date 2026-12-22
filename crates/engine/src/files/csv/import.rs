@@ -17,8 +17,10 @@ use crate::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 pub(crate) enum QuotedFields {
     /// Also `""`, an empty text.
     KeepText,
+
     /// As in Excel, which ignores them.
     Infer,
+
     /// Text if its characters need no quotes: `"00123"` is marked as text,
     /// `"1,234.50"` has quotes for its comma. A file whose sample quotes every
     /// value is read as with [`Self::Infer`].
@@ -36,6 +38,7 @@ pub(crate) struct ImportOptions {
     pub(crate) read: ReadOptions,
     pub(crate) convert: Convert,
     pub(crate) conventions: Conventions,
+
     /// By the file's columns; the rest are [`ColumnRequest::Unset`].
     pub(crate) columns: Vec<ColumnRequest>,
     pub(crate) quoted_fields: QuotedFields,
@@ -134,6 +137,7 @@ impl LoadedFile {
 pub(crate) struct FileFormula {
     row: usize,
     column: usize,
+
     /// Without the `=`.
     source: String,
 }
@@ -152,12 +156,14 @@ struct CellSink {
     block: RowBlock,
     columns: Vec<Column>,
     formulas: Vec<FileFormula>,
+
     /// Texts that Excel would split over several cells.
     long_texts: Occurrences,
     first_rows: Vec<Vec<String>>,
     dialect: Option<Dialect>,
     used_formats: u32,
     place: Place,
+
     /// Without the columns skipped.
     cells_in_row: usize,
     options: ImportOptions,
@@ -190,6 +196,7 @@ impl CellSink {
             let column = Column::new(request.copied().unwrap_or(ColumnRequest::Unset));
             self.columns.push(column);
         }
+
         &mut self.columns[index]
     }
 
@@ -223,11 +230,13 @@ impl CellSink {
         if field.text.is_empty() && !is_text {
             return StyledCell::EMPTY;
         }
+
         let value = self.value(field, is_text);
         self.columns[self.place.column].note(value, self.place);
         if is_past_excels_cell(field.text) {
             self.long_texts.add(self.place);
         }
+
         self.cell_of(value, field.text)
     }
 
@@ -237,6 +246,7 @@ impl CellSink {
             payload,
             style: 0,
         };
+
         match value {
             FieldValue::Text => plain(KIND_STRING, self.load.text(text)),
             FieldValue::Entry(entry) => {
@@ -256,6 +266,7 @@ impl CellSink {
                     column: self.cells_in_row,
                     source: text.strip_prefix(['=', '@']).unwrap_or(text).to_owned(),
                 });
+
                 plain(KIND_STRING, self.load.text(text))
             }
         }
@@ -267,6 +278,7 @@ impl CellSink {
         if row >= self.options.first_rows_max {
             return None;
         }
+
         self.first_rows.resize_with(row + 1, Vec::new);
         self.first_rows.get_mut(row)
     }
@@ -279,11 +291,13 @@ impl RecordSink for CellSink {
         if let Some(row) = self.first_row() {
             row.push(field.text.to_owned());
         }
+
         if self.column(self.place.column).request != ColumnRequest::Skip {
             let cell = self.cell(field);
             self.block.push_cell(cell);
             self.cells_in_row += 1;
         }
+
         self.place.column += 1;
         Ok(())
     }
@@ -295,10 +309,12 @@ impl RecordSink for CellSink {
             row: self.place.row + 1,
             column: 0,
         };
+
         self.cells_in_row = 0;
         if self.block.is_full() {
             self.flush()?;
         }
+
         Ok(())
     }
 }
@@ -315,6 +331,7 @@ impl FileSink for CellSink {
             rows_below: Quoting::default(),
             place: Place::default(),
         };
+
         // The read itself stops at a limit and names the place.
         let _past_a_limit = sample.read(self.options.read.limits, &mut survey);
         if self.options.quoted_fields == QuotedFields::KeepTextWhereNeedless
@@ -322,6 +339,7 @@ impl FileSink for CellSink {
         {
             self.options.quoted_fields = QuotedFields::Infer;
         }
+
         let Survey {
             mut unquoted_identifiers,
             quoted_identifiers,
@@ -331,11 +349,13 @@ impl FileSink for CellSink {
         if self.options.quoted_fields == QuotedFields::Infer {
             unquoted_identifiers.extend(quoted_identifiers);
         }
+
         if self.options.convert == Convert::KeepIdentifiers {
             for index in unquoted_identifiers {
                 self.column(index).holds_identifiers = true;
             }
         }
+
         Ok(())
     }
 }
@@ -349,6 +369,7 @@ fn is_past_excels_cell(text: &str) -> bool {
 #[derive(Default)]
 struct Quoting {
     has_unquoted: bool,
+
     /// Text that no reader converts, in quotes that it does not need. The
     /// export never writes that, nor does a program that marks texts only.
     has_needless: bool,
@@ -376,11 +397,13 @@ impl Survey<'_> {
         if field.text.is_empty() {
             return;
         }
+
         let quoting = if self.place.row == 0 {
             &mut self.first_row
         } else {
             &mut self.rows_below
         };
+
         quoting.has_unquoted |= !field.is_quoted;
         quoting.has_needless = quoting.has_needless
             || (field.is_quoted
@@ -399,10 +422,12 @@ impl RecordSink for Survey<'_> {
         } else {
             &mut self.unquoted_identifiers
         };
+
         let column = self.place.column;
         if is_identifier(field.text, self.conventions) && !columns.contains(&column) {
             columns.push(column);
         }
+
         self.place.column += 1;
         Ok(())
     }
@@ -412,6 +437,7 @@ impl RecordSink for Survey<'_> {
             row: self.place.row + 1,
             column: 0,
         };
+
         Ok(())
     }
 }

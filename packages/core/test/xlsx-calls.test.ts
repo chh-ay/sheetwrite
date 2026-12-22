@@ -20,6 +20,7 @@ let restore_xlsx_slots = keepXlsxSlots();
 beforeEach(() => {
   restore_xlsx_slots = keepXlsxSlots();
 });
+
 afterEach(() => {
   restore_xlsx_slots();
 });
@@ -78,11 +79,13 @@ describe("XLSX calls", () => {
       abort_during_call?.();
       throw late_failure;
     };
+
     setXlsxWorkbookBackend({
       name: "abort-test",
       toXlsxWorkbook: fail_after_abort,
       fromXlsxWorkbook: fail_after_abort,
     });
+
     setXlsxTableExportBackend({ name: "abort-test", toXlsxTable: fail_after_abort });
     setXlsxTableImportBackend({ name: "abort-test", fromXlsxTable: fail_after_abort });
     using source = store();
@@ -104,6 +107,7 @@ describe("XLSX calls", () => {
       await expect(call(during.signal)).rejects.toBe(reason);
       abort_during_call = undefined;
     }
+
     expect(calls).toBe(xlsx_calls.length);
   });
 });

@@ -9,10 +9,13 @@ pub struct Place {
 pub enum ProblemKind {
     /// Became U+FFFD.
     InvalidCharacter,
+
     /// The field keeps the text.
     TextAfterQuote,
+
     /// The field took the rest of the file.
     UnclosedQuote,
+
     /// Against the first record that has fields.
     UnevenRow,
 }
@@ -70,6 +73,7 @@ impl Problems {
             ProblemKind::UnclosedQuote => &mut self.unclosed_quote,
             ProblemKind::UnevenRow => &mut self.uneven_row,
         };
+
         occurrences.add(place);
     }
 }
@@ -78,6 +82,7 @@ impl Problems {
 pub struct Limits {
     pub rows_max: usize,
     pub columns_max: usize,
+
     /// UTF-8 bytes of one field, without its quotes.
     pub field_bytes_max: usize,
 }

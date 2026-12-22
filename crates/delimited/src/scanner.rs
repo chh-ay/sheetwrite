@@ -11,6 +11,7 @@ pub(crate) const CARRIAGE_RETURN: u8 = b'\r';
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Field<'a> {
     pub text: &'a str,
+
     /// Tells the empty text `""` from a blank.
     pub is_quoted: bool,
 }
@@ -28,6 +29,7 @@ pub(crate) type Stop<S> = ReadError<<S as RecordSink>::Refusal>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuotedBreak {
     Text,
+
     /// As `QuoteStyle.None` asks for.
     RecordEnd,
 }
@@ -35,10 +37,12 @@ pub enum QuotedBreak {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     FieldStart,
+
     /// A line feed that comes next belongs to the same line end.
     AfterCarriageReturn,
     Unquoted,
     Quoted,
+
     /// The quote closes the field or is the first of two.
     QuoteInQuotes,
     AfterClosingQuote,
@@ -50,6 +54,7 @@ pub(crate) struct Scanner {
     quoted_break: QuotedBreak,
     limits: Limits,
     state: State,
+
     /// A field that a chunk cut or that has quotes to remove; others are slices.
     partial: String,
     place: Place,
@@ -105,6 +110,7 @@ impl Scanner {
                 State::QuoteInQuotes => self.scan_after_quote(rest, first)?,
             };
         }
+
         Ok(())
     }
 
@@ -116,13 +122,16 @@ impl Scanner {
                 false
             }
         };
+
         if is_at_record_start {
             return Ok(());
         }
+
         if self.state == State::Quoted {
             self.problems
                 .add(ProblemKind::UnclosedQuote, self.quote_opened_at);
         }
+
         self.end_partial_field(sink)?;
         self.end_record(sink)
     }
@@ -138,13 +147,16 @@ impl Scanner {
             if self.state == State::FieldStart {
                 self.state = State::Unquoted;
             }
+
             return Ok("");
         };
+
         let (field, rest) = text.split_at(end);
         if self.state == State::FieldStart {
             if end == 0 && self.place.column == 0 && !rest.starts_with(char::from(self.delimiter)) {
                 return self.end_line(rest, sink);
             }
+
             self.end_field(
                 Field {
                     text: field,
@@ -156,6 +168,7 @@ impl Scanner {
             self.extend_partial(field)?;
             self.end_partial_field(sink)?;
         }
+
         self.end_terminated(rest, sink)
     }
 
@@ -171,10 +184,12 @@ impl Scanner {
                 .iter()
                 .position(|&byte| matches!(byte, QUOTE | LINE_FEED | CARRIAGE_RETURN)),
         };
+
         let Some(end) = found else {
             self.extend_partial(text)?;
             return Ok("");
         };
+
         let (quoted, rest) = text.split_at(end);
         if !rest.starts_with(char::from(QUOTE)) {
             self.extend_partial(quoted)?;
@@ -196,6 +211,7 @@ impl Scanner {
             )?;
             return self.end_terminated(after(rest, 1), sink);
         }
+
         self.extend_partial(quoted)?;
         self.state = State::QuoteInQuotes;
         Ok(after(rest, 1))
@@ -211,9 +227,11 @@ impl Scanner {
             self.state = State::Quoted;
             return Ok(after(text, 1));
         }
+
         if !self.ends_field(first) {
             self.note(ProblemKind::TextAfterQuote);
         }
+
         self.state = State::AfterClosingQuote;
         Ok(text)
     }
@@ -231,6 +249,7 @@ impl Scanner {
         if text.starts_with(char::from(self.delimiter)) {
             return Ok(after(text, 1));
         }
+
         self.end_line(text, sink)
     }
 
@@ -244,9 +263,11 @@ impl Scanner {
         let Some(rest) = text.strip_prefix('\r') else {
             return Ok(after(text, 1));
         };
+
         if rest.is_empty() {
             self.state = State::AfterCarriageReturn;
         }
+
         Ok(rest.strip_prefix('\n').unwrap_or(rest))
     }
 
@@ -262,11 +283,13 @@ impl Scanner {
                 },
             );
         }
+
         sink.end_record().map_err(ReadError::Refused)?;
         self.place = Place {
             row: self.place.row + 1,
             column: 0,
         };
+
         Ok(())
     }
 
@@ -289,11 +312,13 @@ impl Scanner {
         if self.place.column >= self.limits.columns_max {
             return Err(self.too_large(Limit::Columns));
         }
+
         if field.text.len() > self.limits.field_bytes_max {
             return Err(self.too_large(Limit::FieldBytes {
                 is_quoted: field.is_quoted,
             }));
         }
+
         sink.field(field).map_err(ReadError::Refused)?;
         self.place.column += 1;
         self.state = State::FieldStart;
@@ -304,6 +329,7 @@ impl Scanner {
         if self.place.row >= self.limits.rows_max {
             return Err(self.too_large(Limit::Rows));
         }
+
         Ok(())
     }
 
@@ -313,6 +339,7 @@ impl Scanner {
                 is_quoted: self.state == State::Quoted,
             }));
         }
+
         self.partial.push_str(text);
         Ok(())
     }

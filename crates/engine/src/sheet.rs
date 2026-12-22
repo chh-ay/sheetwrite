@@ -134,6 +134,7 @@ impl SheetData {
         if kind != KIND_FORMULA {
             return (kind, self.cells.resolved_payload_at(index));
         }
+
         self.cells.calculated_cell_at(index).unwrap_or_else(|| {
             let key = (row as u32, column as u32);
             formula_error_at(self, key, slots)

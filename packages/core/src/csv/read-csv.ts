@@ -45,8 +45,10 @@ import { csvBytes } from "./csv-source.js";
 export interface CsvOpenOptions extends CsvReadOptions {
   /** The sheet's name; by default the file's name without its ending, or `Sheet1`. */
   sheetName?: string;
+
   /** Called while the file is read, at most once per pause. */
   onProgress?: (progress: CsvProgress) => void;
+
   /** Options of the new store. */
   storeOptions?: SheetwriteStoreOptions;
 }
@@ -55,8 +57,10 @@ export interface CsvOpenOptions extends CsvReadOptions {
 export interface OpenedCsv {
   /** A new store with one sheet; call `dispose()` on it when you are done. */
   readonly workbook: SheetwriteStore;
+
   /** How the file was read. */
   readonly readReport: CsvReadReport;
+
   /** What the file had that may surprise; empty for a clean file. */
   readonly problems: readonly Problem[];
 }
@@ -67,6 +71,7 @@ const DEFAULT_LIMITS: CsvLimits = {
   maxCells: 20_000_000,
   maxFieldUtf8Bytes: 1024 * 1024,
 };
+
 const LIMIT_MAX = 0xffff_ffff;
 const PREVIEW_ROWS = 100;
 const SHEET_ID = "sheet-1";
@@ -74,6 +79,7 @@ const SHEET_ID = "sheet-1";
 const FIELD_CONVERSIONS = ["keepIdentifiers", "likeExcel", "textOnly"] as const;
 const QUOTED_FIELD_CONVERSIONS = ["keepText", "infer"] as const;
 const DATE_ORDERS: Readonly<Record<string, number>> = { m: 0, d: 1, y: 2 };
+
 /** The engine's numbers for a column's type. */
 const COLUMN_TYPES: readonly (CsvColumnType | undefined)[] = [
   undefined,
@@ -91,8 +97,10 @@ function resolve_limits(given: Partial<CsvLimits> | undefined): CsvLimits {
     if (!Number.isInteger(value) || value < 1 || value > LIMIT_MAX) {
       throw invalidOption("csv-import", `limits.${name}`, "must be a whole number from 1");
     }
+
     limits[name] = value;
   }
+
   return limits;
 }
 
@@ -173,15 +181,18 @@ async function with_file<T>(
         is_whole = false;
         break;
       }
+
       if (turns.isOver) {
         options.onProgress?.({
           rowCount: file.rowsRead(),
           byteCount: bytes,
           totalByteCount: totalBytes,
         });
+
         await turns.pause();
       }
     }
+
     signal?.throwIfAborted();
     // Both take `file`, also when they fail.
     unfinished = undefined;
@@ -209,6 +220,7 @@ interface FoundFile {
 
 function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): FoundFile {
   const [delimiter = 0, delimiter_from = 0, encoding = 0, encoding_from = 0] = sheet.found();
+
   const formats = sheet.formats();
   const numbers = new NumberReader(sheet.columns());
   const columns: CsvColumn[] = [];
@@ -220,12 +232,14 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
     const type = COLUMN_TYPES[numbers.next()];
     const format = formats[numbers.next()];
     const found = numbers.occurrences();
+
     columns.push({
       ...(is_skipped ? {} : { sheetColumnLetters: colToA1(kept) }),
       ...(type === undefined ? {} : { typeBelowFirstRow: type }),
       ...(format ? { numberFormat: format } : {}),
       otherTypeCellCount: found.count,
     });
+
     others.push(found);
     skipped.push(is_skipped);
     if (!is_skipped) kept += 1;
@@ -238,6 +252,7 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
     encodingFrom: ENCODING_SOURCES[encoding_from] ?? "content",
     columns,
   };
+
   const name_cell = namesCells(name, skipped);
   const problem_numbers = new NumberReader(sheet.problems());
   const found: Occurrences[] = [];
@@ -246,6 +261,7 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
     const rule = options.columnRules?.[index];
     return rule !== undefined && rule !== "auto";
   };
+
   return {
     report,
     problems: [
@@ -267,6 +283,7 @@ function first_rows(sheet: CsvSheet, most: number): string[][] {
     start += length;
     return row;
   });
+
   return rows.slice(0, most);
 }
 
@@ -295,6 +312,7 @@ export async function previewCsv(
   if (!Number.isInteger(most) || most < 1) {
     throw invalidOption("csv-import", "maxPreviewRows", "must be a whole number from 1");
   }
+
   return with_file(source, options, most, (file) => {
     const { sheet, isWholeFile } = file;
     try {
@@ -365,6 +383,7 @@ export async function openCsv(source: CsvSource, options: CsvOpenOptions = {}): 
   if (!validateSheetName(name).ok) {
     throw invalidOption("csv-import", "sheetName", "must be a name that Excel allows for a sheet");
   }
+
   return with_file(source, options, undefined, ({ sheet }) => {
     const { report, problems } = describe(sheet, options, name);
     let workbook: SheetwriteStore;
@@ -374,6 +393,7 @@ export async function openCsv(source: CsvSource, options: CsvOpenOptions = {}): 
       sheet.free();
       throw error;
     }
+
     storeEngine(workbook)!.loadCsv(SHEET_ID, sheet);
     // Formulas of the file may call functions of engine modules not loaded yet.
     requestEngineFamilies();

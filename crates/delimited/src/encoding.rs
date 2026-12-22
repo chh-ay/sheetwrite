@@ -14,8 +14,10 @@ pub enum Encoding {
 pub enum EncodingSource {
     Given,
     ByteOrderMark,
+
     /// ASCII, valid UTF-8, or UTF-16 that starts with two ASCII characters.
     Content,
+
     /// The first character past ASCII is not UTF-8.
     Guessed,
 }
@@ -39,6 +41,7 @@ type Rest<'a, S> = Result<&'a [u8], <S as TextSink>::Stop>;
 #[derive(Clone, Copy, Debug)]
 enum Phase {
     Start,
+
     /// UTF-8 and Windows-1252 write ASCII alike, so either can still follow.
     Ascii,
     Decided(Encoding),
@@ -50,6 +53,7 @@ pub(crate) struct Decoder {
     given: Option<Encoding>,
     source: EncodingSource,
     held: Vec<u8>,
+
     /// Waits for its low surrogate.
     high_surrogate: Option<u16>,
     converted: String,
@@ -73,6 +77,7 @@ impl Decoder {
             Phase::Start | Phase::Ascii => Encoding::Utf8,
             Phase::Decided(encoding) => encoding,
         };
+
         (encoding, self.source)
     }
 
@@ -80,12 +85,14 @@ impl Decoder {
         if !matches!(self.phase, Phase::Start) {
             return self.decode(bytes, sink);
         }
+
         let missing = START_BYTES.saturating_sub(self.held.len()).min(bytes.len());
         let (start, rest) = bytes.split_at(missing);
         self.held.extend_from_slice(start);
         if self.held.len() < START_BYTES {
             return Ok(());
         }
+
         self.decode_start(sink)?;
         self.decode(rest, sink)
     }
@@ -94,14 +101,17 @@ impl Decoder {
         if matches!(self.phase, Phase::Start) {
             self.decode_start(sink)?;
         }
+
         let held = std::mem::take(&mut self.held);
         if held.is_empty() && self.high_surrogate.take().is_none() {
             return Ok(());
         }
+
         if matches!(self.phase, Phase::Ascii) {
             self.guess_windows_1252();
             return self.decode(&held, sink);
         }
+
         sink.invalid()
     }
 
@@ -136,6 +146,7 @@ impl Decoder {
         if self.converted.is_empty() {
             return Ok(());
         }
+
         let sent = sink.text(&self.converted);
         self.converted.clear();
         sent
@@ -147,24 +158,29 @@ impl Decoder {
         } else {
             self.complete_character(bytes, sink)?
         };
+
         while !rest.is_empty() {
             let error = match std::str::from_utf8(rest) {
                 Ok(text) => return self.send_utf8(text, sink),
                 Err(error) => error,
             };
+
             let (valid, after) = rest.split_at(error.valid_up_to());
             self.send_utf8(std::str::from_utf8(valid).unwrap_or_default(), sink)?;
             let Some(invalid) = error.error_len() else {
                 self.held.extend_from_slice(after);
                 return Ok(());
             };
+
             if matches!(self.phase, Phase::Ascii) {
                 self.guess_windows_1252();
                 return self.decode(after, sink);
             }
+
             sink.invalid()?;
             rest = after.get(invalid..).unwrap_or_default();
         }
+
         Ok(())
     }
 
@@ -172,9 +188,11 @@ impl Decoder {
         if text.is_empty() {
             return Ok(());
         }
+
         if matches!(self.phase, Phase::Ascii) && !text.is_ascii() {
             self.phase = Phase::Decided(Encoding::Utf8);
         }
+
         sink.text(text)
     }
 
@@ -195,9 +213,11 @@ impl Decoder {
                 }
                 Err(error) => error,
             };
+
             let Some(invalid) = error.error_len() else {
                 continue;
             };
+
             let mut start = std::mem::take(&mut self.held);
             if matches!(self.phase, Phase::Ascii) {
                 self.guess_windows_1252();
@@ -206,9 +226,11 @@ impl Decoder {
                 self.decode(bytes, sink)?;
                 return Ok(&[]);
             }
+
             sink.invalid()?;
             return Ok(bytes.get(invalid.saturating_sub(cut)..).unwrap_or_default());
         }
+
         Ok(&[])
     }
 
@@ -224,10 +246,12 @@ impl Decoder {
             self.utf16_unit(unit_of([first, second]), sink)?;
             rest = after;
         }
+
         let (pairs, odd) = rest.as_chunks::<2>();
         for &pair in pairs {
             self.utf16_unit(unit_of(pair), sink)?;
         }
+
         self.held.extend_from_slice(odd);
         self.send_converted(sink)
     }
@@ -238,15 +262,19 @@ impl Decoder {
                 self.converted.push(character);
                 return Ok(());
             }
+
             self.send_invalid(sink)?;
         }
+
         if HIGH_SURROGATES.contains(&unit) {
             self.high_surrogate = Some(unit);
             return Ok(());
         }
+
         let Some(character) = char::from_u32(u32::from(unit)) else {
             return self.send_invalid(sink);
         };
+
         self.converted.push(character);
         Ok(())
     }
@@ -280,6 +308,7 @@ fn read_start(start: &[u8], given: Option<Encoding>) -> Start {
             mark: mark.len(),
         };
     }
+
     if given.is_some() {
         return Start {
             encoding: given,
@@ -287,11 +316,13 @@ fn read_start(start: &[u8], given: Option<Encoding>) -> Start {
             mark: 0,
         };
     }
+
     let unmarked = match start {
         [first, 0, second, 0] if *first != 0 && *second != 0 => Some(Encoding::Utf16LittleEndian),
         [0, first, 0, second] if *first != 0 && *second != 0 => Some(Encoding::Utf16BigEndian),
         _ => None,
     };
+
     Start {
         encoding: unmarked,
         source: EncodingSource::Content,

@@ -79,6 +79,7 @@ fn cells(store: &CellStore, sheet: SheetHandle) -> Vec<Vec<Cell>> {
             other => panic!("unexpected kind {other}"),
         }
     };
+
     let columns = data.cells.n_cols();
     (0..data.cells.row_count())
         .map(|row| (0..columns).map(|column| cell(row, column)).collect())
@@ -101,6 +102,7 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
         column_tags: Vec::new(),
         formulas: false,
     };
+
     let shape = &store.sheets[sheet].cells;
     let mut export = Export::new(
         ExportOptions {
@@ -272,6 +274,7 @@ fn excels_rule_enters_formulas_that_parse() {
         convert: Convert::LikeExcel,
         ..options()
     };
+
     let rows = read_cells(b"2,=A1*3,+1+1,@SUM(1),=foo(,-,00123\n", excel);
     assert_eq!(
         rows,
@@ -296,6 +299,7 @@ fn any_split_of_the_bytes_reads_the_same() {
         for part in <[&[u8]; 2]>::from(file.as_bytes().split_at(at)) {
             import.push(part).expect("the file is within the limits");
         }
+
         let file = import.finish().expect("the file is within the limits");
         let mut store = CellStore::new();
         let sheet = attach(&mut store, file);
@@ -309,6 +313,7 @@ fn a_sheet_that_holds_too_much_is_refused_and_leaves_the_store_as_it_was() {
         cells_max: 5,
         ..options()
     });
+
     import
         .push(b"1,2,3\n4,5,6\n")
         .expect("a sample is only kept");
@@ -322,5 +327,6 @@ fn a_sheet_that_holds_too_much_is_refused_and_leaves_the_store_as_it_was() {
     let Err(ReadError::TooLarge { limit, place }) = import.finish() else {
         panic!("the second row is one too many");
     };
+
     assert_eq!((limit, place.row), (Limit::Rows, 1));
 }

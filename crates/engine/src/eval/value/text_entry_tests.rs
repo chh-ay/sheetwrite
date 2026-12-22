@@ -32,6 +32,7 @@ fn assert_reads(conventions: &Conventions, forms: &[Form<'_>]) {
         let Some(entry) = read_entry(text, conventions) else {
             panic!("{text:?} is a number");
         };
+
         assert_eq!(entry.number, number, "{text:?}");
         assert_eq!(entry.format.code(conventions), code, "{text:?}");
     }
@@ -254,6 +255,7 @@ fn a_locale_gives_the_signs_and_the_order() {
     for text in ["1.55.5", "12/31/2024", "1,234.5"] {
         assert_eq!(read_entry(text, &german()), None, "{text:?}");
     }
+
     assert_eq!(read_entry("1.5", &french()), None);
 }
 

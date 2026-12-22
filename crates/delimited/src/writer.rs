@@ -24,6 +24,7 @@ pub struct WriteOptions {
     pub delimiter: u8,
     pub line_end: LineEnd,
     pub encoding: Encoding,
+
     /// Windows-1252 has no mark.
     pub mark: ByteOrderMark,
 }
@@ -32,11 +33,13 @@ pub struct WriteOptions {
 pub enum Quotes {
     /// Without them the reader would take the text apart or as `sep=`.
     WhereNeeded,
+
     /// Marks the field as text.
     Always,
 }
 
 const MARK: char = '\u{FEFF}';
+
 /// As Excel writes it.
 const MISSING_CHARACTER: u8 = b'?';
 
@@ -76,17 +79,21 @@ impl Writer {
         if self.options.encoding == Encoding::Windows1252 {
             self.note_missing_characters(text);
         }
+
         if !has_quotes {
             self.text.push_str(text);
             return;
         }
+
         self.text.push('"');
         for (index, part) in text.split('"').enumerate() {
             if index > 0 {
                 self.text.push_str("\"\"");
             }
+
             self.text.push_str(part);
         }
+
         self.text.push('"');
     }
 
@@ -95,6 +102,7 @@ impl Writer {
         if self.place.column > 0 {
             self.text.push(char::from(self.options.delimiter));
         }
+
         self.place.column += 1;
     }
 
@@ -103,6 +111,7 @@ impl Writer {
             LineEnd::CarriageReturnLineFeed => "\r\n",
             LineEnd::LineFeed => "\n",
         });
+
         self.place = Place {
             row: self.place.row + 1,
             column: 0,

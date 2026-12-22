@@ -13,6 +13,7 @@ impl PagedStorage {
                 .iter_mut()
                 .for_each(&mut visit);
         }
+
         for slot in self
             .slots
             .iter_mut()

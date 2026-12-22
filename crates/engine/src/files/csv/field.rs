@@ -23,6 +23,7 @@ pub(crate) enum FieldValue {
     Entry(Entry),
     Boolean(bool),
     Error(FormulaError),
+
     /// Not checked yet: it can name cells further down.
     Formula,
 }
@@ -65,6 +66,7 @@ fn typed_date(text: &str, conventions: &Conventions) -> Option<Entry> {
         }
         _ => read_entry(trimmed, conventions),
     };
+
     entry.filter(|found| found.format.is_date() || found.format.is_time())
 }
 
@@ -119,6 +121,7 @@ fn like_excel(text: &str, conventions: &Conventions) -> FieldValue {
     if let Some(value) = word(text) {
         return value;
     }
+
     let may_be_number = has_digit(text)
         && (text.len() <= LONGEST_NUMBER || text.encode_utf16().count() <= LONGEST_NUMBER);
     if let Some(entry) = may_be_number
@@ -127,9 +130,11 @@ fn like_excel(text: &str, conventions: &Conventions) -> FieldValue {
     {
         return FieldValue::Entry(entry);
     }
+
     if starts_formula(text) {
         return FieldValue::Formula;
     }
+
     FieldValue::Text
 }
 
@@ -157,10 +162,12 @@ fn keep_identifiers(text: &str, conventions: &Conventions) -> FieldValue {
     if let Some(value) = word(text) {
         return value;
     }
+
     let trimmed = text.trim_matches(' ');
     if !trimmed.bytes().any(|byte| byte.is_ascii_digit()) {
         return FieldValue::Text;
     }
+
     match shape(trimmed, conventions) {
         Shape::Number => {
             exact_number(trimmed, conventions).map_or(FieldValue::Text, FieldValue::Entry)
@@ -184,6 +191,7 @@ const EXACT_DIGITS: usize = 15;
 enum Shape {
     /// An optional `-`, exponent and `%`.
     Number,
+
     /// Such as `00123`, 16 digits, `+15551234` or the part number `2E3`.
     Identifier,
     Other,
@@ -198,6 +206,7 @@ fn shape(text: &str, conventions: &Conventions) -> Shape {
             .take_while(|byte| byte.is_ascii_digit())
             .count()
     };
+
     let start = usize::from(matches!(bytes.first(), Some(b'-' | b'+')));
     let whole = digits_at(start);
     let is_padded = whole > 1 && bytes.get(start) == Some(&b'0');
@@ -222,9 +231,11 @@ fn shape(text: &str, conventions: &Conventions) -> Shape {
             return Shape::Other;
         }
     }
+
     if whole == 0 && !has_decimals {
         return Shape::Other;
     }
+
     if matches!(bytes.get(at), Some(b'e' | b'E')) {
         let is_signed = matches!(bytes.get(at + 1), Some(b'-' | b'+'));
         let exponent_start = at + 1 + usize::from(is_signed);
@@ -232,11 +243,13 @@ fn shape(text: &str, conventions: &Conventions) -> Shape {
         if exponent == 0 {
             return Shape::Other;
         }
+
         at = exponent_start + exponent;
         if at == bytes.len() && !has_decimals && !is_signed {
             return Shape::Identifier;
         }
     }
+
     let ends = at == bytes.len() || bytes.get(at..) == Some(b"%");
     // `0012.5` stays text on its own, without its column.
     let keeps_digits = bytes.first() != Some(&b'+') && !is_padded && whole <= EXACT_DIGITS;
@@ -253,20 +266,24 @@ fn exact_number(text: &str, conventions: &Conventions) -> Option<Entry> {
     }) {
         return None;
     }
+
     let decimal = conventions.us_number(text)?;
     if decimal.contains(',') {
         return None;
     }
+
     let has_exponent = decimal.contains(['e', 'E']);
     let (number, format) = if let Some(percent) = decimal.strip_suffix('%') {
         if has_exponent {
             return None;
         }
+
         let format = if percent.contains('.') {
             EntryFormat::PercentDecimals
         } else {
             EntryFormat::Percent
         };
+
         // Dividing by 100 would round a second time.
         (format!("{percent}e-2").parse::<f64>().ok()?, format)
     } else {
@@ -275,8 +292,10 @@ fn exact_number(text: &str, conventions: &Conventions) -> Option<Entry> {
         } else {
             EntryFormat::General
         };
+
         (decimal.parse::<f64>().ok()?, format)
     };
+
     number.is_finite().then_some(Entry {
         number: number + 0.0,
         format,
@@ -288,10 +307,12 @@ fn groups_by_thousands(text: &str, conventions: &Conventions) -> bool {
     let Some(number) = conventions.us_number(text) else {
         return true;
     };
+
     let whole = number.split('.').next().unwrap_or_default();
     let Some((first, others)) = whole.split_once(',') else {
         return true;
     };
+
     let digits = |group: &str| group.bytes().take_while(u8::is_ascii_digit).count();
     let leading = first.trim_start_matches(|sign: char| !sign.is_ascii_digit());
     (1..=3).contains(&digits(leading))

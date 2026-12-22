@@ -15,6 +15,7 @@ function next_turn(): Promise<void> {
     port1.close();
     resolve();
   };
+
   port2.postMessage(null);
   return promise;
 }

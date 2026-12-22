@@ -24,13 +24,16 @@ export function csvBytes(source: CsvSource, signal?: AbortSignal): CsvBytes {
     if ("stream" in source) {
       return { pieces: stream_pieces(source.stream(), signal), totalBytes: source.size };
     }
+
     if (ArrayBuffer.isView(source)) {
       return { pieces: byte_pieces(source), totalBytes: source.byteLength };
     }
+
     if (is_array_buffer(source)) {
       return { pieces: byte_pieces(new Uint8Array(source)), totalBytes: source.byteLength };
     }
   }
+
   throw invalidOption("csv-import", "source", "must be a file, bytes, a byte stream or a string");
 }
 

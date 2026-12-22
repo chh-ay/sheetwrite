@@ -41,6 +41,7 @@ export function sheetNameOfFile(file_name: string): string | undefined {
     if (name.length + character.length > NAME_UNITS_MAX) break;
     name += is_forbidden_character(character) ? " " : character;
   }
+
   const result = validateSheetName(name.replace(/^[\s']+|[\s']+$/g, ""));
   return result.ok ? result.name : undefined;
 }

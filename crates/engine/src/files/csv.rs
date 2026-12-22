@@ -6,6 +6,7 @@ use sheetwrite_delimited::{
     ByteOrderMark, DelimiterSource, Encoding, EncodingSource, Limit, Limits, LineEnd, Occurrences,
     ProblemKind, QuotedBreak, ReadError, ReadOptions, SeparatorLine, WriteOptions,
 };
+
 use wasm_bindgen::prelude::*;
 
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -90,6 +91,7 @@ fn failure_text(error: ImportError) -> String {
                 Limit::FieldBytes { is_quoted: false } => "field",
                 Limit::FieldBytes { is_quoted: true } => "quote",
             };
+
             format!("{name} {} {}", place.row, place.column)
         }
         ReadError::Refused(refusal) => refusal_text(refusal),
@@ -169,6 +171,7 @@ impl CsvImport {
             },
             short_date,
         };
+
         let limit = |at: usize| limits.get(at).map_or(0, |&most| usize_from_u32(most));
         let encoding_place = usize::from(encoding).checked_sub(1);
         let read = ReadOptions {
@@ -182,6 +185,7 @@ impl CsvImport {
                 field_bytes_max: limit(2),
             },
         };
+
         let import = Import::new(ImportOptions {
             read,
             convert: match convert {
@@ -199,6 +203,7 @@ impl CsvImport {
             first_rows_max: first_rows,
             cells_max: limit(3),
         });
+
         Self {
             import,
             conventions,
@@ -297,6 +302,7 @@ impl CsvSheet {
             numbers.push(summary.format.index());
             push_occurrences(&mut numbers, &summary.others);
         }
+
         numbers
     }
 
@@ -311,6 +317,7 @@ impl CsvSheet {
             let found = self.file.problems().map_or(&none, |all| all.of(kind));
             push_occurrences(&mut numbers, found);
         }
+
         push_occurrences(&mut numbers, self.file.long_texts());
         numbers
     }
@@ -431,6 +438,7 @@ impl CsvExport {
             column_tags,
             formulas: false,
         };
+
         let formats = FindFormats::new(store, SheetHandle::from_raw(sheet), table)?;
         let options = ExportOptions {
             write: WriteOptions {
@@ -455,6 +463,7 @@ impl CsvExport {
             prefix_formula_like_text,
             columns,
         };
+
         Some(Self {
             export: Export::new(options, formats),
         })

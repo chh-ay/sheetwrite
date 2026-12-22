@@ -6,12 +6,16 @@ use crate::scanner::{Field, QuotedBreak, RecordSink, Scanner, CARRIAGE_RETURN, L
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DelimiterSource {
     Given,
+
     /// The file's first line is `sep=` and the character.
     SeparatorLine,
+
     /// The only character that splits every sampled record alike.
     RowsAgree,
+
     /// It splits most sampled records alike, or another splits them all too.
     Guessed,
+
     /// Nothing splits the sample, so each record is one field.
     NoneFound,
 }
@@ -35,9 +39,11 @@ pub(crate) fn separator_line(text: &str) -> Option<(u8, usize)> {
     let &[delimiter] = value.trim_matches(' ').as_bytes() else {
         return None;
     };
+
     if !name.trim_end_matches(' ').eq_ignore_ascii_case("sep") || !is_delimiter(delimiter) {
         return None;
     }
+
     let rest = text.get(line.len()..)?;
     let line_end = ["\r\n", "\n", "\r"]
         .into_iter()
@@ -65,6 +71,7 @@ impl RecordSink for FieldCounts {
         if fields > 0 {
             self.counts.push(fields);
         }
+
         Ok(())
     }
 }
@@ -72,6 +79,7 @@ impl RecordSink for FieldCounts {
 #[derive(Clone, Copy)]
 struct Split {
     delimiter: u8,
+
     /// Records with the most common number of fields, of those with two or more.
     alike: usize,
     records: usize,
@@ -95,8 +103,10 @@ pub(crate) fn detect(sample: &str, is_whole: bool, limits: Limits) -> (u8, Delim
         } else {
             DelimiterSource::Guessed
         };
+
         return (split.delimiter, source);
     }
+
     splits
         .iter()
         .rev()
@@ -117,12 +127,14 @@ fn split_by(sample: &str, is_whole: bool, delimiter: u8, limits: Limits) -> Spli
             Ok(())
         }
     });
+
     let mut counts = match scanned {
         Ok(()) => fields.counts,
         // A character that splits the sample past the limits is not its delimiter.
         Err(ReadError::TooLarge { .. }) => Vec::new(),
         Err(ReadError::Refused(refusal)) => match refusal {},
     };
+
     counts.sort_unstable();
     let alike = counts
         .chunk_by(|left, right| left == right)

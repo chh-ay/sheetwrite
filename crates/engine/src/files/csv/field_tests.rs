@@ -89,6 +89,7 @@ fn only_digits_that_a_number_loses_are_identifiers() {
     for text in ["00123", "-007", "1234567890123456", "+15551234", "2E3"] {
         assert!(is_identifier(text, &us()), "{text:?}");
     }
+
     for text in [
         "0", "0.5", "123", "1.5E3", "1E+05", "007.5", "MARCH1", "1/2", "x1",
     ] {
@@ -124,6 +125,7 @@ fn excel_reads_every_field_as_when_it_opens_the_file() {
     ] {
         assert_eq!(convert(text, Convert::LikeExcel, &us()), value, "{text:?}");
     }
+
     assert_eq!(convert("5", Convert::TextOnly, &us()), FieldValue::Text);
 }
 

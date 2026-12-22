@@ -32,5 +32,6 @@ pub(crate) fn byte_of(character: char) -> Option<u8> {
             .ok()
             .map(|offset| SPECIAL_FIRST + offset);
     }
+
     u8::try_from(character).ok()
 }

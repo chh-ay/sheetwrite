@@ -186,6 +186,7 @@ impl Dress {
         if body.contains(['e', 'E']) {
             return EntryFormat::Scientific;
         }
+
         if let Some((_, denominator)) = body.split_once('/') {
             return if denominator.len() > 1 {
                 EntryFormat::FractionTwoDigits
@@ -193,6 +194,7 @@ impl Dress {
                 EntryFormat::Fraction
             };
         }
+
         match self.currency {
             Some(Currency::Dollar) => pick(EntryFormat::Dollar, EntryFormat::DollarDecimals),
             Some(Currency::EuroBefore) => {
@@ -542,6 +544,7 @@ fn time_of_day(placed: &[Placed], start: usize) -> Option<(Entry, usize)> {
         number: clock.day_fraction()?,
         format: clock.format(),
     };
+
     Some((time, index))
 }
 
@@ -660,8 +663,10 @@ fn two_part_date(first: Digits, second: Digits, order: DateOrder) -> Option<Entr
         if let Some(entry) = day_first.and_then(|(month, day)| day_of_this_year(month, day)) {
             return Some(entry);
         }
+
         return month_of_year(month_number(first)?, second);
     }
+
     month_day_or_year(month_number(first)?, second)
 }
 
@@ -694,6 +699,7 @@ fn digit_date(first: Digits, second: Digits, third: Digits, order: DateOrder) ->
         DateOrder::DayMonthYear => (third, second, first),
         DateOrder::YearMonthDay => (first, second, third),
     };
+
     exact_date(year(year_part)?, month_number(month)?, day_number(day)?)
 }
 

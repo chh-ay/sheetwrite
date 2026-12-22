@@ -269,6 +269,21 @@
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6660,
       "reason": "circular references: the engine's loops and a loaded formula's saved value"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7384,
+      "reason": "CSV files: downloadCsv with options and its notice of hidden rows, and a store as the workbook option"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2294,
+      "reason": "CSV files: downloadCsv's options and report, and a store as the workbook option"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6726,
+      "reason": "CSV files: loading a file's cells and writing rows, on the engine handles this class keeps private"
     }
   ]
 }

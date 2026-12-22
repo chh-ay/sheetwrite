@@ -5,6 +5,7 @@ const LIMITS: Limits = Limits {
     columns_max: 100,
     field_bytes_max: 10_000,
 };
+
 const FOUND: ReadOptions = ReadOptions {
     encoding: None,
     delimiter: None,
@@ -12,6 +13,7 @@ const FOUND: ReadOptions = ReadOptions {
     quoted_break: QuotedBreak::Text,
     limits: LIMITS,
 };
+
 const COMMA: ReadOptions = ReadOptions {
     delimiter: Some(b','),
     ..FOUND
@@ -34,6 +36,7 @@ impl RecordSink for File {
         } else {
             field.text.to_owned()
         });
+
         Ok(())
     }
 
@@ -51,6 +54,7 @@ impl FileSink for File {
 }
 
 type FoundEncoding = (Encoding, EncodingSource);
+
 /// Bytes, encoding given, encoding found, fields.
 type EncodingCase<'a> = (&'a [u8], Option<Encoding>, FoundEncoding, &'a str);
 type Read = (File, FoundEncoding, Problems);
@@ -65,6 +69,7 @@ fn read_chunks<'a>(
     for chunk in chunks {
         reader.push(chunk, &mut file)?;
     }
+
     reader.finish(&mut file)?;
     let problems = reader.problems().cloned().unwrap_or_default();
     Ok((file, reader.encoding(), problems))
@@ -116,6 +121,7 @@ fn a_line_break_ends_a_quoted_record_where_asked() {
         quoted_break: QuotedBreak::RecordEnd,
         ..COMMA
     };
+
     assert_eq!(
         records("\"a\nb\",2\n\"a,b\",3\n1,\"ab\n3", lines),
         "«a»\nb\"|2\n«a,b»|3\n1|«ab»\n3"
@@ -148,11 +154,13 @@ fn the_delimiter_is_found_with_how_sure_it_is() {
             "{text:?}"
         );
     }
+
     assert_eq!(records("sep=;\r\na;b,c", COMMA), "a;b|c");
     let as_record = ReadOptions {
         separator_line: super::SeparatorLine::Record,
         ..FOUND
     };
+
     assert_eq!(records("sep=;\n1;2", as_record), "sep=|\n1|2");
 }
 
@@ -216,6 +224,7 @@ fn the_first_character_past_ascii_decides_however_late_it_comes() {
         },
         ..FOUND
     };
+
     let line = b"12345,plain text\n";
     let mut bytes = line.repeat(10_000_000_usize.div_ceil(line.len()));
     let rows = bytes.len().div_euclid(line.len());
@@ -260,6 +269,7 @@ fn limits_stop_a_file_at_the_field_that_passes_them() {
         columns_max: 2,
         field_bytes_max: 3,
     };
+
     let stop = |text: &str| {
         let options = ReadOptions { limits, ..COMMA };
         match read_chunks([text.as_bytes()], options) {
@@ -267,6 +277,7 @@ fn limits_stop_a_file_at_the_field_that_passes_them() {
             Err(ReadError::Refused(())) | Ok(_) => None,
         }
     };
+
     assert_eq!(stop("abc,b\n1,2\n"), None);
     assert_eq!(stop("1\n2\n3"), Some((Limit::Rows, 2, 0)));
     assert_eq!(stop("1\n1,2,3"), Some((Limit::Columns, 1, 2)));
@@ -345,6 +356,7 @@ fn a_file_longer_than_the_sample_reads_the_same_in_any_chunks() {
         },
         ..FOUND
     };
+
     let text: String = (0..60_000)
         .map(|row| format!("{row};\"é\"\"{row}\";😀\r\n"))
         .collect();
@@ -365,6 +377,7 @@ fn write_record(writer: &mut Writer, record: &[&str]) {
     for field in record {
         writer.field(field, Quotes::Always);
     }
+
     writer.end_record();
 }
 
@@ -411,13 +424,16 @@ fn written_records_read_back() {
             encoding,
             mark: ByteOrderMark::Written,
         });
+
         for record in &written {
             write_record(&mut writer, record);
         }
+
         let options = ReadOptions {
             delimiter: Some(delimiter),
             ..FOUND
         };
+
         let (file, _, _) = read(&writer.take(), options);
         assert_eq!(file.records, expected);
     }
@@ -431,9 +447,11 @@ fn a_field_is_quoted_only_where_needed() {
         encoding: Encoding::Windows1252,
         mark: ByteOrderMark::Written,
     });
+
     for field in ["sep=;", "a,b", "a;b", "a\"b", " é ", "€日"] {
         writer.field(field, Quotes::WhereNeeded);
     }
+
     writer.end_record();
     writer.field("sep=;x", Quotes::Always);
     writer.blank();

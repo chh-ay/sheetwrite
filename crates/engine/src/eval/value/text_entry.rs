@@ -135,9 +135,11 @@ impl EntryFormat {
 pub(crate) struct Conventions {
     pub(crate) decimal: char,
     pub(crate) group: char,
+
     /// Read beside `/` and `-`.
     pub(crate) date_separator: char,
     pub(crate) date_order: DateOrder,
+
     /// A number format code.
     pub(crate) short_date: String,
 }
@@ -165,6 +167,7 @@ impl Conventions {
         if self.has_us_signs() || !text.contains(|sign: char| self.is_number_sign(sign)) {
             return Some(Cow::Borrowed(text));
         }
+
         let mut number = String::with_capacity(text.len());
         for (index, sign) in text.char_indices() {
             let converted = if sign == self.decimal {
@@ -176,8 +179,10 @@ impl Conventions {
             } else {
                 sign
             };
+
             number.push(converted);
         }
+
         Some(Cow::Owned(number))
     }
 
@@ -194,6 +199,7 @@ impl Conventions {
         if !is_space(self.group) {
             return true;
         }
+
         let (before, from) = text.split_at(index);
         let after = from.get(sign.len_utf8()..).unwrap_or_default();
         before.ends_with(|last: char| last.is_ascii_digit())
@@ -205,6 +211,7 @@ impl Conventions {
         if self.has_us_signs() {
             return Cow::Borrowed(text);
         }
+
         let mut date = String::with_capacity(text.len());
         let mut characters = text.chars().peekable();
         while let Some(sign) = characters.next() {
@@ -219,6 +226,7 @@ impl Conventions {
                 sign
             });
         }
+
         Cow::Owned(date)
     }
 }
@@ -242,13 +250,16 @@ pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry>
                 },
             });
         }
+
         if let Some(entry) = dressed_number(&number) {
             return Some(entry);
         }
     }
+
     if folded.len() != text.len() && text.is_ascii() {
         return None;
     }
+
     date_and_time(&conventions.us_date(&folded), conventions.date_order)
 }
 
