@@ -5,7 +5,6 @@ use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
-use super::analysis;
 use super::lift::literal;
 use super::matrix::range_from_ast;
 use super::{EvalAt, EvalPass, LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
@@ -237,7 +236,7 @@ impl ValueWriter {
 
                 if let Some(callee) = named_lambda {
                     let arguments = std::mem::take(&mut call.args);
-                    call.name = analysis::lambda::CALL.into();
+                    call.name = LAMBDA_CALL.into();
                     call.args = std::iter::once(callee).chain(arguments).collect();
                 }
                 Ok(())
