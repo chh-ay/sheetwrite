@@ -1,0 +1,98 @@
+//! The `sheetwrite` program: it looks into Excel workbooks and recalculates them, without Excel and
+//! without a browser. Each command reads the file, asks the engine where it has to, and gives a
+//! report as text or JSON. Nothing here writes a workbook or decides what a formula means.
+
+mod arguments;
+mod calculation;
+mod cell_content;
+mod formula_text;
+mod inspect;
+mod moment;
+mod recalculate;
+mod report;
+mod sheet_size;
+mod validate;
+mod workbook_file;
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+
+use clap::Parser;
+
+use crate::arguments::{Arguments, Command};
+pub use crate::report::ExitStatus;
+use crate::report::{Failure, Outcome};
+
+/// Runs one command line, whose first entry is the program's name. The report goes to `output`,
+/// and what a person should know about a failure to `messages`.
+pub fn run(
+    command_line: impl IntoIterator<Item = OsString>,
+    output: &mut impl Write,
+    messages: &mut impl Write,
+) -> ExitStatus {
+    let arguments = match Arguments::try_parse_from(command_line) {
+        Ok(arguments) => arguments,
+        Err(usage) => return write_usage(&usage, output, messages),
+    };
+
+    let result = match &arguments.command {
+        Command::Inspect(asked) => inspect::run(asked),
+        Command::Validate(asked) => validate::run(asked),
+        Command::Recalc(asked) => recalculate::run(asked),
+    };
+
+    let written = match result {
+        Ok(outcome) => write_outcome(&outcome, arguments.json, output),
+        Err(failure) => write_failure(&failure, arguments.json, output, messages),
+    };
+
+    // Whoever reads the output stopped reading, as `head` does.
+    written.unwrap_or(ExitStatus::FileFailed)
+}
+
+/// Help and the version are asked for, so they are output and no failure.
+fn write_usage(
+    usage: &clap::Error,
+    output: &mut impl Write,
+    messages: &mut impl Write,
+) -> ExitStatus {
+    let text = usage.render();
+    let (status, written) = if usage.use_stderr() {
+        (ExitStatus::WrongArguments, write!(messages, "{text}"))
+    } else {
+        (ExitStatus::Done, write!(output, "{text}"))
+    };
+
+    written.map_or(ExitStatus::FileFailed, |()| status)
+}
+
+fn write_outcome(
+    outcome: &Outcome,
+    is_json: bool,
+    output: &mut impl Write,
+) -> io::Result<ExitStatus> {
+    if is_json {
+        outcome.report.write_json(output)?;
+    } else {
+        outcome.report.write_text(output)?;
+    }
+
+    output.flush()?;
+    Ok(outcome.status)
+}
+
+fn write_failure(
+    failure: &Failure,
+    is_json: bool,
+    output: &mut impl Write,
+    messages: &mut impl Write,
+) -> io::Result<ExitStatus> {
+    if is_json {
+        failure.write_json(output)?;
+        output.flush()?;
+    } else {
+        failure.write_text(messages)?;
+    }
+
+    Ok(failure.status)
+}
