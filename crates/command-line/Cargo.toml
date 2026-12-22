@@ -1,0 +1,37 @@
+[package]
+name = "sheetwrite-command-line"
+version = "0.8.1"
+edition = "2021"
+license = "MIT"
+description = "The sheetwrite program: inspect, validate and recalculate Excel workbooks."
+repository = "https://github.com/chh-ay/sheetwrite"
+publish = false
+
+[lib]
+name = "sheetwrite_command_line"
+
+[[bin]]
+name = "sheetwrite"
+path = "src/main.rs"
+
+[dependencies]
+# Reads the arguments and writes the help (`arguments.rs`).
+clap = { version = "4", features = ["derive"] }
+# The local time of the machine and `--now` (`moment.rs`).
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
+# The JSON output (`report.rs`). A `Problem` writes its own JSON, which `raw_value` takes over.
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+# Shared formulas by their number (`formula_text.rs`), circular cells (`calculation.rs`).
+rustc-hash = "2"
+# Cell positions, errors and number conversions.
+sheetwrite-base = { path = "../base" }
+# Addresses, problems and the blocks of cells.
+sheetwrite-document = { path = "../document" }
+# Calculation (`calculation.rs`) and formula spelling (`formula_text.rs`).
+sheetwrite-engine = { path = "../engine" }
+# Excel files (`workbook_file.rs`).
+sheetwrite-xlsx = { path = "../xlsx" }
+
+[lints]
+workspace = true
