@@ -437,11 +437,20 @@ fn evaluate(node: &Node, operand: &dyn Fn(usize) -> Value) -> Value {
         Node::Percent(inner, signs) => map_number(evaluate(inner, operand), |number| {
             (0..*signs).fold(number, |value, _| value / PERCENT)
         }),
-        Node::Chain(first, rest) => rest
-            .iter()
-            .fold(evaluate(first, operand), |left, (operator, right)| {
-                binary(*operator, &left, &evaluate(right, operand))
-            }),
+        Node::Chain(first, rest) => {
+            let mut value = evaluate(first, operand);
+            for (operator, right) in rest {
+                value = match right {
+                    Node::Constant(constant) => binary(*operator, &value, constant),
+                    Node::Operand(_)
+                    | Node::Negate(_)
+                    | Node::Percent(..)
+                    | Node::Chain(..)
+                    | Node::Call(..) => binary(*operator, &value, &evaluate(right, operand)),
+                };
+            }
+            value
+        }
         Node::Call(function, arguments) => call(*function, arguments, operand),
     }
 }
