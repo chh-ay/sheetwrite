@@ -111,7 +111,8 @@ export type EngineFamily =
   | "dax"
   | "forecast"
   | "csv"
-  | "objects";
+  | "objects"
+  | "xlsxImport";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];

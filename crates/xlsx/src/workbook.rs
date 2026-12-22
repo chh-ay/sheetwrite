@@ -68,6 +68,12 @@ pub enum Visibility {
 
 impl<F: Read + Seek> WorkbookReader<F> {
     pub fn open(file: F, limits: &Limits) -> Result<Self> {
+        Self::open_family(file, limits)
+    }
+
+    /// Apart, or the browser's build puts the whole import into one function.
+    #[inline(never)]
+    fn open_family(file: F, limits: &Limits) -> Result<Self> {
         let mut package = PackageReader::open(file, limits)?;
         let main_part = related_part(&package.relationships("")?, "officeDocument")
             .ok_or(PackageFault::Relationship)?

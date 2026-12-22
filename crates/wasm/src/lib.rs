@@ -22,3 +22,4 @@ pub mod searching_and_sorting;
 pub mod sheets;
 pub mod window;
 pub mod workbook;
+pub mod xlsx;

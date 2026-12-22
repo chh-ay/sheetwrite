@@ -45,7 +45,9 @@ impl LoadedSheet {
         }
     }
 
-    pub(super) fn read(
+    /// Apart, or the browser's build puts the whole import into one function.
+    #[inline(never)]
+    pub(super) fn read_family(
         &mut self,
         reader: &mut SheetReader<'_, impl Input>,
         links: &LinkedWorkbooks,
@@ -73,6 +75,10 @@ impl LoadedSheet {
     /// The last column with a width or format of its own.
     pub(super) const fn last_set_column(&self) -> Option<u32> {
         self.last_set_column
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
     }
 
     pub(super) fn add_table(&mut self, table: &Table) {
@@ -208,7 +214,7 @@ impl LoadedSheet {
         Ok(())
     }
 
-    fn size(&self) -> SheetSize {
+    pub(super) fn size(&self) -> SheetSize {
         self.room.covering(self.load.rows(), self.load.columns())
     }
 

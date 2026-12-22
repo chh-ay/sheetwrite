@@ -114,7 +114,7 @@ impl LoadedWorkbook {
         for (index, name) in names.into_iter().enumerate() {
             let mut sheet = LoadedSheet::new(name, options.cells_max);
             if let Some(mut reader) = workbook.sheet(index)? {
-                sheet.read(&mut reader, &links, &dates)?;
+                sheet.read_family(&mut reader, &links, &dates)?;
             }
 
             let tables = workbook.tables().iter();
@@ -136,6 +136,18 @@ impl LoadedWorkbook {
         })
     }
 
+    pub fn sheet_names(&self) -> impl Iterator<Item = &str> {
+        self.sheets.iter().map(LoadedSheet::name)
+    }
+
+    /// Rows and columns of each sheet.
+    pub fn sheet_sizes(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.sheets.iter().map(|sheet| {
+            let size = sheet.size();
+            (size.rows, size.columns)
+        })
+    }
+
     /// How many styles [`Self::attach`] takes.
     #[must_use]
     pub const fn format_count(&self) -> u32 {
@@ -154,7 +166,7 @@ impl LoadedWorkbook {
         let mut problems = Vec::new();
         let added = self.add_sheets(store, &mut problems);
         let attached = added.map(|handles| {
-            self.fill_sheets(store, &handles, styles, &mut problems);
+            self.fill_family(store, &handles, styles, &mut problems);
             AttachedWorkbook {
                 sheets: handles.iter().map(|handle| handle.raw()).collect(),
                 problems,
@@ -180,7 +192,7 @@ impl LoadedWorkbook {
 
         let mut problems = Vec::new();
         store.begin_page_load();
-        self.fill_sheets(store, &handles, styles, &mut problems);
+        self.fill_family(store, &handles, styles, &mut problems);
         store.commit_sources();
         Ok(problems)
     }
@@ -208,7 +220,8 @@ impl LoadedWorkbook {
         Ok(handles)
     }
 
-    fn fill_sheets(
+    #[inline(never)]
+    fn fill_family(
         self,
         store: &mut CellStore,
         handles: &[SheetHandle],
