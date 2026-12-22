@@ -307,9 +307,9 @@ impl<'a> RangeView<'a> {
     }
 
     /// [`Self::add_literal_pairs`] for the usual call, two single columns of
-    /// typed numbers: nothing else can be in the way, so both passes run over
-    /// the column slices. A number that isn't finite leaves sums that aren't,
-    /// which are `#NUM!` as in the general read. `None` for any other views.
+    /// typed numbers: both passes run over the column slices. `None` for any
+    /// other views, and when a total isn't finite: the general read tells a
+    /// cell that isn't finite, an error, from a total that grew too large.
     fn number_column_sums(&self, other: &Self) -> Option<FormulaResult<PairedSums>> {
         let ys = self.number_column()?;
         let xs = other.number_column()?;
@@ -317,6 +317,10 @@ impl<'a> RangeView<'a> {
         let mut totals = PairTotals::default();
         for (&y_value, &x_value) in ys.iter().zip(xs) {
             totals.add(payload_num(x_value), payload_num(y_value));
+        }
+
+        if !totals.are_finite() {
+            return None;
         }
 
         Some(totals.means().map(|mut sums| {

@@ -133,9 +133,6 @@ pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
 
-const LET_BINDING_LIMIT: usize = 126;
-const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
-
 #[cfg(test)]
 thread_local! {
     /// Formula evaluations on this thread. Tests read it to count how often a

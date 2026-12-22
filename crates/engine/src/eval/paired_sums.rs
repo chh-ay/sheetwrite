@@ -43,6 +43,11 @@ impl PairTotals {
         self.sum_y += y_value;
     }
 
+    /// Whether both totals are finite, and with them every number added.
+    pub(super) const fn are_finite(&self) -> bool {
+        self.sum_x.is_finite() && self.sum_y.is_finite()
+    }
+
     /// Both means, from which the second pass adds the deviations.
     pub(super) fn means(&self) -> FormulaResult<PairedSums> {
         if self.count < 1.0 {
@@ -147,3 +152,6 @@ pub(super) const fn check_lone_value(value: &Value) -> FormulaResult<()> {
         Value::Number(_) | Value::Text(_) | Value::Bool(_) => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests;
