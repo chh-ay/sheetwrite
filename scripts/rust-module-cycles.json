@@ -1,0 +1,41 @@
+{
+  "engine": [
+    [
+      "calc",
+      "cell_move",
+      "cells",
+      "convert",
+      "data_model",
+      "dax",
+      "derived",
+      "eval",
+      "families",
+      "float_text",
+      "formula_rewrite",
+      "formula_slots",
+      "graph",
+      "memory",
+      "permute",
+      "pivot",
+      "query",
+      "row_order",
+      "row_visibility",
+      "sheet",
+      "sheet_handle",
+      "slab_id",
+      "sort_text",
+      "sorting",
+      "spill",
+      "stack",
+      "store",
+      "tables",
+      "transfer",
+      "types",
+      "window"
+    ]
+  ],
+  "queries": [
+    ["budget", "column", "mixed", "wire"],
+    ["column_input", "transport"]
+  ]
+}
