@@ -285,8 +285,8 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<S
         .collect()
 }
 
-fn hidden_rows(rows: &[RowSettings]) -> Option<Skipped> {
-    let hidden = rows.iter().filter(|run| run.hides_cells());
+fn hidden_rows(runs: &[RowSettings]) -> Option<Skipped> {
+    let hidden = runs.iter().filter(|run| run.hides_cells());
     let count: u32 = hidden.map(|run| run.rows.count()).sum();
 
     not_calculated(

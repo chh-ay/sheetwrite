@@ -164,7 +164,6 @@ impl XlsxExport {
     /// `<calcPr>`, and what follows it. In them, `\u{1}name\u{1}` becomes the id of the
     /// relationship of that name. `of_package` has the relationships of the package itself.
     #[wasm_bindgen(js_name = setWorkbookPieces)]
-    #[wasm_bindgen(js_name = cells)]
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: a list of texts comes as a `Vec`"
@@ -312,6 +311,7 @@ impl XlsxExport {
     /// Writes cells of a plain sheet, by row and column. `places` has four numbers for each: its
     /// row, its column, its format in the file, and its kind, as `XlsxValues.places` has them, or 4
     /// for a blank cell. `texts` has one for each text and error.
+    #[wasm_bindgen(js_name = cells)]
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: a list of texts comes as a `Vec`"

@@ -16,9 +16,9 @@ use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
 
 fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
     let options = ImportOptions {
-        keeps_markup: true,
         cells_max,
         limits: Limits::default(),
+        keeps_markup: true,
     };
     LoadedWorkbook::read(Cursor::new(file), &options)
 }
@@ -624,9 +624,9 @@ fn gives_and_clears_an_area_before_the_store_has_it() {
         };
         let area = Area::new(cell(0, 0), cell(1, 1));
 
-        let mut found = workbook.values_in(0, area);
-        found.sort_by_key(|cell| cell.at);
-        let found: Vec<_> = found
+        let mut cells = workbook.values_in(0, area);
+        cells.sort_by_key(|cell| cell.at);
+        let found: Vec<_> = cells
             .into_iter()
             .map(|cell| (cell.at, cell.value))
             .collect();

@@ -27,8 +27,10 @@ use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_column_letters, write_sheet_name,
 };
 use sheetwrite_base::Area;
+pub use sheetwrite_xlsx::Limits;
+pub use sheetwrite_xlsx::Problem;
+pub use sheetwrite_xlsx::ProblemKind;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
-pub use sheetwrite_xlsx::{Limits, Problem, ProblemKind};
 
 use self::date_shift::DateShift;
 use self::linked_workbooks::LinkedWorkbooks;
