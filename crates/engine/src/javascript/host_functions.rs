@@ -73,6 +73,7 @@ impl FlatArguments {
             text: String::new(),
             text_ends: Vec::new(),
         };
+
         for argument in arguments {
             flat.push_argument(argument);
         }
@@ -85,6 +86,7 @@ impl FlatArguments {
             u32_from_usize(argument.rows()),
             u32_from_usize(argument.columns()),
         ]);
+
         for value in argument.values() {
             self.push(value);
         }
@@ -105,12 +107,14 @@ impl FlatArguments {
                 (KIND_TEXT, 0.0)
             }
         };
+
         self.kinds.push(kind);
         self.numbers.push(number);
     }
 
     fn push_text(&mut self, text: &str) {
         self.text.push_str(text);
+
         // UTF-16 offsets, because the wrapper slices a JavaScript string.
         let end = self.text_ends.last().copied().unwrap_or_default()
             + u32_from_usize(text.encode_utf16().count());
@@ -126,6 +130,7 @@ fn value_from_tagged(result: Option<String>) -> Value {
     };
 
     let (tag, body) = tagged.split_at(tagged.chars().next().map_or(0, char::len_utf8));
+
     match (tag, body) {
         ("n", number) => number
             .parse()
@@ -148,6 +153,7 @@ fn host_function(callback: HostCallback, volatile: bool) -> CustomFunction {
         implementation: Rc::new(move |arguments, origin: CustomCallOrigin| {
             let flat = FlatArguments::new(arguments);
             let (row, column) = origin.cell.unwrap_or((NO_ORIGIN, NO_ORIGIN));
+
             value_from_tagged(callback.invoke(
                 &JsValue::UNDEFINED,
                 &flat.shapes,
@@ -189,6 +195,7 @@ impl CellStore {
         };
 
         let function = host_function(host_callback.unchecked_into(), volatile);
+
         if recalculate {
             self.install_custom_function(name, function)
         } else {

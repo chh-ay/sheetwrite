@@ -45,6 +45,7 @@ impl ChosenClock {
     /// same when they are the same `static`.
     pub fn choose(clock: &'static Clock) -> Result<Self, ClockConflict> {
         let chosen = *CHOSEN.get_or_init(|| clock);
+
         if std::ptr::eq(chosen, clock) {
             Ok(Self(()))
         } else {

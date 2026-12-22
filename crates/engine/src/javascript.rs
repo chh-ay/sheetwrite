@@ -67,6 +67,7 @@ impl CellStore {
         col_start: u32,
     ) -> RangeSnapshot {
         let handle = SheetHandle::from_raw(sheet);
+
         self.read_range_memory(&JavaScriptBytes(bytes), handle, row_start, col_start)
             .unwrap_or_else(|error| wasm_bindgen::throw_str(&error))
     }
