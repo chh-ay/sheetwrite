@@ -169,11 +169,14 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       preview_timer = setTimeout(calculate, PREVIEW_DELAY_MS);
     };
 
-    /** Show `next` in the cell and the bar, with argument `index` selected for the next press on a cell. */
+    /**
+     * Show `next` in the cell and the bar, without empty arguments at its end,
+     * and argument `index` selected for the next press on a cell.
+     */
     const write = (next: EditedCall, index: number): void => {
-      call = next;
-      const { from, to } = argumentSpan(next, index);
-      draft.setText(callText(next), from, to);
+      call = withoutEmptyEnd(next);
+      const { from, to, commas } = argumentSpan(call, index);
+      draft.setText(callText(call), from, to, commas);
       show();
     };
 
@@ -242,9 +245,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       for (const [at, row] of rows.entries())
         row.element.toggleAttribute("data-active", at === index);
 
-      if (call === null) return;
-      const kept = withoutEmptyEnd(call);
-      write(withArgument(kept, index, kept.args[index] ?? ""), index);
+      if (call !== null) write(call, index);
     };
 
     /**
@@ -314,9 +315,6 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
         is_over = true;
         close();
       },
-      // Visiting a field writes the commas before it; those with nothing after them are not stored.
-      finish: (final) =>
-        call !== null && final === callText(call) ? callText(withoutEmptyEnd(call)) : final,
     });
 
     let covers: ResizeObserver | null = null;

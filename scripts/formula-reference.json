@@ -555,11 +555,11 @@
   },
   "INDEX": {
     "summary": "The value or reference at a row and column of a range.",
-    "syntax": "INDEX(array, row_num, [column_num], [area_num])",
+    "syntax": "INDEX(reference, row_num, [column_num], [area_num])",
     "arguments": {
-      "array": "The range or array to take a value from; several ranges go in parentheses.",
-      "row_num": "The row in array, counted from 1; 0 takes a whole column.",
-      "column_num": "The column in array, counted from 1; 0 takes a whole row. Leave it out for a single row or column.",
+      "reference": "The range or array to take a value from; several ranges go in parentheses.",
+      "row_num": "The row in reference, counted from 1; 0 takes a whole column.",
+      "column_num": "The column in reference, counted from 1; 0 takes a whole row. Leave it out for a single row or column.",
       "area_num": "Which of several ranges to use, counted from 1; the first when left out."
     }
   },
@@ -2269,7 +2269,7 @@
       "options": "What to skip: 5 = hidden rows, 6 = errors, 7 = both, 4 = nothing; 0 to 3 = the same as 4 to 7 plus other subtotals.",
       "ref1": "The range to summarize; for function_num 14 to 19 it can be a calculated array.",
       "ref2": "For function_num 14 to 19, the k, such as 2 for the second largest; else one more range.",
-      "reference": "One more range to summarize, for function_num 1 to 13."
+      "ref": "One more range to summarize, for function_num 1 to 13."
     }
   },
   "CEILING.MATH": {

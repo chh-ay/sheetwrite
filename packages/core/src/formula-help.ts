@@ -298,7 +298,7 @@ function signature_line(fn: FormulaFunctionMetadata, active: number | null): HTM
   const current = active === null ? undefined : argumentOf(fn, active);
   fn.arguments.forEach((argument, index) => {
     if (index > 0) line.append(", ");
-    const label = argumentLabel(argument);
+    const label = argumentLabel(fn, argument);
     if (argument !== current) {
       line.append(label);
       return;

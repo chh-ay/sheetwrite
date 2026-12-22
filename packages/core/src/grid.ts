@@ -1157,8 +1157,8 @@ export class GridImpl implements Grid {
         this.edit_draft_listeners.add(listener);
         return () => this.edit_draft_listeners.delete(listener);
       },
-      setText: (text, start, end) => {
-        if (!this.interactions.setEditText(text, start, end)) return false;
+      setText: (text, start, end, before_reference) => {
+        if (!this.interactions.setEditText(text, start, end, before_reference)) return false;
 
         // The other surfaces show it too; the one that wrote it holds the text already.
         for (const listener of this.edit_draft_listeners) listener.text(text);
@@ -1531,11 +1531,6 @@ export class GridImpl implements Grid {
         },
         end: () => {
           for (const listener of this.edit_draft_listeners) listener.end();
-        },
-        finish: (value) => {
-          let text = value;
-          for (const listener of this.edit_draft_listeners) text = listener.finish?.(text) ?? text;
-          return text;
         },
       },
       openFind: (options) => this.open_find_bar(options),
