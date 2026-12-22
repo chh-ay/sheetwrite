@@ -533,6 +533,10 @@ pub(super) fn find_stored_number(
 /// `=` calls equal. `text_key` is room for the key of a text.
 fn equality_hash(entry: Entry<'_>, text_key: &mut Vec<u8>) -> Option<u64> {
     let mut hasher = FxHasher::default();
+    // Without its type, a blank, 0 and FALSE would share one hash, and a search
+    // for 0 would read every blank of the list. The type is never 0, because
+    // this hasher ignores zeros at the start.
+    hasher.write_u8(entry.rank() + 1);
     match entry {
         Entry::Error(_) => return None,
         Entry::Blank => {}

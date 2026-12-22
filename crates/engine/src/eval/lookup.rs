@@ -26,6 +26,8 @@ use super::value::{case_hash, differ_only_in_case, number_from_value};
 use sheetwrite_base::compare_texts;
 
 mod search;
+#[cfg(test)]
+mod search_tests;
 
 use search::{
     find_match, find_stored_number, Fallback, Occurrence, PagedList, Search, SearchState,
@@ -161,7 +163,7 @@ impl LookupQuery<'_> {
 const LIST_PARTS: usize = 3;
 
 /// One list entry, borrowed from storage or from a value.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Entry<'a> {
     Blank,
     Number(f64),
