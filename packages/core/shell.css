@@ -105,6 +105,11 @@
   max-height: calc(10 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
 }
 
+/* The names start where the box's text does. */
+.sheetwrite-name-list > .sheetwrite-row {
+  padding-inline: calc(var(--sheetwrite-pad-inline) - var(--sheetwrite-space-xs));
+}
+
 .sheetwrite-name-list-empty {
   padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
   color: var(--sheetwrite-color-text-tertiary);
@@ -142,6 +147,7 @@
 
 /* Its line sits in the middle of one control's height; the bar draws the frame. */
 .sheetwrite-field-input.sheetwrite-shell-formula {
+  box-sizing: border-box;
   min-height: var(--sheetwrite-size-control);
   padding-block: calc((var(--sheetwrite-size-control) - 1lh) / 2);
   padding-inline: var(--sheetwrite-space-xs) var(--sheetwrite-pad-inline);

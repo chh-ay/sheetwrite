@@ -4,6 +4,7 @@
 // formula edit. Every feature reads one `analyzeFormula` result.
 
 import { h } from "./dom.js";
+import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
 import {
   analyzeFormula,
   argumentOf,
@@ -624,10 +625,12 @@ export class FormulaHelp {
     const layer = this.layer;
     if (field === null || layer === null) return;
 
-    const box = boxIn(field, layerParent(field));
+    // Under the whole formula bar, whose buttons take a phone's row half.
+    const surface = field.closest<HTMLElement>(`[${EDIT_SURFACE_ATTRIBUTE}]`) ?? field;
+    const box = boxIn(surface, layerParent(field));
     layer.style.left = `${box.left}px`;
     layer.style.top = `${box.top + box.height}px`;
-    layer.style.minWidth = `${box.width}px`;
+    layer.style.minWidth = `min(${box.width}px, var(--sheetwrite-width-md))`;
     this.mirror?.sync();
   }
 
