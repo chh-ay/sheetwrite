@@ -241,12 +241,8 @@ impl Evaluation<'_, '_> {
         let value = self
             .store
             .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-        // An error in a cell counts only after the sizes have matched.
-        if !is_reference(ast, self.store.name_scope(self.sheet)) {
-            if let Value::Error(error) = value {
-                return Err(error);
-            }
-        }
+        // An error stays an element: the sizes count first, so TREND over
+        // 6 values and `1/0` is #REF!.
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
     fn boolean(
@@ -303,8 +299,14 @@ pub(crate) fn evaluate_array(
     let is_vertical = y_matrix.columns == 1;
     let is_exponential = function == Function::LOGEST || function == Function::GROWTH;
     let is_prediction = function == Function::TREND || function == Function::GROWTH;
-    let has_intercept = evaluation.boolean(arguments, if is_prediction { 3 } else { 2 }, true)?;
+    let predictors = predictor_count(
+        y_matrix.rows,
+        y_matrix.columns,
+        x_matrix.rows,
+        x_matrix.columns,
+    )?;
     if !is_prediction {
+        let has_intercept = evaluation.boolean(arguments, 2, true)?;
         let has_statistics = evaluation.boolean(arguments, 3, false)?;
         let options = FitOptions {
             is_vertical,
@@ -312,26 +314,28 @@ pub(crate) fn evaluate_array(
             is_exponential,
             has_statistics,
         };
-        let fit = fit(&y_matrix, &x_matrix, options)?;
+        let fit = fit(&y_matrix, &x_matrix, predictors, options)?;
         let rows = if has_statistics { STATS_ROWS } else { 1 };
         return fit.statistics(rows, is_exponential);
     }
+    let new_x = optional_ast(arguments, 2)
+        .map(|ast| evaluation.matrix(ast))
+        .transpose()?;
+    let predicted_x = new_x.as_ref().unwrap_or(&x_matrix);
+    let output = prediction_shape(
+        predictors,
+        is_vertical,
+        predicted_x.rows,
+        predicted_x.columns,
+    )?;
     let options = FitOptions {
         is_vertical,
-        has_intercept,
+        has_intercept: evaluation.boolean(arguments, 3, true)?,
         is_exponential,
         has_statistics: false,
     };
-    let fit = fit(&y_matrix, &x_matrix, options)?;
-    let predictions = if let Some(ast) = optional_ast(arguments, 2) {
-        let input_cells = y_matrix.values.len() + x_matrix.values.len();
-        let new_x = evaluation.matrix(ast)?;
-        validate_prediction_resources(input_cells, &new_x)?;
-        new_x
-    } else {
-        x_matrix
-    };
-    fit.predict(&predictions, options)
+    validate_prediction_resources(y_matrix.values.len() + x_matrix.values.len(), predicted_x)?;
+    fit(&y_matrix, &x_matrix, predictors, options)?.predict(predicted_x, output, options)
 }
 
 fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {
@@ -577,15 +581,10 @@ struct FitOptions {
 fn fit(
     y_matrix: &EvalMatrix,
     x_matrix: &EvalMatrix,
+    predictor_count: usize,
     options: FitOptions,
 ) -> Result<Fit, FormulaError> {
     let observation_count = y_matrix.values.len();
-    let predictor_count = predictor_count(
-        y_matrix.rows,
-        y_matrix.columns,
-        x_matrix.rows,
-        x_matrix.columns,
-    )?;
     validate_fit_resources(observation_count, predictor_count)?;
     let layout = PredictorLayout {
         predictors: predictor_count,
@@ -863,18 +862,12 @@ impl Fit {
     fn predict(
         &self,
         predictions: &EvalMatrix,
+        Extent { rows, columns }: Extent,
         options: FitOptions,
     ) -> Result<EvalMatrix, FormulaError> {
-        let predictor_count = self.coefficients.len();
-        let Extent { rows, columns } = prediction_shape(
-            predictor_count,
-            options.is_vertical,
-            predictions.rows,
-            predictions.columns,
-        )?;
         let output_count = rows * columns;
         let layout = PredictorLayout {
-            predictors: predictor_count,
+            predictors: self.coefficients.len(),
             observations: output_count,
             is_vertical: options.is_vertical,
         };

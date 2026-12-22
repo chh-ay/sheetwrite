@@ -1,13 +1,14 @@
 use super::{assert_results_on, assert_spills};
 
 #[test]
-fn an_error_in_a_cell_counts_after_the_sizes() {
+fn sizes_count_before_an_error_in_a_value() {
     assert_results_on(
         &[&["1", "=NA()"], &["2"], &["3"]],
         &[
             ("=DROP(B1,1)", "#CALC!"),
             ("=DROP(NA(),1)", "#N/A"),
             ("=TREND(A1:A3,B1,5)", "#REF!"),
+            ("=LINEST(A1:A3,NA(),NA())", "#REF!"),
         ],
     );
 }
