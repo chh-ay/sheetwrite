@@ -699,7 +699,8 @@ function* write_workbook_parts(
   });
   // A defined name can name a book that no cell names, so its link is known before the parts.
   for (const named of snapshot.workbook.namedRanges ?? []) {
-    if (named.range === undefined) links.fileFormula(formulaSpelling(context.formulas, named.formula));
+    if (named.range === undefined)
+      links.fileFormula(formulaSpelling(context.formulas, named.formula));
   }
   const workbook_extra = hook?.workbookXml?.(extra_ids);
   const external_references = [...(workbook_extra?.externalReferences ?? [])];
