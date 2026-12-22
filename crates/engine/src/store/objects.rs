@@ -4,9 +4,9 @@
 use super::*;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
-    change_answer, document_as_changes, objects_answer, refusal_answer, ChangeError, Document,
-    DocumentObject, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, RowOrder,
-    SheetId, SortedRows,
+    change_answer, document_as_changes, move_answer, objects_answer, refusal_answer, ChangeError,
+    Document, DocumentObject, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal,
+    RowOrder, SheetId, SortedRows,
 };
 
 #[derive(Debug, Default)]
@@ -37,7 +37,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = changeObjects)]
     pub fn change_objects(&mut self, changes: &str) -> String {
         match self.objects.document.change_from_json(changes) {
-            Ok(undo) => change_answer(&undo, &undo),
+            Ok(undo) => change_answer(&undo),
             Err(error) => refusal_answer(&error),
         }
     }
@@ -64,16 +64,13 @@ impl CellStore {
         frozen[index] = (rows, columns);
     }
 
-    /// The answer, as from `changeObjects`, of the last edit that moved cells;
-    /// `undefined` when it touched no object.
+    /// What the last edit that moved cells did, as `changeObjects` answers, with
+    /// `afterMovingBack`; `undefined` when it touched no object.
     #[wasm_bindgen(js_name = takeMovedObjects)]
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
-            LastMove::Moved(moved) => Some(change_answer(
-                &moved.previous,
-                &moved.not_restored_by_moving_back,
-            )),
+            LastMove::Moved(moved) => Some(move_answer(&moved)),
             LastMove::Refused(error) => Some(refusal_answer(&error)),
         }
     }
@@ -178,6 +175,7 @@ impl WorkbookObjects {
             Ok(previous) => LastMove::Moved(MovedObjects {
                 not_restored_by_moving_back: previous.clone(),
                 previous,
+                after_moving_back: ObjectChanges::default(),
             }),
             Err(refusal) => LastMove::Refused(refusal.into()),
         };

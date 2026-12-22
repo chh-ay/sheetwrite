@@ -77,6 +77,7 @@ pub use ids::ObjectScope;
 pub use ids::SheetId;
 pub use json_answers::change_answer;
 pub use json_answers::document_as_changes;
+pub use json_answers::move_answer;
 pub use json_answers::objects_answer;
 pub use json_answers::refusal_answer;
 pub use json_answers::ChangeError;

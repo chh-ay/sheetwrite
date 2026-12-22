@@ -14,7 +14,8 @@ use crate::calc::{
     write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
     NodeVisit, Tok, WrittenNames,
 };
-use crate::cell_move::{area_at, area_between, shifted_cells, BlockAt, CellMove, Fate};
+use crate::cell_area::{area_at, area_between};
+use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;

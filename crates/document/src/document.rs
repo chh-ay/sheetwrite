@@ -20,6 +20,8 @@ pub struct MovedObjects {
     pub previous: ObjectChanges,
     /// What an undo has to change after it has moved the cells back.
     pub not_restored_by_moving_back: ObjectChanges,
+    /// The same objects as moving the cells back leaves them.
+    pub after_moving_back: ObjectChanges,
 }
 
 impl Document {
@@ -65,21 +67,24 @@ impl Document {
 
         // Moving back can also change an object that the move left as it was.
         let mut not_restored_by_moving_back = ObjectChanges::default();
+        let mut after_moving_back = ObjectChanges::default();
         for key in previous.0.keys().chain(back.0.keys()) {
             let object_in = |changes: &ObjectChanges| match changes.0.get(key) {
                 Some(changed) => changed.clone(),
                 None => self.objects.object(key).cloned(),
             };
 
-            let original = object_in(&previous);
-            if object_in(&back) != original {
+            let (original, returned) = (object_in(&previous), object_in(&back));
+            if returned != original {
                 not_restored_by_moving_back.0.insert(key.clone(), original);
+                after_moving_back.0.insert(key.clone(), returned);
             }
         }
 
         Ok(MovedObjects {
             previous,
             not_restored_by_moving_back,
+            after_moving_back,
         })
     }
 

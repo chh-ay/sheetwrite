@@ -9,12 +9,12 @@ fn an_answer_holds_what_changed_and_how_to_undo_it() {
     let mut document = Document::default();
     let undo = document.change_from_json(NOTE).unwrap();
     assert_eq!(
-        change_answer(&undo, &undo),
+        change_answer(&undo),
         r#"{"changed":[{"type":"note","sheetId":"s1"}],"undo":[{"type":"note","sheetId":"s1","remove":"n1"}]}"#
     );
 
     let same = document.change_from_json(NOTE).unwrap();
-    assert_eq!(change_answer(&same, &same), r#"{"changed":[],"undo":[]}"#);
+    assert_eq!(change_answer(&same), r#"{"changed":[],"undo":[]}"#);
 }
 
 #[test]

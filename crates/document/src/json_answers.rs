@@ -1,9 +1,9 @@
-use crate::document::Document;
+use crate::document::{Document, MovedObjects};
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::ObjectType;
-use crate::record::{from_json, to_json, ObjectWriter, Record, RecordError};
+use crate::record::{from_json, to_json, write_string, ObjectWriter, Record, RecordError};
 
 /// Why nothing was changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +34,35 @@ impl Document {
 /// `{"changed":[{"type":"note","sheetId":"s1"}],"undo":[…]}`: the types of which
 /// objects changed, by sheet, and the changes that undo it.
 #[must_use]
-pub fn change_answer(changed: &ObjectChanges, undo: &ObjectChanges) -> String {
+pub fn change_answer(undo: &ObjectChanges) -> String {
+    let mut out = "{".to_owned();
+    write_changed_places(&mut out, undo);
+    write_changes(&mut out, "undo", undo);
+    out.push('}');
+    out
+}
+
+/// As [`change_answer`], for objects that moved with their cells. `undo` is what
+/// is left to do after moving the cells back, and `afterMovingBack` holds the same
+/// objects as they are then.
+#[must_use]
+pub fn move_answer(moved: &MovedObjects) -> String {
+    let mut out = "{".to_owned();
+    write_changed_places(&mut out, &moved.previous);
+    write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
+    write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
+    out.push('}');
+    out
+}
+
+fn write_changes(out: &mut String, name: &str, changes: &ObjectChanges) {
+    out.push(',');
+    write_string(out, name);
+    out.push(':');
+    changes.write(out);
+}
+
+fn write_changed_places(out: &mut String, changed: &ObjectChanges) {
     // The keys are in the order of their scopes and types.
     let mut places: Vec<_> = changed
         .iter()
@@ -42,24 +70,20 @@ pub fn change_answer(changed: &ObjectChanges, undo: &ObjectChanges) -> String {
         .collect();
     places.dedup();
 
-    let mut out = "{\"changed\":[".to_owned();
+    out.push_str("\"changed\":[");
     for (position, (scope, object_type)) in places.into_iter().enumerate() {
         if position > 0 {
             out.push(',');
         }
 
-        let mut place = ObjectWriter::open(&mut out);
+        let mut place = ObjectWriter::open(out);
         place.field("type", &object_type);
         if let ObjectScope::Sheet(sheet_id) = scope {
             place.field("sheetId", sheet_id);
         }
         place.close();
     }
-
-    out.push_str("],\"undo\":");
-    undo.write(&mut out);
-    out.push('}');
-    out
+    out.push(']');
 }
 
 /// Every object, as the changes that put them into an empty document.

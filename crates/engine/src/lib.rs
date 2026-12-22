@@ -36,6 +36,7 @@ macro_rules! assert_size {
 }
 
 mod calc;
+mod cell_area;
 mod cell_move;
 mod cells;
 mod data_model;

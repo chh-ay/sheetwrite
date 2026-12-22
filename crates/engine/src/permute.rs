@@ -12,7 +12,7 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
-use crate::cell_move::area_at;
+use crate::cell_area::area_at;
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::sort_formula;
