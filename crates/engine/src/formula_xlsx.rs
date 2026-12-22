@@ -1604,6 +1604,7 @@ mod tests {
             for (xlsx, shown) in [
                 ("=SUM(Sales[])", "=SUM(Sales)"),
                 ("=Sales[]", "=@Sales"),
+                ("=Sales[h]*2", "=Sales[@h]*2"),
                 ("=Sales[[h]:[q]]", "=@Sales[[h]:[q]]"),
                 ("=Sales[[#Totals],[h]]", "=Sales[[#Totals],[h]]"),
             ] {
@@ -1760,10 +1761,7 @@ mod tests {
             ("=_xlfn.SEQUENCE(3)", "=@SEQUENCE(3)"),
             ("=-A:A%", "=-@A:A%"),
             ("=Sheet2!A1:A3&\"x\"", "=@Sheet2!A1:A3&\"x\""),
-            (
-                "=Table1[Sales]*Table1[[#This Row],[Sales]]",
-                "=@Table1[Sales]*Table1[@Sales]",
-            ),
+            ("=Table1[[Q1]:[Q4]]", "=@Table1[[Q1]:[Q4]]"),
             ("=SUM(A1:A3*B1:B3)", "=SUM(@A1:A3*@B1:B3)"),
             (
                 "=IF(A1:A3>0,B1:B3,ROW(C1:C3))",

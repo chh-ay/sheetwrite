@@ -41,18 +41,17 @@ pub(crate) enum TableRows {
 impl TableRows {
     /// The rows one section keyword names, in any letter case.
     fn of_keyword(keyword: &str) -> Option<Self> {
-        const KEYWORDS: [(&str, TableRows); 5] = [
-            ("#All", TableRows::All),
-            ("#Data", TableRows::Data),
-            ("#Headers", TableRows::Headers),
-            ("#Totals", TableRows::Totals),
-            ("#This Row", TableRows::ThisRow),
-        ];
+        // No two keywords have the same length.
+        let (name, rows) = match keyword.len() {
+            4 => ("#All", Self::All),
+            5 => ("#Data", Self::Data),
+            7 => ("#Totals", Self::Totals),
+            8 => ("#Headers", Self::Headers),
+            9 => ("#This Row", Self::ThisRow),
+            _ => return None,
+        };
 
-        KEYWORDS
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(keyword))
-            .map(|&(_, rows)| rows)
+        name.eq_ignore_ascii_case(keyword).then_some(rows)
     }
 
     /// These rows together with another section written; `None` for a pair
@@ -357,9 +356,9 @@ impl<'a> BracketReader<'a> {
     }
 
     /// The text inside the next `[...]`.
-    fn part(&mut self) -> Result<&'a str, String> {
+    fn part(&mut self) -> Result<&'a str, &'static str> {
         if !self.rest.starts_with('[') {
-            return Err(INVALID_BRACKETS.into());
+            return Err(INVALID_BRACKETS);
         }
         let end = brackets_end(self.rest, 0).ok_or(INVALID_BRACKETS)?;
         let (part, rest) = self.rest.split_at(end);
@@ -368,7 +367,7 @@ impl<'a> BracketReader<'a> {
     }
 
     /// The columns after the sections: one `[name]`, or two joined by `:`.
-    fn columns(&mut self, first: &'a str) -> Result<WrittenColumns<'a>, String> {
+    fn columns(&mut self, first: &'a str) -> Result<WrittenColumns<'a>, &'static str> {
         let first_name = column_name(first, self.spelling)?;
         if !self.take(':') {
             return Ok(TableColumns::One(first_name));
@@ -381,7 +380,7 @@ impl<'a> BracketReader<'a> {
     /// brackets: sections and columns, separated by commas. Excel writes the
     /// columns last, but takes them anywhere, and one column without brackets
     /// of its own.
-    fn parts(&mut self) -> Result<TableBrackets<'a>, String> {
+    fn parts(&mut self) -> Result<TableBrackets<'a>, &'static str> {
         let mut rows = TableRows::Unwritten;
         let mut columns = TableColumns::Whole;
         loop {
@@ -401,7 +400,7 @@ impl<'a> BracketReader<'a> {
             } else if matches!(columns, TableColumns::Whole) {
                 columns = self.columns(part)?;
             } else {
-                return Err(INVALID_BRACKETS.into());
+                return Err(INVALID_BRACKETS);
             }
             if !self.take(',') {
                 return Ok(TableBrackets { rows, columns });
@@ -411,7 +410,7 @@ impl<'a> BracketReader<'a> {
 
     /// What follows the `@` of `[@Amount]`, `[@[Net Amount]]`,
     /// `[@[Q1]:[Q4]]` or `[@]`.
-    fn this_row(&mut self) -> Result<TableBrackets<'a>, String> {
+    fn this_row(&mut self) -> Result<TableBrackets<'a>, &'static str> {
         self.skip_spaces();
         let columns = if self.rest.is_empty() {
             TableColumns::Whole
@@ -441,7 +440,7 @@ impl<'a> BracketReader<'a> {
 pub(crate) fn read_brackets(
     text: &str,
     spelling: TableSpelling,
-) -> Result<TableBrackets<'_>, String> {
+) -> Result<TableBrackets<'_>, &'static str> {
     let inner = text
         .strip_prefix('[')
         .and_then(|open| open.strip_suffix(']'))
@@ -485,41 +484,49 @@ pub(crate) fn read_brackets(
     })
 }
 
-fn finished<'a>(brackets: TableBrackets<'a>, rest: &str) -> Result<TableBrackets<'a>, String> {
+fn finished<'a>(
+    brackets: TableBrackets<'a>,
+    rest: &str,
+) -> Result<TableBrackets<'a>, &'static str> {
     if rest.is_empty() {
         Ok(brackets)
     } else {
-        Err(INVALID_BRACKETS.into())
+        Err(INVALID_BRACKETS)
     }
 }
 
 /// The column that `text` names in `spelling`, without its escapes.
-fn column_name(text: &str, spelling: TableSpelling) -> Result<Cow<'_, str>, String> {
+fn column_name(text: &str, spelling: TableSpelling) -> Result<Cow<'_, str>, &'static str> {
     if text.is_empty() {
-        return Err(EMPTY_COLUMN.into());
-    }
-    let is_reserved = |mark: char| {
-        matches!(mark, '[' | ']' | '#') || (mark == '@' && spelling == TableSpelling::Typed)
-    };
-    if !text.contains('\'') {
-        return if text.contains(is_reserved) {
-            Err(INVALID_ESCAPE.into())
-        } else {
-            Ok(Cow::Borrowed(text))
-        };
+        return Err(EMPTY_COLUMN);
     }
 
-    let mut name = String::with_capacity(text.len());
-    let mut characters = text.chars();
-    while let Some(character) = characters.next() {
-        if character == '\'' {
-            name.push(characters.next().ok_or(INVALID_ESCAPE)?);
-        } else if is_reserved(character) {
-            return Err(INVALID_ESCAPE.into());
-        } else {
-            name.push(character);
+    let is_mark = |byte: u8| {
+        matches!(byte, b'\'' | b'[' | b']' | b'#')
+            || (byte == b'@' && spelling == TableSpelling::Typed)
+    };
+    let mut name = String::new();
+    let mut rest = text;
+
+    while let Some(at) = rest.bytes().position(is_mark) {
+        let (before, marked) = rest.split_at(at);
+        let mut characters = marked.chars();
+
+        if characters.next() != Some('\'') {
+            return Err(INVALID_ESCAPE);
         }
+
+        name.push_str(before);
+        name.push(characters.next().ok_or(INVALID_ESCAPE)?);
+        rest = characters.as_str();
     }
+
+    // Every escape adds a character to `name`.
+    if name.is_empty() {
+        return Ok(Cow::Borrowed(text));
+    }
+
+    name.push_str(rest);
     Ok(Cow::Owned(name))
 }
 

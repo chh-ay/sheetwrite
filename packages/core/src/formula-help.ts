@@ -28,6 +28,7 @@ import { sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { FormulaPreview, FormulaPreviewValue } from "./store/formula-preview-result.js";
 import { checkStylePart } from "./style-parts.js";
+import { tableColumnText } from "./table-column-text.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
@@ -247,6 +248,49 @@ function misspelled_names(
     };
     fixes.set(diagnostic, { label: `Did you mean ${near}?`, ...token, insert: near });
   }
+  return fixes;
+}
+
+/**
+ * Columns that a table reference names exactly, but without the `'` that
+ * Excel wants before some characters, so that it reads another column or
+ * none. Each is a diagnostic with the fix that spells the column right.
+ */
+function unescaped_columns(
+  text: string,
+  analysis: FormulaAnalysis,
+  names: FormulaNames,
+): Map<FormulaDiagnostic, FormulaFix> {
+  const fixes = new Map<FormulaDiagnostic, FormulaFix>();
+
+  analysis.tokens.forEach((token, index) => {
+    if (text.charAt(token.from) !== "[" || text.charAt(token.to - 1) !== "]") return;
+
+    const before = analysis.tokens[index - 1];
+    const table_name =
+      before?.to === token.from ? text.slice(before.from, before.to) : names.cellTable;
+    const table_key = table_name?.toUpperCase();
+    const table = names.tables.find(({ name }) => name.toUpperCase() === table_key);
+
+    const written = text.slice(token.from + 1, token.to - 1);
+    const reads_row = written.startsWith("@");
+    const column_key = (reads_row ? written.slice(1) : written).toUpperCase();
+    const column = table?.columns.find((name) => name.toUpperCase() === column_key);
+    // After `@`, a `:` joins two columns unless the name has its own brackets.
+    const needs_escape = reads_row ? /['[\]#@:]/ : /['[\]#@]/;
+    if (column === undefined || !needs_escape.test(column)) return;
+
+    const spelled = tableColumnText(column);
+    const insert = reads_row ? `[@[${spelled}]]` : `[${spelled}]`;
+    const diagnostic: FormulaDiagnostic = {
+      from: token.from,
+      to: token.to,
+      message: `Write the column ${column} as ${insert}.`,
+      incomplete: false,
+    };
+    fixes.set(diagnostic, { label: `Write ${insert}`, from: token.from, to: token.to, insert });
+  });
+
   return fixes;
 }
 
@@ -481,9 +525,13 @@ export class FormulaHelp {
     const cursor = field.selectionStart ?? text.length;
     const analysis = analyzeFormula(text, cursor, this.functions, this.names);
     this.analysis = analysis;
-    const name_fixes = misspelled_names(text, analysis, this.names);
+    const name_fixes = new Map([
+      ...unescaped_columns(text, analysis, this.names),
+      ...misspelled_names(text, analysis, this.names),
+    ]);
+    // At the same place, a name with a fix comes before the plain syntax error.
     const diagnostics = shown_diagnostics(
-      [...analysis.diagnostics, ...name_fixes.keys()].sort((left, right) => left.from - right.from),
+      [...name_fixes.keys(), ...analysis.diagnostics].sort((left, right) => left.from - right.from),
       cursor,
       text.length,
     );
