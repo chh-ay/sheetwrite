@@ -1293,10 +1293,7 @@ export class DocumentController {
     };
   }
 
-  private snapshot_external_formulas(
-    removed_sheet: SheetId,
-    cells: HistoryCells,
-  ): DocumentOp[] {
+  private snapshot_external_formulas(removed_sheet: SheetId, cells: HistoryCells): DocumentOp[] {
     const { store } = this.options;
     const engine = storeEngine(store);
     const patches: DocumentOp[] = [];
