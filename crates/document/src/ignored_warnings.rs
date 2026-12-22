@@ -36,21 +36,18 @@ impl IgnoredWarnings {
         WarningRule::from_word(self.id.as_str())
     }
 
-    /// `None` when the warnings of `written` cells were not ignored. A cell with
-    /// new content is checked again.
-    pub(crate) fn after_writing(&self, written: &[Area]) -> Option<Option<Self>> {
-        let is_touched = self
-            .areas
-            .as_slice()
-            .iter()
-            .any(|area| written.iter().any(|cells| cells.intersects(*area)));
+    pub(crate) fn touches(&self, cells: Area) -> bool {
+        let areas = self.areas.as_slice();
+        areas.iter().any(|area| area.intersects(cells))
+    }
 
-        is_touched.then(|| {
-            let rest = written
-                .iter()
-                .try_fold(self.areas.clone(), |areas, cells| areas.without(*cells));
-            rest.map(|areas| self.with_areas(areas))
-        })
+    /// A cell with new content is checked again. `None` when no cell is left.
+    pub(crate) fn after_writing(&self, written: &[Area]) -> Option<Self> {
+        written
+            .iter()
+            .filter(|cells| self.touches(**cells))
+            .try_fold(self.areas.clone(), |left, cells| left.without(*cells))
+            .map(|left| self.with_areas(left))
     }
 
     fn with_areas(&self, areas: Areas) -> Self {

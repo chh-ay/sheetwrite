@@ -48,10 +48,14 @@ fn ignored(document: &Document) -> Vec<Area> {
     let scope = ObjectScope::Sheet(sheet_id());
     let objects = document.objects().iter(&scope, ObjectType::IgnoredWarnings);
     objects
-        .flat_map(|object| match object {
-            DocumentObject::IgnoredWarnings(warnings) => warnings.areas.as_slice().to_vec(),
-            _ => Vec::new(),
+        .filter_map(|object| {
+            let DocumentObject::IgnoredWarnings(warnings) = object else {
+                return None;
+            };
+
+            Some(warnings.areas.as_slice().to_vec())
         })
+        .flatten()
         .collect()
 }
 

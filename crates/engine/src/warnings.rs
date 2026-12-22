@@ -47,7 +47,7 @@ impl Warning {
         1 << self.number()
     }
 
-    fn is_ignored_at(self, (row, column): CellKey, ignored: &[(WarningRule, &[Area])]) -> bool {
+    fn is_ignored_at(self, (row, column): CellKey, ignored: &[(WarningRule, Area)]) -> bool {
         let rule = match self {
             Self::ErrorValue => WarningRule::ErrorValue,
             Self::ShortYear => WarningRule::ShortYear,
@@ -59,9 +59,7 @@ impl Warning {
 
         ignored
             .iter()
-            .filter(|(ignored_rule, _)| *ignored_rule == rule)
-            .flat_map(|(_, areas)| areas.iter())
-            .any(|area| holds(*area, row, column))
+            .any(|(ignored_rule, area)| *ignored_rule == rule && holds(*area, row, column))
     }
 }
 

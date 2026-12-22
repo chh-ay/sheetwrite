@@ -272,8 +272,8 @@ impl WorkbookObjects {
         self.last_move = LastMove::Moved(objects);
     }
 
-    /// The warnings that the user ignores on a sheet, by rule.
-    pub(crate) fn ignored_warnings(&self, sheet: SheetHandle) -> Vec<(WarningRule, &[Area])> {
+    /// The areas of a sheet where the user ignores the warnings of a rule.
+    pub(crate) fn ignored_warnings(&self, sheet: SheetHandle) -> Vec<(WarningRule, Area)> {
         let Some(id) = self.sheet_id(sheet) else {
             return Vec::new();
         };
@@ -287,8 +287,16 @@ impl WorkbookObjects {
                     return None;
                 };
 
-                Some((ignored.rule()?, ignored.areas.as_slice()))
+                let rule = ignored.rule()?;
+                Some(
+                    ignored
+                        .areas
+                        .as_slice()
+                        .iter()
+                        .map(move |area| (rule, *area)),
+                )
             })
+            .flatten()
             .collect()
     }
 

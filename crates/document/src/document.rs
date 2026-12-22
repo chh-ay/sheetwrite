@@ -120,7 +120,11 @@ impl Document {
                     return None;
                 };
 
-                let after = ignored.after_writing(written)?;
+                if !written.iter().any(|cells| ignored.touches(*cells)) {
+                    return None;
+                }
+
+                let after = ignored.after_writing(written);
                 let key = ObjectKey::of(object, &scope);
                 Some((key, after.map(DocumentObject::IgnoredWarnings)))
             });
