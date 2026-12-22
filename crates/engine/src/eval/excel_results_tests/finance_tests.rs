@@ -287,7 +287,6 @@ fn finance_functions() {
 /// Long lives, recorded in Excel 16.0.20625, to the last digit up to a
 /// million periods. The last two lives are longer than Excel runs in a
 /// reasonable time: their whole depreciation is the cost less the salvage.
-#[cfg(feature = "analysis")]
 #[test]
 fn depreciation_over_long_lives() {
     assert_results(&[

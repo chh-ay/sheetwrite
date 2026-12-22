@@ -79,14 +79,12 @@ fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
 }
 
 /// The largest whole exponent that [`excel_power_of`] multiplies out.
-#[cfg(feature = "analysis")]
 const LARGEST_MULTIPLIED_EXPONENT: f64 = i32::MAX as f64;
 
 /// `base` to `exponent`, for a positive base and an exponent of at least 0,
 /// with the bits of Excel's depreciation functions: a whole exponent is
 /// multiplied out by repeated squaring, and any other goes through the
 /// logarithm (verified in Excel 16.0.20625).
-#[cfg(feature = "analysis")]
 pub(super) fn excel_power_of(base: f64, exponent: f64) -> f64 {
     if exponent.fract() != 0.0 || exponent > LARGEST_MULTIPLIED_EXPONENT {
         return (exponent * base.ln()).exp();
