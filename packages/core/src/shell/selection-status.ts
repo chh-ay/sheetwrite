@@ -9,7 +9,7 @@
 import { colToA1 } from "../a1.js";
 import { h } from "../dom.js";
 import { iconNode } from "../icons/resolve.js";
-import { formatNumber } from "../number-format.js";
+import { formatNumber } from "../number-texts.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
 import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -124,11 +124,15 @@ function circular_mark(cell_a1: string): HTMLElement {
 
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
 function describe_history_step(event: GridEvents["history-step"]): string {
-  const { direction, step, range, shortened } = event;
+  const { direction, step, range, shortened, spared } = event;
   const name = `${direction === "undo" ? "Undo" : "Redo"}: ${step}`;
+  if (!range && spared > 0) return `${name} skipped, because someone else has changed its cells`;
   if (!range && shortened) return `${name} skipped, because someone else deleted its cells`;
+
   const place = range ? ` in ${range_a1(range)}` : "";
-  return `${name}${place}${shortened ? ", without the cells someone else deleted" : ""}`;
+  const cells = spared === 1 ? "1 cell" : `${spared} cells`;
+  const except = spared > 0 ? `, except ${cells} someone else has changed since` : "";
+  return `${name}${place}${shortened ? ", without the cells someone else deleted" : ""}${except}`;
 }
 
 /**
@@ -277,17 +281,20 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     // the host, where the strip reads it too. For the circular reference,
     // which drops the line's padding, it counts the row's gap before the
     // line too, so the glyph stays inside the row's own padding.
+    const style = getComputedStyle(output);
+    const is_right_to_left = style.direction === "rtl";
+    /** How far `element` ends from the line's start, whichever side the text starts on. */
+    const end_of = (element: Element): number => {
+      const box = element.getBoundingClientRect();
+      const line = output.getBoundingClientRect();
+      return is_right_to_left ? line.right - box.left : box.right - line.left;
+    };
     let least = 0;
     if (!(is_narrow && current_mode === "ready" && !mark)) {
       const end = mark?.firstElementChild ?? mode;
-      const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
+      const end_padding = Number.parseFloat(style.paddingInlineEnd) || 0;
       const row_gap = mark ? Number.parseFloat(getComputedStyle(host).columnGap) || 0 : 0;
-      least = Math.ceil(
-        end.getBoundingClientRect().right -
-          output.getBoundingClientRect().left +
-          end_padding +
-          row_gap,
-      );
+      least = Math.ceil(end_of(end) + end_padding + row_gap);
     }
     host.style.setProperty(STATUS_LEAST_WIDTH, `${least}px`);
     // The cell gives way before the active sheet tab's name: where the strip
@@ -296,7 +303,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     const mark_cell = mark?.lastElementChild;
     if (
       mark_cell instanceof HTMLElement &&
-      mark_cell.getBoundingClientRect().right > output.getBoundingClientRect().right
+      end_of(mark_cell) > output.getBoundingClientRect().width
     ) {
       mark_cell.hidden = true;
     }

@@ -136,6 +136,57 @@ function fill_drag(
   scroller.dispatchEvent(pointer("pointerup", cell_point(to_row, to_col, workbook)));
 }
 
+describe("presses on the headers", () => {
+  const { headerHeight: header, rowHeaderWidth: gutter, rowHeight: row_height } = DEFAULT_THEME;
+  const tap = (scroller: HTMLElement, client_x: number, client_y: number): void => {
+    for (const type of ["pointerdown", "pointerup"])
+      scroller.dispatchEvent(
+        pointer(type, { clientX: client_x, clientY: client_y, pointerType: "touch" }),
+      );
+  };
+
+  it("a tap on the edge between two headers selects one and resizes nothing", () => {
+    const { grid, scroller, workbook } = make_grid();
+    const width = workbook.sheets[0]?.columns[0]?.width ?? 0;
+
+    tap(scroller, gutter / 2, header + 3 * row_height + 2);
+    expect(grid.getSelection()).toMatchObject({ kind: "row", row: 3 });
+    tap(scroller, gutter + width - 2, header / 2);
+    expect(grid.getSelection()).toMatchObject({ kind: "column", col: 0 });
+
+    expect(grid.getCommandState("undo").disabled).toBe(true);
+  });
+
+  it("a finger that drags the edge between two headers still resizes", () => {
+    const { scroller, workbook } = make_grid();
+    const width = workbook.sheets[0]?.columns[0]?.width ?? 0;
+    const at = (client_x: number) => ({
+      clientX: client_x,
+      clientY: header / 2,
+      pointerType: "touch",
+    });
+
+    scroller.dispatchEvent(pointer("pointerdown", at(gutter + width)));
+    scroller.dispatchEvent(pointer("pointermove", at(gutter + width + 15)));
+    scroller.dispatchEvent(pointer("pointermove", at(gutter + width + 40)));
+    scroller.dispatchEvent(pointer("pointerup", at(gutter + width + 40)));
+
+    expect(workbook.sheets[0]?.columns[0]?.width).toBe(width + 40);
+  });
+
+  it("a double-click on a row number opens no cell", () => {
+    const { host, scroller } = make_grid();
+    scroller.dispatchEvent(
+      new MouseEvent("dblclick", {
+        clientX: gutter / 2,
+        clientY: header + 2.5 * row_height,
+        bubbles: true,
+      }),
+    );
+    expect(host.querySelectorAll(".sheetwrite-editor:not([hidden])").length).toBe(0);
+  });
+});
+
 describe("pointer input: mouse parity", () => {
   it("keeps a date column's serial when its editor commits unchanged", () => {
     const { grid, store, host } = make_grid(10, undefined, ({ sheets }) => {
@@ -777,7 +828,7 @@ describe("pointer input: drag lifecycle", () => {
         if (termination === "protection") {
           grid.setProtectedRange({
             id: "deny-resize",
-            range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 9, col: 2 } },
+            ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 9, col: 2 } }],
           });
           grid.setProtectionResolver(() => "deny");
         }

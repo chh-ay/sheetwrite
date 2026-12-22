@@ -12,7 +12,8 @@ use crate::calc::{
     translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, write_table_ref,
     AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
 };
-use crate::cell_move::{area_at, area_between, shifted_cells, BlockAt, CellMove, Fate};
+use crate::cell_area::{area_at, area_between};
+use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
@@ -22,6 +23,7 @@ use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
 pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {
     rewrite_references(source, &mut |reference, _| {
         translate_relative_refs(reference, i64::from(row_delta), i64::from(col_delta));
+        WrittenSheet::AsBefore
     })
 }
 
@@ -34,6 +36,8 @@ pub(crate) fn sort_formula(source: &str, row_delta: i32) -> String {
         if on_sheet == OnSheet::OfFormula {
             translate_relative_refs(reference, i64::from(row_delta), 0);
         }
+
+        WrittenSheet::AsBefore
     })
 }
 
@@ -96,6 +100,8 @@ pub fn formula_after_edit(
                 follow_shift(reference, shift);
             }
         }
+
+        WrittenSheet::AsBefore
     })
 }
 
@@ -119,7 +125,7 @@ fn shifts_from(mut numbers: &[u32]) -> Option<Vec<Shift>> {
 }
 
 /// One edit of [`shifts_from`]; `None` for lines or cells that can't exist.
-fn shift_from(edit: &[u32]) -> Option<Shift> {
+pub(crate) fn shift_from(edit: &[u32]) -> Option<Shift> {
     match *edit {
         [kind @ 0..=5, first, count, ref landing @ ..] => {
             let axis = if kind < 3 { Axis::Row } else { Axis::Column };
@@ -452,7 +458,7 @@ const fn corners(ast: &Ast) -> Option<[u32; 4]> {
 
 /// The sheet that a reference in a formula's text is on.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OnSheet<'a> {
+pub(crate) enum OnSheet<'a> {
     /// No sheet is written: the sheet of the formula.
     OfFormula,
     Named(&'a str),
@@ -478,14 +484,22 @@ fn sheet_of<'a>(reference: &Reference, lexemes: &'a [Lexeme<'_>]) -> OnSheet<'a>
     }
 }
 
+/// The sheet name that a rewritten reference gets.
+pub(crate) enum WrittenSheet {
+    AsBefore,
+    /// None: the sheet of the formula.
+    OfFormula,
+    Named(String),
+}
+
 /// What a caller of [`rewrite_references`] does to one reference. `dyn`, so one
 /// copy of the function serves every caller.
-type ReferenceRewrite<'a> = dyn FnMut(&mut Ast, OnSheet<'_>) + 'a;
+type ReferenceRewrite<'a> = dyn FnMut(&mut Ast, OnSheet<'_>) -> WrittenSheet + 'a;
 
 /// Rewrite each reference through `rewrite` and replace the text of the
 /// ones that change. A source that does not lex is not a formula the engine
 /// accepts, so it is returned unchanged.
-fn rewrite_references(source: &str, rewrite: &mut ReferenceRewrite<'_>) -> String {
+pub(crate) fn rewrite_references(source: &str, rewrite: &mut ReferenceRewrite<'_>) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };
@@ -497,20 +511,29 @@ fn rewrite_references(source: &str, rewrite: &mut ReferenceRewrite<'_>) -> Strin
             continue;
         };
         let mut rewritten = original.clone();
-        rewrite(&mut rewritten, sheet_of(&reference, &lexemes));
-        if rewritten == *original {
+        let sheet = rewrite(&mut rewritten, sheet_of(&reference, &lexemes));
+        if rewritten == *original && matches!(sheet, WrittenSheet::AsBefore) {
             continue;
         }
 
         // A deleted reference loses its sheet name and spill suffix too:
         // `Sheet2!A1#` becomes `#REF!`, which is how the engine writes it.
-        let replaced_from = if is_deleted(&rewritten) {
-            rewritten = Ast::InvalidRef;
+        let is_gone = is_deleted(&rewritten);
+        let replaced_from = if is_gone || !matches!(sheet, WrittenSheet::AsBefore) {
             reference.start
         } else {
             reference.coordinates_start
         };
         out.push_str(&source[copied..replaced_from]);
+        if is_gone {
+            rewritten = Ast::InvalidRef;
+        }
+
+        if let (false, WrittenSheet::Named(name)) = (is_gone, &sheet) {
+            write_sheet_name(name, sheet_name_needs_quotes(name), &mut out);
+            out.push('!');
+        }
+
         write_ast(&rewritten, &mut out);
         copied = reference.end;
     }

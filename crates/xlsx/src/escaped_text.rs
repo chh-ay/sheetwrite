@@ -1,5 +1,9 @@
 //! `_x000D_`: how the format spells a character that XML cannot hold, one UTF-16 unit each.
 
+use std::fmt::Write;
+
+use crate::xml::text::push_escaped;
+
 const ESCAPE_BYTES: usize = 7;
 const UNDERSCORE: u16 = 0x5F;
 
@@ -9,6 +13,41 @@ pub(crate) fn decode_escapes(text: &mut String, start: usize) {
     if text.as_bytes()[start..].windows(2).any(may_start) {
         let source = text.split_off(start);
         push_decoded(text, &source);
+    }
+}
+
+/// Appends the text of a cell to XML so that [`decode_escapes`] gives it back, also the characters
+/// that XML cannot hold.
+pub(crate) fn push_cell_text(xml: &mut String, text: &str) {
+    let mut plain_start = 0;
+    // The underscore that ends a text such as `_x000D_` can't start another one.
+    let mut literal_end = 0;
+    for (index, character) in text.char_indices() {
+        let is_forbidden = matches!(character, '\0'..'\t' | '\u{b}'..' ' | '\u{fffe}' | '\u{ffff}');
+        let looks_escaped =
+            character == '_' && index >= literal_end && escaped_unit(&text[index..]).is_some();
+        if looks_escaped {
+            literal_end = index + ESCAPE_BYTES;
+        }
+
+        if is_forbidden || looks_escaped {
+            push_escaped(xml, &text[plain_start..index]);
+            let _infallible = write!(xml, "_x{:04X}_", u32::from(character));
+            plain_start = index + character.len_utf8();
+        }
+    }
+
+    push_escaped(xml, &text[plain_start..]);
+}
+
+/// As [`push_cell_text`], for an attribute, where XML takes a tab or a line end for a space.
+pub(crate) fn push_attribute_text(xml: &mut String, text: &str) {
+    for part in text.split_inclusive(['\t', '\n']) {
+        let plain = part.trim_end_matches(['\t', '\n']);
+        push_cell_text(xml, plain);
+        if let Some(space) = part[plain.len()..].chars().next() {
+            let _infallible = write!(xml, "_x{:04X}_", u32::from(space));
+        }
     }
 }
 

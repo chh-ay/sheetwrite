@@ -178,7 +178,7 @@ function snapshot_hyperlinks(
   const native_hyperlinks = reconcileHyperlinks(
     source.hyperlinks.flatMap((link, link_index): CellHyperlink[] => {
       let target: CellHyperlink["target"] | null;
-      if (link.target.kind === "external") {
+      if (link.target.kind !== "internal") {
         target = structuredClone(link.target);
       } else {
         const internal = link.target;
@@ -201,7 +201,7 @@ function snapshot_hyperlinks(
       return [
         {
           id: `xlsx-hyperlink-${order + 1}-${link_index + 1}`,
-          range: { sheet: id, ...structuredClone(link.range) },
+          ranges: [{ sheet: id, ...structuredClone(link.range) }],
           target,
           ...(link.display !== undefined ? { display: link.display } : {}),
         },

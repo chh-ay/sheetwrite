@@ -21,17 +21,12 @@ const without_sheet =
     getEngine().removeFormulaSheet(formula, name);
 
 /**
- * Drop what `owner` holds about the removed sheet: a hyperlink into it goes,
- * and a reference to it in a formula of a conditional format or a data
- * validation rule becomes `#REF!`. Returns whether a conditional format
- * changed: the engine holds those rules parsed, so the caller sends them
- * again.
+ * A reference to the removed sheet in a formula of a conditional format or a
+ * data validation rule of `owner` becomes `#REF!`. Returns whether a
+ * conditional format changed: the engine holds those rules parsed, so the
+ * caller sends them again.
  */
 export function forgetRemovedSheet(owner: Sheet, removed: RemovedSheet): boolean {
-  owner.hyperlinks = owner.hyperlinks?.filter(
-    (hyperlink) =>
-      hyperlink.target.kind !== "internal" || hyperlink.target.range.sheet !== removed.id,
-  );
   return rewriteRuleFormulas(owner, without_sheet(removed.name));
 }
 

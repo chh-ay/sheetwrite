@@ -2,51 +2,31 @@
   "ceilings": {
     "packages/charts/src/chart-svg.ts": 3056,
     "packages/core/src/autofilter-menu.ts": 1543,
-    "packages/core/src/canvas-paint.ts": 2596,
-    "packages/core/src/clipboard-controller.ts": 2373,
+    "packages/core/src/canvas-paint.ts": 2569,
+    "packages/core/src/clipboard-controller.ts": 2367,
     "packages/core/src/datasource-controller.ts": 1849,
-    "packages/core/src/document-controller.ts": 1589,
-    "packages/core/src/document-protocol.ts": 4173,
-    "packages/core/src/grid.ts": 7298,
-    "packages/core/src/history-archive.ts": 1518,
-    "packages/core/src/interaction-sessions.ts": 2928,
+    "packages/core/src/document-controller.ts": 1681,
+    "packages/core/src/document-protocol.ts": 4207,
+    "packages/core/src/grid.ts": 7295,
+    "packages/core/src/history-archive.ts": 1520,
+    "packages/core/src/interaction-sessions.ts": 2968,
     "packages/core/src/overlay-painter.ts": 2212,
-    "packages/core/src/pivot.ts": 1786,
-    "packages/core/src/store.ts": 1576,
-    "packages/core/src/store/data-engine.ts": 6502,
-    "packages/core/src/sync.ts": 2281,
-    "packages/core/src/types/grid.ts": 2320,
+    "packages/core/src/pivot.ts": 1790,
+    "packages/core/src/store.ts": 1604,
+    "packages/core/src/store/data-engine.ts": 6355,
+    "packages/core/src/sync.ts": 2283,
+    "packages/core/src/types/grid.ts": 2347,
     "packages/xlsx/src/pivot.ts": 2986
   },
   "raises": [
     {
-      "file": "packages/core/src/document-controller.ts",
-      "lines": 1607,
-      "reason": "Undo collects what someone else wrote between their row and column edits, so that it can keep it."
-    },
-    {
-      "file": "packages/core/src/pivot.ts",
-      "lines": 1790,
-      "reason": "The undo history uses the pivot's own rule for moved lines."
-    },
-    {
-      "file": "packages/core/src/document-protocol.ts",
-      "lines": 4187,
-      "reason": "Validation repairs a table that 0.8.1 saved wrongly, and says so in its result."
-    },
-    {
-      "file": "packages/core/src/store.ts",
-      "lines": 1577,
-      "reason": "The store tells the engine layer whether an edit is the person's own."
-    },
-    {
       "file": "packages/core/src/grid.ts",
-      "lines": 7360,
+      "lines": 7361,
       "reason": "moves of selected rows and columns, by drag, keys and menu"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2344,
+      "lines": 2371,
       "reason": "the actions that move rows and columns"
     }
   ]

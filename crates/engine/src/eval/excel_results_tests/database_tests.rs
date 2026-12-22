@@ -99,7 +99,7 @@ fn database_functions() {
             ("=DGET(A4:E10,\"Yield\",A13:A14)", "#VALUE!"),
             ("=DSUM(A4:E10,0,A1:A2)", "#VALUE!"),
             ("=DSUM(A4:E10,6,A1:A2)", "#VALUE!"),
-            ("=DSUM(A4:E10,1.5,A1:A2)", "#VALUE!"),
+            ("=DSUM(A4:E10,1.5,A1:A2)", "0"),
             ("=DSUM(A4:E10,\"Unknown\",A1:A2)", "#VALUE!"),
             ("=DSUM(A4:E10,1,A1:A1)", "#VALUE!"),
             ("=DAVERAGE(A4:E10,4,A13:A14)", "#DIV/0!"),

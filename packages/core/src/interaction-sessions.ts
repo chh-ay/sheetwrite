@@ -36,7 +36,11 @@ import { focusOutside } from "./focus-exit.js";
 import { storeFunctions } from "./functions/function-list.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
-import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
+import {
+  FILL_HANDLE_HIT_RADIUS,
+  FILL_HANDLE_TOUCH_HIT_RADIUS,
+  TAP_SLOP,
+} from "./grid-constants.js";
 import { isMac, type Keymap } from "./keymap.js";
 import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
@@ -85,8 +89,6 @@ const MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR;
 /** The formats Excel gives a date or time entered with Ctrl+; or Ctrl+Shift+; (en-US). */
 const SHORT_DATE_FORMAT = "m/d/yyyy";
 const SHORT_TIME_FORMAT = "h:mm AM/PM";
-/** Finger travel, in CSS pixels, that still makes a tap rather than a scroll. */
-const TAP_SLOP = 10;
 /** AutoComplete's code, loaded by the first edit or list; a failed load is retried by the next. */
 const autocomplete_module = lazyModule(() => import("./autocomplete.js"));
 const MODIFIER_KEYS: Readonly<Record<string, true>> = {
@@ -1617,56 +1619,22 @@ export class InteractionSessions {
       const resize = this.resize_at(e);
       if (resize) {
         e.preventDefault();
-        if (resize.kind === "col") this.start_column_resize(e, resize.index, e.clientX);
-        else this.start_row_resize(e, resize.index, e.clientY);
+        const start = (): void => {
+          if (resize.kind === "col") this.start_column_resize(e, resize.index, e.clientX);
+          else this.start_row_resize(e, resize.index, e.clientY);
+        };
+        // A finger can't aim beside the edge, so a tap there still selects.
+        if (is_touch) this.drag_or_tap(e, start, () => this.press_header(e));
+        else start();
         return;
       }
     }
 
-    const additive = e.ctrlKey || e.metaKey;
-    const theme = this.deps.theme();
-    const py = e.clientY - viewport_rect.top;
+    if (this.press_header(e)) return;
 
-    // Column letters select columns and row numbers select rows; Shift
-    // extends, Ctrl/Cmd adds, and a drag across the headers extends, as in Excel.
+    const additive = e.ctrlKey || e.metaKey;
     const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
-    if (this.deps.rowSelection()?.pointerDown(e, px, py, is_touch)) return;
-    const column_header = py < theme.headerHeight;
-    const row_header = !column_header && px < theme.rowHeaderWidth;
-    if (column_header || row_header) {
-      const header_at = (ev: PointerEvent): number => {
-        const rect = this.deps.viewportEl.getBoundingClientRect();
-        if (column_header) {
-          return this.deps.colAtX(
-            this.deps.contentXAt(this.deps.geometry.viewportX(ev.clientX, rect)),
-          );
-        }
-        const row = this.deps.rowAtOffset(Math.max(0, this.deps.contentYAt(ev.clientY - rect.top)));
-        return row < this.deps.rowCount() ? row : -1;
-      };
-      const extend_to = (index: number): void => {
-        if (column_header) this.deps.selection().extendTo(0, index);
-        else this.deps.selection().extendTo(index, this.deps.firstCol());
-      };
-      const index = header_at(e);
-      if (index === -1) return;
-      const selection = this.deps.selection();
-      if (e.shiftKey) extend_to(index);
-      else if (column_header) selection.selectColumn(index, additive);
-      else selection.selectRow(index, additive);
-      this.deps.emitSelection();
-      this.deps.scheduleRender();
-      if (is_touch) return;
-      const move = (ev: PointerEvent): void => {
-        const reached = header_at(ev);
-        if (reached === -1) return;
-        extend_to(reached);
-        this.deps.emitSelection();
-        this.deps.scheduleRender();
-      };
-      this.attach_drag(e, move, () => this.detach_drag());
-      return;
-    }
+    const py = e.clientY - viewport_rect.top;
 
     // The dropdown arrow beside a selected list cell opens its list, or
     // closes it while it is open, as in Excel.
@@ -1767,6 +1735,73 @@ export class InteractionSessions {
   };
 
   /**
+   * A press on the headers; false when `e` is over the cells. Column letters
+   * select columns and row numbers select rows; Shift extends, Ctrl/Cmd adds,
+   * and a drag across the headers extends, as in Excel.
+   */
+  private press_header(e: PointerEvent): boolean {
+    const is_touch = e.pointerType === "touch";
+    const theme = this.deps.theme();
+    const viewport_rect = this.deps.viewportEl.getBoundingClientRect();
+    const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
+    const py = e.clientY - viewport_rect.top;
+    if (this.deps.rowSelection()?.pointerDown(e, px, py, is_touch)) return true;
+
+    const column_header = py < theme.headerHeight;
+    if (!column_header && px >= theme.rowHeaderWidth) return false;
+
+    const header_at = (ev: PointerEvent): number => {
+      const rect = this.deps.viewportEl.getBoundingClientRect();
+      if (column_header) {
+        return this.deps.colAtX(
+          this.deps.contentXAt(this.deps.geometry.viewportX(ev.clientX, rect)),
+        );
+      }
+
+      const row = this.deps.rowAtOffset(Math.max(0, this.deps.contentYAt(ev.clientY - rect.top)));
+      return row < this.deps.rowCount() ? row : -1;
+    };
+    const extend_to = (index: number): void => {
+      if (column_header) this.deps.selection().extendTo(0, index);
+      else this.deps.selection().extendTo(index, this.deps.firstCol());
+    };
+
+    const index = header_at(e);
+    if (index === -1) return true;
+
+    const selection = this.deps.selection();
+    const additive = e.ctrlKey || e.metaKey;
+    if (e.shiftKey) extend_to(index);
+    else if (column_header) selection.selectColumn(index, additive);
+    else selection.selectRow(index, additive);
+    this.deps.emitSelection();
+    this.deps.scheduleRender();
+    if (is_touch) return true;
+
+    const move = (ev: PointerEvent): void => {
+      const reached = header_at(ev);
+      if (reached === -1) return;
+      extend_to(reached);
+      this.deps.emitSelection();
+      this.deps.scheduleRender();
+    };
+    this.attach_drag(e, move, () => this.detach_drag());
+    return true;
+  }
+
+  /** Start `drag` once the finger has moved further than a tap does; run `tap` when it lifts before that. */
+  private drag_or_tap(e: PointerEvent, drag: () => void, tap: () => void): void {
+    const move = (ev: PointerEvent): void => {
+      if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > TAP_SLOP) drag();
+    };
+    const up = (): void => {
+      this.detach_drag();
+      tap();
+    };
+    this.attach_drag(e, move, up);
+  }
+
+  /**
    * Note a finger's press on `cell` for the tap menu. True when it is a tap
    * on the active cell, which keeps the selection, a range included, and
    * opens the action bar by it once the tap ends.
@@ -1846,7 +1881,12 @@ export class InteractionSessions {
       this.fill_to_adjacent_data();
       return;
     }
-    const cell = this.cellAtPointer(e.clientX, e.clientY);
+
+    // A row number holds no cell to edit; a drag that leaves the cells there still reaches column A's.
+    const viewport_rect = this.deps.viewportEl.getBoundingClientRect();
+    const px = this.deps.geometry.viewportX(e.clientX, viewport_rect);
+    const cell =
+      px < this.deps.theme().rowHeaderWidth ? null : this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
     // A pivot's output is read-only: a double-click shows a value's details
     // or a field's settings, as in Excel, and never opens the editor.

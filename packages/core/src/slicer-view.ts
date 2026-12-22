@@ -13,7 +13,7 @@ import {
 import { dateToSerial, serialToDate } from "./date-serial.js";
 import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
-import { formatNumber } from "./number-format.js";
+import { formatNumber } from "./number-texts.js";
 import { scalarLabel } from "./panels/pivot-model.js";
 import { markScrollEnds } from "./scroll-ends.js";
 import { applySlicerStyle } from "./slicer-style.js";

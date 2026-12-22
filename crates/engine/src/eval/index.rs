@@ -10,7 +10,7 @@
 
 use std::ops::Range;
 
-use crate::calc::Ast;
+use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
@@ -18,9 +18,9 @@ use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 use super::areas::IndexArea;
 use super::argument::Reference;
 use super::array::static_integer;
-use super::lookup::{integer_arg, positive_index};
+use super::lookup::position_arg;
 use super::matrix::{optional_ast, EvalMatrix};
-use super::range_view::{ArrayView, RangeView, ValueRows};
+use super::range_view::{ArrayView, RangeView};
 use super::{EvalAt, EvalPass};
 
 const ROW_ARG: usize = 1;
@@ -44,7 +44,42 @@ pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
         matches!(position, Some(Ast::Missing)) || static_integer(position) == Some(0)
     };
 
-    is_whole(arguments.get(ROW_ARG)) || is_whole(col_arg(arguments))
+    is_whole(arguments.get(ROW_ARG))
+        || is_whole(col_arg(arguments))
+        || matches!(arguments, [area, _] if is_computed_table(area))
+}
+
+/// Whether `area` is no reference and is known to have several rows and
+/// columns. One position then selects a whole row: `INDEX({1,2;3,4},2)` is
+/// {3,4}, while of a reference it is `#REF!`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "any other expression may be a reference or one line"
+)]
+fn is_computed_table(area: &Ast) -> bool {
+    match area {
+        Ast::Array(table) => table.rows() > 1 && table.columns() > 1,
+        Ast::Bin(..)
+        | Ast::Cmp(..)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
+        | Ast::Chain(..) => area.any_child(&mut is_table),
+        Ast::Func(Func::Sort | Func::Filter | Func::Unique, arguments, _) => {
+            arguments.first().is_some_and(is_table)
+        }
+        _ => false,
+    }
+}
+
+fn is_table(area: &Ast) -> bool {
+    if let Ast::Range(row_start, col_start, row_end, col_end, _)
+    | Ast::AbsRange(_, row_start, col_start, row_end, col_end, _) = area
+    {
+        row_start != row_end && col_start != col_end
+    } else {
+        is_computed_table(area)
+    }
 }
 
 /// The rows and columns of an area that INDEX selects.
@@ -81,7 +116,12 @@ impl IndexTarget<'_> {
 /// A non-negative position argument; zero means the whole axis.
 #[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
-    usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
+    usize::try_from(position_arg(value)?).map_err(|_| FormulaError::Value)
+}
+
+/// The area number, from 1, as an index from 0.
+pub(super) fn area_index(value: &Value) -> Result<usize, FormulaError> {
+    position(value)?.checked_sub(1).ok_or(FormulaError::Value)
 }
 
 impl CellStore {
@@ -91,7 +131,8 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<IndexArea<'a>> {
-        if !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
+        let has_area = !matches!(arguments.first(), None | Some(Ast::Missing));
+        if !has_area || !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
 
@@ -110,9 +151,9 @@ impl CellStore {
         let EvalAt { sheet, depth } = at;
         let matrix = match indexed {
             IndexArea::Range(range) => ArrayView::Range(RangeView::new(self, range, depth + 1)?),
-            IndexArea::Expression(area) => ArrayView::Rows(ValueRows::matrix(
-                self.eval_matrix_arg(area, sheet, pass, depth + 1)?,
-            )),
+            IndexArea::Expression(area) => {
+                ArrayView::Rows(self.eval_rows_arg(area, sheet, pass, depth + 1)?)
+            }
         };
         let (rows, columns) = matrix.shape();
         let first = position(&self.eval_ast(&arguments[ROW_ARG], sheet, pass, depth + 1))?;
@@ -120,7 +161,8 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
-            None => return Err(FormulaError::Value),
+            None if is_computed_table(&arguments[0]) => (first, 0),
+            None => return Err(FormulaError::Ref),
             Some(column) => (
                 first,
                 position(&self.eval_ast(column, sheet, pass, depth + 1))?,
@@ -141,28 +183,44 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let at = EvalAt::new(sheet, depth);
-        let located = self
-            .called_area(arguments, at, pass)
-            .and_then(|indexed| self.index_target(indexed, arguments, at, pass));
-        let target = match located {
-            Ok(target) => target,
-            Err(error) => return Value::Error(error),
-        };
-        let Some(Selection { rows, columns }) = target.selection() else {
-            return Value::Error(FormulaError::Ref);
-        };
-        if rows.len() != 1 || columns.len() != 1 {
-            return Value::Error(FormulaError::Value);
+        self.first_selected(arguments, EvalAt::new(sheet, depth), pass, |selection| {
+            selection.rows.len() == 1 && selection.columns.len() == 1
+        })
+        .unwrap_or_else(Value::Error)
+    }
+
+    /// INDEX for one element of a list of positions: the first selected cell.
+    pub(super) fn eval_index_element(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        self.first_selected(arguments, at, pass, |_| true)
+            .unwrap_or_else(Value::Error)
+    }
+
+    fn first_selected(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        accepts: fn(&Selection) -> bool,
+    ) -> FormulaResult<Value> {
+        let indexed = self.called_area(arguments, at, pass)?;
+        let target = self.index_target(indexed, arguments, at, pass)?;
+        let selection = target.selection().ok_or(FormulaError::Ref)?;
+        if !accepts(&selection) {
+            return Err(FormulaError::Value);
         }
 
+        let Selection { rows, columns } = selection;
         let value = target.matrix.cell(rows.start, columns.start, pass);
         if let Value::Text(text) = &value {
-            if let Err(error) = EvalMatrix::validate_shape(1, 1, 1, text.len()) {
-                return Value::Error(error);
-            }
+            EvalMatrix::validate_shape(1, 1, 1, text.len())?;
         }
-        value
+
+        Ok(value)
     }
 
     /// INDEX of a reference: positions count over the whole written area.
@@ -177,13 +235,11 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let area_index = match optional_ast(arguments, AREA_ARG) {
+        let chosen = match optional_ast(arguments, AREA_ARG) {
             None => 0,
-            Some(area_arg) => {
-                positive_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?
-            }
+            Some(area_arg) => area_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?,
         };
-        let area = *source.areas().get(area_index).ok_or(FormulaError::Ref)?;
+        let area = *source.areas().get(chosen).ok_or(FormulaError::Ref)?;
         self.selected_range(area, arguments, at, pass)
     }
 
@@ -202,7 +258,7 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
-            None => return Err(FormulaError::Value),
+            None => return Err(FormulaError::Ref),
             Some(column) => (first, position_of(column)?),
         };
         let axis = |position: usize, start: u32, count: u32| match u32::try_from(position) {

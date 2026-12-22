@@ -66,7 +66,7 @@ fn assert_results_with(cells: Cells<'_>, data: Cells<'_>, cases: &[(&str, &str)]
 
 /// Evaluates each formula alone at D4 and compares the array it spills,
 /// read row by row.
-fn assert_spills_with(cells: Cells<'_>, data: Cells<'_>, cases: &[SpillCase<'_>]) {
+pub(super) fn assert_spills_with(cells: Cells<'_>, data: Cells<'_>, cases: &[SpillCase<'_>]) {
     let mismatches: Vec<String> = cases
         .iter()
         .filter_map(|&(formula, columns, expected)| {
@@ -241,6 +241,233 @@ fn filterxml_reads_an_operator_chain_of_any_length() {
 #[test]
 fn usdollar_passes_an_error_cell_on() {
     assert_results_with(&[("A1", "=1/0")], &[], &[("=USDOLLAR(A1)", "#DIV/0!")]);
+}
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn xlookup_returns_the_whole_row_or_column() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "4"),
+        ("B1", "7"),
+        ("C1", "'a"),
+        ("A2", "6"),
+        ("B2", "9"),
+        ("C2", "'b"),
+        ("A3", "4"),
+        ("B3", "11"),
+        ("C3", "'c"),
+        ("A4", "8"),
+        ("B4", "13"),
+        ("C4", "'d"),
+        ("A5", "5"),
+        ("B5", "10"),
+        ("C5", "'e"),
+        ("A6", "7"),
+        ("B6", "12"),
+        ("C6", "'f"),
+        ("A8", "1"),
+        ("B8", "2"),
+        ("C8", "3"),
+        ("A9", "10"),
+        ("B9", "20"),
+        ("C9", "30"),
+        ("A10", "11"),
+        ("B10", "21"),
+        ("C10", "31"),
+    ];
+    assert_spills_with(
+        CELLS,
+        &[],
+        &[
+            ("=XLOOKUP(6,A1:A6,B1:C6)", 3, &["9", "b", ""]),
+            ("=XLOOKUP(2,A8:C8,A9:C10)", 2, &["20", "", "21", ""]),
+            ("=XLOOKUP(99,A1:A6,B1:C6,A9:C9)", 3, &["10", "20", "30"]),
+            ("=XLOOKUP({6;8},A1:A6,B1:C6)", 2, &["9", "", "13", ""]),
+            ("=XLOOKUP(6,A2,B2:C2)", 3, &["9", "b", ""]),
+            ("=XLOOKUP(6,{4,6,8},{1,2,3;4,5,6})", 2, &["2", "", "5", ""]),
+            (
+                "=XLOOKUP(6,A1:A6,B1:C6):XLOOKUP(8,A1:A6,B1:C6)",
+                3,
+                &["9", "b", "", "11", "c", "", "13", "d", ""],
+            ),
+            (
+                "=SORT(XLOOKUP(6,A1:A6,B1:C6),1,-1,TRUE)",
+                3,
+                &["b", "9", ""],
+            ),
+            (
+                "=MAP({6;8},LAMBDA(k,INDEX(XLOOKUP(k,A1:A6,B1:C6),2)))",
+                2,
+                &["b", "", "d", ""],
+            ),
+        ],
+    );
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=INDEX(XLOOKUP(6,A1:A6,B1:C6),2)", "b"),
+            ("=LET(s,A1:A6,XLOOKUP(6,s,s))", "6"),
+            ("=SUM(XLOOKUP(6,A1:A6,B1:C6):XLOOKUP(8,A1:A6,B1:C6))", "33"),
+            ("=LET(s,A1:A6,XLOOKUP(6,s,s))", "6"),
+            ("=COUNTA(FILTER(A1:A6,A1:A6>99))", "1"),
+            ("=COLUMNS(XLOOKUP(6,A1:A6,B1:C6))", "2"),
+            ("=XLOOKUP(99,A1:A6,B1:C6)", "#N/A"),
+            ("=XLOOKUP(99,A1:A6,B1:C6,\"none\")", "none"),
+            ("=XLOOKUP(99,A1:A6,B1:C5,\"none\")", "#VALUE!"),
+            ("=XLOOKUP(6,A1:A6,A9:C10)", "#VALUE!"),
+            ("=XLOOKUP(2,A8:C8,B1:C3)", "#VALUE!"),
+            ("=XLOOKUP({6},A1:A6,B1:C6)", "9"),
+            ("=XLOOKUP(6,A2,B1:C6)", "#VALUE!"),
+        ],
+    );
+}
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn table_lookups_read_several_columns_after_one_search() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "4"),
+        ("A2", "6"),
+        ("A3", "4"),
+        ("A4", "8"),
+        ("A5", "5"),
+        ("A6", "7"),
+        ("B1", "7"),
+        ("B2", "9"),
+        ("B3", "11"),
+        ("B4", "13"),
+        ("B5", "10"),
+        ("B6", "12"),
+    ];
+    assert_spills_with(
+        CELLS,
+        &[],
+        &[
+            ("=VLOOKUP(4,A1:B6,{1;2},FALSE)", 2, &["4", "", "7", ""]),
+            ("=VLOOKUP(4,A1:B6,{1,2},FALSE)", 2, &["4", "7", "", ""]),
+            ("=VLOOKUP(99,A1:B6,{1;2},FALSE)", 2, &["#N/A", "", "", ""]),
+            ("=VLOOKUP(4,A1:B6,{1;3},FALSE)", 2, &["#REF!", "", "", ""]),
+            ("=VLOOKUP(4,A1:B6,{1;0},FALSE)", 2, &["#VALUE!", "", "", ""]),
+            (
+                "=VLOOKUP(4,A1:B6,{1;#N/A},FALSE)",
+                2,
+                &["#REF!", "", "", ""],
+            ),
+            (
+                "=VLOOKUP({4;99},A1:B6,{1,2},FALSE)",
+                2,
+                &["4", "", "#N/A", ""],
+            ),
+            ("=VLOOKUP({4;6},A1:B6,{1;2},FALSE)", 2, &["4", "", "6", ""]),
+            ("=VLOOKUP({4},A1:B6,{1;2},FALSE)", 2, &["4", "", "", ""]),
+            ("=VLOOKUP(99,A1:B6,0,FALSE)", 2, &["#N/A", "", "", ""]),
+            ("=HLOOKUP(4,A1:B6,{1;7},FALSE)", 2, &["#REF!", "", "", ""]),
+        ],
+    );
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=SUM(VLOOKUP({4;8},A1:B6,{1,2},FALSE))", "12"),
+            ("=COUNT(VLOOKUP(4,A1:B6,{1;3},FALSE))", "0"),
+        ],
+    );
+}
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn a_computed_value_as_the_lookup_list() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "4"),
+        ("A2", "6"),
+        ("A3", "4"),
+        ("A4", "8"),
+        ("A5", "5"),
+        ("A6", "7"),
+        ("B1", "7"),
+        ("B2", "9"),
+        ("B3", "11"),
+        ("B4", "13"),
+        ("B5", "10"),
+        ("B6", "12"),
+    ];
+    assert_spills_with(
+        CELLS,
+        &[],
+        &[("=HLOOKUP(7,5,{1;2},TRUE)", 2, &["#N/A", "", "", ""])],
+    );
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=VLOOKUP(5,A5,1,FALSE)", "5"),
+            ("=VLOOKUP(5,SUM(A5),1,FALSE)", "#N/A"),
+            ("=VLOOKUP(5,\"x\",1,FALSE)", "#VALUE!"),
+            ("=VLOOKUP(5,1/0,1,FALSE)", "#DIV/0!"),
+            ("=MATCH(5,SUM(A5),0)", "#N/A"),
+            ("=XMATCH(5,SUM(A5))", "1"),
+            ("=LOOKUP(5,SUM(A5))", "5"),
+            ("=XLOOKUP(5,SUM(A5),5)", "5"),
+            ("=XLOOKUP(5,\"x\",5)", "#N/A"),
+            ("=LOOKUP(4,)", "#VALUE!"),
+            ("=MATCH(4,)", "#N/A"),
+        ],
+    );
+}
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn holidays_are_dates_or_blank() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "45001"),
+        ("A2", "=TRUE"),
+        ("A3", "45003"),
+        ("B1", "45001"),
+        ("B2", "=FALSE"),
+        ("E1", "45001"),
+        ("F1", "45001"),
+        ("F2", "=\"\""),
+    ];
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=NETWORKDAYS(45000,45010,A1:A3)", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,B1:B2)", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,E1:E3)", "7"),
+            ("=NETWORKDAYS(45000,45010,F1:F2)", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,\"\")", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,{45001;\"45002\"})", "6"),
+            ("=NETWORKDAYS(45000,45010,A1:A3+0)", "7"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,A1:A3)", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,B1:B2)", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,E1:E3)", "7"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,F1:F2)", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,\"\")", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,{45001;\"45002\"})", "6"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,A1:A3+0)", "7"),
+            ("=WORKDAY(45000,5,A1:A3)", "#VALUE!"),
+            ("=WORKDAY(45000,5,B1:B2)", "#VALUE!"),
+            ("=WORKDAY(45000,5,E1:E3)", "45008"),
+            ("=WORKDAY(45000,5,F1:F2)", "#VALUE!"),
+            ("=WORKDAY(45000,5,\"\")", "#VALUE!"),
+            ("=WORKDAY(45000,5,{45001;\"45002\"})", "45009"),
+            ("=WORKDAY(45000,5,A1:A3+0)", "45008"),
+            ("=WORKDAY.INTL(45000,5,1,A1:A3)", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,B1:B2)", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,E1:E3)", "45008"),
+            ("=WORKDAY.INTL(45000,5,1,F1:F2)", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,\"\")", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,{45001;\"45002\"})", "45009"),
+            ("=WORKDAY.INTL(45000,5,1,A1:A3+0)", "45008"),
+            ("=WORKDAY(45000,0,A1:A3)", "45000"),
+            ("=WORKDAY.INTL(45000,0,99,A1:A3)", "45000"),
+            ("=WORKDAY(45000,-0.5)", "44999"),
+            ("=WORKDAY(45000,2.999)", "45002"),
+            ("=WORKDAY.INTL(45000,-1.5,11)", "44998"),
+        ],
+    );
 }
 
 #[test]

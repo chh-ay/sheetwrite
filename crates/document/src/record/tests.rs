@@ -16,6 +16,14 @@ fn invalid(field: &str) -> Option<RecordError> {
     Some(RecordError::InvalidField(field.to_owned()))
 }
 
+/// Of a note.
+fn unknown(field: &str) -> RecordError {
+    RecordError::UnknownField {
+        field: field.to_owned(),
+        known: vec!["id", "cell", "text", "shown"],
+    }
+}
+
 #[test]
 fn each_kind_is_written_as_it_was_read() {
     assert_eq!(to_json(&from_json::<Note>(NOTE).unwrap()), NOTE);
@@ -64,7 +72,7 @@ fn a_refusal_names_the_field() {
 
     assert_eq!(
         with("\"id\"", "\"visible\":true,\"id\""),
-        Some(RecordError::UnknownField("visible".to_owned()))
+        Some(unknown("visible"))
     );
 
     for cell in [
@@ -82,13 +90,10 @@ fn a_refusal_names_the_field() {
         assert_eq!(with("\"B3\"", cell), invalid("cell"), "{cell}");
     }
 
-    assert_eq!(with("n1", " "), invalid("id"));
+    assert_eq!(with("n1", ""), invalid("id"));
 
     let long_name = format!("\"{}\":1,\"id\"", "é".repeat(100_000));
-    assert_eq!(
-        with("\"id\"", &long_name),
-        Some(RecordError::UnknownField("é".repeat(64)))
-    );
+    assert_eq!(with("\"id\"", &long_name), Some(unknown(&"é".repeat(64))));
 }
 
 #[test]

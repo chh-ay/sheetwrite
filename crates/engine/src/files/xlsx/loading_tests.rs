@@ -1,0 +1,604 @@
+use std::io::Cursor;
+
+use sheetwrite_xlsx::Limits;
+
+use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
+use super::{AttachedWorkbook, ImportError, ImportOptions, LoadProblem, LoadedWorkbook};
+use crate::cells::{payload_num, payload_str_id};
+use crate::formula_rewrite::translate_formula;
+use crate::sheet_handle::SheetHandle;
+use crate::store::bulk_load::LoadRefusal;
+use crate::store::CellStore;
+use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
+
+fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
+    let options = ImportOptions {
+        cells_max,
+        limits: Limits::default(),
+    };
+    LoadedWorkbook::read(Cursor::new(file), &options)
+}
+
+fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
+    let workbook = read(file, 1_000_000).expect("the workbook is sound");
+    let mut store = CellStore::new();
+    let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
+    (store, attached)
+}
+
+fn load_sheets(sheets: &[&str]) -> (CellStore, Vec<u32>) {
+    let (store, attached) = load(write_workbook(sheets));
+    assert_eq!(attached.problems, []);
+    (store, attached.sheets)
+}
+
+fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
+    let data = &store.sheets[SheetHandle::from_raw(sheet)];
+    let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
+    match kind {
+        KIND_EMPTY => String::new(),
+        KIND_NUMBER => payload_num(payload).to_string(),
+        KIND_STRING => store
+            .strings
+            .get(payload_str_id(payload))
+            .unwrap()
+            .to_owned(),
+        KIND_BOOL => (payload_num(payload) != 0.0).to_string(),
+        KIND_ERROR => FormulaError::from_calculated_or_value_error(payload)
+            .shown_text()
+            .to_owned(),
+        other => panic!("unexpected kind {other}"),
+    }
+}
+
+fn formula(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
+    store.formula_source(sheet, row, column)
+}
+
+#[test]
+fn loads_values_of_every_kind() {
+    let (store, sheets) = load_sheets(&["<row r=\"2\"><c r=\"B2\"><v>1.5</v></c>\
+         <c r=\"C2\" t=\"str\"><v>text</v></c><c r=\"D2\" t=\"b\"><v>1</v></c>\
+         <c r=\"E2\" t=\"e\"><v>#DIV/0!</v></c></row>"]);
+
+    let row: Vec<String> = (0..5)
+        .map(|column| shown(&store, sheets[0], 1, column))
+        .collect();
+    assert_eq!(row, ["", "1.5", "text", "true", "#DIV/0!"]);
+}
+
+#[test]
+fn calculates_instead_of_trusting_the_saved_result() {
+    let (store, sheets) = load_sheets(&[
+        "<row r=\"1\"><c r=\"A1\"><v>20</v></c><c r=\"B1\"><f>A1*2</f><v>7</v></c></row>",
+    ]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 1), "40");
+    assert_eq!(formula(&store, sheets[0], 0, 1).as_deref(), Some("=A1*2"));
+}
+
+#[test]
+fn copies_a_shared_formula_to_its_cells() {
+    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+         <c r=\"B1\"><f t=\"shared\" si=\"0\" ref=\"B1:B2\">A1*$A$1+10</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>5</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\"/></c></row>"]);
+
+    assert_eq!(
+        formula(&store, sheets[0], 1, 1).as_deref(),
+        Some("=A2*$A$1+10")
+    );
+    assert_eq!(shown(&store, sheets[0], 1, 1), "15");
+}
+
+#[test]
+fn a_shared_formula_that_leaves_the_sheet_loses_only_that_reference() {
+    let (store, sheets) = load_sheets(&["<row r=\"2\"><c r=\"A2\">\
+         <f t=\"shared\" si=\"0\" ref=\"A1:A2\">B1+C2</f></c></row>\
+         <row r=\"3\"><c r=\"B3\"><f t=\"shared\" si=\"1\" ref=\"A3:B3\">A3+C3</f></c></row>\
+         <row r=\"4\"><c r=\"A4\"><f t=\"shared\" si=\"1\"/></c></row>"]);
+
+    assert_eq!(
+        formula(&store, sheets[0], 3, 0).as_deref(),
+        Some("=#REF!+B4")
+    );
+}
+
+/// `A1:A$4` is `A4:A5` four rows down. With its ends the wrong way round, some functions didn't
+/// come to an end.
+#[test]
+fn a_shared_formula_calculates_like_the_same_one_written_out() {
+    let formulas = [
+        "SUM(A1:A$4)",
+        "ROWS(A1:A$4)",
+        "INDEX(A1:A$4,1)",
+        "SUMPRODUCT(A1:A$4)",
+        "COUNTIF(Sheet1!A1:A$4,\"&gt;4\")",
+        "COLUMNS($B1:F1)+SUM($A1:$C1)",
+    ];
+    let rows = |cell: &dyn Fn(u32) -> String| -> String {
+        let row = |row| {
+            let formula = cell(row);
+            format!("<row r=\"{row}\"><c r=\"A{row}\"><v>{row}</v></c>{formula}</row>")
+        };
+        (1..=6).map(row).collect()
+    };
+
+    for text in formulas {
+        let shared = rows(&|row| match row {
+            1 => format!("<c r=\"F1\"><f t=\"shared\" si=\"0\" ref=\"F1:F6\">{text}</f></c>"),
+            _ => format!("<c r=\"F{row}\"><f t=\"shared\" si=\"0\"/></c>"),
+        });
+        let written = rows(&|row| {
+            let moved = translate_formula(&format!("={text}"), row.cast_signed() - 1, 0);
+            format!("<c r=\"F{row}\"><f>{}</f></c>", &moved[1..])
+        });
+
+        let (one, other) = (load_sheets(&[&shared]), load_sheets(&[&written]));
+        for row in 0..6 {
+            let value = shown(&one.0, one.1[0], row, 5);
+            assert_eq!(value, shown(&other.0, other.1[0], row, 5), "{text}");
+            let source = formula(&one.0, one.1[0], row, 5);
+            assert_eq!(source, formula(&other.0, other.1[0], row, 5), "{text}");
+        }
+    }
+}
+
+#[test]
+fn keeps_the_value_of_a_shared_formula_whose_first_cell_is_missing() {
+    let (store, attached) = load(write_workbook(&[
+        "<row r=\"1\"><c r=\"A1\"><f t=\"shared\" si=\"3\"/><v>8</v></c></row>",
+    ]));
+
+    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "8");
+    assert_eq!(formula(&store, attached.sheets[0], 0, 0), None);
+    let problem = LoadProblem::Formula("Sheet1!A1".to_owned());
+    assert_eq!(attached.problems, [problem]);
+}
+
+#[test]
+fn keeps_the_value_of_a_formula_it_cannot_read() {
+    let (store, attached) = load(write_workbook(&[
+        "<row r=\"1\"><c r=\"A1\"><f>1+</f><v>8</v></c></row>\
+         <row r=\"2\"><c r=\"B2\"><f>SUM(</f></c><c r=\"C2\"><f>A1*2</f></c></row>",
+    ]));
+
+    let sheet = attached.sheets[0];
+    assert_eq!(shown(&store, sheet, 0, 0), "8");
+    assert_eq!(formula(&store, sheet, 0, 0), None);
+    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=SUM("));
+    assert_eq!(shown(&store, sheet, 1, 2), "16");
+    let unreadable = ["Sheet1!A1", "Sheet1!B2"].map(|at| LoadProblem::Formula(at.to_owned()));
+    assert_eq!(attached.problems, unreadable);
+}
+
+#[test]
+fn a_formula_reads_a_sheet_that_comes_later() {
+    let (store, sheets) = load_sheets(&[
+        "<row r=\"1\"><c r=\"A1\"><f>Sheet2!A1+1</f></c></row>",
+        "<row r=\"1\"><c r=\"A1\"><v>41</v></c></row>",
+    ]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 0), "42");
+}
+
+#[test]
+fn a_circular_formula_keeps_what_the_file_saved() {
+    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>3</v></c>\
+         <c r=\"B1\"><f>A1+1</f><v>4</v></c></row>"]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 0), "3");
+    assert_eq!(shown(&store, sheets[0], 0, 1), "4");
+}
+
+#[test]
+fn only_a_plain_formula_reads_one_cell_of_a_range() {
+    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+         <c r=\"C1\"><f>A1:A2</f></c>\
+         <c r=\"D1\" cm=\"1\"><f t=\"array\" ref=\"D1:D2\">A1:A2</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"D2\"><v>99</v></c></row>"]);
+
+    assert_eq!(formula(&store, sheets[0], 0, 2).as_deref(), Some("=@A1:A2"));
+    assert_eq!(formula(&store, sheets[0], 0, 3).as_deref(), Some("=A1:A2"));
+    assert_eq!(shown(&store, sheets[0], 1, 2), "");
+    assert_eq!(shown(&store, sheets[0], 1, 3), "2");
+}
+
+#[test]
+fn an_array_formula_of_old_excel_calculates_whole_ranges() {
+    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+         <c r=\"B1\"><v>3</v></c>\
+         <c r=\"C1\"><f t=\"array\" ref=\"C1\">SUM(A1:A2*B1:B2)</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><v>4</v></c></row>"]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 2), "11");
+}
+
+#[test]
+fn cells_past_the_last_one_are_blank() {
+    let (store, sheets) = load_sheets(&[
+        "<row r=\"1\"><c r=\"A1\"><f>Sheet2!D40+1</f></c>\
+         <c r=\"B1\"><f>SUM(Sheet2!A5:A1048576)+SUM(Sheet2!9:9)</f></c>\
+         <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C3\">SEQUENCE(3)</f></c></row>",
+        "<row r=\"1\"><c r=\"A1\"><v>5</v></c></row>",
+    ]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 0), "1");
+    assert_eq!(shown(&store, sheets[0], 0, 1), "0");
+    assert_eq!(shown(&store, sheets[0], 2, 2), "3");
+    let cells = &store.sheets[SheetHandle::from_raw(sheets[1])].cells;
+    assert_eq!((cells.row_count(), cells.n_cols()), (40, 4));
+}
+
+#[test]
+fn a_reference_too_far_away_spoils_no_nearer_one() {
+    let (store, attached) = load(write_workbook(&[
+        "<row r=\"1\"><c r=\"A1\"><f>XFD1048576+1</f></c><c r=\"B1\"><f>D9+1</f></c></row>",
+    ]));
+
+    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "#REF!");
+    assert_eq!(shown(&store, attached.sheets[0], 0, 1), "1");
+    let problem = LoadProblem::FarReference("Sheet1".to_owned());
+    assert_eq!(attached.problems, [problem]);
+}
+
+#[test]
+fn subtotals_leave_out_hidden_rows() {
+    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+         <c r=\"B1\"><f>SUBTOTAL(109,A1:A5)</f></c><c r=\"C1\"><f>SUBTOTAL(9,A1:A5)</f></c></row>\
+         <row r=\"2\" hidden=\"1\"><c r=\"A2\"><v>2</v></c></row>\
+         <row r=\"3\" ht=\"0\" customHeight=\"1\"><c r=\"A3\"><v>4</v></c></row>\
+         <row r=\"5\"><c r=\"A5\"><v>8</v></c></row>\
+         <row r=\"900\" hidden=\"1\"/>"]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 1), "9");
+    assert_eq!(shown(&store, sheets[0], 0, 2), "15");
+}
+
+#[test]
+fn every_subtotal_leaves_out_filtered_rows() {
+    let rows = "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
+         <c r=\"C1\"><f>SUBTOTAL(9,A2:A5)</f></c><c r=\"D1\"><f>SUBTOTAL(109,A2:A5)</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>1</v></c></row>\
+         <row r=\"3\" hidden=\"1\"><c r=\"A3\"><v>2</v></c></row>\
+         <row r=\"4\"><c r=\"A4\"><v>4</v></c></row>\
+         <row r=\"5\" hidden=\"1\"><c r=\"A5\"><v>8</v></c></row>";
+    let condition =
+        "<filterColumn colId=\"0\"><filters><filter val=\"1\"/></filters></filterColumn>";
+    let only_a_button = "<filterColumn colId=\"0\" hiddenButton=\"1\"/>";
+
+    for (columns, expected) in [(condition, ["13", "5"]), (only_a_button, ["15", "5"])] {
+        let table = format!(
+            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A1:A4\">\
+             <autoFilter ref=\"A1:A4\">{columns}</autoFilter><tableColumns count=\"1\">\
+             <tableColumn id=\"1\" name=\"Price\"/></tableColumns></table>"
+        );
+        let filter = format!("<autoFilter ref=\"A1:A4\">{columns}</autoFilter>");
+        let on_table = Extras {
+            table: Some(&table),
+            ..Extras::default()
+        };
+        let on_sheet = Extras {
+            after_cells: &filter,
+            ..Extras::default()
+        };
+
+        for extras in [on_table, on_sheet] {
+            let (store, attached) = load(write_workbook_with(&[rows], &extras));
+            let sheet = attached.sheets[0];
+            let totals = [2, 3].map(|column| shown(&store, sheet, 0, column));
+            assert_eq!(totals, expected);
+        }
+    }
+}
+
+#[test]
+fn a_formula_without_a_saved_result_keeps_its_format() {
+    let rows =
+        "<row r=\"1\"><c r=\"A1\" s=\"1\"><f>1+1</f></c><c r=\"B1\" s=\"1\"><v>2</v></c></row>";
+    let file = write_workbook_with(
+        &[rows],
+        &Extras {
+            cell_formats: "<cellXfs count=\"2\"><xf/><xf numFmtId=\"9\"/></cellXfs>",
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    for column in 0..2 {
+        assert_eq!(store.get_cell(attached.sheets[0], 0, column).style(), 1);
+    }
+}
+
+#[test]
+fn refuses_a_sheet_that_is_too_large() {
+    let first = "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>";
+    let far_cells = [
+        "<row r=\"900\"><c r=\"Z900\"><v>1</v></c></row>",
+        "<row r=\"900\"><c r=\"Z900\"><f>1+1</f></c></row>",
+    ];
+
+    for far in far_cells {
+        let refused = read(write_workbook(&[first, far]), 1000).unwrap_err();
+        let ImportError::Sheet(name, LoadRefusal::TooManyCells { rows_that_fit }) = refused else {
+            panic!("unexpected {refused:?}");
+        };
+        assert_eq!((name.as_str(), rows_that_fit), ("Sheet2", 38));
+    }
+}
+
+#[test]
+fn formulas_use_the_names_of_the_file() {
+    let names = "<definedName name=\"Rate\">Sheet2!$A$1</definedName>\
+         <definedName name=\"Doubled\">Rate*2</definedName>\
+         <definedName name=\"Own\" localSheetId=\"1\">Sheet1!$A$1</definedName>";
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><f>Rate+1</f></c><c r=\"B1\"><f>Doubled</f></c>\
+             <c r=\"C1\"><f>Own</f></c></row>",
+            "<row r=\"1\"><c r=\"A1\"><v>4</v></c><c r=\"B1\"><f>Own</f></c></row>",
+        ],
+        &Extras {
+            names,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    assert_eq!(attached.problems, []);
+    let first: Vec<String> = (0..3)
+        .map(|column| shown(&store, attached.sheets[0], 0, column))
+        .collect();
+    assert_eq!(first, ["5", "8", "#NAME?"]);
+    assert_eq!(shown(&store, attached.sheets[1], 0, 1), "5");
+}
+
+/// Binding each name on its own goes through all others every time: minutes for these.
+#[test]
+fn many_names_load_in_one_pass() {
+    let names: String = (1..=20_000)
+        .map(|row| format!("<definedName name=\"N_{row}\">Sheet1!$A$1*{row}</definedName>"))
+        .collect();
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\"><v>2</v></c><c r=\"B1\"><f>N_20000</f></c></row>"],
+        &Extras {
+            names: &names,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    assert_eq!(attached.problems, []);
+    assert_eq!(shown(&store, attached.sheets[0], 0, 1), "40000");
+}
+
+#[test]
+fn reports_only_the_names_that_are_lost() {
+    let names = "<definedName name=\"_xlnm.Print_Area\" localSheetId=\"0\">Sheet1!$A$1:$A$900\
+         </definedName><definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">\
+         Sheet1!$A$1</definedName><definedName name=\"_xlnm.Criteria\" localSheetId=\"0\">\
+         Sheet1!$A$1</definedName>";
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>"],
+        &Extras {
+            names,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    assert_eq!(
+        attached.problems,
+        [LoadProblem::Name("_xlnm.Criteria".to_owned())]
+    );
+    let sheet = attached.sheets[0];
+    let area = store.named_formula_source("Print_Area", sheet.cast_signed());
+    assert_eq!(area.as_deref(), Some("=Sheet1!$A$1:$A$900"));
+    assert_eq!(
+        store.sheets[SheetHandle::from_raw(sheet)].cells.row_count(),
+        1
+    );
+}
+
+#[test]
+fn formulas_read_a_table() {
+    let table = format!(
+        "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A1:B3\">\
+         <tableColumns count=\"2\"><tableColumn id=\"1\" name=\"Price\"/>\
+         <tableColumn id=\"2\" name=\"Twice\"/></tableColumns></table>"
+    );
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
+             <c r=\"B1\" t=\"str\"><v>Twice</v></c><c r=\"D1\"><f>SUM(Sales[Price])</f></c></row>\
+             <row r=\"2\"><c r=\"A2\"><v>3</v></c>\
+             <c r=\"B2\"><f>Sales[[#This Row],[Price]]*2</f></c></row>\
+             <row r=\"3\"><c r=\"A3\"><v>4</v></c></row>"],
+        &Extras {
+            table: Some(&table),
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    assert_eq!(attached.problems, []);
+    let sheet = attached.sheets[0];
+    assert_eq!(shown(&store, sheet, 0, 3), "7");
+    assert_eq!(shown(&store, sheet, 1, 1), "6");
+    assert_eq!(
+        formula(&store, sheet, 1, 1).as_deref(),
+        Some("=Sales[@Price]*2")
+    );
+}
+
+/// Both would be `[Budget 2024.xlsx]` in formulas.
+#[test]
+fn two_linked_workbooks_with_one_name_do_not_mix() {
+    let link = |value| {
+        format!(
+            "<sheetNames><sheetName val=\"Annual\"/></sheetNames><sheetDataSet>\
+             <sheetData sheetId=\"0\"><row r=\"1\"><cell r=\"A1\"><v>{value}</v></cell></row>\
+             </sheetData></sheetDataSet>"
+        )
+    };
+    let (first, second) = (link(10), link(20));
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><f>[1]Annual!A1+1</f><v>11</v></c>\
+           <c r=\"B1\"><f>[2]Annual!A1+1</f><v>21</v></c>\
+           <c r=\"C1\"><f>[1]Annual!D7+1</f><v>1</v></c></row>",
+        ],
+        &Extras {
+            link: &first,
+            second_link: &second,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    let row = [0, 1, 2].map(|column| shown(&store, attached.sheets[0], 0, column));
+    assert_eq!(row, ["11", "21", "1"]);
+    let problems = [
+        LoadProblem::LinkedWorkbook("file:///C:\\Old\\Budget%202024.xlsx".to_owned()),
+        LoadProblem::Formula("Sheet1!B1".to_owned()),
+    ];
+    assert_eq!(attached.problems, problems);
+}
+
+#[test]
+fn a_spill_saved_as_one_cell_fills_the_blank_cells_beside_it() {
+    let rows = "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1\">\
+         _xlfn.MAKEARRAY(2,2,_xlfn.LAMBDA(_xlpm.r,_xlpm.c,_xlpm.r*_xlpm.c))</f><v>1</v></c></row>\
+         <row r=\"9\"><c r=\"F9\"><v>1</v></c></row>";
+
+    let (store, attached) = load(write_workbook(&[rows]));
+    let places = [(0, 0), (0, 1), (1, 0), (1, 1)];
+    let filled = places.map(|(row, column)| shown(&store, attached.sheets[0], row, column));
+    assert_eq!(filled, ["1", "2", "2", "4"]);
+}
+
+/// `INDIRECT` finds its cell only while calculating. The circular formula keeps its saved result.
+#[test]
+fn a_sheet_is_as_wide_as_its_column_settings() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>INDIRECT(\"H1\")+2</f><v>2</v></c>\
+         <c r=\"B1\"><f>B1+1</f><v>7</v></c><c r=\"C1\"><f>B1*2</f><v>14</v></c></row>";
+    let extras = Extras {
+        before_cells: "<cols><col min=\"8\" max=\"8\" width=\"12\"/></cols>",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows], &extras));
+    let results = [0, 1, 2].map(|column| shown(&store, attached.sheets[0], 0, column));
+    assert_eq!(results, ["2", "7", "14"]);
+}
+
+/// Day 0 of such a workbook is 1 January 1904. Style 1 is a date, 2 elapsed hours, 0 no format.
+#[test]
+fn dates_that_count_from_1904_move_to_1900() {
+    let rows = "<row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c><c r=\"B1\" s=\"2\"><v>1.5</v></c>\
+         <c r=\"C1\"><v>1</v></c><c r=\"D1\" s=\"1\"><f>A1+30</f><v>31</v></c>\
+         <c r=\"E1\"><f>A1=DATE(1904,1,2)</f><v>1</v></c><c r=\"F1\"><f>YEAR(Start)</f><v>1904</v></c>\
+         <c r=\"G1\" s=\"1\"><f>G1</f><v>7</v></c></row>";
+    let extras = Extras {
+        cell_formats: "<numFmts><numFmt numFmtId=\"200\" formatCode=\"[h]:mm\"/></numFmts>\
+             <cellXfs><xf/><xf numFmtId=\"14\"/><xf numFmtId=\"200\"/></cellXfs>",
+        names: "<definedName name=\"Start\">Sheet1!$A$1</definedName>",
+        settings: "date1904=\"1\"",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows], &extras));
+    let shown_cells = (0..7).map(|column| shown(&store, attached.sheets[0], 0, column));
+    let expected = ["1463", "1.5", "1", "1493", "true", "1904", "1469"];
+    assert_eq!(shown_cells.collect::<Vec<_>>(), expected);
+}
+
+/// The store has room for 20,000,000 cells on all sheets together.
+#[test]
+fn blank_columns_take_no_room_from_the_formulas_of_other_sheets() {
+    let rows = "<row r=\"1\"><c r=\"B1\"><f>S500+1</f><v>1</v></c></row>";
+    let extras = Extras {
+        before_cells: "<cols><col min=\"1\" max=\"16384\" width=\"12\"/></cols>",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows; 3], &extras));
+    let results = attached
+        .sheets
+        .iter()
+        .map(|sheet| shown(&store, *sheet, 0, 1));
+    assert_eq!(results.collect::<Vec<_>>(), ["1", "1", "1"]);
+    assert_eq!(attached.problems, []);
+}
+
+/// A sheet of 16,384 columns and 100,000 rows would have too many cells.
+#[test]
+fn settings_for_all_columns_leave_the_room_that_formulas_need() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>B100000+1</f><v>1</v></c></row>";
+    let extras = Extras {
+        before_cells: "<cols><col min=\"1\" max=\"16384\" width=\"12\"/></cols>",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows], &extras));
+    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "1");
+    assert_eq!(attached.problems, []);
+}
+
+#[test]
+fn an_unread_sheet_of_a_linked_workbook_is_no_blank_one() {
+    let link = "<sheetNames><sheetName val=\"List\"/></sheetNames>\
+         <sheetDataSet><sheetData sheetId=\"0\" refreshError=\"1\"/></sheetDataSet>";
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\" t=\"e\"><f>[1]List!B2</f><v>#REF!</v></c></row>"],
+        &Extras {
+            link,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    assert_eq!(shown(&store, sheet, 0, 0), "#REF!");
+    assert_eq!(
+        formula(&store, sheet, 0, 0).as_deref(),
+        Some("='[Budget 2024.xlsx]List'!B2")
+    );
+    assert_eq!(attached.problems, []);
+}
+
+#[test]
+fn formulas_read_what_a_linked_workbook_had_last() {
+    let link = "<sheetNames><sheetName val=\"Annual\"/><sheetName val=\"Far\"/></sheetNames>\
+         <definedNames><definedName name=\"Total\" refersTo=\"=Annual!$C$10\"/></definedNames>\
+         <sheetDataSet><sheetData sheetId=\"0\"><row r=\"10\"><cell r=\"C10\"><v>12</v></cell></row>\
+         </sheetData><sheetData sheetId=\"1\"><row r=\"1048576\"><cell r=\"XFD1048576\"><v>1</v>\
+         </cell></row></sheetData></sheetDataSet>";
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><f>[1]Annual!C10*2</f><v>1</v></c>\
+           <c r=\"B1\"><f>[1]!Total+1</f><v>1</v></c></row>",
+        ],
+        &Extras {
+            link,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    assert_eq!(
+        formula(&store, sheet, 0, 0).as_deref(),
+        Some("='[Budget 2024.xlsx]Annual'!C10*2")
+    );
+    assert_eq!(shown(&store, sheet, 0, 0), "24");
+    assert_eq!(
+        formula(&store, sheet, 0, 1).as_deref(),
+        Some("='Budget 2024.xlsx'!Total+1")
+    );
+    assert_eq!(shown(&store, sheet, 0, 1), "13");
+    assert_eq!(
+        attached.problems,
+        [LoadProblem::LinkedValues(
+            "[Budget 2024.xlsx]Far".to_owned()
+        )]
+    );
+}

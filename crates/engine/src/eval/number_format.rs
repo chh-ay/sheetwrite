@@ -474,9 +474,9 @@ fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
 }
 
 /// Letters that make a code a date or time format, which
-/// [`super::date::format_date_serial`] reads.
+/// [`super::date::format_date_serial`] reads. `e` is the year.
 const fn is_date_letter(ch: char) -> bool {
-    matches!(ch.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's')
+    matches!(ch.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's') || ch == 'e'
 }
 
 fn char_at(code: &str, index: usize, ch: char) -> &str {
@@ -627,28 +627,80 @@ pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, F
     format_number_shown(number, code, Shown::default())
 }
 
-/// [`format_number`] with the separators and names of `shown`.
+/// [`format_number`] with the separators and names of `shown`. A negative
+/// number that its section rounds to zero is shown as one just above zero,
+/// which another section may take: -0.4 with `0"a";[>=100]0"b";0"c"` is `0a`.
 fn format_number_shown(
     number: f64,
     code: &str,
     shown: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
+    const ABOVE_ZERO: f64 = 1e-300;
     let (part, value) = match section_for(number, code) {
         Choice::Section(part, value) => (part, value),
         Choice::General => return Ok(Some(shown_general(number, shown))),
         Choice::Nothing => return Err(FormulaError::Value),
     };
     if let Some(fraction) = Fraction::parse(part) {
-        return Ok(Some(fraction.render(value, shown.group())));
+        return fraction
+            .render(value, shown.group())
+            .map(Some)
+            .ok_or(FormulaError::Value);
     }
     let Some(section) = parse_section(part) else {
-        return super::date::format_date_serial(value, part, shown);
+        return super::date::format_date_serial(value, number < 0.0, shown.date_code(part), shown);
     };
-    render(&section, value, shown).map(Some)
+
+    render(&section, value, shown)?.map_or_else(
+        || format_number_shown(ABOVE_ZERO, code, shown),
+        |text| Ok(Some(text)),
+    )
+}
+
+/// The color number, 1 to 56, that the section showing `number` has in
+/// brackets, as in `[Red]` or `[Color 10]`; 0 without one.
+pub(crate) fn section_color(number: f64, code: &str) -> u8 {
+    const NAMES: [&str; 8] = [
+        "Black", "White", "Red", "Green", "Blue", "Yellow", "Magenta", "Cyan",
+    ];
+    const LAST_COLOR: u8 = 56;
+
+    // A fast byte search first: most codes have no brackets.
+    if !code.contains('[') {
+        return 0;
+    }
+
+    let Choice::Section(part, _) = section_for(number, code) else {
+        return 0;
+    };
+    let mut rest = part;
+    while let Some((_, after)) = rest.split_once('[') {
+        let Some((inside, next)) = after.split_once(']') else {
+            return 0;
+        };
+        if let Some(index) = NAMES
+            .iter()
+            .position(|name| inside.eq_ignore_ascii_case(name))
+        {
+            return index as u8 + 1;
+        }
+
+        let numbered = inside
+            .get(..5)
+            .filter(|word| word.eq_ignore_ascii_case("Color"))
+            .and_then(|_| inside[5..].trim().parse().ok())
+            .filter(|number| (1..=LAST_COLOR).contains(number));
+        if let Some(color) = numbered {
+            return color;
+        }
+        rest = next;
+    }
+
+    0
 }
 
 /// The text section is the fourth, or the last one when it holds `@`.
-pub(super) fn format_text(text: &str, code: &str) -> String {
+pub(crate) fn format_text(text: &str, code: &str) -> String {
     let (parts, count) = sections(code);
     let section = parts[count - 1];
     let shows_text = has_text_placeholder(section);
@@ -695,51 +747,30 @@ const GENERAL_WIDTH: usize = 11;
 /// `formatNumber` writes it: General in a standard-width cell, and a date
 /// Excel cannot show as `#`, which fills the cell.
 pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> String {
-    let general = || shown_general(number, shown);
-    let (part, value) = match section_for(number, code) {
-        Choice::Section(part, value) => (part, value),
-        Choice::General => return general(),
-        Choice::Nothing => return "#".into(),
-    };
-    if let Some(fraction) = Fraction::parse(part) {
-        return fraction.render(value, shown.group());
+    match format_number_shown(number, code, shown) {
+        Ok(text) => text.unwrap_or_else(|| shown_general(number, shown)),
+        Err(_) => "#".into(),
     }
-    let Some(section) = parse_section(part) else {
-        return match super::date::format_date_serial(value, part, shown) {
-            Ok(text) => text.unwrap_or_else(general),
-            Err(_) => "#".into(),
-        };
-    };
-    render(&section, value, shown).unwrap_or_default()
 }
 
-/// TEXT shows General as a standard-width cell does, small numbers apart.
 fn shown_general(number: f64, shown: Shown<'_>) -> String {
-    let small = if shown.is_for_cell() {
-        None
-    } else {
-        exact_small_text(number)
-    };
-    let text = small
-        .or_else(|| cell_general_text(number, GENERAL_WIDTH))
-        .unwrap_or_default();
+    let text = general_in_places(number, GENERAL_WIDTH).unwrap_or_default();
 
     text.replacen('.', shown.decimal(), 1)
 }
 
-/// A number below 0.0001 in full, when all its digits fit the standard width:
-/// TEXT writes `0.000015`, where a cell shows `1.5E-05`.
-fn exact_small_text(number: f64) -> Option<String> {
+/// A number below 0.0001 in full, when all its digits fit: `0.000015`, but
+/// `1.23457E-05`.
+fn exact_small_text(decimal: &Decimal, places: usize) -> Option<String> {
     const LARGEST_POINT: i32 = -4;
-    let decimal = Decimal::of(number);
     let is_small = (-(GENERAL_WIDTH as i32)..=LARGEST_POINT).contains(&decimal.point);
-    if decimal.is_zero() || !is_small {
+    if !is_small {
         return None;
     }
 
     let mut text = String::new();
-    push_plain(&decimal, &mut text);
-    let fits = text.len() <= GENERAL_WIDTH;
+    push_plain(decimal, &mut text);
+    let fits = text.len() <= places;
     if decimal.negative {
         text.insert(0, '-');
     }
@@ -747,26 +778,41 @@ fn exact_small_text(number: f64) -> Option<String> {
     fits.then_some(text)
 }
 
-/// A number as Excel's General format shows it in a cell `width` characters
-/// wide, the minus sign not counted, as the grid's `formatGeneral` writes it:
-/// rounded to the digits that fit, in scientific notation when the whole
-/// part does not fit or the number is below 0.0001; `None` when no form fits.
-fn cell_general_text(number: f64, width: usize) -> Option<String> {
+/// A number as `General` shows it where `places` characters fit, the minus
+/// sign not counted: rounded to the digits that fit, in scientific notation
+/// when the whole part does not fit or the number is below 0.0001; `None`
+/// when no form fits, where Excel shows `####`. Excel counts characters and
+/// does not measure the text: a decimal point takes a digit's place.
+pub(super) fn general_in_places(number: f64, places: usize) -> Option<String> {
+    /// The shortest scientific number, `1E+06`. In less room Excel rounds
+    /// every number below 1 to a whole one.
+    const SCIENTIFIC_PLACES: usize = 5;
+
     let decimal = Decimal::of(number);
     if decimal.is_zero() {
         return Some("0".into());
     }
+
+    if let Some(text) = exact_small_text(&decimal, places) {
+        return Some(text);
+    }
+
+    let can_be_scientific = places >= SCIENTIFIC_PLACES;
     let exponent = decimal.point - 1;
-    let columns = i32::try_from(width).unwrap_or(i32::MAX);
-    let plain = (-4..columns).contains(&exponent).then(|| {
-        let places = (columns - exponent.max(0) - 2).max(0);
+    let columns = i32::try_from(places).unwrap_or(i32::MAX);
+    let is_plain = exponent < columns && (exponent >= -4 || !can_be_scientific);
+    let plain = is_plain.then(|| {
+        let decimals = (columns - exponent.max(0) - 2).max(0);
         let mut text = String::new();
-        push_plain(&decimal.clone().round(places, Rounding::Nearest), &mut text);
+        push_plain(
+            &decimal.clone().round(decimals, Rounding::Nearest),
+            &mut text,
+        );
         text
     });
     let text = plain
-        .filter(|text| text.len() <= width && text != "0")
-        .or_else(|| general_scientific(&decimal, width))?;
+        .filter(|text| text.len() <= places && (text != "0" || !can_be_scientific))
+        .or_else(|| general_scientific(&decimal, places))?;
     Some(if decimal.negative {
         format!("-{text}")
     } else {
@@ -817,7 +863,12 @@ fn has_text_placeholder(section: &str) -> bool {
     })
 }
 
-fn render(section: &Section<'_>, value: f64, shown: Shown<'_>) -> Result<String, FormulaError> {
+/// `value` in a number section; `None` for a negative one that rounds to zero.
+fn render(
+    section: &Section<'_>,
+    value: f64,
+    shown: Shown<'_>,
+) -> Result<Option<String>, FormulaError> {
     if section.tokens.contains(&Token::General) {
         let mut text = String::new();
         for token in &section.tokens {
@@ -832,7 +883,7 @@ fn render(section: &Section<'_>, value: f64, shown: Shown<'_>) -> Result<String,
                 | Token::Exponent { .. }) => text.push_str(literal_text(other)),
             }
         }
-        return Ok(text);
+        return Ok(Some(text));
     }
 
     // A `%` after the exponent is literal text (`0.0E+00%` writes `1.0E+00%` for 1).
@@ -871,8 +922,15 @@ fn render(section: &Section<'_>, value: f64, shown: Shown<'_>) -> Result<String,
         integer = grouped(&integer);
     }
 
+    // A section of text alone keeps the minus sign of a number that rounds to
+    // zero; a point is enough to lose it.
+    let shows_number = layout.has_point || layout.integer_placeholders + layout.fraction_digits > 0;
+    if value < 0.0 && shows_number && rounded.is_zero() {
+        return Ok(None);
+    }
+
     let mut text = String::new();
-    if rounded.negative && !rounded.is_zero() {
+    if value < 0.0 {
         text.push('-');
     }
     write_tokens(
@@ -887,7 +945,7 @@ fn render(section: &Section<'_>, value: f64, shown: Shown<'_>) -> Result<String,
         },
         &mut text,
     );
-    Ok(text)
+    Ok(Some(text))
 }
 
 const fn literal_text<'a>(token: &Token<'a>) -> &'a str {
@@ -905,6 +963,7 @@ struct Layout {
     /// Integer digits always written: the placeholders from the first `0`
     /// on, so `0#` writes `05` and `#0` writes `5`.
     integer_zeros: usize,
+    has_point: bool,
     fraction_digits: usize,
     exponent_digits: Option<usize>,
 }
@@ -914,17 +973,18 @@ impl Layout {
         let mut layout = Self {
             integer_placeholders: 0,
             integer_zeros: 0,
+            has_point: false,
             fraction_digits: 0,
             exponent_digits: None,
         };
-        let mut after_point = false;
+
         for token in tokens {
             match token {
-                Token::Point => after_point = true,
+                Token::Point => layout.has_point = true,
                 Token::Exponent { .. } => layout.exponent_digits = Some(0),
                 Token::Digit(placeholder) => match layout.exponent_digits.as_mut() {
                     Some(count) => *count += 1,
-                    None if after_point => layout.fraction_digits += 1,
+                    None if layout.has_point => layout.fraction_digits += 1,
                     None => {
                         layout.integer_placeholders += 1;
                         layout.integer_zeros +=
@@ -1068,9 +1128,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
             Token::Point => {
                 push_integer(std::mem::take(&mut unplaced), digits.group, text);
                 after_point = true;
-                if !fraction.is_empty() || layout.fraction_digits > 0 {
-                    text.push_str(digits.decimal);
-                }
+                text.push_str(digits.decimal);
             }
             Token::Exponent { always_signed } => {
                 in_exponent = true;
@@ -1230,15 +1288,18 @@ impl Fraction {
     /// The value written as Excel shows it: an optional whole number, then the
     /// closest fraction the denominator allows. A fraction that rounds to
     /// zero leaves spaces in its place, as wide as the numerator, the slash
-    /// and the denominator, and one that rounds to a whole carries into the
-    /// whole number. A negative keeps its sign when a whole number is shown,
+    /// and the denominator, unless a `0` holds the numerator's place, and one
+    /// that rounds to a whole carries into the whole number. A negative keeps
+    /// its sign when a whole number is shown,
     /// even one that rounds to `-0`; without one, a fraction that rounds to
-    /// zero has no sign.
-    fn render(&self, value: f64, group: &str) -> String {
-        let magnitude = significant(value.abs());
+    /// zero has no sign. `None` past Excel's largest numerator.
+    fn render(&self, value: f64, group: &str) -> Option<String> {
+        const NUMERATOR_LIMIT: f64 = i32::MAX as f64;
+        // Excel works with every bit: 0.3 is 2/7, but 1.3 is 1 1/3.
+        let magnitude = value.abs();
         let (mut whole, part) = if self.integer.is_some() {
             let whole = magnitude.trunc();
-            (whole, significant(magnitude - whole))
+            (whole, magnitude - whole)
         } else {
             (0.0, magnitude)
         };
@@ -1254,6 +1315,9 @@ impl Fraction {
         if self.integer.is_some() && numerator >= denominator {
             whole += 1.0;
             numerator = 0.0;
+        }
+        if numerator >= NUMERATOR_LIMIT {
+            return None;
         }
 
         let mut text = String::new();
@@ -1274,14 +1338,14 @@ impl Fraction {
                 integer
             });
             text.push_str(&self.separator);
-            if numerator == 0.0 {
+            if numerator == 0.0 && !self.numerator.contains(&'0') {
                 let denominator_width = match &self.denominator {
                     Denominator::Digits(digits) => digits.len(),
                     Denominator::Fixed(denominator) => usize_from_u32(denominator.ilog10()) + 1,
                 };
                 push_spaces(&mut text, self.numerator.len() + 1 + denominator_width);
                 text.push_str(&self.suffix);
-                return text;
+                return Some(text);
             }
         }
         // Zero has no integer digits; an improper fraction of zero is `0/1`.
@@ -1305,7 +1369,7 @@ impl Fraction {
             }
         }
         text.push_str(&self.suffix);
-        text
+        Some(text)
     }
 }
 

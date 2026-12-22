@@ -866,7 +866,7 @@ describe("setBlock arrays at every entry point", () => {
   ] as const)("re-measures an entry %s turned into a getter", (_source, protect, install) => {
     // The resolver is asked only about edits to a protected range.
     const workbook = makeWorkbook(4);
-    if (protect) workbook.sheets[0]!.protectedRanges = [{ id: "locked", range }];
+    if (protect) workbook.sheets[0]!.protectedRanges = [{ id: "locked", ranges: [range] }];
     const grid = limited_grid(workbook);
     install(grid);
     expect(grid.applyTransaction({ patches: [set_block(["kept", "text"])] }).status).toBe(
@@ -1643,7 +1643,7 @@ describe("transactional document metadata", () => {
     grid.redo();
     expect(workbook.sheets[0]!.validationRules).toHaveLength(1);
 
-    grid.setProtectedRange({ id: "locked", range: { ...range, start: { row: 4, col: 0 } } });
+    grid.setProtectedRange({ id: "locked", ranges: [{ ...range, start: { row: 4, col: 0 } }] });
     expect(workbook.sheets[0]!.protectedRanges).toHaveLength(1);
     grid.undo();
     expect(workbook.sheets[0]!.protectedRanges).toEqual([]);
@@ -1682,7 +1682,7 @@ describe("transactional document metadata", () => {
     workbook.sheets[0]!.protectedRanges = [
       {
         id: "locked",
-        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 2, col: 0 } },
+        ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 2, col: 0 } }],
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -1771,7 +1771,7 @@ describe("transactional document metadata", () => {
     });
     grid.setProtectedRange({
       id: "blocked-protection",
-      range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
+      ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } }],
     });
     grid.setNote({ sheet: "s1", row: 0, col: 0 }, "blocked");
     grid.hideColumns([1]);

@@ -2,14 +2,15 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines,
 
 use super::{Sparkline, SparklineGroup, Sparklines};
 use crate::cell_reference::{CellReference, ReferencedAreas};
-use crate::change::{RowOrder, SheetArea};
 use crate::document::Document;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::object::change::ObjectChange;
 use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, to_json};
+use crate::sheet_area::SheetArea;
+use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
 /// Row numbers as Excel shows them.
@@ -231,10 +232,11 @@ fn a_cell_has_one_sparkline_at_most() {
 fn two_groups_never_share_a_cell_of_a_sheet() {
     let put = |id: &str, sheet_id: &str, row: u32| ObjectChange::Put {
         scope: ObjectScope::Sheet(SheetId::new(sheet_id).unwrap()),
-        object: DocumentObject::SparklineGroup(Box::new(SparklineGroup {
+        object: OnDemandObject::SparklineGroup(Box::new(SparklineGroup {
             id: ObjectId::new(id).unwrap(),
             ..group(vec![sparkline(row, 1), sparkline(row + 1, 1)])
-        })),
+        }))
+        .into(),
     };
     let mut document = Document::with_sheets(&["s1", "s2"]);
     let mut refusal_of = |list| document.refusal_of(list);

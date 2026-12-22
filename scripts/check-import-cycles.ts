@@ -28,12 +28,16 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     // What each operation edits, shared with rebasing, history and the grid.
     "../operation-facts.ts",
     "../restore-block.ts",
+    // The longest texts that a person's edit can make; a file can hold longer ones.
+    "../text-limits.ts",
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
     "../types/pivot.ts",
     // A transaction's pending list edits, copied once rather than per operation.
     "list-drafts.ts",
+    // Where protected ranges are after a move, by the engine's rule.
+    "object-changes.ts",
     // Protected ranges by row, so a write is checked only against those on its rows.
     "protection-index.ts",
     "ranges.ts",
@@ -80,6 +84,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
+    "applied-rows.ts",
     "autofilter.ts",
     "engine-hidden-rows.ts",
     "sheet-registry.ts",
@@ -227,7 +232,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   dashboard: {
     source: "packages/core/src/types/dashboard.ts",
-    dependencies: ["cell", "chart", "coordinates", "data-model"],
+    dependencies: ["cell", "chart", "coordinates", "data-model", "pivot"],
     exports: [
       "Dashboard",
       "DashboardBox",
@@ -246,6 +251,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     dependencies: ["cell", "coordinates", "data-model", "table"],
     exports: [
       "PivotAggregation",
+      "PivotAxisLine",
       "PivotCalculatedField",
       "PivotCollapsed",
       "PivotDateFilter",
@@ -331,7 +337,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   chart: {
     source: "packages/core/src/types/chart.ts",
-    dependencies: ["coordinates"],
+    dependencies: ["cell", "coordinates"],
     exports: [
       "ChartAnchor",
       "ChartAxis",
@@ -353,9 +359,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ChartLiteral",
       "ChartMarker",
       "ChartMarkerSymbol",
+      "ChartPivotSeries",
       "ChartRange",
       "ChartRef",
       "ChartSeries",
+      "ChartSeriesFormat",
       "ChartSeriesView",
       "ChartShape",
       "ChartSource",
@@ -506,7 +514,9 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ResolvedCell",
       "Store",
       "ResourceOwnerBytes",
+      "PaintedWindow",
       "VisibleWindowView",
+      "WindowNumbers",
     ],
   },
   render: {
@@ -646,6 +656,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ToolbarActionName",
       "ToolbarIcon",
       "ToolbarItem",
+      "WorkbookSource",
     ],
   },
   notice: {

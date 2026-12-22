@@ -741,6 +741,10 @@
       "column": 14,
       "row": 11
     },
+    "importCsv": {
+      "column": 15,
+      "row": 11
+    },
     "insertSheet": {
       "column": 0,
       "row": 12

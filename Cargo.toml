@@ -34,6 +34,11 @@ codegen-units = 1
 [profile.release.package.sheetwrite-history]
 opt-level = "s"
 
+# Notes, links and the other objects change a few at a time, and nothing in here
+# runs per cell of a calculation.
+[profile.release.package.sheetwrite-document]
+opt-level = "s"
+
 # The lint set of every crate; each crate's `[lints]` takes it with
 # `workspace = true`. `bun scripts/rust-lint.ts` fails when a lint's warning
 # count differs from scripts/rust-lint-baseline.json. Policy and examples:

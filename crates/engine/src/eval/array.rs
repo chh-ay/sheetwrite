@@ -19,7 +19,7 @@ use super::calc_reason::CalcReason;
 use super::index::index_selects_whole_axis;
 use super::let_slots::LetUse;
 use super::lift::lifts;
-use super::lookup::integer_arg;
+use super::lookup::{integer_arg, position_arg};
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
@@ -42,6 +42,7 @@ pub(crate) use produces::call_shape;
 pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
+pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
 use sort_keys::order_by_keys;
 
@@ -52,6 +53,14 @@ enum Cut {
 }
 
 impl Cut {
+    fn of(func: Func) -> Self {
+        if func == Func::Drop {
+            Self::Drop
+        } else {
+            Self::Take
+        }
+    }
+
     /// The indexes kept on an axis of `size`; a negative count is counted
     /// from the end.
     fn kept(self, size: usize, requested: Option<i64>) -> FormulaResult<Range<usize>> {
@@ -388,17 +397,15 @@ impl CellStore {
                         .and_then(T::rows),
                 )
             }
-            Ast::Func(Func::Take, arguments, _) => {
-                return Some(
-                    self.eval_cut(Cut::Take, arguments, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
-                )
-            }
-            Ast::Func(Func::Drop, arguments, _) => {
-                return Some(
-                    self.eval_cut(Cut::Drop, arguments, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
-                )
+            Ast::Func(func @ (Func::Take | Func::Drop), arguments, _) => {
+                let Some(lifted) = self.eval_lifted_family(ast, sheet, pass, depth + 1) else {
+                    return Some(
+                        self.eval_cut(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
+                            .and_then(T::rows),
+                    );
+                };
+
+                lifted
             }
             // Rarely used dynamic-array built-ins live in the array family;
             // see `families.json`.
@@ -423,9 +430,9 @@ impl CellStore {
             Ast::Func(Func::Transpose, arguments, _) => {
                 self.eval_transpose(arguments, sheet, pass, depth + 1)
             }
-            Ast::Func(Func::TrimRange, arguments, _) => {
-                self.eval_trim_range(arguments, sheet, pass, depth + 1)
-            }
+            Ast::Func(Func::TrimRange, arguments, _) => self
+                .eval_lifted_family(ast, sheet, pass, depth + 1)
+                .unwrap_or_else(|| self.eval_trim_range(arguments, sheet, pass, depth + 1)),
             Ast::Func(Func::Sequence, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
                 .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),
@@ -434,8 +441,21 @@ impl CellStore {
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
                 ..,
             ) => self.eval_branches_family(ast, sheet, pass, depth + 1)?,
-            Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => {
-                self.eval_index_array(arguments, sheet, pass, depth + 1)
+            Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => self
+                .eval_lifted_family(ast, sheet, pass, depth + 1)
+                .unwrap_or_else(|| self.eval_index_array(arguments, sheet, pass, depth + 1)),
+            Ast::Func(Func::XLookup, arguments, _) => {
+                match self.eval_lifted_family(ast, sheet, pass, depth + 1) {
+                    Some(lifted) => lifted,
+                    None if xlookup_returns_array(
+                        arguments,
+                        pass.shapes(self.name_scope(sheet)),
+                    ) =>
+                    {
+                        self.eval_xlookup_array(arguments, EvalAt::new(sheet, depth + 1), pass)
+                    }
+                    None => return None,
+                }
             }
             Ast::Func(func @ (Func::FormulaText | Func::IsFormula), arguments, _)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
@@ -452,7 +472,7 @@ impl CellStore {
     /// An array function's source as rows. One value, from a cell or a
     /// scalar expression, is a 1 × 1 array, as Excel reads `TRANSPOSE(A1)`
     /// or `SORT(5)`.
-    fn eval_rows_arg(
+    pub(super) fn eval_rows_arg(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -763,10 +783,8 @@ impl CellStore {
                 self.scalar_array_arg(ast, sheet, pass, depth + 1)
             })
         };
-        // A size rounds down, so Excel refuses -0.5 like -1.
         let size = |index: usize, pass: &mut EvalPass<'_>| {
-            let number = number_from_value(&scalar(index, Value::Number(1.0), pass))?;
-            integer_arg(&Value::Number(number.floor())).map(i64::from)
+            position_arg(&scalar(index, Value::Number(1.0), pass)).map(i64::from)
         };
 
         let requested_rows = size(0, pass)?;
@@ -805,16 +823,18 @@ impl CellStore {
         // Excel takes a count of any size, `integer_arg` only an `i32`.
         let number = number_from_value(&self.scalar_array_arg(ast, at.sheet, pass, at.depth + 1))?;
         let clamped = number.clamp(f64::from(i32::MIN), f64::from(i32::MAX));
-        integer_arg(&Value::Number(clamped)).map(|requested| Some(i64::from(requested)))
+        integer_arg(&Value::Number(clamped.trunc())).map(|requested| Some(i64::from(requested)))
     }
 
-    fn eval_cut(
+    /// `func` is TAKE or DROP.
+    pub(super) fn eval_cut(
         &self,
-        cut: Cut,
+        func: Func,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<ValueRows, FormulaError> {
+        let cut = Cut::of(func);
         let EvalAt { sheet, depth } = at;
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
@@ -872,7 +892,9 @@ impl CellStore {
         let mut indices = Vec::new();
         indices.try_reserve_exact(selector_count)?;
         for ast in &arguments[1..] {
-            let index = integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
+            // These drop the fraction: -2.5 is the second from the end.
+            let position = number_from_value(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
+            let index = integer_arg(&Value::Number(position.trunc()))?;
             if index == 0 {
                 return Err(FormulaError::Value);
             }

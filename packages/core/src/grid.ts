@@ -59,6 +59,7 @@ import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
 import { datasourceRequestError } from "./datasource-failures.js";
+import { assertDatePicker } from "./date-entry.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import { deleteRowsOperations } from "./delete-rows.js";
 import type { DialogHost } from "./dialog-host.js";
@@ -127,7 +128,7 @@ import { type MoveLinesHost, moveSelected } from "./move-lines.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { attachNoticeCenter } from "./notices.js";
-import { trimNumberFormatCaches } from "./number-format.js";
+import { trimNumberTexts } from "./number-texts.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { editedCells, isAxisEdit, movedBlock, movedCellSheets } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
@@ -272,6 +273,7 @@ import type {
   SearchResult,
   SelectionSummary,
   SheetLifecycleResult,
+  WorkbookSource,
 } from "./types/grid.js";
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
@@ -368,6 +370,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "downloadCsv",
   "exportXlsx",
   "importXlsx",
+  "importCsv",
   "versionHistory",
   "saveVersion",
   "newDashboard",
@@ -1077,6 +1080,7 @@ export class GridImpl implements Grid {
     }
 
     assertRibbonConfig(opts.config?.ribbon);
+    assertDatePicker(opts.datePicker);
     this.keymap = new Keymap(opts.config);
     this.transaction_resource_limits = resolveTransactionResourceLimits(
       opts.transactionResourceLimits,
@@ -2237,7 +2241,7 @@ export class GridImpl implements Grid {
         patch.op === "addColumns" ||
         patch.op === "removeColumns" ||
         patch.op === "moveColumns" ||
-        (patch.op === "setColumn" && ("width" in patch.patch || "visible" in patch.patch))
+        patch.op === "setColumn"
       ) {
         effects |= REBUILD_COLUMNS;
       }
@@ -2877,7 +2881,6 @@ export class GridImpl implements Grid {
   }
 
   private apply_layout(): void {
-    this.read_windows.invalidate();
     const sheet = this.sheet();
     const columns = sheet.columns.map((column, c) => ({
       ...column,
@@ -2905,6 +2908,7 @@ export class GridImpl implements Grid {
       rightToLeft: sheet.rightToLeft === true,
     };
     this.sync_direction();
+    this.read_windows.setColumns(columns);
     this.renderer.setLayout(layout);
     this.dom_overlay.setLayout(layout);
     this.selection.setBounds(this.geometry.rowCount, this.first_col(), this.last_col());
@@ -3116,7 +3120,7 @@ export class GridImpl implements Grid {
    */
   private show_history_step(
     patches: readonly DocumentOp[],
-    { direction, name, shortened }: ReportedStep,
+    { direction, name, shortened, spared }: ReportedStep,
   ): void {
     const sheet = this.active_sheet;
     const flash: Range[] = [];
@@ -3145,7 +3149,7 @@ export class GridImpl implements Grid {
         ? null
         : { sheet, start: { row: top, col: left }, end: { row: bottom, col: right } };
     for (const fn of this.listeners["history-step"]) {
-      fn({ direction, step: name, range, shortened });
+      fn({ direction, step: name, range, shortened, spared });
     }
   }
 
@@ -5086,10 +5090,7 @@ export class GridImpl implements Grid {
     };
   }
 
-  async importWorkbook(
-    source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
-    options?: { signal?: AbortSignal },
-  ): Promise<void> {
+  async importWorkbook(source: WorkbookSource, options?: { signal?: AbortSignal }): Promise<void> {
     this.lifetime.signal.throwIfAborted();
     const run = (this.imports ??= new ScopeSlot(this.lifetime)).next();
 
@@ -5466,11 +5467,7 @@ export class GridImpl implements Grid {
     const sanitized = sanitizeCellHyperlink(hyperlink);
     const candidate: CellHyperlink = sanitized ?? {
       id: "",
-      range: {
-        sheet: this.active_sheet,
-        start: { row: 0, col: 0 },
-        end: { row: 0, col: 0 },
-      },
+      ranges: [],
       target: { kind: "external", url: "unsafe:" },
     };
     return this.document.commit(
@@ -6163,6 +6160,10 @@ export class GridImpl implements Grid {
         const { pickXlsxWorkbook: pick_xlsx_workbook } = await import("./workbook-io.js");
         await pick_xlsx_workbook(this, this.host, this.lifetime);
       },
+      importCsv: async () => {
+        const { pickCsvFile: pick_csv_file } = await import("./workbook-io.js");
+        await pick_csv_file(this, this.host, this.lifetime);
+      },
       versionHistory: () => this.historyCommand?.("open"),
       // The dashboard chunk names and adds the sheet; first paint carries only this call.
       newDashboard: () =>
@@ -6413,7 +6414,7 @@ export class GridImpl implements Grid {
         activity: this.geometry.split() ? "active" : "inactive",
       };
     }
-    if (command === "importXlsx") {
+    if (command === "importXlsx" || command === "importCsv") {
       return {
         disabled:
           this.read_only ||
@@ -7249,7 +7250,7 @@ export class GridImpl implements Grid {
       engine.trimMemory();
       this.renderer.trimMemory?.();
     }
-    trimNumberFormatCaches();
+    trimNumberTexts();
     this.measure_context = null;
     this.overlay_painter.trimMemory();
 

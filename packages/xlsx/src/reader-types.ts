@@ -84,15 +84,15 @@ export type ParsedValidation = Omit<DataValidationRule, "id" | "range"> & {
   readonly range: Omit<DataValidationRule["range"], "sheet">;
 };
 
+type HyperlinkCells = Omit<CellHyperlink["ranges"][number], "sheet">;
+
+/** One `<hyperlink>`: a link of several ranges has an element for each of them. */
 export interface ParsedHyperlink {
-  readonly range: Omit<CellHyperlink["range"], "sheet">;
+  readonly range: HyperlinkCells;
   readonly target:
     | { readonly kind: "external"; readonly url: string }
-    | {
-        readonly kind: "internal";
-        readonly sheetName: string;
-        readonly range: Omit<CellHyperlink["range"], "sheet">;
-      };
+    | { readonly kind: "internal"; readonly sheetName: string; readonly range: HyperlinkCells }
+    | { readonly kind: "broken" };
   readonly display?: string;
 }
 

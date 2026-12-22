@@ -5,7 +5,6 @@
 
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import type { SelectionModel } from "./selection.js";
-import { movesPartOfMerge } from "./store/line-items.js";
 import { deleteRemap, insertRemap, moveRemap, remapSpan } from "./store/ranges.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
@@ -178,9 +177,13 @@ export function shownBlock(
 
 /** Whether the block holds only part of a merged cell, which no move may cut. */
 export function cutsMergedCell(host: MoveLinesHost, block: LineBlock): boolean {
-  const held = holdLines(host, block);
-  const axis = block.axis === "rows" ? "row" : "column";
-  return host.sheet().merges?.some((merge) => movesPartOfMerge(merge, axis, held)) ?? false;
+  const { from, count } = holdLines(host, block);
+  const last = from + count - 1;
+  const cuts = (start: number, end: number): boolean =>
+    start <= last && end >= from && (start < from || end > last);
+
+  const merges = host.sheet().merges ?? [];
+  return merges.some(({ r0, r1, c0, c1 }) => (block.axis === "rows" ? cuts(r0, r1) : cuts(c0, c1)));
 }
 
 /**

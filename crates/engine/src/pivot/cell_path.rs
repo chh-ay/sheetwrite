@@ -86,6 +86,15 @@ impl CellPath {
     }
 }
 
+/// One data row or value column of the output, as [`PivotCache::axis_lines`] lists it.
+pub(crate) struct AxisLine<'a> {
+    pub(crate) kind: LineKind,
+    /// Its value field when Σ Values is on the axis.
+    pub(crate) slot: Option<usize>,
+    /// Its items, as [`PivotCache::group_items`] gives them.
+    pub(crate) items: Vec<(usize, &'a Value)>,
+}
+
 impl PivotCache {
     /// What output cell (`row`, `column`) of `layout` is; see [`CellPath`].
     pub(crate) fn cell_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
@@ -361,6 +370,28 @@ impl PivotCache {
             None => {}
         }
         path
+    }
+
+    /// The data rows (`on_rows`) or value columns of `layout`, in output
+    /// order. None for an empty report.
+    pub(crate) fn axis_lines<'a>(
+        &'a self,
+        layout: &'a PivotLayout,
+        on_rows: bool,
+    ) -> impl Iterator<Item = AxisLine<'a>> {
+        let lines: &[Line] = if layout.placeholder {
+            &[]
+        } else if on_rows {
+            &layout.row_lines
+        } else {
+            &layout.col_lines
+        };
+
+        lines.iter().map(move |line| AxisLine {
+            kind: line.kind,
+            slot: line.slot(),
+            items: self.group_items(on_rows, line.group),
+        })
     }
 
     /// The items of `group` on the row axis (`on_rows`) or the column axis:

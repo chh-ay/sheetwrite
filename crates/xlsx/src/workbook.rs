@@ -1,8 +1,11 @@
+mod changed;
+
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_document::Style;
 
+pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
 use crate::error::{Error, PackageFault, Result, SheetFault};
@@ -12,20 +15,22 @@ use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
 use crate::problem::{Problem, Problems};
+use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
 use crate::skipped::{Skipped, SkippedList};
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::styles::{Palette, Styles};
-use crate::tables::Table;
+use crate::tables::{Table, TakenNames};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
 
-/// The second is that of files saved as "Strict Open XML".
-const RELATIONSHIPS: [&str; 2] = [
+/// The second is that of files saved as "Strict Open XML", the third that of newer parts.
+const RELATIONSHIPS: [&str; 3] = [
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/",
     "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+    "http://schemas.microsoft.com/office/2017/06/relationships/",
 ];
 
 pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
@@ -35,9 +40,12 @@ pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
 #[derive(Debug)]
 pub struct WorkbookReader<F> {
     package: PackageReader<F>,
+    /// The part that lists the sheets.
+    main_part: String,
     sheets: Vec<Sheet>,
     date_system: DateSystem,
     strings: SharedStrings,
+    rich_errors: RichErrors,
     styles: Styles,
     names: Vec<DefinedName>,
     tables: Vec<Table>,
@@ -104,6 +112,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             None => Styles::default(),
         };
 
+        let rich_errors = read_rich_errors(&mut package, &relationships)?;
         let mut problems = listed.problems;
         let tables = read_tables(&mut package, &listed.sheets, &listed.names, &mut problems)?;
         let mut linked_workbooks = Vec::new();
@@ -115,9 +124,11 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
         Ok(Self {
             package,
+            main_part,
             sheets: listed.sheets,
             date_system: listed.date_system,
             strings,
+            rich_errors,
             styles,
             names: listed.names,
             tables,
@@ -189,6 +200,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
         let shared = Shared {
             strings: &self.strings,
+            rich_errors: &self.rich_errors,
             date_system: self.date_system,
             cell_format_count: self.styles.cell_format_count(),
         };
@@ -316,7 +328,7 @@ impl Sheet {
     }
 }
 
-/// Excel opens no workbook where a table has no name of its own. It also refuses tables that
+/// Excel also refuses tables that
 /// overlap and names it doesn't allow; whoever puts the tables into a document checks those.
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
@@ -326,11 +338,7 @@ fn read_tables<F: Read + Seek>(
 ) -> Result<Vec<Table>> {
     let mut tables = Vec::new();
     let mut parts = FxHashSet::default();
-    let mut used_names: FxHashSet<String> = names
-        .iter()
-        .filter(|defined| defined.sheet.is_none())
-        .map(|defined| defined.name.to_lowercase())
-        .collect();
+    let mut taken_names = TakenNames::of(names);
     for (index, sheet) in sheets.iter().enumerate() {
         let Some(sheet_part) = &sheet.part else {
             continue;
@@ -346,7 +354,7 @@ fn read_tables<F: Read + Seek>(
             }
 
             let table = Table::read(package.xml(part)?, index, problems)?;
-            if table.name.is_empty() || !used_names.insert(table.name.to_lowercase()) {
+            if !taken_names.take(&table) {
                 return Err(Error::from(SheetFault::Table).at(part, None));
             }
 
@@ -355,6 +363,22 @@ fn read_tables<F: Read + Seek>(
     }
 
     Ok(tables)
+}
+
+fn read_rich_errors<F: Read + Seek>(
+    package: &mut PackageReader<F>,
+    relationships: &[Relationship],
+) -> Result<RichErrors> {
+    let parts = related_part(relationships, "sheetMetadata")
+        .zip(related_part(relationships, "rdRichValueStructure"))
+        .zip(related_part(relationships, "rdRichValue"));
+    let Some(((metadata, kinds), values)) = parts else {
+        return Ok(RichErrors::default());
+    };
+
+    let known_kinds = RichValueKinds::read(package.xml(kinds)?)?;
+    let known_values = RichValues::read(package.xml(values)?, &known_kinds)?;
+    RichErrors::read(package.xml(metadata)?, &known_values)
 }
 
 fn related_part<'a>(relationships: &'a [Relationship], kind: &str) -> Option<&'a str> {

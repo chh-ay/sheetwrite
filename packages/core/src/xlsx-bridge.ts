@@ -237,9 +237,11 @@ async function with_engine_content(
   const store = source.store;
   if (store === undefined) {
     const filtered_rows = snapshot_filtered_rows(source.snapshot);
-    return filtered_rows.size > 0
-      ? { ...source.context, filteredRows: filtered_rows }
-      : source.context;
+    return {
+      ...source.context,
+      ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
+      ...(await snapshot_pivot_content(source.snapshot)),
+    };
   }
   const sheets = source.snapshot.sheets;
   const filtered_rows = auto_filtered_rows(store, sheets);
@@ -258,19 +260,48 @@ async function with_engine_content(
     ...(formula_values.size > 0 ? { formulaValues: formula_values } : {}),
     ...(calculated_columns.size > 0 ? { calculatedColumns: calculated_columns } : {}),
   };
+  return { ...context, ...(await pivot_content(store, sheets)) };
+}
+
+function charts_pivots(sheets: readonly SheetSnapshot[]): boolean {
+  return sheets.some((sheet) => sheet.charts?.some((chart) => chart.pivot !== undefined));
+}
+
+/** The output of worksheet pivots, the content of dashboards and the views of charts over pivots. */
+async function pivot_content(
+  store: SheetwriteStore,
+  sheets: readonly SheetSnapshot[],
+): Promise<XlsxWorkbookExportContext> {
   const pivots = sheets.some((sheet) => !isDashboard(sheet) && (sheet.pivots?.length ?? 0) > 0);
   const dashboards = sheets.some(isDashboard);
-  if (!pivots && !dashboards) return context;
-  const charts = sheets.some((sheet) => sheet.charts?.some((chart) => chart.pivot !== undefined));
+  if (!pivots && !dashboards) return {};
+
   const { pivotViewExports: pivot_view_exports, worksheetPivotExports: worksheet_pivot_exports } =
     await import("./dashboard/dashboard-export.js");
   // The store can be disposed, with its grid, while the module loads.
   throw_if_disposed(store);
   return {
-    ...context,
     ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
-    ...(dashboards || charts ? pivot_view_exports(store) : {}),
+    ...(dashboards || charts_pivots(sheets) ? pivot_view_exports(store) : {}),
   };
+}
+
+/**
+ * {@link pivot_content} of a snapshot exported without a store, computed only
+ * when a chart shows a pivot: the chart's part holds the pivot's values.
+ */
+async function snapshot_pivot_content(
+  snapshot: WorkbookSnapshot,
+): Promise<XlsxWorkbookExportContext> {
+  if (!charts_pivots(snapshot.sheets)) return {};
+
+  await loadEngineFamilies(["pivot"]);
+  const store = SheetwriteStore.fromSnapshot(snapshot);
+  try {
+    return await pivot_content(store, snapshot.sheets);
+  } finally {
+    store.dispose();
+  }
 }
 
 /** Stops an export whose store was disposed, with its grid, while a module loaded. */

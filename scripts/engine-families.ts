@@ -26,6 +26,8 @@ import { checkWasmFunctionSizes } from "./wasm-function-sizes.js";
 const EXPORT_PREFIX = "%";
 const IMPORT_NAMESPACE = "primary";
 const PLACEHOLDER_PREFIX = "placeholder";
+/** Vite puts a smaller file into the JavaScript as a `data:` URL, which `connect-src 'self'` blocks. */
+const MIN_MODULE_BYTES = 4096;
 const GLUE_FILES = ["sheetwrite_wasm.js", "sheetwrite_wasm.d.ts", "sheetwrite_wasm_bg.wasm.d.ts"];
 const ENGINE_FAMILIES_SOURCE = resolve(import.meta.dir, "../crates/engine/src/families.rs");
 
@@ -267,6 +269,11 @@ async function package_engine(package_dir: string): Promise<void> {
   sizes.push(`| primary | ${primary.length} | ${brotli_bytes(primary)} |`);
   for (const [family, module] of published.families) {
     const { wasm } = checkWasmFunctionSizes(module);
+    if (wasm.length < MIN_MODULE_BYTES) {
+      throw new Error(
+        `The engine family ${family} is ${wasm.length} bytes, under ${MIN_MODULE_BYTES}: Vite would inline it as a data: URL, which a strict Content Security Policy blocks. Move its entries to another family or to the primary in families.json.`,
+      );
+    }
     await writeFile(resolve(pkg, "families", `${family}.wasm`), wasm);
     sizes.push(`| ${family} | ${wasm.length} | ${brotli_bytes(wasm)} |`);
   }

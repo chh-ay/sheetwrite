@@ -279,25 +279,33 @@ function reconcile_conditional_formats(
   });
 }
 
+/**
+ * The file has an element for each range of a link. Links in Sheetwrite's own
+ * metadata that the file still holds whole keep their id and ranges.
+ */
 export function reconcileHyperlinks(
   nativeLinks: readonly CellHyperlink[],
   sidecarLinks: readonly CellHyperlink[] | undefined,
 ): CellHyperlink[] {
-  const remaining = new Set(sidecarLinks?.map((_, index) => index) ?? []);
-  return nativeLinks.map((native) => {
-    const match = sidecarLinks?.findIndex(
-      (sidecar, index) =>
-        remaining.has(index) &&
-        sidecar.range.start.row === native.range.start.row &&
-        sidecar.range.start.col === native.range.start.col &&
-        sidecar.range.end.row === native.range.end.row &&
-        sidecar.range.end.col === native.range.end.col &&
-        sidecar.display === native.display &&
-        JSON.stringify(sidecar.target) === JSON.stringify(native.target),
-    );
-    const sidecar = match === undefined ? undefined : sidecarLinks?.[match];
-    if (match === undefined || !sidecar) return structuredClone(native);
-    remaining.delete(match);
-    return structuredClone(sidecar);
-  });
+  const keys = ({ ranges, display, target }: CellHyperlink) =>
+    ranges.map(({ start, end }) => JSON.stringify([start, end, display, target]));
+
+  const places = new Map<string, number>();
+  for (const [place, native] of nativeLinks.entries()) {
+    for (const key of keys(native)) if (!places.has(key)) places.set(key, place);
+  }
+
+  const links: (CellHyperlink | null)[] = nativeLinks.map((native) => structuredClone(native));
+  for (const sidecar of sidecarLinks ?? []) {
+    const sidecar_keys = keys(sidecar);
+    const found = sidecar_keys.flatMap((key) => places.get(key) ?? []);
+    const [first] = found;
+    if (first === undefined || found.length < sidecar_keys.length) continue;
+
+    for (const key of sidecar_keys) places.delete(key);
+    for (const place of found) links[place] = null;
+    links[first] = structuredClone(sidecar);
+  }
+
+  return links.filter((link) => link !== null);
 }

@@ -1,6 +1,6 @@
 use crate::address::A1Reference;
 use crate::ids::ObjectId;
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::record::{choice, record};
 
 choice! {
@@ -31,6 +31,24 @@ choice! {
         CircularReference = "circular-reference",
         SavedResultDiffers = "saved-result-differs",
         NoSavedResult = "no-saved-result",
+        UnknownEdit = "unknown-edit",
+        EditNotSupported = "edit-not-supported",
+        InvalidEdit = "invalid-edit",
+        UnknownField = "unknown-field",
+        OutsideSheet = "outside-sheet",
+        Protected = "protected",
+        PivotOutput = "pivot-output",
+        SplitsSpill = "splits-spill",
+        NotLoaded = "not-loaded",
+        NoRoom = "no-room",
+        NoChange = "no-change",
+        NotChecked = "not-checked",
+        FileExists = "file-exists",
+        FileChanged = "file-changed",
+        /// The value was refused, or left out.
+        Validation = "validation",
+        /// The rule warns about the value and doesn't refuse it.
+        ValidationAlert = "validation-alert",
     }
 }
 
@@ -51,9 +69,25 @@ impl ProblemCode {
             | Self::NotCalculated
             | Self::FormulaSyntax
             | Self::UnknownName
-            | Self::CellError => ProblemSeverity::Error,
-            Self::CircularReference | Self::SavedResultDiffers => ProblemSeverity::Warning,
-            Self::NoSavedResult => ProblemSeverity::Info,
+            | Self::CellError
+            | Self::UnknownEdit
+            | Self::EditNotSupported
+            | Self::InvalidEdit
+            | Self::UnknownField
+            | Self::OutsideSheet
+            | Self::Protected
+            | Self::PivotOutput
+            | Self::SplitsSpill
+            | Self::NotLoaded
+            | Self::NoRoom
+            | Self::FileExists
+            | Self::FileChanged
+            | Self::Validation => ProblemSeverity::Error,
+            Self::CircularReference
+            | Self::SavedResultDiffers
+            | Self::NotChecked
+            | Self::ValidationAlert => ProblemSeverity::Warning,
+            Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
     }
 
@@ -87,6 +121,22 @@ impl ProblemCode {
                 "Recalculate the workbook in Excel and compare the result again."
             }
             Self::NoSavedResult => "Open the workbook in Excel and save it again.",
+            Self::UnknownEdit => "Use an action such as writeCells or clearCells.",
+            Self::EditNotSupported => "Use writeCells or clearCells, or make this change in Excel.",
+            Self::InvalidEdit => "Correct the edit and send the whole list again.",
+            Self::UnknownField => "Check the spelling, or leave the field out.",
+            Self::OutsideSheet => "Choose cells inside the sheet.",
+            Self::Protected => "Write to other cells.",
+            Self::PivotOutput => "Change the pivot table, or write beside it.",
+            Self::SplitsSpill => "Clear the cell that holds the formula.",
+            Self::NotLoaded => "Load the cells, then make the edit again.",
+            Self::NoRoom => "Save the changes, or edit fewer cells.",
+            Self::NoChange => "Nothing needs to be done.",
+            Self::NotChecked => "Look at the cells in Excel.",
+            Self::FileExists => "Choose another name for the new file.",
+            Self::FileChanged => "Run the command again, with the file as it is now.",
+            Self::Validation => "Write a value that the rule of the cell allows.",
+            Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
         }
     }
 }
@@ -143,6 +193,40 @@ impl Problem {
     pub fn at(self, location: A1Reference) -> Self {
         Self {
             location: Some(location),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn in_edit(self, index: u32) -> Self {
+        Self {
+            edit_index: Some(index),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn about(self, object: ProblemObject) -> Self {
+        Self {
+            object: Some(object),
+            ..self
+        }
+    }
+
+    /// Milder than its code, because the rest was done.
+    #[must_use]
+    pub fn as_warning(self) -> Self {
+        Self {
+            severity: ProblemSeverity::Warning,
+            ..self
+        }
+    }
+
+    /// In place of the hint that the code gives.
+    #[must_use]
+    pub fn with_hint(self, hint: impl Into<String>) -> Self {
+        Self {
+            hint: hint.into(),
             ..self
         }
     }

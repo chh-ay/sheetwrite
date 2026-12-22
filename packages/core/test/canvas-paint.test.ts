@@ -18,6 +18,7 @@ import {
   pivotExpandButtonRect,
   pivotExpandStroke,
   sidewaysBlitSafe,
+  themeFontSize,
 } from "../src/canvas-paint.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
 import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
@@ -34,6 +35,7 @@ import type {
   Viewport,
   VisibleWindowView,
 } from "../src/types.js";
+import { withNumberTexts } from "../src/window-numbers.js";
 
 // happy-dom has no 2D canvas context, so paint against a recording stub and
 // read back the rectangles, text and stroked lines `paintFrame` emitted.
@@ -239,7 +241,8 @@ function render(
 ): RecordingCtx {
   const ctx = make_recording_ctx();
   const canvas = ctx as unknown as CanvasRenderingContext2D;
-  paintFrame(canvas, view, layout, theme, viewport, 1, NO_RENDERERS, damage);
+  const numbered = withNumberTexts(view, layout.columns, layout.zoom ?? 1, themeFontSize(theme));
+  paintFrame(canvas, numbered, layout, theme, viewport, 1, NO_RENDERERS, damage);
   return ctx;
 }
 
@@ -295,6 +298,14 @@ it.each([
     values: [1234.5678, 123456789012, 1234567],
     styles: [{}, {}, { numberFormat: "#,##0" }],
     painted: ["1234.6", "1E+11", "######"],
+  },
+  {
+    // 115 px wide less the padding and 45 px of indent: 58 px, 8 characters.
+    name: "narrows an indented General number to the room its indent leaves",
+    column: { width: 115, type: "general" as const },
+    values: [1234.56789],
+    styles: [{ indent: 5 }],
+    painted: ["1234.568"],
   },
   {
     // Excel 16.0 fills the cell with # at any width for a date it cannot show.
@@ -1008,7 +1019,7 @@ it("fills a cell with Excel's 8-pixel pattern tile in its pattern color over its
     const canvas = ctx as unknown as CanvasRenderingContext2D;
     paintFrame(
       canvas,
-      view,
+      withNumberTexts(view, [], 1, 12),
       make_layout(text_columns([100])),
       make_theme(),
       UNIFORM_VIEWPORT,
@@ -1070,7 +1081,7 @@ it.each([
   const canvas = ctx as unknown as CanvasRenderingContext2D;
   paintFrame(
     canvas,
-    view,
+    withNumberTexts(view, [], 1, 12),
     make_layout(text_columns([100])),
     make_theme(),
     UNIFORM_VIEWPORT,
