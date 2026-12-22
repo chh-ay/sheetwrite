@@ -8,24 +8,30 @@ import { editCase } from "./engine-compare/edits.js";
 import { seedCalls } from "./engine-compare/formulas.js";
 import { Random } from "./engine-compare/random.js";
 import { differingLabels } from "./engine-compare/run-case.js";
+import { withParts } from "./engine-compare/sheet-parts.js";
 import { shrinkCase } from "./engine-compare/shrink.js";
-import type { Facts, Step, StepOp } from "./engine-compare/types.js";
+import type { CellInput, Facts, Step, StepOp } from "./engine-compare/types.js";
 
 /**
  * Runs generated edit sequences through core's own document, and checks it
  * against itself: undo must bring back the state before the edit, redo the one
  * after it, and a workbook opened from the save must show the same values.
  *
- *   bun scripts/core-edits.ts <core package> [--cases <n>] [--from <n>] [--out <file>] [--shrink] [--peer]
+ *   bun scripts/core-edits.ts <core package> [--cases <n>] [--from <n>] [--out <file>] [--shrink] [--peer] [--parts]
  *
  * The file has one line for each case, with a hash of the state after every
  * step, so two builds are compared by their files. A case that could be checked
  * only in part, or not at all, says why there. With `--shrink` each kind of
- * fault in a case comes with the fewest steps that still show it.
+ * fault in a case comes with the fewest steps that still show it; with a second
+ * person, a step `undo` stands before the edit that is undone at the end.
  *
  * With `--peer` another person edits between an edit and its undo. The
  * document must then be the one in which only the other person edited, and a
  * copy that receives every operation must show the same after each step.
+ *
+ * With `--parts` the sheets also carry notes, merges, row settings, filters
+ * and rules. Together with `--peer` the undone edit can then also move, insert
+ * or delete rows and columns, while the other person works on other sheets.
  */
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
@@ -36,6 +42,7 @@ const { values: options, positionals } = parseArgs({
     out: { type: "string", default: "test-results/core-edits/result.jsonl" },
     shrink: { type: "boolean", default: false },
     peer: { type: "boolean", default: false },
+    parts: { type: "boolean", default: false },
   },
 });
 const [folder] = positionals;
@@ -191,7 +198,11 @@ function unchecked_case(id: string, unchecked: string): CaseResult {
   return { id, steps: [], faults: [], unchecked };
 }
 
-async function shrunk(id: string, steps: readonly Step[], faults: readonly Fault[]) {
+async function shrunk(
+  steps: readonly Step[],
+  faults: readonly Fault[],
+  run: (steps: readonly Step[]) => CaseResult,
+) {
   const examples: { steps: Step[]; fault: Fault }[] = [];
   const seen = new Set<string>();
 
@@ -202,11 +213,12 @@ async function shrunk(id: string, steps: readonly Step[], faults: readonly Fault
 
     const found = async (candidate: Step[]) => {
       await core.start();
-      return run_case(id, candidate).faults.find((other) => fault_kind(other) === kind);
+      return run(candidate).faults.find((other) => fault_kind(other) === kind);
     };
 
-    const start = steps.slice(0, fault.step + 1);
-    const small = await shrinkCase(start, async (candidate) => Boolean(await found(candidate)));
+    const small = await shrinkCase([...steps], async (candidate) =>
+      Boolean(await found(candidate)),
+    );
     examples.push({ steps: small, fault: (await found(small)) ?? fault });
   }
 
@@ -214,8 +226,11 @@ async function shrunk(id: string, steps: readonly Step[], faults: readonly Fault
 }
 
 /** Edits whose undo leaves no question of whose rows are whose. */
-const PLAIN_EDITS: ReadonlySet<StepOp> = new Set(["write", "clear"]);
+const PLAIN_EDITS: ReadonlySet<StepOp> = new Set(["write", "clear", "part"]);
+/** Edits that give rows, columns or cells another place. */
+const MOVING_EDITS: ReadonlySet<StepOp> = new Set(["insert", "delete", "moveAxis", "moveCells"]);
 const PEER_EDITS = 3;
+const MOVING_CHANCE = 0.5;
 
 interface PeerCase {
   before: Step[];
@@ -223,9 +238,49 @@ interface PeerCase {
   theirs: Step[];
 }
 
+/** Whether a step changes only values or parts of sheets other than those in `taken`. */
+function stays_away(step: Step, taken: ReadonlySet<number>): boolean {
+  if (!PLAIN_EDITS.has(step.op) || !("sheet" in step) || taken.has(step.sheet)) return false;
+  // A formula of the other person may point at the moved cells, and then has two right answers.
+  return step.op !== "write" || step.cells.every((row) => row.every(is_plain_input));
+}
+
+function is_plain_input(input: CellInput): boolean {
+  return typeof input !== "object" || input === null || !("f" in input);
+}
+
+/** Stands before the edit that is undone when a case with a second person is one list of steps. */
+const MINE_NEXT: Step = { op: "undo" };
+
+function peer_steps({ before, mine, theirs }: PeerCase): Step[] {
+  return [...before, MINE_NEXT, mine, ...theirs];
+}
+
+/** The case a list of steps came from; undefined once the edit or everything after it is gone. */
+function peer_case_of(steps: readonly Step[]): PeerCase | undefined {
+  const at = steps.findIndex(({ op }) => op === MINE_NEXT.op);
+  const [mine, ...theirs] = at < 0 ? [] : steps.slice(at + 1);
+  if (!mine || theirs.length === 0) return undefined;
+  return { before: steps.slice(0, at), mine, theirs };
+}
+
+/** A case whose undone edit moves cells, while the other person works on other sheets. */
+function moving_peer_case(random: Random, edits: readonly Step[]): PeerCase | undefined {
+  const cases = edits.flatMap((mine, at): PeerCase[] => {
+    if (!MOVING_EDITS.has(mine.op) || !("sheet" in mine)) return [];
+    const taken = new Set("toSheet" in mine ? [mine.sheet, mine.toSheet] : [mine.sheet]);
+    const theirs = edits.slice(at + 1).filter((step) => stays_away(step, taken));
+    if (theirs.length === 0) return [];
+    return [{ before: edits.slice(0, at), mine, theirs: theirs.slice(0, PEER_EDITS) }];
+  });
+
+  return cases.length === 0 ? undefined : random.pick(cases);
+}
+
 /** A generated case cut into the document before, one plain edit, and what the other person does next. */
 function peer_case(random: Random, steps: readonly Step[]): PeerCase | undefined {
   const edits = steps.filter(({ op }) => op !== "undo" && op !== "redo");
+  if (options.parts && random.chance(MOVING_CHANCE)) return moving_peer_case(random, edits);
   const plain = edits.flatMap(({ op }, index) => (index > 2 && PLAIN_EDITS.has(op) ? [index] : []));
   if (plain.length === 0) return undefined;
   const at = random.pick(plain);
@@ -310,7 +365,10 @@ let steps_run = 0;
 
 for (let index = first; index < first + Number(options.cases); index++) {
   const id = `edit.${index}`;
-  const { steps } = editCase(seeds, new Random(Number(options.seed), id), id);
+  const generated = editCase(seeds, new Random(Number(options.seed), id), id).steps;
+  const steps = options.parts
+    ? withParts(new Random(Number(options.seed), `parts.${id}`), generated)
+    : generated;
   await core.start();
   const cut = options.peer
     ? peer_case(new Random(Number(options.seed), `peer.${id}`), steps)
@@ -321,8 +379,15 @@ for (let index = first; index < first + Number(options.cases); index++) {
   else if (cut) result = { ...run_peer_case(id, cut), peer: cut };
   else result = unchecked_case(id, "no plain edit to undo");
 
-  if (options.shrink && !cut && result.faults.length > 0) {
-    result.examples = await shrunk(id, steps, result.faults);
+  if (options.shrink && result.faults.length > 0) {
+    if (cut) {
+      result.examples = await shrunk(peer_steps(cut), result.faults, (candidate) => {
+        const smaller = peer_case_of(candidate);
+        return smaller ? run_peer_case(id, smaller) : unchecked_case(id, "nothing to undo");
+      });
+    } else {
+      result.examples = await shrunk(steps, result.faults, (candidate) => run_case(id, candidate));
+    }
   }
 
   lines.push(JSON.stringify(result));

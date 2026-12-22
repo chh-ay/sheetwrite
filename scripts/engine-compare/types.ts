@@ -51,7 +51,20 @@ export type Query =
  * One step of a case. A sheet is named by its position among the sheets the
  * case adds, so a step stays valid whatever handles a build gives out.
  */
+/** Something a sheet of core's document carries besides its cells. */
+export type SheetPart =
+  | { kind: "note"; row: number; col: number; text: string }
+  | { kind: "merge"; rect: Rect }
+  | { kind: "row"; row: number; height?: number; hidden?: boolean }
+  | { kind: "column"; col: number; width: number }
+  | { kind: "groups"; groups: { start: number; end: number; collapsed: boolean }[] }
+  | { kind: "filter"; rect: Rect }
+  | { kind: "rule"; rect: Rect; above: number }
+  | { kind: "validation" | "link" | "protection"; id: string; rect: Rect };
+
 export type Step =
+  /** Only core's document has parts, so the engine's own cases never take this step. */
+  | { op: "part"; sheet: number; part: SheetPart }
   | { op: "limits"; dense: number; local: number }
   | { op: "sheet"; name: string; rows: number; cols: number; storage: Storage }
   | {
