@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -229,7 +229,7 @@ impl CellStore {
                     super::analysis::lambda::parameter_shape(frame, *depth, *index)?;
                 Some(EvalMatrix::validate_shape(rows, columns, 1, 0))
             }
-            Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+            Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                 let arguments = &call.args;
                 ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))).then(|| {
                     runtime_reference_bound(
@@ -482,7 +482,7 @@ impl CellStore {
                     frame, *depth, *index,
                 )?)
             }
-            Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+            Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                 let arguments = &call.args;
                 if !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) {
                     return None;
@@ -742,7 +742,7 @@ impl CellStore {
                     return ArrayShape::of(rows, columns);
                 }
             }
-            Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+            Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                 let arguments = &call.args;
 
                 return super::analysis::lambda::shape(

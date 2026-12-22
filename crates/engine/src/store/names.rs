@@ -38,13 +38,14 @@ use uses::{
     used_names, walk, NameUse, NameUses,
 };
 
-use super::{workbook_name_key, CellStore};
+use super::CellStore;
 use crate::calc::{
     bind_defined_names, for_each_table_ref, invalidate_sheet_refs, is_external_sheet, move_refs,
     moved_span, parse, parse_name, relative_reach, rename_sheet_refs, rename_table_refs,
-    resolve_structured_refs, sheet_name_key, sheet_name_needs_quotes, shift_cols, shift_range,
-    shift_rows, translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef,
-    NodeVisit, RefFlags, WrittenNames, WrittenTableRef, SHEET_COLS, SHEET_ROWS,
+    resolve_structured_refs, same_name, sheet_name_key, sheet_name_needs_quotes, shift_cols,
+    shift_range, shift_rows, translate_name_refs, workbook_name_key, write_sheet_name,
+    ArrayLiteral, Ast, NameId, NamedRangeRef, NodeVisit, RefFlags, WrittenNames, WrittenTableRef,
+    SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
@@ -53,7 +54,7 @@ use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
-use crate::tables::{same_name, Table, TableSlots};
+use crate::tables::{Table, TableSlots};
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError, Value};
 
 #[cfg(test)]

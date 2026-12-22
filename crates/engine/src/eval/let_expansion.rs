@@ -1,7 +1,7 @@
 //! LET expansion: a LET call written out as one expression tree whose
 //! binding uses carry the slot their value is kept in.
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::types::{FormulaError, FormulaResult};
 
 use super::analysis;
@@ -210,7 +210,7 @@ impl<'a> LetExpansion<'a> {
         let mut invocation = vec![self.expand_binding(binding, lambdas)?];
         invocation.extend(self.expand_list(arguments, lambdas)?);
         Ok(Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
-            name: analysis::lambda::CALL.into(),
+            name: LAMBDA_CALL.into(),
             args: invocation.into(),
         })))
     }

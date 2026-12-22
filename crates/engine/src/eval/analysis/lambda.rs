@@ -56,9 +56,6 @@ family_functions! {
     SCAN,
 }
 
-/// The name of the call that runs a LAMBDA value, `f(2)` or `LAMBDA(x,x)(2)`.
-pub(crate) const CALL: &str = "$LAMBDA_CALL";
-
 /// What a hook of this family evaluates: one of its helper functions, or a
 /// call of a LAMBDA value.
 #[derive(Clone, Copy, PartialEq, Eq)]

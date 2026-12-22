@@ -437,7 +437,7 @@ impl Program {
     pub(crate) fn measure_named(&self, name: &str) -> Option<u32> {
         self.sources
             .iter()
-            .position(|source| crate::tables::same_name(&source.name, name))
+            .position(|source| crate::calc::same_name(&source.name, name))
             .map(u32_from_usize)
     }
 

@@ -252,7 +252,7 @@ impl<'a> Parser<'a, '_> {
             self.close_paren()?;
             self.features.names = true;
             value = Ast::UnknownFunc(Box::new(UnknownCall {
-                name: "$LAMBDA_CALL".into(),
+                name: LAMBDA_CALL.into(),
                 args: arguments.into(),
             }));
         }
@@ -1043,6 +1043,23 @@ pub(crate) fn external_name_key(text: &str) -> Option<String> {
         format!("[{book}]!{name}")
     };
     Some(key.to_uppercase())
+}
+
+/// The lookup key of a defined name: the name without case. A name of a
+/// linked workbook, such as `Budget.xlsx!Total`, has the key of
+/// `external_name_key`, so every spelling of it finds the same name.
+pub(crate) fn workbook_name_key(value: &str) -> String {
+    external_name_key(value).unwrap_or_else(|| value.to_uppercase())
+}
+
+/// Whether two table or column names are the same name, as
+/// `workbook_name_key` compares them, without building the keys for the
+/// usual ASCII names.
+pub(crate) fn same_name(left: &str, right: &str) -> bool {
+    if left.is_ascii() && right.is_ascii() && !left.contains('!') && !right.contains('!') {
+        return left.eq_ignore_ascii_case(right);
+    }
+    workbook_name_key(left) == workbook_name_key(right)
 }
 
 /// Whether a sheet reference names a sheet of another workbook:

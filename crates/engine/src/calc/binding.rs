@@ -289,7 +289,7 @@ pub(crate) fn named_lambda_call(callee: Ast, arguments: Box<[Ast]>) -> Ast {
     call.push(callee);
     call.extend(arguments);
     Ast::UnknownFunc(Box::new(UnknownCall {
-        name: crate::eval::analysis::lambda::CALL.into(),
+        name: LAMBDA_CALL.into(),
         args: call.into(),
     }))
 }

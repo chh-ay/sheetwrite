@@ -116,7 +116,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             write_implicit_intersection(&arguments[0], out, names);
         }
         Ast::Func(func, arguments, _) => write_call(func_name(*func), arguments, out, names),
-        Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
+        Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
             write_lambda_call(&call.args, out, names);
         }
         Ast::UnknownFunc(call) => write_call(&call.name, &call.args, out, names),

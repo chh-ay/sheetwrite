@@ -9,7 +9,7 @@
 //! OFFSET they are not volatile: a formula depends on every cell either
 //! can cover (`ReadSet`), so an edit there recalculates it.
 
-use crate::calc::{Ast, Func, TrimEdges};
+use crate::calc::{Ast, Func, TrimEdges, LAMBDA_CALL};
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -105,7 +105,7 @@ impl CellStore {
                 Ast::LetSlot { expression, .. } => {
                     self.operand_reference(expression, at.deeper(), pass)
                 }
-                Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+                Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                     super::analysis::lambda::call_reference(
                         self,
                         &call.args,

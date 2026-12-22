@@ -10,14 +10,13 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, parse_a1, read_brackets, rewrite_own_sheet_axis, sheet_name_key,
+    area, lex_token, parse_a1, read_brackets, rewrite_own_sheet_axis, same_name, sheet_name_key,
     translate_relative_refs, write_ast, write_ast_with_names, write_table_ref, AreaEnd, AreaRef,
-    Ast, Axis, AxisChange, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames,
+    Ast, Axis, AxisChange, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
-use crate::tables::same_name;
 use crate::types::FormulaError;
 
 /// Move the relative references of a copied formula by the distance from
@@ -577,7 +576,7 @@ fn for_each_reference(ast: &Ast, pairing: NamePairing<'_>, visit: &mut NodeVisit
         // `TAX(A1)`, a call of a defined name, starts with a function's name
         // in the text.
         Ast::UnknownFunc(call)
-            if call.name == crate::eval::analysis::lambda::CALL
+            if call.name == LAMBDA_CALL
                 && matches!(call.args.first(), Some(Ast::DefinedName(..))) =>
         {
             for argument in call.args.iter().skip(1) {

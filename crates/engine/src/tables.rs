@@ -5,10 +5,11 @@
 
 use std::cell::Cell;
 
-use crate::calc::{RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef};
+use crate::calc::{
+    same_name, RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef,
+};
 use crate::convert::{u16_from_u32, u16_from_usize};
 use crate::sheet_handle::SheetHandle;
-use crate::store::workbook_name_key;
 use crate::types::AbsCellKey;
 
 #[derive(Clone, Debug)]
@@ -30,16 +31,6 @@ pub(crate) struct Table {
     pub(crate) header_row: bool,
     pub(crate) totals_row: bool,
     pub(crate) columns: Vec<TableColumn>,
-}
-
-/// Whether two table or column names are the same name, as
-/// `workbook_name_key` compares them, without building the keys for the
-/// usual ASCII names.
-pub(crate) fn same_name(left: &str, right: &str) -> bool {
-    if left.is_ascii() && right.is_ascii() && !left.contains('!') && !right.contains('!') {
-        return left.eq_ignore_ascii_case(right);
-    }
-    workbook_name_key(left) == workbook_name_key(right)
 }
 
 impl Table {

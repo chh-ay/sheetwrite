@@ -2,7 +2,7 @@
 //! decides, before anything is evaluated: the checks every argument and
 //! every spill decision start from.
 
-use crate::calc::{Ast, Func, Shape};
+use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
 
 use crate::eval::index::index_selects_whole_axis;
 
@@ -134,7 +134,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
 fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
     match ast {
         Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
-        Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
+        Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
             crate::eval::analysis::lambda::produces_array(
                 crate::eval::analysis::lambda::Invocation::Call,
                 &call.args,

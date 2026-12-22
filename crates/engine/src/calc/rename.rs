@@ -1,7 +1,6 @@
 //! Rewriting references when sheets or tables are renamed, moved or removed.
 
 use super::*;
-use crate::tables::same_name;
 
 /// Update the quote flag of each reference to the sheet with `handle` after
 /// that sheet is renamed to `name`. A bound reference holds the handle, not

@@ -178,6 +178,10 @@ pub(crate) struct DetachedRangeRef {
     pub(crate) flags: RangeFlags,
 }
 
+/// The name of the [`UnknownCall`] that runs a LAMBDA value, `f(2)` or
+/// `LAMBDA(x,x)(2)`.
+pub(crate) const LAMBDA_CALL: &str = "$LAMBDA_CALL";
+
 /// An uncommon call whose function name is not a built-in.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct UnknownCall {
