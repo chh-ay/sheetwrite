@@ -1,6 +1,6 @@
 use sheetwrite_base::{Axis, LineShift, Lines, Shift};
 
-use super::Chart;
+use super::{Chart, PivotChartData};
 use crate::document::Document;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
@@ -93,10 +93,37 @@ fn a_chart_on_a_pivot_has_no_series() {
     for wrong in [
         "{}",
         r#"{"pivot":{"pivotId":"p1","valueFields":[1,1]}}"#,
+        r#"{"pivot":{"pivotId":"p1","valueFields":[255]}}"#,
         r#"{"series":[],"pivot":{"pivotId":"p1"}}"#,
     ] {
         assert!(with_data(wrong).is_err(), "{wrong}");
     }
+}
+
+#[test]
+fn a_pivot_series_has_one_format() {
+    let read = |series: &str| {
+        let data = format!(r#"{{"pivotId":"p1","series":[{series}]}}"#);
+        from_json::<PivotChartData>(&data).map(|read| assert_eq!(to_json(&read), data))
+    };
+    let north = r#"{"items":["North",null],"valueField":0,"format":{"smooth":true}}"#;
+    let without_items = r#"{"valueField":0}"#;
+
+    // An empty text isn't an empty cell, and case counts.
+    for other in [
+        r#"{"items":["North",""],"valueField":0}"#,
+        r#"{"items":["north",null],"valueField":0}"#,
+        r#"{"items":["North",null],"valueField":1}"#,
+        r#"{"items":["North"],"valueField":0}"#,
+        without_items,
+    ] {
+        assert_eq!(read(&format!("{north},{other}")), Ok(()), "{other}");
+    }
+
+    let repeated = Err(RecordError::InvalidField(String::from("series")));
+    let empty_items = r#"{"items":[],"valueField":0}"#;
+    assert_eq!(read(&format!("{north},{north}")), repeated);
+    assert_eq!(read(&format!("{without_items},{empty_items}")), repeated);
 }
 
 #[test]
