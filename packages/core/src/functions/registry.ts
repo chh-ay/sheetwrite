@@ -90,6 +90,7 @@ function frozen_metadata(metadata: FormulaFunctionMetadata): FormulaFunctionMeta
   return Object.freeze({
     name: name.toUpperCase(),
     description: metadata.description,
+    ...(typeof metadata.category === "string" ? { category: metadata.category } : {}),
     arguments: Object.freeze(arguments_metadata),
     returnKind: metadata.returnKind,
     examples: Object.freeze([...(metadata.examples ?? [])]),

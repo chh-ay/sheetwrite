@@ -39,7 +39,7 @@ fn a_change_does_one_thing_to_one_object() {
         Some(RecordError::MissingField("[0].put".to_owned()))
     );
     assert_eq!(
-        error(r#"[{"type":"picture","remove":"n1"}]"#),
+        error(r#"[{"type":"unknown","remove":"n1"}]"#),
         Some(RecordError::InvalidField("[0].type".to_owned()))
     );
 }

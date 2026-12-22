@@ -1,23 +1,33 @@
 pub(crate) mod change;
 pub(crate) mod refusal;
 
+use crate::chart::Chart;
+use crate::dashboard_item::DashboardItem;
 use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
 use crate::ids::{ObjectId, ObjectScope};
+use crate::images::ImageId;
 use crate::link::Link;
 use crate::merge::Merge;
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::named_view::NamedView;
 use crate::note::Note;
+use crate::picture::Picture;
+use crate::pivot::Pivot;
 use crate::protected_range::ProtectedRange;
 use crate::record::{choice, Fields, ObjectWriter};
 use crate::saved_query::SavedQuery;
+use crate::slicer::{Slicer, Timeline};
+use crate::sparkline::SparklineGroup;
+use crate::tabs::Tabs;
 
 /// Each type is a `record!` with a field `id: ObjectId`, implements
 /// `FollowsCells` and says where its objects can be: `on Sheet`, `on Workbook`
-/// or `on Sheet | Workbook`.
+/// or `on Sheet | Workbook`. A large type of which a workbook has few is in a
+/// `Box`, because every note and merge takes the space of the largest variant.
 macro_rules! document_objects {
-    ($($variant:ident = $name:literal on $($scope:ident)|+),* $(,)?) => {
+    ($($variant:ident($object:ty) = $name:literal on $($scope:ident)|+),* $(,)?) => {
         choice! {
             #[derive(PartialOrd, Ord)]
             ObjectType {
@@ -27,7 +37,7 @@ macro_rules! document_objects {
 
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum DocumentObject {
-            $($variant($variant)),*
+            $($variant($object)),*
         }
 
         impl ObjectType {
@@ -73,6 +83,14 @@ macro_rules! document_objects {
                 }
             }
 
+            pub(crate) fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
+                match self {
+                    $(Self::$variant(object) => {
+                        object.without_missing_sheets(tabs).map(Self::$variant)
+                    }),*
+                }
+            }
+
             /// The object that these two were before a cut took a part of it to
             /// another sheet; `None` when they are not two parts of one.
             pub(crate) fn joined_with(&self, part: &Self) -> Option<Self> {
@@ -103,16 +121,35 @@ macro_rules! document_objects {
     };
 }
 
+impl DocumentObject {
+    /// The image that is needed to show it.
+    pub(crate) const fn image_id(&self) -> Option<ImageId> {
+        if let Self::Picture(picture) = self {
+            Some(picture.image_id)
+        } else {
+            None
+        }
+    }
+}
+
 document_objects! {
-    Note = "note" on Sheet,
-    Link = "link" on Sheet,
-    Merge = "merge" on Sheet,
-    ProtectedRange = "protectedRange" on Sheet,
-    Relationship = "relationship" on Workbook,
-    Measure = "measure" on Workbook,
-    CalculatedColumn = "calculatedColumn" on Workbook,
-    DateTable = "dateTable" on Workbook,
-    Hierarchy = "hierarchy" on Workbook,
-    StoredTable = "storedTable" on Workbook,
-    SavedQuery = "savedQuery" on Workbook,
+    Note(Note) = "note" on Sheet,
+    Link(Link) = "link" on Sheet,
+    Merge(Merge) = "merge" on Sheet,
+    ProtectedRange(ProtectedRange) = "protectedRange" on Sheet,
+    NamedView(NamedView) = "namedView" on Sheet,
+    Picture(Box<Picture>) = "picture" on Sheet,
+    SparklineGroup(Box<SparklineGroup>) = "sparklineGroup" on Sheet,
+    Chart(Box<Chart>) = "chart" on Sheet,
+    Slicer(Box<Slicer>) = "slicer" on Sheet,
+    Timeline(Box<Timeline>) = "timeline" on Sheet,
+    DashboardItem(Box<DashboardItem>) = "dashboardItem" on Sheet,
+    Relationship(Relationship) = "relationship" on Workbook,
+    Measure(Measure) = "measure" on Workbook,
+    CalculatedColumn(CalculatedColumn) = "calculatedColumn" on Workbook,
+    DateTable(DateTable) = "dateTable" on Workbook,
+    Hierarchy(Hierarchy) = "hierarchy" on Workbook,
+    StoredTable(StoredTable) = "storedTable" on Workbook,
+    SavedQuery(Box<SavedQuery>) = "savedQuery" on Workbook,
+    Pivot(Box<Pivot>) = "pivot" on Workbook,
 }

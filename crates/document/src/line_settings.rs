@@ -1,0 +1,135 @@
+use sheetwrite_base::Axis;
+
+use crate::line_runs::{LineSettings, LineValue};
+use crate::record::{choice, decimal_number, record, whole_number};
+use crate::record::{Fields, Input, ObjectWriter, Record};
+
+decimal_number! {
+    HeightInPoints, 0.0..=409.5
+}
+
+decimal_number! {
+    /// In digits of the workbook's default font, with the space beside the text,
+    /// as a file has it. Excel shows a width without that space.
+    WidthInDigits, 0.0..=256.0
+}
+
+whole_number! {
+    /// How many groups are around a row or column.
+    GroupDepth(u8), 1..=7
+}
+
+choice! {
+    HeightSource {
+        /// A person or an app set it.
+        Set = "set",
+        /// It fits the text in the row, so it changes with the text and its font.
+        FitsText = "fitsText",
+    }
+}
+
+record! {
+    RowHeight {
+        points: HeightInPoints = "points",
+        source: HeightSource = "source",
+    }
+}
+
+/// The settings of a line, and the patch that changes some of them. In JSON a
+/// patch has the settings it changes; `null` stands for the default.
+macro_rules! line_settings {
+    ($axis:expr, $settings:ident, $patch:ident {
+        $($(#[$attribute:meta])* $field:ident: $type:ty = $name:literal),* $(,)?
+    }) => {
+        record! {
+            #[derive(Default)]
+            $settings {
+                $($(#[$attribute])* $field: $type = $name),*
+            }
+        }
+
+        /// A new value for each setting that changes.
+        #[derive(Clone, Debug, Default, PartialEq, Eq)]
+        pub struct $patch {
+            $(pub $field: Option<$type>),*
+        }
+
+        impl Record for $patch {
+            fn read(input: &mut Input<'_, '_>) -> Self {
+                let fields = Fields::open(input, &[$($name),*]);
+                Self {
+                    $($field: fields.has($name).then(|| fields.field($name))),*
+                }
+            }
+
+            fn write(&self, out: &mut String) {
+                let mut object = ObjectWriter::open(out);
+                $(if let Some(value) = &self.$field {
+                    object.field_always($name, value);
+                })*
+                object.close();
+            }
+        }
+
+        impl LineValue for $settings {
+            const AXIS: Axis = $axis;
+        }
+
+        impl LineValue for $patch {
+            const AXIS: Axis = $axis;
+        }
+
+        impl LineSettings for $settings {
+            type Patch = $patch;
+
+            fn change(&mut self, patch: &$patch) -> $patch {
+                $patch {
+                    $($field: replace_if_new(&mut self.$field, patch.$field.as_ref())),*
+                }
+            }
+
+            fn to_patch(&self) -> $patch {
+                $patch {
+                    $($field: Some(self.$field.clone())),*
+                }
+            }
+
+            /// Excel hides and collapses no line that somebody inserts.
+            fn for_inserted_line(&self) -> Self {
+                Self {
+                    is_hidden: false,
+                    has_collapsed_group: false,
+                    ..self.clone()
+                }
+            }
+        }
+    };
+}
+
+line_settings! {
+    Axis::Row, RowSettings, RowPatch {
+        height: Option<RowHeight> = "height",
+        is_hidden: bool = "isHidden",
+        group_depth: Option<GroupDepth> = "groupDepth",
+        /// The group next to this row, which the row sums up, is collapsed.
+        has_collapsed_group: bool = "hasCollapsedGroup",
+    }
+}
+
+line_settings! {
+    Axis::Column, ColumnSettings, ColumnPatch {
+        width: Option<WidthInDigits> = "width",
+        /// The width grows with the numbers in the column.
+        width_fits_numbers: bool = "widthFitsNumbers",
+        is_hidden: bool = "isHidden",
+        group_depth: Option<GroupDepth> = "groupDepth",
+        /// The group next to this column, which the column sums up, is collapsed.
+        has_collapsed_group: bool = "hasCollapsedGroup",
+    }
+}
+
+/// Returns the value from before, or `None` when nothing changes.
+fn replace_if_new<T: Clone + PartialEq>(value: &mut T, new_value: Option<&T>) -> Option<T> {
+    let different = new_value.filter(|&one| one != value)?;
+    Some(std::mem::replace(value, different.clone()))
+}

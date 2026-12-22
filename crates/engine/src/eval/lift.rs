@@ -20,7 +20,7 @@ use super::operators::Operand;
 use super::range_view::ValueRows;
 use super::reference::is_runtime_reference;
 use super::shape::SizeBound;
-use super::{expand_let_ast, EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
+use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
 /// even places and one for the odd ones.
@@ -438,9 +438,11 @@ impl CellStore {
         )]
         match argument {
             Ast::LetSlot { expression, .. } => one(expression),
-            Ast::Func(Func::Let, arguments, _) => {
-                expand_let_ast(arguments).is_ok_and(|expanded| one(&expanded.ast))
-            }
+            Ast::Func(Func::Let, arguments, _) => self
+                .with_expanded_let(arguments, at.deeper(), pass, |tree, tree_pass| {
+                    self.gives_one_value(&tree, at.deeper(), tree_pass)
+                })
+                .unwrap_or(false),
             Ast::UnknownFunc(call) => {
                 let one_value: Vec<bool> = call.args.iter().skip(1).map(one).collect();
                 !call_produces_array(
@@ -517,9 +519,11 @@ impl CellStore {
             Ast::LetSlot { expression, .. } => inner(expression),
             Ast::Parameter { .. } => parameter_reference(pass.results.call_frame(), ast).is_some(),
             Ast::UnknownFunc(_) => self.eval_argument(ast, at, pass).into_reference().is_ok(),
-            Ast::Func(Func::Let, arguments, _) => {
-                expand_let_ast(arguments).is_ok_and(|expanded| inner(&expanded.ast))
-            }
+            Ast::Func(Func::Let, arguments, _) => self
+                .with_expanded_let(arguments, at.deeper(), pass, |tree, tree_pass| {
+                    self.gives_reference(&tree, at.deeper(), tree_pass)
+                })
+                .unwrap_or(false),
             Ast::Func(func, arguments, _) if selects_from_source(*func) => {
                 arguments.first().is_some_and(inner)
             }

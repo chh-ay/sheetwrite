@@ -8,7 +8,6 @@ import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
 import {
   analyzeFormula,
   argumentOf,
-  functionCompletion,
   type FormulaAnalysis,
   type FormulaCall,
   type FormulaCompletion,
@@ -20,6 +19,7 @@ import {
 import { RANGE_FILL_ALPHA, referenceColor } from "./formula-colors.js";
 import { FormulaGhost } from "./formula-ghost.js";
 import { boxIn, layerParent, type MirrorMark, TextMirror } from "./formula-mirror.js";
+import { previewLine } from "./formula-preview-text.js";
 import type { FormulaReference } from "./formula-references.js";
 import { formulaEntry, formulaTokens } from "./formula-syntax.js";
 import { storeFunctions } from "./functions/function-list.js";
@@ -29,7 +29,6 @@ import { listStep } from "./list-step.js";
 import { fillsScreen, POPUP_VIEWPORT_MARGIN } from "./menu-surface.js";
 import { sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
-import type { FormulaPreview, FormulaPreviewValue } from "./store/formula-preview-result.js";
 import { checkStylePart } from "./style-parts.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { Theme } from "./types/render.js";
@@ -77,42 +76,6 @@ let help_serial = 0;
 
 /** The pause after the last keystroke before the result preview calculates. */
 const PREVIEW_DELAY_MS = 120;
-/** Characters of a text result the preview shows before it shortens it. */
-const PREVIEW_TEXT_CHARS = 80;
-/** Significant digits of a number in the preview, as the grid shows them. */
-const PREVIEW_DIGITS = 15;
-
-function preview_value_text(value: FormulaPreviewValue): string {
-  if (value === null) return "0";
-  if (typeof value === "number") return String(Number(value.toPrecision(PREVIEW_DIGITS)));
-  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-  if (typeof value === "object") return value.error;
-
-  const shown =
-    value.length > PREVIEW_TEXT_CHARS ? `${value.slice(0, PREVIEW_TEXT_CHARS)}…` : value;
-  return `"${shown}"`;
-}
-
-/** The preview line for a result; empty when there is nothing to show. */
-function preview_line(preview: FormulaPreview): string {
-  switch (preview.status) {
-    case "value":
-      return `= ${preview_value_text(preview.value)}`;
-    case "array":
-      return `= ${preview_value_text(preview.first)} … (${preview.rows} × ${preview.cols} array)`;
-    case "unavailable":
-      switch (preview.reason) {
-        case "unsafe-function":
-          return "No preview: this formula calls a function that runs only in the cell.";
-        case "cost-limit":
-          return "No preview: this formula is too large to calculate while you type.";
-        case "loading":
-          return "No preview yet: the cells it reads are still loading.";
-        case "syntax":
-          return "";
-      }
-  }
-}
 
 /**
  * Whether the text at the caret is a name the user is still typing: the list
@@ -399,8 +362,6 @@ export class FormulaHelp {
   private active_index = 0;
   /** The text at which Escape closed the list; the list stays closed until the text changes. */
   private dismissed_text: string | null = null;
-  /** The text at which every function is listed, until it changes or Escape closes the list. */
-  private listing_text: string | null = null;
   /** The call at the caret and the errors shown, which the guide reads. */
   private call: FormulaCall | null = null;
   private diagnostics: readonly FormulaDiagnostic[] = [];
@@ -490,20 +451,12 @@ export class FormulaHelp {
     this.guide_text = "";
     this.completion = null;
     this.dismissed_text = null;
-    this.listing_text = null;
     this.ghost?.close();
     clearTimeout(this.announce_timer);
     this.ghost_status = null;
     this.announced = "";
     this.ghost = null;
     this.analysis = null;
-  }
-
-  /** List every function at the caret, as if the start of its name were typed. */
-  listFunctions(): void {
-    this.dismissed_text = null;
-    this.listing_text = this.field?.value ?? null;
-    this.update();
   }
 
   /** Show help for the field's current text and caret. */
@@ -527,7 +480,6 @@ export class FormulaHelp {
       text.length,
     );
     if (this.dismissed_text !== null && this.dismissed_text !== text) this.dismissed_text = null;
-    if (this.listing_text !== text) this.listing_text = null;
     const collapsed = field.selectionStart === field.selectionEnd;
     const ghost = this.ghost?.update(text, collapsed ? cursor : -1, analysis) ?? null;
 
@@ -538,10 +490,7 @@ export class FormulaHelp {
         : analyzeFormula(text + ghost.text, text.length, this.functions, this.names);
     this.paint_references(painted.references, text.length);
     this.paint_text(field, text, analysis.references, diagnostics, ghost?.text ?? "");
-    const completion =
-      analysis.completion ??
-      (this.listing_text === null ? null : functionCompletion(this.functions, cursor));
-    this.show_completion(this.dismissed_text === null ? completion : null);
+    this.show_completion(this.dismissed_text === null ? analysis.completion : null);
     if (ghost !== null && ghost.listIndex !== null && this.completion !== null) {
       this.active_index = ghost.listIndex;
       this.render_active();
@@ -743,7 +692,7 @@ export class FormulaHelp {
         return;
       }
 
-      this.show_preview(preview_line(engine.previewFormula(cell, text)));
+      this.show_preview(previewLine(engine.previewFormula(cell, text)));
     }, PREVIEW_DELAY_MS);
   }
 

@@ -10,6 +10,8 @@ export interface EditDraftSink {
   text(value: string): void;
   /** The cell edit closed, committed or cancelled. */
   end(): void;
+  /** The text to store in place of `text`, however the user stores it. */
+  finish?(text: string): string;
   /**
    * Edit the active cell of a row the view hides (see `Grid.goToCell`), which
    * has no cell editor: take the focus and start from `initial` typed, or
@@ -28,8 +30,12 @@ export interface EditDraftChannel {
    * cannot be edited as text.
    */
   setText(text: string, selectionStart: number, selectionEnd: number): boolean;
-  /** The caret in the open cell editor's text; null when no text is edited in the cell. */
-  caret(): number | null;
+  /** The open cell editor's text and caret; null when no text is edited in the cell. */
+  read(): { readonly text: string; readonly caret: number } | null;
+  /** Run a shortcut that also works during an edit; false when `event` is none. */
+  key(event: KeyboardEvent): boolean;
+  /** Give the open cell editor the keys. */
+  focus(): void;
   /**
    * Commit the open cell edit and move as the key does; without `navigate`, as
    * Excel's Enter button does. False when the edit stays open because its

@@ -1,0 +1,127 @@
+// The text side of Function Arguments: one call of a formula, taken apart into
+// its arguments and put together again. No DOM, so it is tested on its own.
+
+import { argumentOf, callArguments, callParts, type FormulaToken } from "./formula-analysis.js";
+import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "./functions/types.js";
+
+/** Arguments Excel allows in one call. */
+const MAX_ARGUMENTS = 255;
+/** Fields shown of an argument that repeats, before any is filled, as in Excel. */
+const FIRST_REPEATS = 2;
+
+/** One call of a formula and the text around it. */
+export interface EditedCall {
+  /** The formula up to and including the call's `(`. */
+  readonly before: string;
+  /** The text between the call's commas, spaces and line breaks included. */
+  readonly args: readonly string[];
+  /** The formula from the call's `)` on. */
+  readonly after: string;
+}
+
+/** What one field of Function Arguments stands for. */
+export interface ArgumentField {
+  /** The name shown, numbered when the argument repeats: `number2`, `criteria_range1`. */
+  readonly name: string;
+  /** Whether the call needs it. */
+  readonly required: boolean;
+  readonly metadata: FormulaArgumentMetadata;
+}
+
+/** `text` with a `)` added for each parenthesis still open at its end. */
+export function closeCalls(text: string, tokens: readonly FormulaToken[]): string {
+  let open = 0;
+  for (const token of tokens) {
+    if (token.kind !== "paren") continue;
+    const char = text.charAt(token.from);
+    if (char === "(") open += 1;
+    else if (char === ")") open -= 1;
+  }
+
+  return text + ")".repeat(Math.max(0, open));
+}
+
+/** The call whose name starts at `from`; null when none does. */
+export function readCall(
+  text: string,
+  tokens: readonly FormulaToken[],
+  from: number,
+): EditedCall | null {
+  const name_index = tokens.findIndex((token) => token.kind === "function" && token.from === from);
+  const parts = name_index < 0 ? null : callParts(text, tokens, name_index);
+  const start = parts?.starts[0];
+  if (parts === null || start === undefined) return null;
+
+  return {
+    before: text.slice(0, start),
+    args: callArguments(text, parts),
+    after: text.slice(parts.end),
+  };
+}
+
+export function callText({ before, args, after }: EditedCall): string {
+  return `${before}${args.join(",")}${after}`;
+}
+
+/** Where argument `index` stands in the formula, without the spaces around it. */
+export function argumentSpan(call: EditedCall, index: number): { from: number; to: number } {
+  let start = call.before.length;
+  for (const argument of call.args.slice(0, index)) start += argument.length + 1;
+
+  const raw = call.args[index] ?? "";
+  const from = start + (raw.length - raw.trimStart().length);
+  return { from, to: from + raw.trim().length };
+}
+
+/**
+ * `call` with argument `index` as `value`. Arguments the call lacks before it
+ * are added empty, and empty ones after it at the call's end go.
+ */
+export function withArgument(call: EditedCall, index: number, value: string): EditedCall {
+  const args = [...call.args];
+  while (args.length <= index) args.push("");
+  args[index] = value;
+
+  while (args.length > index + 1 && args.at(-1)?.trim() === "") args.pop();
+  return { ...call, args };
+}
+
+/** `call` without the empty arguments at its end, which a field left empty. */
+export function withoutEmptyEnd(call: EditedCall): EditedCall {
+  const args = [...call.args];
+  while (args.length > 1 && args.at(-1)?.trim() === "") args.pop();
+  return { ...call, args };
+}
+
+/**
+ * The fields for a call of `fn` that has `filled` arguments: each argument
+ * the function takes, and for one that repeats, those filled and one more.
+ */
+export function argumentFields(fn: FormulaFunctionMetadata, filled: number): ArgumentField[] {
+  const repeating = fn.arguments.findIndex((argument) => argument.repeating === true);
+  let count = fn.arguments.length;
+  if (repeating >= 0) {
+    const step = fn.arguments[repeating]?.paired === true ? 2 : 1;
+    const repeats = Math.max(FIRST_REPEATS, filled - repeating + 1);
+    count = Math.min(MAX_ARGUMENTS, repeating + Math.ceil(repeats / step) * step);
+  }
+
+  const fields: ArgumentField[] = [];
+  for (let index = 0; index < count; index++) {
+    const metadata = argumentOf(fn, index);
+    if (metadata === undefined) break;
+
+    if (repeating < 0 || index < repeating) {
+      fields.push({ name: metadata.name, required: metadata.optional !== true, metadata });
+      continue;
+    }
+
+    const names = metadata.paired === true ? metadata.name.split(", ") : [metadata.name];
+    const at = index - repeating;
+    const number = Math.floor(at / names.length) + 1;
+    const name = `${names[at % names.length] ?? metadata.name}${number}`;
+    fields.push({ name, required: number === 1 && metadata.optional !== true, metadata });
+  }
+
+  return fields;
+}
