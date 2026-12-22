@@ -1,68 +1,15 @@
 //! A1 cell, column, row and area addresses.
 
+use sheetwrite_base::{a1_notation, CellPos};
+
 use super::*;
 
-/// Parse column letters (A, B, ..., Z, AA, ...) to a 0-based column index.
-pub(super) fn parse_col(letters: &str) -> Option<u32> {
-    if letters.is_empty() {
-        return None;
-    }
-
-    let mut column: u32 = 0;
-
-    for ch in letters.chars() {
-        if !ch.is_ascii_alphabetic() {
-            return None;
-        }
-
-        column = column
-            .checked_mul(26)?
-            .checked_add((ch.to_ascii_uppercase() as u32) - ('A' as u32) + 1)?;
-    }
-
-    Some(column - 1)
-}
-
-/// Parse an A1 token like `B12` or `$B$12`, preserving absolute markers.
-/// Every name token of a formula passes through here, so it reads bytes and
-/// builds the column and row in the same pass that checks them.
+/// The cell that `token` names, such as `B12` or `$B$12`.
 pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
-    let bytes = token.as_bytes();
-    let col_abs = bytes.first() == Some(&b'$');
-    let unmarked = bytes.get(usize::from(col_abs)..)?;
-    let letters_end = unmarked
-        .iter()
-        .position(|byte| !byte.is_ascii_alphabetic())
-        .unwrap_or(unmarked.len());
-    let (letters, row_token) = unmarked.split_at(letters_end);
-    let row_abs = row_token.first() == Some(&b'$');
-    let digits = row_token.get(usize::from(row_abs)..)?;
-    if letters.is_empty() || digits.is_empty() {
-        return None;
+    match AreaEnd::of_name(token)? {
+        AreaEnd::Cell(cell) => Some(cell),
+        AreaEnd::Column(..) | AreaEnd::Row(..) => None,
     }
-
-    let mut col_number: u32 = 0;
-    for letter in letters {
-        col_number = col_number
-            .checked_mul(26)?
-            .checked_add(u32::from(letter.to_ascii_uppercase() - b'A') + 1)?;
-    }
-    let mut row_number: u32 = 0;
-    for digit in digits {
-        if !digit.is_ascii_digit() {
-            return None;
-        }
-        row_number = row_number
-            .checked_mul(10)?
-            .checked_add(u32::from(digit - b'0'))?;
-    }
-    let column = col_number - 1;
-    let row = row_index(row_number)?;
-    (column < SHEET_COLS).then_some(CellRef {
-        row,
-        column,
-        flags: RefFlags::new(row_abs, col_abs),
-    })
 }
 
 /// The 0-based index of a 1-based row number inside the sheet.
@@ -111,21 +58,21 @@ impl AreaEnd {
     }
 
     pub(super) fn of_name(name: &str) -> Option<Self> {
-        if let Some(cell) = parse_a1(name) {
-            return Some(Self::Cell(cell));
-        }
-
-        let absolute = name.starts_with('$');
-        let bare = name.strip_prefix('$').unwrap_or(name);
-        if bare.bytes().all(|byte| byte.is_ascii_alphabetic()) {
-            let column = parse_col(bare).filter(|&column| column < SHEET_COLS)?;
-            return Some(Self::Column(column, absolute));
-        }
-        if !bare.is_empty() && bare.bytes().all(|byte| byte.is_ascii_digit()) {
-            let row = row_index(bare.parse().ok()?)?;
-            return Some(Self::Row(row, absolute));
-        }
-        None
+        Some(match a1_notation::AreaEnd::read(name)? {
+            a1_notation::AreaEnd::Cell {
+                cell: CellPos { row, col },
+                has_fixed_row,
+                has_fixed_column,
+            } => Self::Cell(CellRef {
+                row: row.index(),
+                column: col.index(),
+                flags: RefFlags::new(has_fixed_row, has_fixed_column),
+            }),
+            a1_notation::AreaEnd::Column { column, is_fixed } => {
+                Self::Column(column.index(), is_fixed)
+            }
+            a1_notation::AreaEnd::Row { row, is_fixed } => Self::Row(row.index(), is_fixed),
+        })
     }
 }
 
