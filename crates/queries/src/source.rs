@@ -29,7 +29,9 @@ pub fn parse_source(bytes: &[u8], spec: &SourceSpec, limits: &Limits) -> Result<
                 headers: *headers,
                 empty_is_null: *empty_is_null,
             };
-            let text = std::str::from_utf8(document).map_err(|_| Diagnostic::new("csv"))?;
+            let text = std::str::from_utf8(document)
+                .ok()
+                .ok_or_else(|| Diagnostic::new("csv"))?;
             crate::csv::parse(text, columns, options, limits)
         }
     }
