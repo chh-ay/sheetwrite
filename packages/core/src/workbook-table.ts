@@ -121,6 +121,8 @@ function valid_id(value: string, limits: Readonly<WorkbookTableResourceLimits>):
 const TABLE_RULE_MAX_DEPTH = 8;
 const TABLE_RULE_MAX_NODES = 16_384;
 const TABLE_RULE_MAX_TEXT = 1_048_576;
+/** The most characters one cell holds in Excel, and so a totals-row label. */
+const MAX_CELL_TEXT_LENGTH = 32_767;
 const TABLE_RULE_FIELDS = new Set(["name", "attributes", "text", "children", "differentialStyle"]);
 const XML_TAB = 0x09;
 const XML_LINE_FEED = 0x0a;
@@ -369,8 +371,14 @@ function valid_column(
 
   const key = workbookTableNameKey(column.name);
   if (names.has(key)) return false;
-  if (column.totalsRowLabel !== undefined && column.totalsRowLabel.length > limits.maxNameLength) {
-    return false;
+  if (column.totalsRowLabel !== undefined) {
+    budget.characters += column.totalsRowLabel.length;
+    if (
+      column.totalsRowLabel.length > MAX_CELL_TEXT_LENGTH ||
+      budget.characters > TABLE_RULE_MAX_TEXT
+    ) {
+      return false;
+    }
   }
 
   if (column.totalsRowFunction !== undefined && !TOTALS_FUNCTIONS.has(column.totalsRowFunction)) {
