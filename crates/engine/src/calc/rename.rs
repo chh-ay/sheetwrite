@@ -76,26 +76,32 @@ pub(crate) fn refresh_table_refs(ast: &mut Ast, table: u16, refresh: &TableRefre
     ast.fold_children_mut(&mut |child| refresh_table_refs(child, table, refresh))
 }
 
+/// The new name of a renamed column, `None` for a column that keeps its name.
+type ColumnRename<'a, 't> = dyn Fn(&str) -> Option<&'t str> + 'a;
+
 /// Follow the rename of the table `old` to `name` in the references that no
-/// table binds, as a defined name's formula keeps them. `column` gives the new
-/// name of each column that has one. Returns whether any reference changed.
-pub(crate) fn rename_table_refs<'t>(
+/// table binds, as a defined name's formula keeps them, and of its columns.
+/// Returns whether any reference changed.
+pub(crate) fn rename_table_refs(
     ast: &mut Ast,
     (old, name): (&str, &str),
-    column: &dyn Fn(&str) -> Option<&'t str>,
+    column: &ColumnRename<'_, '_>,
 ) -> bool {
     let Ast::UnresolvedStructured(reference) = ast else {
         return ast.fold_children_mut(&mut |child| rename_table_refs(child, (old, name), column));
     };
-    let is_renamed = reference
+    let reads_table = reference
         .table
         .as_deref()
         .is_some_and(|table| same_name(table, old));
-    let columns = reference.brackets.columns.as_ref().try_map(|written| {
+    if !reads_table {
+        return false;
+    }
+    let current_names = reference.brackets.columns.as_ref().try_map(|written| {
         let current = column(written).unwrap_or(written);
         Some(Cow::Owned(current.to_owned()))
     });
-    let Some(columns) = columns.filter(|_| is_renamed) else {
+    let Some(columns) = current_names else {
         return false;
     };
     let renamed = WrittenTableRef {
@@ -110,8 +116,10 @@ pub(crate) fn rename_table_refs<'t>(
     is_changed
 }
 
+type TableRefVisit<'a> = dyn FnMut(Option<&StructuredRef>) + 'a;
+
 /// Visit each table reference of `ast`, `None` for one that no table binds.
-pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut dyn FnMut(Option<&StructuredRef>)) {
+pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut TableRefVisit<'_>) {
     if let Ast::Structured(reference) = ast {
         visit(Some(reference));
     } else if let Ast::UnresolvedStructured(_) = ast {

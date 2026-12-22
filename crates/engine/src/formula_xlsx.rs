@@ -1202,7 +1202,8 @@ fn changed_formula_batch(
 #[expect(
     clippy::fn_params_excessive_bools,
     clippy::needless_pass_by_value,
-    reason = "wasm-bindgen export: the host passes `exporting` and `legacy` as JavaScript booleans and the names as a list"
+    clippy::too_many_arguments,
+    reason = "a WebAssembly export: JavaScript passes flat values and lists, without building an object per call"
 )]
 pub fn convert_xlsx_formulas(
     #[wasm_bindgen(
@@ -1394,7 +1395,8 @@ pub fn xlsx_array_formulas(
 )]
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "wasm-bindgen hands over lists of strings by value"
+    clippy::too_many_arguments,
+    reason = "a WebAssembly export: JavaScript passes flat values and lists, without building an object per call"
 )]
 pub fn export_xlsx_formulas(
     #[wasm_bindgen(
@@ -1905,7 +1907,7 @@ mod tests {
         let changed = export_formula_batch(
             &joined,
             &ends,
-            None,
+            &FormulaTables::default(),
             &mut changed_indices,
             &mut dynamic_arrays,
         )
@@ -1945,7 +1947,7 @@ mod tests {
             assert!(export_formula_batch(
                 source,
                 &ends,
-                None,
+                &FormulaTables::default(),
                 &mut changed_indices,
                 &mut dynamic_arrays
             )

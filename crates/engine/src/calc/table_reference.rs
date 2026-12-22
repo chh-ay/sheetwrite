@@ -133,11 +133,13 @@ impl<Name> TableColumns<Name> {
     }
 }
 
+type WrittenColumns<'a> = TableColumns<Cow<'a, str>>;
+
 /// The part of a table reference between its brackets, those included.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TableBrackets<'a> {
     pub(crate) rows: TableRows,
-    pub(crate) columns: TableColumns<Cow<'a, str>>,
+    pub(crate) columns: WrittenColumns<'a>,
 }
 
 /// A table reference as a formula writes it. `table` is `None` for a
@@ -366,7 +368,7 @@ impl<'a> BracketReader<'a> {
     }
 
     /// The columns after the sections: one `[name]`, or two joined by `:`.
-    fn columns(&mut self, first: &'a str) -> Result<TableColumns<Cow<'a, str>>, String> {
+    fn columns(&mut self, first: &'a str) -> Result<WrittenColumns<'a>, String> {
         let first_name = column_name(first, self.spelling)?;
         if !self.take(':') {
             return Ok(TableColumns::One(first_name));
@@ -584,7 +586,9 @@ pub(crate) fn write_table_ref(
             out.push('@');
             match columns {
                 TableColumns::One(name) if follows_at_bare(name) => out.push_str(name),
-                _ => write_columns(columns, spelling, out),
+                TableColumns::Whole | TableColumns::One(_) | TableColumns::Span(..) => {
+                    write_columns(columns, spelling, out);
+                }
             }
         }
         // A space at either end belongs to the name only inside brackets of

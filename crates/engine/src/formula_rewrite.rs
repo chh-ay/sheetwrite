@@ -508,6 +508,10 @@ impl NamePairing<'_> {
     /// name of another workbook stays as written; a sheet-qualified one
     /// writes its sheet's name now, and an unbound one (in a defined name's
     /// formula) writes its text, which a sheet rename may have changed.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no name"
+    )]
     fn stays_as_written(self, node: &Ast) -> bool {
         match node {
             Ast::DefinedName(id, _) => !self
@@ -529,6 +533,10 @@ impl NamePairing<'_> {
     }
 
     /// Whether `node` is a name that is paired.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no name"
+    )]
     fn takes(self, node: &Ast) -> bool {
         let is_qualified = match node {
             Ast::Name(name) => name.contains('!'),

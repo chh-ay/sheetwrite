@@ -28,16 +28,23 @@ pub(super) fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) 
         .collect()
 }
 
-/// How `ast` uses the names `ids` (or the folded names `keys`, for names it
-/// holds unbound). `tables` are those of `ids` that are a table's name now.
+/// The defined names that changed.
+pub(super) struct ChangedNames<'a> {
+    pub(super) ids: &'a [NameId],
+    /// Those of `ids` that are a table's name now.
+    pub(super) tables: &'a [NameId],
+    /// Their folded names, for the names a formula holds unbound.
+    pub(super) keys: &'a [String],
+}
+
+/// How `ast` uses the changed names.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is walked through its children"
 )]
 pub(super) fn name_use(
     ast: &Ast,
-    (ids, tables): (&[NameId], &[NameId]),
-    keys: &[String],
+    &ChangedNames { ids, tables, keys }: &ChangedNames<'_>,
     callable: &dyn Fn(NameId) -> bool,
 ) -> NameUse {
     let mut reads = false;

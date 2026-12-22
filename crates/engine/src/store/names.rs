@@ -36,7 +36,7 @@ mod uses;
 use size::definition_size;
 use uses::{
     follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
-    used_names, walk, NameUse, NameUses,
+    used_names, walk, ChangedNames, NameUse, NameUses,
 };
 
 use super::CellStore;
@@ -1502,11 +1502,11 @@ impl CellStore {
         // A sheet-qualified use reads its name, so it changes with it.
         let qualified = table.qualified_uses_of(&ids);
         ids.extend(qualified);
-        let names_table = |id: &NameId| {
-            let entry = self.bindings.names.entry(*id);
-            entry.is_some_and(|entry| self.bindings.tables.named(&entry.spelling).is_some())
+        let changed_names = ChangedNames {
+            ids: &ids,
+            tables: &self.table_names_among(&ids),
+            keys: &changed,
         };
-        let tables: Vec<NameId> = ids.iter().copied().filter(names_table).collect();
         let mut users = Vec::new();
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
             if !self.is_live(sheet) {
@@ -1519,7 +1519,7 @@ impl CellStore {
             });
             for (formula, ast) in asts {
                 let callable = |id: NameId| self.bindings.names.holds_formula(id, sheet);
-                let parse_again = match name_use(ast, (&ids, &tables), &changed, &callable) {
+                let parse_again = match name_use(ast, &changed_names, &callable) {
                     NameUse::None => continue,
                     NameUse::Read => false,
                     NameUse::Bound => true,

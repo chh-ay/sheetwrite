@@ -73,9 +73,10 @@ fn table_ref_at<'a>(
     spelling: TableSpelling,
 ) -> Option<TableRefText<'a>> {
     let tok = |at: usize| tokens.get(at).and_then(|token| token.tok.as_ref().ok());
-    let (table, brackets_at) = match tok(index)? {
-        Tok::Ident(name, _) => (Some(name.as_ref()), index + 1),
-        _ => (None, index),
+    let (table, brackets_at) = if let Tok::Ident(name, _) = tok(index)? {
+        (Some(name.as_ref()), index + 1)
+    } else {
+        (None, index)
     };
     let Tok::Structured(text) = tok(brackets_at)? else {
         return None;
