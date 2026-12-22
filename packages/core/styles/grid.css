@@ -2235,6 +2235,82 @@
   }
 }
 
+/* Import CSV (src/csv/csv-import-dialog.ts): how the file is read in two
+   columns of fields, over a preview that scrolls both ways with its column
+   letters and types in view. */
+.sheetwrite-csv-import {
+  display: grid;
+  gap: var(--sheetwrite-space-group);
+}
+
+.sheetwrite-csv-import-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sheetwrite-space-related);
+}
+
+.sheetwrite-csv-import-fields .sheetwrite-select {
+  width: 100%;
+}
+
+.sheetwrite-csv-import-preview {
+  display: grid;
+  gap: var(--sheetwrite-space-inside);
+  min-width: 0;
+}
+
+.sheetwrite-csv-preview {
+  height: calc(12 * 1lh);
+  overflow: auto;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+}
+
+.sheetwrite-csv-preview-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheetwrite-csv-preview-table :is(th, td) {
+  max-width: var(--sheetwrite-width-sm);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-csv-preview-table :is([data-type="number"], [data-type="date"]) {
+  text-align: end;
+}
+
+.sheetwrite-csv-preview-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-csv-preview-table th {
+  padding-block-end: 0;
+  font-weight: var(--sheetwrite-weight-medium);
+}
+
+.sheetwrite-csv-preview-table thead td {
+  border-block-end: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-csv-import > .sheetwrite-dialog-error:empty {
+  display: none;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-csv-import-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Custom Lists (src/custom-lists-dialog.ts), laid out as Excel's: the lists,
    the selected list's entries as tall as them, then Add over Delete, with
    the note under the lists. On a phone the parts stack, Add beside Delete. */

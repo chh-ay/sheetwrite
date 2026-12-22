@@ -121,7 +121,7 @@ export {
 
 export { ICON_NAMES, type IconName } from "./icons/icon-names.js";
 
-export { formatNumber } from "./number-format.js";
+export { formatNumber } from "./number-texts.js";
 
 export {
   createGridFromSnapshot,
@@ -259,7 +259,9 @@ export type {
   ChartRef,
   ChartRenderer,
   ChartRendererFactory,
+  ChartPivotSeries,
   ChartSeries,
+  ChartSeriesFormat,
   ChartSeriesView,
   ChartShape,
   ChartSource,
@@ -381,6 +383,7 @@ export type {
   PictureMediaType,
   PictureRef,
   PivotAggregation,
+  PivotAxisLine,
   PivotCalculatedField,
   PivotCollapsed,
   PivotDateFilter,
@@ -498,6 +501,7 @@ export type {
   WorkbookFont,
   WorkbookMedia,
   WorkbookSnapshot,
+  WorkbookSource,
   WorkbookThemeColors,
   WorkbookTable,
   WorkbookTableColumn,

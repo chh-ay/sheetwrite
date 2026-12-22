@@ -1,7 +1,7 @@
 //! Iterative calculation, Excel's treatment of circular references when the
 //! workbook turns it on.
 //!
-//! The depth walk already marks every formula on or behind a circular
+//! The order walk already marks every formula on or behind a circular
 //! reference as circular, so workbooks without one never reach this module.
 //! With iteration on, those formulas are split once into strongly connected
 //! components and evaluated in dependency order: a circular component is swept
@@ -81,6 +81,9 @@ struct BackEdges {
     path: Vec<AbsCellKey>,
     pending: FxHashSet<AbsCellKey>,
     active: Option<ActiveComponent>,
+    /// The formula that [`CellStore::resweep_member`] runs, which has left the
+    /// path.
+    swept: Option<AbsCellKey>,
 }
 
 struct ActiveComponent {
@@ -122,8 +125,78 @@ pub(super) fn enter_runtime_formula(key: AbsCellKey) {
     });
 }
 
+/// Takes back the last [`enter_runtime_formula`], and the loops found through
+/// that formula.
+pub(super) fn leave_runtime_formula() {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        let Some(edges) = state.as_mut() else {
+            return;
+        };
+        let Some(key) = edges.path.pop() else {
+            return;
+        };
+        edges.pending.remove(&key);
+        if let Some(active) = &mut edges.active {
+            if active.members.remove(&key) {
+                active.joined.retain(|&joined| joined != key);
+            }
+        }
+    });
+}
+
+/// The lowest formula on the path that waits for the same loop as `key`, when
+/// `key` has a result but its loop isn't settled. Its reader is in that loop.
+pub(super) fn open_loop_of(key: AbsCellKey) -> Option<AbsCellKey> {
+    BACK_EDGES.with(|slot| {
+        let state = slot.borrow();
+        let edges = state.as_ref()?;
+        if !edges.pending.contains(&key) {
+            return None;
+        }
+        let waits = |member: &&AbsCellKey| edges.pending.contains(*member);
+        edges.path.iter().find(waits).copied()
+    })
+}
+
+/// Joins the formulas on the path from `head` up into one pending loop. Whether
+/// the pass iterates.
+pub(super) fn join_loop_from(head: AbsCellKey) -> bool {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        let Some(edges) = state.as_mut() else {
+            return false;
+        };
+        if let Some(start) = edges.path.iter().position(|&member| member == head) {
+            edges.pending.extend(edges.path[start..].iter().copied());
+        }
+        true
+    })
+}
+
+/// Takes `key` out of the pending loops. Whether it was in one.
+pub(super) fn leave_pending_loop(key: AbsCellKey) -> bool {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        state
+            .as_mut()
+            .is_some_and(|edges| edges.pending.remove(&key))
+    })
+}
+
+/// Sets the formula that is swept once more, and returns the one before.
+fn replace_swept(key: Option<AbsCellKey>) -> Option<AbsCellKey> {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        let edges = state.as_mut()?;
+        std::mem::replace(&mut edges.swept, key)
+    })
+}
+
 /// A formula pulled through a runtime read joins the active component only if
 /// its evaluation reads a member back. Ordinary upstream formulas stay cached.
+/// A pulled loop is swept once more by itself, and there a formula also reads
+/// the members that had not joined when it first ran.
 /// Only iterating passes call it, so it stays out of the read path.
 #[inline(never)]
 pub(super) fn record_iteration_read(key: AbsCellKey) {
@@ -138,7 +211,8 @@ pub(super) fn record_iteration_read(key: AbsCellKey) {
         if !active.members.contains(&key) {
             return;
         }
-        for &reader in &edges.path {
+
+        for &reader in edges.path.iter().chain(&edges.swept) {
             if active.members.insert(reader) {
                 active.joined.push(reader);
             }
@@ -164,17 +238,7 @@ impl CellStore {
     /// The value a runtime reference reads from a formula still on the
     /// evaluation path: its previous value while the pass iterates.
     pub(super) fn back_edge_value(&self, key: AbsCellKey) -> EvalResult {
-        let iterating = BACK_EDGES.with(|slot| {
-            let mut state = slot.borrow_mut();
-            let Some(edges) = state.as_mut() else {
-                return false;
-            };
-            if let Some(start) = edges.path.iter().position(|&member| member == key) {
-                edges.pending.extend(edges.path[start..].iter().copied());
-            }
-            true
-        });
-        if iterating {
+        if join_loop_from(key) {
             self.starting_value(key)
         } else {
             Value::Error(FormulaError::Circular)
@@ -238,7 +302,7 @@ impl CellStore {
     }
 
     /// Whether the formula's result is one value. A spilling formula keeps
-    /// the circular result the depth walk seeded: the spill loop installed its range
+    /// the circular result the order walk gave it: the spill loop installed its range
     /// before the scalar formulas settle. A runtime reference that resolved
     /// to one cell owns no range and iterates like any scalar formula.
     fn is_scalar_formula(&self, key: AbsCellKey) -> bool {
@@ -254,12 +318,12 @@ impl CellStore {
         })
     }
 
-    /// Settles the formulas that the depth walk marked circular. A circular
+    /// Settles the formulas that the order walk marked circular. A circular
     /// component of scalar formulas iterates; one with a spilling formula
     /// stays circular and shows 0. The formulas that only read a component run once,
     /// when `evaluate_readers` is set. Before spill installation the caller
     /// leaves them unevaluated: they may read spill cells that do not exist
-    /// yet. The depth walk's circular results are still pulled, not written,
+    /// yet. Their circular results are still pulled, not written,
     /// so the cells hold the values each component starts from.
     #[inline(never)]
     pub(super) fn settle_circular_references(
@@ -379,10 +443,7 @@ impl CellStore {
         let Some(id) = self.formula_id(key) else {
             return true;
         };
-        let next = {
-            let mut pass = EvalPass { affected, results };
-            self.eval_formula_body(id, &mut pass, 0)
-        };
+        let next = self.run_formula(id, affected, results);
         let (row, column) = key.local();
         let current = {
             let mut pass = EvalPass { affected, results };
@@ -397,16 +458,22 @@ impl CellStore {
 
     /// Evaluates `member` once more for [`Self::finish_runtime_formula`] and
     /// keeps its new pulled value. Whether the value moved less than `limits`
-    /// allow; `None` when `member` has no formula.
+    /// allow; `None` when `member` refuted a guess, so its loop is void.
     fn resweep_member(
-        &self,
+        &mut self,
         member: AbsCellKey,
-        pass: &mut EvalPass<'_>,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
         limits: IterationLimits,
     ) -> Option<bool> {
         let id = self.formula_id(member)?;
-        let next = self.eval_formula_body(id, pass, 0);
-        let Some(current) = pass.results.pulled_mut(id) else {
+        let enclosing = replace_swept(Some(member));
+        let next = self.run_formula(id, affected, results);
+        replace_swept(enclosing);
+        if !results.unfinished.is_run_complete() {
+            return None;
+        }
+        let Some(current) = results.pulled_mut(id) else {
             return Some(true);
         };
         let converged = !limits.moved(current, &next);
@@ -417,11 +484,13 @@ impl CellStore {
     /// Ends the evaluation of `key`. When `key` heads a component that a
     /// back edge found, the component iterates now, before any downstream
     /// reader returns, and the result is the head's settled value.
-    /// Discovery already evaluated each member once. Otherwise `None`.
+    /// Discovery already evaluated each member once. Otherwise `None`, also
+    /// when a member refuted a guess: the loop then has no results.
     pub(super) fn finish_runtime_formula(
-        &self,
+        &mut self,
         key: AbsCellKey,
-        pass: &mut EvalPass<'_>,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
     ) -> Option<EvalResult> {
         let pending = BACK_EDGES.with(|slot| {
             let mut state = slot.borrow_mut();
@@ -445,15 +514,34 @@ impl CellStore {
         let mut members: Vec<_> = pending.into_iter().collect();
         sort_cells_row_major(&mut members);
         let limits = self.iteration.as_deref().copied()?;
+        let swept = self.resweep_members(&members, affected, results, limits);
+        if swept.is_none() {
+            let ids = members.iter().filter_map(|&member| self.formula_id(member));
+            ids.for_each(|id| results.unsettle(id));
+            return None;
+        }
+
+        results.pulled(self.formula_id(key)?).cloned()
+    }
+
+    /// Sweeps the pulled `members` of a loop until they converge or the limit
+    /// is spent. `None` when one refuted a guess.
+    fn resweep_members(
+        &mut self,
+        members: &[AbsCellKey],
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+        limits: IterationLimits,
+    ) -> Option<()> {
         for _ in 1..limits.max_iterations {
             let mut converged = true;
-            for &member in &members {
-                converged &= self.resweep_member(member, pass, limits)?;
+            for &member in members {
+                converged &= self.resweep_member(member, affected, results, limits)?;
             }
             if converged {
                 break;
             }
         }
-        pass.results.pulled(self.formula_id(key)?).cloned()
+        Some(())
     }
 }

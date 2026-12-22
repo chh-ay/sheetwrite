@@ -115,6 +115,68 @@ describe("host formula functions", () => {
     expect(plain.getCell(address(0, 1)).resolved).toBe("#NAME?");
   });
 
+  it("keeps the functions of a grid when it imports another workbook", async () => {
+    const grid = grid_with([define(TAX_RATE, tax_rate)]);
+
+    await grid.importWorkbook({
+      schemaVersion: 1,
+      workbook: { activeSheet: "new" },
+      sheets: [
+        {
+          id: "new",
+          name: "New",
+          order: 0,
+          rowCount: 2,
+          columns: [{ key: "a", header: "A", width: 100, type: "number" }],
+          cells: [
+            {
+              startRow: 0,
+              startCol: 0,
+              rowCount: 1,
+              colCount: 1,
+              cells: [
+                { rowOffset: 0, colOffset: 0, value: { kind: "formula", src: '=TAXRATE("EU")' } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    grid.store.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "new", row: 1, col: 0 },
+          value: { kind: "formula", src: "=TAXRATE(A1)+PAGEID()" },
+        },
+      ],
+    });
+
+    const shown = [0, 1].map((row) => grid.store.getCell({ sheet: "new", row, col: 0 }).resolved);
+    expect(shown).toEqual([EU_RATE, OTHER_RATE + 7]);
+    expect((await listFunctions(grid.store)).some(({ name }) => name === "TAXRATE")).toBe(true);
+  });
+
+  it("stops an async call that no cell of the imported workbook waits for", async () => {
+    let signal: AbortSignal | undefined;
+    const slow = {
+      metadata: metadata("SLOW"),
+      cancelable: true,
+      implementation: (call) => {
+        signal = call.signal;
+        return Promise.withResolvers<number>().promise;
+      },
+    } satisfies FormulaFunctionDefinition;
+    const grid = grid_with([slow]);
+    set_formula(grid.store, 0, 0, "=SLOW()");
+    expect(signal?.aborted).toBe(false);
+
+    await grid.importWorkbook(new SheetwriteStore(makeWorkbook(4)));
+
+    expect(signal?.aborted).toBe(true);
+    await whenFormulasCalculated(grid.store);
+  });
+
   it("recalculates only the formulas that read a link value a refresh changes", () => {
     let calls = 0;
     const seen = define(metadata("SEEN"), (value) => {

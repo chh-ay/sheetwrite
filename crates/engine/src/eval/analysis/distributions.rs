@@ -1,3 +1,7 @@
+mod probability;
+
+pub(super) use probability::Hypergeometric;
+
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -963,23 +967,6 @@ fn next_count(count: f64) -> f64 {
     } else {
         f64::from_bits(count.to_bits() + 1)
     }
-}
-
-/// The hypergeometric probability of exactly `sample_successes` successes in
-/// a sample of `sample_size` items drawn without replacement. Arguments must
-/// already be truncated and validated.
-pub(super) fn hypergeometric_mass(
-    sample_successes: f64,
-    sample_size: f64,
-    population_successes: f64,
-    population_size: f64,
-) -> f64 {
-    let failures = population_size - population_successes;
-    let sample_failures = sample_size - sample_successes;
-
-    (log_choose(population_successes, sample_successes) + log_choose(failures, sample_failures)
-        - log_choose(population_size, sample_size))
-    .exp()
 }
 
 /// The negative binomial probability of exactly `failures` failures before

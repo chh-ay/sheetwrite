@@ -1,42 +1,13 @@
 use std::num::NonZeroU32;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{Area, Axis, CellPos, Cut, Shift};
+use sheetwrite_base::{Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 use crate::ids::SheetId;
-use crate::record::record;
-
-record! {
-    SheetArea {
-        sheet_id: SheetId = "sheetId",
-        area: Area = "area",
-    }
-}
-
-/// Entry `i` is the old position of the row that ends at position `i`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowOrder(Vec<u32>);
-
-impl RowOrder {
-    #[must_use]
-    pub fn from_permutation(order: Vec<u32>) -> Option<Self> {
-        let mut is_placed = vec![false; order.len()];
-        for &row in &order {
-            let placed = is_placed.get_mut(usize_from_u32(row))?;
-            if std::mem::replace(placed, true) {
-                return None;
-            }
-        }
-
-        Some(Self(order))
-    }
-
-    #[must_use]
-    pub fn as_slice(&self) -> &[u32] {
-        &self.0
-    }
-}
+use crate::object::change::ObjectChanges;
+use crate::sheet_area::SheetArea;
+use crate::sorted_rows::RowOrder;
 
 /// Cells anywhere on a sheet: row `i` of a block with one column goes to place
 /// `i`. An undo puts back formulas all over a sheet with it.
@@ -107,48 +78,11 @@ pub enum Change {
         sheet: SheetId,
         cells: ScatteredCells,
     },
-    Item(ItemChange),
+    Objects(ObjectChanges),
 }
 
-/// `None` removes the item.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ItemChange {
-    Name {
-        /// `None` for the whole workbook.
-        scope: Option<SheetId>,
-        name: String,
-        target: Option<NameTarget>,
-    },
-    Table {
-        id: String,
-        table: Option<Table>,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NameTarget {
-    Area(SheetArea),
-    Formula(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Table {
-    pub name: String,
-    pub place: SheetArea,
-    pub has_header_row: bool,
-    pub has_totals_row: bool,
-    /// One for each column of `place`, in that order.
-    pub columns: Vec<TableColumn>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableColumn {
-    pub id: String,
-    pub name: String,
-}
-
-/// The reverse change, then tables, names and cells: each is written in terms
-/// of the ones before it.
+/// The reverse change, then objects and cells: each is written in terms of the
+/// ones before it.
 #[derive(Clone, Debug, Default)]
 pub struct Undo(Vec<Change>);
 

@@ -37,7 +37,7 @@ import {
 import { formatPreview } from "./format-preview.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
-import { formatNumber, numberFormatColor } from "./number-format.js";
+import { formatNumber, numberFormatColor } from "./number-texts.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { StyleActionsDeps } from "./style-actions.js";

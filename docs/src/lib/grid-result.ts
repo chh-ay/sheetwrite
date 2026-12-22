@@ -1,5 +1,6 @@
 import { colToA1, labelToCol } from "../../../packages/core/src/a1.js";
-import { formatNumber } from "../../../packages/core/src/number-format.js";
+import { loadEngine } from "../../../packages/core/src/engine.js";
+import { formatNumber } from "../../../packages/core/src/number-texts.js";
 import { element, type HastNode } from "./build-hast.js";
 
 /**
@@ -20,6 +21,9 @@ import { element, type HastNode } from "./build-hast.js";
  * anywhere on a page becomes the text the grid itself paints for that value,
  * because it calls the grid's number formatter.
  */
+
+// Pages are built without a grid, so the engine that formats loads here.
+await loadEngine(undefined);
 
 const RESULT_CLASS = "sw-grid-result";
 const LEGEND_CLASS = "sw-grid-result__legend";

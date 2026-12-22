@@ -3,7 +3,8 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
 use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
-use crate::change::SheetArea;
+use crate::filter::{DynamicFilter, FilterCondition};
+use crate::formula::a1_text::A1Text;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
 use crate::ids::{ObjectScope, SheetId};
 use crate::line_runs::LineRuns;
@@ -11,12 +12,15 @@ use crate::line_settings::{ColumnPatch, HeightInPoints, HeightSource, RowHeight,
 use crate::line_settings::{GroupDepth, WidthInDigits};
 use crate::link::LinkTarget;
 use crate::moved_cells::MovedCells;
-use crate::named_view::{HiddenRow, NamedView, ViewFilters};
+use crate::named_view::{
+    NamedView, SheetCondition, SheetConditions, SheetViewFilter, ViewFilter, ViewFilters,
+};
 use crate::object::change::ObjectChange;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::page_setup::{PageBreaks, PageSetup, TitleColumns, TitleRows};
 use crate::pivot::PivotSource;
+use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
 use crate::sheet_settings::SettingsChange;
@@ -261,7 +265,6 @@ fn views_of_a_sheet_have_different_names() {
             id: id(view_id),
             name: ShortText::new(name).unwrap(),
             filters: ViewFilters::new(Vec::new()).unwrap(),
-            hidden_rows: LineRuns::default(),
         })
     };
 
@@ -320,13 +323,24 @@ impl Random {
     }
 
     fn view(&mut self) -> DocumentObject {
-        let row = HiddenRow { is_hidden: true };
-        let hidden_rows = LineRuns::new([(self.lines(Axis::Row), row)]).unwrap();
+        let filter = self.filter();
+        let conditions = filter
+            .columns()
+            .as_slice()
+            .iter()
+            .map(|own| SheetCondition {
+                column: own.column,
+                condition: FilterCondition::Dynamic(DynamicFilter::Today),
+            });
+        let sheet = SheetViewFilter {
+            conditions: SheetConditions::new(conditions.collect()).unwrap(),
+            sort_keys: filter.sort_keys().clone(),
+        };
+
         DocumentObject::NamedView(NamedView {
             id: id("v1"),
             name: ShortText::new("Mine").unwrap(),
-            filters: ViewFilters::new(vec![self.filter()]).unwrap(),
-            hidden_rows,
+            filters: ViewFilters::new(vec![ViewFilter::Sheet(sheet)]).unwrap(),
         })
     }
 
@@ -408,17 +422,17 @@ fn undoing_a_move_restores_the_settings() {
             _ => MovedCells::on_sheet(&own, random.shift()),
         };
 
-        let outcome = document.move_cells(&moved).unwrap();
+        let outcome = document.move_cells(&moved, &A1Text).unwrap();
         let after = document.clone();
         kept_count += u32::from(!outcome.not_restored_by_moving_back.settings.is_empty());
 
-        document.move_cells(&moved.reversed()).unwrap();
+        document.move_cells(&moved.reversed(), &A1Text).unwrap();
         document
             .change(outcome.not_restored_by_moving_back)
             .unwrap();
         assert_eq!(document, before, "round {round}: {moved:?}");
 
-        document.move_cells(&moved).unwrap();
+        document.move_cells(&moved, &A1Text).unwrap();
         assert_eq!(document, after, "round {round}: {moved:?}");
     }
 

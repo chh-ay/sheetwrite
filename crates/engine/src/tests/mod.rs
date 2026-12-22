@@ -13,6 +13,7 @@ pub(crate) mod support;
 use support::*;
 
 mod cell_shift;
+mod chains;
 mod circular;
 mod external_reference;
 mod formula_syntax;
@@ -25,6 +26,7 @@ mod local_paged;
 mod missing_module;
 mod moves;
 mod named_formula;
+mod nested_brackets;
 mod number_search;
 mod operator_chains;
 mod paged;

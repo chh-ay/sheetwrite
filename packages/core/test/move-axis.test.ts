@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { DocumentController } from "../src/document-controller.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
+import { rebaseMovedRange } from "../src/store/ranges.js";
 import type { CellAddress, CellScalar, DocumentOp, Workbook } from "../src/types.js";
 
 beforeAll(async () => {
@@ -113,16 +114,16 @@ describe("row and column moves", () => {
     ]);
   });
 
-  it("is one history step, and undo restores a range that lost a moved row", () => {
+  it("is one history step, and undo restores a range that followed its last row", () => {
     const { store, controller } = setup([
       formula("summary", 0, 0, "=SUM(Data!A1:A4)"),
       formula("summary", 1, 0, "=Data!A4"),
     ]);
     const move: DocumentOp = { op: "moveRows", sheet: "data", from: 3, count: 1, to: 5 };
     expect(controller.commit([move], "structure").status).toBe("applied");
-    // The last row of the range moved out of it, so the range lost it.
+    // The last row of the range moved down out of it, and the range follows it.
     expect(formulas(store, [at("summary", 0), at("summary", 1)])).toEqual([
-      "=SUM(Data!A1:A3)",
+      "=SUM(Data!A1:A6)",
       "=Data!A6",
     ]);
 
@@ -135,5 +136,36 @@ describe("row and column moves", () => {
     expect(store.getCell(at("summary", 0)).resolved).toBe(10);
     expect(store.getCell(at("data", 3)).resolved).toBe(4);
     expect(controller.canUndo).toBe(false);
+  });
+
+  it("changes a print area's or chart's range as Excel does a formula's", async () => {
+    const recorded = new URL("../../../test/conformance/moved-row-ranges.txt", import.meta.url);
+    const [header = "", ...moves] = (await Bun.file(recorded).text())
+      .trimEnd()
+      .split("\n")
+      .filter((line) => !line.startsWith("#"));
+    const ranges = header.split(" ").slice(2);
+
+    const rows_of = (text: string) => {
+      const [first = 0, last = 0] = text.replaceAll("A", "").split(":").map(Number);
+      return { sheet: "data", start: { row: first - 1, col: 0 }, end: { row: last - 1, col: 0 } };
+    };
+
+    let checked = 0;
+    for (const line of moves) {
+      const [rows = "", before, ...after] = line.split(" ");
+      const block = rows_of(rows);
+      const from = block.start.row;
+      const count = block.end.row - from + 1;
+      const target = Number(before) - 1;
+      const to = target > from ? target - count : target;
+
+      for (const [index, range] of ranges.entries()) {
+        const moved = rebaseMovedRange(rows_of(range), "row", { sheet: "data", from, count, to });
+        expect(moved, `${range} when ${line}`).toEqual(rows_of(after[index] ?? ""));
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(216 * 15);
   });
 });

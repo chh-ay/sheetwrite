@@ -1,6 +1,7 @@
 use sheetwrite_base::{Area, CellPos, Col, Cut, Row};
 
 use crate::document::Document;
+use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::MovedCells;
 use crate::object::change::{ObjectChange, ObjectKey};
@@ -125,7 +126,7 @@ fn a_sheet_with_more_slicers_than_can_be_added_can_still_be_changed() {
     let cut = Cut::new(Area::new(corner, corner), corner).unwrap();
     let (from, to) = (SheetId::new("s2").unwrap(), SheetId::new("s1").unwrap());
     document
-        .move_cells(&MovedCells::cut(&from, &to, cut))
+        .move_cells(&MovedCells::cut(&from, &to, cut), &A1Text)
         .unwrap();
     assert_eq!(
         document

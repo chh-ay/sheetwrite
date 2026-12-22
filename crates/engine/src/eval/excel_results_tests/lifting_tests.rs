@@ -454,3 +454,137 @@ fn a_scalar_condition_evaluates_only_the_branch_it_takes() {
         ("500500".to_owned(), 1)
     );
 }
+
+/// A list as a count of TAKE, DROP and TRIMRANGE or as a position of INDEX runs
+/// the call once for each element, which keeps the first value of its result.
+/// A part of a range is a reference, which no element can hold: `#VALUE!`, after
+/// any error of the call. Verified in Excel 16.0.20625.
+#[test]
+fn a_list_of_counts_or_positions_runs_the_call_for_each_element() {
+    let data: &[&[&str]] = &[
+        &["4", "7", "p"],
+        &["6", "9", "q"],
+        &["4", "11", "r"],
+        &["8", "13", "s"],
+        &["5", "10"],
+        &["7", "12"],
+    ];
+    let cases: Vec<(String, &str)> = [
+        ("DROP({4,7;6,9;4,11},{1;2})", "{6;4}"),
+        ("TAKE({4,7;6,9;4,11},{1;2})", "{4;4}"),
+        ("TAKE(A1:B4*1,{1;2})", "{4;4}"),
+        ("TAKE({1,2,3;4,5,6},-1,{1,-1})", "{4,6}"),
+        ("DROP(A1:B6,{0},1)", "{#VALUE!}"),
+        ("DROP(A1:B6,1,{1})", "{#VALUE!}"),
+        ("DROP(A1:B6,{1234},1)", "{#CALC!}"),
+        ("TAKE(A1:B6,{0},1)", "{#CALC!}"),
+        ("TAKE(A1:B6,{1},1)", "{#VALUE!}"),
+        (
+            "DROP(A1:B6,{1;2},{1,-1})",
+            "{#VALUE!,#VALUE!;#VALUE!,#VALUE!}",
+        ),
+        ("TAKE(A1:B6,{1;#N/A},1)", "{#VALUE!;#N/A}"),
+        ("TRIMRANGE(A1:B9,{0;1})", "{#VALUE!;#VALUE!}"),
+        ("TRIMRANGE(A1:B9,0,{0;#N/A})", "{#VALUE!;#N/A}"),
+        ("TRIMRANGE(+A1:B9,{1;2})", "{4;4}"),
+        ("INDEX(A1:B4,{1;2},0)", "{4;6}"),
+        ("INDEX(A1:B4,{1;3},)", "{4;4}"),
+        ("INDEX(A1:B4,{0;1},2)", "{7;7}"),
+        ("INDEX(A1:B4,{1;3},2)", "{7;11}"),
+        ("INDEX(A1:B4,{1;3},{1,2})", "{4,7;4,11}"),
+        ("INDEX(A1:C4,{1;2;3},{1;2})", "{4;9;#N/A}"),
+        ("INDEX(A1:A4,{1;9;-1;2})", "{4;#REF!;#VALUE!;6}"),
+        ("INDEX(A1:A4,{1;#N/A;2})", "{4;#N/A;6}"),
+        ("INDEX(SORT(A1:B4,2,-1),SEQUENCE(2),{1,2})", "{8,13;4,11}"),
+        ("INDEX((A1:A4,B1:B4),{1;2},1,{1,2})", "{4,7;6,9}"),
+        ("INDEX(,0,1)", "#VALUE!"),
+        ("INDEX(A1:B4,{1;3})", "{#REF!;#REF!}"),
+        ("INDEX(A1:B6,-0.000253557683701762)", "#VALUE!"),
+        ("INDEX(A1:B6,{1},1)", "{4}"),
+        ("MAP(INDEX(A1:B4,{1;2},0),LAMBDA(v,SUM(v)))", "{4;6}"),
+        ("SORT(TRIMRANGE(A1:B9,{0;1}))", "{#VALUE!;#VALUE!}"),
+    ]
+    .into_iter()
+    .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
+    .collect();
+    assert_results_on(data, &cases);
+}
+
+/// The source is calculated once and each element reads one value of it: with a
+/// copy or a scan for each element, these would read 400 million values each.
+/// 40,000 positions would also pass the step limit of a lifted call if each
+/// element were charged for the whole source.
+#[test]
+fn every_element_of_a_list_reads_one_shared_source() {
+    assert_results_on(
+        &[],
+        &[
+            (
+                "=SUM(INDEX(SORT(SEQUENCE(40000),,-1),SEQUENCE(40000)))",
+                "800020000",
+            ),
+            ("=SUM(TAKE(SEQUENCE(20000),-SEQUENCE(20000)))", "200010000"),
+            (
+                "=SUM(DROP(SEQUENCE(20000),SEQUENCE(20000,,0)))",
+                "200010000",
+            ),
+            (
+                "=SUM(DROP(SEQUENCE(20000,2),SEQUENCE(20000,,0),1))",
+                "400020000",
+            ),
+            (
+                "=SUM(TRIMRANGE(SEQUENCE(20000),MOD(SEQUENCE(20000),4)))",
+                "20000",
+            ),
+            (
+                "=ROWS(TRIMRANGE(F1:F20000,MOD(SEQUENCE(20000),4)))",
+                "20000",
+            ),
+            // A source that fails as a whole gives its error to every element.
+            (
+                "=SUM(--ISERROR(INDEX(FILTER(SEQUENCE(20000),SEQUENCE(20000)<0),SEQUENCE(20000))))",
+                "20000",
+            ),
+            (
+                "=SUM(ERROR.TYPE(INDEX(FILTER(SEQUENCE(3),SEQUENCE(3)<0),{1;#N/A})))",
+                "28",
+            ),
+        ],
+    );
+}
+
+/// A position just below a whole number is that number in Excel, less than
+/// 2^-22 below it, or 2^-23 below zero. CHOOSE cuts exactly.
+#[test]
+fn a_position_almost_whole_counts_as_whole() {
+    assert_results_on(
+        &[
+            &["1", "11"],
+            &["2", "12"],
+            &["3", "13"],
+            &["4", "14"],
+            &["5", "15"],
+            &["6", "16"],
+        ],
+        &[
+            ("=INDEX(A1:A6,3-2.3E-7)", "3"),
+            ("=INDEX(A1:A6,3-2.4E-7)", "2"),
+            ("=INDEX(A1:B6,3,2-2.3E-7)", "13"),
+            ("=INDEX(A1:B6,3,2-2.4E-7)", "3"),
+            ("=INDEX(A1:B6,3,-1.2E-7)", "#VALUE!"),
+            ("=INDEX(A1:B6,3,-0.5)", "#VALUE!"),
+            ("=INDEX((A1:A3,B1:B6),3,1,1-1E-7)", "3"),
+            ("=INDEX((A1:A3,B1:B6),3,1,1-4E-7)", "#VALUE!"),
+            ("=INDEX((A1:A3,B1:B6),3,1,-1E-9)", "#VALUE!"),
+            ("=INDEX(A1:B6,52197,-1E-9)", "#REF!"),
+            ("=INDEX(A1:B6,52197,-0.5)", "#VALUE!"),
+            ("=INDEX(A1:A6,-1.2E-7)", "#VALUE!"),
+            ("=ROWS(SEQUENCE(3-1E-12))", "3"),
+            ("=ROWS(SEQUENCE(3-4.863739E-07))", "2"),
+            ("=VLOOKUP(1,{1,2,3,4},3-4.673004E-07,FALSE)", "2"),
+            ("=VLOOKUP(1,{1,2,3,4},3-2.336502E-07,FALSE)", "3"),
+            ("=ROWS(SEQUENCE(3-2.336502E-07))", "3"),
+            ("=CHOOSE(3-1E-15,1,2,3,4)", "2"),
+        ],
+    );
+}

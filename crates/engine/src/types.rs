@@ -222,6 +222,7 @@ impl ReadSet {
             Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
                 self.collect_conditional_sum(arguments, names, shift);
             }
+            Ast::Func(Func::Offset, arguments, _) => self.collect_offset(arguments, names, shift),
             Ast::Func(Func::Intersect, operands, _) => {
                 self.collect_intersection(operands, names, shift);
             }
@@ -246,6 +247,17 @@ impl ReadSet {
                 .for_each(|operand| self.collect(operand, names, shift)),
             Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
         }
+    }
+
+    /// OFFSET doesn't read the cell it starts from. As in Excel, a formula may
+    /// name its own cell there, and a running balance does:
+    /// `=OFFSET(B2,-1,0)+A2` in B2.
+    fn collect_offset(&mut self, arguments: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        let read = match arguments.split_first() {
+            Some((start, rest)) if is_written_address(start) => rest,
+            _ => arguments,
+        };
+        self.collect_all(read, names, shift);
     }
 
     /// Add the reads of each of `children`; see [`Self::collect`].
@@ -332,6 +344,23 @@ impl ReadSet {
         if !self.ranges.contains(&range) {
             self.ranges.push(range);
         }
+    }
+}
+
+/// Whether `ast` names cells without reading any to find them.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node calculates its reference or is none"
+)]
+fn is_written_address(ast: &Ast) -> bool {
+    match ast {
+        Ast::LetSlot { expression, .. } => is_written_address(expression),
+        Ast::Cell(..)
+        | Ast::AbsCell(..)
+        | Ast::Range(..)
+        | Ast::AbsRange(..)
+        | Ast::Structured(_) => true,
+        _ => false,
     }
 }
 
@@ -635,6 +664,11 @@ impl FormulaEntry {
     /// reference (OFFSET, INDIRECT). Both kinds share this flag and the
     /// spill-resolution path, so the entry needs no extra field, and
     /// formulas without these calls skip that path.
+    /// Whether OFFSET or INDIRECT choose cells that it reads.
+    pub(crate) const fn reads_at_runtime(&self) -> bool {
+        self.volatile() && self.has_spill_refs()
+    }
+
     pub(crate) const fn has_spill_refs(&self) -> bool {
         self.flags & Self::SPILL_REFS != 0
     }
@@ -816,6 +850,11 @@ impl FormulaEntry {
         }
 
         self.reads = rewritten_reads(ast, names);
+        // A shorter lookup list can make XLOOKUP return several cells. A formula
+        // that was an array keeps its flag, which lets its old spill go.
+        if crate::eval::ast_produces_array(ast, crate::eval::Shapes::top(names)) {
+            self.set_produces_array(true);
+        }
         self.set_flag(Self::STALE_REFERENCES, true);
         true
     }

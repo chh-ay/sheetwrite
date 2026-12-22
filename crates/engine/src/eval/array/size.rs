@@ -41,10 +41,17 @@ fn chosen_argument(call: &Ast) -> Option<&Ast> {
 }
 
 fn sequence_bound(arguments: &[Ast]) -> SizeBound {
-    let count = |index: usize| match WrittenCount::of(arguments, index) {
-        WrittenCount::Number(count) => Some(count),
-        WrittenCount::Omitted => Some(1),
-        WrittenCount::Computed => None,
+    let count = |index: usize| {
+        // 2.9999999 can count as 3, which only the evaluation decides.
+        if matches!(optional_ast(arguments, index), Some(Ast::Num(size)) if size.fract() != 0.0) {
+            return None;
+        }
+
+        match WrittenCount::of(arguments, index) {
+            WrittenCount::Number(count) => Some(count),
+            WrittenCount::Omitted => Some(1),
+            WrittenCount::Computed => None,
+        }
     };
 
     let (Some(requested_rows), Some(requested_columns)) = (count(0), count(1)) else {

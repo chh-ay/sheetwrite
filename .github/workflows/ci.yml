@@ -74,10 +74,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # The whole history of this commit alone, as in Production Docs.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 2147483647
+      - name: Fetch the branch that the changesets are compared with
+        env:
+          BASE_BRANCH: ${{ github.base_ref || 'develop' }}
+        run: git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -720,8 +725,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Each sitemap <lastmod> is the date of the last commit to the page's
         # sources, so the build needs the history, as the deployment has.
+        # This is Git's number for "all of it". A depth of 0 also downloads
+        # every other branch: 2 GB, against 130 MB for this history.
         with:
-          fetch-depth: 0
+          fetch-depth: 2147483647
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

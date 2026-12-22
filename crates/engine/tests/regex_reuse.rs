@@ -5,7 +5,9 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sheetwrite_engine::{CellStore, ChosenClock, SYSTEM_CLOCK};
+use sheetwrite_engine::{CellStore, ChosenClock, Clock};
+
+static STOPPED_CLOCK: Clock = Clock::new(|| 0.0);
 
 /// Compiles to a program of tens of kilobytes, far above anything else one
 /// recalculation of these formulas allocates.
@@ -63,7 +65,7 @@ fn clear_formulas(store: &mut CellStore, sheet: u32) {
 
 #[test]
 fn literal_patterns_compile_once_and_leave_with_their_formulas() {
-    let clock = ChosenClock::choose(&SYSTEM_CLOCK).expect("the test chooses one clock");
+    let clock = ChosenClock::choose(&STOPPED_CLOCK).expect("the test chooses one clock");
     let mut store = CellStore::for_host(clock, 0);
     let sheet = store.new_sheet(2, FORMULAS).expect("the sheet is small");
     store.set_string(sheet, 0, 0, "alpha", 0);

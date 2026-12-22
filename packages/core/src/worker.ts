@@ -25,7 +25,7 @@ import type {
   Theme,
   Viewport,
 } from "./types/render.js";
-import type { VisibleWindowView } from "./types/store.js";
+import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
 // The worker draws data bars and icons with its own copy: a worker built as
 // one file cannot load a chunk.
@@ -46,6 +46,7 @@ interface PackedPaintData {
   stringPoolUpdateIds?: Uint32Array;
   stringPoolUpdateValues?: readonly string[];
   localStrings?: readonly string[];
+  numbers: WindowNumbers;
 }
 
 interface PackedPaintMessage extends PackedPaintData {
@@ -54,7 +55,7 @@ interface PackedPaintMessage extends PackedPaintData {
 
 interface WorkerPane {
   packed?: PackedPaintData;
-  view?: VisibleWindowView;
+  view?: PaintedWindow;
   clip: { x: number; y: number; w: number; h: number };
   scrollTop: number;
   scrollLeft: number;
@@ -81,6 +82,7 @@ interface SharedPackedMessage {
   stringPoolEpoch: number;
   stringPoolUpdateValues?: readonly string[];
   localStrings?: readonly string[];
+  numbers: WindowNumbers;
   shared: {
     buffer: SharedArrayBuffer;
     generation: number;
@@ -108,7 +110,7 @@ type WorkerMessage =
   | { type: "layout"; layout: RenderLayout }
   | { type: "theme"; theme: Theme }
   | { type: "viewport"; viewport: Viewport; dpr: number }
-  | { type: "paint"; view: VisibleWindowView }
+  | { type: "paint"; view: PaintedWindow }
   | PackedPaintMessage
   | SharedPackedMessage
   | PanesMessage
@@ -142,7 +144,7 @@ interface WorkerRuntimeState {
   lastPanes: PaneFrame[];
 }
 
-function unpack_packed_view(msg: PackedPaintData, state: WorkerRuntimeState): VisibleWindowView {
+function unpack_packed_view(msg: PackedPaintData, state: WorkerRuntimeState): PaintedWindow {
   const update_ids = msg.stringPoolUpdateIds;
   const update_values = msg.stringPoolUpdateValues;
 
@@ -190,13 +192,14 @@ function unpack_packed_view(msg: PackedPaintData, state: WorkerRuntimeState): Vi
     // The paint tells a typed `#GETTING_DATA` from a value still loading by its kind.
     valueKinds: msg.valueKinds,
     styles: msg.styles,
+    numbers: msg.numbers,
   };
 }
 
 function unpack_shared_packed_view(
   msg: SharedPackedMessage,
   state: WorkerRuntimeState,
-): VisibleWindowView {
+): PaintedWindow {
   const { buffer, offsets, lengths } = msg.shared;
   const packed: PackedPaintMessage = {
     type: "paintPacked",
@@ -216,6 +219,7 @@ function unpack_shared_packed_view(
         : undefined,
     stringPoolUpdateValues: msg.stringPoolUpdateValues,
     localStrings: msg.localStrings,
+    numbers: msg.numbers,
   };
   return unpack_packed_view(packed, state);
 }
@@ -224,7 +228,7 @@ function release_shared_packed_view(msg: SharedPackedMessage): void {
   Atomics.store(new Int32Array(msg.shared.buffer, 0, 2), 0, 0);
 }
 
-function paint_view(state: WorkerRuntimeState, view: VisibleWindowView): boolean {
+function paint_view(state: WorkerRuntimeState, view: PaintedWindow): boolean {
   if (!state.ctx || !state.canvas || !state.layout || !state.theme) return false;
   const round = Math.round;
   state.viewport.scrollTop = round(state.viewport.scrollTop * state.dpr) / state.dpr;

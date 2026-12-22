@@ -16,6 +16,7 @@ import { resolveChartView } from "../charts-live.js";
 import { findMeasure } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
+import { findPivot } from "../find-pivot.js";
 import { iconNode } from "../icons/resolve.js";
 import type { ChartDefinition, ChartRef, ChartSeries, ChartSource } from "../types/chart.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
@@ -384,9 +385,10 @@ function render_chart_panel(
   value_section.append(value_list, value_error);
   let value_captions = "";
   const show_values = (chart: ChartDefinition): void => {
-    const pivot = grid.getPivots(ref.sheet).find((candidate) => candidate.id === chart.pivot);
+    const owner = findPivot(grid.store.getWorkbook().sheets, chart.pivot);
+    const pivot = owner?.pivot;
     const values = pivot?.values ?? [];
-    const fields = pivot === undefined ? [] : grid.getPivotFields(ref.sheet, pivot.id);
+    const fields = owner === undefined ? [] : grid.getPivotFields(owner.sheet.id, owner.pivot.id);
     const source_header = (field: number): string =>
       fields.find((candidate) => candidate.index === field)?.header ?? `Field ${field + 1}`;
     const captions = pivotValueCaptions(
@@ -470,7 +472,7 @@ function render_chart_panel(
           categories.start.col !== categories.end.col,
       );
     }
-    const pivot = grid.getPivots(ref.sheet).find((candidate) => candidate.id === chart.pivot);
+    const pivot = findPivot(grid.store.getWorkbook().sheets, chart.pivot)?.pivot;
     return (pivot?.rows.length ?? 0) > 1;
   };
 

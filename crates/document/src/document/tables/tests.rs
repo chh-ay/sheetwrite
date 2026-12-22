@@ -1,0 +1,762 @@
+use sheetwrite_base::{Axis, CellPos, Lines};
+
+use super::super::recorded_edits::{area, cell, edit, empty_document, objects, sheet};
+use super::super::{Document, DocumentRefusal};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::merge::{Merge, MergeArea};
+use crate::object::change::{ObjectChange, ObjectChanges};
+use crate::object::refusal::ObjectRefusal;
+use crate::object::DocumentObject;
+use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
+use crate::ColumnId;
+
+/// A name, a table, the edits, and what Excel makes of the table: nothing when it
+/// goes, and `None` when Excel refuses. A table is written as `s1 B3:D8 totals
+/// H1,H2,H3`.
+type Recorded = (
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    Option<&'static str>,
+);
+
+/// Recorded in Excel 16.0 (build 20625).
+const RECORDED: &[Recorded] = &[
+    (
+        "shift_down_part",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert B5:C5 down"],
+        None,
+    ),
+    (
+        "shift_down_width",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert B5:D5 down"],
+        Some("s1 B3:D8 H1,H2,H3"),
+    ),
+    (
+        "shift_down_wider",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert A5:F5 down"],
+        None,
+    ),
+    (
+        "shift_down_above",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert B2:C2 down"],
+        None,
+    ),
+    (
+        "shift_up_width",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete B5:D5 up"],
+        Some("s1 B3:D6 H1,H2,H3"),
+    ),
+    (
+        "shift_up_above",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete B2:C2 up"],
+        None,
+    ),
+    (
+        "shift_right_part",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert C5:C6 right"],
+        None,
+    ),
+    (
+        "shift_left_beside",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete A4:A5 left"],
+        None,
+    ),
+    (
+        "delete_header_row",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete rows 3:3"],
+        None,
+    ),
+    (
+        "delete_all_rows",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete rows 3:7"],
+        Some(""),
+    ),
+    (
+        "delete_last_row",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete rows 7:7"],
+        Some("s1 B3:D6 H1,H2,H3"),
+    ),
+    (
+        "insert_row",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert rows 5:5"],
+        Some("s1 B3:D8 H1,H2,H3"),
+    ),
+    (
+        "insert_below_header",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert rows 4:4"],
+        Some("s1 B3:D8 H1,H2,H3"),
+    ),
+    (
+        "insert_below_table",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert rows 8:8"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "insert_column",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert columns C:C"],
+        Some("s1 B3:E7 H1,H12,H2,H3"),
+    ),
+    (
+        "delete_column",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete columns C:C"],
+        Some("s1 B3:C7 H1,H3"),
+    ),
+    (
+        "delete_all_columns",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete columns B:D"],
+        Some(""),
+    ),
+    (
+        "cut_whole",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut B3:D7 to G3"],
+        Some("s1 G3:I7 H1,H2,H3"),
+    ),
+    (
+        "cut_whole_overlap",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut B3:D7 to C4"],
+        Some("s1 C4:E8 H1,H2,H3"),
+    ),
+    (
+        "cut_whole_other",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut B3:D7 to Other!G3"],
+        Some("Other G3:I7 H1,H2,H3"),
+    ),
+    (
+        "cut_data_part",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut B5:C5 to G3"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "cut_data_row",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut B5:D5 to G3"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "cut_wider",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut A2:E9 to G2"],
+        Some("s1 H3:J7 H1,H2,H3"),
+    ),
+    (
+        "cut_onto_part",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut G3:G4 to C5"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "cut_onto_header",
+        "s1 B3:D7 H1,H2,H3",
+        &["cut G3:G4 to C3"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "row_moved_inside",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 4:4 before 7"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "row_moved_out",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 5:5 before 12"],
+        None,
+    ),
+    (
+        "row_moved_in",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 12:12 before 5"],
+        Some("s1 B3:D8 H1,H2,H3"),
+    ),
+    (
+        "header_row_moved",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 3:3 before 12"],
+        None,
+    ),
+    (
+        "shift_down_above_width",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert B2:D2 down"],
+        Some("s1 B4:D8 H1,H2,H3"),
+    ),
+    (
+        "shift_down_above_wider",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert A2:E2 down"],
+        Some("s1 B4:D8 H1,H2,H3"),
+    ),
+    (
+        "shift_up_above_width",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete B2:D2 up"],
+        Some("s1 B2:D6 H1,H2,H3"),
+    ),
+    (
+        "shift_up_wider",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete A5:E5 up"],
+        None,
+    ),
+    (
+        "shift_right_beside",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert A3:A7 right"],
+        Some("s1 C3:E7 H1,H2,H3"),
+    ),
+    (
+        "shift_right_taller",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert A2:A9 right"],
+        Some("s1 C3:E7 H1,H2,H3"),
+    ),
+    (
+        "shift_left_height",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete A3:A7 left"],
+        Some("s1 A3:C7 H1,H2,H3"),
+    ),
+    (
+        "shift_right_column",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert C3:C7 right"],
+        Some("s1 B3:E7 H1,H12,H2,H3"),
+    ),
+    (
+        "shift_left_column",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete C3:C7 left"],
+        Some("s1 B3:C7 H1,H3"),
+    ),
+    (
+        "delete_from_above",
+        "s1 B3:D7 H1,H2,H3",
+        &["delete rows 2:5"],
+        None,
+    ),
+    (
+        "insert_two_columns",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert columns C:D"],
+        Some("s1 B3:F7 H1,H12,H13,H2,H3"),
+    ),
+    (
+        "insert_column_twice",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert columns C:C", "insert columns C:C"],
+        Some("s1 B3:F7 H1,H13,H12,H2,H3"),
+    ),
+    (
+        "insert_before_table",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert columns B:B"],
+        Some("s1 C3:E7 H1,H2,H3"),
+    ),
+    (
+        "insert_after_table",
+        "s1 B3:D7 H1,H2,H3",
+        &["insert columns E:E"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "column_moved_inside",
+        "s1 B3:D7 H1,H2,H3",
+        &["move columns B:B before D"],
+        Some("s1 B3:D7 H2,H1,H3"),
+    ),
+    (
+        "column_moved_out",
+        "s1 B3:D7 H1,H2,H3",
+        &["move columns C:C before H"],
+        None,
+    ),
+    (
+        "column_moved_in",
+        "s1 B3:D7 H1,H2,H3",
+        &["move columns G:G before C"],
+        None,
+    ),
+    (
+        "all_columns_moved",
+        "s1 B3:D7 H1,H2,H3",
+        &["move columns B:D before H"],
+        Some("s1 E3:G7 H1,H2,H3"),
+    ),
+    (
+        "all_rows_moved",
+        "s1 B3:D7 H1,H2,H3",
+        &["move rows 3:7 before 13"],
+        Some("s1 B8:D12 H1,H2,H3"),
+    ),
+    ("sort_with_part", "s1 B3:D7 H1,H2,H3", &["sort B5:D9"], None),
+    (
+        "totals_delete_row",
+        "s1 B3:D8 totals H1,H2,H3",
+        &["delete rows 8:8"],
+        Some("s1 B3:D7 H1,H2,H3"),
+    ),
+    (
+        "totals_delete_last_two",
+        "s1 B3:D8 totals H1,H2,H3",
+        &["delete rows 7:8"],
+        Some("s1 B3:D6 H1,H2,H3"),
+    ),
+    (
+        "totals_insert_at_row",
+        "s1 B3:D8 totals H1,H2,H3",
+        &["insert rows 8:8"],
+        Some("s1 B3:D9 totals H1,H2,H3"),
+    ),
+    (
+        "totals_row_moved",
+        "s1 B3:D8 totals H1,H2,H3",
+        &["move rows 8:8 before 5"],
+        None,
+    ),
+    (
+        "plain_delete_first",
+        "s1 B4:D7 no-header H1,H2,H3",
+        &["delete rows 4:4"],
+        Some("s1 B4:D6 no-header H1,H2,H3"),
+    ),
+    (
+        "plain_insert_at_first",
+        "s1 B4:D7 no-header H1,H2,H3",
+        &["insert rows 4:4"],
+        Some("s1 B5:D8 no-header H1,H2,H3"),
+    ),
+    (
+        "plain_delete_all",
+        "s1 B4:D7 no-header H1,H2,H3",
+        &["delete rows 4:7"],
+        Some(""),
+    ),
+    (
+        "insert_column_words",
+        "s1 B3:D7 Sales total,H2,H3",
+        &["insert columns C:C"],
+        Some("s1 B3:E7 Sales total,Column1,H2,H3"),
+    ),
+    (
+        "insert_column_number",
+        "s1 B3:D7 Year 9,H2,H3",
+        &["insert columns C:C"],
+        Some("s1 B3:E7 Year 9,Year 10,H2,H3"),
+    ),
+];
+
+type NewHeader = (&'static str, &'static str, &'static str);
+
+/// The header to the left of a new column, the new one, and the one that Excel
+/// takes instead when that is in use.
+const NEW_HEADERS: &[NewHeader] = &[
+    ("Q4", "Q1", "Q42"),
+    ("Qtr 2", "Qtr 3", "Qtr 22"),
+    ("Jan", "Feb", "Jan2"),
+    ("Monday", "Tuesday", "Monday2"),
+    ("Item 09", "Item 10", "Item 092"),
+    ("Item 99", "Item 100", "Item 992"),
+    ("2024", "2025", "20242"),
+    ("9 lives", "10 lives", "9 lives2"),
+    ("v1.9", "v1.10", "v1.92"),
+    ("a-1", "a-2", "a-12"),
+    ("Column1", "Column2", "Column12"),
+    ("Column7", "Column8", "Column72"),
+    ("Rate (2)", "Column1", "Column2"),
+    ("H1 ", "H2", "H1 2"),
+    ("5%", "Column1", "Column2"),
+    ("1st", "2nd", "1st2"),
+];
+
+/// Texts put into the header `H1,H2,H3` of `B3:D7`, and Excel's names afterwards.
+type Typed = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static [&'static str],
+);
+
+const TYPED: &[Typed] = &[
+    ("type_header", &[("C3", "Price")], &["H1", "Price", "H3"]),
+    ("type_same", &[("C3", "H1")], &["H1", "H12", "H3"]),
+    ("type_same_case", &[("C3", "h1")], &["H1", "h12", "H3"]),
+    (
+        "type_same_twice",
+        &[("C3", "H1"), ("D3", "H1")],
+        &["H1", "H12", "H13"],
+    ),
+    ("type_own_case", &[("C3", "h2")], &["H1", "h2", "H3"]),
+    ("type_number", &[("C3", "2024.5")], &["H1", "2024.5", "H3"]),
+    (
+        "type_blank_twice",
+        &[("C3", ""), ("D3", "")],
+        &["H1", "Column1", "Column2"],
+    ),
+    (
+        "type_spaces",
+        &[("C3", "  Qty  ")],
+        &["H1", "  Qty  ", "H3"],
+    ),
+    (
+        "type_lines",
+        &[("C3", "Two\nlines")],
+        &["H1", "Two\nlines", "H3"],
+    ),
+    ("type_signs", &[("C3", "a[b]#'@")], &["H1", "a[b]#'@", "H3"]),
+    (
+        "type_column_taken",
+        &[("B3", "Column1"), ("C3", "")],
+        &["Column1", "Column2", "H3"],
+    ),
+    (
+        "paste_over_header",
+        &[("C3", "P"), ("D3", "H1")],
+        &["H1", "P", "H12"],
+    ),
+    ("cut_text_onto_header", &[("C3", "P")], &["H1", "P", "H3"]),
+    ("cut_one_header", &[("C3", "")], &["H1", "Column1", "H3"]),
+    (
+        "cut_header_onto_header",
+        &[("B3", "H2"), ("C3", "")],
+        &["H2", "Column1", "H3"],
+    ),
+];
+
+fn columns(names: &[&str]) -> TableColumns {
+    let columns = names
+        .iter()
+        .enumerate()
+        .map(|(position, name)| TableColumn {
+            id: ColumnId::new(&format!("c{position}")).unwrap(),
+            name: HeaderText::new(name).unwrap(),
+            total: None,
+        });
+
+    TableColumns::new(columns.collect()).unwrap()
+}
+
+fn table(name: &str, words: &str) -> ObjectChange {
+    let mut parts = words.splitn(3, ' ');
+    let (sheet_name, at) = (parts.next().unwrap(), parts.next().unwrap());
+    let rest = parts.next().unwrap();
+    let (flag, names) = match rest.split_once(' ') {
+        Some((flag @ ("totals" | "no-header"), names)) => (flag, names),
+        _ => ("", rest),
+    };
+
+    ObjectChange::Put {
+        scope: ObjectScope::Sheet(sheet(sheet_name)),
+        object: DocumentObject::Table(Box::new(Table {
+            id: ObjectId::new(name).unwrap(),
+            name: TableName::new(name).unwrap(),
+            area: area(at),
+            hides_header: flag == "no-header",
+            has_totals: flag == "totals",
+            columns: columns(&names.split(',').collect::<Vec<_>>()),
+            style: None,
+        })),
+    }
+}
+
+fn with(objects: Vec<ObjectChange>) -> Document {
+    let mut document = empty_document();
+    document
+        .change(ObjectChanges::new(objects).unwrap().into())
+        .unwrap();
+    document
+}
+
+fn names(table: &Table) -> Vec<&str> {
+    let columns = table.columns.as_slice().iter();
+
+    columns.map(|column| column.name.as_str()).collect()
+}
+
+/// As in [`RECORDED`].
+fn described(document: &Document) -> String {
+    let all = objects(document);
+    let Some((ObjectScope::Sheet(sheet_id), DocumentObject::Table(table))) = all.first() else {
+        return String::new();
+    };
+
+    let column = |cell: CellPos| char::from(b'A' + u8::try_from(cell.col.index()).unwrap());
+    let place = |cell: CellPos| format!("{}{}", column(cell), cell.row.index() + 1);
+    let header = if table.hides_header { " no-header" } else { "" };
+    let totals = if table.has_totals { " totals" } else { "" };
+
+    format!(
+        "{} {}:{}{header}{totals} {}",
+        sheet_id.as_str(),
+        place(table.area.first()),
+        place(table.area.last()),
+        names(table).join(",")
+    )
+}
+
+#[test]
+fn a_table_follows_moved_cells_as_in_excel() {
+    let mut wrong = Vec::new();
+    for (name, start, edits, recorded) in RECORDED {
+        let mut document = with(vec![table("T", start)]);
+        let done: Result<Vec<_>, _> = edits
+            .iter()
+            .map(|words| edit(&mut document, words))
+            .collect();
+
+        let found = done.ok().map(|_| described(&document));
+        if found.as_deref() != *recorded {
+            wrong.push(format!("{name}: {found:?}, Excel: {recorded:?}"));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_new_column_goes_on_from_the_header_to_its_left() {
+    let mut wrong = Vec::new();
+    for (left, next, next_when_taken) in NEW_HEADERS {
+        let mut document = with(vec![table("T", &format!("s1 B3:C6 {left},Last"))]);
+        for expected in [next, next_when_taken] {
+            edit(&mut document, "insert columns C:C").unwrap();
+
+            let all = objects(&document);
+            let DocumentObject::Table(after) = &all[0].1 else {
+                panic!()
+            };
+            if names(after)[1] != *expected {
+                wrong.push(format!("{left}: {:?}, Excel: {expected}", names(after)));
+            }
+        }
+    }
+
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
+    for (name, typed, recorded) in TYPED {
+        let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3")]);
+        let before = objects(&document);
+        let texts: Vec<_> = typed.iter().map(|(at, text)| (cell(at), *text)).collect();
+
+        let headers = document.type_headers(&sheet("s1"), &texts);
+        let shown: Vec<_> = headers.renamed.iter().map(|column| column.header).collect();
+        let undo = document.change(headers.changes.into()).unwrap();
+
+        let all = objects(&document);
+        let DocumentObject::Table(after) = &all[0].1 else {
+            panic!()
+        };
+        assert_eq!(names(after), *recorded, "{name}");
+        assert!(
+            texts
+                .iter()
+                .all(|(at, _)| shown.contains(at) || *name == "cut_header_onto_header"),
+            "{name}"
+        );
+
+        document.change(undo).unwrap();
+        assert_eq!(objects(&document), before, "{name}");
+    }
+}
+
+#[test]
+fn of_two_texts_for_one_header_the_later_one_counts() {
+    let document = with(vec![table("T", "s1 B3:D7 H1,H2,H3")]);
+    let typed = [
+        (cell("C3"), "Net"),
+        (cell("D3"), "Gross"),
+        (cell("C3"), "Net"),
+    ];
+
+    let headers = document.type_headers(&sheet("s1"), &typed);
+    let after: Vec<_> = headers
+        .renamed
+        .iter()
+        .map(|column| column.after.as_str())
+        .collect();
+    assert_eq!(after, ["Net", "Gross"]);
+}
+
+/// Recorded in Excel: it keeps the first data row and empties it.
+#[test]
+fn removing_every_data_row_leaves_one_empty_row() {
+    let rows = |first: u32, last: u32| Lines::between(Axis::Row, first - 1, last - 1).unwrap();
+    let cases = [
+        (
+            "s1 B3:D7 H1,H2,H3",
+            rows(4, 7),
+            vec![rows(5, 7)],
+            vec!["B4:D4"],
+        ),
+        (
+            "s1 B3:D7 H1,H2,H3",
+            rows(4, 9),
+            vec![rows(5, 9)],
+            vec!["B4:D4"],
+        ),
+        (
+            "s1 B3:D8 totals H1,H2,H3",
+            rows(4, 7),
+            vec![rows(5, 7)],
+            vec!["B4:D4"],
+        ),
+        ("s1 B3:D7 H1,H2,H3", rows(4, 6), vec![rows(4, 6)], vec![]),
+        ("s1 B3:D7 H1,H2,H3", rows(3, 7), vec![rows(3, 7)], vec![]),
+        (
+            "s1 B4:D7 no-header H1,H2,H3",
+            rows(4, 7),
+            vec![rows(4, 7)],
+            vec![],
+        ),
+    ];
+
+    for (start, removed, expected, cleared) in cases {
+        let document = with(vec![table("T", start)]);
+        let plan = document.rows_to_remove(&sheet("s1"), removed);
+
+        assert_eq!(plan.removed, expected, "{start}");
+        assert_eq!(
+            plan.cleared,
+            cleared.into_iter().map(area).collect::<Vec<_>>(),
+            "{start}"
+        );
+    }
+
+    let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3")]);
+    let refusal = edit(&mut document, "delete rows 4:7").unwrap_err();
+    assert!(matches!(refusal, ObjectRefusal::RemovesTableRows(_)));
+}
+
+#[test]
+fn tables_overlap_neither_each_other_nor_a_merge() {
+    let merge = ObjectChange::Put {
+        scope: ObjectScope::Sheet(sheet("s1")),
+        object: DocumentObject::Merge(Merge {
+            id: ObjectId::new("m").unwrap(),
+            area: MergeArea::new(area("G4:H4")).unwrap(),
+        }),
+    };
+    let mut document = with(vec![table("T", "s1 B3:D7 H1,H2,H3"), merge]);
+
+    let mut refused = |at: &str| {
+        let change = ObjectChanges::new(vec![table("U", at)]).unwrap();
+        document.change(change.into()).err()
+    };
+    assert!(matches!(
+        refused("s1 D7:E9 a,b"),
+        Some(DocumentRefusal::Object(ObjectRefusal::OverlapsTable(_)))
+    ));
+    assert!(matches!(
+        refused("s1 G3:H7 a,b"),
+        Some(DocumentRefusal::Object(ObjectRefusal::OverlapsMerge(_)))
+    ));
+    assert!(matches!(
+        refused("s1 L3:M7 a"),
+        Some(DocumentRefusal::Object(
+            ObjectRefusal::TableDoesntFitItsArea(_)
+        ))
+    ));
+    assert!(matches!(
+        refused("s1 L3:M3 a,b"),
+        Some(DocumentRefusal::Object(
+            ObjectRefusal::TableDoesntFitItsArea(_)
+        ))
+    ));
+    assert_eq!(refused("s1 E3:F7 a,b"), None);
+}
+
+/// Excel lets the table that was cut vanish without a word. We refuse the edit.
+#[test]
+fn a_table_or_a_merge_is_not_put_onto_a_table() {
+    let merge = |at: &str| ObjectChange::Put {
+        scope: ObjectScope::Sheet(sheet("s1")),
+        object: DocumentObject::Merge(Merge {
+            id: ObjectId::new("m").unwrap(),
+            area: MergeArea::new(area(at)).unwrap(),
+        }),
+    };
+    let mut document = with(vec![
+        table("T", "s1 B3:D7 H1,H2,H3"),
+        table("U", "s1 G3:H7 a,b"),
+        merge("K1:L1"),
+    ]);
+    let before = objects(&document);
+
+    for words in ["cut B3:D7 to F5", "cut K1:L1 to C5"] {
+        let refusal = edit(&mut document, words).unwrap_err();
+        assert!(
+            matches!(refusal, ObjectRefusal::OverlapsTable(_)),
+            "{words}"
+        );
+    }
+
+    let onto_table = ObjectChanges::new(vec![merge("D7:E7")]).unwrap();
+    let refusal = document.change(onto_table.into()).unwrap_err();
+    assert!(matches!(
+        refusal,
+        DocumentRefusal::Object(ObjectRefusal::OverlapsTable(_))
+    ));
+    assert_eq!(objects(&document), before);
+}
+
+/// Excel refuses a name spelled like a table on every sheet.
+#[test]
+fn a_name_is_spelled_like_no_table_and_unlike_the_others_in_its_scope() {
+    let name = |id: &str, scope: ObjectScope, text: &str| ObjectChange::Put {
+        scope,
+        object: DocumentObject::DefinedName(
+            crate::from_json(&format!(
+                r#"{{"id":"{id}","name":"{text}","target":{{"formula":"=1"}}}}"#
+            ))
+            .unwrap(),
+        ),
+    };
+    let on_sheet = |sheet_name| ObjectScope::Sheet(sheet(sheet_name));
+    let mut document = with(vec![
+        table("Sales", "s1 B3:D7 H1,H2,H3"),
+        name("n1", ObjectScope::Workbook, "Rate"),
+        name("n1", on_sheet("s1"), "rate"),
+        name("n1", on_sheet("Other"), "RATE"),
+    ]);
+
+    for (scope, text) in [
+        (ObjectScope::Workbook, "sales"),
+        (on_sheet("s1"), "SALES"),
+        (on_sheet("Other"), "Sales"),
+        (ObjectScope::Workbook, "RATE"),
+        (on_sheet("s1"), "Rate"),
+    ] {
+        let change = ObjectChanges::new(vec![name("n2", scope, text)]).unwrap();
+        let refusal = document.change(change.into()).unwrap_err();
+        assert!(
+            matches!(
+                refusal,
+                DocumentRefusal::Object(ObjectRefusal::NameTaken(_))
+            ),
+            "{text}"
+        );
+    }
+}

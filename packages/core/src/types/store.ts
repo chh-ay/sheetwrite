@@ -96,6 +96,24 @@ export interface VisibleWindowView {
   ffiLargestTransferBytes?: number;
 }
 
+/** What a window's numbers show, by the offset of their cell in `values`. */
+export interface WindowNumbers {
+  /** The text of each number; `#` fills the cell, as for a date Excel cannot show. */
+  readonly texts: readonly (string | undefined)[];
+  /** Excel's color number of the format's section, 1 to 56, or 0. */
+  readonly colors: Uint8Array;
+  /**
+   * For General numbers that may not fit their column: their texts in less
+   * room, first for one character besides a minus sign, then for two, and so on.
+   */
+  readonly narrow: Map<number, readonly string[]>;
+}
+
+/** A window ready to paint: its numbers have their texts. */
+export interface PaintedWindow extends VisibleWindowView {
+  readonly numbers: WindowNumbers;
+}
+
 interface ClipboardFormulaEntry {
   readonly offset: number;
   readonly source: string;
@@ -192,7 +210,7 @@ export interface Store {
   circularReferences(): readonly (readonly CellAddress[])[];
   /**
    * Recompute volatile formulas (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`, `RANDARRAY`,
-   * `OFFSET`, `INDIRECT`) from one captured instant. The supplied Date is interpreted as an absolute UTC instant.
+   * `OFFSET`, `INDIRECT`) from one captured instant. `TODAY` and `NOW` show it in local time, as in Excel.
    * Edits already recompute volatile formulas and read the clock once per
    * recalculation; this call uses `now` instead, until the next edit.
    */

@@ -1,6 +1,6 @@
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_engine::CellStore;
 
@@ -17,10 +17,6 @@ const CLOCK_STEPS_IN_DAYS: [f64; 8] = [0.37, 1.5, -1.0, 40.0, -400.0, -3_000.0, 
 
 /// Style 0 is the default; styles don't change a result.
 const NO_STYLE: u32 = 0;
-
-/// The engine gives `#NUM!` to a cell once more formulas than this read each other in a row. Excel
-/// has no such limit.
-const LONGEST_CHAIN: usize = 256;
 
 /// Every formula of a workbook with the result of the file and ours.
 #[derive(Debug)]
@@ -90,10 +86,6 @@ impl<'a> Calculation<'a> {
 
         let circles = circles_of(&store.circular_references());
         calculation.formulas = compare_results(workbook, &store, &circles);
-
-        if let Some(chain) = possible_long_chain(&calculation.formulas) {
-            return Err(vec![chain]);
-        }
 
         find_changing_results(&mut store, &mut calculation.formulas, moment);
         calculation.circles = name_circles(workbook, &circles);
@@ -216,24 +208,6 @@ fn compare_results<'a>(
 
     formulas.sort_unstable_by_key(|formula| (formula.sheet_index, formula.at));
     formulas
-}
-
-/// A new `#NUM!` may come from a chain that is too long. It may also be a true result, but the two
-/// look the same, so the workbook is refused.
-fn possible_long_chain(formulas: &[CalculatedFormula<'_>]) -> Option<Problem> {
-    if formulas.len() <= LONGEST_CHAIN {
-        return None;
-    }
-
-    let is_suspect = |formula: &&CalculatedFormula<'_>| {
-        formula.calculated == CellContent::Error(CellError::Num) && formula.kind != ResultKind::Same
-    };
-    let suspect = formulas.iter().find(is_suspect)?;
-    let message = format!(
-        "This cell gives #NUM! here. If more than {LONGEST_CHAIN} formulas read each other in a \
-         row up to it, that is wrong: this program can't calculate such a chain yet."
-    );
-    Some(Problem::new(ProblemCode::NotCalculated, message).at(suspect.location()))
 }
 
 fn find_changing_results(

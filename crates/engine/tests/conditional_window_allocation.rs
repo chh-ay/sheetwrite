@@ -6,7 +6,9 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sheetwrite_engine::{CellStore, ChosenClock, SYSTEM_CLOCK};
+use sheetwrite_engine::{CellStore, ChosenClock, Clock};
+
+static STOPPED_CLOCK: Clock = Clock::new(|| 0.0);
 
 const COLS: u32 = 100;
 const ROWS: u32 = 1_000;
@@ -49,7 +51,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
     reason = "a test helper: the sheet's size always fits in usize, and a failure fails the test"
 )]
 fn store_with_rules() -> (CellStore, u32) {
-    let clock = ChosenClock::choose(&SYSTEM_CLOCK).unwrap();
+    let clock = ChosenClock::choose(&STOPPED_CLOCK).unwrap();
     let mut store = CellStore::for_host(clock, 0);
     let sheet = store
         .new_sheet(

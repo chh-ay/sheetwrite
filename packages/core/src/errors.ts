@@ -88,6 +88,7 @@ export const SHEETWRITE_ERROR_OPERATIONS = [
   "render",
   "datasource-request",
   "renderer-worker",
+  "workbook-import",
   "xlsx-import",
   "xlsx-export",
   "csv-import",
