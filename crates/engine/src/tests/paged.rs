@@ -191,6 +191,40 @@ fn scalar_index_only_waits_for_its_selected_paged_cell() {
     assert_close(number(&store, sheet, 0, 2), 41.0);
 }
 
+/// Functions that keep errors must not take a cell that isn't loaded for one.
+#[test]
+fn functions_that_keep_errors_wait_for_unloaded_cells() {
+    let formulas = [
+        "=COUNTA(A5001:A5002*1)",
+        "=COUNTA(A5001)",
+        "=FORECAST.LINEAR(1,,A5001:A5002*1)",
+        "=FORECAST.LINEAR(1,A5001:A5002*1,A5001)",
+    ];
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(5, 6000, 4096, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+
+    for (column, formula) in (1..).zip(formulas) {
+        store.set_formula(sheet, 0, column, formula, 0);
+    }
+    store.recompute(sheet);
+
+    for (column, formula) in (1..).zip(formulas) {
+        assert_eq!(
+            string(&store, sheet, 0, column).as_deref(),
+            Some("#GETTING_DATA"),
+            "{formula}"
+        );
+    }
+
+    store.begin_page_load();
+    write_number_column(&mut store, sheet, 0, 5000, &[41.0, 42.0]);
+    store.commit_sources();
+    store.recompute(sheet);
+
+    assert_close(number(&store, sheet, 0, 1), 2.0);
+    assert_close(number(&store, sheet, 0, 2), 1.0);
+}
+
 #[test]
 fn paged_formulas_propagate_loading_until_dependencies_arrive() {
     let mut store = CellStore::new();
