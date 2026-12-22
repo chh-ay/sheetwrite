@@ -127,8 +127,10 @@ export {
   type XlsxRowRun,
   type XlsxValue,
 } from "./xlsx-cells.js";
+export { PageTurns } from "./page-turns.js";
 export {
   type SpellFormula,
+  storeOfSnapshot,
   type XlsxCellToWrite,
   XlsxFile,
   type XlsxPart,

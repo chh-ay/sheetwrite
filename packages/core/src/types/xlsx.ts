@@ -183,24 +183,6 @@ export interface XlsxFormulaValueExport {
   readonly col: number;
   /** The formula's value, as the grid shows it. */
   readonly value: CellScalar;
-  /**
-   * For a formula that shows `#SPILL!` because something blocks its spill:
-   * the rows and columns the spill would cover. Excel files keep the size
-   * beside the error.
-   */
-  readonly blockedSpill?: { readonly rows: number; readonly cols: number };
-  /**
-   * For a formula that shows `#CALC!` by itself, not passed on from another
-   * cell: why, as the sub-type Excel files keep beside the error (1 a nested
-   * array, 3 an empty array, 24 a LAMBDA that nothing called).
-   */
-  readonly calcSubType?: number;
-  /**
-   * Whether Excel calculates the formula always: it is volatile, part of a
-   * circular reference or a blocked spill, or reads such a formula. Excel
-   * stores it `ca="1"`.
-   */
-  readonly calculateAlways?: true;
 }
 
 /**
@@ -209,6 +191,13 @@ export interface XlsxFormulaValueExport {
  */
 export interface XlsxWorkbookExportContext {
   readonly sourceTracked?: boolean;
+  /**
+   * The live store with the snapshot's cells. The export reads the cells from it, and fails if it
+   * changes meanwhile. Without one the export uses a copy.
+   *
+   * @internal
+   */
+  readonly store?: Store;
   /** Static content of each dashboard sheet, which only core can compute. */
   readonly dashboards?: readonly DashboardExport[];
   /**
@@ -228,16 +217,9 @@ export interface XlsxWorkbookExportContext {
   readonly chartViews?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
   /** The rows each worksheet AutoFilter hides, by sheet; Excel stores them hidden. */
   readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
-  /**
-   * The installed spills of each worksheet, by sheet. Excel marks their
-   * formulas as dynamic arrays and keeps their values in the covered cells.
-   */
+  /** The installed spills of each worksheet, by sheet, when the workbook has a data model. */
   readonly spills?: ReadonlyMap<SheetId, readonly XlsxSpillExport[]>;
-  /**
-   * The current value of each worksheet formula and cell reference, by sheet.
-   * Excel files cache them in each formula cell, so previews and readers that
-   * don't calculate show the values.
-   */
+  /** The value of each worksheet formula, by sheet, when the workbook has a data model. */
   readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
   /**
    * The values of each calculated column of the data model, by its ID, one

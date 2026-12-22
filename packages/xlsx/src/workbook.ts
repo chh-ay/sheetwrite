@@ -1,10 +1,15 @@
-import type { WorkbookSnapshot, XlsxWorkbookBackend } from "@sheetwrite/core";
-import { borrowEngine } from "@sheetwrite/core/codec";
+import type {
+  WorkbookSnapshot,
+  XlsxWorkbookBackend,
+  XlsxWorkbookExportContext,
+  XlsxWorkbookOptions,
+} from "@sheetwrite/core";
+import { borrowEngine, storeOfSnapshot } from "@sheetwrite/core/codec";
 
 import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
 import { createCodecContext, type XlsxCodecContext, xlsxFailure } from "./resources.js";
-import { streamWorkbook, type WorkbookWriteHookResolver, writeWorkbook } from "./writer.js";
+import { joined, streamWorkbook, type WorkbookWriteHookResolver } from "./writer.js";
 
 /**
  * Whether the workbook has a data model to write: relationships, measures,
@@ -68,6 +73,25 @@ async function with_engine<T>(import_workbook: () => Promise<T>): Promise<T> {
   }
 }
 
+async function* workbook_bytes(
+  snapshot: WorkbookSnapshot,
+  options: XlsxWorkbookOptions | undefined,
+  export_context: XlsxWorkbookExportContext = {},
+): AsyncGenerator<Uint8Array> {
+  const release = await borrowEngine();
+  let copy: Awaited<ReturnType<typeof storeOfSnapshot>> | undefined;
+  try {
+    const context = createCodecContext("export", options);
+    const hook = await write_hook(snapshot, context, export_context.sourceTracked === true);
+    copy = export_context.store ? undefined : await storeOfSnapshot(snapshot);
+    const store = export_context.store ?? copy;
+    yield* streamWorkbook(snapshot, context, hook, export_context, store);
+  } finally {
+    copy?.dispose();
+    release();
+  }
+}
+
 /** Deterministic optional OOXML workbook backend implemented by Sheetwrite. */
 export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
   Required<
@@ -78,27 +102,17 @@ export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
     return admitPreserved(snapshot, createCodecContext("import"));
   },
   async toXlsxWorkbook(snapshot, options, export_context) {
-    const release = await borrowEngine();
     try {
-      const context = createCodecContext("export", options);
-      const hook = await write_hook(snapshot, context, export_context?.sourceTracked === true);
-      return await writeWorkbook(snapshot, context, hook, export_context);
+      return await joined(workbook_bytes(snapshot, options, export_context));
     } catch (error) {
       throw xlsxFailure(error, "export", "sheetwrite-ooxml", options?.signal);
-    } finally {
-      release();
     }
   },
   async *toXlsxWorkbookStream(snapshot, options, export_context) {
-    const release = await borrowEngine();
     try {
-      const context = createCodecContext("export", options);
-      const hook = await write_hook(snapshot, context, export_context?.sourceTracked === true);
-      yield* streamWorkbook(snapshot, context, hook, export_context);
+      yield* workbook_bytes(snapshot, options, export_context);
     } catch (error) {
       throw xlsxFailure(error, "export", "sheetwrite-ooxml", options?.signal);
-    } finally {
-      release();
     }
   },
   async fromXlsxWorkbookFile(file, options) {

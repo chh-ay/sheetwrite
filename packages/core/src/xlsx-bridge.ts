@@ -1,6 +1,6 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
-import { loadEngineFamilies } from "./engine.js";
+import { hasCause, loadEngineFamilies } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
@@ -20,9 +20,11 @@ import type { Store } from "./types/store.js";
 import type {
   XlsxFormulaValueExport,
   XlsxSpillExport,
+  XlsxWorkbookBackend,
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
 } from "./types/xlsx.js";
+import { WorkbookChangedError } from "./xlsx-file.js";
 import {
   xlsxTableExportBackend,
   xlsxTableImportBackend,
@@ -246,9 +248,13 @@ async function with_engine_content(
   const sheets = source.snapshot.sheets;
   const filtered_rows = auto_filtered_rows(store, sheets);
   const engine = storeEngine(store);
-  const spills = engine ? sheet_spills(engine, sheets) : new Map<SheetId, XlsxSpillExport[]>();
-  const formula_values = engine
-    ? sheet_formula_values(engine, sheets)
+  // Excel's data model holds the values of its tables a second time.
+  const model_engine = source.snapshot.workbook.dataModel ? engine : null;
+  const spills = model_engine
+    ? sheet_spills(model_engine, sheets)
+    : new Map<SheetId, XlsxSpillExport[]>();
+  const formula_values = model_engine
+    ? sheet_formula_values(model_engine, sheets)
     : new Map<SheetId, XlsxFormulaValueExport[]>();
   const chart_views = cell_chart_views(store, sheets);
   const calculated_columns = await calculated_column_values(store, source.snapshot);
@@ -428,82 +434,63 @@ function sheet_spills(
   return spills;
 }
 
-/** Columns per row in a formula cell's key; above any sheet's column count. */
-const CELL_KEY_COLUMNS = 2 ** 24;
-
-/** The rows and columns each blocked spill of `sheet` would cover, by its anchor's key. */
-function blocked_spills(
-  engine: StoreDataEngine,
-  sheet: SheetId,
-): Map<number, { rows: number; cols: number }> {
-  const blocked = new Map<number, { rows: number; cols: number }>();
-  const ranges = engine.blockedSpillRanges(sheet);
-  for (let index = 0; index < ranges.length; index += 4) {
-    const [row = 0, col = 0, row_end = 0, col_end = 0] = ranges.subarray(index, index + 4);
-    blocked.set(row * CELL_KEY_COLUMNS + col, {
-      rows: row_end - row + 1,
-      cols: col_end - col + 1,
-    });
-  }
-  return blocked;
-}
-
-/**
- * Each worksheet's formula values, which Excel files cache in the formula
- * cells, with why a formula shows `#SPILL!` or `#CALC!`, which they keep
- * beside the error, and which formulas Excel calculates always.
- */
+/** The value of each worksheet formula, which Excel's data model stores for the tables it has. */
 function sheet_formula_values(
   engine: StoreDataEngine,
   sheets: readonly SheetSnapshot[],
 ): Map<SheetId, XlsxFormulaValueExport[]> {
   const values = new Map<SheetId, XlsxFormulaValueExport[]>();
-  const worksheets = sheets.filter((sheet) => !isDashboard(sheet));
-  const always = engine.alwaysCalculatedCells(worksheets.map((sheet) => sheet.id));
-  for (const sheet of worksheets) {
-    const cells: { row: number; col: number; formula: string }[] = [];
-    for (const block of sheet.cells) {
-      for (const cell of block.cells) {
-        if (cell.value.kind !== "formula") continue;
-        cells.push({
+  for (const sheet of sheets) {
+    if (isDashboard(sheet)) continue;
+    const cells = sheet.cells.flatMap((block) =>
+      block.cells
+        .filter(({ value }) => value.kind === "formula")
+        .map((cell) => ({
           row: block.startRow + cell.rowOffset,
           col: block.startCol + cell.colOffset,
-          formula: cell.value.src,
-        });
-      }
-    }
+        })),
+    );
     if (cells.length === 0) continue;
-    const pairs = always.get(sheet.id) ?? [];
-    const calculated = new Set<number>();
-    for (let index = 0; index + 1 < pairs.length; index += 2) {
-      calculated.add((pairs[index] ?? 0) * CELL_KEY_COLUMNS + (pairs[index + 1] ?? 0));
-    }
     const resolved = engine.captureResolvedCells(sheet.id, cells);
-    let blocked: Map<number, { rows: number; cols: number }> | undefined;
     values.set(
       sheet.id,
-      cells.map(({ row, col, formula }, index): XlsxFormulaValueExport => {
-        const value = resolved[index]?.resolved ?? null;
-        const key = row * CELL_KEY_COLUMNS + col;
-        const entry = calculated.has(key)
-          ? { row, col, value, calculateAlways: true as const }
-          : { row, col, value };
-        if (formula === undefined) return entry;
-        if (value === "#SPILL!") {
-          blocked ??= blocked_spills(engine, sheet.id);
-          const spill = blocked.get(key);
-          return spill ? { ...entry, blockedSpill: spill } : entry;
-        }
-        if (value === "#CALC!") {
-          const source = formula.startsWith("=") ? formula : `=${formula}`;
-          const sub_type = engine.calcErrorSubType({ sheet: sheet.id, row, col }, source);
-          return sub_type > 0 ? { ...entry, calcSubType: sub_type } : entry;
-        }
-        return entry;
-      }),
+      cells.map((cell, index) => ({ ...cell, value: resolved[index]?.resolved ?? null })),
     );
   }
   return values;
+}
+
+/** An export that the user's edits restarted this often goes on from a copy of the cells. */
+const RESTARTS_MAX = 2;
+
+/** The bytes of one state of the workbook: an edit meanwhile restarts the export. */
+async function unchanged_workbook_bytes(
+  backend: XlsxWorkbookBackend,
+  input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">,
+  options: XlsxWorkbookOptions | undefined,
+): Promise<Uint8Array> {
+  for (let restarts = 0; ; restarts++) {
+    // Checked before the snapshot is built, which is the largest step on this side.
+    options?.signal?.throwIfAborted();
+    const source = workbook_snapshot_of(input);
+    const { store } = source;
+    const reads_store = store !== undefined && restarts < RESTARTS_MAX;
+    let has_changed = false;
+    const forget = store?.on("change", () => {
+      has_changed = true;
+    });
+    try {
+      const content = await with_engine_content(source);
+      const context = reads_store ? { ...content, store } : content;
+      const bytes = await backend.toXlsxWorkbook(source.snapshot, options, context);
+      if (!reads_store || !has_changed) return bytes;
+    } catch (error) {
+      const is_change = hasCause(error, (cause) => cause instanceof WorkbookChangedError);
+      if (!reads_store || !is_change || storeEngine(store)?.isDisposed) throw error;
+    } finally {
+      forget?.();
+    }
+  }
 }
 
 /**
@@ -536,14 +523,7 @@ export async function toXlsxWorkbook(
   const backend = xlsxWorkbookBackend();
   if (!backend) throw missing_xlsx_backend("toXlsxWorkbook", "xlsx-export");
   try {
-    // Checked before the snapshot is built, which is the largest step on this side.
-    options?.signal?.throwIfAborted();
-    const source = workbook_snapshot_of(input);
-    return await backend.toXlsxWorkbook(
-      source.snapshot,
-      options,
-      await with_engine_content(source),
-    );
+    return await unchanged_workbook_bytes(backend, input, options);
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-export",

@@ -1021,7 +1021,11 @@ export class XmlBuffer {
   }
 
   finish(): Uint8Array {
+    return ENCODER.encode(this.text());
+  }
+
+  text(): string {
     checkAbort(this.context);
-    return ENCODER.encode(this.#parts.join(""));
+    return this.#parts.join("");
   }
 }

@@ -1,4 +1,4 @@
-import { Deflate, Inflate, Zip, type ZipInputFile } from "fflate";
+import { Deflate, Inflate, inflateSync, Zip, type ZipInputFile } from "fflate";
 
 import {
   assertResource,
@@ -115,6 +115,22 @@ export function validateStoredEntry(entry: StoredZipEntry, context: XlsxCodecCon
   if (written !== entry.uncompressedSize) fail("retained inflated size mismatch");
   if ((checksum ^ 0xffffffff) >>> 0 !== entry.crc32) fail("retained CRC mismatch");
   verified_entries.add(entry);
+}
+
+/** The bytes of a part; a kept one is checked first. */
+export function partBytes(part: ZipPart, context: XlsxCodecContext): Uint8Array {
+  if ("stored" in part) {
+    const { stored } = part;
+    validateStoredEntry(stored, context);
+    if (stored.method === 0) return stored.data;
+    return inflateSync(stored.data, { out: new Uint8Array(stored.uncompressedSize) });
+  }
+  if (part.data instanceof Uint8Array) return part.data;
+  const chunks = [...part.data];
+  return concat(
+    chunks,
+    chunks.reduce((size, chunk) => size + chunk.length, 0),
+  );
 }
 
 function fail(message: string, cause?: unknown): never {
@@ -632,233 +648,7 @@ export type ZipPart =
   | { readonly name: string; readonly data: Uint8Array | Iterable<Uint8Array> }
   | { readonly name: string; readonly stored: StoredZipEntry };
 
-/** A part `writeZip` deflated as the writer produced it, before the parts are sorted. */
-interface DeflatedPart {
-  readonly name: string;
-  readonly deflated: {
-    readonly chunks: readonly Uint8Array<ArrayBuffer>[];
-    readonly crc: number;
-    /** The uncompressed size. */
-    readonly size: number;
-  };
-}
-
-const ZIP_OUTPUT_CHUNK_BYTES = 64 * 1024;
-/** Per-entry header/directory allowance in the pre-compression output bound. */
-const ENTRY_OVERHEAD_BYTES = 256;
-
-/** Pull-driven ZIP encoding; pending codec output is drained after each bounded push. */
-export function zipChunks(
-  parts: Iterable<ZipPart>,
-  context: XlsxCodecContext,
-): AsyncGenerator<Uint8Array> {
-  return zip_parts(parts, context);
-}
-
-async function* zip_parts(
-  parts: Iterable<ZipPart | DeflatedPart>,
-  context: XlsxCodecContext,
-): AsyncGenerator<Uint8Array> {
-  const pending: Uint8Array[] = [];
-  let output_bytes = 0;
-  let total_bytes = 0;
-  const names = new Set<string>();
-  const archive = new Zip((error, chunk) => {
-    if (error) throw error;
-    if (chunk.length === 0) return;
-    output_bytes += chunk.length;
-    assertResource(context, "maxOutputBytes", output_bytes);
-    pending.push(chunk);
-  });
-  let output = new Uint8Array(ZIP_OUTPUT_CHUNK_BYTES);
-  let used = 0;
-  /** Coalesce small codec emissions so consumers see full chunks, except the final one. */
-  function* drain(final = false): Generator<Uint8Array> {
-    for (const chunk of pending) {
-      for (let offset = 0; offset < chunk.length;) {
-        const count = Math.min(output.length - used, chunk.length - offset);
-        output.set(chunk.subarray(offset, offset + count), used);
-        offset += count;
-        used += count;
-        if (used === output.length) {
-          yield output;
-          output = new Uint8Array(ZIP_OUTPUT_CHUNK_BYTES);
-          used = 0;
-        }
-      }
-    }
-    pending.length = 0;
-    if (final && used > 0) yield output.subarray(0, used);
-  }
-  try {
-    for (const part of parts) {
-      checkAbort(context);
-      const name = normalizePartName(part.name);
-      const folded = asciiFold(name);
-      if (names.has(folded)) fail(`duplicate output part ${name}`);
-      names.add(folded);
-      assertResource(context, "maxArchiveEntries", names.size);
-      if ("stored" in part) {
-        validateStoredEntry(part.stored, context);
-        total_bytes += part.stored.uncompressedSize;
-        assertResource(context, "maxTotalUncompressedBytes", total_bytes);
-        assertResource(context, "maxOutputBytes", total_bytes + names.size * ENTRY_OVERHEAD_BYTES);
-        const file: ZipInputFile = {
-          filename: name,
-          compression: part.stored.method,
-          size: part.stored.uncompressedSize,
-          crc: part.stored.crc32,
-          mtime: DOS_EPOCH,
-        };
-        archive.add(file);
-        yield* drain();
-        if (!file.ondata) throw new Error(`Sheetwrite: ZIP output handler missing for ${name}`);
-        const source = part.stored.data;
-        const payload =
-          source.buffer instanceof ArrayBuffer
-            ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
-            : new Uint8Array(source);
-        for (let offset = 0; offset < payload.length; offset += CODEC_INPUT_CHUNK_BYTES) {
-          checkAbort(context);
-          file.ondata(null, payload.subarray(offset, offset + CODEC_INPUT_CHUNK_BYTES), false);
-          yield* drain();
-        }
-        file.ondata(null, new Uint8Array(0), true);
-      } else {
-        const file: ZipInputFile = {
-          filename: name,
-          compression: 8,
-          size: 0,
-          crc: 0,
-          mtime: DOS_EPOCH,
-        };
-        archive.add(file);
-        yield* drain();
-        if (!file.ondata) throw new Error(`Sheetwrite: ZIP output handler missing for ${name}`);
-        let entry_bytes = 0;
-        let checksum = 0xffffffff;
-        /** The codec takes each piece only after the limits allow it. */
-        const admit = (piece: number): void => {
-          checkAbort(context);
-          entry_bytes += piece;
-          total_bytes += piece;
-          assertResource(context, "maxEntryUncompressedBytes", entry_bytes);
-          assertResource(context, "maxTotalUncompressedBytes", total_bytes);
-          assertResource(
-            context,
-            "maxOutputBytes",
-            total_bytes + names.size * ENTRY_OVERHEAD_BYTES,
-          );
-        };
-        let compressed: AsyncIterable<Uint8Array<ArrayBuffer>> | Iterable<Uint8Array<ArrayBuffer>>;
-        if ("deflated" in part) {
-          // The pieces it was deflated in pass the same checks, in archive order.
-          const { size } = part.deflated;
-          for (let offset = 0; offset < size; offset += DEFLATE_PUSH_BYTES) {
-            admit(Math.min(DEFLATE_PUSH_BYTES, size - offset));
-          }
-          checksum = part.deflated.crc ^ 0xffffffff;
-          compressed = part.deflated.chunks;
-        } else {
-          const chunks = part.data instanceof Uint8Array ? [part.data] : part.data;
-          const pieces = function* (): Generator<Uint8Array> {
-            for (const chunk of chunks) {
-              // fflate emits a Huffman block per push over 8 KiB; larger pushes keep blocks efficient.
-              for (let offset = 0; offset < chunk.length; offset += DEFLATE_PUSH_BYTES) {
-                const piece = chunk.subarray(offset, offset + DEFLATE_PUSH_BYTES);
-                admit(piece.length);
-                checksum = update_crc32(checksum, piece);
-                yield piece;
-              }
-            }
-          };
-          // fflate is the default: its bytes are the same in every runtime.
-          const native = context.options?.compression === "native" ? native_deflate() : undefined;
-          compressed = native ? pipe_native(native, pieces()) : deflate_fflate(pieces());
-        }
-        for await (const chunk of compressed) {
-          file.ondata(null, chunk, false);
-          yield* drain();
-        }
-        file.crc = (checksum ^ 0xffffffff) >>> 0;
-        file.size = entry_bytes;
-        file.ondata(null, new Uint8Array(0), true);
-      }
-      yield* drain();
-    }
-    archive.end();
-    yield* drain(true);
-  } finally {
-    archive.terminate();
-  }
-}
-
-/**
- * Cut `data` into the DEFLATE_PUSH_BYTES pieces `zipChunks` pushes for one
- * buffer of the same bytes, so the codec emits the same stream. A piece that
- * spans chunks is copied; with `reuse`, always into the same buffer, which the
- * consumer must read before it takes the next piece.
- */
-function* buffer_pieces(data: Iterable<Uint8Array>, reuse: boolean): Generator<Uint8Array> {
-  let staged = new Uint8Array(0);
-  let used = 0;
-  for (const chunk of data) {
-    let offset = 0;
-    while (offset < chunk.length) {
-      if (used === 0 && chunk.length - offset >= DEFLATE_PUSH_BYTES) {
-        yield chunk.subarray(offset, offset + DEFLATE_PUSH_BYTES);
-        offset += DEFLATE_PUSH_BYTES;
-        continue;
-      }
-      if (used === 0 && !(reuse && staged.length === DEFLATE_PUSH_BYTES)) {
-        staged = new Uint8Array(DEFLATE_PUSH_BYTES);
-      }
-      const count = Math.min(DEFLATE_PUSH_BYTES - used, chunk.length - offset);
-      staged.set(chunk.subarray(offset, offset + count), used);
-      offset += count;
-      used += count;
-      if (used === DEFLATE_PUSH_BYTES) {
-        yield staged;
-        used = 0;
-      }
-    }
-  }
-  if (used > 0) yield staged.subarray(0, used);
-}
-
-/** Deflate a part as the writer produces it; `zipChunks` checks its limits when it is written. */
-async function deflate_part(
-  data: Iterable<Uint8Array>,
-  context: XlsxCodecContext,
-): Promise<DeflatedPart["deflated"]> {
-  let size = 0;
-  let checksum = 0xffffffff;
-  const native = context.options?.compression === "native" ? native_deflate() : undefined;
-  const pieces = function* (): Generator<Uint8Array> {
-    // The fflate codec copies each piece before it takes the next; a native stream may not.
-    for (const piece of buffer_pieces(data, native === undefined)) {
-      checkAbort(context);
-      size += piece.length;
-      checksum = update_crc32(checksum, piece);
-      yield piece;
-    }
-  };
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  if (native) {
-    for await (const chunk of pipe_native(native, pieces())) chunks.push(chunk);
-  } else {
-    for (const chunk of deflate_fflate(pieces())) chunks.push(chunk);
-  }
-  return { chunks, crc: (checksum ^ 0xffffffff) >>> 0, size };
-}
-
-/**
- * A streamed part up to this size is buffered and deflated with the other
- * parts once they are sorted; a longer one is deflated as it is produced.
- */
-const BUFFERED_PART_BYTES = 1024 * 1024;
-
-function concat(chunks: readonly Uint8Array[], size: number): Uint8Array {
+export function concat(chunks: readonly Uint8Array[], size: number): Uint8Array {
   const output = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {
@@ -866,50 +656,4 @@ function concat(chunks: readonly Uint8Array[], size: number): Uint8Array {
     offset += chunk.length;
   }
   return output;
-}
-
-/**
- * Buffered API: parts are sorted by name for canonical archives. A long part is
- * deflated as the writer produces it, so only its compressed bytes wait for the
- * sort. Streams cannot sort because styles and content types depend on every
- * worksheet.
- */
-export async function writeZip(
-  parts: Iterable<ZipPart>,
-  context: XlsxCodecContext,
-): Promise<Uint8Array> {
-  const sources: (ZipPart | DeflatedPart)[] = [];
-  for (const part of parts) {
-    if ("stored" in part || part.data instanceof Uint8Array) {
-      sources.push(part);
-      continue;
-    }
-    const iterator = part.data[Symbol.iterator]();
-    const head: Uint8Array[] = [];
-    let bytes = 0;
-    let step = iterator.next();
-    for (; !step.done && bytes <= BUFFERED_PART_BYTES; step = iterator.next()) {
-      head.push(step.value);
-      bytes += step.value.length;
-    }
-    if (step.done) {
-      sources.push({ name: part.name, data: concat(head, bytes) });
-      continue;
-    }
-    const next = step.value;
-    const rest: Iterable<Uint8Array> = { [Symbol.iterator]: () => iterator };
-    const data = (function* (): Generator<Uint8Array> {
-      yield* head.splice(0);
-      yield next;
-      yield* rest;
-    })();
-    sources.push({ name: part.name, deflated: await deflate_part(data, context) });
-  }
-  sources.sort((left, right) => left.name.localeCompare(right.name));
-  const chunks: Uint8Array[] = [];
-  for await (const chunk of zip_parts(sources, context)) chunks.push(chunk);
-  return concat(
-    chunks,
-    chunks.reduce((total, chunk) => total + chunk.length, 0),
-  );
 }
