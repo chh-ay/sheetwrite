@@ -3,7 +3,7 @@
 
 use super::*;
 
-mod formats;
+pub(crate) mod formats;
 mod number_texts;
 mod scan;
 

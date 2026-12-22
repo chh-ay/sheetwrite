@@ -99,12 +99,12 @@ fn locale_id(section: &str) -> Option<u32> {
 /// Whether a format code shows a date (day or year parts), only a time, or
 /// neither, as `numberFormatDateKind` reads it.
 #[derive(Clone, Copy, PartialEq)]
-enum DateKind {
+pub(crate) enum DateKind {
     Date,
     Time,
 }
 
-fn date_kind(code: &str) -> Option<DateKind> {
+pub(crate) fn date_kind(code: &str) -> Option<DateKind> {
     let mut visible = String::with_capacity(code.len());
     let mut elapsed = false;
     let mut chars = code.chars();

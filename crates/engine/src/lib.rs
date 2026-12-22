@@ -47,6 +47,7 @@ mod derived;
 mod eval;
 #[cfg(feature = "analysis")]
 mod families;
+mod files;
 mod float_text;
 mod formula_reads;
 mod formula_rewrite;
@@ -88,6 +89,7 @@ mod tests;
 
 #[cfg(feature = "analysis")]
 pub use families::{set_resident_families, take_pending_families};
+pub use files::csv::{CsvExport, CsvImport};
 pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 pub use query::distinct::DistinctColumn;

@@ -117,6 +117,7 @@ dependencies = [
  "js-sys",
  "regex-lite",
  "rustc-hash",
+ "sheetwrite-delimited",
  "wasm-bindgen",
 ]
 

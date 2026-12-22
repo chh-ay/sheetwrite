@@ -35,16 +35,17 @@ pub const fn is_delimiter(delimiter: u8) -> bool {
 }
 
 /// The delimiter a `sep=;` first line names and the length of the line,
-/// which Excel reads as an instruction and not as data.
+/// which Excel reads as an instruction and not as data, also with spaces
+/// around the `=` and after the delimiter. Excel takes the line in quotes
+/// too; here quotes keep it as data, so that a cell with such text can be
+/// written.
 pub(crate) fn separator_line(text: &str) -> Option<(u8, usize)> {
-    const NAME: &str = "sep=";
-
     let line = text.split(['\r', '\n']).next()?;
-    let (name, value) = line.split_at_checked(NAME.len())?;
-    let &[delimiter] = value.as_bytes() else {
+    let (name, value) = line.split_once('=')?;
+    let &[delimiter] = value.trim_matches(' ').as_bytes() else {
         return None;
     };
-    if !name.eq_ignore_ascii_case(NAME) || !is_delimiter(delimiter) {
+    if !name.trim_end_matches(' ').eq_ignore_ascii_case("sep") || !is_delimiter(delimiter) {
         return None;
     }
     let rest = text.get(line.len()..)?;

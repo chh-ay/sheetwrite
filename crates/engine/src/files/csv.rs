@@ -1,0 +1,423 @@
+//! CSV and TSV files, read into a new sheet and written from one. The
+//! JavaScript side passes a file's bytes in chunks of its own size, so it
+//! can pause, report progress and stop between them.
+
+use sheetwrite_delimited::{
+    ByteOrderMark, DelimiterSource, Encoding, EncodingSource, Limit, Limits, LineEnd, Occurrences,
+    ProblemKind, QuotedBreak, ReadError, ReadOptions, SeparatorLine, WriteOptions,
+};
+use wasm_bindgen::prelude::*;
+
+use crate::eval::text_entry::{Conventions, DateOrder, EntryFormat};
+use crate::query::find::formats::{FindFormats, FormatTable};
+use crate::sheet_handle::SheetHandle;
+use crate::store::bulk_load::LoadRefusal;
+use crate::store::CellStore;
+
+use column::ColumnRequest;
+use export::{Export, ExportOptions, Values};
+use field::{ColumnType, Convert};
+use import::{Import, ImportError, ImportOptions, QuotedFields};
+
+mod column;
+mod export;
+mod field;
+mod import;
+mod number_text;
+#[cfg(test)]
+mod round_trip_tests;
+
+/// The numbers both sides use for an encoding, by position.
+const ENCODINGS: [Encoding; 4] = [
+    Encoding::Utf8,
+    Encoding::Utf16LittleEndian,
+    Encoding::Utf16BigEndian,
+    Encoding::Windows1252,
+];
+
+fn encoding_number(encoding: Encoding) -> u32 {
+    let place = ENCODINGS.iter().position(|&known| known == encoding);
+    place.unwrap_or_default() as u32
+}
+
+const fn delimiter_source_number(source: DelimiterSource) -> u32 {
+    match source {
+        DelimiterSource::Given => 0,
+        DelimiterSource::SeparatorLine => 1,
+        DelimiterSource::Consistent => 2,
+        DelimiterSource::Guessed => 3,
+        DelimiterSource::NoneFound => 4,
+    }
+}
+
+const fn encoding_source_number(source: EncodingSource) -> u32 {
+    match source {
+        EncodingSource::Given => 0,
+        EncodingSource::ByteOrderMark => 1,
+        EncodingSource::Bytes => 2,
+        EncodingSource::Guessed => 3,
+    }
+}
+
+const fn column_type_number(column_type: ColumnType) -> u32 {
+    match column_type {
+        ColumnType::Text => 1,
+        ColumnType::Number => 2,
+        ColumnType::Date => 3,
+        ColumnType::Boolean => 4,
+    }
+}
+
+const fn column_request(number: u8) -> ColumnRequest {
+    match number {
+        1 => ColumnRequest::Typed(ColumnType::Text),
+        2 => ColumnRequest::Typed(ColumnType::Number),
+        3 => ColumnRequest::Typed(ColumnType::Date),
+        4 => ColumnRequest::Typed(ColumnType::Boolean),
+        5 => ColumnRequest::Skip,
+        _ => ColumnRequest::Unset,
+    }
+}
+
+/// The number of a failure and its place, `[number, row, column]`.
+fn failure_numbers(error: ImportError) -> Vec<u32> {
+    match error {
+        ReadError::TooLarge { limit, place } => {
+            let number = match limit {
+                Limit::Rows => 1,
+                Limit::Columns => 2,
+                Limit::FieldBytes { is_quoted: false } => 3,
+                Limit::FieldBytes { is_quoted: true } => 4,
+            };
+            vec![number, place.row as u32, place.column as u32]
+        }
+        ReadError::Refused(refusal) => vec![refusal_number(refusal), 0, 0],
+    }
+}
+
+const fn refusal_number(refusal: LoadRefusal) -> u32 {
+    match refusal {
+        LoadRefusal::TooManyCells => 5,
+        LoadRefusal::OutOfMemory => 6,
+    }
+}
+
+/// Appends `[count, places, row, column, …]`.
+fn push_occurrences(numbers: &mut Vec<u32>, found: &Occurrences) {
+    numbers.push(found.count as u32);
+    numbers.push(found.places.len() as u32);
+    for place in &found.places {
+        numbers.extend([place.row as u32, place.column as u32]);
+    }
+}
+
+/// A file on its way into a sheet. It holds the cells itself: until
+/// `attach`, no store knows of it, and `free` drops them all.
+#[wasm_bindgen]
+pub struct CsvImport {
+    import: Import,
+    conventions: Conventions,
+}
+
+impl std::fmt::Debug for CsvImport {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("CsvImport").finish_non_exhaustive()
+    }
+}
+
+#[wasm_bindgen]
+impl CsvImport {
+    /// `delimiter` is an ASCII code, 0 to find it; `encoding` counts from 1
+    /// (UTF-8, UTF-16 LE, UTF-16 BE, Windows-1252), 0 to find it. `convert`
+    /// is 0 for safe, 1 for Excel's, 2 for none. `quoted` is 0 for text
+    /// where the quotes are needless, 1 for text, 2 to convert.
+    /// `date_order` is 0 for month, day, year, 1 for day, month, year, 2 for
+    /// year, month, day; `signs` holds the decimal, group and date
+    /// separators. `columns` has a number per column of the file: 0 for no
+    /// type, 1 text, 2 number, 3 date, 4 boolean, 5 to leave it out.
+    /// `limits` holds the most rows, columns, bytes of a field and cells.
+    #[wasm_bindgen(constructor)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the settings as plain arguments, without building an object for one call per file"
+    )]
+    #[must_use]
+    pub fn new(
+        delimiter: u8,
+        encoding: u8,
+        convert: u8,
+        quoted: u8,
+        signs: &str,
+        date_order: u8,
+        short_date: String,
+        columns: &[u8],
+        first_rows: usize,
+        limits: &[u32],
+    ) -> Self {
+        let mut separators = signs.chars();
+        let conventions = Conventions {
+            decimal: separators.next().unwrap_or('.'),
+            group: separators.next().unwrap_or(','),
+            date_separator: separators.next().unwrap_or('/'),
+            date_order: match date_order {
+                1 => DateOrder::DayMonthYear,
+                2 => DateOrder::YearMonthDay,
+                _ => DateOrder::MonthDayYear,
+            },
+            short_date,
+        };
+        let limit = |at: usize| limits.get(at).map_or(0, |&most| most as usize);
+        let encoding_place = usize::from(encoding).checked_sub(1);
+        let read = ReadOptions {
+            encoding: encoding_place.and_then(|place| ENCODINGS.get(place).copied()),
+            delimiter: Some(delimiter).filter(|&code| code != 0),
+            separator_line: SeparatorLine::Instruction,
+            quoted_break: QuotedBreak::Text,
+            limits: Limits {
+                rows_max: limit(0),
+                columns_max: limit(1),
+                field_bytes_max: limit(2),
+            },
+        };
+        let import = Import::new(ImportOptions {
+            read,
+            convert: match convert {
+                1 => Convert::Excel,
+                2 => Convert::Nothing,
+                _ => Convert::Safe,
+            },
+            conventions: conventions.clone(),
+            columns: columns.iter().copied().map(column_request).collect(),
+            quoted_fields: match quoted {
+                1 => QuotedFields::Text,
+                2 => QuotedFields::Convert,
+                _ => QuotedFields::TextWhereNeedless,
+            },
+            first_rows_max: first_rows,
+            cells_max: limit(3),
+        });
+        Self {
+            import,
+            conventions,
+        }
+    }
+
+    /// Reads the file's next bytes. `undefined`, or why the file can't be
+    /// read further: `[1, row, column]` for too many rows, 2 for too many
+    /// columns, 3 for a field that is too long, 4 for one whose quote is
+    /// still open, 5 for too many cells, 6 for no memory.
+    pub fn push(&mut self, bytes: &[u8]) -> Option<Vec<u32>> {
+        self.import.push(bytes).err().map(failure_numbers)
+    }
+
+    /// The file's end; fails as `push`.
+    pub fn finish(&mut self) -> Option<Vec<u32>> {
+        self.import.finish().err().map(failure_numbers)
+    }
+
+    /// `[rows read, delimiter, how it was found, encoding, how it was found]`:
+    /// the delimiter's code, 0 before enough of the file is read; found as
+    /// given, by the `sep=` line, consistent, guessed or not found. The
+    /// encoding counts from 0, found as given, by its mark, by the bytes or
+    /// guessed.
+    pub fn found(&self) -> Vec<u32> {
+        let (encoding, encoding_source) = self.import.encoding();
+        let (delimiter, delimiter_source) = self
+            .import
+            .dialect()
+            .map_or((0, DelimiterSource::NoneFound), |dialect| {
+                (dialect.delimiter, dialect.delimiter_source)
+            });
+        vec![
+            self.import.rows_read() as u32,
+            u32::from(delimiter),
+            delimiter_source_number(delimiter_source),
+            encoding_number(encoding),
+            encoding_source_number(encoding_source),
+        ]
+    }
+
+    /// `[rows, columns]` of the sheet once the file has ended.
+    pub fn size(&self) -> Vec<u32> {
+        let (rows, columns) = self.import.size();
+        vec![rows as u32, columns as u32]
+    }
+
+    /// Per column of the file: whether it is left out, its type's number (0
+    /// for a column of blanks), its number format's place in `formats`, then
+    /// the cells of another kind as `[count, places, row, column, …]`.
+    pub fn columns(&self) -> Vec<u32> {
+        let mut numbers = Vec::new();
+        for column in self.import.columns() {
+            let summary = column.summary();
+            numbers.push(u32::from(column.request == ColumnRequest::Skip));
+            numbers.push(summary.column_type.map_or(0, column_type_number));
+            numbers.push(summary.format as u32);
+            push_occurrences(&mut numbers, &summary.others);
+        }
+        numbers
+    }
+
+    /// What the file had that a reader should know: invalid characters,
+    /// text after a closing quote, a quote never closed and rows of another
+    /// length, each as `[count, places, row, column, …]`.
+    pub fn problems(&self) -> Vec<u32> {
+        let mut numbers = Vec::new();
+        let none = Occurrences::default();
+        for kind in ProblemKind::ALL {
+            let found = self.import.problems().map_or(&none, |all| all.of(kind));
+            push_occurrences(&mut numbers, found);
+        }
+        numbers
+    }
+
+    /// The fields of each of the first rows, for a preview: row lengths, in
+    /// the order of `firstTexts`.
+    #[wasm_bindgen(js_name = firstRowLengths)]
+    pub fn first_row_lengths(&self) -> Vec<u32> {
+        let rows = self.import.first_rows();
+        rows.iter().map(|row| row.len() as u32).collect()
+    }
+
+    /// The fields of the first rows as written, one row after the other.
+    #[wasm_bindgen(js_name = firstTexts)]
+    pub fn first_texts(&self) -> Vec<String> {
+        self.import.first_rows().concat()
+    }
+
+    /// The number format codes a cell can get, General first and empty.
+    pub fn formats(&self) -> Vec<String> {
+        EntryFormat::ALL
+            .into_iter()
+            .map(|format| format.code(&self.conventions).into_owned())
+            .collect()
+    }
+
+    /// Whether any cell has the format at each place of `formats`, one bit
+    /// each.
+    #[wasm_bindgen(js_name = usedFormats)]
+    pub fn used_formats(&self) -> u32 {
+        self.import.used_formats()
+    }
+
+    /// Gives the cells to `sheet` of `store`, which holds nothing yet, and
+    /// enters the formulas. `styles` has the style of each of `formats`. 0,
+    /// or 5 when the store's sheets hold too many cells, 6 for no memory.
+    /// The import can't be used afterwards.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a WebAssembly export: the copy of the array is Rust's"
+    )]
+    pub fn attach(self, store: &mut CellStore, sheet: u32, styles: Vec<u32>) -> u32 {
+        let handle = SheetHandle::from_raw(sheet);
+        let attached = self.import.attach(store, handle, &styles);
+        attached.map_or_else(refusal_number, |()| 0)
+    }
+}
+
+/// Rows of a sheet on their way into a file.
+#[wasm_bindgen]
+pub struct CsvExport {
+    export: Export,
+}
+
+impl std::fmt::Debug for CsvExport {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("CsvExport").finish_non_exhaustive()
+    }
+}
+
+#[wasm_bindgen]
+impl CsvExport {
+    /// `encoding` counts from 0. `values` is 0 for exact values, 1 for the
+    /// text the cells show, 2 for formulas. `columns` are the sheet's
+    /// columns to write. The format table is the one of
+    /// `CellStore.findTextsFormats`; `undefined` when it is malformed.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the settings as plain arguments, without building an object for one call per file"
+    )]
+    pub fn create(
+        store: &CellStore,
+        sheet: u32,
+        delimiter: u8,
+        encoding: usize,
+        has_line_feed_only: bool,
+        has_mark: bool,
+        values: u8,
+        escape_formulas: bool,
+        columns: Vec<u32>,
+        locales: Vec<String>,
+        codes: Vec<String>,
+        style_codes: Vec<u32>,
+        column_codes: Vec<u32>,
+        column_tags: Vec<u32>,
+    ) -> Option<Self> {
+        let table = FormatTable {
+            locales,
+            codes,
+            style_codes,
+            column_codes,
+            column_tags,
+            formulas: false,
+        };
+        let formats = FindFormats::new(store, SheetHandle::from_raw(sheet), table)?;
+        let options = ExportOptions {
+            write: WriteOptions {
+                delimiter,
+                line_end: if has_line_feed_only {
+                    LineEnd::LineFeed
+                } else {
+                    LineEnd::CarriageReturnLineFeed
+                },
+                encoding: ENCODINGS.get(encoding).copied()?,
+                mark: if has_mark {
+                    ByteOrderMark::Written
+                } else {
+                    ByteOrderMark::Omitted
+                },
+            },
+            values: match values {
+                1 => Values::Shown,
+                2 => Values::Formulas,
+                _ => Values::Exact,
+            },
+            escape_formulas,
+            columns,
+        };
+        Some(Self {
+            export: Export::new(options, formats),
+        })
+    }
+
+    /// Writes a row of texts, such as the columns' names.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a WebAssembly export: the copy of the array is Rust's"
+    )]
+    pub fn names(&mut self, names: Vec<String>) {
+        self.export.names(&names);
+    }
+
+    /// Writes `rows` of `sheet`, in the order given. Returns the bytes of
+    /// text written and not taken.
+    pub fn rows(&mut self, store: &CellStore, sheet: u32, rows: &[u32]) -> usize {
+        self.export.rows(store, SheetHandle::from_raw(sheet), rows);
+        self.export.pending_bytes()
+    }
+
+    /// The file's bytes since the last call.
+    pub fn take(&mut self) -> Vec<u8> {
+        self.export.take()
+    }
+
+    /// The cells whose text starts like a formula, then those with a
+    /// character that the encoding lacks, each as
+    /// `[count, places, row, column, …]` by their place in the file.
+    pub fn problems(&self) -> Vec<u32> {
+        let mut numbers = Vec::new();
+        push_occurrences(&mut numbers, self.export.formula_like());
+        push_occurrences(&mut numbers, self.export.missing_characters());
+        numbers
+    }
+}

@@ -14,6 +14,7 @@ use super::number_format::{coerced_text, format_number, general_text};
 pub(super) use text_value::read_date_time;
 use text_value::read_number;
 
+pub(crate) mod text_entry;
 mod text_value;
 
 /// The calculated-slot encoding of a result value; text joins the pool.

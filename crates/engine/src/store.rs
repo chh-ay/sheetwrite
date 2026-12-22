@@ -38,6 +38,9 @@ mod always_calculated;
 #[cfg(test)]
 mod always_calculated_tests;
 mod blocks;
+pub(crate) mod bulk_load;
+#[cfg(test)]
+mod bulk_load_tests;
 #[cfg(all(test, feature = "analysis"))]
 mod calculated_column_tests;
 mod cell_reads;

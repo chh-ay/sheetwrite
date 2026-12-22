@@ -27,7 +27,7 @@ thread_local! {
 
 /// What a formatted number of the searched sheet shows, by its style id and
 /// column.
-pub(super) struct FindFormats {
+pub(crate) struct FindFormats {
     /// The store's address, and the sheet.
     store: usize,
     sheet: SheetHandle,
@@ -59,19 +59,19 @@ pub(super) struct FindFormats {
 }
 
 /// The table the host passes for one sheet.
-struct FormatTable {
-    locales: Vec<String>,
-    codes: Vec<String>,
-    style_codes: Vec<u32>,
-    column_codes: Vec<u32>,
-    column_tags: Vec<u32>,
-    formulas: bool,
+pub(crate) struct FormatTable {
+    pub(crate) locales: Vec<String>,
+    pub(crate) codes: Vec<String>,
+    pub(crate) style_codes: Vec<u32>,
+    pub(crate) column_codes: Vec<u32>,
+    pub(crate) column_tags: Vec<u32>,
+    pub(crate) formulas: bool,
 }
 
 impl FindFormats {
     /// The formats of `sheet` of `store`, or `None` when an index points
     /// past its table or the locale table is not whole.
-    fn new(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> Option<Self> {
+    pub(crate) fn new(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> Option<Self> {
         let (rows, rest) = table.locales.as_chunks::<LOCALE_FIELDS>();
         if !rest.is_empty() {
             return None;
@@ -175,7 +175,7 @@ impl FindFormats {
     /// false, and under Look in: Formulas for a date Excel cannot show, whose
     /// formula bar shows the number as stored: Find compares the number's own
     /// text (Excel's Find matches `-1`, never `#`, in such a cell).
-    pub(super) fn text(&self, number: f64, style_id: u32, column: usize) -> Option<FormattedText> {
+    pub(crate) fn text(&self, number: f64, style_id: u32, column: usize) -> Option<FormattedText> {
         let index = self
             .code_index(style_id, column)
             .filter(|&index| self.index_shows(index))?;
@@ -194,8 +194,13 @@ impl FindFormats {
         })
     }
 
+    /// The distinct format codes in use.
+    pub(crate) fn codes(&self) -> &[String] {
+        &self.codes
+    }
+
     /// The code index plus one of a cell: its style's, else its column's.
-    fn code_index(&self, style_id: u32, column: usize) -> Option<u32> {
+    pub(crate) fn code_index(&self, style_id: u32, column: usize) -> Option<u32> {
         match self.style_codes.get(usize_from_u32(style_id)) {
             Some(&index) if index != 0 => Some(index),
             _ => self.column_codes.get(column).copied(),
@@ -329,7 +334,7 @@ fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
 }
 
 /// The text Find compares for a formatted number.
-pub(super) enum FormattedText {
+pub(crate) enum FormattedText {
     /// The text the cell (or under Look in: Formulas, the formula bar) shows.
     Shown(String),
     /// A date Excel cannot show, whose cell it fills with `#`: under Look in:

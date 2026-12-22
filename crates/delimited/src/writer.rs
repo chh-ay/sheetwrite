@@ -1,6 +1,7 @@
 //! Records to a file's bytes. A field is quoted only when the reader would
 //! otherwise read it as something else.
 
+use crate::dialect::separator_line;
 use crate::encoding::Encoding;
 use crate::problem::{Occurrences, Place};
 use crate::scanner::{CARRIAGE_RETURN, LINE_FEED, QUOTE};
@@ -155,12 +156,7 @@ impl Writer {
 }
 
 /// Whether a file that starts with `text` would lose it: a byte order mark is
-/// skipped, and Excel takes `sep=;` as naming the delimiter.
+/// skipped, and `sep=;` names the delimiter.
 fn starts_an_instruction(text: &str) -> bool {
-    const SEPARATOR: &str = "sep=";
-
-    text.starts_with(MARK)
-        || text
-            .get(..SEPARATOR.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(SEPARATOR))
+    text.starts_with(MARK) || separator_line(text).is_some()
 }
