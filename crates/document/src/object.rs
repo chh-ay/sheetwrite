@@ -8,31 +8,22 @@ use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::note::Note;
 use crate::object::id::{ObjectId, ObjectScope};
 use crate::protected_range::ProtectedRange;
-use crate::record::{write_string, Fields, Input, ObjectWriter, Record};
+use crate::record::{choice, Fields, ObjectWriter};
 
 /// Each type is a `record!` with a field `id: ObjectId`, and implements
 /// `FollowsCells`.
 macro_rules! document_objects {
     ($($variant:ident = $name:literal),* $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-        pub enum ObjectType {
-            $($variant),*
+        choice! {
+            #[derive(PartialOrd, Ord)]
+            ObjectType {
+                $($variant = $name),*
+            }
         }
 
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum DocumentObject {
             $($variant($variant)),*
-        }
-
-        impl ObjectType {
-            const ALL: &[Self] = &[$(Self::$variant),*];
-
-            #[must_use]
-            pub const fn name(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $name),*
-                }
-            }
         }
 
         impl DocumentObject {
@@ -103,17 +94,4 @@ document_objects! {
     Link = "link",
     Merge = "merge",
     ProtectedRange = "protectedRange",
-}
-
-impl Record for ObjectType {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let name = input.string();
-        let found = Self::ALL.iter().find(|known| known.name() == name);
-
-        input.checked(found.copied(), || Self::Note)
-    }
-
-    fn write(&self, out: &mut String) {
-        write_string(out, self.name());
-    }
 }
