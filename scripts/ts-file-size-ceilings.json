@@ -269,6 +269,16 @@
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6660,
       "reason": "circular references: the engine's loops and a loaded formula's saved value"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6674,
+      "reason": "undo reads each inverse just before its operation applies"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2286,
+      "reason": "history-step's shortened"
     }
   ]
 }

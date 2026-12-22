@@ -2277,7 +2277,8 @@ interface GridEvents
       direction: "undo"
         | "redo";
       step: string;
-      range: Range | null
+      range: Range | null;
+      shortened: boolean;
     };
     "hyperlink-activate": HyperlinkActivationEvent;
     "theme-change": {

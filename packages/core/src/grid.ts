@@ -59,7 +59,7 @@ import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog-host.js";
 import type { DialogSurface } from "./dialog.js";
 import { DISPOSE } from "./dispose.js";
-import { DocumentController } from "./document-controller.js";
+import { DocumentController, type ReportedStep } from "./document-controller.js";
 import {
   admitTransactionResources,
   assertWorkbookAllocationLimits,
@@ -3117,7 +3117,7 @@ export class GridImpl implements Grid {
    */
   private show_history_step(
     patches: readonly DocumentOp[],
-    step: { readonly direction: "undo" | "redo"; readonly name: string },
+    { direction, name, shortened }: ReportedStep,
   ): void {
     const sheet = this.active_sheet;
     const flash: Range[] = [];
@@ -3146,7 +3146,7 @@ export class GridImpl implements Grid {
         ? null
         : { sheet, start: { row: top, col: left }, end: { row: bottom, col: right } };
     for (const fn of this.listeners["history-step"]) {
-      fn({ direction: step.direction, step: step.name, range });
+      fn({ direction, step: name, range, shortened });
     }
   }
 
