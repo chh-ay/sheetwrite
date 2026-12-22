@@ -147,7 +147,8 @@
   },
   "xlsxImport": {
     "paths": ["files::xlsx::", "sheetwrite_xlsx::"],
-    "entries": ["^(__wbg_)?xlsximport_"],
+    "entries": ["^(__wbg_)?xlsx(import|values)_"],
+    "requires": ["xlsx"],
     "bit": 17
   }
 }
