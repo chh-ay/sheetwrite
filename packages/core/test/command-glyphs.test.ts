@@ -15,9 +15,6 @@ import type { Grid, GridActions, SheetLifecycleResult } from "../src/types.js";
 // The rows that show no glyph on purpose. Keep this list short: a command
 // with a label needs a glyph.
 //
-// Formulas › Insert Function lists the host's functions by name, as Excel's
-// function list does: names to pick, not commands.
-const RIBBON_MENUS_WITHOUT_GLYPHS = new Set(["insertFunction"]);
 // Excel's cell menu draws no glyph on Pick From Drop-down List….
 const CONTEXT_MENU_ROWS_WITHOUT_GLYPHS = new Set(["pickFromList"]);
 // Excel draws no glyph on the AutoFilter's Number, Text or Date Filters row,
@@ -51,7 +48,7 @@ describe("command glyphs", () => {
     // as required; a menu's items are where one can be left out.
     const missing: string[] = [];
     for (const spec of commandGroups(registryTabs()).flat()) {
-      if (spec.kind !== "menu" || RIBBON_MENUS_WITHOUT_GLYPHS.has(spec.id)) continue;
+      if (spec.kind !== "menu") continue;
       if (typeof spec.items === "function") {
         missing.push(`${spec.label} (items built at run time)`);
         continue;

@@ -118,7 +118,10 @@ impl FollowsCells for Pivot {
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         let own_sheet_id = &self.start_cell.sheet_id;
         if tabs.tab(own_sheet_id).is_none() {
-            return WithoutMissingSheets::OnMissingSheet(own_sheet_id.clone());
+            return WithoutMissingSheets::OnMissingSheet {
+                sheet_id: own_sheet_id.clone(),
+                left: None,
+            };
         }
 
         match &self.source {
