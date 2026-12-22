@@ -75,6 +75,7 @@ export {
   validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
+export { borrowEngine } from "./engine.js";
 export { errorMessage } from "./error-text.js";
 export { isSheetwriteError, SheetwriteError } from "./errors.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
@@ -84,7 +85,7 @@ export {
   MAX_HYPERLINKS_PER_SHEET,
 } from "./hyperlink.js";
 export { sheetNameKey } from "./name-key.js";
-export { formatNumber } from "./number-format.js";
+export { formatNumber } from "./number-texts.js";
 export { numberFormatDateKind } from "./number-format-kind.js";
 export {
   PIVOT_CALCULATED_FIELD_BASE,
@@ -111,7 +112,7 @@ export {
 } from "./snapshot-check.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
-export { type BorrowedScalarSort, borrowScalarSort, type ScalarSort } from "./text-order.js";
+export { sortScalars } from "./text-order.js";
 export {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validateWorkbookTableName,

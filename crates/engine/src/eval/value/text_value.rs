@@ -163,7 +163,7 @@ impl Dress {
             return None;
         }
         let scaled = if self.percent {
-            flush_subnormal(unsigned * 0.01)
+            flush_subnormal(hundredth(unsigned)?)
         } else {
             unsigned
         };
@@ -206,6 +206,12 @@ impl Dress {
             None => EntryFormat::General,
         }
     }
+}
+
+/// A hundredth of `number` as Excel reads `1999%`: it moves the decimal point
+/// of the text and rounds once. Dividing by 100 rounds the number twice.
+fn hundredth(number: f64) -> Option<f64> {
+    format!("{number}e-2").parse().ok()
 }
 
 /// A decimal number or a whole number and a fraction, with its marks

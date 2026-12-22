@@ -2,7 +2,7 @@ import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import type { PanePaint, Renderer, RenderLayout, Theme, Viewport } from "./types/render.js";
-import type { VisibleWindowView } from "./types/store.js";
+import type { PaintedWindow } from "./types/store.js";
 
 export interface WorkerRendererOptions {
   /**
@@ -230,7 +230,7 @@ export class WorkerRenderer implements Renderer {
     this.worker?.postMessage({ type: "viewport", viewport, dpr: globalThis.devicePixelRatio ?? 1 });
   }
 
-  paint(view: VisibleWindowView): void {
+  paint(view: PaintedWindow): void {
     const {
       valueKinds: value_kinds,
       numberValues: number_values,
@@ -291,6 +291,7 @@ export class WorkerRenderer implements Renderer {
           stringPoolUpdateIds: owned_string_pool_update_ids,
           stringPoolUpdateValues: string_pool_update_values,
           localStrings: local_strings,
+          numbers: view.numbers,
         },
         transfers,
       );
@@ -339,6 +340,7 @@ export class WorkerRenderer implements Renderer {
               stringPoolUpdateIds: string_pool_update_ids?.slice(),
               stringPoolUpdateValues: view.stringPoolUpdateValues,
               localStrings: view.localStrings,
+              numbers: view.numbers,
             }
           : undefined;
       if (packed) {
@@ -491,7 +493,7 @@ export class WorkerRenderer implements Renderer {
   }
 
   private post_shared_packed_view(
-    view: VisibleWindowView,
+    view: PaintedWindow,
     value_kinds: Uint8Array,
     number_values: Float64Array,
     string_pool_ids: Uint32Array,
@@ -538,6 +540,7 @@ export class WorkerRenderer implements Renderer {
         styles: view.styles,
         stringPoolUpdateValues: string_pool_update_values,
         localStrings: local_strings,
+        numbers: view.numbers,
         shared: {
           buffer: region.buffer,
           generation: region.generation,

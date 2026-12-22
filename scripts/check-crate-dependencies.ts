@@ -36,7 +36,7 @@ const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
   },
   delimited: { dependsOn: [], usesJavaScript: false },
   document: { dependsOn: ["base"], usesJavaScript: false },
-  engine: { dependsOn: ["base", "delimited"], usesJavaScript: false },
+  engine: { dependsOn: ["base", "delimited", "document", "xlsx"], usesJavaScript: false },
   history: { dependsOn: ["base"], usesJavaScript: true },
   queries: { dependsOn: ["base", "delimited"], usesJavaScript: true },
   wasm: { dependsOn: ["base", "delimited", "engine"], usesJavaScript: true },

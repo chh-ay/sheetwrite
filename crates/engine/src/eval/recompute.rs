@@ -8,7 +8,6 @@
 //! the ones `recompute_formulas` calls are `#[inline(always)]`, so the pass
 //! stays one WebAssembly function.
 
-use super::dependency::DepthWalkInputs;
 use super::matrix::count_cells_built;
 use super::place::FormulaOriginGuard;
 use super::*;
@@ -99,10 +98,7 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self
-            .graph
-            .index()
-            .is_some_and(|index| self.seed_depth_errors(index, &affected, &mut memo, false));
+        let found_cycle = self.order_affected(&affected, &mut memo, false);
 
         if self
             .graph
@@ -122,7 +118,7 @@ impl CellStore {
             return;
         }
 
-        self.flush_seeded(&mut memo);
+        self.flush_circular(&mut memo);
         if let Some(limits) = self.iteration.as_deref().copied().filter(|_| found_cycle) {
             self.settle_circular_references(&affected, &mut memo, limits, false);
         }
@@ -142,10 +138,7 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self.graph.index().is_some_and(|index| {
-            let additional = self.iteration.is_some();
-            self.seed_depth_errors(index, &affected, &mut memo, additional)
-        });
+        let found_cycle = self.order_affected(&affected, &mut memo, self.iteration.is_some());
         self.evaluate_selected(&affected, &mut memo, found_cycle);
 
         self.finish_recompute(settle.seeded_sheets.iter().copied(), Some(&affected));
@@ -183,29 +176,26 @@ impl CellStore {
         }
     }
 
-    /// Seeds the depth errors of `affected`: with `additional`, only the
-    /// formulas the last seeding did not reach. Returns whether a cycle was
-    /// found.
+    /// Orders `affected` for the evaluation. Returns whether a circular
+    /// reference was found; with `keeps_results`, its formulas that iteration
+    /// settled before the spills keep their values.
     #[inline(always)]
-    fn seed_depth_errors(
+    fn order_affected(
         &self,
-        index: &DepIndex,
         affected: &FormulaWork,
         memo: &mut FormulaResults,
-        additional: bool,
+        keeps_results: bool,
     ) -> bool {
-        let inputs = DepthWalkInputs {
-            sheets: &self.sheets,
-            slots: &self.formula_slots,
-            affected,
-            index,
-            circular: &self.circular,
-        };
-        if additional {
-            seed_additional_depth_errors(inputs, memo)
-        } else {
-            seed_dependency_depth_errors(inputs, memo)
-        }
+        self.graph.index().is_some_and(|index| {
+            let inputs = OrderInputs {
+                sheets: &self.sheets,
+                slots: &self.formula_slots,
+                affected,
+                index,
+                circular: &self.circular,
+            };
+            order_formulas(inputs, memo, keeps_results)
+        })
     }
 
     /// Evaluates the spilling anchors of `affected` in cell order, round after
@@ -251,8 +241,8 @@ impl CellStore {
                 round.spill_changes,
                 settle,
             );
-            self.seed_depth_errors(index, affected, memo, self.iteration.is_some());
-            self.flush_seeded(memo);
+            self.order_affected(affected, memo, self.iteration.is_some());
+            self.flush_circular(memo);
         }
     }
 
@@ -316,15 +306,6 @@ impl CellStore {
         let Some(id) = self.formula_id(key) else {
             return;
         };
-        // The entry is read in place: evaluating anchors changes values and
-        // spills, never formulas.
-        let Some(stored_ast) = self
-            .formula_slots
-            .get(id)
-            .and_then(|entry| entry.ast.as_ref())
-        else {
-            return;
-        };
         settle.processed_arrays.insert(key);
         settle.sequence += 1;
         let sequence = settle.sequence;
@@ -337,37 +318,27 @@ impl CellStore {
             .vacate(local, &mut data.cells, &mut settle.vacated_spill);
 
         memo.unsettle(id);
-        let mut pass = EvalPass {
-            affected,
-            results: memo,
-        };
-        let _origin = FormulaOriginGuard::push(local);
-        pass.results.visiting.insert(id);
-        if self.iteration.is_some() {
-            iteration::enter_runtime_formula(key);
-        }
-        #[cfg(test)]
-        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
-        let calculation = not_loaded::Calculation::start();
-        let enclosing_reads = can_be_one_value.then(start_runtime_reads);
-        let resolved;
-        let ast = if can_be_one_value {
-            resolved = self.resolve_spill_refs(stored_ast, output_sheet, &mut pass, 0);
-            &resolved
-        } else {
-            stored_ast
-        };
-
-        let evaluated = calculation.settle(self.evaluate_anchor(ast, anchor, &mut pass, settle));
-        pass.results.visiting.remove(id);
-        if let Some(enclosing) = enclosing_reads {
-            let reads = finish_runtime_reads(enclosing);
-            if reads.ranges.is_empty() {
-                settle.runtime_readers.remove(&key);
-            } else {
-                settle.runtime_readers.insert(key, reads);
+        self.start_formula(id, memo);
+        memo.unfinished.forget_host_calls();
+        let work_before = settle.spill_work;
+        let evaluated = loop {
+            let result = self.run_anchor(
+                id,
+                anchor,
+                &mut EvalPass {
+                    affected,
+                    results: memo,
+                },
+                settle,
+            );
+            if memo.unfinished.is_run_complete() {
+                break result;
             }
-        }
+
+            settle.spill_work = work_before;
+            self.finish_missing(id, affected, memo);
+        };
+        memo.visiting.remove(id);
 
         let changed = match evaluated {
             // A reference that resolved to one cell is a plain value, as in
@@ -378,14 +349,14 @@ impl CellStore {
                 if data.spill.attempt(local).is_some() {
                     data.spill.forget(local, &mut data.cells);
                 }
-                pass.results.pull(id, cell_value(matrix.into_first()));
+                memo.pull(id, cell_value(matrix.into_first()));
                 Vec::new()
             }
-            result => self.install_spill_result(key, result, &settle.vacated_spill, pass.results),
+            result => self.install_spill_result(key, result, &settle.vacated_spill, memo),
         };
         if self.iteration.is_some() {
-            if let Some(value) = self.finish_runtime_formula(key, &mut pass) {
-                pass.results.pull(id, value);
+            if let Some(value) = self.finish_runtime_formula(key, affected, memo) {
+                memo.pull(id, value);
             }
         }
         // The anchor and any formula it pulled are written before the next
@@ -393,6 +364,46 @@ impl CellStore {
         self.flush_pulled(memo);
 
         self.record_anchor_changes(key, changed, affected, settle);
+    }
+
+    /// Runs the anchor's formula once, and keeps what it read through OFFSET and
+    /// INDIRECT.
+    #[inline(always)]
+    fn run_anchor(
+        &self,
+        id: FormulaId,
+        anchor: PendingAnchor,
+        pass: &mut EvalPass<'_>,
+        settle: &mut SpillSettle,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let PendingAnchor {
+            key,
+            can_be_one_value,
+        } = anchor;
+        // The entry is read in place: evaluating anchors changes values and
+        // spills, never formulas.
+        let entry = self.formula_slots.get(id).ok_or(FormulaError::Ref)?;
+        let Some(stored_ast) = &entry.ast else {
+            return Err(entry.source_error().unwrap_or(FormulaError::Value));
+        };
+        #[cfg(test)]
+        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
+        let _origin = FormulaOriginGuard::push(key.local());
+        let calculation = not_loaded::Calculation::start();
+        if !can_be_one_value {
+            return calculation.settle(self.evaluate_anchor(stored_ast, anchor, pass, settle));
+        }
+
+        let enclosing = start_runtime_reads();
+        let resolved = self.resolve_spill_refs(stored_ast, key.sheet, pass, 0);
+        let result = calculation.settle(self.evaluate_anchor(&resolved, anchor, pass, settle));
+        let reads = finish_runtime_reads(enclosing);
+        if reads.ranges.is_empty() {
+            settle.runtime_readers.remove(&key);
+        } else {
+            settle.runtime_readers.insert(key, reads);
+        }
+        result
     }
 
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
@@ -890,7 +901,8 @@ impl CellStore {
                 affected,
                 results: memo,
             };
-            let result = self.eval_formula_body(id, &mut pass, 0);
+            let result = self.eval_formula_body(id, &mut pass);
+            memo.unfinished.forget_host_calls();
             debug_assert!(
                 !matches!(result, Value::Error(FormulaError::Circular)),
                 "a formula that reads no formula shows no circular reference"
@@ -915,29 +927,30 @@ impl CellStore {
         }
     }
 
-    /// Writes the errors the depth walk seeded. With iteration on, circular
-    /// results wait in the pulled list: the component pass replaces them and
+    /// Writes the results of the circular formulas. In an iterating pass they
+    /// wait in the pulled list instead: the component pass replaces them and
     /// starts from the values the cells held before this pass.
-    fn flush_seeded(&mut self, results: &mut FormulaResults) {
-        if !results.seeded.is_empty() {
-            self.write_seeded(results);
+    fn flush_circular(&mut self, results: &mut FormulaResults) {
+        if !results.circular.is_empty() {
+            self.write_circular_results(results);
         }
     }
 
     #[inline(never)]
-    fn write_seeded(&mut self, results: &mut FormulaResults) {
-        let mut seeded = std::mem::take(&mut results.seeded);
+    fn write_circular_results(&mut self, results: &mut FormulaResults) {
+        let mut circular = std::mem::take(&mut results.circular);
         let iterating = self.iteration.is_some();
-        for &(id, error) in &seeded {
-            if iterating && error == FormulaError::Circular {
-                results.pull(id, Value::Error(error));
+        for &id in &circular {
+            let result = Value::Error(FormulaError::Circular);
+            if iterating {
+                results.pull(id, result);
             } else {
-                self.settle_result(id, Value::Error(error), results);
+                self.settle_result(id, result, results);
             }
         }
         // Hand the emptied buffer back, so the next pass reuses its capacity.
-        seeded.clear();
-        results.seeded = seeded;
+        circular.clear();
+        results.circular = circular;
     }
 
     /// Evaluates every selected formula once, each after the formulas it
@@ -948,7 +961,7 @@ impl CellStore {
         results: &mut FormulaResults,
         found_cycle: bool,
     ) {
-        self.flush_seeded(results);
+        self.flush_circular(results);
         match self.iteration.as_deref().copied() {
             Some(limits) if found_cycle => {
                 self.settle_circular_references(affected, results, limits, true)
@@ -956,8 +969,7 @@ impl CellStore {
             _ => self.flush_pulled(results),
         }
         if results.ordered {
-            // The walk lists every selected formula it did not resolve to an
-            // error, and those errors are already written.
+            // Without the circular formulas, whose results are written.
             let order = std::mem::take(&mut results.order);
             for &id in &order {
                 self.evaluate_one(id, affected, results);
@@ -971,29 +983,21 @@ impl CellStore {
     }
 
     /// Evaluates `id` unless this pass already has its result, then writes it
-    /// and any formula it pulled.
+    /// and the formulas it had to wait for.
     pub(super) fn evaluate_one(
         &mut self,
         id: FormulaId,
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) {
-        // Between top-level formulas only iteration's seeded cycles wait in
+        // Between top-level formulas only iteration's circular formulas wait in
         // the pulled list, so most checks need only the settled bit.
         if results.is_settled(id) || (results.has_pulled() && results.has(id)) {
             return;
         }
-        let mut pass = EvalPass { affected, results };
-        if self.iteration.is_some() {
-            let _ = self.eval_formula_id(id, &mut pass, 0);
-        } else {
-            // Without iteration nothing on the evaluation path needs this
-            // result before it is written, so it goes straight to the cell.
-            pass.results.visiting.insert(id);
-            let result = self.eval_formula_body(id, &mut pass, 0);
-            pass.results.visiting.remove(id);
-            self.settle_result(id, result, results);
-        }
+        self.start_formula(id, results);
+        let result = self.run_formula(id, affected, results);
+        self.finish_formula(id, result, affected, results);
         self.flush_pulled(results);
     }
 

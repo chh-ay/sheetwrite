@@ -79,7 +79,7 @@ export function getEngine(): defaultEngine.EngineInstance {
       "engine",
       errorMessage(
         "engine-initialization-required",
-        "Sheetwrite: await initSheetwrite() first. Calling load() from @sheetwrite/wasm does not initialize core.",
+        "Sheetwrite: the engine is not loaded. Call `await initSheetwrite()` from @sheetwrite/core once before this; load() from @sheetwrite/wasm does not load it for core.",
       ),
     );
   }
@@ -94,22 +94,35 @@ export function getEngine(): defaultEngine.EngineInstance {
  * instance releases its memory when `use` returns.
  */
 export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) => T): Promise<T> {
-  const { engine, release } = await borrowEngine();
+  const engine = engine_instance ?? (await createEngine());
+  const temporary = engine !== engine_instance;
   try {
     return use(engine);
   } finally {
-    release();
+    if (temporary) engine.retire();
   }
 }
 
-/** {@link lendEngine} for work that runs in several steps: the borrower calls `release` at its end. */
-export async function borrowEngine(): Promise<{
-  engine: defaultEngine.EngineInstance;
-  release: () => void;
-}> {
-  if (engine_instance) return { engine: engine_instance, release: holdEngine() };
+const borrowed_engines = new Set<defaultEngine.EngineInstance>();
+
+/**
+ * Lends number formatting an engine before core has loaded one, as XLSX files
+ * without a grid need, until the returned function runs.
+ */
+export async function borrowEngine(): Promise<() => void> {
+  if (engine_instance) return () => undefined;
+
   const engine = await createEngine();
-  return { engine, release: () => engine.retire() };
+  borrowed_engines.add(engine);
+  return () => {
+    if (borrowed_engines.delete(engine)) engine.retire();
+  };
+}
+
+/** Core's engine, else a borrowed one. Throws when neither is there. */
+export function availableEngine(): defaultEngine.EngineInstance {
+  const [borrowed] = borrowed_engines;
+  return engine_instance ?? borrowed ?? getEngine();
 }
 
 let holders = 0;

@@ -7417,7 +7417,7 @@
       "openFormula": "unverified",
       "divergences": [
         "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
-        "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ; with one coupon period left and basis 2 it counts the period in actual days, and the results differ by about 2E-5.",
+        "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ.",
         "Measured against Excel 16: IRR differs by up to 2E-12 (IRR({-100,0,0,0,0,0,0,0,0,0,101})), RATE by up to 7E-9 where the rate is 0, XIRR by up to 6E-8 of the rate, and YIELD by up to 2E-11 apart from the basis 2 case.",
         "IRR({-100,230,-132},0.15) is 0.2 in Excel, the root nearest the guess, and 0.1 in Sheetwrite. Excel returns #NUM! where Sheetwrite finds a root for IRR({-1E6,1,1,1}), IRR({-100,1E10}), RATE(1E4,-1,9000), RATE(48,-200,8000,0,0,-0.9) and XIRR({-100,230,-132},{45000,45365,45730})."
       ]
@@ -7922,8 +7922,9 @@
         "status": "implemented",
         "paths": [
           "crates/engine/src/eval/analysis/securities.rs",
-          "crates/engine/src/eval/analysis/securities/day_count.rs",
-          "crates/engine/src/eval/analysis/securities/odd.rs"
+          "crates/engine/src/eval/analysis/securities/coupons.rs",
+          "crates/engine/src/eval/analysis/securities/odd.rs",
+          "crates/engine/src/eval/day_count.rs"
         ]
       },
       "assist": {

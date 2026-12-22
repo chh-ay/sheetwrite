@@ -194,10 +194,11 @@ class CsvExport
 
 class CsvImport
   class CsvImport {
-    constructor(delimiter: number, encoding: number, convert: number, quoted: number, signs: string, date_order: number, short_date: string, columns: Uint8Array | number[], first_rows: number, limits: Uint32Array | number[]);
+    constructor(delimiter: number, encoding: number, convert: number, quoted: number, signs: string, date_order: number, short_date: string, columns: Uint8Array | number[], first_rows: number, limits: Uint32Array | number[], leaves_out_rows: boolean);
     [Symbol.dispose]: () => void;
     finish: () => CsvSheet;
     free: () => void;
+    hasLeftOutRows: () => boolean;
     push: (bytes: Uint8Array | number[]) => void;
     rowsRead: () => number;
     stop: () => CsvSheet
@@ -213,6 +214,7 @@ class CsvSheet
     formats: () => string[];
     found: () => Uint32Array;
     free: () => void;
+    hasLeftOutRows: () => boolean;
     problems: () => Uint32Array;
     size: () => Uint32Array;
     usedFormats: () => number
@@ -312,6 +314,7 @@ interface InitOutput
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
     readonly __wbg_movelosses_free: (a: number, b: number) => void;
+    readonly __wbg_numberformatter_free: (a: number, b: number) => void;
     readonly __wbg_pivotfields_free: (a: number, b: number) => void;
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
@@ -544,7 +547,8 @@ interface InitOutput
     readonly csvimport_finish: (a: number) => [number,
       number,
       number];
-    readonly csvimport_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => [number,
+    readonly csvimport_hasLeftOutRows: (a: number) => number;
+    readonly csvimport_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number,
       number,
       number];
     readonly csvimport_push: (a: number, b: number, c: number) => [number,
@@ -564,6 +568,7 @@ interface InitOutput
       number];
     readonly csvsheet_found: (a: number) => [number,
       number];
+    readonly csvsheet_hasLeftOutRows: (a: number) => number;
     readonly csvsheet_problems: (a: number) => [number,
       number];
     readonly csvsheet_size: (a: number) => [number,
@@ -605,6 +610,12 @@ interface InitOutput
     readonly movelosses_cells: (a: number) => [number,
       number];
     readonly movelosses_names: (a: number) => [number,
+      number];
+    readonly numberformatter_new: () => number;
+    readonly numberformatter_setLocales: (a: number, b: number, c: number) => number;
+    readonly numberformatter_showNumbers: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
+      number];
+    readonly numberformatter_showText: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly pivotfields_takeDateGroups: (a: number) => [number,
       number];
@@ -691,6 +702,15 @@ class MoveLosses
     cells: () => Uint32Array;
     free: () => void;
     names: () => string[]
+  }
+
+class NumberFormatter
+  class NumberFormatter {
+    [Symbol.dispose]: () => void;
+    free: () => void;
+    setLocales: (packed: string[]) => boolean;
+    showNumbers: (numbers: Float64Array | number[], indices: Uint32Array | number[], formats: string[], places: Uint8Array | number[]) => Uint8Array;
+    showText: (text: string, code: string) => string
   }
 
 class PivotFields

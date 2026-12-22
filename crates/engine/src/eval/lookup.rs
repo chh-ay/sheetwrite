@@ -38,6 +38,31 @@ pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
     Ok(number as i32)
 }
 
+/// How far below a whole number Excel still takes a position as that number.
+const SHORT_OF_WHOLE: f64 = 1.0 / 4_194_304.0;
+/// The same for zero.
+const SHORT_OF_ZERO: f64 = 1.0 / 8_388_608.0;
+
+/// The position or size that INDEX, VLOOKUP, HLOOKUP and SEQUENCE read: it
+/// rounds down, so -0.5 is negative, but a sum such as 2.9999999 is still 3.
+/// CHOOSE and OFFSET cut exactly, with [`integer_arg`].
+pub(super) fn position_arg(value: &Value) -> Result<i32, FormulaError> {
+    let number = number_from_value(value)?;
+    let below = number.floor();
+    let above = below + 1.0;
+    let forgiven = if above == 0.0 {
+        SHORT_OF_ZERO
+    } else {
+        SHORT_OF_WHOLE
+    };
+    let whole = if above - number < forgiven {
+        above
+    } else {
+        below
+    };
+    integer_arg(&Value::Number(whole))
+}
+
 /// An argument that selects one of a few modes, such as a match type. Only
 /// a whole number names a mode; an argument error is returned unchanged.
 pub(super) fn option_code(value: &Value) -> Result<i32, FormulaError> {
@@ -627,7 +652,7 @@ impl CellStore {
                 }
 
                 let lookup = self.table_lookup(func, arguments, at, pass)?;
-                let number = integer_arg(&scalar(&arguments[2], pass))?;
+                let number = position_arg(&scalar(&arguments[2], pass))?;
                 let found = self.search_table(&lookup, arguments.get(3), at, pass)?;
                 lookup.value(self, number, found)
             }
@@ -729,7 +754,7 @@ impl CellStore {
             .values
             .iter()
             .map(|number| {
-                let whole = integer_arg(number).ok().ok_or(FormulaError::Ref)?;
+                let whole = position_arg(number).ok().ok_or(FormulaError::Ref)?;
                 lookup.value(self, whole, found)
             })
             .collect::<Result<Vec<_>, _>>()?;

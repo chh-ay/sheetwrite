@@ -1,8 +1,8 @@
 import type { CellScalar, PivotDateGroupBy, PivotFieldGroup } from "@sheetwrite/core";
-import type { GroupItem, RangeRule, ScalarSort } from "@sheetwrite/core/codec";
+import { type GroupItem, type RangeRule, sortScalars } from "@sheetwrite/core/codec";
 
 import { isoDateSerial, serialIsoDate } from "./format.js";
-import { encodeXstring, escapeXml, type XmlElement, xmlAttribute, xmlBoolean } from "./xml.js";
+import { type XmlElement, xmlAttribute, xmlBoolean } from "./xml.js";
 
 /*
  * Grouped pivot fields in a pivot cache (ECMA-376 Part 1, 18.10.1.27
@@ -26,14 +26,6 @@ const DATE_PARTS: readonly PivotDateGroupBy[] = [
   "quarters",
   "years",
 ];
-
-/** A shared item; with `dates`, a number is a date (`d`). */
-export function sharedItemXml(value: CellScalar, dates = false): string {
-  if (value === null) return "<m/>";
-  if (typeof value === "string") return `<s v="${escapeXml(encodeXstring(value))}"/>`;
-  if (typeof value === "boolean") return `<b v="${value ? 1 : 0}"/>`;
-  return dates ? `<d v="${serialIsoDate(value)}"/>` : `<n v="${value}"/>`;
-}
 
 /** Whether two values are one pivot item: text compares without case. */
 export function samePivotItem(left: CellScalar, right: CellScalar): boolean {
@@ -99,7 +91,6 @@ export function readRangePr(
 export function itemGroupItems(
   groups: ItemGroups,
   base_items: readonly CellScalar[],
-  sort: ScalarSort,
 ): { items: GroupItem[]; members: number[] } {
   const owner = base_items.map((value) =>
     groups.findIndex((group) => group.items.some((item) => samePivotItem(item, value))),
@@ -115,7 +106,9 @@ export function itemGroupItems(
   base_items.forEach((value, index) => {
     if ((owner[index] ?? -1) < 0) entries.push({ key: value, label: value });
   });
-  const places = new Map(sort(entries.map((entry) => entry.key)).map((key, place) => [key, place]));
+  const places = new Map(
+    sortScalars(entries.map(({ key }) => key)).map((key, place) => [key, place]),
+  );
   entries.sort((left, right) => (places.get(left.key) ?? 0) - (places.get(right.key) ?? 0));
   const members = base_items.map((value, index) => {
     const group = owner[index] ?? -1;
