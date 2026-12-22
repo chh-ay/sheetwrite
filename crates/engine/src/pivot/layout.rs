@@ -538,6 +538,9 @@ pub(crate) struct PivotLayout {
     /// The report filter rows and the blank row below them; 0 without.
     pub(crate) page_rows: usize,
     pub(crate) label_cols: usize,
+    /// The columns of the report below the report filter rows. `columns` is
+    /// larger when those rows are wider, as above a single value.
+    pub(crate) report_columns: usize,
     /// The empty report: Excel's box of blank cells below any report
     /// filter rows.
     pub(crate) placeholder: bool,
@@ -577,6 +580,12 @@ pub(crate) struct PivotLayout {
 }
 
 impl PivotLayout {
+    /// Whether the one label column names the one value field: Excel's
+    /// layout of a pivot with column fields and no row field.
+    pub(super) const fn label_names_value(&self) -> bool {
+        self.row_levels.is_empty() && self.label_cols > 0
+    }
+
     pub(crate) fn retained_bytes(&self) -> usize {
         (self.row_lines.capacity() + self.col_lines.capacity()) * size_of::<Line>()
             + (self.row_levels.capacity() + self.col_levels.capacity()) * size_of::<Level>()
@@ -781,6 +790,7 @@ fn label_columns(levels: &[Level], options: &OutputOptions) -> LabelColumns {
 struct OutputShape {
     rows: usize,
     columns: usize,
+    report_columns: usize,
     header_rows: usize,
     page_rows: usize,
     placeholder: bool,
@@ -814,6 +824,7 @@ fn output_shape(
     Ok(OutputShape {
         rows,
         columns,
+        report_columns: body_cols,
         header_rows,
         page_rows,
         placeholder,
@@ -821,8 +832,8 @@ fn output_shape(
 }
 
 /// The value slots on the column axis: every value field when the Σ Values
-/// field is on columns, and the one value field when no label column holds
-/// the corner, so its caption heads a column.
+/// field is on columns, and the one value field of a pivot without label
+/// columns, whose caption heads its only column.
 const fn column_value_slots(values_on_rows: bool, values: u16, label_cols: usize) -> u16 {
     if !values_on_rows && (values > 1 || (values == 1 && label_cols == 0)) {
         values
@@ -861,10 +872,17 @@ impl PivotCache {
         let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
         let row_siblings = (self.row_axis).siblings(&self.axis_order(true, &row_sort, rows));
         let col_siblings = (self.col_axis).siblings(&self.axis_order(false, &col_sort, columns));
-        let row_lines = self.walk_axis(true, &row_levels, row_values, &row_siblings);
+        let has_rows = !definition.rows.is_empty();
+        let has_columns = !definition.columns.is_empty();
+        let mut row_lines = self.walk_axis(true, &row_levels, row_values, &row_siblings);
+        if !has_rows && values == 0 {
+            // Excel shows the column labels alone, without a data row.
+            row_lines.clear();
+        }
 
         let (level_columns, column_levels) = label_columns(&row_levels, options);
-        let label_cols = column_levels.len();
+        let names_value = !has_rows && has_columns && values == 1;
+        let label_cols = column_levels.len() + usize::from(names_value);
 
         let col_values = column_value_slots(values_on_rows, values, label_cols);
         let col_levels = axis_levels(
@@ -875,7 +893,7 @@ impl PivotCache {
         let col_lines = self.walk_axis(false, &col_levels, col_values, &col_siblings);
         let values_shown_on_columns = col_values > 0;
         let col_header_levels: Vec<u16> = (0..u16_from_usize(col_levels.len())).collect();
-        let shows_value_columns = !definition.columns.is_empty() || values > 0;
+        let shows_value_columns = has_columns || values > 0;
         let value_cols = if shows_value_columns {
             col_lines.len()
         } else {
@@ -886,7 +904,7 @@ impl PivotCache {
             pages.len(),
             label_cols,
             value_cols,
-            (!definition.columns.is_empty()).then_some(col_header_levels.len()),
+            has_columns.then_some(col_header_levels.len()),
             row_lines.len(),
         )?;
 
@@ -903,6 +921,7 @@ impl PivotCache {
             header_rows: shape.header_rows,
             page_rows: shape.page_rows,
             label_cols,
+            report_columns: shape.report_columns,
             placeholder: shape.placeholder,
             row_lines,
             col_lines,
@@ -1053,7 +1072,7 @@ impl PivotCache {
         let (row, column) = (offset.div_euclid(layout.columns), offset % layout.columns);
         if row < layout.page_rows {
             self.page_cell(layout, row, column)
-        } else if layout.placeholder {
+        } else if layout.placeholder || column >= layout.report_columns {
             Value::Blank
         } else if row < layout.header_rows {
             self.header_cell(layout, row - layout.page_rows, column)
@@ -1095,6 +1114,10 @@ impl PivotCache {
         let has_columns = !definition.columns.is_empty();
         let body_header_rows = layout.header_rows - layout.page_rows;
         if column < layout.label_cols {
+            if layout.label_names_value() {
+                return Value::Blank;
+            }
+
             if row == 0
                 && column == 0
                 && has_columns
@@ -1142,7 +1165,9 @@ impl PivotCache {
             {
                 Value::text(options.row_caption.as_deref().unwrap_or(ROW_LABELS_CAPTION))
             }
-            Level::Values if options.values_form == Form::Compact => {
+            Level::Values
+                if options.values_form == Form::Compact && !self.definition.rows.is_empty() =>
+            {
                 Value::text(options.row_caption.as_deref().unwrap_or(ROW_LABELS_CAPTION))
             }
             Level::Field(depth) => {
@@ -1227,7 +1252,11 @@ impl PivotCache {
     fn body_cell(&self, layout: &PivotLayout, row: usize, column: usize) -> Value {
         let line = layout.row_lines[row];
         if column < layout.label_cols {
-            return self.row_label(layout, line, column);
+            return if layout.label_names_value() {
+                Value::text(self.value_caption(0))
+            } else {
+                self.row_label(layout, line, column)
+            };
         }
         let column_line = layout.col_lines[column - layout.label_cols];
         if !line.shows_values() || !column_line.shows_values() {

@@ -68,7 +68,11 @@ fn installed_grid(
         "the pivot installs"
     );
     store.recompute(output);
+    output_grid(store, output)
+}
 
+/// The output of the pivot on sheet `output` as text, a blank cell as "".
+fn output_grid(store: &CellStore, output: u32) -> Vec<Vec<String>> {
     let status = store.pivot_status(output);
     assert_eq!(status[STATUS_ERROR], 0, "the pivot computes");
     (0..status[STATUS_ROWS] as usize)
@@ -298,6 +302,224 @@ fn pivot_report_filters_show_their_selection_above_the_report() {
     store.set_number(source, 4, LAYOUT_YEAR, 2026.0, 0);
     store.recompute(source);
     assert_eq!(shown(&store, output, 0, 1), "(Multiple Items)");
+}
+
+/// A pivot without a row field: its column fields, value fields and the kept
+/// quarters of its report filter, and its output.
+type RowlessCase = (
+    &'static [usize],
+    &'static [u32],
+    Option<&'static [f64]>,
+    Grid,
+);
+
+/// Recorded in Excel 16.0.20625, over East and West selling 10 and 20 in
+/// quarter 1, and 30 and 40 in quarter 2. No row is in quarter 3.
+const ROWLESS_PIVOTS: [RowlessCase; 11] = [
+    (&[], &[SUM], None, &[&["Sum of Sales"], &["100"]]),
+    (
+        &[],
+        &[SUM],
+        Some(&[1.0]),
+        &[
+            &["Quarter", "1"],
+            &["", ""],
+            &["Sum of Sales", ""],
+            &["30", ""],
+        ],
+    ),
+    (
+        &[REGION],
+        &[SUM],
+        None,
+        &[
+            &["", "Column Labels", "", ""],
+            &["", "East", "West", "Grand Total"],
+            &["Sum of Sales", "40", "60", "100"],
+        ],
+    ),
+    (
+        &[REGION],
+        &[SUM],
+        Some(&[1.0]),
+        &[
+            &["Quarter", "1", "", ""],
+            &["", "", "", ""],
+            &["", "Column Labels", "", ""],
+            &["", "East", "West", "Grand Total"],
+            &["Sum of Sales", "10", "20", "30"],
+        ],
+    ),
+    (
+        &[],
+        &[SUM, COUNT],
+        None,
+        &[&["Sum of Sales", "Count of Sales"], &["100", "4"]],
+    ),
+    (
+        &[],
+        &[SUM, COUNT],
+        Some(&[1.0]),
+        &[
+            &["Quarter", "1"],
+            &["", ""],
+            &["Sum of Sales", "Count of Sales"],
+            &["30", "2"],
+        ],
+    ),
+    (
+        &[REGION],
+        &[],
+        None,
+        &[&["Column Labels", "", ""], &["East", "West", "Grand Total"]],
+    ),
+    (
+        &[REGION],
+        &[SUM, COUNT],
+        None,
+        &[
+            &["Column Labels", "", "", "", "", ""],
+            &[
+                "East",
+                "",
+                "West",
+                "",
+                "Total Sum of Sales",
+                "Total Count of Sales",
+            ],
+            &[
+                "Sum of Sales",
+                "Count of Sales",
+                "Sum of Sales",
+                "Count of Sales",
+                "",
+                "",
+            ],
+            &["40", "2", "60", "2", "100", "4"],
+        ],
+    ),
+    (
+        &[],
+        &[SUM],
+        Some(&[3.0]),
+        &[
+            &["Quarter", "3"],
+            &["", ""],
+            &["Sum of Sales", ""],
+            &["", ""],
+        ],
+    ),
+    (
+        &[],
+        &[SUM, COUNT],
+        Some(&[3.0]),
+        &[
+            &["Quarter", "3"],
+            &["", ""],
+            &["Sum of Sales", "Count of Sales"],
+            &["", ""],
+        ],
+    ),
+    (
+        &[REGION],
+        &[SUM],
+        Some(&[3.0]),
+        &[
+            &["Quarter", "3"],
+            &["", ""],
+            &["", "Column Labels"],
+            &["", "Grand Total"],
+            &["Sum of Sales", ""],
+        ],
+    ),
+];
+
+#[test]
+fn pivots_without_a_row_field_match_excel() {
+    let mut store = CellStore::new();
+    let source = store.add_sheet(3, 5);
+    let output = store.add_sheet(12, 30);
+    for (column, header) in ["Region", "Quarter", "Sales"].into_iter().enumerate() {
+        store.set_string(source, 0, column, header, 0);
+    }
+    for (row, sales) in [10.0, 20.0, 30.0, 40.0].into_iter().enumerate() {
+        let region = if row % 2 == 0 { "East" } else { "West" };
+        store.set_string(source, row + 1, REGION, region, 0);
+        store.set_number(source, row + 1, QUARTER, if row < 2 { 1.0 } else { 2.0 }, 0);
+        store.set_number(source, row + 1, SALES, sales, 0);
+    }
+    store.commit_sources();
+
+    for (columns, aggregations, keep, expected) in ROWLESS_PIVOTS {
+        let filters = keep.map(|quarters| [(QUARTER, quarters)]);
+        let payload = PivotPayload {
+            rows: &[],
+            columns,
+            filters: filters.as_ref().map_or(&[], |filter| &filter[..]),
+            ..fixture_pivot(source, 4, aggregations)
+        };
+        let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+        assert_eq!(
+            shown,
+            grid(expected),
+            "{columns:?} {aggregations:?} {keep:?}"
+        );
+    }
+
+    let values_on_rows = PivotPayload {
+        rows: &[],
+        columns: &[REGION],
+        values_on_rows: Some(0),
+        ..fixture_pivot(source, 4, &[SUM, COUNT])
+    };
+    assert_eq!(
+        installed_grid(&mut store, output, &values_on_rows, &["pivot"]),
+        grid(&[
+            &["", "Column Labels", "", ""],
+            &["Values", "East", "West", "Grand Total"],
+            &["Sum of Sales", "40", "60", "100"],
+            &["Count of Sales", "2", "2", "4"],
+        ])
+    );
+}
+
+/// Every mix of up to two row fields, a column field and a value, without a
+/// filter and with report filters that keep some rows or none. Each computes,
+/// and after a new filter and a source edit shows what a new pivot shows.
+#[test]
+fn pivot_of_every_field_mix_updates_to_what_a_new_one_shows() {
+    const KEEPS: [Option<&[f64]>; 3] = [None, Some(&[10.0, 30.0]), Some(&[999.0])];
+    let (mut store, source, output) = layout_store();
+
+    for rows in [&[][..], &[LAYOUT_REGION], &[LAYOUT_REGION, LAYOUT_CITY]] {
+        for columns in [&[][..], &[LAYOUT_YEAR]] {
+            for aggregations in [&[][..], &[SUM]] {
+                let filters = KEEPS.map(|keep| keep.map(|values| [(LAYOUT_SALES, values)]));
+                let pivots = filters.each_ref().map(|filter| PivotPayload {
+                    columns,
+                    aggregations,
+                    filters: filter.as_ref().map_or(&[], |filter| &filter[..]),
+                    ..layout_pivot(source, rows)
+                });
+
+                for before in &pivots {
+                    for after in &pivots {
+                        store.set_number(source, 1, LAYOUT_SALES, 10.0, 0);
+                        store.recompute(source);
+                        installed_grid(&mut store, output, before, &["pivot"]);
+
+                        assert!(store.set_pivots(output, &after.numbers(), vec!["pivot".into()]));
+                        store.set_number(source, 1, LAYOUT_SALES, 30.0, 0);
+                        store.recompute(source);
+                        let updated = output_grid(&store, output);
+
+                        let new = installed_grid(&mut store, output, after, &["pivot"]);
+                        assert_eq!(updated, new, "{rows:?} {columns:?} {aggregations:?}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Excel's pivot table options "For empty cells show" fills a pair without data, and
