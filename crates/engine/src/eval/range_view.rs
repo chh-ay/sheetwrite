@@ -171,7 +171,7 @@ impl<'a> RangeView<'a> {
         let sheet_row = self.row_start + row;
         let sheet_col = self.col_start + column;
         if !self.data.cells.is_loaded(sheet_row, sheet_col) {
-            return Value::Error(not_loaded::cell());
+            return Value::Error(not_loaded::unread_cell());
         }
 
         let literals = LiteralSources::new(self.data, self.depth);
@@ -226,7 +226,7 @@ impl<'a> RangeView<'a> {
         if self.data.cells.is_loaded(row, column) {
             Ok(())
         } else {
-            Err(not_loaded::cell())
+            Err(not_loaded::unread_cell())
         }
     }
 

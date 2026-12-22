@@ -236,8 +236,13 @@ impl CellStore {
         self.mutation_revision
     }
 
+    /// Also true while another client's operations apply.
+    pub(crate) const fn is_loading_page(&self) -> bool {
+        self.loading_page > 0
+    }
+
     pub(crate) fn local_dirty_revision(&mut self) -> Option<u64> {
-        if self.loading_page > 0 {
+        if self.is_loading_page() {
             return None;
         }
 

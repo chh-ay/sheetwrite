@@ -1049,7 +1049,6 @@ export class InteractionSessions {
       formula ??
       cell.error ??
       cellEditText(current, column.type, number_format, column.numberLocale);
-    const origin = this.deps.viewOrigin();
 
     const validation_rule = sheet.validationRules?.find(
       (rule) =>
@@ -1065,8 +1064,7 @@ export class InteractionSessions {
     const opens_list =
       validation_rule !== undefined &&
       (condition?.kind === "list" ? list !== undefined : initial === undefined);
-    // The custom-editor host and the list dropdown load on first use; an
-    // edit that needs one starts once its code is here.
+    // Custom editors and lists load on first use; the edit starts once their code is here.
     let lazy_editor: LazyModule<unknown> | null = null;
     if (custom) lazy_editor = focus ? customEditorModule : null;
     else if (opens_list) lazy_editor = validationEditorModule;
@@ -1104,9 +1102,12 @@ export class InteractionSessions {
       });
     }
 
-    // edit-begin is a before-open notification. Reentrant callbacks can
-    // replace or invalidate this request, but cannot reopen its stale target.
+    // An `edit-begin` listener can replace this request or make it invalid.
     if (generation !== this.generation || this.deps.readOnly()) return;
+
+    // The editor opens where the cell is, so the cell comes into view first.
+    this.deps.scrollToCell({ sheet: data_addr.sheet, row: edit_cell.row, col: edit_cell.col });
+    const origin = this.deps.viewOrigin();
 
     if (custom) {
       // A custom editor owns its own input; another surface cannot type its draft.
