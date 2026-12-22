@@ -602,3 +602,27 @@ fn formulas_read_what_a_linked_workbook_had_last() {
         )]
     );
 }
+
+/// As the browser does it, where the grid creates the sheets.
+#[test]
+fn fills_sheets_that_are_there_already() {
+    let file = write_workbook(&[
+        "<row r=\"2\"><c r=\"C2\"><f>Sheet2!A1*2</f><v>1</v></c></row>",
+        "<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>",
+    ]);
+
+    let mut store = CellStore::new();
+    let sheets = ["Sheet1", "Sheet2"].map(|name| {
+        let sheet = store.try_add_sheet(1, 1).unwrap().raw();
+        assert!(store.set_sheet_name(sheet, name, name));
+        sheet
+    });
+    let filled = read(file, 1000).unwrap().fill(&mut store, &sheets, &[0]);
+
+    assert_eq!(filled.unwrap(), []);
+    assert_eq!(shown(&store, sheets[0], 1, 2), "8");
+    assert_eq!(
+        formula(&store, sheets[0], 1, 2).as_deref(),
+        Some("=Sheet2!A1*2")
+    );
+}

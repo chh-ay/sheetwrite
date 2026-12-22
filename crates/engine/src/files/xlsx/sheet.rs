@@ -190,6 +190,24 @@ impl LoadedSheet {
         Ok(handle)
     }
 
+    /// Makes a sheet of the store large enough, if it isn't yet.
+    pub(super) fn make_room(
+        &self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+    ) -> Result<(), ImportError> {
+        let cells = &store.sheets[sheet].cells;
+        let needed = self.size().covering(cells.row_count(), cells.n_cols());
+        let has_room = store.resize_rows(sheet.raw(), needed.rows)
+            && store.resize_columns(sheet.raw(), needed.columns);
+        if !has_room {
+            let refusal = LoadRefusal::OutOfMemory;
+            return Err(ImportError::Sheet(self.name.clone(), refusal));
+        }
+
+        Ok(())
+    }
+
     fn size(&self) -> SheetSize {
         self.room.covering(self.load.rows(), self.load.columns())
     }
