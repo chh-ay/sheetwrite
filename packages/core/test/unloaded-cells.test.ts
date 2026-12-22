@@ -237,6 +237,11 @@ describe.each(["paged", "dense"] as const)(
     it("a refused transaction leaves the cells it wrote unloaded", () => {
       const { store } = partly_loaded_grid(mode);
       const target = { sheet: "s", row: 20, col: 0 };
+      const reader = { sheet: "s", row: 0, col: 1 };
+      store.applyTransaction({
+        patches: [{ op: "set", addr: reader, value: { kind: "formula", src: "=SUM(A1,A21)" } }],
+      });
+      const total = store.getCell(reader).resolved;
       const outcome = store.applyTransaction({
         patches: [
           { op: "set", addr: target, value: five },
@@ -249,6 +254,7 @@ describe.each(["paged", "dense"] as const)(
       expect(outcome.status).toBe("rejected");
       expect(store.getCellLoadState(target)).toBe("unloaded");
       expect(store.getCell({ sheet: "s", row: 0, col: 0 }).resolved).toBe(1);
+      expect(store.getCell(reader).resolved).toBe(total);
     });
 
     it("says beside the cell why typing into it changed nothing, until its value is here", () => {

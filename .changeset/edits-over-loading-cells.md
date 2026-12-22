@@ -12,6 +12,9 @@ Sorting a range with `permuteRows` in a paged sheet no longer blanks rows that
 are not loaded, and copying a cell that is still loading no longer puts
 `#GETTING_DATA` on the clipboard.
 
+Undo of an edit over a typed error value, such as `#N/A`, brings back the error
+instead of its text, so `ISNA` of the cell is true again.
+
 Deleting a sheet whose cells are not all loaded clears the undo history, as
 deleting a sheet does in Excel.
 

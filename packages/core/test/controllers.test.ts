@@ -133,6 +133,21 @@ describe("DocumentController", () => {
     store.dispose();
   });
 
+  it("undo brings back a typed error value as an error, not as its text", () => {
+    const store = new SheetwriteStore(makeWorkbook(2));
+    const addr = { sheet: "s1", row: 0, col: 0 };
+    store.applyTransaction({
+      patches: [{ op: "set", addr, value: { kind: "error", error: "#N/A" } }],
+    });
+    const before = store.getCell(addr);
+    const controller = controller_for(store);
+    controller.commit([{ op: "set", addr, value: { kind: "literal", value: 1 } }], "api");
+    controller.undo();
+    expect(store.getCell(addr)).toEqual(before);
+    controller.destroy();
+    store.dispose();
+  });
+
   it.each([8 * 1024 * 1024, 1200])(
     "replays range undo identically on another peer under a %i-byte ceiling",
     (max_encoded_bytes) => {
