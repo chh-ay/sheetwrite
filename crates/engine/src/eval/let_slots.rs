@@ -104,6 +104,7 @@ fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Func(_, arguments, _) => arguments.iter().all(nested),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => nested(left) && nested(right),
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => nested(inner),
+        Ast::Chain(chain, _) => chain.operands().all(nested),
         _ => true,
     }
 }
@@ -115,9 +116,12 @@ fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
 pub(crate) fn scalar_binding(expression: &Ast, names: NameScope<'_>) -> bool {
     match expression {
         Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Error(_) | Ast::Name(_) => true,
-        Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) => {
-            scalar_operand(expression, names)
-        }
+        Ast::Bin(..)
+        | Ast::Cmp(..)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
+        | Ast::Chain(..) => scalar_operand(expression, names),
         Ast::Func(..) => call_has_scalar_result(expression, names),
         Ast::Missing
         | Ast::DefinedName(..)
@@ -157,6 +161,9 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
             scalar_operand(inner, names)
         }
+        Ast::Chain(chain, _) => chain
+            .operands()
+            .all(|operand| scalar_operand(operand, names)),
         Ast::Func(..) => call_has_scalar_result(ast, names),
         Ast::Missing
         | Ast::DefinedName(..)

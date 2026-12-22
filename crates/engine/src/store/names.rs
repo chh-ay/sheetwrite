@@ -779,6 +779,7 @@ impl<'a> NameScope<'a> {
                 | Ast::Neg(..)
                 | Ast::Pos(..)
                 | Ast::Percent(..)
+                | Ast::Chain(..)
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => return expression,
             };

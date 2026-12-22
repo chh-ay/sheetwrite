@@ -166,6 +166,7 @@ fn argument_shape(
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => store.matrix_shape(ast, sheet, pass),
@@ -567,6 +568,7 @@ fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetName { .. }
         | Ast::Array { .. } => false,
     }

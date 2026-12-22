@@ -141,6 +141,7 @@ fn literal_number(ast: &Ast) -> Option<f64> {
         | Ast::Bin(..)
         | Ast::Cmp(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => None,

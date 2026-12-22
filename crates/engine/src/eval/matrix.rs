@@ -16,6 +16,15 @@ use std::cell::Cell;
 thread_local! {
     /// `[current matrix bytes, peak matrix bytes, matrix allocations]`.
     static MATRIX_RESOURCE_STATS: Cell<[u64; 3]> = const { Cell::new([0, 0, 0]) };
+    /// The cells of the matrices computed on this thread, for [`cells_built`].
+    static CELLS_BUILT: Cell<usize> = const { Cell::new(0) };
+}
+
+/// A count that grows by the cells of each matrix computed, copies of a
+/// shared array left out. The difference of two reads is what the work
+/// between them built.
+pub(super) fn cells_built() -> usize {
+    CELLS_BUILT.with(Cell::get)
 }
 
 pub(crate) fn matrix_resource_stats() -> [u64; 3] {
@@ -50,6 +59,16 @@ pub(super) struct EvalMatrix {
 
 impl EvalMatrix {
     pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
+        CELLS_BUILT.with(|built| built.set(built.get().wrapping_add(values.len())));
+        Self::accounted(rows, columns, values)
+    }
+
+    /// A copy of a shared array: an array constant or an array argument.
+    pub(super) fn copied(rows: usize, columns: usize, values: &[Value]) -> Self {
+        Self::accounted(rows, columns, values.to_vec())
+    }
+
+    fn accounted(rows: usize, columns: usize, values: Vec<Value>) -> Self {
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let _refused = preview_limits::array(values.len());
@@ -229,6 +248,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }
@@ -288,6 +308,7 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }
@@ -389,6 +410,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetName { .. }
         | Ast::Array { .. }
         | Ast::Parameter { .. }
@@ -455,6 +477,7 @@ pub(crate) fn intersection_range(
                 | Ast::Neg(..)
                 | Ast::Pos(..)
                 | Ast::Percent(..)
+                | Ast::Chain(..)
                 | Ast::LetSlot { .. }
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => FormulaError::Value,

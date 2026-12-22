@@ -42,6 +42,7 @@ pub(crate) fn produces_array_with<'a>(ast: &Ast, shapes: impl FnOnce() -> Shapes
         | Ast::Neg(_, shape)
         | Ast::Pos(_, shape)
         | Ast::Percent(_, shape)
+        | Ast::Chain(_, shape)
             if shape.get() != Shape::Dynamic =>
         {
             shape.get() == Shape::Array
@@ -62,6 +63,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         | Ast::Neg(_, shape)
         | Ast::Pos(_, shape)
         | Ast::Percent(_, shape)
+        | Ast::Chain(_, shape)
             if shape.get() != Shape::Dynamic =>
         {
             shape.get() == Shape::Array
@@ -102,6 +104,9 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
             ast_produces_array(inner, _shapes)
         }
+        Ast::Chain(chain, _) => chain
+            .operands()
+            .any(|operand| ast_produces_array(operand, _shapes)),
         Ast::Func(Func::Let, arguments, _) => arguments
             .iter()
             .any(|argument| ast_produces_array(argument, _shapes)),
@@ -162,7 +167,8 @@ pub(crate) fn node_shape(ast: &Ast) -> Shape {
         | Ast::Cmp(_, _, _, shape)
         | Ast::Neg(_, shape)
         | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape) => shape.get(),
+        | Ast::Percent(_, shape)
+        | Ast::Chain(_, shape) => shape.get(),
         Ast::LetSlot { expression, .. } => node_shape(expression),
         Ast::Name(_)
         | Ast::DefinedName(..)
@@ -227,6 +233,7 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
         | Ast::Bin(..)
         | Ast::Cmp(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }

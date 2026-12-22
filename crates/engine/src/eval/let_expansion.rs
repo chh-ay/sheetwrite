@@ -84,6 +84,7 @@ fn used_let_name(ast: &Ast) -> Option<&str> {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::Array { .. }
         | Ast::Parameter { .. }
@@ -262,6 +263,7 @@ impl<'a> LetExpansion<'a> {
             Ast::Neg(inner, _) => Ast::neg(Box::new(self.expand_node(inner, lambdas)?)),
             Ast::Pos(inner, _) => Ast::pos(Box::new(self.expand_node(inner, lambdas)?)),
             Ast::Percent(inner, _) => Ast::percent(Box::new(self.expand_node(inner, lambdas)?)),
+            Ast::Chain(chain, _) => chain.try_map(|operand| self.expand_node(operand, lambdas))?,
             other => other.clone(),
         })
     }
@@ -302,6 +304,7 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
+            | Ast::Chain(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array(_) => {

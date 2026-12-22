@@ -409,6 +409,29 @@ fn a_name_defined_after_the_formula_still_lifts_the_call() {
     assert_eq!(shown_cells, ["1", "0", "1"]);
 }
 
+/// LARGE takes every place from the same random numbers, so its results fall.
+/// Building the list again for each place mixed different lists, and made a
+/// lookup in a computed list take a thousand times as long.
+#[test]
+fn a_computed_list_is_the_same_for_every_element() {
+    assert_results(&[
+        (
+            "=LET(x,LARGE(RANDARRAY(50),SEQUENCE(50)),AND(DROP(x,-1)>=DROP(x,1)))",
+            "TRUE",
+        ),
+        (
+            "=SUM(MATCH(SEQUENCE(2000),SORT(SEQUENCE(2000),1,-1),0))",
+            "2001000",
+        ),
+    ]);
+}
+
+/// Each element would build a million cells to show one of them.
+#[test]
+fn a_call_that_builds_too_much_for_its_elements_is_an_error() {
+    assert_results(&[("=SUM(SEQUENCE(1000000+SEQUENCE(1000)))", "#NUM!")]);
+}
+
 /// The SEQUENCE in the untaken branch builds no array. The second formula
 /// takes that branch and shows that the count sees it.
 #[test]

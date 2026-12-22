@@ -180,6 +180,11 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
             used_names(right, uses);
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => used_names(inner, uses),
+        Ast::Chain(chain, _) => {
+            for operand in chain.operands() {
+                used_names(operand, uses);
+            }
+        }
         Ast::LetSlot { expression, .. } => used_names(expression, uses),
         Ast::Lambda(definition) => used_names(&definition.body, uses),
         _ => {}
@@ -215,6 +220,7 @@ pub(super) fn is_positional(ast: &Ast) -> bool {
             is_positional(left) || is_positional(right)
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => is_positional(inner),
+        Ast::Chain(chain, _) => chain.operands().any(is_positional),
         Ast::LetSlot { expression, .. } => is_positional(expression),
         Ast::Lambda(definition) => is_positional(&definition.body),
         _ => false,

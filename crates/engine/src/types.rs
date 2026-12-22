@@ -241,6 +241,9 @@ impl ReadSet {
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.collect(inner, names, shift);
             }
+            Ast::Chain(chain, _) => chain
+                .operands()
+                .for_each(|operand| self.collect(operand, names, shift)),
             Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
         }
     }
@@ -360,6 +363,7 @@ fn ast_is_plain(ast: &Ast) -> bool {
             ast_is_plain(left) && ast_is_plain(right)
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => ast_is_plain(inner),
+        Ast::Chain(chain, _) => chain.operands().all(ast_is_plain),
         _ => false,
     }
 }

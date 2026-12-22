@@ -841,6 +841,7 @@ impl CellStore {
                 let right_value = self.eval_ast(right, sheet, pass, depth + 1);
                 operators::comparison(*op, &left_value, &right_value)
             }
+            Ast::Chain(chain, _) => self.eval_chain_family(chain, sheet, pass, depth),
             Ast::Func(
                 Func::Filter
                 | Func::Sort

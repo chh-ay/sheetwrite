@@ -217,6 +217,7 @@ fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => {

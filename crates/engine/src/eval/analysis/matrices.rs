@@ -287,6 +287,7 @@ fn literal_dimension(ast: &Ast) -> Option<Result<usize, FormulaError>> {
         | Ast::Bin(..)
         | Ast::Cmp(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => return None,
@@ -323,6 +324,7 @@ const fn number_literal(ast: &Ast) -> Option<f64> {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => None,

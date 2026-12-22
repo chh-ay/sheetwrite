@@ -161,6 +161,7 @@ fn same_across_row(ast: &Ast) -> bool {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. } => !ast.any_child(&mut |child| !same_across_row(child)),
         Ast::Num(_)
         | Ast::Str(_)

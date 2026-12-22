@@ -78,10 +78,11 @@ fn an_at_sign_takes_the_operand_after_it() {
         ("=@(A1:C3 B2:D4)", "=@(A1:C3 B2:D4)"),
         ("=@A1:C3 B2:D4", "=@(A1:C3 B2:D4)"),
         ("=[@Col]", "=[@Col]"),
+        ("=@@A1", "=@A1"),
     ] {
         assert_eq!(round_trip(source), written, "{source}");
     }
-    for source in ["=@", "=@-A1", "=A1@", "=@@A1"] {
+    for source in ["=@", "=@-A1", "=A1@"] {
         assert!(parse(source).is_err(), "{source}");
     }
 }

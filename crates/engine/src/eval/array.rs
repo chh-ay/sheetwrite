@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, OperatorChain};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -208,7 +208,12 @@ impl CellStore {
         match ast {
             // The shape is known only after evaluation; see `UNKNOWN_SIZE_PRECHARGE`.
             Ast::Func(func, ..) if is_runtime_reference(*func) => Some(Ok(UNKNOWN_SIZE_PRECHARGE)),
-            Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..)
+            Ast::Bin(..)
+            | Ast::Cmp(..)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))) =>
             {
                 Some(
@@ -449,7 +454,12 @@ impl CellStore {
             return Some(Err(FormulaError::Num));
         }
         let result = match ast {
-            Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..)
+            Ast::Bin(..)
+            | Ast::Cmp(..)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
                 self.eval_operator_array(ast, sheet, pass, depth + 1)
@@ -687,6 +697,25 @@ impl CellStore {
         }
     }
 
+    /// The largest row and column count of a chain's operands.
+    fn chain_shape(
+        &self,
+        chain: &OperatorChain,
+        formula_sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<ArrayShape> {
+        let (mut rows, mut columns) = (1, 1);
+        for operand in chain.operands() {
+            if ast_produces_array(operand, pass.shapes(self.name_scope(formula_sheet))) {
+                let shape = self.matrix_shape(operand, formula_sheet, pass)?;
+                rows = rows.max(shape.rows);
+                columns = columns.max(shape.columns);
+            }
+        }
+
+        ArrayShape::of(rows, columns)
+    }
+
     /// The shape before evaluation. A LET name reads its binding from `pass`.
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -719,6 +748,7 @@ impl CellStore {
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 return self.matrix_shape(inner, formula_sheet, pass);
             }
+            Ast::Chain(chain, _) => return self.chain_shape(chain, formula_sheet, pass),
             Ast::Func(Func::AnchorArray, arguments, _) => {
                 return self.matrix_shape(
                     &self.spill_reference(arguments, formula_sheet),
@@ -904,6 +934,7 @@ impl CellStore {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
+            | Ast::Chain(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array { .. }
@@ -1428,7 +1459,7 @@ impl ArrayResult for EvalMatrix {
     }
 
     fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
-        Self::computed(Self::new(rows, columns, values.to_vec()))
+        Self::computed(Self::copied(rows, columns, values))
     }
 }
 

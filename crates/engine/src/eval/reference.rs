@@ -141,6 +141,7 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
             contains(left) || contains(right)
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => contains(inner),
+        Ast::Chain(chain, _) => chain.operands().any(contains),
         Ast::LetSlot { expression, .. } => contains(expression),
         Ast::DefinedName(id, _) => names.formula_satisfies_family(*id, ast_contains_runtime_ref),
         Ast::Num(_)
@@ -420,6 +421,7 @@ impl CellStore {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
+            | Ast::Chain(..)
             | Ast::LetSlot { .. }
             | Ast::Num(_)
             | Ast::Str(_)
@@ -638,6 +640,7 @@ impl CellStore {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
+            | Ast::Chain(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array { .. }

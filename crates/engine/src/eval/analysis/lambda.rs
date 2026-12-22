@@ -1302,17 +1302,17 @@ impl Context<'_, '_> {
         if let Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) = expression {
             return self.written_shape(inner, depth + 1);
         }
+        if let Ast::Chain(chain, _) = expression {
+            return chain
+                .operands()
+                .map(|operand| self.written_shape(operand, depth + 1))
+                .reduce(|left, right| broadcast_extent(left?, right?))
+                .flatten();
+        }
         if let Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) = expression {
             let left_extent = self.written_shape(left, depth + 1)?;
             let right_extent = self.written_shape(right, depth + 1)?;
-            // Sizes that do not broadcast are left to the evaluation.
-            let broadcasts = |left: usize, right: usize| left == right || left == 1 || right == 1;
-            return (broadcasts(left_extent.rows, right_extent.rows)
-                && broadcasts(left_extent.columns, right_extent.columns))
-            .then(|| Extent {
-                rows: left_extent.rows.max(right_extent.rows),
-                columns: left_extent.columns.max(right_extent.columns),
-            });
+            return broadcast_extent(left_extent, right_extent);
         }
         None
     }
@@ -1330,6 +1330,17 @@ impl Context<'_, '_> {
             Ok(self.scalar(expression))
         }
     }
+}
+
+/// The size of an operator over `left` and `right`. Sizes that do not
+/// broadcast are left to the evaluation.
+fn broadcast_extent(left: Extent, right: Extent) -> Option<Extent> {
+    let broadcasts = |one: usize, other: usize| one == other || one == 1 || other == 1;
+
+    (broadcasts(left.rows, right.rows) && broadcasts(left.columns, right.columns)).then(|| Extent {
+        rows: left.rows.max(right.rows),
+        columns: left.columns.max(right.columns),
+    })
 }
 
 /// Calls `function`, a LAMBDA, with `slots`, as GROUPBY and PIVOTBY call a

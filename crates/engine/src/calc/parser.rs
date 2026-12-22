@@ -48,29 +48,41 @@ pub(crate) struct ParsedFormula {
     pub(crate) features: ParseFeatures,
 }
 
-/// Binary operator levels, loosest first. A comparison does not chain.
+/// Binary operator levels, loosest first.
 const COMPARISON: u8 = 1;
 const CONCATENATION: u8 = 2;
 const ADDITION: u8 = 3;
 const MULTIPLICATION: u8 = 4;
 const POWER: u8 = 5;
 
-#[derive(Clone, Copy)]
-enum BinaryOperator {
-    Cmp(CmpOp),
-    Op(Op),
+/// `operand` under `steps`, signs or percents, the nearest first. Up to two
+/// stay nested nodes, so `-1` and `--A1` read as such to code that looks for
+/// them; more are one [`Ast::Chain`].
+fn with_unary_steps(operand: Ast, steps: Vec<ChainStep>) -> Ast {
+    if steps.len() > 2 {
+        return Ast::chain(operand, steps.into());
+    }
+
+    steps.into_iter().fold(operand, |inner, step| match step {
+        ChainStep::Neg => Ast::neg(Box::new(inner)),
+        ChainStep::Pos => Ast::pos(Box::new(inner)),
+        ChainStep::Percent => Ast::percent(Box::new(inner)),
+        ChainStep::Binary(operator, right) => {
+            Ast::binary(operator, Box::new(inner), Box::new(right))
+        }
+    })
 }
 
 #[inline]
 const fn binary_operator(tok: &Tok<'_>) -> Option<(u8, BinaryOperator)> {
     Some(match tok {
-        Tok::Cmp(op) => (COMPARISON, BinaryOperator::Cmp(*op)),
-        Tok::Op('&') => (CONCATENATION, BinaryOperator::Op(Op::Concat)),
-        Tok::Op('+') => (ADDITION, BinaryOperator::Op(Op::Add)),
-        Tok::Op('-') => (ADDITION, BinaryOperator::Op(Op::Sub)),
-        Tok::Op('*') => (MULTIPLICATION, BinaryOperator::Op(Op::Mul)),
-        Tok::Op('/') => (MULTIPLICATION, BinaryOperator::Op(Op::Div)),
-        Tok::Op('^') => (POWER, BinaryOperator::Op(Op::Pow)),
+        Tok::Cmp(op) => (COMPARISON, BinaryOperator::Comparison(*op)),
+        Tok::Op('&') => (CONCATENATION, BinaryOperator::Arithmetic(Op::Concat)),
+        Tok::Op('+') => (ADDITION, BinaryOperator::Arithmetic(Op::Add)),
+        Tok::Op('-') => (ADDITION, BinaryOperator::Arithmetic(Op::Sub)),
+        Tok::Op('*') => (MULTIPLICATION, BinaryOperator::Arithmetic(Op::Mul)),
+        Tok::Op('/') => (MULTIPLICATION, BinaryOperator::Arithmetic(Op::Div)),
+        Tok::Op('^') => (POWER, BinaryOperator::Arithmetic(Op::Pow)),
         Tok::Num(_)
         | Tok::Str(_)
         | Tok::Ident(..)
@@ -176,8 +188,7 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// Operands joined by binary operators of level `min_level` or tighter.
-    /// Each level is left-associative; a comparison takes one right operand
-    /// and ends the expression.
+    /// Each level is left-associative.
     fn binary_at(&mut self, min_level: u8, depth: usize) -> Result<Ast, String> {
         let mut left = self.postfix_at(depth)?;
 
@@ -187,19 +198,40 @@ impl<'a> Parser<'a, '_> {
             }
 
             let _ = self.next();
-            let right = Box::new(self.binary_at(level + 1, depth)?);
-            let left_operand = Box::new(left);
-            left = match operator {
-                BinaryOperator::Cmp(op) => Ast::cmp(op, left_operand, right),
-                BinaryOperator::Op(op) => Ast::bin(op, left_operand, right),
-            };
+            let right = self.binary_at(level + 1, depth)?;
 
-            if level == COMPARISON {
-                break;
-            }
+            left = if self.operator_at_level(level).is_some() {
+                self.chain_at(left, ChainStep::Binary(operator, right), level, depth)?
+            } else {
+                Ast::binary(operator, Box::new(left), Box::new(right))
+            };
         }
 
         Ok(left)
+    }
+
+    /// The next token when it is a binary operator of exactly `level`.
+    fn operator_at_level(&mut self, level: u8) -> Option<BinaryOperator> {
+        let (next_level, operator) = self.peek().and_then(binary_operator)?;
+        (next_level == level).then_some(operator)
+    }
+
+    /// The operators of `level` that follow `first` and `step`, as one node.
+    fn chain_at(
+        &mut self,
+        first: Ast,
+        step: ChainStep,
+        level: u8,
+        depth: usize,
+    ) -> Result<Ast, String> {
+        let mut steps = vec![step];
+        while let Some(operator) = self.operator_at_level(level) {
+            let _ = self.next();
+            let operand = self.binary_at(level + 1, depth)?;
+            steps.push(ChainStep::Binary(operator, operand));
+        }
+
+        Ok(Ast::chain(first, steps.into()))
     }
 
     /// An operand and its suffixes: argument lists that call it, then `%`.
@@ -215,12 +247,14 @@ impl<'a> Parser<'a, '_> {
     }
 
     #[cold]
-    fn percent_suffix(&mut self, mut value: Ast) -> Ast {
+    fn percent_suffix(&mut self, value: Ast) -> Ast {
+        let mut steps = Vec::new();
         while matches!(self.peek(), Some(Tok::Op('%'))) {
             let _ = self.next();
-            value = Ast::percent(Box::new(value));
+            steps.push(ChainStep::Percent);
         }
-        value
+
+        with_unary_steps(value, steps)
     }
 
     /// `value` called with the argument lists after it, as in
@@ -272,20 +306,30 @@ impl<'a> Parser<'a, '_> {
     fn unary_at(&mut self, depth: usize) -> Result<Ast, String> {
         Self::guard_depth(depth)?;
 
-        if let Some(Tok::Op(peeked @ ('+' | '-'))) = self.peek() {
-            let sign = *peeked;
-            let _ = self.next();
-            let inner = Box::new(self.unary_at(depth + 1)?);
-            return Ok(if sign == '-' {
-                Ast::neg(inner)
-            } else {
-                Ast::pos(inner)
-            });
+        if matches!(self.peek(), Some(Tok::Op('+' | '-'))) {
+            return self.signed_at(depth);
         }
         if matches!(self.peek(), Some(Tok::Op('@'))) {
             return self.single_at(depth);
         }
         self.reference_at(depth)
+    }
+
+    /// The signs before an operand, and the operand.
+    fn signed_at(&mut self, depth: usize) -> Result<Ast, String> {
+        let mut signs = Vec::new();
+        while let Some(Tok::Op(sign @ ('+' | '-'))) = self.peek() {
+            signs.push(if *sign == '-' {
+                ChainStep::Neg
+            } else {
+                ChainStep::Pos
+            });
+            let _ = self.next();
+        }
+
+        let operand = self.unary_at(depth)?;
+        signs.reverse();
+        Ok(with_unary_steps(operand, signs))
     }
 
     /// A range and the ranges it intersects with. Intersection binds
@@ -365,6 +409,11 @@ impl<'a> Parser<'a, '_> {
     #[cold]
     fn single_at(&mut self, depth: usize) -> Result<Ast, String> {
         let _ = self.next();
+        // Intersecting a single value again changes nothing: `@@A1` is `@A1`.
+        while matches!(self.peek(), Some(Tok::Op('@'))) {
+            let _ = self.next();
+        }
+
         let operand = self.reference_at(depth + 1)?;
         Ok(Ast::call(Func::Single, (vec![operand]).into()))
     }
