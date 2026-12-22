@@ -34,7 +34,9 @@ use table::VOICED_MARK;
 const LEVEL_END: u8 = 0;
 /// The ends of the letters and of the six levels in front of the characters
 /// that count last.
-const LEVELS_BEFORE_LAST: usize = 7;
+const LEVELS_BEFORE_LAST: usize = 2 + FORM_LEVELS;
+/// The form, and of a kana its size, what it repeats, its script and its width.
+const FORM_LEVELS: usize = 5;
 /// An accent from here on takes three bytes.
 const LONG_ACCENT: u32 = 0xFE;
 
@@ -101,11 +103,14 @@ pub fn push_text_key(text: &str, key: &mut Vec<u8>) {
 
     let weights = Weights::of(text);
     for letter in &weights.letters {
-        let lead = lead_of(letter.first);
-        if lead <= LAST_ASCII_WEIGHT && lead & 1 == 0 {
-            key.push(lead);
+        let [lead, high, middle, low] = letter.first.to_be_bytes();
+        if lead > LAST_ASCII_WEIGHT + 1 {
+            key.extend_from_slice(&[lead, high, middle, low]);
+        } else if lead & 1 == 1 {
+            // The table lists far fewer letters than two bytes can number.
+            key.extend_from_slice(&[lead, middle, low]);
         } else {
-            key.extend_from_slice(&letter.first.to_be_bytes());
+            key.push(lead);
         }
     }
     weights.push_ties(key);
@@ -240,15 +245,28 @@ impl Weights {
     /// after the other. Weights go in one higher, so that [`LEVEL_END`] is
     /// lower. Zeros at the end of a level and of the key are left out.
     fn push_ties(&self, key: &mut Vec<u8>) {
+        let is_plain = |letter: &Letter| letter.accent == 0 && letter.has_plain_form();
+        if self.accent_in_front == 0
+            && self.last.is_empty()
+            && !self.letters.is_empty()
+            && self.letters.iter().all(is_plain)
+        {
+            return;
+        }
+
         let start = key.len();
         key.push(LEVEL_END);
         let accents = self.letters.iter().map(|letter| letter.accent);
         push_level(key, std::iter::once(self.accent_in_front).chain(accents));
-        self.push_letter_level(key, |letter| if letter.is_kana() { 0 } else { letter.form });
-        self.push_letter_level(key, |letter| letter.kana(KANA_LARGE));
-        self.push_letter_level(key, |letter| letter.repeats);
-        self.push_letter_level(key, |letter| letter.kana(KANA_HIRAGANA));
-        self.push_letter_level(key, |letter| letter.kana(KANA_WIDE));
+        if self.letters.iter().all(|letter| letter.has_plain_form()) {
+            key.extend_from_slice(&[LEVEL_END; FORM_LEVELS]);
+        } else {
+            self.push_letter_level(key, |letter| if letter.is_kana() { 0 } else { letter.form });
+            self.push_letter_level(key, |letter| letter.kana(KANA_LARGE));
+            self.push_letter_level(key, |letter| letter.repeats);
+            self.push_letter_level(key, |letter| letter.kana(KANA_HIRAGANA));
+            self.push_letter_level(key, |letter| letter.kana(KANA_WIDE));
+        }
         for last in &self.last {
             last.push(key);
         }
@@ -294,6 +312,11 @@ struct Letter {
 }
 
 impl Letter {
+    /// Whether every level from the form on is zero.
+    const fn has_plain_form(self) -> bool {
+        self.form == 0 && self.repeats == 0
+    }
+
     const fn is_kana(self) -> bool {
         self.form & KANA_FLAG != 0
     }

@@ -36,6 +36,7 @@ const PAIRS: &[Pair] = &[
     ("カア", "カー", Less),
     ("カー", "カイ", Less),
     ("佐々", "佐a", Less),
+    ("가가", "가々", Less),
     // Signs, digits, letters, emoji, Hangul, ideographs.
     (" ", "!", Less),
     (">", "0", Less),
