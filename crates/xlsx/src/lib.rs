@@ -63,6 +63,7 @@ pub use sheet::FormulaKind;
 pub use sheet::FormulaText;
 pub use sheet::PlacedBlock;
 pub use sheet::SheetReader;
+pub use tables::ColumnFormula;
 pub use tables::ColumnTotal;
 pub use tables::Table;
 pub use tables::TableColumn;

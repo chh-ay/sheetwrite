@@ -11,6 +11,9 @@ use crate::spreadsheet::{check_root, parse_error, read_text, relationship_id};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
+/// Far more than a workbook has; each takes memory even without a name.
+const SHEETS_MAX: usize = 65_536;
+
 /// Another workbook that formulas refer to, with what Excel read from it last.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinkedWorkbook {
@@ -64,9 +67,13 @@ impl LinkedWorkbook {
         loop {
             match xml.next_token()? {
                 Token::Start(tag) => match tag.local_name() {
-                    b"externalBook" => {
+                    b"externalBook" if book_address.is_none() => {
                         let found = find_address(tag, relationships).ok_or(SheetFault::Link);
                         book_address = Some(found.map_err(|fault| xml.locate(fault))?);
+                    }
+                    b"externalBook" => return Err(xml.locate(SheetFault::Link)),
+                    b"sheetName" if sheets.len() == SHEETS_MAX => {
+                        return Err(xml.locate(SheetFault::Link));
                     }
                     b"sheetName" => sheets.push(LinkedSheet {
                         name: tag
@@ -96,12 +103,16 @@ impl LinkedWorkbook {
                     b"sheetNames" | b"sheetDataSet" | b"row" | b"definedNames" => {}
                     _ => xml.skip_element()?,
                 },
-                Token::Finish => {
-                    return Ok(book_address.map(|address| Self { address, sheets }));
-                }
+                Token::Finish => break,
                 Token::End | Token::Text(_) => {}
             }
         }
+
+        if book_address.is_none() {
+            problems.report(ProblemKind::ProgramLink, None);
+        }
+
+        Ok(book_address.map(|address| Self { address, sheets }))
     }
 }
 

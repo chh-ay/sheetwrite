@@ -29,6 +29,12 @@ pub enum ProblemKind {
     Apostrophe,
     /// A name that a linked workbook defines.
     LinkedName,
+    /// A name that stands for a macro. Its formula, mostly `#REF!`, says nothing.
+    MacroName,
+    /// A link to a running program (DDE or OLE). Formulas that use it have only their saved result.
+    ProgramLink,
+    /// A total of a table column that this program doesn't know. The cell below keeps its formula.
+    UnknownTotal,
 }
 
 #[derive(Debug, Default)]

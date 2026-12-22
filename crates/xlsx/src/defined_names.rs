@@ -4,6 +4,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index};
+use crate::problem::{ProblemKind, Problems};
 use crate::spreadsheet::read_text;
 use crate::xml::reader::XmlReader;
 use crate::xml::tag::StartTag;
@@ -23,11 +24,15 @@ pub struct DefinedName {
 
 impl DefinedName {
     /// Reads the start tag; the formula follows it.
-    pub(crate) fn parse(tag: StartTag<'_>) -> Option<Self> {
+    pub(crate) fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Option<Self> {
         let flag = |name: &[u8]| {
             let value = tag.attribute(name);
             value.is_some_and(|written| parse_flag(written.bytes()))
         };
+
+        if flag(b"function") || flag(b"vbProcedure") || flag(b"xlm") {
+            problems.report(ProblemKind::MacroName, None);
+        }
 
         Some(Self {
             name: tag.attribute(b"name")?.decode().into_owned(),

@@ -6,7 +6,8 @@ use crate::address::parse_area;
 use crate::error::{PackageFault, Result, SheetFault, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
-use crate::number::parse_index;
+use crate::number::{parse_flag, parse_index};
+use crate::problem::{ProblemKind, Problems};
 use crate::spreadsheet::{is_root, read_text};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -29,9 +30,17 @@ pub struct Table {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableColumn {
     pub name: String,
-    /// The formula that new rows get, as the file spells it.
-    pub calculated: Option<String>,
+    /// The formula that new rows get.
+    pub calculated: Option<ColumnFormula>,
     pub total: Option<ColumnTotal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnFormula {
+    /// As the file spells it, without `=`.
+    pub text: String,
+    /// Whether it was entered with Ctrl+Shift+Enter.
+    pub is_array: bool,
 }
 
 /// What the totals row shows below a column.
@@ -39,8 +48,8 @@ pub struct TableColumn {
 pub enum ColumnTotal {
     Label(String),
     Function(TotalFunction),
-    /// A formula of the user's own, as the file spells it.
-    Formula(String),
+    /// A formula of the user's own.
+    Formula(ColumnFormula),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +65,11 @@ pub enum TotalFunction {
 }
 
 impl Table {
-    pub(crate) fn read(mut xml: XmlReader<impl Input>, sheet: usize) -> Result<Self> {
+    pub(crate) fn read(
+        mut xml: XmlReader<impl Input>,
+        sheet: usize,
+        problems: &mut Problems,
+    ) -> Result<Self> {
         let Token::Start(root) = xml.next_token()? else {
             return Err(xml.locate(XmlFault::Syntax));
         };
@@ -71,7 +84,7 @@ impl Table {
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"tableColumn" => {
-                    let parsed = TableColumn::parse(tag).ok_or(SheetFault::Table);
+                    let parsed = TableColumn::parse(tag, problems).ok_or(SheetFault::Table);
                     let mut column = parsed.map_err(|fault| xml.locate(fault))?;
                     column.read_formulas(&mut xml)?;
                     table.columns.push(column);
@@ -117,17 +130,35 @@ impl Table {
     }
 }
 
+impl ColumnFormula {
+    /// Reads the element whose start tag was given last, and which says `is_array`.
+    fn read(is_array: bool, xml: &mut XmlReader<impl Input>) -> Result<Self> {
+        let mut text = String::new();
+        read_text(xml, &mut text)?;
+        Ok(Self { text, is_array })
+    }
+}
+
 impl TableColumn {
-    fn parse(tag: StartTag<'_>) -> Option<Self> {
+    fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Option<Self> {
         let text = |name: &[u8]| {
             let mut decoded = tag.attribute(name)?.decode().into_owned();
             decode_escapes(&mut decoded, 0);
             Some(decoded)
         };
 
-        let function = tag
-            .attribute(b"totalsRowFunction")
-            .and_then(|word| TotalFunction::parse(word.bytes()));
+        let function = match tag.attribute(b"totalsRowFunction").map(|word| word.bytes()) {
+            // The formula of `custom` follows in an element of its own.
+            None | Some(b"none" | b"custom") => None,
+            Some(word) => {
+                let known = TotalFunction::parse(word);
+                if known.is_none() {
+                    problems.report(ProblemKind::UnknownTotal, None);
+                }
+
+                known
+            }
+        };
 
         Some(Self {
             name: text(b"name")?,
@@ -142,13 +173,10 @@ impl TableColumn {
         loop {
             match xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"calculatedColumnFormula" => {
-                    let mut formula = String::new();
-                    read_text(xml, &mut formula)?;
-                    self.calculated = Some(formula);
+                    self.calculated = Some(ColumnFormula::read(is_array(tag), xml)?);
                 }
                 Token::Start(tag) if tag.local_name() == b"totalsRowFormula" => {
-                    let mut formula = String::new();
-                    read_text(xml, &mut formula)?;
+                    let formula = ColumnFormula::read(is_array(tag), xml)?;
                     self.total = Some(ColumnTotal::Formula(formula));
                 }
                 Token::Start(_) => xml.skip_element()?,
@@ -159,8 +187,12 @@ impl TableColumn {
     }
 }
 
+fn is_array(tag: StartTag<'_>) -> bool {
+    let flag = tag.attribute(b"array");
+    flag.is_some_and(|written| parse_flag(written.bytes()))
+}
+
 impl TotalFunction {
-    /// `None` too for `custom`, whose formula follows in an element of its own.
     const fn parse(word: &[u8]) -> Option<Self> {
         Some(match word {
             b"sum" => Self::Sum,

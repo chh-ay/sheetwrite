@@ -84,8 +84,8 @@ impl<F: Read + Seek> WorkbookReader<F> {
             None => Styles::default(),
         };
 
-        let tables = read_tables(&mut package, &listed.sheets)?;
-        let mut problems = Problems::default();
+        let mut problems = listed.problems;
+        let tables = read_tables(&mut package, &listed.sheets, &listed.names, &mut problems)?;
         let mut linked_workbooks = Vec::new();
         for part in &listed.links {
             let related = package.relationships(part)?;
@@ -212,6 +212,7 @@ struct Listed {
     names: Vec<DefinedName>,
     /// The parts of the linked workbooks.
     links: Vec<String>,
+    problems: Problems,
 }
 
 impl Listed {
@@ -236,8 +237,8 @@ impl Listed {
                         listed.links.push(part.map_err(|fault| xml.locate(fault))?);
                     }
                     b"definedName" => {
-                        let parsed = DefinedName::parse(tag).ok_or(SheetFault::Name);
-                        let defined = parsed.map_err(|fault| xml.locate(fault))?;
+                        let parsed = DefinedName::parse(tag, &mut listed.problems);
+                        let defined = parsed.ok_or_else(|| xml.locate(SheetFault::Name))?;
                         names.read(defined, xml)?;
                     }
                     b"sheets" | b"externalReferences" | b"definedNames" => {}
@@ -282,12 +283,21 @@ impl Sheet {
     }
 }
 
+/// Excel opens no workbook where a table has no name of its own. It also refuses tables that
+/// overlap and names it doesn't allow; whoever puts the tables into a document checks those.
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
     sheets: &[Sheet],
+    names: &[DefinedName],
+    problems: &mut Problems,
 ) -> Result<Vec<Table>> {
     let mut tables = Vec::new();
     let mut parts = FxHashSet::default();
+    let mut used_names: FxHashSet<String> = names
+        .iter()
+        .filter(|defined| defined.sheet.is_none())
+        .map(|defined| defined.name.to_lowercase())
+        .collect();
     for (index, sheet) in sheets.iter().enumerate() {
         let Some(sheet_part) = &sheet.part else {
             continue;
@@ -302,7 +312,12 @@ fn read_tables<F: Read + Seek>(
                 return Err(Error::from(SheetFault::Table).at(part, None));
             }
 
-            tables.push(Table::read(package.xml(part)?, index)?);
+            let table = Table::read(package.xml(part)?, index, problems)?;
+            if table.name.is_empty() || !used_names.insert(table.name.to_lowercase()) {
+                return Err(Error::from(SheetFault::Table).at(part, None));
+            }
+
+            tables.push(table);
         }
     }
 

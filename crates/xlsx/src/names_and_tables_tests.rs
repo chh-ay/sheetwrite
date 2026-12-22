@@ -4,9 +4,9 @@ use sheetwrite_base::{CellError, CellPos, Col, Row};
 
 use crate::address::parse_area;
 use crate::{
-    ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedSheet, LinkedValue,
-    LinkedWorkbook, PackageWriter, ProblemKind, Result, SheetFault, Table, TableColumn, Target,
-    TotalFunction, WorkbookReader,
+    ColumnFormula, ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedSheet,
+    LinkedValue, LinkedWorkbook, PackageWriter, ProblemKind, Result, SheetFault, Table,
+    TableColumn, Target, TotalFunction, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -66,6 +66,10 @@ impl Parts<'_> {
     }
 }
 
+fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemKind> {
+    workbook.problems().map(|found| found.kind).collect()
+}
+
 fn names(list: &str) -> String {
     format!("<definedNames>{list}</definedNames>")
 }
@@ -107,6 +111,24 @@ fn reads_names() {
     );
 }
 
+#[test]
+fn reports_names_that_stand_for_macros() {
+    for attribute in ["function", "vbProcedure", "xlm"] {
+        let listed = names(&format!(
+            "<definedName name=\"Run\" {attribute}=\"1\">#REF!</definedName>"
+        ));
+        let workbook = Parts {
+            after_sheets: &listed,
+            ..Parts::default()
+        }
+        .open()
+        .unwrap();
+
+        assert_eq!(workbook.names(), [defined("Run", "#REF!")]);
+        assert_eq!(problems(&workbook), [ProblemKind::MacroName], "{attribute}");
+    }
+}
+
 /// Excel opens none of these.
 #[test]
 fn refuses_names_that_lead_nowhere() {
@@ -133,8 +155,8 @@ fn reads_a_table() {
                 <tableColumn id=\"2\" name=\"Net\" totalsRowFunction=\"countNums\"/>\
                 <tableColumn id=\"3\" name=\"Gross\" totalsRowFunction=\"custom\">\
                 <calculatedColumnFormula>Sales[[#This Row],[Net]]*2</calculatedColumnFormula>\
-                <totalsRowFormula>MAX(1,2)</totalsRowFormula></tableColumn>\
-                <tableColumn id=\"4\" name=\"Note\"/></tableColumns>",
+                <totalsRowFormula array=\"1\">MAX(1,2)</totalsRowFormula></tableColumn>\
+                <tableColumn id=\"4\" name=\"Note\" totalsRowFunction=\"median\"/></tableColumns>",
         ..Parts::default()
     }
     .open()
@@ -144,6 +166,10 @@ fn reads_a_table() {
         name: name.to_owned(),
         calculated: None,
         total,
+    };
+    let formula = |text: &str, is_array| ColumnFormula {
+        text: text.to_owned(),
+        is_array,
     };
     let table = Table {
         sheet: 0,
@@ -158,13 +184,17 @@ fn reads_a_table() {
                 Some(ColumnTotal::Function(TotalFunction::CountNumbers)),
             ),
             TableColumn {
-                calculated: Some("Sales[[#This Row],[Net]]*2".to_owned()),
-                ..column("Gross", Some(ColumnTotal::Formula("MAX(1,2)".to_owned())))
+                calculated: Some(formula("Sales[[#This Row],[Net]]*2", false)),
+                ..column(
+                    "Gross",
+                    Some(ColumnTotal::Formula(formula("MAX(1,2)", true))),
+                )
             },
             column("Note", None),
         ],
     };
     assert_eq!(workbook.tables(), [table]);
+    assert_eq!(problems(&workbook), [ProblemKind::UnknownTotal]);
 }
 
 /// Excel opens none of these.
@@ -193,6 +223,24 @@ fn refuses_tables_that_do_not_fit() {
             ErrorKind::Sheet(SheetFault::Table),
             "{table}"
         );
+    }
+}
+
+/// Excel opens none of these. Case makes no difference.
+#[test]
+fn refuses_a_table_without_a_name_of_its_own() {
+    let taken = names("<definedName name=\"RATE\">5</definedName>");
+
+    for (name, after_sheets) in [("", ""), ("Rate", taken.as_str())] {
+        let table = format!(
+            "displayName=\"{name}\" ref=\"A1:A3\"><tableColumns><tableColumn name=\"a\"/></tableColumns>"
+        );
+        let parts = Parts {
+            after_sheets,
+            table: &table,
+            ..Parts::default()
+        };
+        assert_eq!(parts.fault(), ErrorKind::Sheet(SheetFault::Table), "{name}");
     }
 }
 
@@ -239,8 +287,7 @@ fn reads_a_linked_workbook() {
     };
     assert_eq!(workbook.linked_workbooks(), [Some(linked)]);
 
-    let problems: Vec<ProblemKind> = workbook.problems().map(|found| found.kind).collect();
-    assert_eq!(problems, [ProblemKind::LinkedName]);
+    assert_eq!(problems(&workbook), [ProblemKind::LinkedName]);
 }
 
 /// Formulas count the links, so one to a running program keeps its place.
@@ -255,6 +302,7 @@ fn a_link_to_a_program_is_no_workbook() {
     .unwrap();
 
     assert_eq!(workbook.linked_workbooks(), [None]);
+    assert_eq!(problems(&workbook), [ProblemKind::ProgramLink]);
 }
 
 #[test]
@@ -266,6 +314,7 @@ fn refuses_links_that_lead_nowhere() {
              </externalBook>"
         )
     };
+    let two_books = "<externalBook r:id=\"rId1\"/><externalBook r:id=\"rId1\"/>".to_owned();
     let twice = "<externalReferences><externalReference r:id=\"rId2\"/>\
                  <externalReference r:id=\"rId2\"/></externalReferences>";
 
@@ -273,6 +322,7 @@ fn refuses_links_that_lead_nowhere() {
         (LINK_LIST, book("rId9", "")),
         (LINK_LIST, book("rId1", "<cell r=\"?\"/>")),
         (twice, book("rId1", "")),
+        (LINK_LIST, two_books),
     ] {
         let parts = Parts {
             after_sheets,

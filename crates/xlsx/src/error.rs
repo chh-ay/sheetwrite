@@ -219,7 +219,7 @@ impl SheetFault {
             Self::TooManyStyles => "the workbook has more formats than Excel allows",
             Self::Formula => "a formula is incomplete or fills an area that starts elsewhere",
             Self::Name => "a name has no formula or belongs to a sheet that doesn't exist",
-            Self::Table => "a table is incomplete, or its columns don't fit its area",
+            Self::Table => "a table is incomplete, its columns don't fit, or its name is taken",
             Self::Link => "a link to another workbook is incomplete",
         }
     }
