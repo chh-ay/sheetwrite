@@ -222,8 +222,9 @@ fn a_link_follows_its_cells() {
     }
 }
 
-/// Recorded in Excel, but for the refusals: Excel drops the merge instead, or
-/// refuses as well when a row moves out of it.
+/// Recorded in Excel: both removals, the whole cut to another sheet, and the
+/// row that moves out of a merge, which Excel refuses too. Where a row moves in
+/// or a paste or a shift hits a part, Excel drops the merge.
 #[test]
 fn a_merge_stays_whole_or_the_edit_is_refused() {
     let cases = [
@@ -249,7 +250,7 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
     }
 }
 
-/// Recorded in Excel.
+/// Recorded in Excel, but for the removed and the moved row.
 #[test]
 fn a_note_follows_its_cell() {
     let cases = [
