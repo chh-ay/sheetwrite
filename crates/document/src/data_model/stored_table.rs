@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
-
 use crate::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::ids::ObjectId;
-use crate::moved_cells::FollowsCells;
-use crate::number_format_code::NumberFormatCode;
-use crate::record::{checked_list, checked_text, choice, record, Input, Record};
+use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
+use crate::record::{checked_list, checked_text, choice, record, whole_number};
+use crate::repeats::first_repeat;
+use crate::style::FormatCode;
+use crate::tabs::Tabs;
 
 const COLUMN_COUNT_MAX: usize = 16_384;
 
@@ -30,42 +30,21 @@ record! {
         name: ColumnName = "name",
         column_type: StoredColumnType = "type",
         /// `None` is Excel's General.
-        number_format: Option<NumberFormatCode> = "numberFormat",
+        number_format: Option<FormatCode> = "numberFormat",
     }
 }
 
-/// As many as the engine can number with an `i32`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StoredRowCount(u32);
-
-impl StoredRowCount {
-    #[must_use]
-    pub fn new(count: u32) -> Option<Self> {
-        i32::try_from(count).is_ok().then_some(Self(count))
-    }
-
-    #[must_use]
-    pub const fn count(self) -> u32 {
-        self.0
-    }
-}
-
-impl Record for StoredRowCount {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let count = u32::read(input);
-        input.checked(Self::new(count), || Self(0))
-    }
-
-    fn write(&self, out: &mut String) {
-        self.0.write(out);
-    }
+whole_number! {
+    /// As many as the engine can number with an `i32`.
+    StoredRowCount(u32), 0..=0x7FFF_FFFF
 }
 
 checked_list! {
     StoredColumns of StoredColumn, up to COLUMN_COUNT_MAX, if |columns: &[StoredColumn]| {
-        let different: BTreeSet<_> = columns.iter().map(|column| &column.id).collect();
-
-        different.len() == columns.len()
+        first_repeat(columns.len(), &|one, other| {
+            columns[one].id.cmp(&columns[other].id)
+        })
+        .is_none()
     }
 }
 
@@ -82,4 +61,8 @@ record! {
     }
 }
 
-impl FollowsCells for StoredTable {}
+impl FollowsCells for StoredTable {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+}
