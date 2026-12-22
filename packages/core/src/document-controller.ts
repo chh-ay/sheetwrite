@@ -7,7 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
-import { axisResize, isResizeOperation, placedAtEnds } from "./axis-resize.js";
+import { axisChange, isSwap, placedAtEnds } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -33,7 +33,7 @@ import {
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
 import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
-import { itemsOf } from "./history-items.js";
+import { itemsOf, PeerItems, type StepItem } from "./history-items.js";
 import {
   type HistoryAction,
   type HistoryResourceStats,
@@ -44,7 +44,7 @@ import {
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey } from "./name-key.js";
-import { movedCellBounds } from "./operation-facts.js";
+import { movedBlock, movedCellBounds } from "./operation-facts.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { removedSheetRestores } from "./removed-sheet.js";
@@ -57,8 +57,8 @@ import {
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
-import { rangesIntersect } from "./store/ranges.js";
+import type { MoveCellsOperation } from "./store/move-cells.js";
+import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import {
   type GridTransactionAdmissionDecision,
@@ -355,6 +355,7 @@ export class DocumentController {
   undo(): void {
     const step = this.history.undo();
     if (!step) return;
+    if (step.givenUp) return this.report_given_up(step, "undo");
     if (step.action.length === 0) return this.report_empty_step(step, "undo");
 
     let outcome: ApplyTransactionResult | null;
@@ -388,6 +389,7 @@ export class DocumentController {
   redo(): void {
     const step = this.history.redo();
     if (!step) return;
+    if (step.givenUp) return this.report_given_up(step, "redo");
     if (step.action.length === 0) return this.report_empty_step(step, "redo");
 
     try {
@@ -397,6 +399,17 @@ export class DocumentController {
       this.history.restoreRedo();
       throw error;
     }
+  }
+
+  private report_given_up({ name }: HistoryStep, direction: "undo" | "redo"): void {
+    const [done, others] = direction === "undo" ? ["undone", "before"] : ["redone", "after"];
+    const message =
+      `"${name}" can't be ${done}, because someone else moved the same cells. ` +
+      `The changes ${others} it can't be ${done} either.`;
+
+    this.options.onMutationRejected([
+      { kind: "invalid-operation", severity: "error", operationIndex: 0, message },
+    ]);
   }
 
   private report_empty_step({ name, shortened }: HistoryStep, direction: "undo" | "redo"): void {
@@ -590,7 +603,7 @@ export class DocumentController {
             count: patch.count,
             to: patch.from,
           },
-          ...this.move_losses(patch, cells),
+          ...this.lost_formulas(patch, cells),
           // A partly moved source range does not map back exactly.
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
         ];
@@ -643,7 +656,7 @@ export class DocumentController {
             count: patch.count,
             to: patch.from,
           },
-          ...this.move_losses(patch, cells),
+          ...this.lost_formulas(patch, cells),
           // A partly moved source range does not map back exactly.
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
         ];
@@ -1115,8 +1128,11 @@ export class DocumentController {
     return [reverse, ...cells.cells(patch.range.sheet, losses)];
   }
 
-  /** A range that lost a moved row or column at its edge does not get it back from the move back. */
-  private move_losses(
+  /**
+   * Formulas that lost a reference, or a row or column at the edge of a range, and do not get it back
+   * from the move back. The store gives everything around the cells once the move has applied.
+   */
+  private lost_formulas(
     patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>,
     cells: HistoryCells,
   ): InversePart[] {
@@ -1129,65 +1145,17 @@ export class DocumentController {
     ];
   }
 
-  /** The move back, then what it cannot restore: what the block landed on, and formulas that lost a reference. */
+  /** The move back, then the cells it cannot restore: those the block landed on. */
   private inverse_move_cells(patch: MoveCellsOperation, cells: HistoryCells): InversePart[] {
-    const move = cellBlockMove(patch);
-    const { from, to } = move;
-    const blocks = move.shift ? movedCellBounds(patch) : [to, from];
-    const landed = blocks[0]!;
-    const deleted = move.shift ? shiftDeletedCells(move) : to;
-    const sheet = this.sheet_by_id(to.sheet);
-    const meets_target = (range: Range) => rangesIntersect(range, landed);
-    // A conditional format has no ID, so each sheet gets its whole list back.
-    const formats = [...new Set([from.sheet, to.sheet])].map((id): DocumentOp => ({
-      op: "setSheetMeta",
-      sheet: id,
-      patch: { conditionalFormats: cloneJsonValue(this.sheet_by_id(id)?.conditionalFormats ?? []) },
-    }));
+    const from = normalizedRange(patch.range);
+    const to = movedBlock(patch);
+
     return [
-      {
-        op: "moveCells",
-        range: to,
-        to: { sheet: from.sheet, ...from.start },
-        ...(move.shift ? { shift: true as const } : {}),
-      },
-      ...blocks.flatMap((block) => cells.range(block)),
-      ...(sheet?.notes ?? [])
-        .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
-        .map((note): DocumentOp => ({
-          op: "setNote",
-          addr: { ...note.addr },
-          text: note.text,
-          visible: note.visible === true,
-        })),
-      ...(sheet?.hyperlinks ?? [])
-        .filter((link) => meets_target(link.range))
-        .map((link): DocumentOp => ({
-          op: "setHyperlink",
-          sheet: to.sheet,
-          hyperlink: cloneCellHyperlink(link),
-        })),
-      ...(sheet?.validationRules ?? [])
-        .filter((rule) => meets_target(rule.range))
-        .map((rule): DocumentOp => ({
-          op: "setValidationRule",
-          sheet: to.sheet,
-          rule: cloneJsonValue(rule),
-        })),
-      ...formats,
-      ...(sheet?.merges ?? [])
-        .filter((merge) => {
-          const cells = {
-            sheet: to.sheet,
-            start: { row: merge.r0, col: merge.c0 },
-            end: { row: merge.r1, col: merge.c1 },
-          };
-          // The move back returns the merges that went along with the block.
-          const went_along = move.shift !== true && rangesIntersect(from, cells);
-          return deleted !== null && rangesIntersect(deleted, cells) && !went_along;
-        })
-        .map((merge): DocumentOp => ({ op: "addMerge", sheet: to.sheet, merge: { ...merge } })),
-      ...this.move_losses(patch, cells),
+      { ...patch, range: to, to: { sheet: from.sheet, ...from.start } },
+      ...movedCellBounds(patch)
+        .reverse()
+        .flatMap((block) => cells.range(block)),
+      ...this.lost_formulas(patch, cells),
     ];
   }
 
@@ -1357,7 +1325,7 @@ export class DocumentController {
   ): (() => void)[] {
     const extents = new Map<SheetId, { row: number; col: number }>();
     for (const patch of patches) {
-      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
+      const edit = axisChange(patch);
       if (!edit) continue;
 
       let extent = extents.get(edit.sheet);
@@ -1366,14 +1334,31 @@ export class DocumentController {
         extent = { row: sheet?.rowCount ?? 0, col: sheet?.columns.length ?? 0 };
         extents.set(edit.sheet, extent);
       }
-      extent[edit.axis] -= edit.delta;
+      if (!isSwap(edit)) extent[edit.axis] -= edit.delta;
     }
 
     const names = new Map(names_before);
     const moves: (() => void)[] = [];
 
+    let items: StepItem[] = [];
+    // Items that a peer wrote between two other edits go through the steps together.
+    const keep_items = (): void => {
+      if (items.length === 0) return;
+
+      const written = new PeerItems(items);
+      moves.push(() => this.history.keepPeerItems(written));
+      items = [];
+    };
+
     for (const patch of patches) {
+      const written = itemsOf(patch);
+      if (written.length > 0) {
+        items.push(...written);
+        continue;
+      }
+
       if (patch.op === "renameSheet") {
+        keep_items();
         const { sheet, name } = patch;
         const before = names.get(sheet) ?? name;
         names.set(sheet, name);
@@ -1381,22 +1366,18 @@ export class DocumentController {
         continue;
       }
 
-      const items = itemsOf(patch);
-      if (items.length > 0) {
-        moves.push(() => this.history.keepPeerItems(items));
-        continue;
-      }
-
-      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
+      const edit = axisChange(patch);
       const extent = edit && extents.get(edit.sheet);
       if (!edit || !extent) continue;
 
-      extent[edit.axis] += edit.delta;
+      keep_items();
+      if (!isSwap(edit)) extent[edit.axis] += edit.delta;
       const lines = extent[edit.axis];
       const name = names.get(edit.sheet) ?? "";
       moves.push(() => this.history.rebaseAxis(edit, lines, name));
     }
 
+    keep_items();
     return moves;
   }
 

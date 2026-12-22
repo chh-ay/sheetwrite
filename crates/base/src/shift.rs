@@ -97,11 +97,42 @@ impl LineMove {
                 ..lines
             });
         }
-        // Excel's Insert Cut Cells: as if removed and inserted again.
-        match after_remove(lines, from) {
-            Some(closed) => after_insert(closed, landing),
-            None => None,
-        }
+        let stayed = match after_remove(lines, from) {
+            Some(closed) => match after_insert(closed, landing) {
+                Some(stayed) => stayed,
+                None => return None,
+            },
+            None => return None,
+        };
+
+        // Excel's Insert Cut Cells: the range runs over the lines that stayed
+        // and what landed between them. An edge in the block goes along
+        // outwards, and inwards only when the block reached over that edge.
+        let is_up = landing.first < from.first;
+        let before = if is_up {
+            landing.first
+        } else {
+            landing.last + 1
+        };
+        let lands_inside = lines.first < before && before <= lines.last;
+        let first_goes =
+            from.contains(lines.first) && (is_up || (from.first < lines.first && lands_inside));
+        let last_goes =
+            from.contains(lines.last) && (!is_up || (from.last > lines.last && lands_inside));
+
+        Some(Lines {
+            first: if first_goes {
+                lines.first - from.first + landing.first
+            } else {
+                stayed.first
+            },
+            last: if last_goes {
+                lines.last - from.first + landing.first
+            } else {
+                stayed.last
+            },
+            ..lines
+        })
     }
 
     /// The places that `lines` have after the move, from first to last.

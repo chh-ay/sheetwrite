@@ -12,7 +12,16 @@ import {
 } from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend as backend, xlsxAddon } from "../src/index.js";
-import { book, columns, partNames, partText, range, sheet, sheetAt } from "./workbook-fixtures.js";
+import {
+  book,
+  columns,
+  fixture,
+  partNames,
+  partText,
+  range,
+  sheet,
+  sheetAt,
+} from "./workbook-fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [xlsxAddon()] });
@@ -27,6 +36,9 @@ const CHART: ChartDefinition = {
   pivot: "by-region",
   pivotValues: [0],
 };
+
+/** The same chart with every value field. */
+const { pivotValues: _, ...ALL_VALUES } = CHART;
 
 /** What core resolves for the chart: the pivot's leaf items, without its total. */
 const VIEW: ChartView = {
@@ -47,9 +59,23 @@ const VIEW: ChartView = {
 };
 
 /** Workbooks saved by Excel 16.0.20625: PivotTable P1 on sheet Pivot, its PivotChart on sheet Charts. */
-async function excel_file(name: string): Promise<Uint8Array> {
-  const url = new URL(`./fixtures/excel-pivot-chart-${name}.xlsx`, import.meta.url);
-  return new Uint8Array(await Bun.file(url).arrayBuffer());
+const excel_file = (name: string) => fixture(`excel-pivot-chart-${name}.xlsx`);
+
+/** The row and column items of the workbook's PivotTable. */
+function item_lists(bytes: Uint8Array) {
+  const table = partNames(bytes).find((part) => /pivotTables\/[^/]+\.xml$/u.test(part)) ?? "";
+  return partText(bytes, table).match(/<(rowItems|colItems) .*?<\/\1>/gsu);
+}
+
+/** The numbers of each series of the workbook's chart, as the file caches them; none without a chart. */
+function charted_values(bytes: Uint8Array): number[][] {
+  const chart = partNames(bytes).find((part) => /charts\/[^/]*chart[^/]*\d\.xml$/u.test(part));
+  if (chart === undefined) return [];
+
+  return (partText(bytes, chart).match(/<c:ser>.*?<\/c:ser>/gsu) ?? []).map((series) => {
+    const values = /<c:val>.*<\/c:val>/su.exec(series)?.[0] ?? "";
+    return [...values.matchAll(/<c:v>(.*?)<\/c:v>/gu)].map(([, value]) => Number(value));
+  });
 }
 
 /** The one chart of sheet Charts, and the pivot of sheet Pivot. */
@@ -126,17 +152,39 @@ it.each(["colors-1-start", "combo-1-start", "values-1-start"])(
   "lists the rows and columns of the PivotTable in %s as Excel saved them",
   async (name) => {
     const original = await excel_file(name);
-    const lists_of = (bytes: Uint8Array) => {
-      const table = partNames(bytes).find((part) => /pivotTables\/[^/]+\.xml$/u.test(part)) ?? "";
-      return partText(bytes, table).match(/<(rowItems|colItems) .*?<\/\1>/gu);
-    };
-
     // Excel's refresh drops the chart's series formats without these lists.
     const exported = await toXlsxWorkbook(await fromXlsxWorkbook(original));
-    expect(lists_of(exported)).toHaveLength(2);
-    expect(lists_of(exported)).toEqual(lists_of(original));
+    expect(item_lists(exported)).toHaveLength(2);
+    expect(item_lists(exported)).toEqual(item_lists(original));
   },
 );
+
+// Pivots of Sum and Count of Sales in which one item above Σ Values is collapsed.
+it.each([
+  "tabular",
+  "blank-lines",
+  "values-between",
+  "on-columns",
+  "columns-values-between",
+  "three-row-fields",
+])("keeps the values of a collapsed item as Excel does: %s", async (name) => {
+  const original = await fixture(`excel-pivot-collapsed-${name}.xlsx`);
+  const imported = await fromXlsxWorkbook(original);
+  const sheets = imported.sheets.map((owner) => {
+    const pivot = owner.pivots?.[0];
+    // Only a charted pivot lists its items; the recorded ones without a chart get one.
+    if (pivot === undefined || owner.charts?.length) return owner;
+    const anchor = { ...CHART.anchor, row: 0, col: 0 };
+    return { ...owner, charts: [{ ...ALL_VALUES, anchor, pivot: pivot.id }] };
+  });
+  const exported = await toXlsxWorkbook({ ...imported, sheets });
+
+  expect(item_lists(exported)).toHaveLength(2);
+  expect(item_lists(exported)).toEqual(item_lists(original));
+  if (charted_values(original).length > 0) {
+    expect(charted_values(exported)).toEqual(charted_values(original));
+  }
+});
 
 it("ties each series format to its item in the PivotTable, which Excel's refresh reads", async () => {
   const bytes = await toXlsxWorkbook(await fromXlsxWorkbook(await excel_file("colors-1-start")));
@@ -230,8 +278,6 @@ const CITY_ROWS = [
 ];
 const SALES: PivotDefinition["values"][number] = { field: 3, aggregation: "SUM" };
 const UNITS: PivotDefinition["values"][number] = { field: 4, aggregation: "SUM" };
-
-const { pivotValues: _, ...ALL_VALUES } = CHART;
 
 const LAYOUTS: {
   layout: string;

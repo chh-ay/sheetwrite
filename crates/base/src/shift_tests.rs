@@ -232,29 +232,44 @@ fn an_area_goes_where_its_cells_go() {
     });
 }
 
-/// Excel's Insert Cut Cells: an area inside the moved lines goes along, any
-/// other changes as if they were removed and inserted again.
-fn after_move(moved: LineMove, area: Area) -> Option<Area> {
-    let lines = moved.from();
-    if lines.covers(area.lines(lines.axis())) {
-        let shift = Shift::Lines(LineShift::Move(moved));
-        return bounds(cells(area).filter_map(|at| cell_after(shift, at)));
-    }
-    let removal = Shift::Lines(LineShift::Remove(lines));
-    let closed = place(removal.carry(area), area)?;
-    let insertion = Shift::Lines(LineShift::Insert(moved.landing()));
-    place(insertion.carry(closed), closed)
+/// A range as `A3:A6`, in rows counted from 0.
+fn rows_of(text: &str) -> Lines {
+    let row = |part: &str| part.trim_start_matches('A').parse::<u32>().unwrap() - 1;
+    let (first, last) = text.split_once(':').unwrap();
+    Lines::between(Axis::Row, row(first), row(last)).unwrap()
 }
 
+/// 216 moves of rows in Excel 16 and what 15 ranges read afterwards.
 #[test]
-fn moved_lines_change_a_span_as_a_removal_and_an_insertion() {
-    for moved in moves() {
-        let shift = Shift::Lines(LineShift::Move(moved));
-        for area in areas(SIZE) {
-            let after = place(shift.carry(area), area);
-            assert_eq!(after, after_move(moved, area), "{shift:?} {area:?}");
+fn ranges_follow_moved_rows_as_excel_recorded() {
+    let recorded = include_str!("../../../test/conformance/moved-row-ranges.txt");
+    let mut table = recorded.lines().filter(|line| !line.starts_with('#'));
+    let ranges: Vec<_> = table.next().unwrap().split(' ').skip(2).collect();
+    let mut checked = 0;
+
+    for line in table {
+        let mut fields = line.split(' ');
+        let block = rows_of(fields.next().unwrap());
+        let before = fields.next().unwrap().parse::<u32>().unwrap() - 1;
+        let to = if before > block.first() {
+            before - block.count()
+        } else {
+            before
+        };
+        for axis in [Axis::Row, Axis::Column] {
+            let on_axis = |rows: Lines| Lines::between(axis, rows.first(), rows.last()).unwrap();
+            let shift = LineShift::Move(LineMove::new(on_axis(block), to).unwrap());
+            for (range, after) in ranges.iter().zip(fields.clone()) {
+                assert_eq!(
+                    shift.carry(on_axis(rows_of(range))),
+                    Some(on_axis(rows_of(after))),
+                    "{range} when {line}"
+                );
+                checked += 1;
+            }
         }
     }
+    assert_eq!(checked, 2 * 216 * 15);
 }
 
 fn place(carried: Carried, before: Area) -> Option<Area> {
@@ -369,8 +384,23 @@ fn lines_at_the_end_of_the_sheet_go_where_the_sheet_puts_them() {
         .filter(|lines| !lines.is_whole_sheet())
         .collect();
 
+    // Whether an edge goes along with a moved block is in Excel's recording,
+    // see `ranges_follow_moved_rows_as_excel_recorded`; the list can't tell.
+    let takes_an_edge = |edit: LineShift, lines: Lines| {
+        let LineShift::Move(moved) = edit else {
+            return false;
+        };
+        let block = moved.from().first()..=moved.from().last();
+        !moved.from().covers(lines)
+            && (block.contains(&lines.first())
+                || (block.contains(&lines.last()) && lines.last() != end))
+    };
+
     for edit in edits {
         for &lines in &areas {
+            if takes_an_edge(edit, lines) {
+                continue;
+            }
             let expected = after_on_whole_sheet(edit, lines);
             assert_eq!(edit.carry(lines), expected, "{edit:?} {lines:?}");
         }

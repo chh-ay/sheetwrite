@@ -63,16 +63,16 @@ pub use value::PivotValues;
 
 use sheetwrite_base::{Area, CellPos, Col};
 
-use crate::change::SheetArea;
 use crate::chosen::Chosen;
 use crate::column_id::is_a_name;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_list, checked_text, one_of, record};
+use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::tabs::Tabs;
 
-const AXIS_FIELD_COUNT_MAX: usize = 256;
+pub(crate) const AXIS_FIELD_COUNT_MAX: usize = 256;
 
 checked_text! {
     /// Any text: the name of a column can hold a line break.

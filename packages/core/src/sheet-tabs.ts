@@ -1225,7 +1225,9 @@ export class SheetTabs {
     const strip_rect = tabstrip.getBoundingClientRect();
     const tab_rect = active_tab.getBoundingClientRect();
     const width = options.getBoundingClientRect().width;
-    options.style.left = `${tab_rect.right - strip_rect.left - width}px`;
+    const is_right_to_left = getComputedStyle(active_tab).direction === "rtl";
+    const left = is_right_to_left ? tab_rect.left : tab_rect.right - width;
+    options.style.left = `${left - strip_rect.left}px`;
     options.style.top = `${tab_rect.top - strip_rect.top}px`;
     options.style.height = `${tab_rect.height}px`;
   }

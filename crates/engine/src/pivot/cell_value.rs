@@ -312,7 +312,9 @@ impl PivotCache {
                 .map_or(Value::Blank, |slot| Value::text(self.value_caption(slot))),
             Level::Field(depth) => {
                 let axis = self.axis(on_rows);
-                let group = axis.ancestor(line.group, depth);
+                let Some(group) = axis.item_at(line.group, depth) else {
+                    return Value::Blank;
+                };
                 let fields = if on_rows {
                     &self.definition.rows
                 } else {

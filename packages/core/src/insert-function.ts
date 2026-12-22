@@ -32,8 +32,16 @@ interface Draft extends TextAndCaret {
 /** The grids whose command is loading its code or asks for a function; a second run waits for none. */
 const RUNNING = new WeakSet<Grid>();
 
+/** An open Function Arguments, and the call it shows: its cell, and where its name starts in the formula. */
+interface Session {
+  readonly before: Before;
+  readonly cell: CellAddress;
+  readonly from: number;
+  readonly name: string;
+}
+
 /** The Function Arguments open on each grid. */
-const OPEN = new WeakMap<Grid, { readonly before: Before }>();
+const OPEN = new WeakMap<Grid, Session>();
 
 /**
  * The open edit, or a new one on the active cell: its formula with the caret
@@ -75,7 +83,12 @@ function open_arguments(
   // In place of an open panel, this one goes on with its edit, and Cancel
   // takes back what both did.
   const replaced = OPEN.get(grid);
-  const session = { before: replaced === undefined ? draft.before : replaced.before };
+  const session: Session = {
+    before: replaced === undefined ? draft.before : replaced.before,
+    cell,
+    from: formula.from,
+    name: fn.name,
+  };
   OPEN.set(grid, session);
 
   const on_close = (cancelled: boolean): void => {
@@ -135,6 +148,10 @@ async function run(grid: Grid, cell: CellAddress): Promise<void> {
   const analysis = analyzeFormula(text, caret, functions);
   if (analysis.call?.function !== undefined) {
     const { from, function: fn } = analysis.call;
+    // The open panel knows which commas it added itself; a new one would take them for the user's.
+    const open = OPEN.get(grid);
+    if (open?.from === from && open.name === fn.name && is_same_cell(open.cell, cell)) return;
+
     open_arguments(panels, grid, channel, cell, fn, { text, from }, draft);
     return;
   }

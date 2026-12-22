@@ -1,0 +1,239 @@
+use std::borrow::Cow;
+
+use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+
+use crate::cell_block::{BlockSize, CellBlock};
+use crate::edits::apply::Permissions;
+use crate::edits::cell_input::CellInput;
+use crate::formula::{Formula, FormulaReferences};
+use crate::ids::{ObjectId, SheetId};
+use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
+use crate::validation_rule::ValidationRule;
+
+/// One step of a planned list of edits. They go in order: a later one may write
+/// a cell again.
+#[derive(Clone, Debug)]
+pub enum CellStep {
+    /// The block has the size of the area.
+    Write {
+        area: SheetArea,
+        block: Box<CellBlock>,
+    },
+    /// Empties the cells and keeps their styles.
+    Clear(SheetArea),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditedSheet {
+    pub sheet_id: SheetId,
+    /// As its tab shows it.
+    pub name: String,
+    pub size: BlockSize,
+}
+
+/// Calculated cells that an edit can't change one by one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CalculatedCells {
+    Pivot {
+        id: ObjectId,
+        area: Area,
+    },
+    /// What a formula spills into these cells, its own cell included.
+    Spill {
+        area: Area,
+    },
+}
+
+/// What the store can't take in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoRoom {
+    /// A sheet that loads from a data source keeps this many changed cells
+    /// until they are saved.
+    UnsavedCells {
+        count_max: usize,
+    },
+    /// The workbook holds as many formulas as it can.
+    Formulas,
+    Memory,
+}
+
+/// What the lock of a protected range says about a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockState {
+    /// The formula gives FALSE, 0 or nothing.
+    Open,
+    /// It gives TRUE or another number.
+    Locked,
+    /// It gives a text, which says neither.
+    Text,
+    Error(CellError),
+    /// It reads a cell that isn't loaded from the data source.
+    NotLoaded,
+}
+
+/// A cell and the value that an edit writes to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TriedCell<'v> {
+    pub at: CellPos,
+    pub value: CellInput<'v>,
+}
+
+/// The result of a formula in a validation rule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RuleValue {
+    Number(f64),
+    True,
+    False,
+    /// A text, an error or nothing.
+    Other,
+    NotLoaded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleAnswer {
+    Passes,
+    Fails,
+    /// It depends on a cell that isn't loaded from the data source.
+    NotLoaded,
+}
+
+/// Whether an edit goes into the list of what the user can undo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndoList {
+    Added,
+    /// The edit used a permission that the user doesn't have, so the user couldn't
+    /// undo it.
+    LeftOut,
+}
+
+/// What planning asks of a workbook. It changes nothing.
+pub trait EditedWorkbook {
+    fn local_revision(&self) -> u32;
+
+    /// By the name as someone typed it, in capital or small letters.
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+
+    fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange>;
+
+    /// Those of the person or the program that uses the workbook.
+    fn permissions(&self) -> &Permissions;
+
+    fn formula_references(&self) -> &dyn FormulaReferences;
+
+    /// Whether the references in the formula are all that it reads, and nothing else
+    /// in it depends on the cell it is in. `false` for a name, a table, several
+    /// sheets, another workbook, a formula that can't be read, and functions such
+    /// as `INDIRECT`, `OFFSET`, `ROW` and `COLUMN`. When in doubt, it is `false`:
+    /// a lock then closes all cells of its range. So answer from a list of the
+    /// functions that are safe, and a new one is `false` until someone adds it.
+    fn names_all_it_reads(&self, formula: &Formula) -> bool;
+
+    /// Whether the formula says the same for all cells of a row. `false` is right
+    /// for any formula, and slower.
+    fn is_same_across_row(&self, formula: &Formula) -> bool;
+
+    /// What the formula of a lock, written for `written_at`, says about each cell
+    /// of the area, down each column and then from left to right.
+    fn lock_states(
+        &self,
+        sheet_id: &SheetId,
+        lock: &Formula,
+        written_at: CellPos,
+        area: Area,
+    ) -> Vec<LockState>;
+
+    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule>;
+
+    /// What the formula of a rule, written for `written_at`, gives in each of the
+    /// cells, as if that cell already held its new value.
+    fn rule_values(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue>;
+
+    /// Whether each new value is in the list that `source` names, a range or a name.
+    /// Values compare as texts without regard to case, and a source that names no
+    /// cells has none.
+    fn list_answers(
+        &self,
+        sheet_id: &SheetId,
+        source: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer>;
+
+    /// Cells of the areas that writing to them, or clearing them, may not change.
+    /// All areas of a clear come together: with its formula, a spill can go.
+    fn fixed_cells(
+        &self,
+        sheet_id: &SheetId,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Option<CalculatedCells>;
+
+    /// The first cells of the area that aren't loaded from the data source.
+    fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area>;
+
+    /// Whether the cells hold exactly this. A cell that isn't loaded holds
+    /// nothing we know, so the answer is `false`.
+    fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool;
+
+    /// As [`Self::holds`], for blank cells.
+    fn is_blank(&self, area: &SheetArea) -> bool;
+
+    /// The formula in cell `at` that says what `text` says in `written_at`.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with a formula that can't be read, as a sentence.
+    fn formula_at<'t>(
+        &self,
+        sheet_id: &SheetId,
+        text: &'t str,
+        written_at: CellPos,
+        at: CellPos,
+    ) -> Result<Cow<'t, str>, String>;
+
+    /// Asked once for all steps, because together they can need more room than
+    /// there is.
+    ///
+    /// # Errors
+    ///
+    /// What there is no room for.
+    fn check_room(&self, steps: &[CellStep]) -> Result<(), NoRoom>;
+}
+
+pub trait EditableWorkbook: EditedWorkbook {
+    /// Makes all steps with one new revision, and as one entry of the undo list if
+    /// they go there.
+    ///
+    /// # Errors
+    ///
+    /// Memory can end although there was room. Then nothing has changed.
+    fn apply(&mut self, steps: Vec<CellStep>, undo_list: UndoList) -> Result<(), NoRoom>;
+}
+
+impl CellStep {
+    #[must_use]
+    pub const fn area(&self) -> &SheetArea {
+        match self {
+            Self::Write { area, .. } | Self::Clear(area) => area,
+        }
+    }
+}
+
+/// `None` when it goes past Excel's last row or column.
+pub(super) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {
+    let last_row = first.row.index().checked_add(size.rows.get() - 1)?;
+    let last_column = first.col.index().checked_add(size.columns.get() - 1)?;
+    let last = CellPos {
+        row: Row::new(last_row)?,
+        col: Col::new(last_column)?,
+    };
+
+    Some(Area::new(first, last))
+}

@@ -281,6 +281,8 @@ impl PivotCache {
             return path;
         }
         match layout.col_levels.get(usize::from(level)) {
+            Some(Level::Field(depth)) if self.axis(false).item_at(line.group, *depth).is_none() => {
+            }
             Some(Level::Field(depth)) => {
                 path.area = CellArea::ColumnLabel;
                 path.field = Some((false, *depth));
@@ -358,6 +360,7 @@ impl PivotCache {
             return path;
         };
         match layout.row_levels.get(usize::from(level)) {
+            Some(Level::Field(depth)) if self.axis(true).item_at(line.group, *depth).is_none() => {}
             Some(Level::Field(depth)) => {
                 path.area = CellArea::RowLabel;
                 path.field = Some((true, *depth));
@@ -525,7 +528,9 @@ impl PivotCache {
             let Some(&field) = fields.get(usize_from_u32(*depth) - 1) else {
                 continue;
             };
-            let group = axis.ancestor(line.group, *depth);
+            let Some(group) = axis.item_at(line.group, *depth) else {
+                continue;
+            };
             let Some(entry) = axis.groups.get(usize_from_u32(group)) else {
                 continue;
             };

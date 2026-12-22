@@ -4,7 +4,7 @@ use sheetwrite_base::{
 
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
-use crate::change::{RowOrder, SheetArea};
+use crate::formula::a1_text::A1Text;
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
@@ -17,8 +17,10 @@ use crate::object::{DocumentObject, ObjectType};
 use crate::protected_range::ProtectedRange;
 use crate::record::{from_json, to_json};
 use crate::rules;
+use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::short_text::ShortText;
+use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
 impl Document {
@@ -75,6 +77,7 @@ fn range(name: &str, label: &str, areas: Vec<Area>) -> DocumentObject {
         areas: Areas::new(areas).unwrap(),
         label: ShortText::new(label),
         permission: None,
+        locked_when: None,
     })
 }
 
@@ -347,7 +350,7 @@ fn notes_on_neighbouring_rows_all_move_when_a_row_is_inserted() {
     let shift = Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 1, 1).unwrap()));
     let sheet_id = SheetId::new("s1").unwrap();
     document
-        .move_cells(&MovedCells::on_sheet(&sheet_id, shift))
+        .move_cells(&MovedCells::on_sheet(&sheet_id, shift), &A1Text)
         .unwrap();
 
     let expected: Vec<_> = [0, 2, 3, 4, 5]
@@ -372,7 +375,10 @@ fn a_refused_move_leaves_every_object_where_it_was() {
         Lines::new(Axis::Column, 3, 1).unwrap(),
     );
     let sheet_id = SheetId::new("s1").unwrap();
-    let refusal = document.move_cells(&MovedCells::on_sheet(&sheet_id, Shift::Part(part.unwrap())));
+    let refusal = document.move_cells(
+        &MovedCells::on_sheet(&sheet_id, Shift::Part(part.unwrap())),
+        &A1Text,
+    );
 
     let torn = key(&sheet, ObjectType::Merge, "m1");
     assert_eq!(refusal, Err(ObjectRefusal::TearsMerge(torn)));
@@ -393,7 +399,7 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     let (source_id, target_id) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
     let cut = Cut::new(area((2, 2), (3, 3)), cell(8, 5)).unwrap();
     let there = MovedCells::cut(&source_id, &target_id, cut);
-    let moved = document.move_cells(&there).unwrap();
+    let moved = document.move_cells(&there, &A1Text).unwrap();
 
     let ranges = |document: &Document, scope: &ObjectScope| {
         listed(document, scope, ObjectType::ProtectedRange)
@@ -403,16 +409,16 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     assert_eq!(ranges(&document, &sheet), [rest]);
     assert_eq!(ranges(&document, &other), [resident.clone(), part]);
 
-    document.move_cells(&there.reversed()).unwrap();
+    document.move_cells(&there.reversed(), &A1Text).unwrap();
     document.change(moved.not_restored_by_moving_back).unwrap();
     assert_eq!(ranges(&document, &sheet), [whole]);
     assert_eq!(ranges(&document, &other), [resident]);
 }
 
-pub(super) struct Random(pub(super) u64);
+pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
-    pub(super) fn below(&mut self, limit: u32) -> u32 {
+    pub(crate) fn below(&mut self, limit: u32) -> u32 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut mixed = self.0;
         mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -560,7 +566,7 @@ fn undoing_a_move_restores_every_object() {
             _ => MovedCells::on_sheet(&sheet, random.shift()),
         };
 
-        let Ok(outcome) = document.move_cells(&moved) else {
+        let Ok(outcome) = document.move_cells(&moved, &A1Text) else {
             assert_eq!(all(&document), before, "round {round}: {moved:?}");
             refused_count += 1;
             continue;
@@ -578,7 +584,7 @@ fn undoing_a_move_restores_every_object() {
             .all(|(_, object)| areas_are_valid(object)));
         kept_count += u32::from(!outcome.not_restored_by_moving_back.objects.is_empty());
 
-        document.move_cells(&moved.reversed()).unwrap();
+        document.move_cells(&moved.reversed(), &A1Text).unwrap();
         document
             .change(outcome.not_restored_by_moving_back)
             .unwrap();

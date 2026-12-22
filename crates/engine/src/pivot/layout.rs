@@ -420,18 +420,25 @@ impl AxisWalk<'_> {
     fn walk(&mut self, group: u32, slot: u16, level: usize) {
         let options = self.level_options(level);
         let last = level + 1 == self.levels.len();
-        // Subtotals and blank lines belong to items with inner fields:
-        // Excel's innermost field has neither, wherever Σ Values is.
+        // Subtotals belong to items with inner fields: Excel's innermost
+        // field has none, wherever Σ Values is. A blank line also follows its
+        // items when Σ Values is below them.
         let field_below = self.levels[level + 1..]
             .iter()
             .any(|inner| matches!(inner, Level::Field(_)));
         let at = u16_from_usize(level);
-        if last || self.collapses(group, level) {
+        let values_below = self.values_level().filter(|&values| values > level);
+        if last {
             self.push(group, slot, at, LineKind::Item);
+        } else if self.collapses(group, level) {
+            match values_below {
+                Some(values) => self.push_collapsed_values(group, level, values),
+                None => self.push(group, slot, at, LineKind::Item),
+            }
         } else {
             // A line holds one value per value column, so an item above
             // Σ Values on its own axis shows its subtotals after its lines.
-            let above_values = self.values_level().is_some_and(|values| values > level);
+            let above_values = values_below.is_some();
             let subtotal = options.subtotal && field_below;
             let own_line = options.form != Form::Tabular;
             let total_on_top = subtotal && options.subtotal_top && own_line && !above_values;
@@ -450,7 +457,7 @@ impl AxisWalk<'_> {
                 self.push_totals(group, slot, at, above_values);
             }
         }
-        if options.blank_after && field_below {
+        if options.blank_after && !last {
             self.push(group, slot, at, LineKind::Blank);
         }
     }
@@ -463,6 +470,22 @@ impl AxisWalk<'_> {
             }
         } else {
             self.push(group, slot, level, LineKind::Total);
+        }
+    }
+
+    /// A collapsed item above Σ Values, at level `values`: its own line as its
+    /// form has it, then one line per value field, because a line holds one
+    /// value per value column (verified in Excel 16.0.20625).
+    fn push_collapsed_values(&mut self, group: u32, level: usize, values: usize) {
+        let at = u16_from_usize(level);
+        if self.level_options(level).form == Form::Tabular {
+            self.carry = self.carry.min(at);
+        } else {
+            self.push(group, NO_SLOT, at, LineKind::Label);
+        }
+
+        for value in 0..self.values {
+            self.push(group, value, u16_from_usize(values), LineKind::Item);
         }
     }
 

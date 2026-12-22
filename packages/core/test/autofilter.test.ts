@@ -186,6 +186,212 @@ describe("AutoFilter", () => {
     expect(shown(store)).not.toContain("banana");
   });
 
+  it("keeps the shown rows through row edits and their undo, as Excel does", () => {
+    const { grid, store } = mount();
+    grid.setAutoFilter(RANGE);
+    grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 5 });
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "s1", row: 4, col: 1 }, value: { kind: "literal", value: 1 } },
+      ],
+    });
+
+    // Banana no longer matches, but only Reapply may hide it. A new row shows.
+    grid.insertRows(4);
+    const with_new_row = ["Title", "Item", "Apricot", null, "banana", "grape", "Total"];
+    expect(shown(store)).toEqual(with_new_row);
+
+    // The changed row itself comes back visible, as in Excel.
+    grid.removeRows(5);
+    grid.undo();
+    expect(shown(store)).toEqual(with_new_row);
+
+    // Of apple and Apricot, undo brings back only the one that was shown.
+    grid.removeRows(2, 2);
+    expect(shown(store)).toEqual(["Title", "Item", null, "banana", "grape", "Total"]);
+    grid.undo();
+    expect(shown(store)).toEqual(with_new_row);
+
+    store.hideRows("s1", [3]);
+    expect(shown(store)).toEqual(["Title", "Item", null, "banana", "grape", "Total"]);
+    store.showRows("s1", [3]);
+    expect(shown(store)).toEqual(with_new_row);
+
+    // Rows that a sheet grows by at its end go through a path of their own.
+    grid.applyTransaction({
+      patches: [{ op: "addRows", sheet: "s1", at: 9, count: 2, atEnd: true }],
+    });
+    expect(shown(store)).toEqual([...with_new_row, null, null]);
+    grid.undo();
+    expect(shown(store)).toEqual(with_new_row);
+
+    grid.reapplyFilter();
+    expect(shown(store)).toEqual(["Title", "Item", "Apricot", "grape", "Total"]);
+  });
+
+  it("keeps the shown rows through column edits and their undo", () => {
+    const { grid, store } = mount(snapshot(ROWS.map((row) => [...row, null])));
+    grid.setAutoFilter({ ...RANGE, end: { row: 6, col: 2 } });
+    grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 5 });
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "s1", row: 4, col: 1 }, value: { kind: "literal", value: 1 } },
+      ],
+    });
+    const before = ["Title", "Item", "Apricot", "banana", "grape", "Total"];
+
+    // A column that isn't filtered.
+    grid.removeColumns(2);
+    expect(shown(store)).toEqual(before);
+    grid.undo();
+    expect(shown(store)).toEqual(before);
+
+    // The filter moves with its column before a row goes and comes back.
+    grid.insertColumns(1);
+    grid.removeRows(6);
+    grid.undo();
+    expect(shown(store)).toEqual(before);
+    grid.undo();
+    expect(shown(store)).toEqual(before);
+  });
+
+  it("keeps the order of a sorted view through row edits and their undo", () => {
+    const { grid, store } = mount(
+      snapshot([
+        ["one", 1],
+        ["four", 4],
+        ["three", 3],
+        ["two", 2],
+      ]),
+    );
+    grid.setViewSort([{ col: 1, ascending: false }]);
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "s1", row: 2, col: 1 }, value: { kind: "literal", value: 9 } },
+      ],
+    });
+    expect(shown(store)).toEqual(["four", "three", "two", "one"]);
+
+    // A new row shows directly above the one it was inserted before.
+    grid.insertRows(3);
+    expect(shown(store)).toEqual(["four", "three", null, "two", "one"]);
+
+    grid.removeRows(0);
+    expect(shown(store)).toEqual(["four", "three", null, "two"]);
+    grid.undo();
+    expect(shown(store)).toEqual(["four", "three", null, "two", "one"]);
+
+    // Now "three" has the highest value, but undo puts it back in its place.
+    grid.removeRows(2);
+    grid.undo();
+    expect(shown(store)).toEqual(["four", "three", null, "two", "one"]);
+
+    // The same keys again sort by the values as they are now.
+    grid.setViewSort([{ col: 1, ascending: false }]);
+    expect(shown(store)).toEqual(["three", "four", "two", "one", null]);
+  });
+
+  it("sorts and filters a restored row again after someone else's edit", () => {
+    const { grid, store } = mount(
+      snapshot([
+        ["four", 4],
+        ["two and a half", null],
+        ["three", 3],
+        ["two", 2],
+      ]),
+    );
+    const remote_row = () =>
+      grid.applyRemoteOperations([{ op: "addRows", sheet: "s1", at: 0, count: 1 }]);
+    grid.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "s1", row: 1, col: 1 },
+          value: { kind: "formula", src: "=B1-1.5" },
+        },
+      ],
+    });
+
+    grid.setViewSort([{ col: 1, ascending: false }]);
+    grid.removeRows(1);
+    remote_row();
+    grid.undo();
+    expect(shown(store)).toEqual([null, "four", "three", "two and a half", "two"]);
+
+    grid.setViewSort([]);
+    grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 2.2 });
+    grid.removeRows(2);
+    remote_row();
+    grid.undo();
+    expect(shown(store)).toEqual([null, "four", "two and a half", "three"]);
+  });
+
+  describe("undo of a removed row after someone else's row edit", () => {
+    const over_five = (rows: (readonly CellScalar[])[]) => {
+      const { grid, store } = mount(snapshot(rows));
+      grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 5 });
+
+      return { grid, store };
+    };
+
+    it("shows a row that matches, though they removed a hidden one at the same place", () => {
+      const { grid, store } = over_five([
+        ["low", 1],
+        ["mine", 11],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(1);
+      grid.applyRemoteOperations([{ op: "removeRows", sheet: "s1", at: 0, count: 1 }]);
+      grid.undo();
+      expect(shown(store)).toEqual(["mine", "high"]);
+    });
+
+    it("hides a row that doesn't match, though they removed a shown one at the same place", () => {
+      const { grid, store } = over_five([
+        ["mine", 1],
+        ["theirs", 11],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(0);
+      grid.applyRemoteOperations([{ op: "removeRows", sheet: "s1", at: 0, count: 1 }]);
+      grid.undo();
+      expect(shown(store)).toEqual(["high"]);
+    });
+
+    it("doesn't take an earlier removal for the one it undoes, once they added a row", () => {
+      const { grid, store } = over_five([
+        ["top", 10],
+        ["last removed", 11],
+        ["first removed", 1],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(2);
+      grid.removeRows(1);
+      grid.applyRemoteOperations([{ op: "addRows", sheet: "s1", at: 0, count: 1 }]);
+      grid.undo();
+      expect(shown(store)).toEqual([null, "top", "last removed", "high"]);
+    });
+
+    it("leaves rows alone that their undo brings back", () => {
+      const { grid, store } = over_five([
+        ["mine", 1],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(0);
+      grid.applyRemoteOperations([{ op: "addRows", sheet: "s1", at: 0, count: 1 }], {
+        commitReason: "undo",
+      });
+      expect(shown(store)).toEqual([null, "high"]);
+
+      grid.undo();
+      expect(shown(store)).toEqual([null, "high"]);
+    });
+  });
+
   it("moves with inserted rows and columns, and goes with its header row", () => {
     const { grid } = mount();
     grid.setAutoFilter(RANGE);

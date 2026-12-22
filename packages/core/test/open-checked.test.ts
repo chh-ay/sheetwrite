@@ -101,7 +101,7 @@ let host: HTMLDivElement;
 let restore: () => void;
 let restore_xlsx_slots: () => void;
 
-/** Chooses a file in the picker File > Open shows; settles as the open does. */
+/** Chooses a file in the picker File > Open shows and replaces the workbook; settles as the open does. */
 async function open_file(): Promise<void> {
   const picker_added = elementAdded(host, 'input[type="file"]', HTMLInputElement);
   const opened = grid.actions.importXlsx();
@@ -109,7 +109,10 @@ async function open_file(): Promise<void> {
   Object.defineProperty(picker, "files", {
     value: { item: () => new File(["xlsx"], "book.xlsx") },
   });
+  const question_added = elementAdded(host, "dialog", HTMLDialogElement);
   picker.dispatchEvent(new Event("change"));
+  const question = await question_added;
+  question.querySelector<HTMLButtonElement>(".sheetwrite-dialog-default")?.click();
   await opened;
 }
 

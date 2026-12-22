@@ -484,6 +484,7 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "render",
     "datasource-request",
     "renderer-worker",
+    "workbook-import",
     "xlsx-import",
     "xlsx-export",
     "csv-import",
@@ -598,6 +599,7 @@ class SheetwriteError
       | "synchronize"
       | "transaction"
       | "view-state"
+      | "workbook-import"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;

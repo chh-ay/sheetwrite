@@ -1,14 +1,18 @@
 import { sliceBlock } from "./atomic-batch.js";
 import {
+  type AxisChange,
   type AxisResize,
   axisResize,
-  crossResize,
-  indexAfterResize,
+  crossLines,
+  type ChangeSequence,
+  indexAfterChange,
+  isSwap,
+  isLineOperation,
   isResizeOperation,
   movedOperations,
   movedReverse,
-  type ResizeCrossing,
-  type ResizeOperation,
+  type LineCrossing,
+  type LineOperation,
 } from "./axis-resize.js";
 import {
   addChange,
@@ -16,11 +20,14 @@ import {
   linesChange,
   withFollowedFormulas,
 } from "./history-formulas.js";
-import { type StepItem, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
-import { editedCells, isAxisEdit } from "./operation-facts.js";
-import { pivotAxisPlan, rebasePivot } from "./pivot.js";
-import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
+import { type PeerItems, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
+import { editedCells, isAxisEdit, movedBlock, movedCellBounds } from "./operation-facts.js";
+import { pivotAxisPlan, pivotSpanAfterMove, rebasePivot } from "./pivot.js";
+import { cellCount, piecesAfterChange, type RangePiece, wholeRange } from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
+import { rowOrderAfter } from "./row-order.js";
+import type { MoveCellsOperation } from "./store/move-cells.js";
+import { normalizedRange } from "./store/ranges.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp, SnapshotCell } from "./types/document.js";
@@ -52,6 +59,8 @@ interface UndoEntry {
   name: string;
   /** A peer deleted cells the step wrote or lines it added. */
   shortened?: boolean;
+  /** A peer moved the same lines or took cells that the step moved apart, so nothing can apply it. */
+  given_up?: boolean;
 }
 
 /** An entry undo or redo applies: the parts to apply and the step's name. */
@@ -59,6 +68,8 @@ export interface HistoryStep {
   readonly action: HistoryAction;
   readonly name: string;
   readonly shortened: boolean;
+  /** Nothing can apply the step any more, nor the ones behind it, which are gone. */
+  readonly givenUp?: boolean;
 }
 
 /** Excel's undo-list names for the commits that say what they did. */
@@ -121,7 +132,7 @@ export function historyStepName(reason: CommitReason, operations: readonly Docum
 
 /** A peer's edits, in the coordinates of one point in the user's history. */
 interface CarriedEdits {
-  readonly edits: readonly AxisResize[];
+  readonly edits: ChangeSequence;
   /** The row or column count after them. */
   readonly extent: number;
   /** The name that formulas use for the edited sheet. */
@@ -134,11 +145,11 @@ interface Rebased<Step> {
   readonly change: CarriedEdits;
 }
 
-/** How a row or column operation of a step moves past the peer's edits. */
-type ResizeStep = (operation: ResizeOperation, change: CarriedEdits) => Rebased<DocumentOp>;
+/** How a row or column operation of a step moves past the peer's edits; null when it can't. */
+type LineStep = (operation: LineOperation, change: CarriedEdits) => Rebased<DocumentOp> | null;
 
-interface PassedResize {
-  readonly crossing: ResizeCrossing;
+interface PassedLines {
+  readonly crossing: LineCrossing;
   readonly before: CarriedEdits;
 }
 
@@ -271,29 +282,34 @@ export class UndoManager {
   }
 
   /**
-   * Move every step past a row or column edit that a peer made. A step's undo
+   * Move every step past a row or column edit that a peer made: an insert, a delete or a move. A step's undo
    * applies to the sheet right after the step and its redo to the sheet right
    * before it, so the edit is carried back from step to step. The user's own
    * edits, undo and redo move nothing: when their turn comes, the sheet is
    * again as each step left it. `extent` is the sheet's row or column count
    * right after the edit.
    */
-  rebaseAxis(edit: AxisResize, extent: number, sheetName: string): void {
+  rebaseAxis(edit: AxisChange, extent: number, sheetName: string): void {
     this.joinable = null;
     const change: CarriedEdits = { edits: [edit], extent, sheetName };
 
     this.rebase_entries(this.undo_stack, change, (entry, after) => {
-      const crossings: PassedResize[] = [];
+      const crossings: PassedLines[] = [];
       const undo = this.rebase_action(entry.undo, after, crossing_step(crossings));
-      const redo = this.rebase_operations(entry.redo, undo.change, returning_step(crossings));
+      const redo =
+        undo && this.rebase_operations(entry.redo, undo.change, returning_step(crossings));
+      if (!redo) return null;
+
       entry.undo = undo.moved;
       entry.redo = redo.moved;
       return undo.change;
     });
     this.rebase_entries(this.redo_stack, change, (entry, before) => {
-      const crossings: PassedResize[] = [];
+      const crossings: PassedLines[] = [];
       const redo = this.rebase_operations(entry.redo, before, crossing_step(crossings));
-      const undo = this.rebase_action(entry.undo, redo.change, returning_step(crossings));
+      const undo = redo && this.rebase_action(entry.undo, redo.change, returning_step(crossings));
+      if (!undo) return null;
+
       entry.redo = redo.moved;
       entry.undo = undo.moved;
       return redo.change;
@@ -305,7 +321,7 @@ export class UndoManager {
   }
 
   /** Leaves out of every step what it would write over the `items` that a peer just wrote. */
-  keepPeerItems(items: readonly StepItem[]): void {
+  keepPeerItems(items: PeerItems): void {
     this.joinable = null;
 
     for (const entries of [this.undo_stack, this.redo_stack]) {
@@ -357,17 +373,31 @@ export class UndoManager {
   private rebase_entries(
     entries: UndoEntry[],
     newest: CarriedEdits,
-    rebase: (entry: UndoEntry, change: CarriedEdits) => CarriedEdits,
+    rebase: (entry: UndoEntry, change: CarriedEdits) => CarriedEdits | null,
   ): void {
     let change = newest;
     for (let index = entries.length - 1; index >= 0 && change.edits.length > 0; index--) {
       const entry = entries[index];
       if (!entry) continue;
       const size = entry_size(entry);
-      change = rebase(entry, change);
+      const passed = rebase(entry, change);
+      if (!passed) {
+        this.give_up(entries, index);
+        return;
+      }
+
+      change = passed;
       if (entry_size(entry) < size) entry.shortened = true;
       this.empty_if_one_sided(entry);
     }
+  }
+
+  /** Gives up the step at `index` and the ones behind it, which would write to the wrong cells. */
+  private give_up(entries: UndoEntry[], index: number): void {
+    for (const entry of entries.slice(0, index + 1)) dispose_entry(entry);
+    const { name } = entries[index]!;
+
+    entries.splice(0, index + 1, { undo: [], redo: [], name, given_up: true });
   }
 
   /** A step that lost its undo or its redo does nothing; it stays, so that undoing it does not undo the step before it instead. */
@@ -382,13 +412,15 @@ export class UndoManager {
   private rebase_action(
     action: HistoryAction,
     before: CarriedEdits,
-    pass_resize: ResizeStep,
-  ): Rebased<HistoryPart> {
+    pass_lines: LineStep,
+  ): Rebased<HistoryPart> | null {
     const moved: HistoryAction = [];
     let change = before;
     for (const part of action) {
       if (part.kind === "patches") {
-        const operations = this.rebase_operations(part.patches, change, pass_resize);
+        const operations = this.rebase_operations(part.patches, change, pass_lines);
+        if (!operations) return null;
+
         change = operations.change;
         if (operations.moved.length > 0) moved.push({ kind: "patches", patches: operations.moved });
         continue;
@@ -410,15 +442,17 @@ export class UndoManager {
   private rebase_operations(
     operations: readonly DocumentOp[],
     before: CarriedEdits,
-    pass_resize: ResizeStep,
-  ): Rebased<DocumentOp> {
+    pass_lines: LineStep,
+  ): Rebased<DocumentOp> | null {
     const moved: DocumentOp[] = [];
     let change = before;
     for (const operation of operations) {
-      if (isResizeOperation(operation)) {
-        const resized = pass_resize(operation, change);
-        moved.push(...resized.moved);
-        change = resized.change;
+      if (isLineOperation(operation)) {
+        const passed = pass_lines(operation, change);
+        if (!passed) return null;
+
+        moved.push(...passed.moved);
+        change = passed.change;
         continue;
       }
 
@@ -432,21 +466,26 @@ export class UndoManager {
       for (const edit of change.edits) {
         const map_pivot = this.pivot_mapper(edit, change.extent);
         const lines = linesChange(edit, change.sheetName);
-        rebased = rebase_patches(rebased, edit, map_pivot).map((patch) =>
-          withFollowedFormulas(patch, lines),
-        );
+        const placed = rebase_patches(rebased, edit, map_pivot);
+        if (!placed) return null;
+
+        rebased = placed.map((patch) => withFollowedFormulas(patch, lines));
       }
       moved.push(...rebased);
     }
     return { moved, change };
   }
 
-  private pivot_mapper(edit: AxisResize, extent: number): PivotMapper {
-    const { sheet, axis, at, delta } = edit;
-    const remap = indexAfterResize(at, delta);
+  private pivot_mapper(edit: AxisChange, extent: number): PivotMapper {
+    const { sheet, axis, at } = edit;
+    const remap = indexAfterChange(edit);
     // As in the store, a deleted anchor stays inside the sheet, so the entry still applies.
     const anchor_fallback = Math.max(0, Math.min(at, extent - 1));
-    const plan = pivotAxisPlan({ sheet, axis, remap, anchorFallback: anchor_fallback });
+    const span = isSwap(edit) ? pivotSpanAfterMove(at, edit.first, at + edit.second) : undefined;
+    const plan = pivotAxisPlan({ sheet, axis, remap, anchorFallback: anchor_fallback, span });
+
+    // A move deletes no anchor.
+    if (isSwap(edit)) return (pivot, owner) => rebasePivot(pivot, owner, plan);
 
     return (pivot, owner) => {
       const recorded = this.fallback_anchors.get(pivot);
@@ -455,7 +494,7 @@ export class UndoManager {
         recorded.deletion.sheet === sheet &&
         recorded.deletion.axis === axis &&
         recorded.deletion.at === at &&
-        recorded.deletion.delta === -delta
+        recorded.deletion.delta === -edit.delta
       ) {
         return recorded.before;
       }
@@ -472,6 +511,8 @@ export class UndoManager {
   undo(): HistoryStep | null {
     const entry = this.pop_undo();
     if (!entry) return null;
+
+    if (entry.given_up) return given_up_step(entry);
 
     this.redo_stack.push(entry);
     return { action: entry.undo, name: entry.name, shortened: entry.shortened === true };
@@ -511,6 +552,7 @@ export class UndoManager {
   redo(): HistoryStep | null {
     const entry = this.redo_stack.pop();
     if (!entry) return null;
+    if (entry.given_up) return given_up_step(entry);
 
     this.push_undo(entry);
     return {
@@ -574,6 +616,10 @@ export class UndoManager {
   }
 }
 
+function given_up_step({ name }: UndoEntry): HistoryStep {
+  return { action: [], name, shortened: true, givenUp: true };
+}
+
 /** The cells and lines an entry names, to see whether a peer's edit took some of them. */
 function entry_size(entry: UndoEntry): number {
   let size = 0;
@@ -623,12 +669,9 @@ function snapshot_pieces(part: RangeSnapshotPart): readonly RangePiece[] {
   return part.pieces ?? [wholeRange(part.range)];
 }
 
-function pieces_after(
-  pieces: readonly RangePiece[],
-  edits: readonly AxisResize[],
-): readonly RangePiece[] {
+function pieces_after(pieces: readonly RangePiece[], edits: ChangeSequence): readonly RangePiece[] {
   let left = pieces;
-  for (const edit of edits) left = left.flatMap((piece) => piecesAfterResize(piece, edit));
+  for (const edit of edits) left = left.flatMap((piece) => piecesAfterChange(piece, edit));
   return left;
 }
 
@@ -694,24 +737,30 @@ function dispose_entry(entry: UndoEntry): void {
 }
 
 /** For the half of a step that applies to the sheet as it is now. */
-function crossing_step(crossings: PassedResize[]): ResizeStep {
+function crossing_step(crossings: PassedLines[]): LineStep {
   return (operation, change) => {
-    const crossing = crossResize(operation, change.edits);
+    const crossing = crossLines(operation, change.edits);
+    if (!crossing) return null;
+
     crossings.push({ crossing, before: change });
     const { own, ours_after, theirs_after } = crossing;
     const is_along = change.edits.some(
       (edit) => edit.sheet === own.sheet && edit.axis === own.axis,
     );
-    const added = is_along ? ours_after.reduce((sum, { delta }) => sum + delta, 0) : 0;
+    const added = ours_after.reduce((sum, ours) => sum + (isSwap(ours) ? 0 : ours.delta), 0);
     return {
       moved: movedOperations(operation, crossing),
-      change: { ...change, edits: theirs_after, extent: change.extent + added },
+      change: {
+        ...change,
+        edits: theirs_after,
+        extent: change.extent + (is_along ? added : 0),
+      },
     };
   };
 }
 
 /** For the other half, which takes the same operations back, last one first. */
-function returning_step(crossings: PassedResize[]): ResizeStep {
+function returning_step(crossings: PassedLines[]): LineStep {
   return (operation) => {
     const passed = crossings.pop();
     if (!passed) throw new Error("An undo step and its redo change different rows or columns");
@@ -719,13 +768,19 @@ function returning_step(crossings: PassedResize[]): ResizeStep {
   };
 }
 
-function address_mapper({ sheet, axis, at, delta }: AxisResize): AddressMapper {
-  const remap = indexAfterResize(at, delta);
-  return (addr) => rebase_addr(addr, sheet, axis, remap);
+function address_mapper(edit: AxisChange): AddressMapper {
+  const remap = indexAfterChange(edit);
+  return (addr) => rebase_addr(addr, edit.sheet, edit.axis, remap);
 }
 
-/** Null when the edit deleted a corner of the range. */
-function rebase_range(range: Range, map_addr: AddressMapper): Range | null {
+/** Null when the edit deleted a corner of the range, or moved lines in it or out of it. */
+function rebase_range(range: Range, edit: AxisChange): Range | null {
+  if (isSwap(edit)) {
+    const [whole, ...others] = piecesAfterChange(wholeRange(range), edit);
+    return whole && others.length === 0 ? whole.range : null;
+  }
+
+  const map_addr = address_mapper(edit);
   const start = map_addr({ sheet: range.sheet, ...range.start });
   const end = map_addr({ sheet: range.sheet, ...range.end });
   if (!start || !end) return null;
@@ -736,11 +791,28 @@ function rebase_range(range: Range, map_addr: AddressMapper): Range | null {
   };
 }
 
+/** A cut whose cells and target `edit` left in one piece each; null when it took one of them apart. */
+function cut_after(patch: MoveCellsOperation, edit: AxisChange): MoveCellsOperation | null {
+  const whole_after = (range: Range): Range | null => {
+    const [first, ...others] = piecesAfterChange(wholeRange(range), edit);
+    return first && others.length === 0 && cellCount(first.range) === cellCount(range)
+      ? first.range
+      : null;
+  };
+
+  if (!movedCellBounds(patch).every(whole_after)) return null;
+
+  const range = whole_after(normalizedRange(patch.range));
+  const target = whole_after(movedBlock(patch));
+  return range && target && { ...patch, range, to: { sheet: target.sheet, ...target.start } };
+}
+
+/** Null when a peer's edit took apart what an operation moves, so that it has no exact place. */
 function rebase_patches(
   patches: readonly DocumentOp[],
-  edit: AxisResize,
+  edit: AxisChange,
   map_pivot: PivotMapper,
-): DocumentOp[] {
+): DocumentOp[] | null {
   const map_addr = address_mapper(edit);
   const out: DocumentOp[] = [];
   for (const packed of patches) {
@@ -757,36 +829,44 @@ function rebase_patches(
       }
 
       case "setRange":
-        for (const piece of piecesAfterResize(wholeRange(patch.range), edit)) {
+        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
           const cells = cells_in(patch.cells, piece);
           if (cells.length > 0) out.push({ ...patch, range: piece.range, cells });
         }
         break;
 
       case "setBlock":
-        for (const piece of piecesAfterResize(wholeRange(patch.range), edit)) {
+        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
           out.push(block_piece(patch, piece));
         }
         break;
 
       case "setRangeStyle":
       case "clearRange":
-        for (const { range } of piecesAfterResize(wholeRange(patch.range), edit)) {
+        for (const { range } of piecesAfterChange(wholeRange(patch.range), edit)) {
           out.push({ ...patch, range });
         }
         break;
 
-      case "permuteRows": {
-        const range = rebase_range(patch.range, map_addr);
-        // The order names each row of the range, so it fits only a range that
-        // kept its row count.
-        const row_span = patch.range.end.row - patch.range.start.row;
-        if (range && range.end.row - range.start.row === row_span) out.push({ ...patch, range });
+      case "permuteRows":
+        out.push(...(rowOrderAfter(patch, edit) ?? []));
+        break;
+
+      case "moveCells": {
+        const cut = cut_after(patch, edit);
+        if (!cut) return null;
+        out.push(cut);
+        break;
+      }
+
+      case "setColumn": {
+        const addr = map_addr({ sheet: patch.sheet, row: 0, col: patch.col });
+        if (addr) out.push({ ...patch, col: addr.col });
         break;
       }
 
       case "addTable": {
-        const range = rebase_range(patch.table.range, map_addr);
+        const range = rebase_range(patch.table.range, edit);
         if (range && column_count(range) === patch.table.columns.length) {
           out.push({ ...patch, table: { ...patch.table, range } });
         }
@@ -798,7 +878,7 @@ function rebase_patches(
           out.push(patch);
           break;
         }
-        const range = rebase_range(patch.patch.range, map_addr);
+        const range = rebase_range(patch.patch.range, edit);
         const { columns } = patch.patch;
         if (range && (columns === undefined || column_count(range) === columns.length)) {
           out.push({ ...patch, patch: { ...patch.patch, range } });

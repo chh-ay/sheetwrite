@@ -503,7 +503,8 @@ The layout of the labels follows Excel's **Design › Report Layout**
 - **Repeat All Item Labels** (`repeatLabels`) shows an outer item's label on
   every row it covers, in outline and tabular form.
 - **Blank Rows › Insert Blank Line after Each Item** (`blankRows`) adds a
-  blank row after each outer item.
+  blank row after each outer item, and after each item with several values
+  below it.
 - **Subtotals** shows a subtotal for each outer item of a multi-field axis:
   `subtotals: true` shows them where the layout puts them, `"top"` in the
   item's own row, `"bottom"` after its items as "East Total", and `false`
@@ -726,7 +727,8 @@ commands instead of the cell commands
   **Expand/Collapse** in its menu: **Expand**, **Collapse**, **Expand Entire
   Field**, **Collapse Entire Field**, **Collapse to "Field"** for each outer
   field and **Expand to "Field"** for each field past the next inner one. A
-  collapsed item shows one row (or column) with its totals. The choices are
+  collapsed item shows one row (or column) with its totals, or one for each
+  value when Σ Values is below it on the same axis. The choices are
   saved as the definition's `collapsed` entries. Set `showExpandButtons:
   false` (Excel's **+/- Buttons**, OOXML `showDrill`) to hide the buttons.
 - **Show Detail**: **Expand**, or a double-click, on an item of the innermost

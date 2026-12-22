@@ -1,10 +1,10 @@
 //! Circular references: the strongly connected components of the formulas
-//! the depth walk reported as cycles, in the order iteration calculates them.
+//! the order walk reported as circular, in the order iteration calculates them.
 
 use super::*;
 
 /// Strongly connected components of the formulas in `cyclic`, the formulas the
-/// depth walk reported as circular: the members of circular references and the
+/// order walk reported as circular: the members of circular references and the
 /// formulas reading them. Components come in evaluation order, each after
 /// every component it reads.
 pub(in crate::eval) struct CircularComponents {

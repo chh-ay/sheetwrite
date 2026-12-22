@@ -53,6 +53,13 @@ pub struct CellPos {
     pub col: Col,
 }
 
+impl CellPos {
+    pub const A1: Self = Self {
+        row: Row(0),
+        col: Col(0),
+    };
+}
+
 /// A rectangle of at least one cell; its last row and column belong to it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Area {
@@ -165,7 +172,7 @@ impl Area {
     /// The area with other rows, or other columns.
     #[inline]
     #[must_use]
-    pub(crate) const fn with_lines(mut self, lines: Lines) -> Self {
+    pub const fn with_lines(mut self, lines: Lines) -> Self {
         match lines.axis {
             Axis::Row => {
                 self.first.row = Row(lines.first);

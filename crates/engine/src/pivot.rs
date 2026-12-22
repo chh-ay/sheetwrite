@@ -1157,6 +1157,12 @@ impl Axis {
         group
     }
 
+    /// The item of `group` at `depth`: its own or an ancestor's. None below a
+    /// collapsed item, whose inner items its lines do not show.
+    fn item_at(&self, group: u32, depth: u32) -> Option<u32> {
+        (self.groups[group as usize].depth >= depth).then(|| self.ancestor(group, depth))
+    }
+
     /// The label of `group` in the header cell of axis level `level`: its own
     /// key or an ancestor's, `Total` just below a subtotal, `Grand Total` for
     /// the root, or blank.

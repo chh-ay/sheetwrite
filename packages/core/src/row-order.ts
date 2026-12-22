@@ -4,6 +4,8 @@
  * the sync and history format only; the engine checks, inverts and applies
  * the decoded values.
  */
+import { type AxisChange, indexAfterChange } from "./axis-resize.js";
+import { piecesAfterChange, wholeRange } from "./range-pieces.js";
 import type { DocumentOp } from "./types/document.js";
 
 /** An operation that moves the rows of a range by a permutation. */
@@ -41,4 +43,40 @@ export function decodeRowOrder(operation: PermuteRowsOperation): Uint32Array | n
   }
 
   return new Uint32Array(bytes.buffer);
+}
+
+/**
+ * A sort as it applies after `change`, which someone else made to the sorted sheet. Rows that
+ * weren't sorted and now lie between the others keep their place; columns that came between them
+ * are left out. Null when the edit deleted a sorted row.
+ */
+export function rowOrderAfter(
+  operation: PermuteRowsOperation,
+  change: AxisChange,
+): PermuteRowsOperation[] | null {
+  const { range } = operation;
+  if (range.sheet !== change.sheet) return [operation];
+
+  const pieces = piecesAfterChange(wholeRange(range), change);
+  if (change.axis === "col") return pieces.map((piece) => ({ ...operation, range: piece.range }));
+
+  const place = indexAfterChange(change);
+  const order = decodeRowOrder(operation);
+  const moved = order && Array.from(order, (_, offset) => place(range.start.row + offset));
+  if (!moved || moved.includes(null)) return null;
+
+  const rows = pieces.map((piece) => piece.range);
+  const first = Math.min(...rows.map(({ start }) => start.row));
+  const last = Math.max(...rows.map(({ end }) => end.row));
+  const next = Uint32Array.from({ length: last - first + 1 }, (_, offset) => offset);
+  for (const [target, source] of order.entries()) {
+    next[moved[target]! - first] = moved[source]! - first;
+  }
+
+  const sorted = {
+    ...range,
+    start: { ...range.start, row: first },
+    end: { ...range.end, row: last },
+  };
+  return [{ ...operation, range: sorted, order: encodeRowOrder(next) }];
 }
