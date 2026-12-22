@@ -549,8 +549,7 @@ fn position_argument(func: Func, arguments: &[Ast]) -> Option<usize> {
     }
 }
 
-/// The number Excel gives an error in ERROR.TYPE and orders errors by in
-/// lookups; `None` for an error Excel does not number.
+/// `None` for an error Excel does not number.
 pub(super) const fn error_number(error: FormulaError) -> Option<u8> {
     match error {
         FormulaError::Null => Some(1),

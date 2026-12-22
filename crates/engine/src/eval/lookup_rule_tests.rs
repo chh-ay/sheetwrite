@@ -101,8 +101,6 @@ const CASES: &[(&str, &str)] = &[
     ("=VLOOKUP(\"Cherry\",C1:E6,3,FALSE)", "40"),
     ("=MATCH(\"CAFÉ\",I1:I2,0)", "1"),
     ("=XMATCH(\"k*\",I1:I2,2)", "2"),
-    // Blank, 0, "" and FALSE are four values. MATCH reads an empty key as 0;
-    // XMATCH and XLOOKUP look for an empty cell.
     ("=MATCH(0,A1:A10,0)", "5"),
     ("=MATCH(FALSE,A1:A10,0)", "9"),
     ("=MATCH(\"\",A1:A10,0)", "8"),
@@ -142,8 +140,6 @@ const CASES: &[(&str, &str)] = &[
     ("=MATCH(TRUE,B1:B6,0)", "#N/A"),
     ("=MATCH(2,C1:C6,1)", "#N/A"),
     ("=VLOOKUP(\"x\",B1:E6,2,TRUE)", "#N/A"),
-    // Errors in the list and in the key. An error is an entry that no key
-    // equals; XMATCH orders it after every other value.
     ("=MATCH(3,D1:D4,0)", "3"),
     ("=VLOOKUP(4,D1:E4,2,FALSE)", "40"),
     ("=HLOOKUP(20,D2:G2,1,FALSE)", "20"),
@@ -166,7 +162,6 @@ const CASES: &[(&str, &str)] = &[
     ("=HLOOKUP(2,B1:E1,2,FALSE)", "#N/A"),
     ("=HLOOKUP(10,B1:E1,2,FALSE)", "#REF!"),
     ("=HLOOKUP(\"apple\",C1:E2,2,FALSE)", "Banana"),
-    // A number too large for a cell is an error, which a scan passes over.
     ("=MATCH(1,H1:H3,0)", "1"),
     ("=MATCH(2,H1:H3,0)", "3"),
     ("=XMATCH(2,H1:H3,0,-1)", "3"),

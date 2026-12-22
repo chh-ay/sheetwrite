@@ -133,7 +133,6 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// The place of the entry's type in the order of [`compare`].
     const fn rank(self) -> u8 {
         match self {
             Self::Number(_) => 0,
@@ -149,11 +148,8 @@ impl<'a> Entry<'a> {
     }
 }
 
-/// The one order of all entries that lookups follow, as Excel does: numbers,
-/// then text without case, FALSE, TRUE, errors by their number, and last the
-/// empty cells. Only entries of one type are equal, so 0 finds no empty cell
-/// and no FALSE (checked on 1,008 XMATCH calls over sorted and mixed lists in
-/// Excel 16.0.20625).
+/// Excel's order for lookups. Only entries of one type are equal, so 0 finds
+/// neither an empty cell nor FALSE.
 fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Ordering {
     match (left_entry, right_entry) {
         // No entry is NaN: storage reads one as `#NUM!`.
@@ -175,8 +171,7 @@ trait SearchList {
 
     fn entry(&self, position: usize) -> Entry<'_>;
 
-    /// The first or last entry that is the number `key`. Dense storage has a
-    /// faster scan than an entry per position.
+    /// Dense storage has a faster scan than an entry per position.
     fn find_number(&self, key: f64, occurrence: Occurrence) -> Option<usize> {
         occurrence.find(
             self.len(),
@@ -631,8 +626,7 @@ impl CellStore {
                     ),
                     ListPart::FirstRow => (1, (*columns).min(values.len())),
                 };
-                // A value the pass can't give yet stops the lookup, where any
-                // other error is an entry it passes over.
+                // Unlike other errors, one that a later pass resolves stops the lookup.
                 let pending =
                     values
                         .iter()
@@ -851,10 +845,8 @@ fn position_value(found: Option<usize>) -> Value {
     })
 }
 
-/// The lookup value of `MATCH`, `LOOKUP`, `VLOOKUP` and `HLOOKUP`: an error
-/// stays that error, an empty cell is 0 (to `XLOOKUP` and `XMATCH` it is an
-/// empty cell), and Excel refuses long text with `#VALUE!` (`XLOOKUP` and
-/// `XMATCH` take it).
+/// The key of every lookup but `XLOOKUP` and `XMATCH`, which look for an empty
+/// cell when the key is empty and take long text.
 fn classic_key(key: Value) -> Result<Value, FormulaError> {
     match key {
         Value::Error(error) => Err(error),

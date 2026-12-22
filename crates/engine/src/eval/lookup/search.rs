@@ -1,6 +1,4 @@
-//! The search behind the lookup functions: one order over every kind of
-//! value, the ways the functions search a list by it, the exact indexes a
-//! pass keeps per range, and the scans of a paged range.
+//! Searches of a lookup list, and the index a pass keeps for a shared one.
 
 use super::*;
 use crate::eval::value::fold_case_into;
@@ -34,7 +32,6 @@ fn paged_entry<'s>(cells: &CellStorage, strings: &'s StringStorage, index: usize
     Entry::literal(strings, kind, payload)
 }
 
-/// Which of several entries a scan answers with.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Occurrence {
     First,
@@ -42,7 +39,6 @@ pub(super) enum Occurrence {
 }
 
 impl Occurrence {
-    /// The first (or last) of `count` positions that passes `test`.
     #[inline]
     pub(super) fn find(self, count: usize, mut test: impl FnMut(usize) -> bool) -> Option<usize> {
         match self {
@@ -52,17 +48,14 @@ impl Occurrence {
     }
 }
 
-/// What a lookup answers when no entry equals the key.
+/// The answer when no entry equals the key.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Fallback {
     Nothing,
-    /// The largest entry below the key.
     NextSmaller,
-    /// The smallest entry above the key.
     NextLarger,
 }
 
-/// The order a list is expected to be in.
 #[derive(Clone, Copy)]
 pub(super) enum SortOrder {
     Ascending,
@@ -70,7 +63,6 @@ pub(super) enum SortOrder {
 }
 
 impl SortOrder {
-    /// How `left` stands to `right` in a list of this order.
     fn compare(self, left: Entry<'_>, right: Entry<'_>) -> Ordering {
         match self {
             Self::Ascending => compare(left, right),
@@ -79,29 +71,21 @@ impl SortOrder {
     }
 }
 
-/// How a lookup searches its list.
 #[derive(Clone, Copy)]
 pub(super) enum Search {
-    /// Every entry in turn: an exact MATCH, VLOOKUP or HLOOKUP, and the
-    /// search modes 1 and -1 of XMATCH and XLOOKUP.
     Scan(Fallback, Occurrence),
-    /// Every text entry against the key as a wildcard pattern. A key that is
-    /// not text matches exactly.
+    /// A key that is not text matches exactly.
     Wildcard(Occurrence),
-    /// XMATCH's and XLOOKUP's search modes 2 and -2 ([`binary_search`]).
+    /// XMATCH's and XLOOKUP's search modes 2 and -2.
     Binary(Fallback, SortOrder),
-    /// MATCH 1, LOOKUP, and VLOOKUP and HLOOKUP with TRUE
-    /// ([`last_not_above`]).
+    /// MATCH 1, LOOKUP, and VLOOKUP and HLOOKUP with TRUE.
     LastNotAbove,
-    /// MATCH -1 ([`last_not_below`]).
+    /// MATCH -1.
     LastNotBelow,
 }
 
 impl Search {
-    /// The search of an exact MATCH, VLOOKUP or HLOOKUP: text with `*`, `?`
-    /// or `~` is a wildcard pattern, and any other key matches exactly.
-    /// Approximate matches compare a pattern as plain text (Excel
-    /// 16.0.20625).
+    /// Only exact matches read `*`, `?` and `~` as a pattern.
     pub(super) fn exact_or_wildcard(key: &Value) -> Self {
         if matches!(key, Value::Text(text) if text.contains(['*', '?', '~'])) {
             Self::Wildcard(Occurrence::First)
@@ -110,9 +94,6 @@ impl Search {
         }
     }
 
-    /// The search of XMATCH's and XLOOKUP's match mode and search mode. A
-    /// missing argument takes its default, and an argument error is returned
-    /// unchanged. A wildcard match has no binary search: `#VALUE!`.
     pub(super) fn of_modes(
         match_mode: Option<Value>,
         search_mode: Option<Value>,
@@ -147,8 +128,6 @@ impl Search {
     }
 }
 
-/// What one pass knows about a search list that several formulas read, each
-/// part built on first use: whether it is sorted, and the exact-match index.
 #[derive(Default)]
 pub(crate) struct SearchState {
     ascending: OnceCell<bool>,
@@ -172,9 +151,8 @@ impl SearchState {
     }
 }
 
-/// Where `search` finds `key` in `list`. Only a list that several formulas
-/// read has a `shared` state, so checking its order and building its index
-/// pay off from the first search; a list read once is scanned.
+/// `shared` is set for a list that several formulas read: only there do the
+/// order check and the index pay off.
 pub(super) fn find_match<L: SearchList>(
     list: &L,
     key: Entry<'_>,
@@ -212,8 +190,7 @@ pub(super) fn find_match<L: SearchList>(
     })
 }
 
-/// The first position whose entry fails `leads`, in a list where every entry
-/// that passes it comes before every entry that fails it.
+/// Every entry that passes `leads` must come before every one that fails it.
 fn partition_point<L: SearchList>(list: &L, leads: impl Fn(Entry<'_>) -> bool) -> usize {
     let (mut low, mut high) = (0, list.len());
     while low < high {
@@ -227,8 +204,6 @@ fn partition_point<L: SearchList>(list: &L, leads: impl Fn(Entry<'_>) -> bool) -
     low
 }
 
-/// The first or last entry equal to `key`, else the first or last of the
-/// entries nearest to it on the side `fallback` asks for.
 fn scan<L: SearchList>(
     list: &L,
     key: Entry<'_>,
@@ -251,7 +226,6 @@ fn scan<L: SearchList>(
     equal.or_else(|| nearest(list, key, fallback, occurrence))
 }
 
-/// [`scan`] of a list in ascending order, where equal entries are neighbours.
 fn sorted_scan<L: SearchList>(
     list: &L,
     key: Entry<'_>,
@@ -278,8 +252,6 @@ fn sorted_scan<L: SearchList>(
     })
 }
 
-/// The first or last of the entries nearest to `key` on the side `fallback`
-/// asks for, in a list of any order.
 fn nearest<L: SearchList>(
     list: &L,
     key: Entry<'_>,
@@ -308,7 +280,6 @@ fn nearest<L: SearchList>(
     best
 }
 
-/// The first or last text entry that matches the wildcard `pattern_text`.
 fn wildcard_scan<L: SearchList>(
     list: &L,
     pattern_text: &str,
@@ -321,11 +292,7 @@ fn wildcard_scan<L: SearchList>(
     ))
 }
 
-/// XMATCH's binary search, halving a list that should be in `order`. It
-/// answers the first of equal entries of an ascending list and the last of a
-/// descending one, else the entry beside the place where it ends. In a list
-/// that is not sorted it gives what these halves give, as Excel does (checked
-/// on 1,200 calls over sorted and mixed lists in Excel 16.0.20625).
+/// Excel's halving steps, which also decide the answer in an unsorted list.
 fn binary_search<L: SearchList>(
     list: &L,
     key: Entry<'_>,
@@ -361,10 +328,8 @@ fn binary_search<L: SearchList>(
     })
 }
 
-/// The search of MATCH 1, LOOKUP, and VLOOKUP and HLOOKUP with TRUE, halving
-/// over the entries of the key's type only, so the text `"2"` finds nothing
-/// among numbers and `LOOKUP(2,1/(A1:A9="x"),…)` skips the errors. It answers
-/// the last of a run of equal entries, else the last entry below the key.
+/// Halves over the entries of the key's type only, so `LOOKUP(2,1/(A1:A9="x"),…)`
+/// skips the errors.
 fn last_not_above<L: SearchList>(list: &L, key: Entry<'_>) -> Option<usize> {
     let mut found = None;
     let (mut start, mut end) = (0, list.len());
@@ -391,8 +356,7 @@ fn last_not_above<L: SearchList>(list: &L, key: Entry<'_>) -> Option<usize> {
     found
 }
 
-/// The search of MATCH -1, from the first entry over those of the key's type:
-/// the first equal entry, else the last one before an entry below the key.
+/// Excel scans here and does not halve.
 fn last_not_below<L: SearchList>(list: &L, key: Entry<'_>) -> Option<usize> {
     let mut found = None;
     for position in 0..list.len() {
@@ -409,8 +373,6 @@ fn last_not_below<L: SearchList>(list: &L, key: Entry<'_>) -> Option<usize> {
     found
 }
 
-/// The first or last cell at `kinds` and `payloads` that holds the number
-/// `key`, every `step`-th one of them.
 #[inline(never)]
 pub(super) fn find_stored_number(
     RawCells { kinds, payloads }: RawCells<'_>,
@@ -451,7 +413,6 @@ pub(super) struct ExactIndex {
 }
 
 impl ExactIndex {
-    /// The index of `list` without its errors, which no lookup finds.
     fn build<L: SearchList>(list: &L) -> Self {
         let mut entries = Vec::with_capacity(list.len());
         // Folded texts end to end, in list order, with their entries. They
@@ -541,7 +502,6 @@ impl ExactIndex {
         None
     }
 
-    /// The first or last position equal to `key`.
     fn find(&self, key: Entry<'_>, occurrence: Occurrence) -> Option<usize> {
         let wanted = match key {
             Entry::Blank => (CLASS_BLANK, 0),
