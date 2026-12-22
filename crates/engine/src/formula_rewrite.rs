@@ -308,7 +308,7 @@ pub fn remove_formula_sheet(
         if matches!(qualifier, (Some(Tok::Ident(name, _)), Some(Tok::Bang)) if sheet_name_key(name) == deleted)
         {
             out.push_str(&source[copied..reference.start]);
-            out.push_str(FormulaError::Ref.sentinel());
+            out.push_str(FormulaError::Ref.shown_text());
             copied = reference.end;
         }
     }

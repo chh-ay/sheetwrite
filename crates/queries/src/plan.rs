@@ -163,7 +163,7 @@ pub enum Literal {
 }
 
 /// Relational operators use M null semantics; equality keeps null equal to itself.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompareOp {
     Eq,
     Neq,
@@ -187,6 +187,10 @@ pub enum Predicate {
         /// Stable id of the column to test.
         column: String,
     },
+    /// The value of a logical column itself; unlike `= true`, null stays null.
+    IsTrue {
+        column: String,
+    },
     /// True when a text column contains the given text.
     Contains {
         /// Stable id of a text column.
@@ -205,12 +209,11 @@ pub enum Predicate {
     },
 }
 
-/// Only new conversion failures use this policy; existing errors remain errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorPolicy {
-    /// A value that cannot be converted becomes a `conversion` error.
+    /// A value that cannot be converted becomes a `conversion` error; earlier errors stay.
     Error,
-    /// A value that cannot be converted becomes null.
+    /// Such a value and every earlier error become null, as with `Table.ReplaceErrorValues`.
     Null,
 }
 
@@ -233,6 +236,18 @@ pub enum JoinKind {
     LeftAnti,
     /// Right rows that have no match.
     RightAnti,
+}
+
+impl JoinKind {
+    #[must_use]
+    pub const fn keeps_left(self) -> bool {
+        !matches!(self, Self::RightSemi | Self::RightAnti)
+    }
+
+    #[must_use]
+    pub const fn keeps_right(self) -> bool {
+        !matches!(self, Self::LeftSemi | Self::LeftAnti)
+    }
 }
 
 /// Every fold except `CountRows` skips nulls, and an error in the input column makes the

@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  BUN_VERSION: "1.4.5"
+  BUN_VERSION: "1.5.0"
   NODE_VERSION: "26.15.1"
   NPM_VERSION: "12.2.3"
   RUST_VERSION: "1.100.1"
@@ -479,10 +479,18 @@ jobs:
           key: ${{ steps.wasm-opt.outputs.cache-primary-key }}
 
   packed-consumers:
-    name: Packed Consumers
+    name: Packed Consumers (${{ matrix.bun }} Bun)
     needs: artifact-build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bun: pinned
+          # The oldest Bun the packages' `engines` promise.
+          - bun: oldest
+            version: "1.4.5"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -495,13 +503,13 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: ${{ env.BUN_VERSION }}
+          bun-version: ${{ matrix.version || env.BUN_VERSION }}
       - name: Cache Bun downloads
         id: bun-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ matrix.version || env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Cache Chromium

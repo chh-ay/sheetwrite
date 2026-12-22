@@ -145,10 +145,6 @@
       "reason": "Real pointer drags, wheel input and pane presses over a laid-out split are covered by test/browser/split-panes.spec.ts"
     },
     {
-      "path": "crates/queries/src/lib.rs",
-      "reason": "Module wiring only; query behavior is covered through crate contract tests"
-    },
-    {
       "path": "packages/core/src/version-history/panel-contract.ts",
       "reason": "Type-only history panel contract is verified by package and consumer typechecks"
     },
@@ -181,16 +177,8 @@
       "reason": "Conditional export selection is verified by Node and browser consumer contracts"
     },
     {
-      "path": "crates/engine/src/calc.rs",
-      "reason": "Module wiring and sheet limits only; the formula code lives in calc/ and is covered there"
-    },
-    {
       "path": "crates/engine/src/calc/refs.rs",
       "reason": "Type definitions only, with no code to run; the parser that builds them is covered in calc/"
-    },
-    {
-      "path": "crates/engine/src/calc/signature_table.rs",
-      "reason": "Generated constant data included by calc/signatures.rs, whose refusals the parser tests cover; lint fails when it is stale"
     },
     {
       "path": "crates/engine/src/lib.rs",

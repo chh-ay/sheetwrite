@@ -334,6 +334,8 @@ function predicate_text(columns: readonly ModelColumn[], predicate: QueryPredica
     }
     case "isNull":
       return `${name_of(columns, predicate.column)} is null`;
+    case "isTrue":
+      return `${name_of(columns, predicate.column)} is true`;
     case "contains":
       return `${name_of(columns, predicate.column)} contains ${literal_text(predicate.text)}`;
     case "not":
@@ -405,8 +407,9 @@ function filter_step(reader: Reader, columns: readonly ModelColumn[]): Parsed<Qu
 
   let predicate: QueryPredicate;
   if (reader.takeWord("is")) {
-    if (!reader.takeWord("null")) return { error: "Use is null." };
-    predicate = { kind: "isNull", column: column.value };
+    if (reader.takeWord("null")) predicate = { kind: "isNull", column: column.value };
+    else if (reader.takeWord("true")) predicate = { kind: "isTrue", column: column.value };
+    else return { error: "Use is null or is true." };
   } else if (reader.takeWord("contains")) {
     const text = reader.name();
     if (text === undefined) return { error: "Give the text to look for." };

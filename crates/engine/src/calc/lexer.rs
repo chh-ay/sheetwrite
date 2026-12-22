@@ -169,14 +169,13 @@ fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
             .fold(0u64, |value, digit| value * 10 + u64::from(digit - b'0'));
         return Ok(integer as f64);
     }
-    crate::convert::excel_decimal(number)
+    sheetwrite_base::excel_decimal(number)
         .filter(|value| *value <= EXCEL_LARGEST_LITERAL)
         .ok_or_else(|| format!("{number} is not a valid number."))
 }
 
 /// Excel refuses a formula whose number is larger: `=1E308` does not enter,
-/// and a file holding it does not open in Excel 16. The bound also rejects
-/// infinity; a literal is never negative or NaN.
+/// and a file holding it does not open in Excel 16. A literal is never negative.
 const EXCEL_LARGEST_LITERAL: f64 = 9.999_999_999_999_99e307;
 
 /// Most digits of a whole number that reads as an exact `f64` (below 2^53),

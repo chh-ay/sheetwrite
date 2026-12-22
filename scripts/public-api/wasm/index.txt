@@ -87,7 +87,6 @@ class CellStore
     getWindowRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => WindowView;
     importRangeMemoryState: (bytes: Uint8Array, sheet: number, row_start: number, col_start: number) => RangeSnapshot;
     insertCols: (sheet: number, at: number, count: number) => boolean;
-    isFullyLoaded: (sheet: number) => boolean;
     isLocalPaged: (sheet: number) => boolean;
     isPaged: (sheet: number) => boolean;
     loadedSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
@@ -118,6 +117,7 @@ class CellStore
     queryResourceStats: () => Float64Array;
     rangeFullyLoaded: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     rangeStyleIds: (sheet: number, r0: number, c0: number, r1: number, c1: number) => Uint32Array;
+    readSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
     readsRowVisibility: () => boolean;
     recalculateFamilies: (mask: number) => void;
     recalculateHostCallers: (names: string) => void;
@@ -179,6 +179,7 @@ class CellStore
     spillDerivedMask: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => Uint8Array;
     spillRanges: (sheet: number) => Uint32Array;
     stringPoolEpoch: () => number;
+    unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     wasmCommittedBytes: () => number;
     static importMemoryState: (bytes: Uint8Array) => CellStore
   }
@@ -350,7 +351,6 @@ interface InitOutput
     readonly cellstore_importMemoryState: (a: any) => number;
     readonly cellstore_importRangeMemoryState: (a: number, b: any, c: number, d: number, e: number) => number;
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_isFullyLoaded: (a: number, b: number) => number;
     readonly cellstore_isLocalPaged: (a: number, b: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
     readonly cellstore_loadedSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
@@ -398,6 +398,8 @@ interface InitOutput
       number];
     readonly cellstore_rangeFullyLoaded: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_rangeStyleIds: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
+      number];
+    readonly cellstore_readSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_readsRowVisibility: (a: number) => number;
     readonly cellstore_recalculateFamilies: (a: number, b: number) => void;
@@ -473,6 +475,7 @@ interface InitOutput
     readonly cellstore_spillRanges: (a: number, b: number) => [number,
       number];
     readonly cellstore_stringPoolEpoch: (a: number) => number;
+    readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
     readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;

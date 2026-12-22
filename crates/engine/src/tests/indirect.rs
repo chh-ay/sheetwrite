@@ -34,12 +34,14 @@ fn offset_indirect_a1_and_r1c1_resolve_absolute_relative_and_quoted_sheet_addres
 #[test]
 fn offset_indirect_errors_reject_invalid_references_and_propagate_input_errors() {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 24);
+    let sheet = store.add_sheet(4, 32);
     let cases = [
         ("=OFFSET(A1,-1,0)", "#REF!"),
         ("=OFFSET(A1,0,-1)", "#REF!"),
-        ("=OFFSET(A1,0,0,0,1)", "#VALUE!"),
-        ("=OFFSET(A1,0,0,1,-1)", "#VALUE!"),
+        ("=OFFSET(A1,0,0,0,1)", "#REF!"),
+        ("=OFFSET(A2,0,0,-3)", "#REF!"),
+        ("=OFFSET(A3,-9,0,\"x\")", "#VALUE!"),
+        ("=OFFSET(A3,0,0,0,1/0)", "#DIV/0!"),
         ("=OFFSET(42,0,0)", "#VALUE!"),
         ("=OFFSET(A1,\"bad\",0)", "#VALUE!"),
         ("=OFFSET(A1,1/0,0)", "#DIV/0!"),
@@ -58,7 +60,9 @@ fn offset_indirect_errors_reject_invalid_references_and_propagate_input_errors()
         ("=INDIRECT(\"((A1))\")", "#REF!"),
         ("=ROWS(OFFSET(A1,-1,0))", "#REF!"),
         ("=COLUMNS(INDIRECT(\"bad\"))", "#REF!"),
-        ("=ROWS(OFFSET(A1,0,0,0,1))", "#VALUE!"),
+        ("=ROWS(OFFSET(A1,0,0,0,1))", "#REF!"),
+        ("=ROWS(OFFSET(A1,0,0,0.5))", "#REF!"),
+        ("=ROWS(OFFSET(A1,1048575,0,-0.5))", "#REF!"),
         ("=ROW(OFFSET(A1,-1,0))", "#REF!"),
     ];
     for (row, (formula, _)) in cases.iter().enumerate() {

@@ -7,8 +7,8 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use crate::calc::{lookup_func, parse, parse_a1, Ast, Func, TableColumns, Tok};
-use crate::eval::{ast_produces_array, value_args, Shapes};
+use crate::calc::{lookup_func, parse, parse_a1, value_args, Ast, Func, TableColumns, Tok};
+use crate::eval::{ast_produces_array, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope};
@@ -431,7 +431,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     let takes_value = match name {
         // A legacy TRANSPOSE intersects its argument: Excel shows
         // `=SUM(TRANSPOSE(@A1:B2))` and computes #VALUE!.
-        "IF" | "CHOOSE" | "SWITCH" | "IFS" | "INDIRECT" | "CONCATENATE" | "TRANSPOSE" => true,
+        "IF" | "CHOOSE" | "SWITCH" | "IFS" | "INDIRECT" | "TRANSPOSE" => true,
         "INDEX" | "OFFSET" => index > 0,
         _ => func.is_some_and(|known| value_args(known).takes(index)),
     };
