@@ -68,8 +68,8 @@ import {
   type AppliedInverse,
   disposeParts,
   incompleteIssue,
+  type InverseApplicationOptions,
   TransactionInverses,
-  withInverses,
 } from "./transaction-inverses.js";
 import { preparedHistoryBlock, TransactionPreparation } from "./transaction-preparation.js";
 import type { Column } from "./types/cell.js";
@@ -87,6 +87,8 @@ import type {
   ApplyTransactionResult,
   GridTransaction,
   RemoteOperationOptions,
+  Transaction,
+  TransactionApplicationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
 
@@ -166,13 +168,14 @@ export class DocumentController {
     let outcome: ApplyTransactionResult;
     try {
       const transaction = withAdmittedTransactionResources({ patches }, admitted);
-      outcome = this.options.store.applyTransaction(
-        inverses ? withInverses(transaction, inverses) : transaction,
+      outcome = this.apply_reading_inverses(
+        transaction,
         {
           source: "remote",
           commitReason: options.commitReason ?? "api",
           localReplay: options.localReplay,
         },
+        inverses,
       );
     } catch (error) {
       inverses?.dispose();
@@ -418,7 +421,7 @@ export class DocumentController {
     if (this.history.lastRedo === join) this.history.discardUndone();
   }
 
-  /** Collects what undoes a transaction while the store applies it; see {@link withInverses}. */
+  /** Collects what undoes a transaction while the store applies it. */
   inverses(purpose: "undo" | "rollback"): TransactionInverses {
     return new TransactionInverses((operations) => this.read_inverses(operations), purpose);
   }
@@ -445,14 +448,24 @@ export class DocumentController {
     admitted: AdmittedTransactionResources | undefined,
     inverses?: TransactionInverses,
   ): ApplyTransactionResult {
-    const { store } = this.options;
     const transaction = withAdmittedTransactionResources({ patches }, admitted);
-    if (inverses) {
-      if (storeEngine(store)) withInverses(transaction, inverses);
-      // A store of the host's own calls nothing back, so it is read before the transaction.
-      else for (const [index, patch] of patches.entries()) inverses.before([patch], index);
+    return this.apply_reading_inverses(transaction, { commitReason: reason }, inverses);
+  }
+
+  private apply_reading_inverses(
+    transaction: Transaction,
+    options: TransactionApplicationOptions,
+    inverses: TransactionInverses | undefined,
+  ): ApplyTransactionResult {
+    const { store } = this.options;
+    if (!inverses) return store.applyTransaction(transaction, options);
+    if (storeEngine(store)) {
+      const reading: InverseApplicationOptions = { ...options, inverses };
+      return store.applyTransaction(transaction, reading);
     }
-    return store.applyTransaction(transaction, { commitReason: reason });
+    // A store of the host's own calls nothing back, so it is read before the transaction.
+    for (const [index, patch] of transaction.patches.entries()) inverses.before([patch], index);
+    return store.applyTransaction(transaction, options);
   }
 
   /** Excel grows the sheet for a pivot that runs past its edge, instead of showing #SPILL!. */

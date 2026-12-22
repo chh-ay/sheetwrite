@@ -6,6 +6,7 @@ import type { HistoryAction } from "./history.js";
 import { UnloadedCells, unloadedCellsIssue, type UnloadedIssue } from "./store/unloaded-cells.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
+import type { TransactionApplicationOptions } from "./types/transaction.js";
 
 export interface AppliedInverse {
   action: HistoryAction;
@@ -61,6 +62,7 @@ export class TransactionInverses {
       }
       if (inverse.kind === "incomplete") unread.push(...inverse.unread);
     }
+    if (left > 0) throw new Error("An applied operation has no inverse");
     return { action, unread };
   }
 
@@ -69,16 +71,11 @@ export class TransactionInverses {
   }
 }
 
-const requested = new WeakMap<object, TransactionInverses>();
-
-/** Makes the store fill `inverses` while it applies `transaction`. */
-export function withInverses<T extends object>(transaction: T, inverses: TransactionInverses): T {
-  requested.set(transaction, inverses);
-  return transaction;
-}
-
-export function takeRequestedInverses(transaction: object): TransactionInverses | undefined {
-  const inverses = requested.get(transaction);
-  requested.delete(transaction);
-  return inverses;
+/**
+ * What `SheetwriteStore.applyTransaction` accepts besides its published options. An option, not a
+ * third argument: a host may wrap that method, and a wrapper passes the options on.
+ */
+export interface InverseApplicationOptions extends TransactionApplicationOptions {
+  /** Filled while the transaction applies. */
+  readonly inverses?: TransactionInverses;
 }
