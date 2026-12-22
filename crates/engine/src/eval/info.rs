@@ -7,7 +7,7 @@
 use super::argument::Argument;
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
-use super::{address_text, EvalAt, EvalPass};
+use super::{address_text, not_loaded, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
@@ -115,7 +115,7 @@ impl CellStore {
         let data = &self.sheets[cell.sheet];
         let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
         if data.cells.contains_cell(row, column) && !data.cells.is_loaded(row, column) {
-            return Err(FormulaError::Loading);
+            return Err(not_loaded::cell());
         }
 
         let source = cell_key(row, column)
@@ -518,7 +518,7 @@ pub(super) const fn error_number(error: FormulaError) -> Option<u8> {
         FormulaError::Name => Some(5),
         FormulaError::Num => Some(6),
         FormulaError::Na => Some(7),
-        FormulaError::Loading => Some(8),
+        FormulaError::GettingData | FormulaError::Loading => Some(8),
         FormulaError::Spill => Some(9),
         FormulaError::Calc => Some(14),
         FormulaError::Busy | FormulaError::Circular => None,

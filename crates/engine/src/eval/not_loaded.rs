@@ -25,6 +25,15 @@ pub(crate) fn wait() {
     MET.with(|met| met.set(met.get().wrapping_add(1)));
 }
 
+/// The error of a read of a cell that is not loaded. The formula that reads
+/// it waits, whatever it does with the error.
+#[cold]
+#[inline(never)]
+pub(super) fn cell() -> FormulaError {
+    wait();
+    FormulaError::Loading
+}
+
 /// The calculation of one formula, from its start.
 #[derive(Clone, Copy)]
 #[must_use]

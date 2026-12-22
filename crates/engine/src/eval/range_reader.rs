@@ -8,7 +8,7 @@
 //! error cells as values for criteria ranges.
 
 use super::preview_limits::RangeRead;
-use super::{EvalAt, EvalPass, LiteralSources};
+use super::{not_loaded, EvalAt, EvalPass, LiteralSources};
 
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
@@ -217,7 +217,7 @@ impl<'a> RangeReader<'a> {
 
         let run = self.view.data.cells.tile_run(index, index + 1);
         if !run.is_loaded(index) {
-            return Err(FormulaError::Loading);
+            return Err(not_loaded::cell());
         }
 
         if run.source(index).0 == KIND_EMPTY && run.resolved(index).0 == KIND_EMPTY {

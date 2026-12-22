@@ -1343,7 +1343,7 @@ impl Partial {
                 Some((TAG_BOOL, payload))
             }
             CONTRIBUTION_ERROR if aggregation.shows_errors() => {
-                let error = FormulaError::from_stored(payload).unwrap_or(FormulaError::Value);
+                let error = FormulaError::from_calculated_or_value_error(payload);
                 self.count_error(row, error, adding);
                 None
             }

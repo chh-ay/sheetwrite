@@ -8,10 +8,16 @@ pub enum CellError {
     Na,
     Spill,
     Calc,
-    Loading,
+    /// The value `#GETTING_DATA`, which a file or a user can put in a cell. A
+    /// formula treats it like any other error.
+    GettingData,
     Null,
     /// An async host function has not returned yet.
     Busy,
+    /// What a formula has while something it needs is not loaded. It shows as
+    /// `#GETTING_DATA` too, but no file, user or function can give it to a
+    /// cell, and a formula that reads it waits as well.
+    Loading,
     /// Stops the readers of a circular reference during a calculation. It is no
     /// Excel error, and no cell keeps it: the cell shows 0.
     Circular,
@@ -22,7 +28,7 @@ const _: () = assert!(
     "CellError changed size, and every stored value grows with it"
 );
 
-// A new error goes before `Circular`. These checks refuse one that `COUNT`,
+// A new error goes before `Loading`. These checks refuse one that `COUNT`,
 // `slot` or `from_stored` leaves out, or that `slot` counts out of order.
 #[expect(
     clippy::as_conversions,
@@ -30,8 +36,12 @@ const _: () = assert!(
 )]
 const _: () = {
     assert!(
-        CellError::Circular as usize == CellError::COUNT,
-        "COUNT is the number of errors before Circular"
+        CellError::Loading as usize == CellError::COUNT,
+        "COUNT is the number of errors before Loading"
+    );
+    assert!(
+        CellError::Circular as usize == CellError::SHOWN_COUNT,
+        "SHOWN_COUNT is the number of errors before Circular"
     );
     let mut slot = 0;
     while slot < CellError::COUNT {
@@ -60,10 +70,16 @@ impl From<std::collections::TryReserveError> for CellError {
 }
 
 impl CellError {
+    /// The errors that can be a cell's own value.
     pub const COUNT: usize = 11;
-    /// [`Self::Circular`]'s slot, which [`Self::from_stored`] refuses.
+    /// The errors a cell can show: those and [`Self::Loading`].
+    pub const SHOWN_COUNT: usize = Self::COUNT + 1;
+    /// [`Self::Loading`]'s slot, which [`Self::from_stored`] refuses.
     #[expect(clippy::as_conversions, reason = "u64 holds every usize")]
-    pub const CIRCULAR_PAYLOAD: u64 = Self::COUNT as u64;
+    const LOADING_PAYLOAD: u64 = Self::COUNT as u64;
+    /// [`Self::Circular`]'s slot, which [`Self::from_calculated`] refuses.
+    #[expect(clippy::as_conversions, reason = "u64 holds every usize")]
+    pub const CIRCULAR_PAYLOAD: u64 = Self::SHOWN_COUNT as u64;
 
     #[must_use]
     pub const fn shown_text(self) -> &'static str {
@@ -76,7 +92,7 @@ impl CellError {
             Self::Na => "#N/A",
             Self::Spill => "#SPILL!",
             Self::Calc => "#CALC!",
-            Self::Loading => "#GETTING_DATA",
+            Self::GettingData | Self::Loading => "#GETTING_DATA",
             Self::Null => "#NULL!",
             Self::Busy => "#BUSY!",
             Self::Circular => "0",
@@ -95,15 +111,16 @@ impl CellError {
             Self::Na => 5,
             Self::Spill => 6,
             Self::Calc => 7,
-            Self::Loading => 8,
+            Self::GettingData => 8,
             Self::Null => 9,
             Self::Busy => 10,
-            Self::Circular => Self::COUNT,
+            Self::Loading => Self::COUNT,
+            Self::Circular => Self::SHOWN_COUNT,
         }
     }
 
-    /// `None` for a number that names no error, and for [`Self::Circular`],
-    /// which no stored or transferred cell holds.
+    /// `None` for a number that names no error, and for [`Self::Loading`] and
+    /// [`Self::Circular`], which are never a cell's own value.
     #[must_use]
     pub const fn from_stored(slot: u64) -> Option<Self> {
         match slot {
@@ -115,17 +132,26 @@ impl CellError {
             5 => Some(Self::Na),
             6 => Some(Self::Spill),
             7 => Some(Self::Calc),
-            8 => Some(Self::Loading),
+            8 => Some(Self::GettingData),
             9 => Some(Self::Null),
             10 => Some(Self::Busy),
             _ => None,
         }
     }
 
+    /// The result of a formula can also be [`Self::Loading`].
+    #[must_use]
+    pub const fn from_calculated(payload: u64) -> Option<Self> {
+        match Self::from_stored(payload) {
+            None if payload == Self::LOADING_PAYLOAD => Some(Self::Loading),
+            stored => stored,
+        }
+    }
+
     /// During a calculation, a cell can also hold [`Self::Circular`].
     #[must_use]
     pub const fn from_calculated_or_value_error(payload: u64) -> Self {
-        match Self::from_stored(payload) {
+        match Self::from_calculated(payload) {
             Some(error) => error,
             None if payload == Self::CIRCULAR_PAYLOAD => Self::Circular,
             None => Self::Value,

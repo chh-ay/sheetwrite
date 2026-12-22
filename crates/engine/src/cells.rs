@@ -652,7 +652,7 @@ impl CellStorage {
     pub(crate) fn calculated_error_at(&self, index: usize) -> Option<FormulaError> {
         let (kind, payload) = self.calculated_cell_at(index)?;
         (kind == KIND_ERROR)
-            .then(|| FormulaError::from_stored(payload))
+            .then(|| FormulaError::from_calculated(payload))
             .flatten()
     }
 

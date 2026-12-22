@@ -42,7 +42,7 @@ const ERROR_LITERALS: [(&str, FormulaError); 8] = [
     ("#NAME?", FormulaError::Name),
     ("#NUM!", FormulaError::Num),
     ("#N/A", FormulaError::Na),
-    ("#GETTING_DATA", FormulaError::Loading),
+    ("#GETTING_DATA", FormulaError::GettingData),
 ];
 
 fn quoted_token(

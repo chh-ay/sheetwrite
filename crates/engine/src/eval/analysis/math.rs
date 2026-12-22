@@ -9,6 +9,7 @@ use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 use super::super::functions::{require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
+use super::super::not_loaded;
 use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
 use super::super::{EvalAt, EvalPass};
@@ -130,7 +131,7 @@ impl RangeContext<'_, '_> {
         column: usize,
     ) -> Result<Option<f64>, FormulaError> {
         if !source.cells.is_loaded(row, column) {
-            return Err(FormulaError::Loading);
+            return Err(not_loaded::cell());
         }
         let index = source.cells.index(row, column);
         match source.cells.kind_at(index) {
