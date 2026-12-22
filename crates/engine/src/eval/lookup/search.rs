@@ -345,7 +345,7 @@ fn last_not_above<L: SearchList>(list: &L, key: Entry<'_>) -> Option<usize> {
                 found = Some(probe);
                 start = probe + 1;
             }
-            Ordering::Greater => end = middle,
+            Ordering::Greater => end = probe,
             Ordering::Equal => {
                 let run = (probe + 1..list.len())
                     .take_while(|&position| compare(list.entry(position), key).is_eq());
