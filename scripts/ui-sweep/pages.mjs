@@ -30,6 +30,14 @@ const JPEG_QUALITY = 55;
 const NAVIGATION_TIMEOUT_MS = 45_000;
 const READY_TIMEOUT_MS = 20_000;
 const SETTLE_MS = 250;
+/**
+ * A page without a result by then is recorded as failed. A page takes a few
+ * seconds; one whose script never returns would hold `page.evaluate` forever,
+ * since that has no time limit of its own.
+ */
+const PAGE_LIMIT_MS = 60_000;
+
+class PageLimitError extends Error {}
 
 function surface_of(path) {
   if (path.startsWith("/showcases/")) return "showcases";
@@ -77,53 +85,101 @@ const widths =
 const themes = process.env.SWEEP_THEMES?.split(",") ?? THEMES;
 
 const browser = await launch(engine);
+
+async function open_page(width, theme) {
+  const context = await open_context(browser, width, theme);
+  const page = await context.newPage();
+  page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
+
+  return { context, page, errors: watch_errors(page) };
+}
+
+/** Loads the entry's page, checks it and, unless the pass is checks-only, captures it. */
+async function visit(page, entry, width) {
+  await page.goto(entry.path, { waitUntil: "load" });
+  await settle(page);
+  entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
+  entry.findings = await run_checks(page, { touch: is_touch(width), theme: entry.theme });
+  if (CHECKS_ONLY) return;
+
+  const image = image_path("pages", entry.surface, entry.state, entry.theme, width, engine, "jpg");
+  const full_height = await page.evaluate(() => document.documentElement.scrollHeight);
+  const viewport = page.viewportSize();
+  await page.screenshot({
+    path: image,
+    type: "jpeg",
+    quality: JPEG_QUALITY,
+    scale: "css",
+    clip: {
+      x: 0,
+      y: 0,
+      width: viewport.width,
+      height: Math.min(full_height, MAX_CAPTURE_HEIGHT_PX),
+    },
+    fullPage: true,
+  });
+  entry.image = image;
+}
+
+/** Settles as `work` does, or fails after `PAGE_LIMIT_MS` with the page, theme and width. */
+async function within_limit(work, { path, theme, width }) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const seconds = PAGE_LIMIT_MS / 1_000;
+      reject(
+        new PageLimitError(
+          `${path} in ${engine}, ${theme}, ${width} px wide: no result within ${seconds} s`,
+        ),
+      );
+    }, PAGE_LIMIT_MS);
+  });
+
+  try {
+    await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 for (const width of widths) {
   for (const theme of themes) {
-    const context = await open_context(browser, width, theme);
-    const page = await context.newPage();
-    page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
-    const errors = watch_errors(page);
+    let open = await open_page(width, theme);
+
     for (const path of pages) {
-      const surface = surface_of(path);
-      const state = state_of(path);
-      const entry = { phase: PHASE, surface, state, path, theme, width: Number(width), engine };
+      const entry = {
+        phase: PHASE,
+        surface: surface_of(path),
+        state: state_of(path),
+        path,
+        theme,
+        width: Number(width),
+        engine,
+      };
+      let stuck = false;
+
       try {
-        await page.goto(path, { waitUntil: "load" });
-        await settle(page);
-        entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
-        entry.findings = await run_checks(page, { touch: is_touch(width), theme });
-        if (CHECKS_ONLY) {
-          entry.status = "ok";
-          entry.errors = errors.take();
-          record(PHASE, entry);
-          continue;
-        }
-        const image = image_path("pages", surface, state, theme, width, engine, "jpg");
-        const full_height = await page.evaluate(() => document.documentElement.scrollHeight);
-        const viewport = page.viewportSize();
-        await page.screenshot({
-          path: image,
-          type: "jpeg",
-          quality: JPEG_QUALITY,
-          scale: "css",
-          clip: {
-            x: 0,
-            y: 0,
-            width: viewport.width,
-            height: Math.min(full_height, MAX_CAPTURE_HEIGHT_PX),
-          },
-          fullPage: true,
-        });
-        entry.image = image;
+        await within_limit(visit(open.page, entry, width), entry);
         entry.status = "ok";
       } catch (error) {
         entry.status = "failed";
         entry.error = error.message.split("\n")[0];
+        stuck = error instanceof PageLimitError;
       }
-      entry.errors = errors.take();
-      record("pages", entry);
+
+      entry.errors = open.errors.take();
+      record(PHASE, entry);
+
+      if (stuck) {
+        process.stderr.write(`${entry.error}\n`);
+        // A page whose script never returns may not answer the close either.
+        open.context.close().catch(() => {});
+        open = await open_page(width, theme);
+      }
     }
-    await context.close();
+
+    await open.context.close();
   }
 }
+
 await browser.close();
