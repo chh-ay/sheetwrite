@@ -657,8 +657,10 @@ mod tests {
         original.set_formula(0, 0, 1, "=A1+1", 0);
         original.set_formula(0, 1, 1, "=1+1", 0);
         original.recompute_changed();
+
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).expect("it transfers");
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state())
+                .expect("it transfers");
 
         for store in [&mut original, &mut replacement] {
             store.set_formula(0, 0, 2, "=A1+5", 0);
