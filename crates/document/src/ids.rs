@@ -62,6 +62,11 @@ impl ObjectId {
         &self.0
     }
 
+    /// Sorts before every id, and is none itself.
+    pub(crate) fn before_all() -> Self {
+        Self(Box::default())
+    }
+
     /// `n1` becomes `n1-2`. Every peer makes the same one.
     pub(crate) fn with_number(&self, number: u32) -> Self {
         let ending = format!("-{number}");

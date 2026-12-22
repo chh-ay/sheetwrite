@@ -22,6 +22,7 @@ mod record;
 mod rules;
 mod saved_query;
 mod short_text;
+mod sorted_positions;
 mod sorted_rows;
 mod style;
 mod text_rules;

@@ -64,17 +64,18 @@ impl Document {
         };
 
         // Moving back can also change an object that the move left as it was.
-        let changed_by_either = previous.0.keys().chain(back.0.keys());
-        let not_restored = changed_by_either.filter_map(|key| {
+        let mut not_restored_by_moving_back = ObjectChanges::default();
+        for key in previous.0.keys().chain(back.0.keys()) {
             let object_in = |changes: &ObjectChanges| match changes.0.get(key) {
                 Some(changed) => changed.clone(),
                 None => self.objects.object(key).cloned(),
             };
 
             let original = object_in(&previous);
-            (object_in(&back) != original).then(|| (key.clone(), original))
-        });
-        let not_restored_by_moving_back = ObjectChanges(not_restored.collect());
+            if object_in(&back) != original {
+                not_restored_by_moving_back.0.insert(key.clone(), original);
+            }
+        }
 
         Ok(MovedObjects {
             previous,
@@ -127,21 +128,20 @@ impl Document {
         let mut changes = ObjectChanges::default();
         let mut arrivals = Vec::new();
 
-        for (scope, object) in self.objects.all() {
-            match object.after_move(scope, moved) {
+        for (key, object) in self.objects.all() {
+            match object.after_move(&key.scope, moved) {
                 AfterMove::Same => {}
                 AfterMove::Changed {
                     on_own_sheet,
                     on_target_sheet,
                 } => {
-                    changes.0.insert(ObjectKey::of(object, scope), on_own_sheet);
+                    changes.0.insert(key.clone(), on_own_sheet);
                     arrivals.extend(on_target_sheet);
                 }
                 AfterMove::Refused(refusal) => {
-                    let key = ObjectKey::of(object, scope);
                     return Err(match refusal {
-                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
-                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
+                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key.clone()),
+                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key.clone()),
                     });
                 }
             }

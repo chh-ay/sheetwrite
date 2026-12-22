@@ -13,6 +13,10 @@ pub struct ObjectKey {
 }
 
 impl ObjectKey {
+    pub(crate) fn is_in(&self, scope: &ObjectScope, object_type: ObjectType) -> bool {
+        self.object_type == object_type && self.scope == *scope
+    }
+
     pub(crate) fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
         Self {
             scope: scope.clone(),
@@ -45,22 +49,23 @@ impl ObjectChanges {
     /// can't have there, such as a note without a sheet.
     #[must_use]
     pub fn new(list: Vec<ObjectChange>) -> Option<Self> {
-        let count = list.len();
-        let changes: BTreeMap<_, _> = list
-            .into_iter()
-            .map(|change| match change {
+        let mut changes = Self::default();
+        for change in list {
+            let (key, object) = match change {
                 ObjectChange::Put { scope, object } => {
                     (ObjectKey::of(&object, &scope), Some(object))
                 }
                 ObjectChange::Remove(key) => (key, None),
-            })
-            .collect();
+            };
 
-        let are_all_possible = changes
-            .keys()
-            .all(|key| key.object_type.can_be_on(&key.scope));
+            let is_possible = key.object_type.can_be_on(&key.scope);
+            let is_second = changes.0.insert(key, object).is_some();
+            if !is_possible || is_second {
+                return None;
+            }
+        }
 
-        (changes.len() == count && are_all_possible).then_some(Self(changes))
+        Some(changes)
     }
 
     #[must_use]
@@ -72,16 +77,22 @@ impl ObjectChanges {
         self.0.iter().map(|(key, object)| (key, object.as_ref()))
     }
 
-    pub(crate) fn keys_by_scope(
-        &self,
-        object_type: ObjectType,
-    ) -> BTreeMap<&ObjectScope, Vec<&ObjectKey>> {
-        let mut by_scope: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        for key in self.0.keys().filter(|key| key.object_type == object_type) {
-            by_scope.entry(&key.scope).or_default().push(key);
-        }
+    /// The scopes in which objects of this type change, each once.
+    pub(crate) fn scopes(&self, object_type: ObjectType) -> Vec<&ObjectScope> {
+        let keys = self.0.keys().filter(|key| key.object_type == object_type);
+        let mut scopes: Vec<_> = keys.map(|key| &key.scope).collect();
+        scopes.dedup();
+        scopes
+    }
 
-        by_scope
+    pub(crate) fn keys<'a>(
+        &'a self,
+        scope: &'a ObjectScope,
+        object_type: ObjectType,
+    ) -> impl Iterator<Item = &'a ObjectKey> {
+        self.0
+            .keys()
+            .filter(move |key| key.is_in(scope, object_type))
     }
 }
 

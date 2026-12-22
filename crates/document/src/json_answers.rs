@@ -1,8 +1,6 @@
-use std::collections::BTreeSet;
-
 use crate::document::Document;
 use crate::ids::{ObjectScope, SheetId};
-use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::ObjectType;
 use crate::record::{from_json, to_json, ObjectWriter, Record, RecordError};
@@ -37,10 +35,12 @@ impl Document {
 /// objects changed, by sheet, and the changes that undo it.
 #[must_use]
 pub fn change_answer(changed: &ObjectChanges, undo: &ObjectChanges) -> String {
-    let places: BTreeSet<_> = changed
+    // The keys are in the order of their scopes and types.
+    let mut places: Vec<_> = changed
         .iter()
         .map(|(key, _)| (&key.scope, key.object_type))
         .collect();
+    places.dedup();
 
     let mut out = "{\"changed\":[".to_owned();
     for (position, (scope, object_type)) in places.into_iter().enumerate() {
@@ -65,10 +65,12 @@ pub fn change_answer(changed: &ObjectChanges, undo: &ObjectChanges) -> String {
 /// Every object, as the changes that put them into an empty document.
 #[must_use]
 pub fn document_as_changes(document: &Document) -> String {
-    let all = document.objects().all();
-    let puts = all.map(|(scope, object)| (ObjectKey::of(object, scope), Some(object.clone())));
+    let mut changes = ObjectChanges::default();
+    for (key, object) in document.objects().all() {
+        changes.0.insert(key.clone(), Some(object.clone()));
+    }
 
-    to_json(&ObjectChanges(puts.collect()))
+    to_json(&changes)
 }
 
 /// The objects of one type on a sheet, or in the workbook without one, as a list.

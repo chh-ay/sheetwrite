@@ -4,23 +4,17 @@ use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::{DocumentObject, ObjectType};
 
-/// The objects of a workbook in the order of their ids, so that every peer has
+/// The objects of a workbook in the order of their keys, so that every peer has
 /// them in the same order.
 #[derive(Clone, Debug, Default)]
 pub struct Objects {
-    by_scope_and_type: BTreeMap<ScopeAndType, ObjectsById>,
+    by_key: BTreeMap<ObjectKey, DocumentObject>,
 }
-
-type ScopeAndType = (ObjectScope, ObjectType);
-type ObjectsById = BTreeMap<ObjectId, DocumentObject>;
 
 impl Objects {
     #[must_use]
     pub fn object(&self, key: &ObjectKey) -> Option<&DocumentObject> {
-        let scope_and_type = (key.scope.clone(), key.object_type);
-        let by_id = self.by_scope_and_type.get(&scope_and_type)?;
-
-        by_id.get(&key.id)
+        self.by_key.get(key)
     }
 
     pub fn iter(
@@ -28,31 +22,35 @@ impl Objects {
         scope: &ObjectScope,
         object_type: ObjectType,
     ) -> impl Iterator<Item = &DocumentObject> {
-        let by_id = self.by_scope_and_type.get(&(scope.clone(), object_type));
-        by_id.into_iter().flat_map(BTreeMap::values)
+        let first = ObjectKey {
+            scope: scope.clone(),
+            object_type,
+            id: ObjectId::before_all(),
+        };
+
+        self.by_key
+            .range(&first..)
+            .take_while(move |(key, _)| key.is_in(&first.scope, object_type))
+            .map(|(_, object)| object)
     }
 
-    pub(crate) fn all(&self) -> impl Iterator<Item = (&ObjectScope, &DocumentObject)> {
-        self.by_scope_and_type
-            .iter()
-            .flat_map(|((scope, _), by_id)| by_id.values().map(move |object| (scope, object)))
+    pub(crate) fn all(&self) -> impl Iterator<Item = (&ObjectKey, &DocumentObject)> {
+        self.by_key.iter()
     }
 
     /// Makes the changes without a check, and returns the changed objects as
     /// they were before.
     pub(crate) fn apply(&mut self, changes: ObjectChanges) -> ObjectChanges {
-        let previous = changes.0.into_iter().map(|(key, object)| {
-            let scope_and_type = (key.scope.clone(), key.object_type);
-            let by_id = self.by_scope_and_type.entry(scope_and_type).or_default();
-
+        let mut previous = ObjectChanges::default();
+        for (key, object) in changes.0 {
             let original = match object {
-                Some(new) => by_id.insert(key.id.clone(), new),
-                None => by_id.remove(&key.id),
+                Some(new) => self.by_key.insert(key.clone(), new),
+                None => self.by_key.remove(&key),
             };
 
-            (key, original)
-        });
+            previous.0.insert(key, original);
+        }
 
-        ObjectChanges(previous.collect())
+        previous
     }
 }
