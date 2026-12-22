@@ -270,3 +270,57 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
     ));
     assert_eq!(window.cond_matches, vec![0, 1]);
 }
+
+#[test]
+fn a_window_shows_numbers_in_their_formats_and_colors() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, 3);
+    store.set_number(sheet, 0, 0, 1234.5, 0);
+    store.set_number(sheet, 0, 1, -0.5, 1);
+    store.set_number(sheet, 0, 2, 7.0, 0);
+    store.set_string(sheet, 1, 0, "text", 1);
+    store.set_number(sheet, 1, 1, -1.0, 2);
+    store.set_formula(sheet, 1, 2, "=A1*2", 3);
+    store.recompute(sheet);
+    assert!(
+        decode_window(store.get_window(sheet, 0, 2, &[0, 1, 2]))
+            .shown
+            .is_empty(),
+        "no texts before the host passes formats"
+    );
+
+    let codes = [
+        "0.0%;[Red]-0.0%",
+        "m/d/yyyy",
+        "[$€-407] 0;[Color 10]0",
+        "0.00",
+    ];
+    assert!(store.set_shown_formats(
+        sheet,
+        Vec::new(),
+        codes.map(String::from).to_vec(),
+        vec![0, 1, 2, 3],
+        vec![0, 0, 4],
+        vec![0, 0, 0],
+    ));
+
+    let shown = |text: &str, color: u8| (text.to_owned(), color);
+    let expected = vec![
+        shown("1234.5", 0),
+        shown("-50.0%", 3),
+        shown("7.00", 0),
+        shown("", 0),
+        shown("#", 0),
+        shown("€ 2469", 0),
+    ];
+    let by_range = decode_window(store.get_window(sheet, 0, 2, &[0, 1, 2]));
+    assert_eq!(by_range.shown, expected);
+    let by_rows = decode_window(store.get_window_rows(sheet, &[1, 0], &[0, 1, 2]));
+    assert_eq!(by_rows.shown[..3], expected[3..]);
+    assert_eq!(by_rows.shown[3..], expected[..3]);
+
+    assert!(
+        !store.set_shown_formats(sheet, Vec::new(), Vec::new(), vec![1], vec![], vec![]),
+        "an index past the codes"
+    );
+}

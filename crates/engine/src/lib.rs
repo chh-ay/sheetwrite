@@ -59,6 +59,7 @@ mod row_order;
 mod row_visibility;
 mod sheet;
 mod sheet_handle;
+mod shown_formats;
 mod slab_id;
 mod sort_text;
 mod sorting;

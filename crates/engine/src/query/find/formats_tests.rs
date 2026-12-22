@@ -3,6 +3,7 @@
 //! Look in: Formulas, and none for General.
 
 use super::*;
+use crate::shown_formats::{DAYS, MONTHS};
 
 /// de-DE's separators, short date and long time as the host packs them,
 /// with names a test can tell from US English's (`month1`, `mon1`, ...).

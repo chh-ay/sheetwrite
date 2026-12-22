@@ -14,9 +14,11 @@ use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS
 use crate::cells::{
     payload_num, payload_str_id, values_changed, values_revision, DenseColumn, StyledCell,
 };
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::find::TextNeedle;
 use crate::sheet::{formula_error_with_entry, SheetData};
+use crate::shown_formats::{FormatTable, ShownFormats};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
@@ -601,6 +603,37 @@ fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
 }
 
 impl CellStore {
+    /// The number formats and locales the window shows `sheet` in, by style
+    /// id and by column. False, keeping the ones before, when an index points
+    /// past its table.
+    pub fn set_shown_formats(
+        &mut self,
+        sheet: u32,
+        locales: Vec<String>,
+        codes: Vec<String>,
+        style_codes: Vec<u32>,
+        column_codes: Vec<u32>,
+        column_tags: Vec<u32>,
+    ) -> bool {
+        let table = FormatTable {
+            locales,
+            codes,
+            style_codes,
+            column_codes,
+            column_tags,
+        };
+        let handle = SheetHandle::from_raw(sheet);
+        let (Some(data), Some(formats)) = (
+            self.sheets.get_mut(handle.index()),
+            ShownFormats::new(table),
+        ) else {
+            return false;
+        };
+
+        data.shown_formats = Some(Box::new(formats));
+        true
+    }
+
     pub fn get_window(
         &self,
         sheet: u32,
@@ -649,6 +682,10 @@ impl CellStore {
         };
         let cond = cond_matches_for_window(self, handle, &rows, columns, &cells);
 
+        if let Some(formats) = &data.shown_formats {
+            cells.show_numbers(formats, columns);
+        }
+
         WindowView::new(self.strings.epoch, cells, cond)
     }
 
@@ -690,6 +727,10 @@ impl CellStore {
             last: rows.iter().copied().max().unwrap_or_default(),
         };
         let cond = cond_matches_for_window(self, handle, &window_rows, columns, &cells);
+
+        if let Some(formats) = &data.shown_formats {
+            cells.show_numbers(formats, columns);
+        }
 
         WindowView::new(self.strings.epoch, cells, cond)
     }
@@ -757,6 +798,23 @@ struct WindowCells {
     strings: Vec<String>,
     style_dict: Vec<u32>,
     error_slots: [i32; FormulaError::COUNT],
+    texts: Option<WindowTexts>,
+}
+
+/// What a window's numbers show. The host decodes the text once and cuts it.
+struct WindowTexts {
+    /// Where each cell's text ends, in UTF-16 units; a cell without a number
+    /// ends where the one before it does.
+    ends: Vec<u32>,
+    /// Each cell's color number, 0 without one.
+    colors: Vec<u8>,
+    text: String,
+}
+
+impl WindowTexts {
+    fn byte_length(&self) -> usize {
+        self.ends.len() * size_of::<u32>() + self.colors.len() + self.text.len()
+    }
 }
 
 // A zeroed kind is an empty cell, and the all-ones bytes the pool and local
@@ -799,6 +857,7 @@ impl WindowCells {
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
             error_slots: [-1i32; FormulaError::COUNT],
+            texts: None,
         })
     }
 
@@ -819,6 +878,7 @@ impl WindowCells {
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
             error_slots: [-1i32; FormulaError::COUNT],
+            texts: None,
         }
     }
 
@@ -910,6 +970,37 @@ impl WindowCells {
         self.write(self.string_index_start, slot, local.to_le_bytes());
     }
 
+    /// Writes what each number of the window shows, once its cells are filled.
+    fn show_numbers(&mut self, formats: &ShownFormats, columns: &[u32]) {
+        let mut texts = WindowTexts {
+            ends: Vec::with_capacity(self.cell_count),
+            colors: Vec::with_capacity(self.cell_count),
+            text: String::new(),
+        };
+        let mut end = 0;
+
+        for slot in 0..self.cell_count {
+            let mut color = 0;
+            if self.kind(slot) == KIND_NUMBER {
+                let style = self.style_dict[usize_from_u32(self.style_index(slot))];
+                let column = usize_from_u32(columns[slot % self.n_cols]);
+                let shown = formats.shown(self.number(slot), style, column);
+                end += u32_from_usize(shown.text.encode_utf16().count());
+                texts.text.push_str(&shown.text);
+                color = shown.color;
+            }
+            texts.ends.push(end);
+            texts.colors.push(color);
+        }
+
+        self.texts = Some(texts);
+    }
+
+    fn style_index(&self, slot: usize) -> u32 {
+        self.read(self.style_index_start, slot)
+            .map_or(0, u32::from_le_bytes)
+    }
+
     /// Write the `N`-byte value of the cell at `slot` into the section at `section_start`.
     #[inline(always)]
     fn write<const N: usize>(&mut self, section_start: usize, slot: usize, bytes: [u8; N]) {
@@ -957,6 +1048,7 @@ impl WindowCells {
             cell_count,
             mut packed,
             style_dict,
+            texts,
             ..
         } = self;
         if cond.masks.len() != cell_count.checked_mul(cond.words())? {
@@ -968,7 +1060,8 @@ impl WindowCells {
             Some(u32::try_from(cond.active.len()).ok()?)
         };
         let section_len = cond.section_len();
-        packed.reserve_exact((style_dict.len() + section_len) * 4);
+        let text_bytes = texts.as_ref().map_or(0, WindowTexts::byte_length);
+        packed.reserve_exact((style_dict.len() + section_len) * 4 + text_bytes);
         let words = style_dict
             .iter()
             .copied()
@@ -978,6 +1071,14 @@ impl WindowCells {
         for value in words {
             packed.extend_from_slice(&value.to_le_bytes());
         }
+        if let Some(shown) = texts {
+            for end in shown.ends {
+                packed.extend_from_slice(&end.to_le_bytes());
+            }
+            packed.extend_from_slice(&shown.colors);
+            packed.extend_from_slice(shown.text.as_bytes());
+        }
+
         let header = [
             WINDOW_PACKED_MAGIC,
             WINDOW_PACKED_VERSION,
@@ -989,6 +1090,7 @@ impl WindowCells {
             style_dict.len().try_into().ok()?,
             section_len.try_into().ok()?,
             local_string_count.try_into().ok()?,
+            text_bytes.try_into().ok()?,
         ];
         for (slot, word) in packed.as_chunks_mut::<4>().0.iter_mut().zip(header) {
             *slot = word.to_le_bytes();
@@ -1212,9 +1314,9 @@ fn cell_text<'a>(
 }
 
 const WINDOW_PACKED_MAGIC: u32 = 0x3157_4e53;
-/// Version 2 lists the rules that reach the window before the masks.
-const WINDOW_PACKED_VERSION: u32 = 2;
-const WINDOW_PACKED_HEADER_BYTES: usize = 10 * size_of::<u32>();
+/// Version 3 ends with what the numbers show.
+const WINDOW_PACKED_VERSION: u32 = 3;
+const WINDOW_PACKED_HEADER_BYTES: usize = 11 * size_of::<u32>();
 
 /// A bulk window of resolved cells, row-major over `n_rows x n_cols`.
 #[derive(Debug)]

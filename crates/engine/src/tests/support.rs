@@ -280,13 +280,15 @@ pub(super) struct DecodedWindow {
     pub(super) style_dict: Vec<u32>,
     pub(super) cond_matches: Vec<u64>,
     pub(super) strings: Vec<String>,
+    /// What each number shows and its color; empty without number formats.
+    pub(super) shown: Vec<(String, u8)>,
 }
 
 pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let packed = view.take_packed();
     assert!(
-        packed.len() >= 40,
-        "the packed window holds its 40-byte header"
+        packed.len() >= 44,
+        "the packed window holds its 44-byte header"
     );
     let word = |index: usize| {
         u32::from_le_bytes(
@@ -296,8 +298,8 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
         )
     };
     assert_eq!(word(0), 0x3157_4e53, "the packed window magic");
-    assert_eq!(word(1), 2, "the packed window version");
-    assert_eq!(word(2), 40, "the packed window header length");
+    assert_eq!(word(1), 3, "the packed window version");
+    assert_eq!(word(2), 44, "the packed window header length");
     assert_eq!(
         word(3) as usize,
         packed.len(),
@@ -309,23 +311,25 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let styles = word(7) as usize;
     let cond_section = word(8) as usize;
     let strings = word(9) as usize;
+    let text_bytes = word(10) as usize;
     assert_eq!(
         rows.checked_mul(columns),
         Some(cells),
         "the cell count is rows times columns"
     );
 
-    let kinds_start = 40;
+    let kinds_start = 44;
     let numbers_start = (kinds_start + cells + 7) & !7;
     let string_ids_start = numbers_start + cells * 8;
     let string_index_start = string_ids_start + cells * 4;
     let style_index_start = string_index_start + cells * 4;
     let style_dict_start = style_index_start + cells * 4;
     let cond_start = style_dict_start + styles * 4;
+    let texts_start = cond_start + cond_section * 4;
     assert_eq!(
-        cond_start + cond_section * 4,
+        texts_start + text_bytes,
         packed.len(),
-        "the conditional section ends the buffer"
+        "the shown texts end the buffer"
     );
 
     let decode_u32 = |start: usize, count: usize| {
@@ -355,7 +359,27 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
         style_dict: decode_u32(style_dict_start, styles),
         cond_matches: rule_masks(&decode_u32(cond_start, cond_section), cells),
         strings: decoded_strings,
+        shown: if text_bytes == 0 {
+            Vec::new()
+        } else {
+            shown_texts(&packed[texts_start..], &decode_u32(texts_start, cells))
+        },
     }
+}
+
+/// Cuts the shown texts as the host does, at ends counted in UTF-16 units.
+fn shown_texts(section: &[u8], ends: &[u32]) -> Vec<(String, u8)> {
+    let (colors, text) = section[ends.len() * 4..].split_at(ends.len());
+    let units: Vec<u16> = std::str::from_utf8(text).unwrap().encode_utf16().collect();
+    let mut start = 0;
+    ends.iter()
+        .zip(colors)
+        .map(|(&end, &color)| {
+            let cut = &units[start..end as usize];
+            start = end as usize;
+            (String::from_utf16(cut).unwrap(), color)
+        })
+        .collect()
 }
 
 /// One mask per cell with bit `i` for rule `i`, from a packed conditional

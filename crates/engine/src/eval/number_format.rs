@@ -650,6 +650,48 @@ fn format_number_shown(
     render(&section, value, shown).map(Some)
 }
 
+/// The color number, 1 to 56, that the section showing `number` has in
+/// brackets, as in `[Red]` or `[Color 10]`; 0 without one.
+pub(crate) fn section_color(number: f64, code: &str) -> u8 {
+    const NAMES: [&str; 8] = [
+        "Black", "White", "Red", "Green", "Blue", "Yellow", "Magenta", "Cyan",
+    ];
+    const LAST_COLOR: u8 = 56;
+
+    // A fast byte search first: most codes have no brackets.
+    if !code.contains('[') {
+        return 0;
+    }
+
+    let Choice::Section(part, _) = section_for(number, code) else {
+        return 0;
+    };
+    let mut rest = part;
+    while let Some((_, after)) = rest.split_once('[') {
+        let Some((inside, next)) = after.split_once(']') else {
+            return 0;
+        };
+        if let Some(index) = NAMES
+            .iter()
+            .position(|name| inside.eq_ignore_ascii_case(name))
+        {
+            return index as u8 + 1;
+        }
+
+        let numbered = inside
+            .get(..5)
+            .filter(|word| word.eq_ignore_ascii_case("Color"))
+            .and_then(|_| inside[5..].trim().parse().ok())
+            .filter(|number| (1..=LAST_COLOR).contains(number));
+        if let Some(color) = numbered {
+            return color;
+        }
+        rest = next;
+    }
+
+    0
+}
+
 /// The text section is the fourth, or the last one when it holds `@`.
 pub(super) fn format_text(text: &str, code: &str) -> String {
     let (parts, count) = sections(code);
