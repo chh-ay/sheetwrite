@@ -509,15 +509,16 @@ fn a_list_of_counts_or_positions_runs_the_call_for_each_element() {
     assert_results_on(data, &cases);
 }
 
-/// The source is calculated once and shared: with a copy or a sort for each
-/// element, this would read 400 million values.
+/// The source is calculated once and shared, and an element reads one value of
+/// it. Charged with the whole source for each element, this would pass the step
+/// limit of a lifted call and be `#NUM!`.
 #[test]
 fn every_position_of_a_list_reads_one_shared_source() {
     assert_results_on(
         &[],
         &[(
-            "=SUM(INDEX(SORT(SEQUENCE(20000),,-1),SEQUENCE(20000)))",
-            "200010000",
+            "=SUM(INDEX(SORT(SEQUENCE(40000),,-1),SEQUENCE(40000)))",
+            "800020000",
         )],
     );
 }
