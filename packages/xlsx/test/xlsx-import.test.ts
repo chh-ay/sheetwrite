@@ -320,7 +320,7 @@ describe("workbook OOXML fidelity", () => {
     ]);
   });
 
-  it("applies column styles declared after the sheet data", async () => {
+  it("applies column styles declared after the sheet data to the column", async () => {
     const styles = stylesXml(
       BASE_STYLES_BODY.replace(
         '<fonts count="1"><font/></fonts>',
@@ -344,8 +344,10 @@ describe("workbook OOXML fidelity", () => {
       }),
       { onWarning: on_warning },
     );
-    expect(styleAt(imported, 0, 0)).toEqual({ bold: true, verticalAlign: "bottom" });
-    // Rows read before the late styles are styled again without reporting their warnings twice.
+    expect(sheetAt(imported).columns[0]?.cellStyle).toEqual({
+      bold: true,
+      verticalAlign: "bottom",
+    });
     expect(warnings.map((warning) => warning.code)).toEqual(["unsupported-cell-value"]);
   });
 });
@@ -355,8 +357,8 @@ describe("bounded and corrupt XLSX inputs", () => {
     // One shared code covers every import failure, so the reason proves the right guard fired.
     for (const [file, reason] of [
       ["traversal.xlsx", /unsafe part name/i],
-      ["doctype.xlsx", /DTD/],
-      ["corrupt-deflate.xlsx", /corrupt|CRC/i],
+      ["doctype.xlsx", /declares a document type/],
+      ["corrupt-deflate.xlsx", /does not match its checksum/],
     ] as const) {
       await expect(fromXlsxWorkbook(await fixture(file)), file).rejects.toMatchObject({
         code: "xlsx-import-failed",

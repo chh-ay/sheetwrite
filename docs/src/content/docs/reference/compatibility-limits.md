@@ -190,10 +190,10 @@ See [durable commits, version gaps, and presence](/docs/features/collaboration/)
 | `maxMerges` | 100,000 aggregate merged ranges | Resource defense: bound merge collections | Import/export throws | `resourceLimits.maxMerges` |
 | `maxSharedStrings` | 1,000,000 shared-string entries | Resource defense: bound the shared-string table | Import throws | `resourceLimits.maxSharedStrings` |
 | `maxStyles` | 65,536 style-related records | Resource defense: bound style tables | Import/export throws | `resourceLimits.maxStyles` |
-| `maxXmlElements` | 2,000,000 elements held at once per XML part | Resource defense: bound parser nodes; a worksheet's rows are released once read, so its cells are bounded by `maxCells` | Import throws | `resourceLimits.maxXmlElements` |
+| `maxXmlElements` | 2,000,000 elements held at once per XML part | Resource defense: bound parser nodes; the cells of a worksheet aren't counted here, `maxCells` bounds them | Import throws | `resourceLimits.maxXmlElements` |
 | `maxXmlDepth` | 64 nested elements per XML part | Resource defense: bound parser nesting | Import throws | `resourceLimits.maxXmlDepth` |
 | `maxXmlAttributesPerElement` | 128 attributes per element | Resource defense: bound per-node parsing | Import throws | `resourceLimits.maxXmlAttributesPerElement` |
-| `maxXmlTextBytes` | 16 MiB UTF-8 text per element or attribute | Resource defense: bound XML text accumulation | Import/export throws | `resourceLimits.maxXmlTextBytes` |
+| `maxXmlTextBytes` | 16 MiB UTF-8 text per element or attribute | Resource defense: bound XML text accumulation, except for the texts of cells on import | Import/export throws | `resourceLimits.maxXmlTextBytes` |
 
 Table and workbook conversions account cells according to the active path (for example, table export accounts its rectangular table). Raising dimensions does not add fidelity for unsupported workbook features. A worksheet of up to 1,048,576 rows, Excel's limit, imports and loads in a store or grid. See [XLSX compatibility](/docs/import-export/xlsx-export/#workbook-interchange).
 

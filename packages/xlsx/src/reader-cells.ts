@@ -120,7 +120,8 @@ export function warnCellProblems(
     emitWarning(context, {
       code,
       message,
-      ...(name === undefined ? {} : { sheet: name }),
+      // Only the texts that all sheets share belong to no sheet.
+      ...(name === undefined ? { part: "xl/sharedStrings.xml" } : { sheet: name }),
       ...(cell === undefined ? {} : { cell: cellA1(cell.row, cell.col) }),
     });
   }
@@ -188,14 +189,13 @@ export function cellsForSnapshot(
     cells,
     sheets: targets,
     styles: whole_styles(sheets, cells.formatCount(), styles),
-    onProblem: ({ kind, at, formula }) => {
+    onProblem: ({ kind, name, cell, formula }) => {
       if (kind !== "formula") return;
-      const mark = at.lastIndexOf("!");
       emitWarning(context, {
         code: READS_LINK.test(formula) ? "external-formula" : "formula-loss",
         message: `Formula ${formula} can't be calculated here; the cell keeps its saved value`,
-        sheet: at.slice(0, mark),
-        cell: at.slice(mark + 1),
+        sheet: name,
+        cell,
       });
     },
   };

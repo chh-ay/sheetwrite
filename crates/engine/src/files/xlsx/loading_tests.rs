@@ -26,6 +26,7 @@ fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> 
 
 fn unreadable(cell: &str, text: &str) -> LoadProblem {
     LoadProblem::Formula {
+        sheet: "Sheet1".to_owned(),
         cell: cell.to_owned(),
         text: text.to_owned(),
     }
@@ -163,7 +164,7 @@ fn keeps_the_value_of_a_shared_formula_whose_first_cell_is_missing() {
 
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "8");
     assert_eq!(formula(&store, attached.sheets[0], 0, 0), None);
-    let problem = unreadable("Sheet1!A1", "");
+    let problem = unreadable("A1", "");
     assert_eq!(attached.problems, [problem]);
 }
 
@@ -470,7 +471,7 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
     assert_eq!(row, ["11", "21", "1"]);
     let problems = [
         LoadProblem::LinkedWorkbook("file:///C:\\Old\\Budget%202024.xlsx".to_owned()),
-        unreadable("Sheet1!B1", "=[2]Annual!A1+1"),
+        unreadable("B1", "=[2]Annual!A1+1"),
     ];
     assert_eq!(attached.problems, problems);
 }

@@ -48,7 +48,7 @@ import type { WorkbookSheetReference } from "./reader-types.js";
 import {
   workbookActiveSheet,
   parseNativeDefinedNames,
-  reconcileDefinedNames,
+  coverDefinedNames,
   workbookCalculation,
   extendSheet,
 } from "./reader-workbook.js";
@@ -474,7 +474,7 @@ async function assemble_loaded(
   const named_ranges = xmlChild(workbook_root, "definedNames")
     ? native_named_ranges
     : metadata?.workbook.namedRanges;
-  reconcileDefinedNames(named_ranges, sheets, context);
+  coverDefinedNames(named_ranges, sheets);
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);

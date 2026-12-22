@@ -336,7 +336,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
   });
 
-  it("warns and keeps a cell's own text or the master's text when a shared master does not lex", async () => {
+  it("warns and keeps the master's text, as Excel does, when a shared master does not lex", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     // An unterminated string: the engine's lexer cannot read it.
     const imported = await backend.fromXlsxWorkbook(
@@ -350,13 +350,13 @@ describe("raw spec-authored OOXML fidelity", () => {
       { onWarning: on_warning },
     );
     expect(valuesOf(imported)).toEqual(
-      ['=B1&$C$1&"open', '=B2&$C$1&"own', '=B1&$C$1&"open'].map(formula),
+      ['=B1&$C$1&"open', '=B1&$C$1&"open', '=B1&$C$1&"open'].map(formula),
     );
     expect(
       warnings
-        .filter((warning) => warning.code === "unsupported-feature")
-        .map((warning) => warning.cell),
-    ).toEqual(["A2", "A3"]);
+        .filter((warning) => warning.code === "formula-loss")
+        .map((warning) => [warning.sheet, warning.cell]),
+    ).toEqual(["A1", "A2", "A3"].map((cell) => ["Raw", cell]));
   });
 
   it("neutralizes external formulas and external-link workbook graphs", async () => {

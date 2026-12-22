@@ -47,7 +47,8 @@ const fn problem_code(kind: ProblemKind) -> u32 {
     }
 }
 
-fn spell_problem(problem: LoadProblem) -> [String; 3] {
+fn spell_problem(problem: LoadProblem) -> [String; 4] {
+    let mut at = String::new();
     let mut text = String::new();
     let (kind, detail) = match problem {
         LoadProblem::Name(name) => ("name", name),
@@ -56,14 +57,16 @@ fn spell_problem(problem: LoadProblem) -> [String; 3] {
         LoadProblem::LinkedValues(sheet) => ("linkedValues", sheet),
         LoadProblem::FarReference(sheet) => ("farReference", sheet),
         LoadProblem::Formula {
+            sheet,
             cell,
             text: formula,
         } => {
+            at = cell;
             text = formula;
-            ("formula", cell)
+            ("formula", sheet)
         }
     };
-    [kind.to_owned(), detail, text]
+    [kind.to_owned(), detail, at, text]
 }
 
 /// First row, first column, last row, last column.

@@ -73,13 +73,15 @@ export interface XlsxCellProblem {
 const ROW_NUMBERS = 6;
 const PROBLEM_NUMBERS = 5;
 const PLACE_NUMBERS = 4;
-const LOAD_PROBLEM_TEXTS = 3;
+const LOAD_PROBLEM_TEXTS = 4;
 
 /** Something of the file that a store couldn't take. */
 export interface XlsxLoadProblem {
   readonly kind: string;
-  /** Its name, or the sheet and cell of a formula, such as `Data!B7`. */
-  readonly at: string;
+  /** Its name; for a formula, the name of its sheet. */
+  readonly name: string;
+  /** The cell of a formula, such as `B7`, else empty. */
+  readonly cell: string;
   /** The text of a formula, else empty. */
   readonly formula: string;
 }
@@ -246,8 +248,12 @@ export class XlsxCells {
         styles,
       );
       return Array.from({ length: problems.length / LOAD_PROBLEM_TEXTS }, (_, index) => {
-        const [kind = "", at = "", formula = ""] = problems.slice(index * LOAD_PROBLEM_TEXTS);
-        return { kind, at, formula };
+        const at = index * LOAD_PROBLEM_TEXTS;
+        const [kind = "", name = "", cell = "", formula = ""] = problems.slice(
+          at,
+          at + LOAD_PROBLEM_TEXTS,
+        );
+        return { kind, name, cell, formula };
       });
     } finally {
       this.#release();
