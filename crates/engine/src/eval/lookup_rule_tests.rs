@@ -211,6 +211,7 @@ const CASES: &[(&str, &str)] = &[
     ("=XLOOKUP(4,D2,E1:E6)", "#N/A"),
     ("=XLOOKUP(4,B1,E1:E6)", "#N/A"),
     ("=XLOOKUP(4,B1:B2,E1:E6)", "#VALUE!"),
+    ("=XLOOKUP(4,B1,A1:B6)", "#VALUE!"),
 ];
 
 /// Excel's longest cell text, in bytes for ASCII.

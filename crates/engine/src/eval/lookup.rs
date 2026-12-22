@@ -552,9 +552,11 @@ impl CellStore {
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
                 let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                // A list of one cell may have a return range of any size.
-                let is_one_cell_miss = found.len == 1 && found.position.is_none();
-                if result.len() != found.len && !is_one_cell_miss {
+                // A list of one cell fits a return range of one row or one column.
+                let (rows, columns) = result.shape();
+                let fits_one_cell = found.len == 1 && (rows == 1 || columns == 1);
+                let is_missed_in_one_cell = fits_one_cell && found.position.is_none();
+                if result.len() != found.len && !is_missed_in_one_cell {
                     return Err(FormulaError::Value);
                 }
 
