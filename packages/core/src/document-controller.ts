@@ -1,6 +1,7 @@
 // Inverse capture and the undo and redo stacks. `GridImpl` creates one per grid;
 // `SheetwriteStore` creates one for a rollback.
 
+import { axisEditNumbers } from "./a1.js";
 import {
   atomicBatchLimits,
   isAtomicBatch,
@@ -1356,6 +1357,14 @@ export class DocumentController {
         const before = names.get(sheet) ?? name;
         names.set(sheet, name);
         moves.push(() => this.history.renameSheet(sheet, before, name));
+        continue;
+      }
+
+      if (patch.op === "moveRows" || patch.op === "moveColumns") {
+        const { sheet, from, count, to } = patch;
+        const axis = patch.op === "moveRows" ? "row" : "column";
+        const numbers = axisEditNumbers(axis, { kind: "move", from, count, to });
+        moves.push(() => this.history.moveObjects(sheet, numbers));
         continue;
       }
 

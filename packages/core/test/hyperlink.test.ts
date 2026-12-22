@@ -22,10 +22,9 @@ import { makeWorkbook, mountHost, scrollerOf, sheet } from "./fixtures.js";
 function external_link(url = "https://example.com/report?q=1"): CellHyperlink {
   return {
     id: "link-external",
-    range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+    ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }],
     target: { kind: "external", url },
     display: "Open report",
-    style: { color: "#123456", underline: true },
   };
 }
 
@@ -199,7 +198,7 @@ describe("hyperlink policy", () => {
     const workbook = makeWorkbook(2);
     const sheet = workbook.sheets[0];
     if (!sheet) throw new Error("missing sheet");
-    const { style: _custom_style, ...link } = external_link();
+    const link = external_link();
     sheet.hyperlinks = [link];
     const store = new SheetwriteStore(workbook);
     const visible_style = () => {
@@ -212,7 +211,7 @@ describe("hyperlink policy", () => {
       patches: [
         {
           op: "setRangeStyle",
-          range: link.range,
+          range: link.ranges[0]!,
           style: { color: "#123456", underline: false },
         },
       ],
@@ -238,7 +237,7 @@ describe("hyperlink policy", () => {
     const { grid, store } = mount_grid({ workbook });
     const hyperlink: CellHyperlink = {
       id: "internal",
-      range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+      ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }],
       target: {
         kind: "internal",
         range: {
@@ -285,10 +284,11 @@ describe("hyperlink policy", () => {
     expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toMatchObject({
       range: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
     });
+    const before_removal = store.getWorkbook().sheets[0]!.hyperlinks;
     expect(grid.removeSheet("destination").status).toBe("applied");
-    expect(store.getWorkbook().sheets[0]!.hyperlinks).toEqual([]);
+    expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toEqual({ kind: "broken" });
     grid.undo();
-    expect(store.getWorkbook().sheets[0]!.hyperlinks).toHaveLength(1);
+    expect(store.getWorkbook().sheets[0]!.hyperlinks).toEqual(before_removal);
   });
 
   it("emits a validated host event without opening external URLs", () => {
@@ -382,7 +382,7 @@ describe("hyperlink policy", () => {
       const open = mock_window_open();
       const placed = grid.setHyperlink({
         id: "link-http",
-        range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+        ranges: [{ sheet: "s1", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } }],
         target: { kind: "external", url: "http://example.com/legacy" },
       });
 
@@ -418,7 +418,7 @@ describe("hyperlink policy", () => {
       first.hyperlinks = [
         {
           id: "link-internal",
-          range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+          ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }],
           target: {
             kind: "internal",
             range: { sheet: "s2", start: { row: 5, col: 1 }, end: { row: 6, col: 2 } },
@@ -497,12 +497,12 @@ describe("hyperlink policy", () => {
     workbook.sheets[0]!.hyperlinks = [
       {
         ...external_link(),
-        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } },
+        ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } }],
       },
     ];
     const found = hyperlinkAt(workbook, { sheet: "s1", row: 1, col: 1 });
     expect(found?.id).toBe("link-external");
-    found!.style!.color = "#000000";
-    expect(workbook.sheets[0]!.hyperlinks![0]!.style!.color).toBe("#123456");
+    found!.ranges[0]!.end.row = 0;
+    expect(workbook.sheets[0]!.hyperlinks![0]!.ranges[0]!.end.row).toBe(1);
   });
 });

@@ -50,14 +50,13 @@ function source_snapshot(): WorkbookSnapshot {
         hyperlinks: [
           {
             id: "external-link",
-            range: range("source", 0, 0),
+            ranges: [range("source", 0, 0)],
             target: { kind: "external", url: "https://example.com/report?q=1" },
             display: "Report",
-            style: { color: "#123456", underline: true },
           },
           {
             id: "internal-link",
-            range: range("source", 1, 0),
+            ranges: [range("source", 1, 0)],
             target: { kind: "internal", range: range("destination", 1, 1) },
             display: "Destination",
           },
@@ -82,14 +81,17 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     const first = sheetAt(source);
     const [column] = first.columns;
     const cells = first.cells[0];
-    const internal_cell = cells?.cells[1];
-    if (!column || !cells || !internal_cell) throw new Error("the source sheet lost its cells");
+    const [external_cell, internal_cell] = cells?.cells ?? [];
+    if (!column || !cells || !external_cell || !internal_cell) {
+      throw new Error("the source sheet lost its cells");
+    }
     column.cellStyle = { bold: true, color: "#ABCDEF" };
+    external_cell.style = { color: "#123456", underline: true };
     internal_cell.style = { color: "#654321", underline: false };
     cells.cells.push({ rowOffset: 0, colOffset: 1, value: { kind: "literal", value: "Default" } });
     first.hyperlinks?.push({
       id: "default-link",
-      range: range("source", 0, 1),
+      ranges: [range("source", 0, 1)],
       target: { kind: "external", url: "https://example.com/default" },
     });
     const bytes = await backend.toXlsxWorkbook(source);

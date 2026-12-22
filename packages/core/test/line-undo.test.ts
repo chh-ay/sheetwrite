@@ -67,14 +67,14 @@ const AROUND_THE_CELLS: readonly DocumentOp[] = [
     sheet: "b",
     hyperlink: {
       id: "link",
-      range: area("b", 1, 0, 1, 0),
+      ranges: [area("b", 1, 0, 1, 0)],
       target: { kind: "internal", range: area("a", 6, 0, 7, 2) },
     },
   },
   {
     op: "setProtectedRange",
     sheet: "a",
-    protectedRange: { id: "locked", range: area("a", 2, 0, 4, 1), label: "Locked" },
+    protectedRange: { id: "locked", ranges: [area("a", 2, 0, 4, 1)], label: "Locked" },
   },
   {
     op: "setValidationRule",

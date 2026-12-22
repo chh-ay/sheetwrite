@@ -1691,7 +1691,7 @@ describe("validation, protection, and notes metadata", () => {
       sheet.protectedRanges = [
         {
           id: "locked",
-          range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } },
+          ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } }],
         },
       ];
       const store = new SheetwriteStore(workbook, undefined, {
@@ -1722,7 +1722,7 @@ describe("validation, protection, and notes metadata", () => {
       const sheet = workbook.sheets[0];
       if (!sheet) throw new Error("fixture is missing its sheet");
       const range = { sheet: sheet.id, start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
-      sheet.protectedRanges = [{ id: "locked", range }];
+      sheet.protectedRanges = [{ id: "locked", ranges: [range] }];
       const restore = encodeRestoreBlock(range, { rowCount: 1, colCount: 1, values: [11] });
       const replacement = encodeRestoreBlock(range, { rowCount: 1, colCount: 1, values: [29] });
       const store = new SheetwriteStore(workbook);
@@ -1751,7 +1751,7 @@ describe("validation, protection, and notes metadata", () => {
       {
         id: "locked",
         label: "Locked cells",
-        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } },
+        ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } }],
       },
     ];
     const store = new SheetwriteStore(workbook);
@@ -1803,7 +1803,7 @@ describe("validation, protection, and notes metadata", () => {
     workbook.sheets[0]!.protectedRanges = [
       {
         id: "protected",
-        range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 1 } },
+        ranges: [{ sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 1 } }],
       },
     ];
     workbook.sheets[0]!.notes = [{ addr: addr(2, 2), text: "Review this value" }];
@@ -1818,7 +1818,7 @@ describe("validation, protection, and notes metadata", () => {
       start: { row: 2, col: 0 },
       end: { row: 3, col: 0 },
     });
-    expect(sheet.protectedRanges![0]!.range).toMatchObject({
+    expect(sheet.protectedRanges![0]!.ranges[0]).toMatchObject({
       start: { row: 2, col: 1 },
       end: { row: 3, col: 1 },
     });
@@ -1841,7 +1841,7 @@ describe("transaction resource ingress", () => {
     workbook.sheets[0]!.protectedRanges = [
       {
         id: "all",
-        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 2 } },
+        ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 2 } }],
       },
     ];
     let policy_calls = 0;

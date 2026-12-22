@@ -611,7 +611,7 @@ describe("workbook document protocol", () => {
 
   it("orders canonical identifiers independently of the runtime locale", () => {
     const snapshot = rich_snapshot();
-    const range = { sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } };
+    const ranges = [{ sheet: "sheet-a", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }];
     const input = {
       ...snapshot,
       sheets: snapshot.sheets.map((sheet) =>
@@ -619,8 +619,8 @@ describe("workbook document protocol", () => {
           ? {
               ...sheet,
               protectedRanges: [
-                { id: "a", range },
-                { id: "B", range },
+                { id: "a", ranges },
+                { id: "B", ranges },
               ],
             }
           : sheet,
@@ -999,11 +999,11 @@ describe("workbook document protocol", () => {
     sheet.protectedRanges = [
       {
         id: "outside",
-        range: {
+        ranges: [{
           sheet: sheet.id,
           start: { row: 0, col: 0 },
           end: { row: 0, col: sheet.columns.length },
-        },
+        }],
       },
     ];
     sheet.notes = [
@@ -1024,7 +1024,7 @@ describe("workbook document protocol", () => {
         "sheets[1].merges[0]",
         "sheets[1].cells[0]",
         "sheets[1].validationRules[0].range",
-        "sheets[1].protectedRanges[0].range",
+        "sheets[1].protectedRanges[0].ranges[0]",
         "sheets[1].notes[0].addr",
       ]),
     );

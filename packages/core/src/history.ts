@@ -1,3 +1,4 @@
+import { axisEditNumbers } from "./a1.js";
 import { sliceBlock } from "./atomic-batch.js";
 import {
   type AxisResize,
@@ -20,6 +21,7 @@ import { editedCells } from "./operation-facts.js";
 import { pivotAxisPlan, rebasePivot } from "./pivot.js";
 import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
+import { objectOperationAfterEdit } from "./store/object-changes.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp, SnapshotCell } from "./types/document.js";
@@ -301,6 +303,29 @@ export class UndoManager {
     // so the bytes are counted again.
     this.undo_snapshot_bytes = 0;
     for (const entry of this.undo_stack) this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
+  }
+
+  /**
+   * Carries the notes, links, merges and protected ranges of the saved steps past cells of
+   * `sheet` that a peer moved. `edit` is what the engine's `objectChangesAfterEdit` takes.
+   */
+  moveObjects(sheet: SheetId, edit: Uint32Array): void {
+    const follow = (operations: readonly DocumentOp[]) =>
+      operations.flatMap((operation) => objectOperationAfterEdit(operation, sheet, edit) ?? []);
+
+    for (const entries of [this.undo_stack, this.redo_stack]) {
+      for (const entry of [...entries].reverse()) {
+        // Older steps count from where the cells were before the user moved them.
+        if (entry.redo.some(moves_cells)) break;
+
+        const size = entry_size(entry);
+        entry.redo = follow(entry.redo);
+        for (const part of entry.undo) {
+          if (part.kind === "patches") part.patches = follow(part.patches);
+        }
+        if (entry_size(entry) < size) entry.shortened = true;
+      }
+    }
   }
 
   /** Writes the name a peer gave `sheet` into the saved formulas. */
@@ -617,6 +642,18 @@ export function materializeHistoryAction(
   return patches;
 }
 
+function moves_cells(operation: DocumentOp): boolean {
+  switch (operation.op) {
+    case "moveRows":
+    case "moveColumns":
+    case "moveCells":
+    case "permuteRows":
+      return true;
+    default:
+      return isResizeOperation(operation);
+  }
+}
+
 function dispose_entry(entry: UndoEntry): void {
   for (const part of entry.undo) {
     if (part.kind === "rangeSnapshot") part.dispose();
@@ -739,6 +776,19 @@ function rebase_patches(
       case "setPivot":
         out.push({ ...patch, pivot: map_pivot(patch.pivot, patch.sheet) });
         break;
+
+      case "setNote":
+      case "addMerge":
+      case "removeMerge":
+      case "setHyperlink":
+      case "setProtectedRange": {
+        const { sheet, at, delta } = edit;
+        const axis = edit.axis === "row" ? "row" : "column";
+        const numbers = axisEditNumbers(axis, { kind: "shift", at, delta });
+        const moved = objectOperationAfterEdit(patch, sheet, numbers);
+        if (moved) out.push(moved);
+        break;
+      }
 
       default:
         out.push(patch);

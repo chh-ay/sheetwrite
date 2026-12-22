@@ -1,4 +1,3 @@
-import type { CellHyperlink } from "@sheetwrite/core";
 import {
   isSafeExternalHyperlink,
   MAX_HYPERLINK_DISPLAY_LENGTH,
@@ -14,8 +13,11 @@ import { decodeXstring, type XmlElement, xmlAttribute, xmlChildren } from "./xml
 function parse_hyperlink_location(
   value: string,
   current_sheet: string,
-): { sheetName: string; range: Omit<CellHyperlink["range"], "sheet"> } | null {
-  const location = decodeXstring(value).replace(/^#/, "");
+): ParsedHyperlink["target"] | null {
+  const decoded = decodeXstring(value);
+  if (decoded === "#REF!" || decoded.endsWith("!#REF!")) return { kind: "broken" };
+
+  const location = decoded.replace(/^#/, "");
   const separator = location.lastIndexOf("!");
   let sheet_name = current_sheet;
   let range_text = location;
@@ -32,6 +34,7 @@ function parse_hyperlink_location(
   try {
     const parsed = parseRange(range_text.replaceAll("$", ""));
     return {
+      kind: "internal",
       sheetName: sheet_name,
       range: {
         start: { row: parsed.r0, col: parsed.c0 },
@@ -143,7 +146,7 @@ export function parseHyperlinks(
       }
       result.push({
         range,
-        target: { kind: "internal", ...target },
+        target,
         ...(display !== undefined ? { display: decodeXstring(display) } : {}),
       });
       continue;

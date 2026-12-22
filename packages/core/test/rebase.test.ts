@@ -191,7 +191,7 @@ const RANGE_FACTORIES: RangeFactory[] = [
       sheet,
       protectedRange: {
         id: "protection-1",
-        range: range(axis, start, end, sheet),
+        ranges: [range(axis, start, end, sheet)],
         permissionKey: "edit",
       },
     }),

@@ -321,13 +321,12 @@ describe("ClipboardController", () => {
     const link = {
       target: { kind: "external" as const, url: "https://example.com/report" },
       display: "Report",
-      style: { color: "#123456", underline: true },
     };
     h.apply([
       {
         op: "setHyperlink",
         sheet: "s1",
-        hyperlink: { id: "source-link", range: range("s1", 0, 0, 0, 0), ...link },
+        hyperlink: { id: "source-link", ranges: [range("s1", 0, 0, 0, 0)], ...link },
       },
     ]);
     await h.copy(0, 0);
@@ -335,8 +334,8 @@ describe("ClipboardController", () => {
 
     const links = h.sheetOf("s1").hyperlinks ?? [];
     expect(links).toHaveLength(2);
-    expect(links[1]).toMatchObject({ range: range("s1", 2, 0, 2, 0), ...link });
-    expect(links[1]!.id).not.toBe("source-link");
+    const [copied] = links.filter(({ id }) => id !== "source-link");
+    expect(copied).toMatchObject({ ranges: [range("s1", 2, 0, 2, 0)], ...link });
   });
 
   it("preserves signed numbers from external paste", async () => {
@@ -842,7 +841,7 @@ describe("cut and paste", () => {
         sheet: "s1",
         hyperlink: {
           id: "link",
-          range: range("s1", 1, 0, 1, 0),
+          ranges: [range("s1", 1, 0, 1, 0)],
           target: { kind: "external", url: "https://example.com/" },
         },
       },
@@ -859,7 +858,7 @@ describe("cut and paste", () => {
     expect(h.sheetOf("s1").notes ?? []).toEqual([]);
     expect(h.sheetOf("s2").notes).toEqual([{ addr: h.at(4, 1, "s2"), text: "checked" }]);
     expect(h.sheetOf("s1").hyperlinks ?? []).toEqual([]);
-    expect(h.sheetOf("s2").hyperlinks?.map((link) => link.range)).toEqual([
+    expect(h.sheetOf("s2").hyperlinks?.flatMap((link) => link.ranges)).toEqual([
       range("s2", 5, 1, 5, 1),
     ]);
   });

@@ -168,7 +168,7 @@ describe("ContextMenu", () => {
     const linked = { sheet: "s1", row: 1, col: 1 };
     const placed = grid.setHyperlink({
       id: "l1",
-      range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
+      ranges: [{ sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } }],
       target: { kind: "external", url: "https://example.com/" },
     });
     expect(placed.status).toBe("applied");

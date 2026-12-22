@@ -318,41 +318,33 @@ function hyperlink_row_styles(
   sheet: SheetSnapshot,
 ): (row: number, cells: readonly AbsoluteCell[]) => readonly AbsoluteCell[] {
   const pending = (sheet.hyperlinks ?? [])
-    .map((hyperlink, index) => ({
-      hyperlink,
-      index,
-      style: hyperlink.style,
-    }))
-    .sort((left, right) => left.hyperlink.range.start.row - right.hyperlink.range.start.row);
+    .flatMap(({ ranges }) => ranges)
+    .sort((left, right) => left.start.row - right.start.row);
   let next = 0;
   let active: typeof pending = [];
   return (row, cells) => {
-    active = active.filter(({ hyperlink }) => hyperlink.range.end.row >= row);
-    let added = false;
+    active = active.filter((range) => range.end.row >= row);
     while (next < pending.length) {
-      const entry = pending[next];
-      if (!entry || entry.hyperlink.range.start.row > row) break;
+      const range = pending[next];
+      if (!range || range.start.row > row) break;
       next += 1;
-      if (entry.hyperlink.range.end.row < row) continue;
-      active.push(entry);
-      added = true;
+      if (range.end.row >= row) active.push(range);
     }
-    // Preserve the same last-link-wins overlay order as the workbook renderer.
-    if (added) active.sort((left, right) => left.index - right.index);
+
     if (active.length === 0 || cells.length === 0) return cells;
     const overlays = new Map<number, AbsoluteCell>();
-    for (const { hyperlink, style } of active) {
+    for (const { start, end } of active) {
       let low = 0;
       let high = cells.length;
       while (low < high) {
         const middle = Math.floor((low + high) / 2);
         const cell = cells[middle];
-        if (cell && cell.col < hyperlink.range.start.col) low = middle + 1;
+        if (cell && cell.col < start.col) low = middle + 1;
         else high = middle;
       }
       for (let index = low; index < cells.length; index++) {
         const cell = overlays.get(index) ?? cells[index];
-        if (!cell || cell.col > hyperlink.range.end.col) break;
+        if (!cell || cell.col > end.col) break;
         overlays.set(index, {
           ...cell,
           source: {
@@ -362,7 +354,6 @@ function hyperlink_row_styles(
               underline: true,
               ...sheet.columns[cell.col]?.cellStyle,
               ...cell.source.style,
-              ...style,
             },
           },
         });
