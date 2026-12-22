@@ -65,11 +65,14 @@ fn spell_cell(sheet: &str, (row, column): CellKey) -> String {
 pub enum LoadProblem {
     Name(String),
     Table(String),
+    /// Another workbook with the same file name as one before it, by its address.
+    LinkedWorkbook(String),
     /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
     LinkedValues(String),
     /// Formulas read cells so far down or right of this sheet that they get `#REF!`.
     FarReference(String),
-    /// A formula that the engine can't read, by its sheet and cell, such as `Data!B7`.
+    /// A formula that the engine can't read or calculate, by its sheet and cell, such as `Data!B7`.
+    /// The cell has the saved result.
     Formula(String),
 }
 
@@ -133,7 +136,8 @@ impl LoadedWorkbook {
         self.format_count
     }
 
-    /// Adds the sheets. `styles` has the store's style of each cell format of the file.
+    /// Adds the sheets. `styles` has the store's style of each cell format of the file. After an
+    /// error the store has a part of the workbook, so it is of no more use.
     pub fn attach(
         self,
         store: &mut CellStore,
@@ -182,8 +186,9 @@ impl LoadedWorkbook {
             })
             .unzip();
 
-        let reach = Reach::of(&formulas, store);
-        reach.make_room(store, &handles, self.cells_max, &mut problems);
+        // The sheets of the file have no cells yet, so none has to move.
+        let reach = Reach::of(&formulas, store, self.cells_max);
+        reach.make_room(store, &mut problems);
 
         for (content, handle) in contents.into_iter().zip(&handles) {
             content.attach(store, *handle, styles);

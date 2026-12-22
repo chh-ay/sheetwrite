@@ -1,7 +1,7 @@
 //! The members of a shared formula, made from the master's entry.
 
 use super::{rewritten_reads, FormulaEntry};
-use crate::calc::{translate_relative_refs, Ast};
+use crate::calc::{has_crossed_range, translate_relative_refs, Ast};
 use crate::store::names::NameScope;
 
 impl FormulaEntry {
@@ -23,7 +23,7 @@ impl FormulaEntry {
         }
         let mut moved = ast.clone();
         translate_relative_refs(&mut moved, row_delta, column_delta);
-        if moved == Ast::InvalidRef {
+        if moved == Ast::InvalidRef || has_crossed_range(&moved) {
             return None;
         }
         let reads = rewritten_reads(&moved, names);

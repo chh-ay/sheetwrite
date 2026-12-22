@@ -15,6 +15,8 @@ pub(super) struct Extras<'a> {
     pub(super) table: Option<&'a str>,
     /// The content of a link to `Budget 2024.xlsx`.
     pub(super) link: &'a str,
+    /// The content of a second link, to a file with the same name in another folder.
+    pub(super) second_link: &'a str,
 }
 
 /// A workbook of sheets named `Sheet1`, `Sheet2` and so on, from the rows of each.
@@ -28,17 +30,26 @@ pub(super) fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u
     package.relate(&format!("{OFFICE}/{kind}"), target).unwrap();
 
     // The writer numbers the relationships of a part in their order, from `rId1`.
-    let mut parts = vec![part("styles", "styles"), part("externalLink", "link")];
+    let mut parts = vec![
+        part("styles", "styles"),
+        part("externalLink", "link"),
+        part("externalLink", "second"),
+    ];
     parts.extend((1..=sheets.len()).map(|index| part("worksheet", &format!("sheet{index}"))));
     let list: String = (1..=sheets.len())
         .map(|index| {
-            let id = index + 2;
+            let id = index + 3;
             format!("<sheet name=\"Sheet{index}\" sheetId=\"{index}\" r:id=\"rId{id}\"/>")
         })
         .collect();
     let workbook = format!(
-        "<sheets>{list}</sheets><externalReferences><externalReference r:id=\"rId2\"/>\
+        "<sheets>{list}</sheets><externalReferences><externalReference r:id=\"rId2\"/>{}\
          </externalReferences><definedNames>{}</definedNames>",
+        if extras.second_link.is_empty() {
+            ""
+        } else {
+            "<externalReference r:id=\"rId3\"/>"
+        },
         extras.names
     );
     package = add_part(package, "workbook", parts, &element("workbook", &workbook));
@@ -61,10 +72,15 @@ pub(super) fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u
     let styles = element("styleSheet", extras.cell_formats);
     package = add_part(package, "styles", None, &styles);
 
-    let address = Target::External("file:///C:\\Files\\Budget%202024.xlsx".to_owned());
-    let link = format!("<externalBook r:id=\"rId1\">{}</externalBook>", extras.link);
-    let link_parts = [("externalLinkPath", address)];
-    package = add_part(package, "link", link_parts, &element("externalLink", &link));
+    for (name, folder, content) in [
+        ("link", "Files", extras.link),
+        ("second", "Old", extras.second_link),
+    ] {
+        let address = Target::External(format!("file:///C:\\{folder}\\Budget%202024.xlsx"));
+        let link = format!("<externalBook r:id=\"rId1\">{content}</externalBook>");
+        let link_parts = [("externalLinkPath", address)];
+        package = add_part(package, name, link_parts, &element("externalLink", &link));
+    }
 
     package.finish().unwrap()
 }
