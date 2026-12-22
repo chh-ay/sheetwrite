@@ -86,8 +86,11 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
 
 The engine's exports are in `crates/wasm`, one file per topic. An export has a
 JavaScript name, its docs and the conversions, and calls `sheetwrite_engine`
-in one line; what it does is decided there. An engine function that can fail
-returns a `Result`, and the export throws its error with `or_throw`.
+in one line; what it does is decided there. An export that can fail returns
+`Result<_, JsError>`, and wasm-bindgen throws the error once the store is free
+again. Never throw from inside Rust (`throw_str`, `unwrap_throw`): that leaves
+the store borrowed, and every later call on it fails. `bun run lint:rust`
+refuses it.
 
 The existing Type Checks & Generated Docs job checks these exports. Every
 exported Rust function and method names its JavaScript binding with an

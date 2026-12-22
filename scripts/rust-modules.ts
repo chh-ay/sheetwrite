@@ -122,6 +122,13 @@ export function definesFunction(source: string): boolean {
   );
 }
 
+const THROWING_NAME = /^(?:throw_str|throw_val|unwrap_throw|expect_throw)$/u;
+
+/** How often the source names one of wasm-bindgen's functions that throw from inside Rust. */
+export function countJavaScriptThrows(source: string): number {
+  return tokenize(source).filter(({ text }) => THROWING_NAME.test(text)).length;
+}
+
 /** The index after the bracket that closes the one at `open`. */
 function closing_index(tokens: readonly Token[], open: number): number {
   let depth = 0;

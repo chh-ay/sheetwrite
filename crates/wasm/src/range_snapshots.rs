@@ -4,7 +4,7 @@ use sheetwrite_engine::SheetHandle;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
-use crate::javascript::{or_throw, JavaScriptBytes};
+use crate::javascript::{javascript_error, JavaScriptBytes};
 
 /// The saved formulas and spill anchors of one range, in a compact form you
 /// can serialize. Offsets are row-major and sorted.
@@ -34,14 +34,14 @@ impl CellStore {
         sheet: u32,
         row_start: u32,
         col_start: u32,
-    ) -> RangeSnapshot {
+    ) -> Result<RangeSnapshot, JsError> {
         let handle = SheetHandle::from_raw(sheet);
         let source = JavaScriptBytes(bytes);
 
-        RangeSnapshot(or_throw(
-            self.0
-                .read_range_memory(&source, handle, row_start, col_start),
-        ))
+        self.0
+            .read_range_memory(&source, handle, row_start, col_start)
+            .map(RangeSnapshot)
+            .map_err(javascript_error)
     }
 
     /// Each cell payload of `snapshot` read as a number, row-major. Only

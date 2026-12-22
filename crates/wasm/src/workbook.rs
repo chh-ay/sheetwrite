@@ -3,34 +3,29 @@
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
-use crate::javascript::{chosen_clock, or_throw, random_seed, JavaScriptBytes};
+use crate::javascript::{chosen_clock, javascript_error, random_seed, JavaScriptBytes};
 
 #[wasm_bindgen]
 impl CellStore {
     /// An empty workbook with no sheets.
     #[wasm_bindgen(constructor)]
-    #[must_use]
-    #[expect(
-        clippy::new_without_default,
-        reason = "`Default` would let Rust code make a store without choosing its clock and seed"
-    )]
-    pub fn new() -> Self {
-        Self::of(sheetwrite_engine::CellStore::for_host(
-            chosen_clock(),
+    pub fn new() -> Result<Self, JsError> {
+        let clock = chosen_clock()?;
+
+        Ok(Self::of(sheetwrite_engine::CellStore::for_host(
+            clock,
             random_seed(),
-        ))
+        )))
     }
 
     /// Import into a fresh instance; failure never mutates the source store.
     #[wasm_bindgen(js_name = importMemoryState)]
-    #[must_use]
-    pub fn import_memory_state(bytes: js_sys::Uint8Array) -> Self {
+    pub fn import_memory_state(bytes: js_sys::Uint8Array) -> Result<Self, JsError> {
         let source = JavaScriptBytes(bytes);
 
-        Self::of(or_throw(sheetwrite_engine::CellStore::read_memory_state(
-            chosen_clock(),
-            &source,
-        )))
+        sheetwrite_engine::CellStore::read_memory_state(chosen_clock()?, &source)
+            .map(Self::of)
+            .map_err(javascript_error)
     }
 
     /// Sets the workbook-wide limits on dense cells and on local-page cells,
@@ -84,7 +79,7 @@ impl CellStore {
 
     /// Export only live state, not allocator slack or a dependency-index cache.
     #[wasm_bindgen(js_name = exportMemoryState)]
-    pub fn export_memory_state(&self) -> Vec<u8> {
-        or_throw(self.0.memory_state())
+    pub fn export_memory_state(&self) -> Result<Vec<u8>, JsError> {
+        self.0.memory_state().map_err(javascript_error)
     }
 }

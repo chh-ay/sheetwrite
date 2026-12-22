@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
-use crate::javascript::or_throw;
+use crate::javascript::javascript_error;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -22,8 +22,10 @@ impl CellStore {
         sheet: &str,
         n_cols: usize,
         row_count: usize,
-    ) -> u32 {
-        or_throw(self.0.new_external_sheet(book, sheet, n_cols, row_count))
+    ) -> Result<u32, JsError> {
+        self.0
+            .new_external_sheet(book, sheet, n_cols, row_count)
+            .map_err(javascript_error)
     }
 
     /// Remove the sheet `sheet` of the linked workbook `book` and its values.
@@ -69,8 +71,10 @@ impl CellStore {
 
     /// Allocate a sheet grid and return its numeric handle.
     #[wasm_bindgen(js_name = addSheet)]
-    pub fn add_sheet(&mut self, n_cols: usize, row_count: usize) -> u32 {
-        or_throw(self.0.new_sheet(n_cols, row_count))
+    pub fn add_sheet(&mut self, n_cols: usize, row_count: usize) -> Result<u32, JsError> {
+        self.0
+            .new_sheet(n_cols, row_count)
+            .map_err(javascript_error)
     }
 
     /// Allocate a logical sheet whose cell chunks materialize on page load or edit.
@@ -86,14 +90,10 @@ impl CellStore {
         chunk_rows: usize,
         byte_budget: usize,
         max_dirty_cells: usize,
-    ) -> u32 {
-        or_throw(self.0.new_paged_sheet(
-            n_cols,
-            row_count,
-            chunk_rows,
-            byte_budget,
-            max_dirty_cells,
-        ))
+    ) -> Result<u32, JsError> {
+        self.0
+            .new_paged_sheet(n_cols, row_count, chunk_rows, byte_budget, max_dirty_cells)
+            .map_err(javascript_error)
     }
 
     /// Gives the live `sheet` its stable `id` and display `name`, replacing

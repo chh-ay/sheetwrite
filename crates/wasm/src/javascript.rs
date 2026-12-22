@@ -3,14 +3,14 @@
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_engine::{ChosenClock, Clock, TransferSource};
+use wasm_bindgen::JsError;
 
 static JAVASCRIPT_CLOCK: Clock = Clock::new(js_sys::Date::now);
 
 const MATH_RANDOM_BITS: u32 = 53;
 
-pub(crate) fn chosen_clock() -> ChosenClock {
-    ChosenClock::choose(&JAVASCRIPT_CLOCK)
-        .unwrap_or_else(|_| wasm_bindgen::throw_str("the engine already reads another clock"))
+pub(crate) fn chosen_clock() -> Result<ChosenClock, JsError> {
+    Ok(ChosenClock::choose(&JAVASCRIPT_CLOCK)?)
 }
 
 #[expect(
@@ -24,9 +24,10 @@ pub(crate) fn random_seed() -> u64 {
     (js_sys::Math::random() * (1u64 << MATH_RANDOM_BITS) as f64) as u64
 }
 
-/// The value of an engine call, or its error thrown to JavaScript.
-pub(crate) fn or_throw<T>(result: Result<T, impl AsRef<str>>) -> T {
-    result.unwrap_or_else(|error| wasm_bindgen::throw_str(error.as_ref()))
+/// An engine error for an export to return. wasm-bindgen throws it once the
+/// store is free again; a throw from inside Rust would leave it borrowed.
+pub(crate) fn javascript_error(error: impl AsRef<str>) -> JsError {
+    JsError::new(error.as_ref())
 }
 
 pub(crate) struct JavaScriptBytes(pub(crate) js_sys::Uint8Array);

@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
+import { countJavaScriptThrows } from "./rust-modules.js";
 import { runInherited } from "./script-io.js";
 
 /**
@@ -273,6 +274,11 @@ interface ShapeExceptions {
   flat_modules: Record<string, number>;
   /** Files with `pub use` lists: the statements that name more than one item. */
   grouped_reexports: Record<string, number>;
+  /**
+   * Files that throw to JavaScript from inside Rust. Clippy can't forbid it: the code that
+   * `#[wasm_bindgen]` generates calls the same functions.
+   */
+  javascript_throws: Record<string, number>;
 }
 
 type ShapeRule = keyof ShapeExceptions;
@@ -283,6 +289,8 @@ const SHAPE_FIXES: Record<ShapeRule, string> = {
   inline_tests: "tests belong in a sibling tests.rs or <module>_tests.rs",
   flat_modules: "move x.rs and its x_*.rs files into x/",
   grouped_reexports: "give each re-exported item its own `pub use` line",
+  javascript_throws:
+    "return `Result<_, JsError>` from the export; a throw inside Rust leaves its store borrowed, and every later call on it fails",
 };
 
 const GROUPED_REEXPORT = /^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/gm;
@@ -354,6 +362,7 @@ function measure_shape(files: readonly ShapeFile[]): {
     inline_tests: {},
     flat_modules: {},
     grouped_reexports: {},
+    javascript_throws: {},
   };
   const over_target: string[] = [];
   const paths = files.map(({ path }) => path);
@@ -367,6 +376,8 @@ function measure_shape(files: readonly ShapeFile[]): {
     if (!test_file && inline_test_modules > 0) needed.inline_tests[path] = inline_test_modules;
     const grouped = text.match(GROUPED_REEXPORT)?.length ?? 0;
     if (grouped > 0) needed.grouped_reexports[path] = grouped;
+    const throws = countJavaScriptThrows(text);
+    if (throws > 0) needed.javascript_throws[path] = throws;
     const stem = path.replace(/\.rs$/, "");
     const siblings = paths.filter(
       (other) =>
