@@ -224,6 +224,32 @@ describe("AutoFilter", () => {
     expect(shown(store)).toEqual(["Title", "Item", "Apricot", "grape", "Total"]);
   });
 
+  it("keeps the shown rows through column edits and their undo", () => {
+    const { grid, store } = mount(snapshot(ROWS.map((row) => [...row, null])));
+    grid.setAutoFilter({ ...RANGE, end: { row: 6, col: 2 } });
+    grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 5 });
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "s1", row: 4, col: 1 }, value: { kind: "literal", value: 1 } },
+      ],
+    });
+    const before = ["Title", "Item", "Apricot", "banana", "grape", "Total"];
+
+    // A column that isn't filtered.
+    grid.removeColumns(2);
+    expect(shown(store)).toEqual(before);
+    grid.undo();
+    expect(shown(store)).toEqual(before);
+
+    // The filter moves with its column before a row goes and comes back.
+    grid.insertColumns(1);
+    grid.removeRows(6);
+    grid.undo();
+    expect(shown(store)).toEqual(before);
+    grid.undo();
+    expect(shown(store)).toEqual(before);
+  });
+
   it("keeps the order of a sorted view through row edits and their undo", () => {
     const { grid, store } = mount(
       snapshot([

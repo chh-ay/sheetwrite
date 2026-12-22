@@ -129,8 +129,8 @@ export class StoreViewState {
   private readonly engine_hidden_rows: EngineHiddenRows;
 
   /**
-   * While an undo runs: each sheet whose rows it changed, with the rows that it
-   * brought back, ascending.
+   * While an undo runs: each sheet whose rows or columns it changed, with the
+   * rows that it brought back, ascending.
    */
   private rows_undone: Map<SheetId, Uint32Array> | null = null;
 
@@ -250,7 +250,7 @@ export class StoreViewState {
     );
     this.take_hidden_rows(state, meta);
 
-    // The undo of a row edit also puts back the filters, which didn't change.
+    // The undo of a row or column edit also puts back the filters, which didn't change.
     if (this.rows_undone?.has(sheet) && this.is_applied(state, meta)) this.show(sheet, state);
     else this.apply(sheet, state);
   }
@@ -352,6 +352,9 @@ export class StoreViewState {
     state.filters = new Map(filters);
     meta.sortKeys = sort_keys;
     state.sortKeys = sort_keys.map((key) => ({ ...key }));
+
+    const undone = this.rows_undone;
+    if (undone && !undone.has(sheet)) undone.set(sheet, EMPTY_U32);
 
     this.show_or_apply(sheet, state);
   }
@@ -481,13 +484,22 @@ export class StoreViewState {
     state.groups = meta.rowGroups?.map((group) => ({ ...group })) ?? [];
   }
 
-  /** After an edit: a filter that went with its column or table hides no rows any more. */
+  /**
+   * After an edit, which moves the filters and the sort with their columns. One
+   * that went with its column or table has no effect on the rows any more.
+   */
   private show_or_apply(sheet: SheetId, state: ViewState): void {
-    const scopes = active_scopes(this.sheets.sheetMeta(sheet), state.filters);
-    const lost_filter = filters_of(scopes).length !== state.applied.filters.length;
-    const lost_sort = state.sortKeys.length !== state.applied.sortKeys.length;
-    if (lost_filter || lost_sort) this.apply(sheet, state);
-    else this.show(sheet, state);
+    const filters = filters_of(active_scopes(this.sheets.sheetMeta(sheet), state.filters));
+    const { applied, sortKeys: sort_keys } = state;
+    const lost_filter = filters.length !== applied.filters.length;
+    const lost_sort = sort_keys.length !== applied.sortKeys.length;
+    if (lost_filter || lost_sort) {
+      this.apply(sheet, state);
+      return;
+    }
+
+    state.applied = { ...applied, filters, sortKeys: sort_keys };
+    this.show(sheet, state);
   }
 
   /** Whether the sheet still has the filters and the sort that gave the rows shown. */
