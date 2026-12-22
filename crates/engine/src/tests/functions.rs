@@ -118,7 +118,7 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=AVERAGEIF(A1:A2,\">9\")", "#DIV/0!"),
             ("=INDEX(A1:B2)", "#VALUE!"),
             ("=INDEX(A1:B2,-1,1)", "#VALUE!"),
-            ("=INDEX(A1:B2,1)", "#VALUE!"),
+            ("=INDEX(A1:B2,1)", "#REF!"),
             ("=INDEX(A1:B2,9,1)", "#REF!"),
             ("=MATCH(1,A1:A2,9)", "#VALUE!"),
             ("=MATCH(1,1)", "#VALUE!"),
