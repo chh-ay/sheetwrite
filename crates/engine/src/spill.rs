@@ -454,14 +454,22 @@ impl OwnerRuns {
     }
 }
 
+/// The incomplete attempts give memory back at this many slots for each one used.
+const SPARSE_FACTOR: usize = 8;
+const MIN_INCOMPLETE_SLOTS: usize = 16;
+
+#[cfg(test)]
+thread_local! {
+    static EXAMINED_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Default)]
 pub(crate) struct SpillState {
     /// Attempted ranges by anchor, obstructed ones included ([`Self::admit`]).
     ranges: FxHashMap<CellKey, SpillRange>,
-    /// The attempted ranges, sorted by anchor, whose anchor does not own every
-    /// cell: obstructed, vacated, or installed with a cell since lost to a source
+    /// The attempted ranges, by anchor, whose anchor does not own every cell: obstructed, vacated, or installed with a cell since lost to a source
     /// write. Any other attempt over a cell is found through `owners`.
-    incomplete: Vec<SpillRange>,
+    incomplete: FxHashMap<CellKey, SpillRange>,
     /// The cells installed spills own ([`OwnerRuns`]). Boxed and created by
     /// the first installed spill, so a sheet without spills keeps one
     /// pointer.
@@ -517,9 +525,7 @@ impl SpillState {
     /// The attempted ranges that no spill holds: a `#SPILL!` anchor's
     /// obstructed range, or a pivot's blocked output.
     pub(crate) fn blocked_ranges(&self) -> impl Iterator<Item = SpillRange> + '_ {
-        self.incomplete
-            .iter()
-            .copied()
+        self.incomplete_ranges()
             .filter(|range| self.owner(range.anchor) != Some(range.anchor))
     }
 
@@ -535,7 +541,7 @@ impl SpillState {
             return;
         }
 
-        let mut unmet = self.incomplete.clone();
+        let mut unmet: Vec<SpillRange> = self.incomplete_ranges().collect();
         let mut previous_owner = None;
         for &cell in cells {
             let owner = self.owner(cell);
@@ -572,14 +578,13 @@ impl SpillState {
             // A complete spill has one run in each of its columns, and counts in
             // the first of them inside `rect`.
             let is_counted = column == run.anchor.1.max(rect.col_start)
-                && self.incomplete_index(run.anchor).is_err();
+                && !self.incomplete.contains_key(&run.anchor);
             if is_counted {
                 anchors.push(run.anchor);
             }
         }
         anchors.extend(
-            self.incomplete
-                .iter()
+            self.incomplete_ranges()
                 .filter(|range| range.rect().intersects(rect))
                 .map(|range| range.anchor),
         );
@@ -604,16 +609,23 @@ impl SpillState {
         sorted == expected
     }
 
-    /// Where `anchor` is among the incomplete attempts, or belongs.
-    fn incomplete_index(&self, anchor: CellKey) -> Result<usize, usize> {
-        self.incomplete
-            .binary_search_by_key(&anchor, |range| range.anchor)
+    /// Every scan of the incomplete attempts goes through here, so that a test can
+    /// count what an edit examines.
+    fn incomplete_ranges(&self) -> impl Iterator<Item = SpillRange> + '_ {
+        self.incomplete.values().copied().inspect(|_| {
+            #[cfg(test)]
+            EXAMINED_ATTEMPTS.with(|count| count.set(count.get() + 1));
+        })
     }
 
     /// Records that the spill of `anchor` owns every cell of its range.
     fn mark_complete(&mut self, anchor: CellKey) {
-        if let Ok(index) = self.incomplete_index(anchor) {
-            self.incomplete.remove(index);
+        self.incomplete.remove(&anchor);
+
+        // A scan also walks the free slots, which many resolved spills leave behind.
+        let kept = self.incomplete.len().max(MIN_INCOMPLETE_SLOTS);
+        if self.incomplete.capacity().div_euclid(SPARSE_FACTOR) > kept {
+            self.incomplete.shrink_to(kept * 2);
         }
     }
 
@@ -624,10 +636,7 @@ impl SpillState {
             return;
         };
 
-        match self.incomplete_index(anchor) {
-            Ok(index) => self.incomplete[index] = range,
-            Err(index) => self.incomplete.insert(index, range),
-        }
+        self.incomplete.insert(anchor, range);
     }
 
     fn remove_attempt(&mut self, anchor: CellKey) {
@@ -799,7 +808,7 @@ impl SpillState {
             changed.extend(self.clear(anchor, cells));
         }
         self.ranges.clear();
-        self.incomplete.clear();
+        self.incomplete = FxHashMap::default();
         self.compact(cells);
         changed
     }
@@ -1036,7 +1045,10 @@ impl SpillState {
     pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
         let ranges = stats.owner_mut(SPILL_RANGES);
         ranges.add_hash_table::<CellKey, SpillRange>(self.ranges.len(), self.ranges.capacity());
-        ranges.add_vec::<SpillRange>(self.incomplete.len(), self.incomplete.capacity());
+        ranges.add_hash_table::<CellKey, SpillRange>(
+            self.incomplete.len(),
+            self.incomplete.capacity(),
+        );
         if let Some(runs) = self.owners.as_deref() {
             let owners = stats.owner_mut(SPILL_OWNERS);
             owners.add_vec::<OwnerRuns>(1, 1);
@@ -1140,8 +1152,8 @@ impl SpillState {
             .values()
             .copied()
             .filter(|&range| !owners.is_some_and(|runs| runs.owns_all_of(range)))
+            .map(|range| (range.anchor, range))
             .collect();
-        state.incomplete.sort_unstable_by_key(|range| range.anchor);
 
         for _ in 0..input.count()? {
             state.blockers.push(SpillBlocker {
@@ -1373,6 +1385,61 @@ mod tests {
             compared_spills > 200,
             "only {compared_spills} spills compared"
         );
+    }
+
+    /// The attempts that `edit` and its calculation examine.
+    fn examined(store: &mut CellStore, edit: impl FnOnce(&mut CellStore)) -> usize {
+        super::EXAMINED_ATTEMPTS.with(|count| count.set(0));
+        store.begin_mutation();
+        edit(store);
+        store.commit_sources();
+        super::EXAMINED_ATTEMPTS.with(std::cell::Cell::get)
+    }
+
+    /// A formula that spills down, filled down a long column, shows #SPILL! in
+    /// almost every cell. An edit may look at each of them twice, not once for
+    /// every other one.
+    #[test]
+    fn an_edit_looks_at_each_blocked_spill_twice_at_most() {
+        const SPILLS: usize = 40_000;
+        const INPUT: usize = 2;
+        let last_row = SPILLS * 2;
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(3, last_row);
+        store.begin_page_load();
+        store.set_number(sheet, 0, INPUT, 2.0, 0);
+        for row in (0..last_row).step_by(2) {
+            store.set_formula(sheet, row, 0, "=SEQUENCE(C$1)", 0);
+            store.set_number(sheet, row + 1, 0, 9.0, 0);
+        }
+        store.commit_sources();
+        let blocked = store.sheets[SheetHandle::from_raw(sheet)]
+            .spill
+            .blocked_ranges();
+        assert_eq!(blocked.count(), SPILLS);
+
+        type Edit = fn(&mut CellStore, u32);
+        let edits: [(&str, Edit); 5] = [
+            ("elsewhere", |own, output| {
+                own.set_number(output, 5, 1, 1.0, 0);
+            }),
+            ("same size", |own, output| {
+                own.set_number(output, 0, INPUT, 2.0, 0);
+            }),
+            ("all shrink", |own, output| {
+                own.set_number(output, 0, INPUT, 1.0, 0);
+            }),
+            ("all grow", |own, output| {
+                own.set_number(output, 0, INPUT, 2.0, 0);
+            }),
+            ("cleared", |own, output| {
+                own.clear_range(output, 0, 0, SPILLS * 2 - 1, 0, true, false);
+            }),
+        ];
+        for (name, edit) in edits {
+            let count = examined(&mut store, |own| edit(own, sheet));
+            assert!(count <= SPILLS * 2, "{name}: {count} attempts examined");
+        }
     }
 
     /// Spills stacked in one column own disjoint runs. One that shrinks and
