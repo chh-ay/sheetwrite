@@ -785,7 +785,7 @@ impl FormulaWork {
         self.bits.contains(id)
     }
 
-    /// Count selected formulas for result reservation and seeded-error passes.
+    /// Count selected formulas for result reservation and circular passes.
     pub(crate) const fn len(&self) -> usize {
         self.ids.len()
     }
@@ -813,7 +813,7 @@ impl FormulaWork {
         self.ids.iter().filter_map(|&id| slots.location(id))
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         if self.ids.len() < self.bits.words.len() {
             for &id in &self.ids {
                 self.bits.remove(id);
@@ -855,27 +855,27 @@ impl IntoIterator for FormulaWork {
 
 /// Pass-scoped evaluation state. Results are not kept here: the pass writes
 /// each formula's result to its cell and marks it settled, and readers read
-/// it from storage. A formula that a runtime reference (`OFFSET`,
-/// `INDIRECT`) or a runtime cycle pulls in the middle of another formula's
-/// evaluation cannot be written from there, so its result waits in `pulled`
-/// until the pass writes it after that formula.
+/// it from storage. In an iterating pass, results that a loop can still change
+/// wait in `pulled` until its first formula has finished.
 #[derive(Default)]
 pub(crate) struct FormulaResults {
     /// Formulas whose result this pass has written to storage.
     settled: FormulaBits,
     /// Results not yet written, at most the formulas pulled during one
-    /// top-level evaluation plus the errors the depth walk seeded.
+    /// top-level evaluation plus the circular ones of an iterating pass.
     pulled: Vec<(FormulaId, EvalResult)>,
     pulled_bits: FormulaBits,
-    /// Formulas in dependency order, from the depth walk.
+    /// Each formula after those it reads.
     pub(crate) order: Vec<FormulaId>,
-    /// Depth and cycle errors the walk found, written before evaluation.
-    pub(crate) seeded: Vec<(FormulaId, FormulaError)>,
-    /// Whether the depth walk ran and `order` lists the pass.
+    /// On or behind a circular reference, and not written yet.
+    pub(crate) circular: Vec<FormulaId>,
+    /// Whether `order` and `circular` list the formulas of the pass.
     pub(crate) ordered: bool,
     work: FormulaWork,
-    /// Active calls are separate from results so back edges do not recurse.
+    /// Formulas that started and have no result yet, so reading one closes a
+    /// loop.
     pub(crate) visiting: FormulaBits,
+    pub(crate) unfinished: crate::eval::UnfinishedFormulas,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
     /// Pass state most passes never use. Boxed and created on first use, so
@@ -1055,19 +1055,19 @@ impl FormulaResults {
         Some((id, value))
     }
 
+    pub(crate) const fn pulled_count(&self) -> usize {
+        self.pulled.len()
+    }
+
+    /// The formulas whose results came to wait after the first `count`.
+    pub(crate) fn pulled_since(&self, count: usize) -> Vec<FormulaId> {
+        self.pulled.iter().skip(count).map(|&(id, _)| id).collect()
+    }
+
     /// Whether any result waits to be written.
     #[inline]
     pub(crate) const fn has_pulled(&self) -> bool {
         !self.pulled.is_empty()
-    }
-
-    /// The error the depth walk seeded for `id`, as its pass result.
-    #[cfg(test)]
-    pub(crate) fn seeded_result(&self, id: FormulaId) -> Option<EvalResult> {
-        self.seeded
-            .iter()
-            .find(|&&(seeded, _)| seeded == id)
-            .map(|&(_, error)| crate::types::Value::Error(error))
     }
 
     /// The shared sum of `range` when it was the last range shared.
@@ -1231,7 +1231,7 @@ impl FormulaResults {
         self.visiting.clear_all();
         self.pulled_bits.clear_all();
         self.order.clear();
-        self.seeded.clear();
+        self.circular.clear();
         self.ordered = false;
         self.range_sums.sums.clear();
         self.range_sums.last = None;
@@ -1256,8 +1256,8 @@ impl FormulaResults {
         if self.order.capacity() > RETAINED_ORDER_CAPACITY {
             self.order = Vec::new();
         }
-        if self.seeded.capacity() > SLOT_PAGE_LEN {
-            self.seeded = Vec::new();
+        if self.circular.capacity() > SLOT_PAGE_LEN {
+            self.circular = Vec::new();
         }
         if self.range_sums.sums.capacity() > SLOT_PAGE_LEN {
             self.range_sums.sums = Vec::new();
@@ -1276,7 +1276,7 @@ impl FormulaResults {
         self.pulled_bits.add_memory_stats(formulas);
         formulas.add_vec::<(FormulaId, EvalResult)>(self.pulled.len(), self.pulled.capacity());
         formulas.add_vec::<FormulaId>(self.order.len(), self.order.capacity());
-        formulas.add_vec::<(FormulaId, FormulaError)>(self.seeded.len(), self.seeded.capacity());
+        formulas.add_vec::<FormulaId>(self.circular.len(), self.circular.capacity());
         self.visiting.add_memory_stats(formulas);
         self.work.add_memory_stats(formulas);
         self.lookups.add_memory_stats(formulas);
