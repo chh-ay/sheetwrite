@@ -41,7 +41,8 @@ it("keeps a page or a redirect for every published API page", () => {
   );
 
   expect(published).not.toBeEmpty();
-  expect(without_page, "add a redirect to REMOVED_API_PAGES in docs/src/lib/moved-pages.ts").toEqual(
-    [],
-  );
+  expect(
+    without_page,
+    "add a redirect to REMOVED_API_PAGES in docs/src/lib/moved-pages.ts",
+  ).toEqual([]);
 });
