@@ -42,6 +42,8 @@ choice! {
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
         NoChange = "no-change",
+        /// Someone else has edited since the revision that the caller expects.
+        WorkbookChanged = "workbook-changed",
         /// The value was refused, or left out.
         Validation = "validation",
         /// The rule warns about the value and doesn't refuse it.
@@ -77,6 +79,7 @@ impl ProblemCode {
             | Self::SplitsSpill
             | Self::NotLoaded
             | Self::NoRoom
+            | Self::WorkbookChanged
             | Self::Validation => ProblemSeverity::Error,
             Self::CircularReference | Self::SavedResultDiffers | Self::ValidationAlert => {
                 ProblemSeverity::Warning
@@ -126,6 +129,7 @@ impl ProblemCode {
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::NoChange => "Nothing needs to be done.",
+            Self::WorkbookChanged => "Check the edits again. Their cells may have moved.",
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
         }

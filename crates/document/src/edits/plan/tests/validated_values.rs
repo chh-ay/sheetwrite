@@ -312,3 +312,23 @@ fn a_value_without_an_answer_is_refused() {
         [(ProblemCode::Validation, Some(0), "Data!A3".to_owned())]
     );
 }
+
+/// Paste and fill, as in Excel. A lock holds for them too.
+#[test]
+fn a_call_can_leave_out_validation_but_not_the_locks() {
+    let options = EditOptions {
+        ignores_validation: true,
+        ..EditOptions::default()
+    };
+    let mut model = with_rule(r#""refuseBlank":true,"condition":{"wholeNumber":{}}"#);
+
+    let result = apply(&mut model, &write("Data!A1:A2", "\"x\""), &options);
+    assert_eq!(result.status, EditStatus::Changed);
+    assert!(result.problems.as_slice().is_empty());
+    let cleared = apply(&mut model, &clear("Data!A1"), &options);
+    assert_eq!(cleared.status, EditStatus::Changed);
+
+    let mut locked = model.protect(r#"{"id":"r1","areas":["A1:A3"]}"#);
+    let refused = apply(&mut locked, &write("Data!A1", "1"), &options);
+    assert_eq!(problems(&refused)[0].0, ProblemCode::Protected);
+}
