@@ -1,12 +1,11 @@
 pub(crate) mod change;
-pub(crate) mod id;
 pub(crate) mod refusal;
 
+use crate::ids::{ObjectId, ObjectScope};
 use crate::link::Link;
 use crate::merge::Merge;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::note::Note;
-use crate::object::id::{ObjectId, ObjectScope};
 use crate::protected_range::ProtectedRange;
 use crate::record::{choice, Fields, ObjectWriter};
 
