@@ -35,6 +35,24 @@ fn file_of_numbers(rows: &[&[f64]]) -> Vec<u8> {
     writer.finish().unwrap()
 }
 
+/// A formula cell whose file saved `value` for it; `always` is Excel's mark
+/// of a formula it calculates always.
+const fn formula_cell(address: CellAddress, text: &str, value: f64, always: bool) -> Cell<'_> {
+    Cell {
+        address,
+        style: None,
+        value: Value::Number(value),
+        formula: Some(Formula {
+            text,
+            kind: FormulaKind::Normal,
+            range: None,
+            always,
+        }),
+        cell_metadata: 0,
+        value_metadata: 0,
+    }
+}
+
 /// A file whose one sheet holds the formulas `formulas` in column A, as a
 /// file spells them, and which links to `Budget 2024.xlsx`, whose sheet
 /// `Annual` saved 1,200 in C10 and 300 in C11.
@@ -108,6 +126,35 @@ fn a_linked_workbook_reads_its_saved_values_and_writes_back() {
     let mut again = CellStore::new();
     let read = again.import_xlsx_cells(&written).ok().unwrap();
     check(&again, read[0]);
+}
+
+/// A circular formula shows the value the file saved for it, as in Excel,
+/// and the export saves it again with Excel's mark.
+#[test]
+fn a_circular_formula_keeps_its_saved_value_through_a_file() {
+    let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
+    let info = SheetInfo {
+        name: "Loop".to_owned(),
+        visibility: Visibility::Visible,
+    };
+    let mut sheet = writer.sheet(info).unwrap();
+    let at = |column| CellAddress { row: 0, column };
+    for cell in [
+        formula_cell(at(0), "B1", 3.0, true),
+        formula_cell(at(1), "A1+1", 3.0, true),
+        formula_cell(at(2), "2*3", 5.0, false),
+    ] {
+        sheet.event(&SheetEvent::Cell(cell)).unwrap();
+    }
+    sheet.finish().unwrap();
+    let mut file = writer.finish().unwrap();
+    for _ in 0..2 {
+        let mut store = CellStore::new();
+        let sheets = store.import_xlsx_cells(&file).ok().unwrap();
+        let shown = [0, 1, 2].map(|column| number(&store, sheets[0], 0, column));
+        assert_eq!(shown, [3.0, 3.0, 6.0]);
+        file = store.export_xlsx_cells(&sheets, 4).ok().unwrap();
+    }
 }
 
 /// Numbers that are not whole are written with the engine's own digits,

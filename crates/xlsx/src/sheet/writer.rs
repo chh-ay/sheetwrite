@@ -223,6 +223,10 @@ fn push_formula(xml: &mut Vec<u8>, formula: &Formula<'_>) {
         push_attribute(xml, b" si=\"", index);
     }
     if formula.always {
+        // Excel marks an array formula twice: as an array and as a cell's formula.
+        if formula.kind == FormulaKind::Array {
+            xml.extend_from_slice(b" aca=\"1\"");
+        }
         xml.extend_from_slice(b" ca=\"1\"");
     }
     if formula.text.is_empty() {

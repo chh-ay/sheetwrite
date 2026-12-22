@@ -12,7 +12,9 @@
 use super::*;
 use crate::calc::is_external_sheet;
 use crate::convert::u32_from_usize;
+use crate::eval::always_calculated_formulas;
 use crate::float_text::{shortest_digits, NumberText};
+use crate::formula_slots::FormulaWork;
 use crate::formula_xlsx::{cell_formula_to_xlsx, changed_books};
 use sheetwrite_xlsx::{
     Cell, CellAddress, CellRange, ExternalBook, ExternalCell, ExternalSheet, ExternalValue,
@@ -34,7 +36,7 @@ impl CellStore {
     /// values, formulas and their results. `level` is the deflate level, 0
     /// to 10; any other value takes the default.
     #[wasm_bindgen(js_name = exportXlsxCells)]
-    pub fn export_xlsx_cells(&self, sheets: &[u32], level: u8) -> Result<Vec<u8>, JsError> {
+    pub fn export_xlsx_cells(&mut self, sheets: &[u32], level: u8) -> Result<Vec<u8>, JsError> {
         let compression_level = if level <= 10 { level } else { LEVEL_DEFAULT };
         let options = WriteOptions {
             compression_level,
@@ -47,10 +49,12 @@ impl CellStore {
 
 impl CellStore {
     fn export_xlsx(
-        &self,
+        &mut self,
         sheets: &[u32],
         options: WriteOptions,
     ) -> Result<Vec<u8>, sheetwrite_xlsx::Error> {
+        let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
+        let always = always_calculated_formulas(&self.sheets, &self.formula_slots, index);
         let mut writer = WorkbookWriter::new(Vec::new(), &options);
         let mut shared = SharedText {
             table: StringTable::default(),
@@ -59,6 +63,7 @@ impl CellStore {
             dynamic_arrays: false,
             links: self.linked_books(),
             spellings: FxHashMap::default(),
+            always,
         };
         for &raw in sheets {
             let handle = SheetHandle::from_raw(raw);
@@ -192,6 +197,8 @@ impl CellStore {
                 (value, None)
             }
             (KIND_FORMULA, Some(key)) => {
+                let id = data.formulas.id(key);
+                let always = id.is_some_and(|formula| shared.always.contains(formula));
                 let Some((text, dynamic)) = self.xlsx_formula(data, key, shared) else {
                     return Ok(());
                 };
@@ -212,14 +219,14 @@ impl CellStore {
                             first: address,
                             last,
                         }),
-                        always: false,
+                        always,
                     }
                 } else {
                     Formula {
                         text,
                         kind: FormulaKind::Normal,
                         range: None,
-                        always: false,
+                        always,
                     }
                 };
                 (self.formula_result(data, key, index), Some(formula))
@@ -342,6 +349,8 @@ struct SharedText {
     /// template, are then neither lexed nor read for their shape again:
     /// that took a third of the export of the 1,000,000-cell workbook.
     spellings: FxHashMap<String, Option<bool>>,
+    /// The formulas Excel calculates always.
+    always: FormulaWork,
 }
 
 /// Templates [`SharedText::spellings`] holds before it starts again.

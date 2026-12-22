@@ -52,7 +52,16 @@ impl CellStore {
 }
 
 impl CellStore {
+    /// Reads `file` as one page load: its cells are stored values, not edits,
+    /// so a circular formula keeps the value the file saved for it.
     fn import_xlsx(&mut self, file: &[u8]) -> Result<Vec<u32>, ImportError> {
+        self.begin_page_load();
+        let sheets = self.read_xlsx(file);
+        self.commit_sources();
+        sheets
+    }
+
+    fn read_xlsx(&mut self, file: &[u8]) -> Result<Vec<u32>, ImportError> {
         let code = |error: sheetwrite_xlsx::Error| failure_code(error.kind()).to_owned();
         let limits = Limits {
             cells_max: u64::MAX,
@@ -90,9 +99,6 @@ impl CellStore {
                 sink.event(&event)?;
             }
             sink.flush()?;
-        }
-        for &handle in &handles {
-            self.recompute(handle.raw());
         }
         Ok(handles.iter().map(|handle| handle.raw()).collect())
     }
@@ -272,6 +278,9 @@ struct StoreSink<'a> {
     columns: usize,
     cells: Vec<StyledCell>,
     formulas: FxHashMap<CellKey, FormulaEntry>,
+    /// The block's formulas that Excel calculates always, with the values
+    /// the file saved: a circular one shows its own, as Excel does.
+    saved: Vec<(usize, StyledCell)>,
     /// The style a row gives its cells without one.
     row_style: Option<u32>,
     shared: Vec<Option<SharedMaster>>,
@@ -352,6 +361,7 @@ impl<'a> StoreSink<'a> {
             columns,
             cells: vec![StyledCell::EMPTY; BLOCK_ROWS * columns],
             formulas: FxHashMap::default(),
+            saved: Vec::new(),
             row_style: None,
             shared: Vec::new(),
             spills: SpillAreas::default(),
@@ -413,8 +423,15 @@ impl<'a> StoreSink<'a> {
             Some(formula) => self.formula(cell, formula.kind, formula.text, style),
             None => None,
         };
+        let always = cell.formula.is_some_and(|formula| formula.always);
         let written = match formula {
-            Some(formula_cell) => formula_cell,
+            Some(formula_cell) => {
+                if always && cell.value != FileValue::Blank {
+                    let value = self.literal(cell.value, style);
+                    self.saved.push((offset, value));
+                }
+                formula_cell
+            }
             None if self.spills.covers(cell.address) => StyledCell {
                 style,
                 ..StyledCell::EMPTY
@@ -540,6 +557,12 @@ impl<'a> StoreSink<'a> {
             std::mem::take(&mut self.formulas),
             |row, column| cells[row * columns + column],
         );
+        let data = &mut self.store.sheets[self.sheet].cells;
+        for (offset, value) in self.saved.drain(..).filter(|_| written) {
+            let row = self.start_row + offset.div_euclid(columns);
+            let index = data.index(row, offset.rem_euclid(columns));
+            data.set_derived(index, value.kind, value.payload);
+        }
         self.cells[..rows * columns].fill(StyledCell::EMPTY);
         self.rows_used = 0;
         if written {
