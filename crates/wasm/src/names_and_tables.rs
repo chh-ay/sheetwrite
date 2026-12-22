@@ -2,19 +2,41 @@
 
 use wasm_bindgen::prelude::*;
 
+use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_engine::{NameInput, NameRefusal, NameTarget};
+
 use crate::cell_store::CellStore;
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Define `name` in `scope` (a sheet handle, or -1 for the workbook) as
-    /// `source`, a formula with its leading `=` whose relative references
-    /// are relative to A1. It replaces a range or formula of the same name
-    /// and scope. Rejects a name that is not formula-safe or that a table
-    /// has, a removed scope sheet, and a formula that does not parse or
-    /// names a missing sheet.
-    #[wasm_bindgen(js_name = setNamedFormula)]
-    pub fn set_named_formula(&mut self, name: &str, scope: i32, source: &str) -> bool {
-        self.0.set_named_formula(name, scope, source)
+    /// Define names: `strings` has the name and its formula for each, and
+    /// `numbers` its scope (a sheet handle, or -1 for the workbook), then the
+    /// sheet of its range, or -1 for a formula, and the range's first row and
+    /// column and last row and column. A formula has its leading `=`, and its
+    /// relative references are relative to A1.
+    ///
+    /// Each name replaces the one with its name and scope. The formulas that
+    /// use them are bound again and calculated once, so many names belong in
+    /// one call.
+    ///
+    /// Returns the names left out as pairs: the place among the names given,
+    /// and the reason: 1 formulas can't use the name, 2 a table has it, 3 the
+    /// sheet of its scope or range is missing, 4 the formula doesn't parse or
+    /// names a missing sheet, 5 the range is not on the sheet.
+    #[wasm_bindgen(js_name = setNames)]
+    pub fn set_names(&mut self, strings: Vec<String>, numbers: &[i32]) -> Vec<u32> {
+        let texts = strings.as_chunks::<2>().0;
+        let places = numbers.as_chunks::<6>().0;
+        let names: Vec<_> = texts
+            .iter()
+            .zip(places)
+            .map(|([name, formula], place)| name_input(name, formula, *place))
+            .collect();
+
+        let refused = self.0.set_names(&names).into_iter();
+        refused
+            .flat_map(|name| [u32_from_usize(name.index), refusal_code(name.reason)])
+            .collect()
     }
 
     /// The formula of the defined name `name` in `scope` (-1 for the
@@ -23,31 +45,6 @@ impl CellStore {
     #[wasm_bindgen(js_name = namedFormulaSource)]
     pub fn named_formula_source(&self, name: &str, scope: i32) -> Option<String> {
         self.0.named_formula_source(name, scope)
-    }
-
-    /// Define `name` in `scope` (a sheet handle, or -1 for the workbook) as
-    /// the cells `row_start..=row_end`, `col_start..=col_end` of `sheet`.
-    /// It replaces a range or formula of the same name and scope, and the
-    /// formulas that use the name are bound again. Rejects a name that is
-    /// not formula-safe or that a table has, a removed sheet, and a range
-    /// outside the sheet.
-    #[wasm_bindgen(js_name = setNamedRange)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
-    )]
-    pub fn set_named_range(
-        &mut self,
-        name: &str,
-        scope: i32,
-        sheet: u32,
-        row_start: usize,
-        col_start: usize,
-        row_end: usize,
-        col_end: usize,
-    ) -> bool {
-        self.0
-            .set_named_range(name, scope, sheet, row_start, col_start, row_end, col_end)
     }
 
     /// Remove the defined name `name` in `scope` (-1 for the workbook),
@@ -236,5 +233,33 @@ impl CellStore {
     #[wasm_bindgen(js_name = removeTable)]
     pub fn remove_table(&mut self, id: &str) -> bool {
         self.0.remove_table(id)
+    }
+}
+
+/// One name of [`CellStore::set_names`]: a formula when its range has no sheet.
+fn name_input<'a>(
+    name: &'a str,
+    formula: &'a str,
+    [scope, sheet, corners @ ..]: [i32; 6],
+) -> NameInput<'a> {
+    let target = u32::try_from(sheet).map_or(NameTarget::Formula(formula), |on| {
+        // A negative row or column is past every sheet, so the engine refuses it.
+        let corners = corners.map(|line| usize::try_from(line).unwrap_or(usize::MAX));
+        NameTarget::Range { sheet: on, corners }
+    });
+    NameInput {
+        name,
+        scope,
+        target,
+    }
+}
+
+const fn refusal_code(reason: NameRefusal) -> u32 {
+    match reason {
+        NameRefusal::Spelling => 1,
+        NameRefusal::Table => 2,
+        NameRefusal::Sheet => 3,
+        NameRefusal::Formula => 4,
+        NameRefusal::Range => 5,
     }
 }

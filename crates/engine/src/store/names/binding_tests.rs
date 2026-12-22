@@ -1,25 +1,20 @@
 //! Binding only the names a change reaches leaves every name as binding all of
 //! them does.
 
-use super::{DefinedName, NameTable};
+use super::{DefinedName, NameInput, NameRefusal, NameTable, NameTarget, RefusedName};
 use crate::calc::NameId;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::tests::support::shown;
+use crate::tests::support::{shown, xorshift};
 
 const NAMES: usize = 8;
 const SHEETS: u32 = 3;
 
-/// A small generator, so a failing seed can be run again.
-struct Random(u64);
+struct Random(u32);
 
 impl Random {
     fn below(&mut self, limit: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        let limit_wide = u64::try_from(limit).expect("a small limit");
-        usize::try_from(self.0 % limit_wide).expect("below the limit")
+        xorshift(&mut self.0, limit)
     }
 
     /// A name in any case, defined or not.
@@ -106,7 +101,7 @@ fn bound(table: &NameTable) -> Vec<String> {
 fn workbook() -> CellStore {
     let mut store = CellStore::new();
     for index in 0..SHEETS {
-        let sheet = store.add_sheet(30, 4);
+        let sheet = store.add_sheet(4, 30);
         store.set_sheet_name(sheet, &format!("s{index}"), &format!("Sheet{index}"));
         store.set_number(sheet, 0, 0, 5.0, 0);
         for name in 0..NAMES {
@@ -124,7 +119,10 @@ fn cells(store: &CellStore) -> Vec<String> {
     (0..SHEETS)
         .filter(|&sheet| store.is_live(SheetHandle::from_raw(sheet)))
         .flat_map(|sheet| {
-            (5..22).flat_map(move |row| (1..3).map(move |column| (sheet, row, column)))
+            let named = (5..5 + NAMES).flat_map(|row| [(row, 1), (row, 2)]);
+            named
+                .chain([(20, 1), (21, 1)])
+                .map(move |(row, column)| (sheet, row, column))
         })
         .map(|(sheet, row, column)| shown(store, sheet, row, column))
         .collect()
@@ -141,9 +139,10 @@ fn differences(before: Vec<String>, after: Vec<String>) -> Vec<String> {
 
 #[test]
 fn a_change_binds_every_name_it_reaches() {
-    for seed in 1..=400_u64 {
-        let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    for seed in 1..=400_u32 {
+        let mut random = Random(seed.wrapping_mul(0x9E37_79B9));
         let mut store = workbook();
+        assert!(cells(&store).iter().all(|value| !value.is_empty()));
         let mut steps = Vec::new();
         for _ in 0..25 {
             let (name, scope) = (random.name(), random.scope());
@@ -184,6 +183,7 @@ fn a_change_binds_every_name_it_reaches() {
                 }
             }
 
+            store.recompute_changed();
             let (names, values) = (bound(&store.bindings.names), cells(&store));
             store.bind_all_names();
             let differ = differences(names, bound(&store.bindings.names));
@@ -202,4 +202,63 @@ fn a_change_binds_every_name_it_reaches() {
             assert!(differ.is_empty(), "seed {seed}: {steps:#?} {differ:#?}");
         }
     }
+}
+
+#[test]
+fn a_batch_sets_the_names_it_can_and_says_why_not_the_others() {
+    let mut store = workbook();
+    // Used by a cell, a name and a call before they are defined.
+    assert!(store.set_named_formula("Rate_6", -1, "=rate_4+RATE_5"));
+    // A loop only together with a name of the batch.
+    assert!(store.set_named_formula("Rate_3", -1, "=Rate_7+1"));
+
+    let formula = |name, scope, source| NameInput {
+        name,
+        scope,
+        target: NameTarget::Formula(source),
+    };
+    let range = |name, sheet, last| NameInput {
+        name,
+        scope: -1,
+        target: NameTarget::Range {
+            sheet,
+            corners: [0, 0, last, 0],
+        },
+    };
+    let refused = store.set_names(&[
+        formula("RATE_5", -1, "=Rate_4*10"),
+        formula("A1", -1, "=1"),
+        formula("Rate_0", 9, "=1"),
+        formula("Rate_0", -1, "=1+"),
+        range("Rate_0", 1, 30),
+        range("Rate_0", 9, 0),
+        range("rate_4", 1, 0),
+        formula("Rate_7", -1, "=Rate_3+1"),
+        formula("Rate_1", -1, "=LAMBDA(x,x+Rate_4)"),
+        formula("Rate_4", 2, "=2"),
+    ]);
+
+    let reasons = [
+        (1, NameRefusal::Spelling),
+        (2, NameRefusal::Sheet),
+        (3, NameRefusal::Formula),
+        (4, NameRefusal::Range),
+        (5, NameRefusal::Sheet),
+    ];
+    assert_eq!(
+        refused,
+        reasons.map(|(index, reason)| RefusedName { index, reason })
+    );
+    let row = |name: usize| 5 + name;
+    // A1 of Sheet1 is 5; Sheet2 hides Rate_4 with 2 of its own.
+    for (sheet, name, expected) in [
+        (0, 6, "55"),
+        (2, 6, "22"),
+        (0, 0, "#NAME?"),
+        (0, 3, "#NAME?"),
+        (0, 7, "#NAME?"),
+    ] {
+        assert_eq!(shown(&store, sheet, row(name), 1), expected, "Rate_{name}");
+    }
+    assert_eq!(shown(&store, 0, 20, 1), "8", "RATE_1(3)");
 }

@@ -6,6 +6,7 @@ use crate::calc::{parse, Ast, NameId, RangeFlags, RefFlags};
 use crate::convert::usize_from_u32;
 use crate::formula_xlsx::formula_from_file;
 use crate::sheet_handle::SheetHandle;
+use crate::store::names::{NameInput, NameTarget};
 use crate::store::CellStore;
 
 const BUILT_IN: &str = "_xlnm.";
@@ -85,7 +86,10 @@ fn insert(
         // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
         // larger.
         let handle = store.sheet_called(&sheet);
-        let id = handle.and_then(|on| store.insert_named_range(shown, scope, on, corners));
+        let id = handle.and_then(|on| {
+            let sheet = on.raw();
+            insert_as(shown, scope, NameTarget::Range { sheet, corners }, store)
+        });
         if id.is_some() {
             return id;
         }
@@ -98,11 +102,23 @@ fn insert(
 
     let text = &*linked.text;
     let spelled = formula_from_file(text, true);
-    store.insert_named_formula(
-        shown,
+    let source = format!("={}", spelled.as_deref().unwrap_or(text));
+    insert_as(shown, scope, NameTarget::Formula(&source), store)
+}
+
+/// Inserts one name; `None` when the workbook can't take it.
+pub(super) fn insert_as(
+    name: &str,
+    scope: i32,
+    target: NameTarget<'_>,
+    store: &mut CellStore,
+) -> Option<NameId> {
+    let input = NameInput {
+        name,
         scope,
-        &format!("={}", spelled.as_deref().unwrap_or(text)),
-    )
+        target,
+    };
+    store.insert_name(&input).ok()
 }
 
 /// A reference such as `Sheet1!$A$1:$B$2`.

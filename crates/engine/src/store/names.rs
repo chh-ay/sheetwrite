@@ -39,6 +39,10 @@ mod tables;
 mod users;
 mod uses;
 
+pub use defining::NameInput;
+pub use defining::NameRefusal;
+pub use defining::NameTarget;
+pub use defining::RefusedName;
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
 
