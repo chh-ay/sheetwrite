@@ -90,11 +90,11 @@ function cells_in_use(
 }
 
 function resolve_settings(options: CsvExportOptions): CsvExportSettings {
-  const { encoding = "utf-8", lineEnd = "crlf", content = "values" } = options;
+  const { encoding = "utf-8", lineEnd: line_end = "crlf", content = "values" } = options;
   return {
     delimiter: delimiterCode("csv-export", options.delimiter ?? ","),
     encoding: choiceNumber("csv-export", "encoding", encoding, ENCODINGS),
-    hasLineFeedOnly: choiceNumber("csv-export", "lineEnd", lineEnd, LINE_ENDS) === 1,
+    hasLineFeedOnly: choiceNumber("csv-export", "lineEnd", line_end, LINE_ENDS) === 1,
     hasMark: options.byteOrderMark ?? true,
     content: choiceNumber("csv-export", "content", content, CONTENTS),
     prefixFormulaLikeText: options.prefixFormulaLikeText ?? false,
@@ -164,12 +164,12 @@ class CsvFileWriter {
   /** The file's next bytes; `undefined` after its end. */
   next(): Uint8Array | undefined {
     this.assert_unchanged();
-    const { rowCount, rowAt } = this.cells;
+    const { rowCount: row_count, rowAt: row_at } = this.cells;
     let pending = 0;
-    while (this.next_row < rowCount && pending < CHUNK_BYTES) {
+    while (this.next_row < row_count && pending < CHUNK_BYTES) {
       const start = this.next_row;
-      const length = Math.min(this.block_rows, rowCount - start);
-      const rows = Uint32Array.from({ length }, (_, index) => rowAt(start + index));
+      const length = Math.min(this.block_rows, row_count - start);
+      const rows = Uint32Array.from({ length }, (_, index) => row_at(start + index));
       pending = this.engine.writeCsvRows(this.file, this.sheet.id, rows);
       this.next_row += length;
     }

@@ -55,9 +55,9 @@ export function namesCells(sheet: string, skipped: readonly boolean[] = []): Nam
 function problem(
   parts: Pick<Problem, "code" | "severity" | "message" | "hint">,
   found: Occurrences,
-  nameCell: NameCell,
+  name_cell: NameCell,
 ): Problem {
-  const places = found.places.flatMap(({ row, column }) => nameCell(row, column) ?? []);
+  const places = found.places.flatMap(({ row, column }) => name_cell(row, column) ?? []);
   const at = places[0];
   return {
     ...parts,

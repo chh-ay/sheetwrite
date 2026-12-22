@@ -12,8 +12,8 @@ beforeAll(() => initSheetwrite());
 
 /** Every cell's resolved value, row by row. */
 function values(store: SheetwriteStore): CellScalar[][] {
-  const { id, rowCount, columns } = store.getWorkbook().sheets[0]!;
-  return Array.from({ length: rowCount }, (_, row) =>
+  const { id, rowCount: row_count, columns } = store.getWorkbook().sheets[0]!;
+  return Array.from({ length: row_count }, (_, row) =>
     columns.map((_, col) => store.getCell({ sheet: id, row, col }).resolved),
   );
 }
@@ -87,14 +87,17 @@ describe("openCsv", () => {
   });
 
   it("reads a semicolon file in the given locale and shows dates in it", async () => {
-    const { workbook, readReport } = await openCsv("Tag;Preis\r\n31.12.2024;1.234,5\r\n", {
-      locale: "de-DE",
-    });
+    const { workbook, readReport: read_report } = await openCsv(
+      "Tag;Preis\r\n31.12.2024;1.234,5\r\n",
+      {
+        locale: "de-DE",
+      },
+    );
 
     using store = workbook;
-    expect(readReport.delimiter).toBe(";");
+    expect(read_report.delimiter).toBe(";");
     expect(values(store)[1]).toEqual([45657, 1234.5]);
-    expect(readReport.columns[0]).toMatchObject({
+    expect(read_report.columns[0]).toMatchObject({
       typeBelowFirstRow: "date",
       numberFormat: "dd.mm.yyyy",
     });
@@ -186,12 +189,12 @@ describe("files of other programs", () => {
     ["excel-utf8.csv", { delimiter: ",", encodingFrom: "byte-order-mark" }, "日本"],
     ["excel-unicode-text.txt", { delimiter: "\t", encoding: "utf-16le" }, "日本"],
   ])("reads %s as Excel opens it again", async (name, expected, japanese) => {
-    const { workbook, readReport } = await openCsv(fixture(name), {
+    const { workbook, readReport: read_report } = await openCsv(fixture(name), {
       fieldConversion: "likeExcel",
     });
 
     using store = workbook;
-    expect(readReport).toMatchObject(expected);
+    expect(read_report).toMatchObject(expected);
     const rows = values(store);
     const of = (kind: string): CellScalar[] =>
       rows.filter(([first]) => first === kind).map((row) => row[1]!);

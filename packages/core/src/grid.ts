@@ -6901,8 +6901,8 @@ export class GridImpl implements Grid {
   private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
     try {
       if (format === "csv") {
-        const { omittedByView } = await this.downloadCsv(filename);
-        const { rowCount: rows, columnCount: columns } = omittedByView;
+        const { omittedByView: omitted_by_view } = await this.downloadCsv(filename);
+        const { rowCount: rows, columnCount: columns } = omitted_by_view;
         const left_out = [
           rows > 0 ? `${rows.toLocaleString("en-US")} hidden ${rows === 1 ? "row" : "rows"}` : "",
           columns > 0 ? `${columns} hidden ${columns === 1 ? "column" : "columns"}` : "",

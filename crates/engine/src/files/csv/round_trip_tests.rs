@@ -8,6 +8,7 @@ use super::export::{Content, Export, ExportOptions};
 use super::field::{ColumnType, Convert};
 use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
 use crate::cells::{payload_num, payload_str_id};
+use crate::convert::u32_from_usize;
 use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::query::find::formats::{FindFormats, FormatTable};
 use crate::sheet_handle::SheetHandle;
@@ -60,7 +61,7 @@ fn read(bytes: &[u8], options: ImportOptions) -> LoadedFile {
 fn attach(store: &mut CellStore, file: LoadedFile) -> SheetHandle {
     let (rows, columns) = file.size();
     let sheet = store.try_add_sheet(columns, rows).expect("the cells fit");
-    let styles: Vec<u32> = (0..EntryFormat::ALL.len() as u32).collect();
+    let styles: Vec<u32> = (0..u32_from_usize(EntryFormat::ALL.len())).collect();
     file.attach(store, sheet, &styles);
     store.commit_sources();
     sheet
@@ -97,7 +98,7 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
     let table = FormatTable {
         locales: Vec::new(),
         codes: formats.to_vec(),
-        style_codes: (1..=EntryFormat::ALL.len() as u32).collect(),
+        style_codes: (1..=u32_from_usize(EntryFormat::ALL.len())).collect(),
         column_codes: Vec::new(),
         column_tags: Vec::new(),
         formulas: false,
@@ -114,11 +115,11 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
             },
             content: Content::Values,
             prefix_formula_like_text: false,
-            columns: (0..shape.n_cols() as u32).collect(),
+            columns: (0..u32_from_usize(shape.n_cols())).collect(),
         },
         FindFormats::new(store, sheet, table).expect("a whole table"),
     );
-    let rows: Vec<u32> = (0..shape.row_count() as u32).collect();
+    let rows: Vec<u32> = (0..u32_from_usize(shape.row_count())).collect();
     export.rows(store, sheet, &rows);
     export.take()
 }
@@ -178,7 +179,7 @@ fn a_file_becomes_typed_cells() {
     let styles = &store.sheets[sheet].cells;
     assert_eq!(
         styles.style_at(styles.index(1, 2)),
-        EntryFormat::ShortDate as u32
+        EntryFormat::ShortDate.index()
     );
 }
 

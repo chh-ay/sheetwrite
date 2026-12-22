@@ -117,15 +117,15 @@ function create_import(
   ): number => choiceNumber("csv-import", option, value, choices);
   // A string reaches the engine as UTF-8.
   const encoding = typeof source === "string" ? "utf-8" : options.encoding;
-  const { delimiter, fieldConversion = "keepIdentifiers" } = options;
+  const { delimiter, fieldConversion: field_conversion = "keepIdentifiers" } = options;
   const quoted =
-    options.quotedFieldConversion ?? (fieldConversion === "likeExcel" ? "infer" : undefined);
+    options.quotedFieldConversion ?? (field_conversion === "likeExcel" ? "infer" : undefined);
   const locale = numberLocale(options.locale);
   return new (getEngine().CsvImport)(
     // 0 leaves a choice to the engine.
     delimiter === undefined ? 0 : delimiterCode("csv-import", delimiter),
     encoding === undefined ? 0 : choice("encoding", encoding, ENCODINGS) + 1,
-    choice("fieldConversion", fieldConversion, FIELD_CONVERSIONS),
+    choice("fieldConversion", field_conversion, FIELD_CONVERSIONS),
     quoted === undefined
       ? 0
       : choice("quotedFieldConversion", quoted, QUOTED_FIELD_CONVERSIONS) + 1,
@@ -167,7 +167,7 @@ async function with_file<T>(
   try {
     const file = create_import(source, options, limits, first_rows ?? 0);
     unfinished = file;
-    const { pieces, totalBytes } = csvBytes(source, signal);
+    const { pieces, totalBytes: total_bytes } = csvBytes(source, signal);
     const turns = new PageTurns();
     let bytes = 0;
     let is_whole = true;
@@ -186,7 +186,7 @@ async function with_file<T>(
         options.onProgress?.({
           rowCount: file.rowsRead(),
           byteCount: bytes,
-          totalByteCount: totalBytes,
+          totalByteCount: total_bytes,
         });
 
         await turns.pause();
@@ -314,13 +314,13 @@ export async function previewCsv(
   }
 
   return with_file(source, options, most, (file) => {
-    const { sheet, isWholeFile } = file;
+    const { sheet, isWholeFile: is_whole_file } = file;
     try {
       const { report, problems } = describe(sheet, options, sheet_name(source));
       return {
         ...report,
         rawRows: first_rows(sheet, most),
-        readWholeFile: isWholeFile,
+        readWholeFile: is_whole_file,
         problems,
       };
     } finally {

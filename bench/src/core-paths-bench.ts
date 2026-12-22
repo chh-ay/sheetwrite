@@ -1351,16 +1351,19 @@ async function import_csv_text(
   for (let iteration = 0; iteration < plan.warmup + plan.iters; iteration += 1) {
     if (plan.gcBetween) forceGc();
     const started = now();
-    const { workbook, readReport } = await openCsv(text);
+    const { workbook, readReport: read_report } = await openCsv(text);
     const elapsed = now() - started;
     if (iteration >= plan.warmup) samples_ms.push(elapsed);
 
     if (iteration === plan.warmup + plan.iters - 1) {
-      readReport.columns.forEach((column, index) => {
+      read_report.columns.forEach((column, index) => {
         const expected = index % 2 === 0 ? "number" : "text";
-        const { typeBelowFirstRow, otherTypeCellCount } = column;
-        if (typeBelowFirstRow !== expected || otherTypeCellCount !== 0) {
-          fail(`csv import read column ${index} as ${typeBelowFirstRow}, expected ${expected}`);
+        const {
+          typeBelowFirstRow: type_below_first_row,
+          otherTypeCellCount: other_type_cell_count,
+        } = column;
+        if (type_below_first_row !== expected || other_type_cell_count !== 0) {
+          fail(`csv import read column ${index} as ${type_below_first_row}, expected ${expected}`);
         }
       });
       // A wrong value, a shifted column or a lost row changes the exported text.
