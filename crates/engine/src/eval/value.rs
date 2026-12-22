@@ -2,7 +2,9 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::hash::Hasher;
 
+use rustc_hash::FxHasher;
 use sheetwrite_base::compare_texts;
 
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id};
@@ -199,6 +201,15 @@ pub(crate) fn differ_only_in_case(left: &str, right: &str) -> bool {
         }
     }
     left.len() == right.len()
+}
+
+/// A hash that is the same for all texts that [`differ_only_in_case`].
+pub(crate) fn case_hash(text: &str) -> u64 {
+    let mut hasher = FxHasher::default();
+    for letter in small_letters(text) {
+        hasher.write_u32(u32::from(letter));
+    }
+    hasher.finish()
 }
 
 /// A sigma is one letter wherever it stands in the word.

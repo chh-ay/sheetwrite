@@ -22,7 +22,7 @@ use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
 use super::lift::LiftedCall;
-use super::value::{differ_only_in_case, number_from_value};
+use super::value::{case_hash, differ_only_in_case, number_from_value};
 use sheetwrite_base::compare_texts;
 
 mod search;
@@ -404,6 +404,9 @@ impl LookupStates {
         stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
         for (_, state) in &self.states {
             if let Some(index) = state.search.exact.get() {
+                index.add_memory_stats(stats);
+            }
+            if let Some(index) = state.search.letters.get() {
                 index.add_memory_stats(stats);
             }
         }

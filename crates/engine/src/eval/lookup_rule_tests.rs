@@ -132,6 +132,9 @@ const CASES: &[(&str, &str)] = &[
     // XMATCH, XLOOKUP, COUNTIF and UNIQUE share the equality of `=`.
     ("=XMATCH(\"straße\",I1:I3)", "3"),
     ("=XLOOKUP(\"straße\",I1:I3,E1:E3)", "30"),
+    // A regular expression compares the letters themselves.
+    ("=XMATCH(\"straße\",I1:I3,3)", "#N/A"),
+    ("=XMATCH(\"stra(ß|ss)e\",I1:I3,3)", "3"),
     ("=COUNTIF(I1:I3,\"straße\")", "1"),
     ("=ROWS(UNIQUE(VSTACK(\"straße\",I3)))", "1"),
     ("=\"straße\"=I3", "TRUE"),
@@ -220,6 +223,56 @@ const CASES: &[(&str, &str)] = &[
     ("=XLOOKUP(4,B1:B2,E1:E6)", "#VALUE!"),
     ("=XLOOKUP(4,B1,A1:B6)", "#VALUE!"),
 ];
+
+/// MATCH ignores the case of every letter, also of those that Excel's order
+/// keeps apart from their small form, such as "ϴ" and "θ".
+#[test]
+fn a_shared_match_ignores_the_case_of_every_letter() {
+    let capitals: Vec<String> = ('\0'..=char::MAX)
+        .map(String::from)
+        .filter(|letter| letter.to_lowercase() != *letter)
+        .collect();
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, capitals.len());
+    for (row, capital) in capitals.iter().enumerate() {
+        store.set_string(sheet, row, 0, capital, 0);
+        store.set_string(sheet, row, 1, &capital.to_lowercase(), 0);
+        let source = format!("=MATCH(B{},A$1:A${},0)", row + 1, capitals.len());
+        store.set_formula(sheet, row, 2, &source, 0);
+    }
+    store.recompute(sheet);
+
+    for (row, capital) in capitals.iter().enumerate() {
+        let small = capital.to_lowercase();
+        let first = capitals
+            .iter()
+            .position(|other| other.to_lowercase() == small)
+            .map(|position| (position + 1).to_string());
+        assert_eq!(Some(shown(&store, sheet, row, 2)), first, "{capital}");
+    }
+}
+
+/// Many cells that equal the key in Excel's order but have other letters hide
+/// neither the one that matches nor a miss.
+#[test]
+fn a_shared_match_passes_equal_texts_with_other_letters() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, 40);
+    for row in 0..40 {
+        store.set_string(
+            sheet,
+            row,
+            0,
+            if row == 30 { "STRASSE" } else { "straße" },
+            0,
+        );
+        store.set_formula(sheet, row, 1, "=MATCH(\"strasse\",A$1:A$40,0)", 0);
+        store.set_formula(sheet, row, 2, "=MATCH(\"strasse\",A$1:A$30,0)", 0);
+    }
+    store.recompute(sheet);
+    assert_eq!(shown(&store, sheet, 5, 1), "31");
+    assert_eq!(shown(&store, sheet, 5, 2), "#N/A");
+}
 
 /// Excel's longest cell text, in bytes for ASCII.
 const LONGEST_CELL_TEXT: usize = 32_767;

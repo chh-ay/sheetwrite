@@ -1,10 +1,10 @@
 //! Searches of a lookup list, and the index a pass keeps for a shared one.
 
 use super::*;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::analysis::lookup_pattern_matches_family;
 use crate::families::{self, Module};
-use crate::sorting::number_key;
+use crate::sorting::{key_index, number_key, sort_u64};
 use sheetwrite_base::push_text_key;
 
 /// A paged sheet's range as a search list: entry `i` is the cell
@@ -162,6 +162,7 @@ pub(crate) struct SearchState {
     /// The length up to the last entry that isn't empty.
     filled_len: OnceCell<usize>,
     pub(super) exact: OnceCell<ExactIndex>,
+    pub(super) letters: OnceCell<LetterIndex>,
 }
 
 impl SearchState {
@@ -284,8 +285,8 @@ fn scan<L: SearchList>(
     equal.or_else(|| nearest(list, key, fallback, occurrence))
 }
 
-/// Texts that differ only in case are equal in the list's order too, so an
-/// ordered list and the index both narrow the search to the equal ones.
+/// The list's order is no help here: it calls "straße" and "strasse" equal,
+/// and a few letters unequal to their own small form.
 fn first_with_same_letters<L: SearchList>(
     list: &L,
     key: Entry<'_>,
@@ -296,15 +297,10 @@ fn first_with_same_letters<L: SearchList>(
     };
     let is_same = |position: &usize| matches!(list.entry(*position), Entry::Text(text) if differ_only_in_case(text, wanted));
     match shared {
-        Some(state) if state.is_sorted(list, SortOrder::Ascending) => {
-            equal_run(list, key).find(is_same)
-        }
         Some(state) => state
-            .exact
-            .get_or_init(|| ExactIndex::build(list))
-            .equal_run(key)
-            .iter()
-            .map(|entry| usize_from_u32(entry.position))
+            .letters
+            .get_or_init(|| LetterIndex::build(list))
+            .candidates(wanted)
             .find(is_same),
         None => (0..list.len()).find(is_same),
     }
@@ -668,6 +664,44 @@ impl ExactIndex {
         stats.add_vec::<IndexEntry>(self.entries.len(), self.entries.capacity());
         stats.add_vec::<u8>(self.text_bytes.len(), self.text_bytes.capacity());
         stats.add_vec::<u32>(self.text_ends.len(), self.text_ends.capacity());
+    }
+}
+
+/// The position of every text, sorted by the low half of its [`case_hash`],
+/// which stands above the position in one integer.
+pub(super) struct LetterIndex {
+    entries: Vec<u64>,
+}
+
+impl LetterIndex {
+    fn build<L: SearchList>(list: &L) -> Self {
+        let mut entries: Vec<u64> = (0..list.len())
+            .filter_map(|position| match list.entry(position) {
+                Entry::Text(text) => {
+                    Some(case_hash(text) << u32::BITS | u64::from(u32_from_usize(position)))
+                }
+                Entry::Blank | Entry::Number(_) | Entry::Bool(_) | Entry::Error(_) => None,
+            })
+            .collect();
+        sort_u64(&mut entries);
+        Self { entries }
+    }
+
+    /// The positions whose text has the hash of `wanted`, in list order: those
+    /// with the same letters and, rarely, another text.
+    fn candidates(&self, wanted: &str) -> impl Iterator<Item = usize> + '_ {
+        let first = case_hash(wanted) << u32::BITS;
+        let last = first | u64::from(u32::MAX);
+        let start = self.entries.partition_point(|&entry| entry < first);
+
+        self.entries[start..]
+            .iter()
+            .take_while(move |&&entry| entry <= last)
+            .map(|&entry| usize_from_u32(key_index(u128::from(entry))))
+    }
+
+    pub(super) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+        stats.add_vec::<u64>(self.entries.len(), self.entries.capacity());
     }
 }
 
