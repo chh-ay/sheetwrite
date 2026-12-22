@@ -119,8 +119,6 @@ snapshots, synchronization and IndexedDB loads.
 <a href="/docs/api/core/snapshot-validation-error/"><code>SnapshotValidationError</code><span>Malformed workbook snapshot; inspect path-qualified <code>errors</code>.</span></a>
 <a href="/docs/api/core/snapshot-resource-error/"><code>SnapshotResourceError</code><span>Workbook construction exceeded a configured resource ceiling.</span></a>
 <a href="/docs/api/core/incomplete-data-error/"><code>IncompleteDataError</code><span>A query needs datasource pages that are not loaded yet.</span></a>
-<a href="/docs/api/core/delimited-text-options-error/"><code>DelimitedTextOptionsError</code><span>A CSV/TSV resource-limit option is invalid.</span></a>
-<a href="/docs/api/core/delimited-text-resource-error/"><code>DelimitedTextResourceError</code><span>CSV/TSV parsing or encoding exceeded a declared limit.</span></a>
 <a href="/docs/api/core/xlsx-resource-error/"><code>XlsxResourceError</code><span>XLSX import or export exceeded a codec resource ceiling.</span></a>
 <a href="/docs/api/core/persistence-error/"><code>PersistenceError</code><span>Host load, commit, or recovery failed with a stable persistence code.</span></a>
 <a href="/docs/api/core-browser/indexed-db-pending-commit-storage-error/"><code>IndexedDbPendingCommitStorageError</code><span>Browser durable-queue storage is unavailable, blocked, aborted, corrupt, or over quota.</span></a>
@@ -136,9 +134,9 @@ Each error asks for one kind of fix:
 | --- | --- |
 | `SnapshotValidationError` | Fix the input. It rejects a malformed workbook before any of it loads: inspect its `errors`, each with the path to the bad field, and fix or reject the source instead of retrying unchanged bytes. |
 | `SyncProtocolError` | Fix the input. It rejects malformed or resource-violating remote input: fix the producer, and do not replay the same payload. |
-| `DelimitedTextOptionsError` | Fix the option. It rejects an invalid CSV/TSV ceiling before work starts, so retrying the same configuration cannot succeed. |
 | `SnapshotResourceError` | Reduce the document, or raise the limit it names, which you control. It reports a workbook too large to build within the limits. |
-| `DelimitedTextResourceError`, `XlsxResourceError` | Reduce the input or output, or explicitly change the applicable limit. Both keep `resource`, `limit` and `actual`. |
+| `XlsxResourceError` | Reduce the input or output, or explicitly change the applicable limit. It keeps `resource`, `limit` and `actual`. |
+| `resource-limit` from `csv-import` | Split the file, or raise the limit that `context.resource` names. `context.at` is the cell where the file passed it. |
 | `IncompleteDataError` | Load the datasource pages it names, or use a visible-window operation. Do not treat unloaded cells as empty. |
 | `SyncPendingCapacityError` | Drain or reconcile pending work, then retry. It rejects a new local transaction before it can exceed the durable queue ceiling. |
 | `PersistenceError` | Read its `cause` and code. It keeps the `cause` your load or commit code threw, and its code tells aborted work, invalid snapshots, resource limits, missing state and rejected commits apart. |

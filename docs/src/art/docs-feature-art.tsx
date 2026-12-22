@@ -52,7 +52,7 @@ export function PasteFormatsDiagram() {
       text={{
         title: "Which clipboard format a paste uses",
         description:
-          "Paste prefers Sheetwrite's private payload, which keeps formulas and styles. Without it, paste reads a sanitized HTML table, as Excel and Google Sheets write, and last plain TSV. Copy and cut always write injection-hardened TSV, and also sanitized HTML and the private payload where the browser exposes ClipboardItem.",
+          "Paste prefers Sheetwrite's private payload, which keeps formulas and styles. Without it, paste reads a sanitized HTML table, as Excel and Google Sheets write, and last plain TSV. Copy and cut always write TSV, and also sanitized HTML and the private payload where the browser exposes ClipboardItem.",
       }}
     />
   );

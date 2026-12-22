@@ -142,6 +142,7 @@ pub(super) fn cannot_be_reference(ast: &Ast) -> bool {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::Bin(..)
         | Ast::Cmp(..) => true,
         Ast::Func(func, _, _) => REFERENCE_RESULTS.binary_search(&func_name(*func)).is_err(),

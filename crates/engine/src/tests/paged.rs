@@ -292,6 +292,52 @@ fn host_source_hydration_obstructs_spills_without_erasing_the_source() {
 }
 
 #[test]
+fn a_formula_waits_for_its_cells_whatever_it_does_with_errors() {
+    const WAITS: &str = "#GETTING_DATA";
+    // A formula, what it shows with rows 1 to 5 loaded, and with all ten.
+    let cases = [
+        ("=SUM(Data!A1:A10)", WAITS, "55"),
+        ("=IFERROR(SUM(Data!A1:A10),0)", WAITS, "55"),
+        ("=IF(ISERROR(Data!A8),\"missing\",\"ok\")", WAITS, "ok"),
+        ("=IFNA(MATCH(8,Data!A1:A10,0),\"none\")", WAITS, "8"),
+        ("=SUM(IFERROR(Data!A1:A10,0))", WAITS, "55"),
+        ("=COUNT(IFERROR(Data!A1:A10,\"\"))", WAITS, "10"),
+        ("=AGGREGATE(9,6,Data!A1:A10)", WAITS, "55"),
+        ("=ISNUMBER(Data!A8)", WAITS, "TRUE"),
+        ("=ISBLANK(Data!A8)", WAITS, "FALSE"),
+        ("=TYPE(Data!A8)", WAITS, "1"),
+        ("=IFERROR(ISFORMULA(Data!A8),\"none\")", WAITS, "FALSE"),
+        ("=IFERROR(ROWS(Data!A8:A10),0)", "3", "3"),
+        ("=IFERROR(SUM(Data!A1:A5),0)", "15", "15"),
+        ("=IFERROR(INDEX(Data!A1:A10,3),0)", "3", "3"),
+        ("=IF(TRUE,1,Data!A8)", "1", "1"),
+    ];
+
+    let mut store = CellStore::new();
+    let data = store.add_paged_sheet(2, 100, 5, 0, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    store.set_sheet_name(data, "data", "Data");
+    let results = store.add_sheet(1, 20);
+    for (row, (formula, _, _)) in cases.iter().enumerate() {
+        store.set_formula(results, row, 0, formula, 0);
+    }
+
+    for (rows, half_loaded) in [(0..5, true), (5..10, false)] {
+        store.begin_page_load();
+        for row in rows {
+            store.set_number(data, row, 0, f64_from_usize(row + 1), 0);
+        }
+        store.commit_sources();
+        store.recompute(data);
+        store.recompute(results);
+
+        for (row, (formula, before, after)) in cases.iter().enumerate() {
+            let expected = if half_loaded { before } else { after };
+            assert_eq!(&shown(&store, results, row, 0), expected, "{formula}");
+        }
+    }
+}
+
+#[test]
 fn paged_spills_demand_unknown_output_destinations_and_child_anchor_inputs() {
     let mut store = CellStore::new();
     let sheet = store.add_paged_sheet(2, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);

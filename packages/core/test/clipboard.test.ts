@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { ClipboardController, SHEETWRITE_CLIPBOARD_MIME } from "../src/clipboard-controller.js";
-import { parseTsv, rowsToTsv } from "../src/clipboard.js";
+import { parseTsv, rowsToTsv } from "../src/clipboard-text.js";
+import { previewCsv } from "../src/csv/read-csv.js";
 import { DocumentController } from "../src/document-controller.js";
 import { validateDocumentOperationShape } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
@@ -36,10 +37,10 @@ describe("clipboard TSV", () => {
     expect(rowsToTsv([[true, false]])).toBe("TRUE\tFALSE");
   });
 
-  it("hardens every dangerous string prefix in external TSV while leaving numbers intact", () => {
-    const dangerous = ["=cmd", "+1", "-1", "@x", "\tx", "\rx"];
-    expect(parseTsv(rowsToTsv([dangerous, [-1, 1, 0, null, true, false]]))).toEqual([
-      dangerous.map((value) => `'${value}`),
+  it("writes text that starts like a formula exactly as it is", () => {
+    const formula_like = ["=cmd", "+1", "-1", "@x", "\tx", "\rx"];
+    expect(parseTsv(rowsToTsv([formula_like, [-1, 1, 0, null, true, false]]))).toEqual([
+      formula_like,
       ["-1", "1", "0", "", "TRUE", "FALSE"],
     ]);
   });
@@ -50,6 +51,25 @@ describe("clipboard TSV", () => {
     expect(parseTsv('""')).toEqual([[""]]);
     expect(rowsToTsv([[null], [null], [null]])).toBe('""\r\n""\r\n""');
     expect(parseTsv(rowsToTsv([[null], [null], [null]]))).toEqual([[""], [""], [""]]);
+  });
+});
+
+describe("clipboard TSV rules", () => {
+  it("splits random text into the same fields as the engine splits a TSV file", async () => {
+    const pieces = ['"', '"', "\t", "\r", "\n", "\r\n", "a", "b c", "é", "😀"];
+    let state = 11;
+    for (let round = 0; round < 400; round++) {
+      let text = "x";
+      for (let length = round % 24; length > 0; length--) {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+        text += pieces[state % pieces.length];
+      }
+      // The first cell keeps the file from starting with a line that names its delimiter.
+      const file = await previewCsv(text, { delimiter: "\t", maxPreviewRows: 100 });
+      // A paste clears the cell at an empty line; a file's empty line has no fields.
+      const rows = file.rawRows.map((row) => (row.length === 0 ? [""] : [...row]));
+      expect({ text, rows: parseTsv(text) }).toEqual({ text, rows });
+    }
   });
 });
 
@@ -399,12 +419,12 @@ describe("ClipboardController", () => {
     expect([h.value(3, 2), h.formula(3, 2)]).toEqual([15, null]);
   });
 
-  it("neutralizes injection prefixes in external text, never producing a formula", async () => {
+  it("stores a formula from external text as exactly that text, never as a formula", async () => {
     const h = clipboard_harness();
     h.clip.text = "=SUM(A1)\tsafe";
     await h.paste(0, 0);
 
-    expect([h.value(0, 0), h.formula(0, 0)]).toEqual(["'=SUM(A1)", null]);
+    expect([h.value(0, 0), h.formula(0, 0)]).toEqual(["=SUM(A1)", null]);
   });
 
   it("resolves 'blocked' on a rejected readText and leaves the store unchanged", async () => {
@@ -460,7 +480,7 @@ describe("ClipboardController", () => {
     expect(html).toContain("text-decoration:underline line-through");
   });
 
-  it("hardens every dangerous prefix in plain and preferred HTML while trusted private cells stay exact", async () => {
+  it("copies text that starts like a formula exactly as it is, in every format", async () => {
     const h = clipboard_harness();
     const originals = [
       ["=cmd", "+1", "-1"],
@@ -478,12 +498,11 @@ describe("ClipboardController", () => {
     await h.copy(0, 0, 1, 2);
 
     const copied = h.clip.items[0]!;
-    const expected = originals.map((row) => row.map((value) => `'${value}`));
-    expect(parseTsv(await (await copied.getType("text/plain")).text())).toEqual(expected);
+    expect(parseTsv(await (await copied.getType("text/plain")).text())).toEqual(originals);
     const html = await (await copied.getType("text/html")).text();
     const document = new DOMParser().parseFromString(html, "text/html");
     expect(Array.from(document.querySelectorAll("td"), (cell) => cell.textContent)).toEqual(
-      expected.flat(),
+      originals.flat(),
     );
     expect(document.querySelector("[data-sheetwrite-formula]")).toBeNull();
     // Another grid reads the exact cells from the private format.
@@ -505,10 +524,10 @@ describe("ClipboardController", () => {
     h.clip.items = [item("text/html", html)];
 
     await expect(h.paste(1, 0)).resolves.toBe("done");
-    expect([h.formula(1, 0), h.value(1, 0)]).toEqual([null, "'=A1+1"]);
+    expect([h.formula(1, 0), h.value(1, 0)]).toEqual([null, "=A1+1"]);
     expect(h.style(1, 0)).toMatchObject({ bold: true, color: "#123456" });
     expect(h.formula(1, 1)).toBeNull();
-    expect(h.value(1, 1)).toStartWith("'=IF(1,WEBSERVICE");
+    expect(h.value(1, 1)).toStartWith("=IF(1,WEBSERVICE");
     expect((globalThis as Record<string, unknown>).__clipboardExecuted).toBeUndefined();
   });
 
@@ -562,7 +581,7 @@ describe("ClipboardController", () => {
     const other = clipboard_harness();
     other.clip.items = h.clip.items;
     await expect(other.paste(3, 0)).resolves.toBe("done");
-    expect([other.formula(3, 0), other.value(3, 0)]).toEqual([null, "'=B1"]);
+    expect([other.formula(3, 0), other.value(3, 0)]).toEqual([null, "=B1"]);
   });
 
   const envelope = (cells: unknown[][]) =>

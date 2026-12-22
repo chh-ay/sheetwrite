@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 sheetwrite-base = { path = "../base" }
+sheetwrite-delimited = { path = "../delimited" }
 # The JavaScript exports in `power_query_exports.rs`, `transport.rs` and `column_input.rs`.
 wasm-bindgen = "0.2"
 

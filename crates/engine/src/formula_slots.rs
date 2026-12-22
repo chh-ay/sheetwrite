@@ -2,7 +2,7 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableSection};
+use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
 use crate::convert::{div_floor, rem_floor};
 use crate::memory::{StoreMemoryStats, FORMULAS};
 use crate::sheet_handle::SheetHandle;
@@ -262,7 +262,8 @@ struct TableUses {
 }
 
 impl TableUses {
-    /// Reads rows of the table: a whole column, its header or its totals.
+    /// Reads rows of the table: a whole column, its header or its totals. Or
+    /// reads its own row, which is not in the table until the table grows.
     const SPANNING: u8 = 1;
     /// Reads only its own row of the table (`[@Column]`).
     const ROW: u8 = 2;
@@ -296,15 +297,16 @@ impl TableUsers {
     fn record(&mut self, id: FormulaId, ast: &Ast) {
         let mut uses = TableUses { slot: 0, kinds: 0 };
         for_each_table_ref(ast, &mut |reference| {
-            let Some((slot, section)) = reference else {
+            let Some(bound) = reference else {
                 uses.kinds |= TableUses::UNBOUND;
                 return;
             };
-            if uses.kinds & (TableUses::SPANNING | TableUses::ROW) != 0 && uses.slot != slot {
+            if uses.kinds & (TableUses::SPANNING | TableUses::ROW) != 0 && uses.slot != bound.table
+            {
                 uses.kinds |= TableUses::SEVERAL;
             }
-            uses.slot = slot;
-            uses.kinds |= if section == TableSection::CurrentRow {
+            uses.slot = bound.table;
+            uses.kinds |= if bound.section == TableRows::ThisRow && bound.rows.count > 0 {
                 TableUses::ROW
             } else {
                 TableUses::SPANNING

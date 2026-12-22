@@ -1,29 +1,80 @@
-import type { WorkbookSnapshot, XlsxFormulaEngine } from "@sheetwrite/core";
+import type { SheetSnapshot, WorkbookSnapshot, XlsxFormulaEngine } from "@sheetwrite/core";
 import { mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
+
+/**
+ * Distinct formula sources by the table their conversion depends on (see
+ * `formulaTable`), `""` for none.
+ */
+export type FormulaSources = Map<string, Set<string>>;
+
+/** The conversion of each source of a `FormulaSources`. */
+export type FormulaSpellings = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+/**
+ * The name of the table that decides how the formula of a cell is spelled,
+ * `""` for none. A file names the table of every table reference, and Excel
+ * leaves it out of one inside that table: `Sales[[#This Row],[Price]]` in
+ * the file is `[@Price]` in `Sales` and `Sales[@Price]` beside it.
+ */
+export function formulaTable(
+  sheet: SheetSnapshot,
+  source: string,
+  row: number,
+  col: number,
+): string {
+  if (sheet.tables === undefined || !source.includes("[")) return "";
+  const holder = sheet.tables.find(
+    ({ range: { start, end } }) =>
+      row >= start.row && row <= end.row && col >= start.col && col <= end.col,
+  );
+  return holder?.name ?? "";
+}
+
+/** Add `source`, whose conversion depends on `table`. */
+export function addFormulaSource(sources: FormulaSources, source: string, table = ""): void {
+  const held = sources.get(table);
+  if (held) held.add(source);
+  else sources.set(table, new Set([source]));
+}
 
 /**
  * The distinct cell, defined-name and conditional-format formula sources
  * of a workbook.
  */
-export function workbookFormulaSources(snapshot: WorkbookSnapshot): string[] {
-  const sources = new Set<string>();
+export function workbookFormulaSources(snapshot: WorkbookSnapshot): FormulaSources {
+  const sources: FormulaSources = new Map();
   for (const sheet of snapshot.sheets) {
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
-        if (cell.value.kind === "formula") sources.add(cell.value.src);
+        if (cell.value.kind !== "formula") continue;
+        const { src } = cell.value;
+        const row = block.startRow + cell.rowOffset;
+        const col = block.startCol + cell.colOffset;
+        addFormulaSource(sources, src, formulaTable(sheet, src, row, col));
       }
     }
     for (const rule of sheet.conditionalFormats ?? []) {
       mapPredicateFormulas(rule.when, (formula) => {
-        sources.add(formula);
+        addFormulaSource(sources, formula);
         return formula;
       });
     }
   }
   for (const named of snapshot.workbook.namedRanges ?? []) {
-    if (named.formula !== undefined) sources.add(named.formula);
+    if (named.formula !== undefined) addFormulaSource(sources, named.formula);
   }
-  return [...sources];
+  return sources;
+}
+
+/** The conversion of `source`, whose conversion depends on `table`. */
+export function formulaSpelling(
+  spellings: FormulaSpellings | undefined,
+  source: string,
+  table = "",
+): string {
+  const result = spellings?.get(table)?.get(source);
+  if (result === undefined) throw new Error("Workbook formula was not converted");
+  return result;
 }
 
 /**
@@ -31,28 +82,33 @@ export function workbookFormulaSources(snapshot: WorkbookSnapshot): string[] {
  * formulas keep in both spellings.
  */
 export function ruleFormulaSpelling(
-  converted: ReadonlyMap<string, string> | undefined,
+  spellings: FormulaSpellings | undefined,
   formula: string,
 ): string {
-  const result = converted?.get(formula);
-  if (result === undefined) throw new Error("Conditional-format formula was not converted");
+  const result = formulaSpelling(spellings, formula);
   return result.startsWith("=") ? result : `=${result}`;
 }
 
-/** Each distinct source and its conversion, from one engine call. */
+/** The conversion of every source, from one engine call per table. */
 export function convertFormulaSources(
   engine: XlsxFormulaEngine,
-  formulas: string[],
+  sources: FormulaSources,
   direction: Parameters<XlsxFormulaEngine["convert"]>[1],
-): ReadonlyMap<string, string> {
-  const converted = engine.convert(formulas, direction);
+): FormulaSpellings {
+  const spellings = new Map<string, ReadonlyMap<string, string>>();
+  for (const [table, held] of sources) {
+    const formulas = [...held];
+    spellings.set(table, paired(formulas, engine.convert(formulas, direction, { holder: table })));
+  }
+  return spellings;
+}
+
+/** Each of `formulas` with the conversion at its index. */
+function paired(formulas: readonly string[], converted: readonly string[]): Map<string, string> {
   const results = new Map<string, string>();
-  for (let index = 0; index < formulas.length; index += 1) {
-    const source = formulas[index];
+  for (const [index, source] of formulas.entries()) {
     const result = converted[index];
-    if (source === undefined || result === undefined) {
-      throw new Error("Missing converted workbook formula");
-    }
+    if (result === undefined) throw new Error("Missing converted workbook formula");
     results.set(source, result);
   }
   return results;
@@ -78,8 +134,8 @@ const PLAIN_XLSX_FORMULA = new RegExp(
 
 /** What the writer needs to know of a workbook's formulas. */
 export interface ExportFormulas {
-  /** The OOXML spelling of each distinct cell and defined-name formula source. */
-  readonly formulas: ReadonlyMap<string, string>;
+  /** The OOXML spelling of each formula source of the workbook. */
+  readonly formulas: FormulaSpellings;
   /** The sources whose result is an array, which Excel needs marked as dynamic arrays. */
   readonly arrayFormulas: ReadonlySet<string>;
   /**
@@ -98,38 +154,40 @@ export interface ExportFormulas {
  * no other formula leaves the engine unloaded.
  */
 export async function exportWorkbookFormulas(snapshot: WorkbookSnapshot): Promise<ExportFormulas> {
-  const sources = workbookFormulaSources(snapshot);
-  const pending = sources.filter(
-    (source) => source.includes(":") || !PLAIN_XLSX_FORMULA.test(source),
-  );
+  const formulas = new Map<string, Map<string, string>>();
+  const pending: [table: string, sources: string[]][] = [];
+  for (const [table, sources] of workbookFormulaSources(snapshot)) {
+    const spelled = new Map<string, string>();
+    const unread: string[] = [];
+    for (const source of sources) {
+      if (source.includes(":") || !PLAIN_XLSX_FORMULA.test(source)) unread.push(source);
+      else spelled.set(source, source);
+    }
+    formulas.set(table, spelled);
+    if (unread.length > 0) pending.push([table, unread]);
+  }
+
   const array_formulas = new Set<string>();
-  const converted = new Map<string, string>();
   const refused_formulas = new Map<string, string>();
   if (pending.length > 0) {
-    const { exported, refused } = await withXlsxFormulaEngine((engine) => ({
-      exported: engine.exportFormulas(pending),
-      refused: engine.refusedFormulas(pending),
-    }));
-    for (const index of exported.arrayIndices) {
-      const source = pending[index];
-      if (source !== undefined) array_formulas.add(source);
-    }
-    for (const [index, reason] of refused) {
-      const source = pending[index];
-      if (source !== undefined) refused_formulas.set(source, reason);
-    }
-    for (let index = 0; index < pending.length; index += 1) {
-      const source = pending[index];
-      const result = exported.formulas[index];
-      if (source === undefined || result === undefined) {
-        throw new Error("Missing converted workbook formula");
+    const names = snapshot.sheets.flatMap((sheet) => sheet.tables?.map(({ name }) => name) ?? []);
+    await withXlsxFormulaEngine((engine) => {
+      for (const [table, sources] of pending) {
+        const exported = engine.exportFormulas(sources, { names, holder: table });
+        const spelled = formulas.get(table);
+        for (const [source, result] of paired(sources, exported.formulas)) {
+          spelled?.set(source, result);
+        }
+        for (const index of exported.arrayIndices) {
+          const source = sources[index];
+          if (source !== undefined) array_formulas.add(source);
+        }
+        for (const [index, reason] of engine.refusedFormulas(sources)) {
+          const source = sources[index];
+          if (source !== undefined) refused_formulas.set(source, reason);
+        }
       }
-      converted.set(source, result);
-    }
-  }
-  const formulas = new Map(converted);
-  for (const source of sources) {
-    if (!formulas.has(source)) formulas.set(source, source);
+    });
   }
   return { formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas };
 }

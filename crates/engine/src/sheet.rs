@@ -11,7 +11,10 @@ use crate::row_visibility::RowVisibility;
 use crate::spill::SpillState;
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_STRING};
+use crate::types::{
+    CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING,
+};
 use sheetwrite_base::{Axis, Lines};
 
 pub(crate) struct SheetData {
@@ -21,6 +24,27 @@ pub(crate) struct SheetData {
     pub(crate) visibility: RowVisibility,
 }
 
+/// The window kind of a formula's error. The host paints `#GETTING_DATA` of
+/// `KIND_STRING` as a loading bar, so the value of that name, which nothing
+/// will replace, goes out as a typed error, which paints its text.
+pub(crate) const fn formula_error_kind(error: FormulaError) -> u8 {
+    match error {
+        FormulaError::GettingData => KIND_ERROR,
+        FormulaError::DivZero
+        | FormulaError::Ref
+        | FormulaError::Num
+        | FormulaError::Value
+        | FormulaError::Name
+        | FormulaError::Na
+        | FormulaError::Spill
+        | FormulaError::Calc
+        | FormulaError::Null
+        | FormulaError::Busy
+        | FormulaError::Loading
+        | FormulaError::Circular => KIND_STRING,
+    }
+}
+
 impl SheetData {
     /// A sheet with no rows or columns, as a removed sheet's slot keeps.
     pub(crate) fn empty() -> Self {
@@ -28,18 +52,22 @@ impl SheetData {
     }
 
     /// The error stored as `payload` at (`row`, `column`) and its window kind:
-    /// `KIND_ERROR` for a typed constant, which paints its text even when it
-    /// is `#GETTING_DATA`, else `KIND_STRING`, as a formula's result, which
-    /// paints a loading bar for `#GETTING_DATA`.
+    /// `KIND_ERROR` for a typed constant, else that of a formula's result.
     pub(crate) fn stored_error(
         &self,
         row: usize,
         column: usize,
         payload: u64,
     ) -> (FormulaError, u8) {
+        let error = FormulaError::from_calculated_or_value_error(payload);
         let typed = self.cells.source_kind_at(self.cells.index(row, column)) == KIND_ERROR;
-        let kind = if typed { KIND_ERROR } else { KIND_STRING };
-        (FormulaError::from_calculated_or_value_error(payload), kind)
+        let kind = if typed {
+            KIND_ERROR
+        } else {
+            formula_error_kind(error)
+        };
+
+        (error, kind)
     }
 
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {
@@ -116,6 +144,28 @@ impl SheetData {
                 .detach_source((cell_row, cell_col), &mut self.cells);
             self.formulas.mark_cells_dirty(dirty);
         }
+    }
+
+    /// The kind and the payload of what the cell shows: its constant, or its
+    /// formula's or spill's result. A formula that never got one shows its
+    /// error, or 0 as in Excel.
+    pub(crate) fn resolved_cell(
+        &self,
+        row: usize,
+        column: usize,
+        slots: &FormulaStore,
+    ) -> (u8, u64) {
+        let index = self.cells.index(row, column);
+        let kind = self.cells.kind_at(index);
+        if kind != KIND_FORMULA {
+            return (kind, self.cells.resolved_payload_at(index));
+        }
+
+        self.cells.calculated_cell_at(index).unwrap_or_else(|| {
+            let key = (row as u32, column as u32);
+            formula_error_at(self, key, slots)
+                .map_or((KIND_NUMBER, 0), |error| (KIND_ERROR, error.slot() as u64))
+        })
     }
 
     pub(crate) fn finish_recompute(&mut self) {

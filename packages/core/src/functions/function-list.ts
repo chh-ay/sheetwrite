@@ -25,7 +25,7 @@ async function built_in_functions(): Promise<BuiltInFunctionMetadata[]> {
   // The decoder reads the declared row layout, not whatever the generated module infers.
   const table: BuiltInFunctionTable = BUILT_IN_FUNCTIONS;
 
-  return table.functions.flatMap(([name, family, profile, flags, names, summary]) => {
+  return table.functions.flatMap(([name, family, profile, flags, names, summary, texts]) => {
     const family_title = table.families[family];
     const signature = table.profiles[profile];
     const argument_names = table.argumentNames[names];
@@ -41,8 +41,16 @@ async function built_in_functions(): Promise<BuiltInFunctionMetadata[]> {
         category: family_title,
         arguments: signature.arguments.map((argument, index) => {
           const argument_choices = choices?.[index];
-          const named = { ...argument, name: argument_names[index] ?? "" };
-          return argument_choices === undefined ? named : { ...named, choices: argument_choices };
+          const [text = -1, pair_text = -1] = texts[index] ?? [];
+          const pair_description = table.argumentTexts[pair_text];
+
+          return {
+            ...argument,
+            name: argument_names[index] ?? "",
+            description: table.argumentTexts[text] ?? "",
+            ...(pair_description === undefined ? {} : { pairDescription: pair_description }),
+            ...(argument_choices === undefined ? {} : { choices: argument_choices }),
+          };
         }),
         returnKind: signature.returnKind,
         examples: [],
