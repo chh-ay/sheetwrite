@@ -22,15 +22,15 @@ use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) use sheetwrite_base::cell_kind::is_source_kind;
-pub(crate) use sheetwrite_base::cell_kind::KIND_BOOL;
-pub(crate) use sheetwrite_base::cell_kind::KIND_EMPTY;
-pub(crate) use sheetwrite_base::cell_kind::KIND_ERROR;
-pub(crate) use sheetwrite_base::cell_kind::KIND_FORMULA;
-pub(crate) use sheetwrite_base::cell_kind::KIND_NUMBER;
-pub(crate) use sheetwrite_base::cell_kind::KIND_STRING;
-pub(crate) use sheetwrite_base::cell_kind::LITERAL_KIND_BITS;
+pub(crate) use sheetwrite_base::is_source_kind;
 pub(crate) use sheetwrite_base::CellError as FormulaError;
+pub(crate) use sheetwrite_base::KIND_BOOL;
+pub(crate) use sheetwrite_base::KIND_EMPTY;
+pub(crate) use sheetwrite_base::KIND_ERROR;
+pub(crate) use sheetwrite_base::KIND_FORMULA;
+pub(crate) use sheetwrite_base::KIND_NUMBER;
+pub(crate) use sheetwrite_base::KIND_STRING;
+pub(crate) use sheetwrite_base::LITERAL_KIND_BITS;
 
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.
@@ -635,7 +635,7 @@ impl FormulaEntry {
 
         encoded
             .checked_sub(1)
-            .and_then(|slot| FormulaError::from_slot(u64::from(slot)))
+            .and_then(|slot| FormulaError::from_stored(u64::from(slot)))
     }
 
     pub(crate) fn set_source_error(&mut self, error: Option<FormulaError>) {

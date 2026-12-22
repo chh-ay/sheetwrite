@@ -64,7 +64,7 @@ fn nested_subtotals_and_errors_in_hidden_rows_are_skipped() {
 
     assert_eq!(
         results(&store, sheet, 3),
-        ["30", "30", FormulaError::DivZero.sentinel()]
+        ["30", "30", FormulaError::DivZero.shown_text()]
     );
 }
 

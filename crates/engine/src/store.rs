@@ -661,7 +661,7 @@ impl CellStore {
         style: u32,
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        if FormulaError::from_slot(slot.into()).is_none() {
+        if FormulaError::from_stored(slot.into()).is_none() {
             return false;
         }
         let revision = self.local_dirty_revision();
@@ -988,7 +988,7 @@ impl CellStore {
             return CellOut {
                 kind: KIND_STRING,
                 num: 0.0,
-                string: Some(FormulaError::Loading.sentinel().to_owned()),
+                string: Some(FormulaError::Loading.shown_text().to_owned()),
                 style: 0,
             };
         }
@@ -1008,7 +1008,7 @@ impl CellStore {
 
         // An error, typed or a formula's result, reads as its sentinel text.
         let shown_error = if kind == KIND_ERROR {
-            FormulaError::from_slot(payload)
+            FormulaError::from_stored(payload)
         } else if source_kind == KIND_FORMULA {
             key.and_then(|cell| formula_error_at(data, cell, &self.formula_slots))
         } else {
@@ -1024,7 +1024,7 @@ impl CellStore {
                     KIND_STRING
                 },
                 num: 0.0,
-                string: Some(error.sentinel().to_owned()),
+                string: Some(error.shown_text().to_owned()),
                 style: data.cells.style_at(index),
             };
         }
