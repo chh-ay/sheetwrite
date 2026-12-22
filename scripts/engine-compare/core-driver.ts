@@ -10,7 +10,6 @@ import { ERROR_SENTINELS } from "../../packages/core/src/store/wire-tags.js";
 import type {
   ApplyTransactionResult,
   CellErrorCode,
-  CellScalar,
   CellValue,
   Column,
   DocumentOp,
@@ -18,7 +17,7 @@ import type {
   Range,
   SheetSnapshot,
 } from "../../packages/core/src/types.js";
-import { cellName, numberFact, textFact } from "./observe.js";
+import { readWindow } from "./observe.js";
 import type { CellInput, Facts, Rect, Step } from "./types.js";
 
 /** Cells of a sheet read after each step; generated sheets are smaller. */
@@ -88,13 +87,6 @@ function range_of(sheet: number, { row, col, rows, cols }: Rect): Range {
     start: { row, col },
     end: { row: row + rows - 1, col: col + cols - 1 },
   };
-}
-
-function scalar_fact(value: CellScalar): string {
-  // A save is JSON, which has no -0.
-  if (typeof value === "number") return numberFact(value + 0);
-  if (typeof value === "string") return value.startsWith("#") ? value : textFact(value);
-  return value ? "TRUE" : "FALSE";
 }
 
 /** Drives core's own document, with its own undo, through the steps of a generated case. */
@@ -183,13 +175,19 @@ export class CoreDriver {
       state.saved[sheet.id] = JSON.stringify(sheet);
       state.saved[`${sheet.id} cells`] = JSON.stringify(cells);
 
-      for (let row = 0; row < Math.min(sheet.rowCount, ROWS_READ); row++) {
-        for (let col = 0; col < Math.min(sheet.columns.length, COLS_READ); col++) {
-          const { resolved } = store.getCell({ sheet: sheet.id, row, col });
-          if (resolved === null || resolved === undefined) continue;
-          state.values[`${sheet.id}!${cellName(row, col)}`] = scalar_fact(resolved);
-        }
-      }
+      const rows = Math.min(sheet.rowCount, ROWS_READ);
+      const cols = Math.min(sheet.columns.length, COLS_READ);
+      if (rows === 0 || cols === 0) continue;
+
+      // Core gives an error result as its text, so only the engine tells it from the same text.
+      const engine = store["engine"];
+      const read = { index: sheet.id, handle: engine.sheets.handleOf(sheet.id) };
+      readWindow(engine["wasm"], read, { row: 0, col: 0, rows, cols }, state.values, {});
+    }
+
+    // A save is JSON, which has no -0.
+    for (const [where, fact] of Object.entries(state.values)) {
+      if (fact === "-0") state.values[where] = "0";
     }
 
     return state;

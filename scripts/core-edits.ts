@@ -19,8 +19,9 @@ import type { Facts, Step, StepOp } from "./engine-compare/types.js";
  *   bun scripts/core-edits.ts <core package> [--cases <n>] [--from <n>] [--out <file>] [--shrink] [--peer]
  *
  * The file has one line for each case, with a hash of the state after every
- * step, so two builds are compared by their files. With `--shrink` each kind
- * of fault in a case comes with the fewest steps that still show it.
+ * step, so two builds are compared by their files. A case that could be checked
+ * only in part, or not at all, says why there. With `--shrink` each kind of
+ * fault in a case comes with the fewest steps that still show it.
  *
  * With `--peer` another person edits between an edit and its undo. The
  * document must then be the one in which only the other person edited, and a
@@ -45,7 +46,7 @@ const PLACES_KEPT = 4;
 
 interface Fault {
   step: number;
-  check: "undo" | "redo" | "reload" | "copy" | "exception";
+  check: "undo" | "redo" | "reload" | "copy" | "refused" | "exception";
   aspect: string;
   where: string;
   expected: string;
@@ -57,6 +58,9 @@ interface CaseResult {
   /** How core answered each step, with a hash of what it shows then. */
   steps: { answer: string; values: string; saved: string }[];
   faults: Fault[];
+  /** What was not compared, and why; `unchecked` means nothing was. */
+  partly?: string;
+  unchecked?: string;
   /** The fewest steps that show each kind of fault, and what they show. */
   examples?: { steps: Step[]; fault: Fault }[];
   /** The edits of a case with a second person. */
@@ -67,14 +71,37 @@ const core = await loadCore(folder);
 const seeds = seedCalls((await loadCorpus()).cases);
 const hash = (facts: Facts) => Bun.hash(JSON.stringify(facts)).toString(36);
 
+/**
+ * Why the values of a case can't be compared: they change with every
+ * calculation. Its saved document has none of them and is compared.
+ */
+function changing_values(steps: readonly Step[]): string | undefined {
+  if (VOLATILE.test(JSON.stringify(steps))) return "values: random numbers or the clock";
+  if (steps.some((step) => step.op === "iterate" && step.enabled)) return "values: iteration";
+  return undefined;
+}
+
+/** Core refused an undo or redo that it had offered. */
+function refusal(step: number, op: "undo" | "redo", answer: string | undefined): Fault {
+  return {
+    step,
+    check: "refused",
+    aspect: op,
+    where: "",
+    expected: "applied",
+    shown: answer ?? "",
+  };
+}
+
 /** Where the shown state is not the expected one. */
 function state_faults(
   step: number,
   check: Fault["check"],
   expected: CoreState,
   shown: CoreState,
+  aspects: readonly (keyof CoreState)[] = ["values", "saved"],
 ): Fault[] {
-  return (["values", "saved"] as const).flatMap((aspect) =>
+  return aspects.flatMap((aspect) =>
     differingLabels(expected[aspect], shown[aspect])
       .slice(0, PLACES_KEPT)
       .map((where) => ({
@@ -88,21 +115,18 @@ function state_faults(
   );
 }
 
-/**
- * Runs one case. Random numbers, the clock and iterated circular formulas
- * change with every calculation, so a case with one of them isn't checked.
- */
 function run_case(id: string, steps: readonly Step[]): CaseResult {
   const result: CaseResult = { id, steps: [], faults: [] };
-  const iterates = steps.some((step) => step.op === "iterate" && step.enabled);
-  const checked = !iterates && !VOLATILE.test(JSON.stringify(steps));
+  const changing = changing_values(steps);
+  if (changing) result.partly = changing;
+  const aspects = changing ? (["saved"] as const) : undefined;
   const undone: { before: CoreState; after: CoreState }[] = [];
   const done: { before: CoreState; after: CoreState }[] = [];
   const driver = new CoreDriver(core);
   let state = driver.observe();
 
   const compare = (step: number, check: Fault["check"], expected: CoreState, shown: CoreState) => {
-    if (checked) result.faults.push(...state_faults(step, check, expected, shown));
+    result.faults.push(...state_faults(step, check, expected, shown, aspects));
   };
 
   for (const [index, step] of steps.entries()) {
@@ -115,14 +139,15 @@ function run_case(id: string, steps: readonly Step[]): CaseResult {
       const before = state;
       state = driver.observe();
 
-      const from_history = (step.op === "undo" && could_undo) || (step.op === "redo" && could_redo);
+      const offered = step.op === "undo" ? could_undo : step.op === "redo" && could_redo;
 
-      if (from_history && answer !== "applied") {
+      if ((step.op === "undo" || step.op === "redo") && offered && answer !== "applied") {
         // Core keeps a refused step, so the next undo or redo meets it again. Only one that is too
         // large is given up, sometimes with the steps before it, which ends what can be checked.
-        compare(index, step.op as "undo" | "redo", before, state);
+        result.faults.push(refusal(index, step.op, answer));
+        compare(index, step.op, before, state);
         if (answer === "resource-limit") {
-          result.steps.push({ answer: `${step.op} given up`, values: "", saved: "" });
+          result.partly = `steps after ${index}: ${step.op} given up as too large`;
           break;
         }
       } else if (step.op === "undo" && could_undo) {
@@ -159,6 +184,11 @@ function run_case(id: string, steps: readonly Step[]): CaseResult {
 /** What two faults have in common that are the same problem. */
 function fault_kind({ check, aspect, shown }: Fault): string {
   return check === "exception" ? `${check} ${shown}` : `${check} ${aspect}`;
+}
+
+/** A case of which nothing was compared. */
+function unchecked_case(id: string, unchecked: string): CaseResult {
+  return { id, steps: [], faults: [], unchecked };
 }
 
 async function shrunk(id: string, steps: readonly Step[], faults: readonly Fault[]) {
@@ -207,7 +237,13 @@ function peer_case(random: Random, steps: readonly Step[]): PeerCase | undefined
 function run_peer_case(id: string, { before, mine, theirs }: PeerCase): CaseResult {
   const result: CaseResult = { id, steps: [], faults: [] };
   const all = [...before, mine, ...theirs];
-  if (VOLATILE.test(JSON.stringify(all)) || all.some(({ op }) => op === "iterate")) return result;
+  const changing = changing_values(all);
+  // Each document sorts by its own values, so random ones leave the rows in another order.
+  if (changing && all.some(({ op }) => op === "sort")) {
+    return unchecked_case(id, `sorted by changing ${changing}`);
+  }
+  if (changing) result.partly = changing;
+  const aspects = changing ? (["saved"] as const) : undefined;
   const [driver, copy, alone] = [new CoreDriver(core), new CoreDriver(core), new CoreDriver(core)];
   let state = driver.observe();
 
@@ -222,8 +258,16 @@ function run_peer_case(id: string, { before, mine, theirs }: PeerCase): CaseResu
     });
 
     if (step >= before.length) {
-      result.faults.push(...state_faults(step, "copy", state, copy.observe()));
+      result.faults.push(...state_faults(step, "copy", state, copy.observe(), aspects));
     }
+  };
+
+  /** Undoes or redoes this person's edit; false when core refuses. */
+  const from_history = (op: "undo" | "redo"): boolean => {
+    const answer = driver.apply({ op });
+    done(answer);
+    if (answer !== "applied") result.faults.push(refusal(result.steps.length - 1, op, answer));
+    return answer === "applied";
   };
 
   try {
@@ -240,11 +284,14 @@ function run_peer_case(id: string, { before, mine, theirs }: PeerCase): CaseResu
       alone.applyRemote(step);
     }
 
-    if (applied !== "applied") return result;
-    done(driver.apply({ op: "undo" }));
-    result.faults.push(...state_faults(result.steps.length - 1, "undo", alone.observe(), state));
-    // Where both wrote the same cells, whose content a redo shows is a choice, so builds are only compared.
-    done(driver.apply({ op: "redo" }));
+    if (applied !== "applied") {
+      result.partly = "undo: the edit was not applied";
+    } else if (from_history("undo")) {
+      const undone = result.steps.length - 1;
+      result.faults.push(...state_faults(undone, "undo", alone.observe(), state, aspects));
+      // Where both wrote the same cells, whose content a redo shows is a choice, so builds are only compared.
+      from_history("redo");
+    }
   } catch (error) {
     const shown = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     const place = { aspect: "", where: "", expected: "" };
@@ -258,7 +305,7 @@ function run_peer_case(id: string, { before, mine, theirs }: PeerCase): CaseResu
 
 const first = Number(options.from);
 const lines: string[] = [];
-let faulty = 0;
+const counts = { faulty: 0, clean: 0, partly: 0, unchecked: 0 };
 let steps_run = 0;
 
 for (let index = first; index < first + Number(options.cases); index++) {
@@ -268,9 +315,11 @@ for (let index = first; index < first + Number(options.cases); index++) {
   const cut = options.peer
     ? peer_case(new Random(Number(options.seed), `peer.${id}`), steps)
     : undefined;
-  if (options.peer && cut === undefined) continue;
-  const result = cut ? run_peer_case(id, cut) : run_case(id, steps);
-  if (cut) result.peer = cut;
+  let result: CaseResult;
+
+  if (!options.peer) result = run_case(id, steps);
+  else if (cut) result = { ...run_peer_case(id, cut), peer: cut };
+  else result = unchecked_case(id, "no plain edit to undo");
 
   if (options.shrink && !cut && result.faults.length > 0) {
     result.examples = await shrunk(id, steps, result.faults);
@@ -278,11 +327,16 @@ for (let index = first; index < first + Number(options.cases); index++) {
 
   lines.push(JSON.stringify(result));
   steps_run += result.steps.length;
-  if (result.faults.length > 0) faulty += 1;
+
+  if (result.faults.length > 0) counts.faulty += 1;
+  else if (result.unchecked) counts.unchecked += 1;
+  else if (result.partly) counts.partly += 1;
+  else counts.clean += 1;
 }
 
 await mkdir(join(options.out, ".."), { recursive: true });
 await Bun.write(options.out, `${lines.join("\n")}\n`);
 console.log(
-  `${lines.length} cases, ${steps_run} steps, ${faulty} cases with a fault. See ${options.out}.`,
+  `${lines.length} cases, ${steps_run} steps: ${counts.faulty} with a fault, ${counts.clean} checked and clean, ` +
+    `${counts.partly} without a fault but only partly checked, ${counts.unchecked} not checked. See ${options.out}.`,
 );

@@ -46,7 +46,7 @@ interface Export {
 const NOW = Date.UTC(2026, 11, 22, 9, 30);
 const LISTED = 40;
 /** What a call may not do here: it frees the store, or loads another engine. */
-const LEFT_OUT = new Set(["free", "initSync"]);
+const LEFT_OUT = new Set(["constructor", "free", "initSync"]);
 const TEXTS = [
   "=A1+B2*2",
   "=SUM(A1:B4)",
@@ -224,6 +224,29 @@ function argument_for(
   }
 }
 
+/**
+ * Makes a formula batch of the arguments that take one: the formulas in one
+ * string, the end of each, and an output list with a place for each. Returns
+ * the output lists, which are part of the result. Some batches keep their
+ * random arguments, which the engine must refuse.
+ */
+function fill_batch(random: Random, parameters: readonly Parameter[], args: unknown[]): unknown[] {
+  if (!parameters.some(({ name }) => name === "joined") || random.chance(0.2)) return [];
+  const formulas = list(random, () => random.pick([...FORMULAS, ...TEXTS]));
+  const outputs: unknown[] = [];
+  let end = 0;
+
+  for (const [at, { name, type }] of parameters.entries()) {
+    if (name === "joined") args[at] = formulas.join("");
+    else if (name === "ends")
+      args[at] = Uint32Array.from(formulas, ({ length }) => (end += length));
+    else if (type === "Uint32Array") outputs.push((args[at] = new Uint32Array(formulas.length)));
+    else if (type === "Uint8Array") outputs.push((args[at] = new Uint8Array(formulas.length)));
+  }
+
+  return outputs;
+}
+
 /** Everything a result holds; a result object is read to its end and freed. */
 function shown(value: unknown): unknown {
   if (typeof value === "bigint") return `${value}n`;
@@ -300,6 +323,7 @@ async function call(entry: Export, index: number): Promise<{ result: unknown; st
     const args = entry.parameters.map((parameter) =>
       argument_for(random, parameter, store, sheets),
     );
+    const outputs = fill_batch(random, entry.parameters, args);
     // In half of the calls the store has seen another edit before.
     if (random.chance(0.5)) {
       store.beginMutation?.();
@@ -311,6 +335,7 @@ async function call(entry: Export, index: number): Promise<{ result: unknown; st
 
     try {
       called = shown(holder[entry.name]?.(...args));
+      if (outputs.length > 0) called = [called, ...outputs.map(shown)];
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       called = failure(error);
