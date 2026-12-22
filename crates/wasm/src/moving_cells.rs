@@ -92,9 +92,9 @@ impl CellStore {
     /// `order` must be a permutation of `0..order.len()`. Status: `0`
     /// success, `1` invalid shape, bounds or order, `3` resource limit (dirty
     /// capacity, or a cell write that failed), `4` a spill range that the
-    /// rectangle moves only in part, `5` an object that refuses the move. A
-    /// peer's sort and an undo take such a spill apart; its formula fills a
-    /// new range after the sort.
+    /// rectangle moves only in part, `5` an object that refuses the move. With
+    /// `takes_spills_apart`, for a peer's sort and for undo, such a spill gives
+    /// way instead, and its formula fills a new range after the sort.
     #[wasm_bindgen(js_name = permuteRows)]
     #[expect(
         clippy::too_many_arguments,
@@ -107,11 +107,16 @@ impl CellStore {
         start_col: usize,
         columns: usize,
         order: &[u32],
-        made_by_peer: bool,
+        takes_spills_apart: bool,
     ) -> u32 {
-        let made_by = edit_made_by(made_by_peer);
-        self.0
-            .permute_rows(sheet, start_row, start_col, columns, order, made_by)
+        self.0.permute_rows(
+            sheet,
+            start_row,
+            start_col,
+            columns,
+            order,
+            takes_spills_apart,
+        )
     }
 
     /// Move `count` whole rows from row `from`, so that the first of them is

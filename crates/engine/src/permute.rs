@@ -87,7 +87,7 @@ impl CellStore {
         start_col: usize,
         columns: usize,
         order: &[u32],
-        made_by: MadeBy,
+        takes_spills_apart: bool,
     ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
@@ -102,7 +102,7 @@ impl CellStore {
         }
 
         let cut = self.spills_cut_by(block);
-        if !cut.is_empty() && made_by == MadeBy::ThisPerson {
+        if !cut.is_empty() && !takes_spills_apart {
             return PERMUTE_PARTIAL_SPILL;
         }
 
