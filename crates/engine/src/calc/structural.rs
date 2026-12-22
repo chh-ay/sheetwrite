@@ -181,44 +181,49 @@ enum Along<'a> {
     Span(&'a mut u32, &'a mut u32),
 }
 
+impl Along<'_> {
+    const fn bounds(&self) -> (u32, u32) {
+        match self {
+            Self::Index(index) => (**index, **index),
+            Self::Span(start, end) => (**start, **end),
+        }
+    }
+
+    const fn set(self, (first, last): (u32, u32)) {
+        match self {
+            Self::Index(index) => *index = first,
+            Self::Span(start, end) => {
+                *start = first;
+                *end = last;
+            }
+        }
+    }
+}
+
 impl StructuralEdit for AxisEdit {
     fn follow(&self, node: &mut Ast, lost: &mut LostReferences) -> bool {
         let Some(along) = self.along(node) else {
             return false;
         };
-        let (before, after, back) = match &along {
-            Along::Index(index) => {
-                let after = self.moved_index(**index);
-                let back = after.and_then(|moved| self.reversed().moved_index(moved));
-                (
-                    (**index, **index),
-                    after.map(|moved| (moved, moved)),
-                    back.map(|moved| (moved, moved)),
-                )
-            }
-            Along::Span(start, end) => {
-                let span = (**start, **end);
-                let after = self.moved_span(span);
-                let back = after.and_then(|moved| self.reversed().moved_span(moved));
-                (span, after, back)
-            }
-        };
-        if back == Some(before) {
-            if after == Some(before) {
-                return false;
-            }
-        } else {
-            lost.keep(node);
+        let before = along.bounds();
+        // Most references move as a whole or not at all.
+        if let Some(after) = self.moved_whole(before) {
+            along.set(after);
+            return after != before;
         }
 
-        let Some((start, end)) = after else {
-            *node = Ast::InvalidRef;
-            return true;
+        let moved = |edit: &Self, bounds: (u32, u32)| match along {
+            Along::Index(_) => edit.moved_index(bounds.0).map(|index| (index, index)),
+            Along::Span(..) => edit.moved_span(bounds),
         };
-        match self.along(node) {
-            Some(Along::Index(index)) => *index = start,
-            Some(Along::Span(first, last)) => (*first, *last) = (start, end),
-            None => {}
+        let after = moved(self, before);
+        let restored = after.and_then(|bounds| moved(&self.reversed(), bounds)) == Some(before);
+        if !restored {
+            lost.keep(node);
+        }
+        match (after, self.along(node)) {
+            (Some(bounds), Some(target)) => target.set(bounds),
+            _ => *node = Ast::InvalidRef,
         }
         after != Some(before)
     }
@@ -294,6 +299,28 @@ impl AxisEdit {
             }
             _ => None,
         }
+    }
+
+    /// Where a reference that an insert or removal shifts as a whole, or
+    /// leaves alone, ends up. The edit back always restores it. `None` for any
+    /// other reference, which needs the full rules.
+    #[inline]
+    fn moved_whole(&self, (start, end): (u32, u32)) -> Option<(u32, u32)> {
+        let AxisChange::Shift { at, delta } = self.change else {
+            return None;
+        };
+        if end < at {
+            return Some((start, end));
+        }
+        let first_shifted = i64::from(at) + (-delta).max(0);
+        let moved_end = i64::from(end) + delta;
+        if i64::from(start) < first_shifted || moved_end >= i64::from(self.axis.len()) {
+            return None;
+        }
+        Some((
+            u32::try_from(i64::from(start) + delta).ok()?,
+            u32::try_from(moved_end).ok()?,
+        ))
     }
 
     /// Where the cell at `index` is after the edit. A cell pushed past the
