@@ -39,6 +39,12 @@ const READ_PROBLEMS: readonly (Pick<Problem, "severity" | "message" | "hint"> & 
     message: "Texts are longer than the 32,767 characters that a cell in Excel holds.",
     hint: "The cells hold the whole text; shorten it before you export the sheet to Excel.",
   },
+  {
+    code: "binary-data",
+    severity: "warning",
+    message: "The file has zero bytes, which text doesn't have. It may not be a CSV file.",
+    hint: "Check that this is the right file, or set the `encoding` it was written in.",
+  },
 ];
 
 /** Names the cell at a place of the file; `undefined` for a place that is no cell. */
@@ -72,6 +78,18 @@ export function readProblems(found: readonly Occurrences[], nameCell: NameCell):
     const occurrences = found[index];
     return occurrences && occurrences.count > 0 ? [problem(parts, occurrences, nameCell)] : [];
   });
+}
+
+/** The file has rows after the sheet's `rows`, which `rowsPastLimit` left out. */
+export function rowsLeftOut(rows: number, nameCell: NameCell): Problem {
+  const at = nameCell(rows - 1, 0);
+  return {
+    code: "rows-left-out",
+    severity: "warning",
+    ...(at === undefined ? {} : { at }),
+    message: `The sheet holds the first ${rows.toLocaleString("en-US")} rows; the file has more.`,
+    hint: "Split the file to open the rest.",
+  };
 }
 
 /** What had to be guessed, which a caller can settle with an option. */

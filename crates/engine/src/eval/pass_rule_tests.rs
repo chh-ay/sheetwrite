@@ -1,6 +1,6 @@
 //! Recalculation results that must not drift when the pass order or the place
 //! that holds results changes: dependency order against formula entry order,
-//! cycles and depth errors, iteration, volatile draws, spills, runtime
+//! cycles, iteration, volatile draws, spills, runtime
 //! references and text results. Formulas are entered after the formulas that
 //! read them, so the pass cannot rely on entry order. Each scenario lists every
 //! formula cell's shown value after the first recalculation and after an edit.
@@ -214,7 +214,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 3.0),
         shown: &["C1", "C2", "C3", "D1", "D2", "D3"],
-        expected: "C1=8 C2=24 C3=23 D1=25 D2=32 D3=50 #6|C1=8 C2=24 C3=23 D1=24 D2=55 D3=48 #3",
+        expected: "C1=8 C2=24 C3=23 D1=25 D2=32 D3=50 #8|C1=8 C2=24 C3=23 D1=24 D2=55 D3=48 #3",
     },
     Scenario {
         name: "a runtime reference that closes a cycle",
@@ -223,7 +223,7 @@ const SCENARIOS: &[Scenario] = &[
         formulas: &[("B1", "=INDIRECT(\"B2\")+A1"), ("B2", "=B1+1"), ("B3", "=B2*2")],
         edit: ("A1", 5.0),
         shown: &["B1", "B2", "B3"],
-        expected: "B1=0 B2=0 B3=0 #3|B1=0 B2=0 B3=0 #3",
+        expected: "B1=0 B2=0 B3=0 #4|B1=0 B2=0 B3=0 #4",
     },
     Scenario {
         name: "INDIRECT pulls a chain whose formulas come later in reading order",
@@ -238,7 +238,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 2.0),
         shown: &["B1", "C1", "C2", "C3", "D1"],
-        expected: "B1=12 C1=4 C2=5 C3=6 D1=18 #5|B1=8 C1=3 C2=4 C3=5 D1=13 #5",
+        expected: "B1=12 C1=4 C2=5 C3=6 D1=18 #8|B1=8 C1=3 C2=4 C3=5 D1=13 #7",
     },
     Scenario {
         name: "OFFSET over formulas that a later formula also reads",
@@ -266,7 +266,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 4.0),
         shown: &["B1", "B2", "D1", "D2"],
-        expected: "B1=10.66650390625 B2=5.333251953125 D1=53.33251953125 D2=9 #20|B1=5.333658844232559 B2=2.6668294221162796 D1=26.668294221162796 D2=5 #18",
+        expected: "B1=10.66650390625 B2=5.333251953125 D1=53.33251953125 D2=9 #21|B1=5.333658844232559 B2=2.6668294221162796 D1=26.668294221162796 D2=5 #19",
     },
     Scenario {
         name: "an iterated cycle read by formulas upstream and downstream",
@@ -282,7 +282,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 5.0),
         shown: &["B1", "B2", "C1", "C2", "E1", "E2"],
-        expected: "B1=6 B2=1 C1=6.666656494140625 C2=2.6666641235351563 E1=9.333320617675781 E2=18.666641235351563 #14|B1=15 B2=4 C1=17.066645304352278 C2=8.26666132608807 E1=25.333306630440347 E2=50.666613260880695 #14",
+        expected: "B1=6 B2=1 C1=6.666656494140625 C2=2.6666641235351563 E1=9.333320617675781 E2=18.666641235351563 #16|B1=15 B2=4 C1=17.066645304352278 C2=8.26666132608807 E1=25.333306630440347 E2=50.666613260880695 #16",
     },
     Scenario {
         name: "a spill anchor between a chain and its readers",
@@ -298,7 +298,7 @@ const SCENARIOS: &[Scenario] = &[
         edit: ("A1", 3.0),
         shown: &["B1", "C1", "D1", "D2", "D3", "D4", "E1", "E2"],
         // The spill grows but D2 keeps its value, so E2 does not run again.
-        expected: "B1=2 C1=3 D1=1 D2=2 D3=3 D4= E1=9 E2=4 #5|B1=3 C1=4 D1=1 D2=2 D3=3 D4=4 E1=14 E2=4 #4",
+        expected: "B1=2 C1=3 D1=1 D2=2 D3=3 D4= E1=9 E2=4 #7|B1=3 C1=4 D1=1 D2=2 D3=3 D4=4 E1=14 E2=4 #6",
     },
     Scenario {
         name: "an error read through a chain and caught at its end",

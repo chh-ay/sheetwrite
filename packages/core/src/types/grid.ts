@@ -576,6 +576,11 @@ export interface GridActions {
   /** Pick an XLSX file and replace the open document. */
   importXlsx(): Promise<void>;
   /**
+   * Pick a CSV, TSV or text file, check a preview of it, and replace the open
+   * document. Resolves without a change when the user cancels.
+   */
+  importCsv(): Promise<void>;
+  /**
    * Open the note editor on the focus cell, with its note or empty for a new
    * one. Ctrl or Cmd+Enter and leaving the editor save; Escape cancels. Does
    * nothing on a read-only grid.
@@ -668,6 +673,7 @@ export type ToolbarActionName =
   | "downloadCsv"
   | "exportXlsx"
   | "importXlsx"
+  | "importCsv"
   | "versionHistory"
   | "saveVersion"
   | "newDashboard"
@@ -1501,6 +1507,16 @@ export interface GridEvents {
 }
 
 /**
+ * What {@link Grid.importWorkbook} shows: a saved workbook, a filled
+ * `SheetwriteStore` such as the one `openCsv` gives, or a function that loads
+ * one of them.
+ */
+export type WorkbookSource =
+  | WorkbookSnapshot
+  | Store
+  | ((signal: AbortSignal) => Promise<WorkbookSnapshot | Store>);
+
+/**
  * The grid that `createGrid` returns: document commands, events, rendering and teardown.
  *
  * @example
@@ -1965,11 +1981,20 @@ export interface Grid extends Disposable {
    * aborts the previous loader. Failure keeps the document and history; success
    * clears undo and redo. Import is not undoable, like Excel Open.
    * Injected stores, datasource grids and attached collaboration sessions reject.
+   *
+   * A store given here belongs to the grid, which also frees it when the import
+   * fails. Don't use it afterwards; read and change the workbook through the grid.
+   *
+   * @example
+   * ```ts
+   * import { type Grid, openCsv } from "@sheetwrite/core";
+   *
+   * async function openFile(grid: Grid, file: File) {
+   *   await grid.importWorkbook(async (signal) => (await openCsv(file, { signal })).workbook);
+   * }
+   * ```
    */
-  importWorkbook(
-    source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
-    options?: { signal?: AbortSignal },
-  ): Promise<void>;
+  importWorkbook(source: WorkbookSource, options?: { signal?: AbortSignal }): Promise<void>;
   /**
    * Find cells matching `query`, with Excel's wildcards (`*`, `?`, `~`). It
    * highlights matches, selects the first, emits `search`, returns the result.

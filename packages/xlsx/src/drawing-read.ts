@@ -15,6 +15,7 @@ import {
   relationshipTypeMatches,
 } from "./opc.js";
 import { isPictureAnchor, type PictureReadState, readPicture } from "./picture-read.js";
+import type { ChartedPivot } from "./pivot-chart-source.js";
 import { checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { parseXml, type XmlElement, xmlAttribute, xmlLocalName } from "./xml.js";
 
@@ -35,6 +36,8 @@ export interface DrawingReadInput {
   readonly sheetParts: readonly string[];
   readonly metadata: WorkbookSnapshot | undefined;
   readonly extendSheet: (sheet: SheetSnapshot, row: number, col: number) => void;
+  /** The imported pivots, which PivotCharts name. */
+  readonly pivots: readonly ChartedPivot[];
   /** The chart reader, already loading when the package declares a chart part. */
   readonly chartReader: Promise<ChartReader> | undefined;
 }

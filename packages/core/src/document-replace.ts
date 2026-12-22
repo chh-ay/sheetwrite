@@ -4,11 +4,13 @@ import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { ReadWindowController } from "./read-window-controller.js";
 import type { Scope } from "./scope.js";
-import type { SheetwriteStore } from "./store.js";
+import { SheetwriteStore } from "./store.js";
+import { isStore, storeEngine } from "./store/engine-registry.js";
 import { resolveActiveSheet } from "./store/ranges.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Workbook, WorkbookSnapshot } from "./types/document.js";
-import type { Grid } from "./types/grid.js";
+import type { Grid, WorkbookSource } from "./types/grid.js";
+import type { Store } from "./types/store.js";
 import { loadWorkbook } from "./workbook-io.js";
 
 /** Internal replacement seam. The grid keeps its session fields private. */
@@ -25,10 +27,14 @@ export interface DocumentReplacementHost {
   activate(workbook: Workbook, activeSheet: SheetId): void;
 }
 
-/** Parse outside the live document, then retire its owners only after complete validation. */
+/**
+ * Parse outside the live document, then retire its owners only after complete
+ * validation. A store that `source` gives belongs to the grid from then on, so
+ * it is freed on every path that does not show it.
+ */
 export async function replaceDocument(
   host: DocumentReplacementHost,
-  source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
+  source: WorkbookSource,
   run: Scope,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -37,19 +43,27 @@ export async function replaceDocument(
     signal: run.signal,
   });
   const hide_status = show_busy_status(host, run);
+  const free = (unused: WorkbookSnapshot | Store): void => {
+    if (unused instanceof SheetwriteStore && unused !== host.store) unused.dispose();
+  };
+  let unused = typeof source === "function" ? undefined : source;
 
   try {
     signal?.throwIfAborted();
     run.signal.throwIfAborted();
     assert_replacement_allowed(host);
 
-    const snapshot = await loadWorkbook(source, run.signal);
+    const loaded = await loadWorkbook(source, run.signal, free);
+    unused = loaded;
     run.signal.throwIfAborted();
     assert_replacement_allowed(host);
 
     // `replaceSnapshot` builds and hydrates the new document, and it can fail.
     // The live owners are reset only after it succeeds.
-    host.store?.replaceSnapshot(snapshot);
+    if (isStore(loaded)) host.store?.takeOver(filled_store(loaded, host.store));
+    else host.store?.replaceSnapshot(loaded);
+    unused = undefined;
+
     host.cancelOperations();
     host.windows.resetDocument();
     host.history.destroy();
@@ -66,7 +80,23 @@ export async function replaceDocument(
   } finally {
     hide_status();
     run.close();
+    if (unused !== undefined) free(unused);
   }
+}
+
+/** The store to take over; refuses one that holds no workbook of its own. */
+function filled_store(loaded: Store, current: SheetwriteStore): SheetwriteStore {
+  const is_filled = storeEngine(loaded)?.isDisposed === false;
+  if (loaded instanceof SheetwriteStore && loaded !== current && is_filled) return loaded;
+
+  throw new SheetwriteError(
+    "unavailable",
+    "workbook-import",
+    errorMessage(
+      "import-needs-filled-store",
+      "importWorkbook needs a SheetwriteStore that is not disposed and not shown by this grid already.",
+    ),
+  );
 }
 
 /**
@@ -91,7 +121,7 @@ function assert_replacement_allowed(host: DocumentReplacementHost): void {
   if (host.store === null || host.grid.getCommandState("importXlsx").disabled) {
     throw new SheetwriteError(
       "unavailable",
-      "xlsx-import",
+      "workbook-import",
       errorMessage(
         "replace-needs-editable-grid",
         "Disconnect collaboration before import; import needs an editable grid-owned document without a datasource.",

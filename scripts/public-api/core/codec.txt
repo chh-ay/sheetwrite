@@ -240,6 +240,7 @@ class SheetwriteError
       | "synchronize"
       | "transaction"
       | "view-state"
+      | "workbook-import"
       | "xlsx-export"
       | "xlsx-import";
     retryable?: boolean | undefined;

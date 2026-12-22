@@ -87,10 +87,12 @@ fn failure(error: ImportError) -> JsError {
 }
 
 fn refused(refusal: LoadRefusal) -> JsError {
-    javascript_error(match refusal {
-        LoadRefusal::TooManyCells => "cells 0 0",
-        LoadRefusal::OutOfMemory => "memory 0 0",
-    })
+    match refusal {
+        LoadRefusal::TooManyCells { rows_that_fit } => {
+            javascript_error(format!("cells {rows_that_fit} 0"))
+        }
+        LoadRefusal::OutOfMemory => javascript_error("memory 0 0"),
+    }
 }
 
 /// Appends `[count, places, row, column, …]`.
@@ -122,7 +124,8 @@ impl CsvImport {
     /// year, month, day; `signs` holds the decimal, group and date
     /// separators. `columns` has a number per column of the file: 0 for no
     /// type, 1 text, 2 number, 3 date, 4 boolean, 5 to leave it out.
-    /// `limits` holds the most rows, columns, bytes of a field and cells.
+    /// `limits` holds the most rows, columns, bytes of a field and cells;
+    /// `leaves_out_rows` ends the read at the most rows instead of failing.
     #[wasm_bindgen(constructor)]
     #[expect(
         clippy::too_many_arguments,
@@ -139,6 +142,7 @@ impl CsvImport {
         columns: &[u8],
         first_rows: usize,
         limits: &[u32],
+        leaves_out_rows: bool,
     ) -> Result<Self, JsError> {
         let mut separators = signs.chars();
         let conventions = Conventions {
@@ -183,6 +187,7 @@ impl CsvImport {
             },
             first_rows_max: first_rows,
             cells_max: limit(3),
+            leaves_out_rows,
         };
 
         Ok(Self {
@@ -208,6 +213,17 @@ impl CsvImport {
     )]
     pub fn rows_read(&self) -> usize {
         self.import.rows_read()
+    }
+
+    /// Whether the read has ended at the row limit; more of the file changes nothing.
+    #[wasm_bindgen(js_name = hasLeftOutRows)]
+    #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
+    pub fn has_left_out_rows(&self) -> bool {
+        self.import.has_left_out_rows()
     }
 
     /// The file's end. Throws as `push`.
@@ -262,6 +278,17 @@ impl CsvSheet {
         ]
     }
 
+    /// Whether the file has rows past the row limit, which the sheet lacks.
+    #[wasm_bindgen(js_name = hasLeftOutRows)]
+    #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
+    pub fn has_left_out_rows(&self) -> bool {
+        self.file.has_left_out_rows()
+    }
+
     /// `[rows, columns]` of the sheet.
     #[wasm_bindgen(js_name = size)]
     #[must_use]
@@ -302,6 +329,7 @@ impl CsvSheet {
         }
 
         push_occurrences(&mut numbers, self.file.long_texts());
+        push_occurrences(&mut numbers, self.file.zero_byte());
         numbers
     }
 

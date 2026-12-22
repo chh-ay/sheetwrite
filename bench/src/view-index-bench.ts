@@ -154,12 +154,12 @@ function production_view(
   const sheets = new SheetRegistry(workbook);
   sheets.handles.set("bench", 0);
   const view = new StoreViewState(wasm, sheets);
-  view.metadataChanged("bench");
+  view.filtersChanged("bench");
   return {
     view,
     setOrder(order) {
       active_order = order;
-      view.metadataChanged("bench");
+      view.filtersChanged("bench");
     },
   };
 }
@@ -300,7 +300,7 @@ function resource_scenarios(): {
   const aggregate_started = now();
   for (let handle = 0; handle < sheets.length; handle++) {
     const sheet = sheets[handle]!;
-    aggregate_view.metadataChanged(sheet.id);
+    aggregate_view.filtersChanged(sheet.id);
     aggregate_view.viewRowOf(sheet.id, ROWS - 1);
   }
   const aggregate_build_ms = now() - aggregate_started;
