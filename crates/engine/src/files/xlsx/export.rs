@@ -6,8 +6,12 @@ use std::iter::Peekable;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_xlsx::{
-    ErrorReason, SheetWriter, SpillObstacle, WrittenCell, WrittenFormula, WrittenValue,
+use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
+
+pub use sheetwrite_xlsx::{
+    CellFormats, DateSystem, Error, ExtraPart, NewRelationship, NewSheet, NewWorkbook,
+    Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target, Visibility,
+    WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 
 use crate::cells::{payload_num, payload_str_id, values_revision, StyledCell};

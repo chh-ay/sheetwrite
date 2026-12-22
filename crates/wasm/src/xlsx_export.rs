@@ -8,12 +8,10 @@ use js_sys::Function;
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
 use sheetwrite_engine::files::xlsx::export::{
-    column_styles, ExportWarning, HostSpelling, SheetExport, SheetOptions,
-};
-use sheetwrite_xlsx::{
-    CellFormats, DateSystem, Error, ExtraPart, NewRelationship, NewSheet, NewWorkbook,
-    Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target, Visibility,
-    WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+    column_styles, CellFormats, DateSystem, Error, ExportWarning, ExtraPart, HostSpelling,
+    NewRelationship, NewSheet, NewWorkbook, Relationship, RowHeight, RowSettings, SheetExport,
+    SheetOptions, SheetPieces, SheetWriter, Target, Visibility, WorkbookPieces, WorkbookWriter,
+    WrittenCell, WrittenValue,
 };
 use wasm_bindgen::prelude::*;
 
@@ -166,6 +164,7 @@ impl XlsxExport {
     /// `<calcPr>`, and what follows it. In them, `\u{1}name\u{1}` becomes the id of the
     /// relationship of that name. `of_package` has the relationships of the package itself.
     #[wasm_bindgen(js_name = setWorkbookPieces)]
+    #[wasm_bindgen(js_name = cells)]
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: a list of texts comes as a `Vec`"
@@ -274,6 +273,7 @@ impl XlsxExport {
 
     /// Writes up to `count` more rows that have cells; false after the last one. `spell` gives a
     /// formula's text another form, for a linked workbook or a measure, or `undefined`.
+    #[wasm_bindgen(js_name = rows)]
     pub fn rows(
         &mut self,
         store: &CellStore,
@@ -409,6 +409,7 @@ impl XlsxExport {
     }
 
     /// The bytes since the last call.
+    #[wasm_bindgen(js_name = take)]
     #[must_use]
     pub fn take(&self) -> Vec<u8> {
         self.output.0.take()
@@ -422,6 +423,7 @@ impl XlsxExport {
     }
 
     /// Ends the file. Its last bytes are there for `take`.
+    #[wasm_bindgen(js_name = finish)]
     pub fn finish(&mut self) -> Result<(), JsValue> {
         self.start()?;
         let Stage::BetweenSheets(workbook) = self.take_stage() else {

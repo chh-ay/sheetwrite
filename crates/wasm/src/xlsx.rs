@@ -5,9 +5,8 @@ use std::io::Cursor;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_engine::files::xlsx::{
-    FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
+    FoundValue, ImportError, ImportOptions, Limits, LoadProblem, LoadedWorkbook, ProblemKind,
 };
-use sheetwrite_xlsx::Limits;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -19,6 +18,37 @@ fn failure(error: ImportError) -> JsError {
         ImportError::Sheet(name, refusal) => format!("sheet {refusal:?} {name}"),
         ImportError::Store(reason) => format!("store {reason}"),
     })
+}
+
+const NONE: u32 = u32::MAX;
+
+/// The number that JavaScript knows a problem by.
+const fn problem_code(kind: ProblemKind) -> u32 {
+    match kind {
+        ProblemKind::RichText => 0,
+        ProblemKind::PhoneticText => 1,
+        ProblemKind::DateText => 2,
+        ProblemKind::UnknownError => 3,
+        ProblemKind::DataTable => 4,
+        ProblemKind::UnknownFormat => 5,
+        ProblemKind::NamedStyle => 6,
+        ProblemKind::Apostrophe => 7,
+        ProblemKind::MacroName => 8,
+        ProblemKind::ProgramLink => 9,
+        ProblemKind::UnknownTotal => 10,
+    }
+}
+
+fn spell_problem(problem: LoadProblem) -> [String; 2] {
+    let (kind, detail) = match problem {
+        LoadProblem::Name(name) => ("name", name),
+        LoadProblem::Table(name) => ("table", name),
+        LoadProblem::LinkedWorkbook(address) => ("linkedWorkbook", address),
+        LoadProblem::LinkedValues(sheet) => ("linkedValues", sheet),
+        LoadProblem::FarReference(sheet) => ("farReference", sheet),
+        LoadProblem::Formula(cell) => ("formula", cell),
+    };
+    [kind.to_owned(), detail]
 }
 
 /// First row, first column, last row, last column.
@@ -50,18 +80,21 @@ pub struct XlsxValues {
 impl XlsxValues {
     /// Four numbers for each cell: its row, its column, its cell format in the file, and its kind:
     /// 0 for a number, 1 for TRUE or FALSE, 2 for a text, 3 for an error.
+    #[wasm_bindgen(js_name = places)]
     #[must_use]
     pub fn places(&self) -> Vec<u32> {
         self.places.clone()
     }
 
     /// The number of each cell; 1 for TRUE, and 0 for texts and errors.
+    #[wasm_bindgen(js_name = numbers)]
     #[must_use]
     pub fn numbers(&self) -> Vec<f64> {
         self.numbers.clone()
     }
 
     /// The text of each cell of kind 2 or 3, in order.
+    #[wasm_bindgen(js_name = texts)]
     #[must_use]
     pub fn texts(&self) -> Vec<String> {
         self.texts.clone()
@@ -102,7 +135,7 @@ impl XlsxImport {
     pub fn sheet_sizes(&self) -> Vec<u32> {
         let sizes = self.workbook.sheet_sizes();
         sizes
-            .flat_map(|(rows, columns)| [rows, columns].map(u32_from_usize))
+            .flat_map(|size| <[usize; 2]>::from(size).map(u32_from_usize))
             .collect()
     }
 
@@ -152,6 +185,7 @@ impl XlsxImport {
     }
 
     /// Leaves an area blank, for what draws its cells itself, such as a pivot table.
+    #[wasm_bindgen(js_name = clear)]
     pub fn clear(&mut self, sheet: usize, area: &[u32]) -> Result<(), JsError> {
         self.workbook.clear(sheet, parse_area(area)?);
         Ok(())
@@ -175,8 +209,38 @@ impl XlsxImport {
         self.workbook.format_count()
     }
 
-    /// Gives the cells to `sheets` of `store`, which hold nothing yet. `styles` has the store's
-    /// style of each cell format of the file. Returns what the store couldn't take.
+    /// What was read but couldn't be kept as the file has it, five numbers each: the sheet, what it
+    /// is (see `problem_code`), the row and column of the first cell with it, and how often. The
+    /// largest number stands for no sheet and no cell.
+    #[wasm_bindgen(js_name = problems)]
+    #[must_use]
+    pub fn problems(&self) -> Vec<u32> {
+        let problems = self.workbook.problems();
+        problems
+            .flat_map(|(sheet, problem)| {
+                let first = problem.cell;
+                [
+                    sheet.map_or(NONE, u32_from_usize),
+                    problem_code(problem.kind),
+                    first.map_or(NONE, |cell| cell.row.index()),
+                    first.map_or(NONE, |cell| cell.col.index()),
+                    problem.count,
+                ]
+            })
+            .collect()
+    }
+
+    /// Each column of a sheet with each cell format that its cells have, in turn.
+    #[wasm_bindgen(js_name = columnFormats)]
+    #[must_use]
+    pub fn column_formats(&self, sheet: usize) -> Vec<u32> {
+        let formats = self.workbook.column_formats(sheet);
+        formats.flat_map(<[u32; 2]>::from).collect()
+    }
+
+    /// Gives the cells to `sheets` of `store`, which hold nothing yet; the largest number leaves
+    /// a sheet of the file out. `styles` has the store's style of each cell format of the file.
+    /// Returns what the store couldn't take: in turn what it is, and its name or cell.
     #[wasm_bindgen(js_name = fill)]
     #[expect(
         clippy::needless_pass_by_value,
@@ -188,8 +252,12 @@ impl XlsxImport {
         sheets: Vec<u32>,
         styles: Vec<u32>,
     ) -> Result<Vec<String>, JsError> {
+        let wanted = sheets
+            .into_iter()
+            .map(|sheet| (sheet != NONE).then_some(sheet));
+        let sheets: Vec<_> = wanted.collect();
         let filled = self.workbook.fill(&mut store.0, &sheets, &styles);
-        let spelled = |problem: LoadProblem| format!("{problem:?}");
-        Ok(filled.map_err(failure)?.into_iter().map(spelled).collect())
+        let problems = filled.map_err(failure)?.into_iter();
+        Ok(problems.flat_map(spell_problem).collect())
     }
 }

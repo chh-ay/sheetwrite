@@ -27,7 +27,8 @@ use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_column_letters, write_sheet_name,
 };
 use sheetwrite_base::Area;
-use sheetwrite_xlsx::{DefinedName, Limits, RowSettings, Table, WorkbookReader};
+use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
+pub use sheetwrite_xlsx::{Limits, Problem, ProblemKind};
 
 use self::date_shift::DateShift;
 use self::linked_workbooks::LinkedWorkbooks;
@@ -122,6 +123,7 @@ pub struct LoadedWorkbook {
     links: LinkedWorkbooks,
     format_count: u32,
     cells_max: usize,
+    problems: Vec<Problem>,
 }
 
 impl LoadedWorkbook {
@@ -161,6 +163,7 @@ impl LoadedWorkbook {
             links,
             format_count: workbook.cell_format_count(),
             cells_max: options.cells_max,
+            problems: workbook.problems().copied().collect(),
         })
     }
 
@@ -176,6 +179,23 @@ impl LoadedWorkbook {
         })
     }
 
+    /// What was read but couldn't be kept as the file has it, with the sheet it is on. `None` stands
+    /// for what belongs to no sheet, such as shared texts.
+    pub fn problems(&self) -> impl Iterator<Item = (Option<usize>, &Problem)> {
+        let shared = self.problems.iter().map(|problem| (None, problem));
+        let of_sheets = self.sheets.iter().enumerate().flat_map(|(index, sheet)| {
+            let problems = sheet.problems().iter();
+            problems.map(move |problem| (Some(index), problem))
+        });
+        shared.chain(of_sheets)
+    }
+
+    /// Each column of a sheet with each cell format that its cells have, in no fixed order.
+    pub fn column_formats(&self, sheet: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(LoadedSheet::column_formats)
+    }
+
     /// The settings of a sheet's rows; none if there is no such sheet.
     #[must_use]
     pub fn rows(&self, sheet: usize) -> &[RowSettings] {
@@ -185,8 +205,8 @@ impl LoadedWorkbook {
     /// The values in an area of a sheet, in no fixed order.
     #[must_use]
     pub fn values_in(&self, sheet: usize, area: Area) -> Vec<FoundCell> {
-        let loaded = self.sheets.get(sheet);
-        loaded.map_or_else(Vec::new, |loaded| loaded.values_in(area))
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(|loaded| loaded.values_in(area)).collect()
     }
 
     /// Leaves an area of a sheet blank, for what draws its cells itself, such as a pivot table.
@@ -230,16 +250,20 @@ impl LoadedWorkbook {
         attached
     }
 
-    /// Fills sheets that the store has already, one for each of the file and in its order. They
-    /// hold nothing yet, and names, tables and linked workbooks are there, so that formulas bind.
-    /// After an error the store has a part of the workbook, so it is of no more use.
+    /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
+    /// They hold nothing yet, and names, tables and linked workbooks are there, so that formulas
+    /// bind. After an error the store has a part of the workbook, so it is of no more use.
     pub fn fill(
-        self,
+        mut self,
         store: &mut CellStore,
-        sheets: &[u32],
+        sheets: &[Option<u32>],
         styles: &[u32],
     ) -> Result<Vec<LoadProblem>, ImportError> {
-        let handles: Vec<_> = sheets.iter().copied().map(SheetHandle::from_raw).collect();
+        let all = std::mem::take(&mut self.sheets).into_iter().zip(sheets);
+        let wanted =
+            all.filter_map(|(sheet, target)| Some((sheet, SheetHandle::from_raw((*target)?))));
+        let (loaded, handles): (Vec<_>, Vec<_>) = wanted.unzip();
+        self.sheets = loaded;
         for (sheet, handle) in self.sheets.iter().zip(&handles) {
             sheet.make_room(store, *handle)?;
         }

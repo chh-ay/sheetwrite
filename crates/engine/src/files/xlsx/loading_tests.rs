@@ -655,6 +655,7 @@ fn fills_sheets_that_are_there_already() {
     let file = write_workbook(&[
         "<row r=\"2\"><c r=\"C2\"><f>Sheet2!A1*2</f><v>1</v></c></row>",
         "<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>",
+        "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>left out</v></c></row>",
     ]);
 
     let mut store = CellStore::new();
@@ -663,7 +664,8 @@ fn fills_sheets_that_are_there_already() {
         assert!(store.set_sheet_name(sheet, name, name));
         sheet
     });
-    let filled = read(file, 1000).unwrap().fill(&mut store, &sheets, &[0]);
+    let targets = [Some(sheets[0]), Some(sheets[1]), None];
+    let filled = read(file, 1000).unwrap().fill(&mut store, &targets, &[0]);
 
     assert_eq!(filled.unwrap(), []);
     assert_eq!(shown(&store, sheets[0], 1, 2), "8");

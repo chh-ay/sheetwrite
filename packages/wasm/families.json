@@ -35,31 +35,18 @@
       "eval::analysis::aggregate::",
       "eval::analysis::random_array::"
     ],
-    "entries": [
-      "eval::functions::(trigonometry|numeral)_family$"
-    ],
+    "entries": ["eval::functions::(trigonometry|numeral)_family$"],
     "bit": 3
   },
   "array": {
-    "paths": [
-      "eval::analysis::reshape::",
-      "eval::analysis::groupby::"
-    ],
-    "entries": [
-      "CellStore>::eval_(branches|transpose|trim_range|trimmed_reference|choose_axis)$"
-    ],
-    "requires": [
-      "lambda"
-    ],
+    "paths": ["eval::analysis::reshape::", "eval::analysis::groupby::"],
+    "entries": ["CellStore>::eval_(branches|transpose|trim_range|trimmed_reference|choose_axis)$"],
+    "requires": ["lambda"],
     "bit": 4
   },
   "lambda": {
-    "paths": [
-      "eval::analysis::lambda::"
-    ],
-    "entries": [
-      "eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"
-    ],
+    "paths": ["eval::analysis::lambda::"],
+    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"],
     "bit": 5
   },
   "text": {
@@ -79,15 +66,11 @@
     "bit": 6
   },
   "dates": {
-    "paths": [
-      "eval::analysis::dates::"
-    ],
+    "paths": ["eval::analysis::dates::"],
     "bit": 7
   },
   "database": {
-    "paths": [
-      "eval::analysis::database::"
-    ],
+    "paths": ["eval::analysis::database::"],
     "bit": 8
   },
   "pivot": {
@@ -104,9 +87,7 @@
       "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|relationship_status|relationship_key_status)_family$",
       "^cellstore_(setPivots|setRelationships|pivotQuery|setStoredTable|setStoredTextColumn|setStoredNumberColumn|setStoredArithmeticColumn)\\b"
     ],
-    "requires": [
-      "lambda"
-    ],
+    "requires": ["lambda"],
     "copies": [
       "^eval::literal_cell_value$",
       "^eval::value::compare_sorted$",
@@ -116,26 +97,14 @@
     "bit": 9
   },
   "dax": {
-    "paths": [
-      "dax::",
-      "store::measures::"
-    ],
-    "entries": [
-      "(dax_syntax|dax_rename|dax_measure_cells|calculated_values)_family$"
-    ],
-    "requires": [
-      "pivot",
-      "lambda"
-    ],
+    "paths": ["dax::", "store::measures::"],
+    "entries": ["(dax_syntax|dax_rename|dax_measure_cells|calculated_values)_family$"],
+    "requires": ["pivot", "lambda"],
     "bit": 13
   },
   "forecast": {
-    "paths": [
-      "eval::analysis::forecast_ets::"
-    ],
-    "requires": [
-      "stats"
-    ],
+    "paths": ["eval::analysis::forecast_ets::"],
+    "requires": ["stats"],
     "bit": 14
   },
   "objects": {
@@ -149,14 +118,8 @@
     "bit": 16
   },
   "xlsx": {
-    "paths": [
-      "formula_xlsx::"
-    ],
-    "entries": [
-      "^convertXlsxFormulas",
-      "^exportXlsxFormulas",
-      "^xlsxArrayFormulas"
-    ],
+    "paths": ["formula_xlsx::"],
+    "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],
     "bit": 10
   },
   "memory": {
@@ -173,20 +136,18 @@
       "store::bulk_load::",
       "eval::value::text_entry::"
     ],
-    "entries": [
-      "^(__wbg_)?csv(import|sheet|export)_",
-      "^csvUsedSize\\b"
-    ],
+    "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"],
     "bit": 15
   },
+  "xlsxExport": {
+    "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook_writer::"],
+    "entries": ["^(__wbg_)?xlsxexport_", "^xlsxColumnStyles\\b"],
+    "requires": ["xlsx"],
+    "bit": 18
+  },
   "xlsxImport": {
-    "paths": [
-      "files::xlsx::",
-      "sheetwrite_xlsx::"
-    ],
-    "entries": [
-      "^(__wbg_)?xlsximport_"
-    ],
+    "paths": ["files::xlsx::", "sheetwrite_xlsx::"],
+    "entries": ["^(__wbg_)?xlsximport_"],
     "bit": 17
   }
 }
