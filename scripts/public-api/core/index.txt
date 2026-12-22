@@ -531,6 +531,7 @@ interface ChartDefinition
     series: ChartSeries[];
     pivot?: string;
     pivotValues?: number[];
+    pivotSeries?: ChartPivotSeries[];
   }
 
 interface ChartEdgeReserve
@@ -615,6 +616,24 @@ type ChartMarkerSymbol
     | "dot"
     | "plus";
 
+interface ChartPivotSeries
+  export interface ChartPivotSeries {
+    items?: CellScalar[];
+    value: number;
+    dataLabels?: ChartDataLabels;
+    fill?: ChartColor
+      | "none";
+    grouping?: "stacked"
+      | "percentStacked";
+    kind?: "column"
+      | "line"
+      | "area";
+    line?: ChartLine;
+    marker?: ChartMarker;
+    secondaryAxis?: boolean;
+    smooth?: boolean;
+  }
+
 type ChartRange
   export type ChartRange = Range
     | "#REF!";
@@ -643,6 +662,22 @@ interface ChartSeries
     nameRange?: ChartRange;
     values: ChartSource;
     categories?: ChartSource;
+    dataLabels?: ChartDataLabels;
+    fill?: ChartColor
+      | "none";
+    grouping?: "stacked"
+      | "percentStacked";
+    kind?: "column"
+      | "line"
+      | "area";
+    line?: ChartLine;
+    marker?: ChartMarker;
+    secondaryAxis?: boolean;
+    smooth?: boolean;
+  }
+
+interface ChartSeriesFormat
+  export interface ChartSeriesFormat {
     marker?: ChartMarker;
     smooth?: boolean;
     dataLabels?: ChartDataLabels;
