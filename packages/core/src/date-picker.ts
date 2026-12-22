@@ -30,10 +30,23 @@ const FIRST_SERIAL = 1;
 /** Excel's last date, 31 December 9999. */
 const LAST_SERIAL = 2_958_465;
 const FIRST_YEAR = 1900;
+/** The first week shown in January 1900 can count for the year before. */
+const DAYS_IN_1899 = 365;
 const LAST_YEAR = 9999;
 const DAYS_IN_WEEK = 7;
 /** Six weeks hold every month, whatever weekday it starts on, so the grid never changes height. */
 const WEEKS_SHOWN = 6;
+/** The days the first week needs in the new year for ISO 8601, and in `FOUR_DAY_REGIONS`. */
+const FOUR_DAYS = 4;
+/**
+ * The regions whose first week of the year needs four days; elsewhere the week
+ * with January 1 is the first. From CLDR 49's `weekData.minDays`: a browser
+ * tells a locale's first day of the week, but not this.
+ */
+const FOUR_DAY_REGIONS =
+  "AD AN AT AX BE BG CH CZ DE DK EE ES FI FJ FO FR GB GF GG GI GP GR HU IE IM IS IT JE LI LT LU MC MQ NL NO PL PT RE RU SE SJ SK SM VA".split(
+    " ",
+  );
 const MONTHS = 12;
 const MONTH_COLUMNS = 3;
 const SECONDS_PER_DAY = 86_400;
@@ -44,7 +57,7 @@ const HALF_DAY_HOURS = 12;
 const GAP = 2;
 const EDGE = 1;
 
-export interface DatePickerOptions {
+export interface DatePickerRequest {
   readonly entry: DateEntry;
   /** The editor's text, which the picker shows as its chosen day and time. */
   readonly text: string;
@@ -140,6 +153,37 @@ function week_start(locale: string): number {
   return first_day % DAYS_IN_WEEK;
 }
 
+/** How the calendar's weeks lie, and how many days the first one needs; null shows no numbers. */
+interface WeekRule {
+  /** 0 for Sunday. */
+  readonly firstDay: number;
+  readonly firstWeekDays: number | null;
+}
+
+function week_rule({ locale = "en-US", weekNumbers: week_numbers }: DateEntry): WeekRule {
+  if (week_numbers === "iso") return { firstDay: 1, firstWeekDays: FOUR_DAYS };
+
+  const first_day = week_start(locale);
+  if (week_numbers === undefined) return { firstDay: first_day, firstWeekDays: null };
+
+  const region = new Intl.Locale(locale).maximize().region ?? "";
+  return { firstDay: first_day, firstWeekDays: FOUR_DAY_REGIONS.includes(region) ? FOUR_DAYS : 1 };
+}
+
+/**
+ * The number of the week that starts on `day`. The week counts for the year
+ * that holds at least `first_week_days` of its days, so for the year of the
+ * day that many before its end; whole weeks since January 1 give the number.
+ */
+function week_number(day: number, first_week_days: number): number {
+  const counted = day + DAYS_IN_WEEK - first_week_days;
+  let new_year = LAST_SERIAL + 1;
+  if (counted < FIRST_SERIAL) new_year = FIRST_SERIAL - DAYS_IN_1899;
+  else if (counted <= LAST_SERIAL) new_year = first_of(month_of(counted).year, 1);
+
+  return Math.floor((counted - new_year) / DAYS_IN_WEEK) + 1;
+}
+
 function pad(value: number): string {
   return String(value).padStart(2, "0");
 }
@@ -160,7 +204,7 @@ export class DatePicker {
   private readonly host: HTMLElement;
   private readonly id = `sheetwrite-date-picker-${++picker_count}`;
   private root: HTMLElement | null = null;
-  private options: DatePickerOptions | null = null;
+  private options: DatePickerRequest | null = null;
   /** The chosen value as a serial, or null while the editor's text is no date. */
   private value: number | null = null;
   /** The day the calendar's focus is on, which is the chosen day once one is chosen. */
@@ -168,7 +212,7 @@ export class DatePicker {
   private shown_year = FIRST_YEAR;
   private shown_month = 1;
   private view: "days" | "months" = "days";
-  private week_first = 0;
+  private weeks: WeekRule = { firstDay: 0, firstWeekDays: null };
   private formats: {
     readonly title: Intl.DateTimeFormat;
     readonly day: Intl.DateTimeFormat;
@@ -208,11 +252,11 @@ export class DatePicker {
     return this.is_sheet;
   }
 
-  open(options: DatePickerOptions): void {
+  open(options: DatePickerRequest): void {
     this.close();
     this.options = options;
     const locale = options.entry.locale ?? "en-US";
-    this.week_first = week_start(locale);
+    this.weeks = week_rule(options.entry);
     this.formats = {
       title: new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", year: "numeric" }),
       day: new Intl.DateTimeFormat(locale, { timeZone: "UTC", dateStyle: "full" }),
@@ -230,6 +274,7 @@ export class DatePicker {
       id: this.id,
       role: "dialog",
       "aria-label": options.entry.kind === "time" ? "Choose time" : "Choose date",
+      "data-weeks": this.weeks.firstWeekDays === null ? null : "",
       [EDIT_SURFACE_ATTRIBUTE]: "",
       on: {
         keydown: this.on_key_down,
@@ -449,7 +494,7 @@ export class DatePicker {
     );
   }
 
-  private footer(options: DatePickerOptions): HTMLElement {
+  private footer(options: DatePickerRequest): HTMLElement {
     const is_time = options.entry.kind === "time";
     const foot = h(
       "div",
@@ -507,6 +552,7 @@ export class DatePicker {
   private render_days(body: HTMLElement, title: HTMLButtonElement): void {
     const formats = this.formats;
     if (formats === null) return;
+    const { firstDay: week_first, firstWeekDays: first_week_days } = this.weeks;
     const year = this.shown_year;
     const month = this.shown_month;
     const first = first_of(year, month);
@@ -517,7 +563,7 @@ export class DatePicker {
     title.setAttribute("aria-label", `${title.textContent}, choose month`);
 
     const leading =
-      (serialToWeekdayDate(first).getUTCDay() - this.week_first + DAYS_IN_WEEK) % DAYS_IN_WEEK;
+      (serialToWeekdayDate(first).getUTCDay() - week_first + DAYS_IN_WEEK) % DAYS_IN_WEEK;
     const today = today_serial();
     const chosen = this.value === null ? null : Math.floor(this.value);
     const grid = h("div", {
@@ -526,11 +572,13 @@ export class DatePicker {
       "aria-label": title.textContent,
     });
     const heading = h("div", { class: "sheetwrite-date-picker-week", role: "row" });
+    if (first_week_days !== null) {
+      const label = { class: "sheetwrite-date-picker-week-number", role: "columnheader" };
+      heading.append(h("span", { ...label, "aria-label": "Week" }, "Wk"));
+    }
     for (let column = 0; column < DAYS_IN_WEEK; column++) {
       // 7 January 1900 (serial 7) is a Sunday by Excel's weekdays, and a real Sunday too.
-      const weekday = new Date(
-        Date.UTC(FIRST_YEAR, 0, 7 + ((this.week_first + column) % DAYS_IN_WEEK)),
-      );
+      const weekday = new Date(Date.UTC(FIRST_YEAR, 0, 7 + ((week_first + column) % DAYS_IN_WEEK)));
       heading.append(
         h(
           "span",
@@ -546,8 +594,21 @@ export class DatePicker {
     grid.append(heading);
     for (let week = 0; week < WEEKS_SHOWN; week++) {
       const row = h("div", { class: "sheetwrite-date-picker-week", role: "row" });
+      const week_first_day = first - leading + week * DAYS_IN_WEEK;
+      if (first_week_days !== null) {
+        const number = String(week_number(week_first_day, first_week_days));
+        const label = { class: "sheetwrite-date-picker-week-number", role: "rowheader" };
+        // The last rows of December 9999 hold no day, so no week either.
+        const is_week = week_first_day <= LAST_SERIAL;
+        row.append(
+          is_week
+            ? h("span", { ...label, "aria-label": `Week ${number}` }, number)
+            : h("span", label),
+        );
+      }
+
       for (let column = 0; column < DAYS_IN_WEEK; column++) {
-        const day = first - leading + week * DAYS_IN_WEEK + column;
+        const day = week_first_day + column;
         if (day < FIRST_SERIAL || day > LAST_SERIAL) {
           row.append(h("span", { role: "gridcell" }));
           continue;
@@ -810,7 +871,7 @@ export class DatePicker {
     };
     const step = steps[event.key];
     const weekday =
-      (serialToWeekdayDate(this.active).getUTCDay() - this.week_first + DAYS_IN_WEEK) %
+      (serialToWeekdayDate(this.active).getUTCDay() - this.weeks.firstDay + DAYS_IN_WEEK) %
       DAYS_IN_WEEK;
     if (step !== undefined && !event.altKey) {
       this.pick_day(this.active + step, false);

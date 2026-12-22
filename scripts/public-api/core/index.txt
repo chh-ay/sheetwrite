@@ -1379,6 +1379,12 @@ interface DataValidationRule
     inputMessage?: string;
   }
 
+interface DatePickerOptions
+  export interface DatePickerOptions {
+    weekNumbers?: "iso"
+      | "locale";
+  }
+
 interface DecodedStoredColumn
   export interface DecodedStoredColumn {
     readonly id: string;
@@ -2341,7 +2347,7 @@ interface GridOptions
     renderers?: Record<string, CellRenderer>;
     editors?: Record<string, CellEditor>;
     rowSelection?: boolean | RowSelectionOptions;
-    datePicker?: boolean | CellEditor;
+    datePicker?: boolean | DatePickerOptions | CellEditor;
     overscan?: number;
     minColumns?: number;
     config?: GridConfig;

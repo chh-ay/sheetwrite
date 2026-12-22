@@ -137,6 +137,13 @@ Excel's desktop app has no date picker: you type a date, and typing still works 
 - **Dates.** The picker reads and writes Excel's 1900 date serials, including Excel's fictional 29 February 1900 (serial 60). A workbook saved with the 1904 date system is moved to 1900 serials when it loads, so its dates pick the same way.
 - **Touch.** On a touch screen the days, arrows and time fields are 44 px targets and the keyboard stays down; **Type** brings it up for typed entry.
 
+`datePicker: { weekNumbers: "iso" }` shows the number of each week before its days; without it there are none. There are two ways to count:
+
+- `"iso"` follows ISO 8601: weeks start on Monday, whatever the locale, and week 1 is the week with the year's first Thursday. A year has 52 or 53 weeks.
+- `"locale"` follows the column's locale: weeks start on its first day, and week 1 is the first one with four days in the new year, as in most of Europe, or the one with January 1, as in the United States.
+
+A week can count for the neighboring year: by ISO, January 1, 2027 is in week 53 of 2026. The numbers are labels. They can't be chosen, and the arrow keys and the date written to the cell stay the same.
+
 `datePicker: false` turns the picker off. A [custom editor](/docs/features/grid/custom-editors/) passed as `datePicker` edits date and time cells in its place. A column's own `editor`, a formula and a list or checkbox rule keep their own edit.
 
 An editor whose text is wider than its cell grows over the cells beside it, as Excel's does: to the left for right-aligned text, both ways for centred text. It stops at the grid's edge, so text near the right edge stays in view.
@@ -309,7 +316,7 @@ grid.on("mutation-rejected", ({ issues }) => {
 | `readOnly: true` | Turns off every mutating interaction: editing, clearing, fill, paste, and restyling. Navigation and selection still work. |
 | `config.keyboard.bindings` | Rebinds `copy`, `cut`, `paste`, `pasteValues`, `pasteSpecial`, `undo` and `redo`. See [Rebind an action](/docs/features/grid/selection-and-keyboard/#rebind-an-action). |
 | `grid.beginEdit(row, col, initial?, selectAll?)` | Opens the editor at a view cell, optionally with seed text or with all text selected. |
-| `datePicker` | The [date and time picker](#date-and-time-picker): `true` (default), `false`, or a `CellEditor` that edits date and time cells instead. |
+| `datePicker` | The [date and time picker](#date-and-time-picker): `true` (default), `false`, `{ weekNumbers }` to number its weeks, or a `CellEditor` that edits date and time cells instead. |
 | `grid.actions.paste()` / `pasteValues()` | Paste with formulas and styles, or values only. |
 | `grid.actions.pasteSpecial(options?)` | Excel's Paste Special: `paste`, `operation`, `skipBlanks`, `transpose`, `link`, or `ask` for the dialog. |
 | `grid.undo()` / `grid.redo()` | Step back or forward one transaction. |

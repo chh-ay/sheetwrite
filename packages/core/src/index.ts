@@ -326,6 +326,7 @@ export type {
   DataValidationCondition,
   DataValidationOperand,
   DataValidationRule,
+  DatePickerOptions,
   DocumentOp,
   DynamicDateFilter,
   ExternalLink,
