@@ -55,7 +55,8 @@ fn typed_text(formula: FileFormula<'_>) -> String {
     // area.
     let is_legacy = !formula.is_marked && formula.kind != FormulaKind::Array;
     let end = u32_from_usize(written.encode_utf16().count());
-    let converted = convert_xlsx_formulas(&written, &[end], false, is_legacy, &mut [0]);
+    // The program doesn't read tables yet, so references to them keep the file's spelling.
+    let converted = convert_xlsx_formulas(&written, &[end], false, is_legacy, &[], "", &mut [0]);
 
     let changed = converted.ok().and_then(|texts| texts.into_iter().next());
     changed.unwrap_or(written)

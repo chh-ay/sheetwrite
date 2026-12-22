@@ -415,6 +415,11 @@ export class EditSequence {
     });
   }
 
+  /** A formula that only shows a cell of any sheet. */
+  private link(): string {
+    return `='${this.live().name.replaceAll("'", "''")}'!B${this.random.between(2, 7)}`;
+  }
+
   private write_values(): void {
     const { random } = this;
     const sheet = this.live();
@@ -422,9 +427,7 @@ export class EditSequence {
     const cells = Array.from({ length: rows }, () =>
       Array.from({ length: cols }, (): CellInput => {
         if (random.chance(0.12)) return { f: this.formula(sheet) };
-        if (random.chance(0.03)) {
-          return { f: `='${this.live().name}'!B${random.between(1, 6) + 1}` };
-        }
+        if (random.chance(0.03)) return { f: this.link() };
         return this.literal();
       }),
     );

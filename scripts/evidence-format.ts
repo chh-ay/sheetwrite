@@ -127,7 +127,7 @@ function excelFunctionNames(label: string): string {
 
 /**
  * Generated prose as a sentence: grouped digits, and a capital first letter
- * unless the first word is an identifier such as "fromCsv" or "initSheetwrite()".
+ * unless the first word is an identifier such as "openCsv" or "initSheetwrite()".
  */
 function readableText(text: string): string {
   const grouped = text.replaceAll(/\b\d{5,}\b/g, (digits) => formatCount(Number(digits)));

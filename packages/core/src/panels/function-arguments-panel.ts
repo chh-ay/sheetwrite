@@ -20,7 +20,7 @@ import {
   withArgument,
   withoutEmptyEnd,
 } from "../function-arguments.js";
-import type { FormulaFunctionMetadata } from "../functions/types.js";
+import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "../functions/types.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { FormulaPreview } from "../store/formula-preview-result.js";
 import type { CellAddress } from "../types/coordinates.js";
@@ -31,7 +31,7 @@ import { panelActions, panelButton, panelControl, panelNote, panelTextInput } fr
 const PREVIEW_DELAY_MS = 120;
 
 /** The most of the panel's height the pinned foot may take; in a lower panel it scrolls along. */
-const FOOT_SHARE = 1 / 4;
+const FOOT_SHARE = 1 / 3;
 
 export interface FunctionArgumentsOptions {
   readonly draft: EditDraftChannel;
@@ -81,18 +81,32 @@ function argument_result(preview: FormulaPreview): ArgumentResult {
   return { text: previewLine(preview), ...(is_error ? { tone: "danger" as const } : {}) };
 }
 
-/** What the focused argument is: its kind, whether the call needs it, and the values it takes. */
-function argument_lines({ name, required, metadata }: ArgumentField): HTMLElement[] {
+/** What the focused argument is, its kind and whether the call needs it. */
+function argument_lines({ name, meanings, required, metadata }: ArgumentField): HTMLElement[] {
   const kind = `${kind_words(metadata.types)}, ${required ? "required" : "optional"}`;
-  const choices = (metadata.choices ?? []).map(({ value, description }) =>
-    h("li", null, h("strong", null, value), `: ${description}`),
+  const lines = meanings.flatMap(({ name: meant, description }) =>
+    description === undefined
+      ? []
+      : [h("p", "sheetwrite-panel-note", h("strong", null, meant), `: ${description}`)],
   );
 
-  const lines: HTMLElement[] = [
-    h("p", "sheetwrite-panel-note", h("strong", null, name), `: ${kind}`),
-  ];
-  if (choices.length > 0) lines.push(h("ul", "sheetwrite-arguments-choices", ...choices));
+  if (lines.length > 0) {
+    const sentence = `${kind.charAt(0).toUpperCase()}${kind.slice(1)}.`;
+    lines.push(h("p", "sheetwrite-panel-note sheetwrite-arguments-kind", sentence));
+  } else {
+    lines.push(h("p", "sheetwrite-panel-note", h("strong", null, name), `: ${kind}`));
+  }
+
   return lines;
+}
+
+/** The values the argument takes, unless its explanation already names them all. */
+function choice_items({ choices = [], description = "" }: FormulaArgumentMetadata): HTMLElement[] {
+  if (choices.every(({ value }) => description.includes(`${value} = `))) return [];
+
+  return choices.map((choice) =>
+    h("li", null, h("strong", null, choice.value), `: ${choice.description}`),
+  );
 }
 
 export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOptions): GridPanel {
@@ -110,6 +124,8 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
 
     const text = closeCalls(options.text, analyzeFormula(options.text, 0, []).tokens);
     let call = readCall(text, analyzeFormula(text, 0, []).tokens, options.from);
+    /** How many arguments the user's own text has; the commas of later ones are the panel's. */
+    let own_count = call?.args.length ?? 0;
     let rows: Row[] = [];
     let active = 0;
     let is_over = false;
@@ -117,6 +133,8 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
 
     const fields = h("div", "sheetwrite-arguments-fields");
     const about = h("div", { class: "sheetwrite-arguments-about", id: `${id}-about` });
+    // Can be long, as SUBTOTAL's, so it scrolls with the fields.
+    const choices = h("ul", { class: "sheetwrite-arguments-choices", id: `${id}-choices` });
     const result = panelNote();
     result.classList.add("sheetwrite-arguments-result");
     // Says the results after each change; the fields only link to theirs.
@@ -137,7 +155,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
         else row.result.dataset.tone = tone;
       }
 
-      const line = previewLine(engine.previewFormula(cell, callText(withoutEmptyEnd(call))));
+      const line = previewLine(engine.previewFormula(cell, callText(call)));
       const is_result = line === "" || line.startsWith("=");
       result.textContent = is_result ? `Formula result ${line || "="}` : line;
 
@@ -153,11 +171,15 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       preview_timer = setTimeout(calculate, PREVIEW_DELAY_MS);
     };
 
-    /** Show `next` in the cell and the bar, with argument `index` selected for the next press on a cell. */
+    /**
+     * Show `next` in the cell and the bar, without the empty arguments the
+     * panel added at its end, and argument `index` selected for the next
+     * press on a cell.
+     */
     const write = (next: EditedCall, index: number): void => {
-      call = next;
-      const { from, to } = argumentSpan(next, index);
-      draft.setText(callText(next), from, to);
+      call = withoutEmptyEnd(next, own_count);
+      const { from, to, commas } = argumentSpan(call, index);
+      draft.setText(callText(call), from, to, commas);
       show();
     };
 
@@ -175,7 +197,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const add_row = (field: ArgumentField, index: number): Row => {
       const input = panelControl(panelTextInput());
       input.id = `${id}-field-${index}`;
-      input.setAttribute("aria-describedby", `${about.id} ${input.id}-result`);
+      input.setAttribute("aria-describedby", `${about.id} ${choices.id} ${input.id}-result`);
       if (field.required) input.setAttribute("aria-required", "true");
 
       const label = h("label", { class: "sheetwrite-panel-label", htmlFor: input.id }, field.name);
@@ -199,7 +221,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const show = (): void => {
       if (call === null) return;
 
-      const wanted = argumentFields(fn, withoutEmptyEnd(call).args.length);
+      const wanted = argumentFields(fn, call.args.length);
       const count = Math.max(wanted.length, active + 1);
       for (const row of rows.slice(count)) row.element.remove();
       rows = rows.slice(0, count);
@@ -219,13 +241,14 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const activate = (index: number): void => {
       active = index;
       const field = rows[index]?.field;
-      if (field !== undefined) about.replaceChildren(...argument_lines(field));
+      if (field !== undefined) {
+        about.replaceChildren(...argument_lines(field));
+        choices.replaceChildren(...choice_items(field.metadata));
+      }
       for (const [at, row] of rows.entries())
         row.element.toggleAttribute("data-active", at === index);
 
-      if (call === null) return;
-      const kept = withoutEmptyEnd(call);
-      write(withArgument(kept, index, kept.args[index] ?? ""), index);
+      if (call !== null) write(call, index);
     };
 
     /**
@@ -256,12 +279,18 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       });
     }
     const cancel = panelButton("Cancel", close);
-    const foot = h("div", "sheetwrite-arguments-foot", result, panelActions(ok, cancel));
     const is_without = fn.arguments.length === 0;
+    const foot = h(
+      "div",
+      "sheetwrite-arguments-foot",
+      ...(is_without ? [] : [about]),
+      result,
+      panelActions(ok, cancel),
+    );
     body.append(
       h("p", "sheetwrite-arguments-function", h("strong", null, fn.name), `: ${fn.description}`),
       fields,
-      ...(is_without ? [panelNote("This function takes no arguments.")] : [about]),
+      is_without ? panelNote("This function takes no arguments.") : choices,
       live,
       foot,
     );
@@ -282,6 +311,10 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
           close();
           return;
         }
+        // A picked cell brings the panel's commas; arguments the user types or deletes are the user's.
+        const count = read.args.length;
+        const is_added = count > (call?.args.length ?? 0) && draft.read()?.isPointing !== true;
+        own_count = is_added ? count : Math.min(own_count, count);
         call = read;
         show();
       },
@@ -289,9 +322,6 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
         is_over = true;
         close();
       },
-      // Visiting a field writes the commas before it; those with nothing after them are not stored.
-      finish: (final) =>
-        call !== null && final === callText(call) ? callText(withoutEmptyEnd(call)) : final,
     });
 
     let covers: ResizeObserver | null = null;

@@ -16,7 +16,7 @@ use crate::cells::{
 };
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::find::TextNeedle;
-use crate::sheet::{formula_error_with_entry, SheetData};
+use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
@@ -160,6 +160,7 @@ fn same_across_row(ast: &Ast) -> bool {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. } => !ast.any_child(&mut |child| !same_across_row(child)),
         Ast::Num(_)
         | Ast::Str(_)
@@ -756,7 +757,7 @@ struct WindowCells {
     /// Window-local formula-error sentinels, indexed by the local string ids.
     strings: Vec<String>,
     style_dict: Vec<u32>,
-    error_slots: [i32; FormulaError::COUNT],
+    error_slots: [i32; FormulaError::SHOWN_COUNT],
 }
 
 // A zeroed kind is an empty cell, and the all-ones bytes the pool and local
@@ -798,7 +799,7 @@ impl WindowCells {
             style_index_start,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
-            error_slots: [-1i32; FormulaError::COUNT],
+            error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         })
     }
 
@@ -818,7 +819,7 @@ impl WindowCells {
             style_index_start: START,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
-            error_slots: [-1i32; FormulaError::COUNT],
+            error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         }
     }
 
@@ -887,7 +888,7 @@ impl WindowCells {
                 let entry = key.and_then(|cell| sheet.formulas.get(cell, slots));
                 let error = key.and_then(|cell| formula_error_with_entry(sheet, cell, entry));
                 if let Some(found) = error {
-                    self.set_error(slot, (found, KIND_STRING));
+                    self.set_error(slot, (found, formula_error_kind(found)));
                 } else {
                     self.set_kind(slot, KIND_NUMBER);
                     self.write(self.numbers_start, slot, payload_num(payload).to_le_bytes());
@@ -1011,7 +1012,7 @@ fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
 /// Window-local index of an error's sentinel, with one slot per `FormulaError`.
 fn local_error_index(
     error: FormulaError,
-    slots: &mut [i32; FormulaError::COUNT],
+    slots: &mut [i32; FormulaError::SHOWN_COUNT],
     strings: &mut Vec<String>,
 ) -> i32 {
     let slot = &mut slots[error.slot()];

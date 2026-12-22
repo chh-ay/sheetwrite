@@ -42,20 +42,18 @@ async function flush(): Promise<void> {
 describe("built-in action feedback", () => {
   for (const format of ["csv", "xlsx"] as const) {
     it(`shows ${format} export failures with Try again and emits the format without rejecting the action`, async () => {
-      const host = await mount([{ action: format === "csv" ? "exportCsv" : "exportXlsx" }]);
+      const host = await mount([{ action: format === "csv" ? "downloadCsv" : "exportXlsx" }]);
       if (!grid) throw new Error("Grid did not mount");
       const failure = new Error("Download failed");
-      const exporter =
-        format === "csv"
-          ? spyOn(grid, "exportCsv").mockImplementation(() => {
-              throw failure;
-            })
-          : spyOn(grid, "exportXlsx").mockRejectedValue(failure);
+      const exporter = spyOn(
+        grid,
+        format === "csv" ? "downloadCsv" : "exportXlsx",
+      ).mockRejectedValue(failure);
       const failures: unknown[] = [];
       grid.on("export-error", (event) => failures.push(event));
       try {
-        if (format === "csv") grid.actions.exportCsv();
-        else await expect(grid.actions.exportXlsx()).resolves.toBeUndefined();
+        const run = format === "csv" ? grid.actions.downloadCsv() : grid.actions.exportXlsx();
+        await expect(run).resolves.toBeUndefined();
         await flush();
         expect(failures).toMatchObject([
           { format, error: { code: "export-failed", message: "Download failed", cause: failure } },

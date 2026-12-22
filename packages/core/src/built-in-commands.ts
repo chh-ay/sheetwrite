@@ -149,7 +149,7 @@ export const BUILT_IN_COMMANDS: Readonly<Record<BuiltInCommandName, BuiltInComma
     icon: "sortView",
     run: (actions) => actions.sortView(false),
   },
-  exportCsv: { label: "Export CSV", icon: "exportCsv", run: (actions) => actions.exportCsv() },
+  downloadCsv: { label: "Export CSV", icon: "exportCsv", run: (actions) => actions.downloadCsv() },
   exportXlsx: { label: "Export XLSX", icon: "exportXlsx", run: (actions) => actions.exportXlsx() },
   editNote: { label: "Edit Note", icon: "note", run: (actions) => actions.editNote() },
   deleteNote: { label: "Delete Note", icon: "deleteNote", run: (actions) => actions.deleteNote() },
