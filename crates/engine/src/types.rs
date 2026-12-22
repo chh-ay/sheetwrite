@@ -254,7 +254,7 @@ impl ReadSet {
     /// `=OFFSET(B2,-1,0)+A2` in B2.
     fn collect_offset(&mut self, arguments: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
         let read = match arguments.split_first() {
-            Some((start, rest)) if is_written_address(start) => rest,
+            Some((start, rest)) if is_written_address(start, names) => rest,
             _ => arguments,
         };
         self.collect_all(read, names, shift);
@@ -352,9 +352,10 @@ impl ReadSet {
     clippy::wildcard_enum_match_arm,
     reason = "every other node calculates its reference or is none"
 )]
-fn is_written_address(ast: &Ast) -> bool {
+fn is_written_address(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
-        Ast::LetSlot { expression, .. } => is_written_address(expression),
+        Ast::LetSlot { expression, .. } => is_written_address(expression, names),
+        Ast::DefinedName(id, _) => names.range_family(*id).is_some(),
         Ast::Cell(..)
         | Ast::AbsCell(..)
         | Ast::Range(..)
