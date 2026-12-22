@@ -106,8 +106,8 @@ export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) 
 const borrowed_engines = new Set<defaultEngine.EngineInstance>();
 
 /**
- * Lets synchronous code use {@link availableEngine} before core has loaded one,
- * as XLSX files without a grid do, until the returned function runs.
+ * Lends number formatting an engine before core has loaded one, as XLSX files
+ * without a grid need, until the returned function runs.
  */
 export async function borrowEngine(): Promise<() => void> {
   if (engine_instance) return () => undefined;

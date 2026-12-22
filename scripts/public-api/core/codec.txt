@@ -256,6 +256,9 @@ class XlsxResourceError
     resource: keyof XlsxResourceLimits
   }
 
+function borrowEngine
+  (): Promise<() => void>
+
 function cellA1
   (row: number, col: number): string
 
