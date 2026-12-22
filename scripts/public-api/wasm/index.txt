@@ -633,7 +633,7 @@ interface InitOutput
     readonly numberformatter_entryFormats: (a: number, b: number, c: number) => [number,
       number];
     readonly numberformatter_new: () => number;
-    readonly numberformatter_readEntries: (a: number, b: number, c: number, d: number, e: number) => [number,
+    readonly numberformatter_readEntries: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number,
       number,
       number];
@@ -734,7 +734,7 @@ class NumberFormatter
     [Symbol.dispose]: () => void;
     entryFormats: (locale: string) => string[];
     free: () => void;
-    readEntries: (texts: string[], locale: string) => Float64Array;
+    readEntries: (text: string, spans: Uint32Array | number[], locale: string) => Float64Array;
     setLocales: (packed: string[]) => boolean;
     showNumbers: (numbers: Float64Array | number[], indices: Uint32Array | number[], formats: string[], places: Uint8Array | number[]) => Uint8Array;
     showText: (text: string, code: string) => string
