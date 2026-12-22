@@ -470,6 +470,37 @@ describe("createNameBox", () => {
     grid.setSelection({ kind: "range", range });
     expect(input.value).toBe(shows);
   });
+
+  it("lists names from A to Z without constants, and Escape goes to none of them", async () => {
+    const { grid, host, input } = mount_name_box();
+    const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };
+    const named = grid.applyTransaction({
+      patches: [
+        { op: "setNamedRange", namedRange: { name: "zeta", range } },
+        { op: "setNamedRange", namedRange: { name: "Rate", formula: "=0.07" } },
+        { op: "setNamedRange", namedRange: { name: "Local", scope: "s1", range } },
+        { op: "setNamedRange", namedRange: { name: "alpha", range } },
+      ],
+    });
+    expect(named.status).toBe("applied");
+    const selection = grid.getSelection();
+    const shown = input.value;
+    const press = (key: string, altKey = false): void => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, altKey, cancelable: true }));
+    };
+
+    press("ArrowDown", true);
+    const list = await elementAdded(host, "[role=listbox]", HTMLElement);
+    const options = [...list.querySelectorAll("[role=option]")];
+    expect(options.map((option) => option.textContent)).toEqual(["alpha", "Local", "zeta"]);
+
+    press("ArrowDown");
+    expect(input.value).toBe("alpha");
+    press("Escape");
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(input.value).toBe(shown);
+    expect(grid.getSelection()).toEqual(selection);
+  });
 });
 
 describe("createFormulaBar", () => {
