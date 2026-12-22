@@ -8,14 +8,15 @@
 //! [`Line`]s: one per data row on the row axis, one per value column on the
 //! column axis. A cell reads its row line and its column line, so a value
 //! edit rewrites only the cells of the pairs it changed
-//! ([`PivotCache::take_changes`]).
+//! ([`PivotCache::changed_offsets`]).
 
 use rustc_hash::FxHashMap;
 
 use super::{
     caption_text, compare_group_values, field_name, key_part, sort_indices_by, Axis, AxisOrder,
-    PivotCache, PivotDefinition, PivotSource, ValueOrder, BLANK_CAPTION, COLUMN_LABELS_CAPTION,
-    GRAND_TOTAL_LABEL, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT, ROW_LABELS_CAPTION,
+    Changes, PivotCache, PivotDefinition, PivotSource, ValueOrder, BLANK_CAPTION,
+    COLUMN_LABELS_CAPTION, GRAND_TOTAL_LABEL, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
+    ROW_LABELS_CAPTION,
 };
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::TOTAL_LABEL;
@@ -331,6 +332,21 @@ fn axis_levels(fields: usize, values: u16, position: usize) -> Vec<Level> {
 /// The children of each group: `(start, end)` in the sorted child list.
 type ChildSpans = FxHashMap<u32, (u32, u32)>;
 
+/// The groups of an axis in the order its layout lists them. Show Values As
+/// takes "previous" and "running" from it too.
+pub(super) struct Siblings {
+    /// Every group but the root. The children of group `g` are
+    /// `groups[spans[g].0..spans[g].1]`.
+    pub(super) groups: Vec<u32>,
+    spans: ChildSpans,
+}
+
+impl Siblings {
+    fn span(&self, parent: u32) -> (u32, u32) {
+        self.spans.get(&parent).copied().unwrap_or_default()
+    }
+}
+
 /// The walk of one axis tree into its [`Line`]s.
 struct AxisWalk<'a> {
     axis: &'a Axis,
@@ -341,10 +357,7 @@ struct AxisWalk<'a> {
     values: u16,
     /// The collapsed items of each field level, by depth - 1.
     collapsed: Vec<Option<&'a Collapsed>>,
-    /// The groups in sibling order; the children of group `g` are
-    /// `children[spans[g].0..spans[g].1]`.
-    children: Vec<u32>,
-    spans: ChildSpans,
+    siblings: &'a Siblings,
     lines: Vec<Line>,
     carry: u16,
 }
@@ -401,9 +414,9 @@ impl AxisWalk<'_> {
                 }
             }
             Level::Field(_) => {
-                let (start, end) = self.spans.get(&group).copied().unwrap_or_default();
+                let (start, end) = self.siblings.span(group);
                 for index in start..end {
-                    let child = self.children[usize_from_u32(index)];
+                    let child = self.siblings.groups[usize_from_u32(index)];
                     self.walk(child, slot, level);
                 }
             }
@@ -478,12 +491,9 @@ impl AxisWalk<'_> {
 }
 
 impl Axis {
-    /// Every group with rows and not left out (`order.left_out`) in sibling
-    /// order, by key in each level's direction or by value (`order`), and
-    /// the span of each group's children. Excel lists the "(blank)" item
-    /// last in either direction.
-    fn sorted_children(&self, order: &AxisOrder<'_>) -> (Vec<u32>, ChildSpans) {
-        let mut children: Vec<u32> = (1..u32_from_usize(self.groups.len()))
+    /// Leaves out groups without rows and those in `order.left_out`.
+    fn siblings(&self, order: &AxisOrder<'_>) -> Siblings {
+        let mut groups: Vec<u32> = (1..u32_from_usize(self.groups.len()))
             .filter(|&group| self.groups[usize_from_u32(group)].rows > 0)
             .filter(|&group| {
                 !order
@@ -493,27 +503,20 @@ impl Axis {
                     .unwrap_or(false)
             })
             .collect();
-        let is_blank = |label: &Value| match label {
-            Value::Blank => true,
-            Value::Text(text) => text.is_empty(),
-            Value::Number(_) | Value::Bool(_) | Value::Error(_) => false,
-        };
-        sort_indices_by(&mut children, &mut |left, right| {
+        sort_indices_by(&mut groups, &mut |left, right| {
             let (left_group, right_group) = (
                 &self.groups[usize_from_u32(left)],
                 &self.groups[usize_from_u32(right)],
             );
-            let blanks = is_blank(&left_group.label).cmp(&is_blank(&right_group.label));
             left_group
                 .parent
                 .cmp(&right_group.parent)
-                .then(blanks)
                 .then_with(|| order.compare(left, right, left_group, right_group))
         });
 
-        // Children of one parent are adjacent after the sort.
+        // Siblings are adjacent after the sort.
         let mut spans = ChildSpans::default();
-        for (position, &group) in children.iter().enumerate() {
+        for (position, &group) in groups.iter().enumerate() {
             let parent = self.groups[usize_from_u32(group)].parent;
             let start = u32_from_usize(position);
             spans
@@ -521,7 +524,7 @@ impl Axis {
                 .and_modify(|span| span.1 = start + 1)
                 .or_insert((start, start + 1));
         }
-        (children, spans)
+        Siblings { groups, spans }
     }
 }
 
@@ -856,11 +859,9 @@ impl PivotCache {
         let row_values = if values_on_rows { values } else { 0 };
         let row_levels = axis_levels(definition.rows.len(), row_values, options.values_position);
         let (row_sort, col_sort) = (self.value_order(true), self.value_order(false));
-        let orders = [
-            self.axis_order(true, &row_sort, rows),
-            self.axis_order(false, &col_sort, columns),
-        ];
-        let row_lines = self.walk_axis(true, &row_levels, row_values, &orders[0]);
+        let row_siblings = (self.row_axis).siblings(&self.axis_order(true, &row_sort, rows));
+        let col_siblings = (self.col_axis).siblings(&self.axis_order(false, &col_sort, columns));
+        let row_lines = self.walk_axis(true, &row_levels, row_values, &row_siblings);
 
         let (level_columns, column_levels) = label_columns(&row_levels, options);
         let label_cols = column_levels.len();
@@ -871,7 +872,7 @@ impl PivotCache {
             col_values,
             options.values_position,
         );
-        let col_lines = self.walk_axis(false, &col_levels, col_values, &orders[1]);
+        let col_lines = self.walk_axis(false, &col_levels, col_values, &col_siblings);
         let values_shown_on_columns = col_values > 0;
         let col_header_levels: Vec<u16> = (0..u16_from_usize(col_levels.len())).collect();
         let shows_value_columns = !definition.columns.is_empty() || values > 0;
@@ -893,7 +894,7 @@ impl PivotCache {
         let col_slots = usize::from(col_values.max(1));
         let (shown_rows, row_groups) = shown_groups(&row_lines, self.row_axis.groups.len());
         let (shown_cols, col_groups) = shown_groups(&col_lines, self.col_axis.groups.len());
-        let shown = self.shown_values(&row_groups, &col_groups, &orders);
+        let shown = self.shown_values(&row_groups, &col_groups, [&row_siblings, &col_siblings]);
         let row_positions = line_positions(&row_lines, self.row_axis.groups.len(), row_slots);
         let col_positions = line_positions(&col_lines, self.col_axis.groups.len(), col_slots);
         Ok(PivotLayout {
@@ -975,7 +976,7 @@ impl PivotCache {
         on_rows: bool,
         levels: &[Level],
         values: u16,
-        order: &AxisOrder<'_>,
+        siblings: &Siblings,
     ) -> Vec<Line> {
         let definition = &self.definition;
         let options = &definition.options;
@@ -1014,7 +1015,6 @@ impl PivotCache {
                     .find(|collapsed| collapsed.field == field)
             })
             .collect();
-        let (children, spans) = axis.sorted_children(order);
         AxisWalk {
             axis,
             levels,
@@ -1026,8 +1026,7 @@ impl PivotCache {
             },
             values,
             collapsed,
-            children,
-            spans,
+            siblings,
             lines: Vec::new(),
             carry: NO_CARRY,
         }
@@ -1417,9 +1416,8 @@ impl PivotCache {
         }
     }
 
-    /// Records which report filters source `row` fails. A report filter that
-    /// starts or stops hiding items changes its "(All)" caption, so the
-    /// output relayouts.
+    /// Records which report filters source `row` fails, which decides
+    /// whether a filter's caption is "(All)".
     pub(super) fn track_pages(&mut self, row: usize, source: &impl PivotSource) {
         let words = page_words(self.pages.len());
         for (page, &index) in self.pages.iter().enumerate() {
@@ -1434,28 +1432,31 @@ impl PivotCache {
                 continue;
             }
             *bits ^= bit;
-            let misses = &mut self.page_misses[page];
-            let showed_all = *misses == 0;
             if fails {
-                *misses += 1;
+                self.page_misses[page] += 1;
             } else {
-                *misses -= 1;
+                self.page_misses[page] -= 1;
             }
-            self.relayout |= showed_all != (*misses == 0);
         }
     }
 
-    /// Takes the changes since the last call: `None` when the output needs a
-    /// new layout or `layout` is the empty report, otherwise the row-major
-    /// offsets in `layout` whose values may have changed, ascending. A
-    /// report filter's caption follows its rows, so a changed one relayouts.
-    pub(crate) fn take_changes(&mut self, layout: &PivotLayout) -> Option<Vec<usize>> {
-        let pairs = std::mem::take(&mut self.changed_pairs);
-        if std::mem::replace(&mut self.relayout, false) || layout.placeholder {
+    /// The cells of the installed `layout` whose values may differ after
+    /// `changes`, as ascending row-major offsets; `None` when the output
+    /// needs a new layout. Report filter captions are always among them: they
+    /// follow both the filter and the rows it leaves out.
+    pub(crate) fn changed_offsets(
+        &self,
+        layout: &PivotLayout,
+        changes: &Changes,
+    ) -> Option<Vec<usize>> {
+        let Changes::Cells { pairs, .. } = changes else {
+            return None;
+        };
+        if layout.placeholder {
             return None;
         }
-        // A cell shown as Show Values As reads other pairs, and a sort by
-        // value may reorder the items: any change lays the output out again.
+        // Show Values As reads other pairs, and a sort by value may reorder
+        // the items.
         let reads_other_pairs = !self.definition.value_sorts.is_empty()
             || self.outputs.iter().any(|value| value.show_as.is_some());
         if reads_other_pairs && !pairs.is_empty() {
@@ -1463,9 +1464,10 @@ impl PivotCache {
         }
 
         let values = self.outputs.len();
-        let mut offsets = Vec::with_capacity(pairs.len() * values);
-        for (row_group, col_group) in pairs {
-            layout.push_pair_offsets((row_group, col_group), values, &mut offsets);
+        let mut offsets = Vec::with_capacity(layout.pages.len() + pairs.len() * values);
+        offsets.extend((0..layout.pages.len()).map(|page| page * layout.columns + 1));
+        for &pair in pairs {
+            layout.push_pair_offsets(pair, values, &mut offsets);
         }
         offsets.sort_unstable();
         offsets.dedup();
