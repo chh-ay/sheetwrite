@@ -2976,7 +2976,8 @@ function draw_radar(context: DrawContext, box: Box): void {
  * `--sheetwrite-chart-1` to `-6` when the page sets them, else the
  * workbook theme's accent from `options.themeColors`, else Excel's default
  * Office theme. Text reads the grid theme variables, so the chart follows the
- * page's theme. The function reads no cells and keeps no state.
+ * page's theme. The function reads no cells and keeps no state. The engine
+ * writes its numbers, so call `await initSheetwrite()` once before.
  *
  * @example
  * ```ts

@@ -1,5 +1,6 @@
 ---
 "@sheetwrite/core": minor
+"@sheetwrite/charts": minor
 "@sheetwrite/wasm": minor
 "@sheetwrite/xlsx": patch
 ---
@@ -12,6 +13,6 @@ The grid shows numbers and dates with the same rules as `TEXT`, Find and CSV fil
 - A General number in a narrow column shortens as in Excel, which counts characters instead of measuring them. A small number shows in full when it fits: `0.00001`.
 - A percentage such as `1999%` reads as 19.99 exactly, in cells of a CSV file, in `VALUE` and in conditions.
 
-**Breaking:** `formatNumber` needs a loaded engine. Call `await initSheetwrite()` once before you use it; until then it throws an error that says so. The React, Vue and Svelte components load the engine when they mount.
+**Breaking:** `formatNumber`, and `renderChartSvg` of `@sheetwrite/charts/svg`, need a loaded engine. Call `await initSheetwrite()` once before you use them; until then they throw an error that says so. The React, Vue and Svelte components load the engine when they mount.
 
 **Breaking:** `¤` in a number format shows as `¤`, as in Excel. It showed `$`. Write the currency sign you want, such as `[$€-407]`.
