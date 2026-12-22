@@ -67,13 +67,11 @@ impl Series {
         completion: Completion,
         aggregation: Aggregation,
     ) -> FormulaResult<Self> {
-        if values.len() != timeline.len() {
-            return Err(FormulaError::Na);
-        }
         let mut points = kept_points(values, timeline, aggregation)?;
         if points.len() < 2 {
             return Err(FormulaError::DivZero);
         }
+
         sort_by_date(&mut points);
         let dates = aggregate_dates(&points, aggregation);
         let times: Vec<f64> = dates.iter().map(|date| date.time).collect();

@@ -361,6 +361,19 @@ const RULE_CASES: &[SeriesCase] = &[
             ("=FORECAST.ETS(12,B1:B8,A1:A8)", "15.811816968014028"),
         ],
     },
+    SeriesCase {
+        name: "arguments_then_sizes_then_ranges_decide_the_error",
+        timeline: Timeline::OneTo,
+        values: &["3", "7", "4", "8", "6", "9", "5", "11"],
+        cases: &[
+            ("=FORECAST.ETS(9,B1:B7,A1:A8,-7.5,1,1)", "#N/A"),
+            ("=FORECAST.ETS.CONFINT(9,B1:B7,A1:A8,-7.5,0,1,1)", "#N/A"),
+            ("=FORECAST.ETS.SEASONALITY(B1:B7,A1:A8,-7.5,1)", "#N/A"),
+            ("=FORECAST.ETS.STAT(B1:B8,A1:A8,-7.5,\"x\",1,1)", "#VALUE!"),
+            ("=FORECAST.ETS(\"x\",B1:B8,A1:A8,1/0,1,1)", "#VALUE!"),
+            ("=FORECAST.ETS(9,INT(1/0),A1:A8,\"x\",1,1)", "#DIV/0!"),
+        ],
+    },
     // R15: seasonality, completion, aggregation and statistic codes are not truncated; the
     // target and confidence level coerce as numbers.
     SeriesCase {
