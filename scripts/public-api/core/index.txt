@@ -2187,6 +2187,7 @@ interface GridActions
     exportXlsx(filename?: string): Promise<void>;
     importXlsx(): Promise<void>;
     editNote(): void;
+    insertFunction(): void;
     deleteNote(): void;
     previousNote(): void;
     nextNote(): void;
@@ -2721,6 +2722,7 @@ type KeyboardAction
     | "replace"
     | "clearContents"
     | "editNote"
+    | "insertFunction"
     | "bold"
     | "italic"
     | "underline"
