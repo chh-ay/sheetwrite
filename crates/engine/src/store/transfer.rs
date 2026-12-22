@@ -183,12 +183,11 @@ impl CellStore {
     }
 
     fn read_objects(&mut self, objects: &str) -> Result<(), String> {
-        let mut sheets: Vec<_> = self.tabs.by_id().iter().collect();
-        sheets.sort_unstable_by_key(|(_, sheet)| sheet.raw());
-
-        let all_named = sheets.into_iter().all(|(id, &sheet)| {
-            self.objects
-                .name_sheet(sheet, id, &self.tabs.names()[sheet])
+        let tabs = &self.tabs;
+        let mut sheets = SheetHandle::enumerate(tabs.names().iter());
+        let all_named = sheets.all(|(sheet, name)| {
+            tabs.id(sheet)
+                .is_none_or(|sheet_id| self.objects.name_sheet(sheet_id, None, name))
         });
         if all_named && self.objects.read_transfer(objects) {
             Ok(())
@@ -388,6 +387,7 @@ impl CellStore {
 mod tests {
     use super::*;
     use crate::tests::support::test_clock;
+    use sheetwrite_document::SheetId;
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {
@@ -659,6 +659,7 @@ mod tests {
         prefix.usize(original.tabs.names().len());
         for (sheet, name) in SheetHandle::enumerate(original.tabs.names().iter()) {
             prefix.text(name);
+            prefix.text(original.tabs.id(sheet).map_or("", SheetId::as_str));
             prefix.bool(original.is_live(sheet));
         }
         prefix.usize(original.tab_order().len());

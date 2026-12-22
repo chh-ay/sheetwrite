@@ -82,7 +82,7 @@ impl EditedWorkbook for WorkbookView<'_> {
         let cells = &store.sheets.get(handle.index())?.cells;
 
         Some(EditedSheet {
-            sheet_id: store.id_of_sheet(handle)?,
+            sheet_id: store.tabs.id(handle)?.clone(),
             name: store.tabs.names()[handle].clone(),
             size: BlockSize::new(
                 u32_from_usize(cells.row_count()),
@@ -126,7 +126,7 @@ impl EditedWorkbook for WorkbookView<'_> {
         area: Area,
     ) -> Vec<LockState> {
         let store = self.store.borrow();
-        let sheet = store.sheet_with_id(sheet_id);
+        let sheet = store.tabs.with_id(sheet_id);
         sheet.map_or_else(Vec::new, |handle| {
             store.lock_states(handle, lock, place(written_at), area)
         })
@@ -154,7 +154,7 @@ impl EditedWorkbook for WorkbookView<'_> {
         cells: &[TriedCell<'_>],
     ) -> Vec<RuleValue> {
         let mut store = self.store.borrow_mut();
-        let sheet = store.sheet_with_id(sheet_id);
+        let sheet = store.tabs.with_id(sheet_id);
         sheet.map_or_else(Vec::new, |handle| {
             store.rule_values(handle, formula, place(written_at), cells)
         })
@@ -168,7 +168,7 @@ impl EditedWorkbook for WorkbookView<'_> {
         cells: &[TriedCell<'_>],
     ) -> Vec<RuleAnswer> {
         let store = self.store.borrow();
-        let sheet = store.sheet_with_id(sheet_id);
+        let sheet = store.tabs.with_id(sheet_id);
         sheet.map_or_else(Vec::new, |handle| {
             store.list_answers(handle, source, place(written_at), cells)
         })
@@ -181,7 +181,7 @@ impl EditedWorkbook for WorkbookView<'_> {
         is_clear: bool,
     ) -> Option<CalculatedCells> {
         let store = self.store.borrow();
-        let sheet = store.sheet_with_id(sheet_id)?;
+        let sheet = store.tabs.with_id(sheet_id)?;
         let is_hit = |cells: &Area| areas.iter().any(|area| cells.intersects(*area));
 
         let status = store.pivot_status(sheet.raw());

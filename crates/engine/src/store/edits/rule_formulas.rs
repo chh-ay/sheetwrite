@@ -3,7 +3,7 @@
 
 use sheetwrite_base::{Area, CellError};
 use sheetwrite_document::{
-    Formula, FormulaReference, FormulaReferences, LockState, ReferenceEnd, ReferenceLines, SheetId,
+    Formula, FormulaReference, FormulaReferences, LockState, ReferenceEnd, ReferenceLines,
 };
 
 use crate::calc::{sheet_name_needs_quotes, Ast, Func, RangeFlags, RefFlags, SheetRef};
@@ -74,7 +74,7 @@ impl CellStore {
         };
         let sheet_id = match sheet {
             None => None,
-            Some(named) => Some(self.id_of_sheet(named.handle)?),
+            Some(named) => Some(self.tabs.id(named.handle)?.clone()),
         };
         let end = |line: u32, is_absolute: bool| ReferenceEnd {
             line,
@@ -109,7 +109,7 @@ impl CellStore {
         let sheet = match sheet_id {
             None => None,
             Some(id) => Some(SheetRef {
-                handle: self.sheet_with_id(id)?,
+                handle: self.tabs.with_id(id)?,
             }),
         };
 
@@ -129,16 +129,6 @@ impl CellStore {
             (Some(named), true) => Ast::AbsCell(named, r0, c0, start),
             (Some(named), false) => Ast::AbsRange(named, r0, c0, r1, c1, range_flags),
         })
-    }
-
-    pub(crate) fn id_of_sheet(&self, handle: SheetHandle) -> Option<SheetId> {
-        let mut sheets = self.tabs.by_id().iter();
-        let (id, _) = sheets.find(|(_, held)| **held == handle)?;
-        SheetId::new(id)
-    }
-
-    pub(crate) fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
-        self.tabs.by_id().get(sheet_id.as_str()).copied()
     }
 
     /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].

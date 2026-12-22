@@ -5,6 +5,7 @@ use super::*;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::convert::usize_from_u32;
 use sheetwrite_base::{CellPos, Col, Row};
+use sheetwrite_document::SheetId;
 
 impl CellStore {
     /// Fails when the sheet is too large to hold.
@@ -65,22 +66,22 @@ impl CellStore {
 
     pub fn set_sheet_name(&mut self, sheet: u32, id: &str, name: &str) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        if self
-            .tabs
-            .by_id()
-            .get(id)
-            .is_some_and(|holder| *holder != handle)
-        {
+        let Some(sheet_id) = SheetId::new(id) else {
+            return false;
+        };
+        let holder = self.tabs.with_id(&sheet_id);
+        if holder.is_some_and(|holder| holder != handle) {
             return false;
         }
         let Some(name_key) = self.tabs.admitted_name_key(handle, name) else {
             return false;
         };
-        if !self.objects.name_sheet(handle, id, name) {
+        let earlier = self.tabs.id(handle);
+        if !self.objects.name_sheet(&sheet_id, earlier, name) {
             return false;
         }
 
-        self.tabs.set_name_and_id(handle, id, name, name_key);
+        self.tabs.rename(handle, sheet_id, name, name_key);
         let affected = self.bind_pending_sheet_formulas(name);
         if !affected.is_empty() {
             self.recompute_seed_sheets(&affected);
@@ -91,13 +92,18 @@ impl CellStore {
 
     pub fn rename_sheet(&mut self, sheet: u32, id: &str, name: &str) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        if self.tabs.by_id().get(id) != Some(&handle) {
+        let Some(sheet_id) = self
+            .tabs
+            .id(handle)
+            .filter(|held| held.as_str() == id)
+            .cloned()
+        else {
             return false;
-        }
+        };
         let Some(name_key) = self.tabs.admitted_name_key(handle, name) else {
             return false;
         };
-        if !self.objects.name_sheet(handle, id, name) {
+        if !self.objects.name_sheet(&sheet_id, None, name) {
             return false;
         }
 
@@ -122,7 +128,7 @@ impl CellStore {
         }
 
         let changes_only_case = sheet_name_key(&self.tabs.names()[handle]) == name_key;
-        let old_name = self.tabs.rename(handle, name, name_key);
+        let old_name = self.tabs.rename(handle, sheet_id, name, name_key);
         if changes_only_case {
             self.respell_changed_formulas(&affected);
         }
@@ -189,13 +195,15 @@ impl CellStore {
             self.add_names_over_tables(&mut changed_names);
         }
 
-        self.tabs.remove(handle);
+        let removed_id = self.tabs.remove(handle);
         for id in self.sheets[handle].formulas.ids() {
             let _ = self.formula_slots.retire(id);
         }
         self.sheets[handle] = SheetData::empty();
         self.conditional_rules.remove_sheet(handle);
-        self.objects.remove_sheet(handle);
+        if let Some(sheet_id) = removed_id {
+            self.objects.remove_sheet(sheet_id);
+        }
         self.forget_pivot_sheet(handle);
         for span_sheet in self.refresh_sheet_spans() {
             if !affected.contains(&span_sheet) {

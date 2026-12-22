@@ -4,6 +4,7 @@ use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::transfer::{Reader, TransferResult, Writer};
 use rustc_hash::FxHashMap;
+use sheetwrite_document::SheetId;
 use std::borrow::Cow;
 
 /// The name, the id and the place of each sheet of a workbook. A removed sheet
@@ -12,6 +13,9 @@ use std::borrow::Cow;
 #[derive(Default)]
 pub(crate) struct Tabs {
     names: Vec<String>,
+    /// `None` for a sheet that has no name yet, is gone or belongs to a linked
+    /// workbook.
+    ids: Vec<Option<SheetId>>,
     alive: Vec<bool>,
     /// Live sheet handles in workbook tab order, which 3-D references span.
     /// `None` means ascending handle order: tabs that were only ever appended
@@ -23,7 +27,6 @@ pub(crate) struct Tabs {
     order: Option<Box<Vec<SheetHandle>>>,
     /// By [`sheet_name_key`].
     by_name: FxHashMap<String, SheetHandle>,
-    by_id: FxHashMap<String, SheetHandle>,
 }
 
 impl Tabs {
@@ -36,8 +39,17 @@ impl Tabs {
         &self.by_name
     }
 
-    pub(super) const fn by_id(&self) -> &FxHashMap<String, SheetHandle> {
-        &self.by_id
+    pub(super) fn id(&self, sheet: SheetHandle) -> Option<&SheetId> {
+        self.ids.get(sheet.index())?.as_ref()
+    }
+
+    /// Looks through all sheets: a second index would have to follow each change.
+    pub(super) fn with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
+        let index = self
+            .ids
+            .iter()
+            .position(|id| id.as_ref() == Some(sheet_id))?;
+        Some(SheetHandle::from_index(index))
     }
 
     /// Whether `sheet` names a sheet that exists and has not been removed.
@@ -83,6 +95,7 @@ impl Tabs {
     pub(super) fn add(&mut self) -> SheetHandle {
         let sheet = SheetHandle::from_index(self.names.len());
         self.names.push(String::new());
+        self.ids.push(None);
         self.alive.push(true);
         if let Some(order) = &mut self.order {
             order.push(sheet);
@@ -91,22 +104,16 @@ impl Tabs {
         sheet
     }
 
+    /// Gives a sheet its name and id, also the first ones. Returns the old name.
     /// `name_key` is what [`Self::admitted_name_key`] returned for `name`.
-    pub(super) fn set_name_and_id(
+    pub(super) fn rename(
         &mut self,
         sheet: SheetHandle,
-        id: &str,
+        sheet_id: SheetId,
         name: &str,
         name_key: String,
-    ) {
-        self.by_id.retain(|_, held| *held != sheet);
-        self.by_id.insert(id.to_owned(), sheet);
-        self.rename(sheet, name, name_key);
-    }
-
-    /// Returns the old name. `name_key` is what [`Self::admitted_name_key`]
-    /// returned for `name`.
-    pub(super) fn rename(&mut self, sheet: SheetHandle, name: &str, name_key: String) -> String {
+    ) -> String {
+        self.ids[sheet] = Some(sheet_id);
         self.by_name.retain(|_, held| *held != sheet);
         self.by_name.insert(name_key, sheet);
         std::mem::replace(&mut self.names[sheet], name.to_owned())
@@ -122,14 +129,16 @@ impl Tabs {
         self.names[sheet] = name;
     }
 
-    pub(super) fn remove(&mut self, sheet: SheetHandle) {
-        self.by_id.retain(|_, held| *held != sheet);
+    /// Returns the id it had.
+    pub(super) fn remove(&mut self, sheet: SheetHandle) -> Option<SheetId> {
         self.by_name.retain(|_, held| *held != sheet);
         self.names[sheet].clear();
         self.alive[sheet] = false;
         if let Some(order) = &mut self.order {
             order.retain(|&tab| tab != sheet);
         }
+
+        self.ids[sheet].take()
     }
 
     /// Gives the slot of the removed sheet `retired` to the last added sheet,
@@ -141,6 +150,7 @@ impl Tabs {
         }
         self.order = Some(Box::new(order));
         self.names.pop();
+        self.ids.pop();
         self.alive.swap_remove(retired.index());
     }
 
@@ -186,11 +196,13 @@ impl Tabs {
             stats.add_vec::<u32>(order.len(), order.capacity());
         }
 
-        for map in [&self.by_id, &self.by_name] {
-            stats.add_hash_table::<String, usize>(map.len(), map.capacity());
-            for key in map.keys() {
-                stats.add_payload(key.len(), key.capacity());
-            }
+        stats.add_vec::<Option<SheetId>>(self.ids.len(), self.ids.capacity());
+        for id in self.ids.iter().flatten() {
+            stats.add_payload(id.as_str().len(), id.as_str().len());
+        }
+        stats.add_hash_table::<String, usize>(self.by_name.len(), self.by_name.capacity());
+        for key in self.by_name.keys() {
+            stats.add_payload(key.len(), key.capacity());
         }
     }
 
@@ -198,11 +210,15 @@ impl Tabs {
         let mut tabs = Self::default();
         for _ in 0..input.count()? {
             tabs.names.push(input.text()?);
+            tabs.ids.push(SheetId::new(&input.text()?));
             tabs.alive.push(input.bool()?);
         }
         tabs.read_order(input)?;
-        tabs.by_name = read_handles(input, tabs.names.len())?;
-        tabs.by_id = read_handles(input, tabs.names.len())?;
+        for _ in 0..input.count()? {
+            let key = input.text()?;
+            tabs.by_name
+                .insert(key, sheet_handle(input, tabs.names.len())?);
+        }
 
         Ok(tabs)
     }
@@ -240,8 +256,9 @@ impl Tabs {
 
     pub(super) fn write_transfer(&self, out: &mut Writer) {
         out.usize(self.names.len());
-        for (name, &alive) in self.names.iter().zip(&self.alive) {
+        for ((name, id), &alive) in self.names.iter().zip(&self.ids).zip(&self.alive) {
             out.text(name);
+            out.text(id.as_ref().map_or("", SheetId::as_str));
             out.bool(alive);
         }
 
@@ -251,24 +268,10 @@ impl Tabs {
             out.u32(handle.raw());
         }
 
-        write_handles(out, &self.by_name);
-        write_handles(out, &self.by_id);
-    }
-}
-
-fn read_handles(
-    input: &mut Reader<'_>,
-    sheets: usize,
-) -> TransferResult<FxHashMap<String, SheetHandle>> {
-    (0..input.count()?)
-        .map(|_| Ok((input.text()?, sheet_handle(input, sheets)?)))
-        .collect()
-}
-
-fn write_handles(out: &mut Writer, handles: &FxHashMap<String, SheetHandle>) {
-    out.usize(handles.len());
-    for (key, &handle) in handles {
-        out.text(key);
-        out.usize(handle.index());
+        out.usize(self.by_name.len());
+        for (key, &handle) in &self.by_name {
+            out.text(key);
+            out.usize(handle.index());
+        }
     }
 }

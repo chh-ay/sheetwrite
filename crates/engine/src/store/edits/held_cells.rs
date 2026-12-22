@@ -124,7 +124,7 @@ impl CellStore {
     }
 
     pub(super) fn sheet_data(&self, area: &SheetArea) -> Option<&SheetData> {
-        self.sheets.get(self.sheet_with_id(&area.sheet_id)?.index())
+        self.sheets.get(self.tabs.with_id(&area.sheet_id)?.index())
     }
 
     pub(super) fn check_room_for(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
