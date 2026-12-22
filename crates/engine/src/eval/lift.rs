@@ -217,6 +217,16 @@ fn first_table_number(numbers: &EvalMatrix) -> Value {
         .unwrap_or(past_every_table)
 }
 
+/// The rows and columns that all operands are broadcast to.
+fn common_shape(operands: &[Option<Operand>]) -> (usize, usize) {
+    operands.iter().flatten().map(Operand::shape).fold(
+        (1, 1),
+        |(rows, columns), (operand_rows, operand_columns)| {
+            (rows.max(operand_rows), columns.max(operand_columns))
+        },
+    )
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct LiftedCall<'a> {
     pub(super) func: Func,
@@ -232,6 +242,31 @@ struct SharedArguments<'a> {
     arguments: Cow<'a, [Ast]>,
     /// How many cells these arrays hold.
     cells: usize,
+}
+
+/// What the calls of all elements have cost so far.
+struct ElementSteps {
+    /// The cells of the shared arrays, which each call copies.
+    shared_cells: usize,
+    spent: usize,
+}
+
+impl ElementSteps {
+    /// Adds one call that built `built` cells, `#NUM!` past the limit.
+    const fn charge(&mut self, built: usize) -> Result<(), FormulaError> {
+        // A call that copies the shared arrays builds nothing new by it.
+        let computed = built.saturating_sub(self.shared_cells);
+        self.spent = self
+            .spent
+            .saturating_add(self.shared_cells)
+            .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
+
+        if self.spent > LIFT_STEP_LIMIT {
+            return Err(FormulaError::Num);
+        }
+
+        Ok(())
+    }
 }
 
 impl CellStore {
@@ -393,13 +428,7 @@ impl CellStore {
             }
         }
 
-        let (rows, columns) = operands.iter().flatten().map(Operand::shape).fold(
-            (1, 1),
-            |(rows, columns), (operand_rows, operand_columns)| {
-                (rows.max(operand_rows), columns.max(operand_columns))
-            },
-        );
-
+        let (rows, columns) = common_shape(&operands);
         let shared = self.shared_arguments(arguments, &operands, at, pass);
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
@@ -423,7 +452,10 @@ impl CellStore {
             }
             _ => None,
         };
-        let mut steps = 0_usize;
+        let mut steps = ElementSteps {
+            shared_cells: shared.cells,
+            spent: 0,
+        };
         for (row, column) in positions {
             let element = element_args(&shared.arguments, &operands, row, column);
             let value = match &source {
@@ -433,27 +465,28 @@ impl CellStore {
                     .and_then(|once| self.first_of_listed(once, &element, at.deeper(), pass))
                     .unwrap_or_else(Value::Error),
                 None if func == Func::Index => self.eval_index_element(&element, at.deeper(), pass),
-                None => {
-                    let (value, built) = count_cells_built(|| {
-                        self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
-                    });
-
-                    // A call that copies the shared arrays builds nothing new by it.
-                    let computed = built.saturating_sub(shared.cells);
-                    steps = steps
-                        .saturating_add(shared.cells)
-                        .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
-                    if steps > LIFT_STEP_LIMIT {
-                        return Err(FormulaError::Num);
-                    }
-                    value
-                }
+                None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
             };
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }
 
         Ok(EvalMatrix::new(rows, columns, values))
+    }
+
+    /// The call for one element, its cost added to `steps`.
+    fn charged_element(
+        &self,
+        element: &Ast,
+        at: EvalAt,
+        steps: &mut ElementSteps,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let (value, built) =
+            count_cells_built(|| self.eval_ast(element, at.sheet, pass, at.depth + 1));
+        steps.charge(built)?;
+
+        Ok(value)
     }
 
     /// The arguments for the call of every element, with the arrays of those
