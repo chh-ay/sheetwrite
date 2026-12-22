@@ -450,11 +450,11 @@ fn areas(names: &str) -> Areas {
 fn rule(object_type: ObjectType, number: usize, (_, at, formula): Rule) -> DocumentObject {
     let json = if object_type == ObjectType::ValidationRule {
         format!(
-            r#"{{"id":"r{number}","areas":[{{"first":{{"rowIndex":0,"columnIndex":0}},"last":{{"rowIndex":0,"columnIndex":0}}}}],"condition":{{"formula":"{formula}"}},"alert":{{"style":"stop"}}}}"#
+            r#"{{"id":"r{number}","areas":["A1"],"condition":{{"formula":"{formula}"}},"alert":{{"style":"stop"}}}}"#
         )
     } else {
         format!(
-            r#"{{"id":"r{number}","areas":[{{"first":{{"rowIndex":0,"columnIndex":0}},"last":{{"rowIndex":0,"columnIndex":0}}}}],"priority":{number},"condition":{{"formula":"{formula}"}}}}"#
+            r#"{{"id":"r{number}","areas":["A1"],"priority":{number},"condition":{{"formula":"{formula}"}}}}"#
         )
     };
 

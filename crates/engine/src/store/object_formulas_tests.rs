@@ -21,7 +21,7 @@ fn store_with_a_format(formula: &str) -> (CellStore, [SheetHandle; 2]) {
     });
 
     let answer = store.change_objects(&format!(
-        r#"[{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"f","areas":[{{"first":{{"rowIndex":1,"columnIndex":0}},"last":{{"rowIndex":8,"columnIndex":0}}}}],"priority":1,"condition":{{"formula":"{formula}"}}}}}}]"#
+        r#"[{{"type":"conditionalFormat","sheetId":"s1","put":{{"id":"f","areas":["A2:A9"],"priority":1,"condition":{{"formula":"{formula}"}}}}}}]"#
     ));
     assert!(!answer.contains("refused"), "{answer}");
 

@@ -1,8 +1,7 @@
 use super::change::ObjectChanges;
 use crate::record::{from_json, to_json, RecordError};
 
-const AREA: &str =
-    r#""areas":[{"first":{"rowIndex":1,"columnIndex":0},"last":{"rowIndex":8,"columnIndex":0}}]"#;
+const AREA: &str = r#""areas":["A2:A9"]"#;
 
 fn change(object_type: &str, fields: &str) -> String {
     format!(r#"[{{"type":"{object_type}","sheetId":"s1","put":{{"id":"x",{fields}}}}}]"#)
@@ -48,7 +47,7 @@ fn rules_tables_and_names_are_read_as_they_are_written() {
 
     texts.push(change(
         "table",
-        r#""name":"Sales","area":{"first":{"rowIndex":0,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":1}},"totals":true,"columns":[{"id":"a","name":"Two\nlines","total":{"label":"Total"}},{"id":"b","name":"b","total":{"function":"sum"}}],"style":{"name":"TableStyleMedium2","rowStripes":true}"#,
+        r#""name":"Sales","area":"A1:B6","totals":true,"columns":[{"id":"a","name":"Two\nlines","total":{"label":"Total"}},{"id":"b","name":"b","total":{"function":"sum"}}],"style":{"name":"TableStyleMedium2","rowStripes":true}"#,
     ));
     texts.push(change(
         "name",
@@ -56,7 +55,7 @@ fn rules_tables_and_names_are_read_as_they_are_written() {
     ));
     texts.push(change(
         "name",
-        r#""name":"Net","target":{"cells":{"sheetId":"s1","first":{"rowIndex":0,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":1}}}"#,
+        r#""name":"Net","target":{"cells":{"sheetId":"s1","area":"A1:B6"}}"#,
     ));
 
     for text in texts {
@@ -79,7 +78,7 @@ fn a_rule_or_a_table_that_cannot_be_is_refused_with_its_field() {
         change(
             "table",
             &format!(
-                r#""name":"T","area":{{"first":{{"rowIndex":0,"columnIndex":0}},"last":{{"rowIndex":5,"columnIndex":1}}}},"columns":[{{"id":"a","name":"{one}"}},{{"id":"b","name":"{other}"}}]"#
+                r#""name":"T","area":"A1:B6","columns":[{{"id":"a","name":"{one}"}},{{"id":"b","name":"{other}"}}]"#
             ),
         )
     };

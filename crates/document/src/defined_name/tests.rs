@@ -42,21 +42,17 @@ fn a_name_is_what_excel_takes() {
 /// formula is written for A1, also when rows above the cells that use it go.
 #[test]
 fn a_name_follows_its_cells() {
-    let cells = r#"{"cells":{"sheetId":"s1","first":{"rowIndex":1,"columnIndex":1},"last":{"rowIndex":5,"columnIndex":1}}}"#;
+    let cells = r#"{"cells":{"sheetId":"s1","area":"B2:B6"}}"#;
     let cases = [
         (
             cells,
             "insert rows 3:4",
-            Some(
-                r#"{"cells":{"sheetId":"s1","first":{"rowIndex":1,"columnIndex":1},"last":{"rowIndex":7,"columnIndex":1}}}"#,
-            ),
+            Some(r#"{"cells":{"sheetId":"s1","area":"B2:B8"}}"#),
         ),
         (
             cells,
             "cut B2:B6 to Other!D1",
-            Some(
-                r#"{"cells":{"sheetId":"Other","first":{"rowIndex":0,"columnIndex":3},"last":{"rowIndex":4,"columnIndex":3}}}"#,
-            ),
+            Some(r#"{"cells":{"sheetId":"Other","area":"D1:D5"}}"#),
         ),
         (cells, "delete rows 1:9", Some(r##"{"formula":"=#REF!"}"##)),
         (cells, "Other: delete rows 1:9", None),
