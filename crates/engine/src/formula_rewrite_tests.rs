@@ -237,6 +237,9 @@ fn a_kept_formula_text_follows_every_kind_of_edit() {
         (&[6, 4, 2, 1, 1, 0, 0], "=A1+SUM(B2:D9)"),
         (&[6, 8, 1, 1, 3, 19, 1], "=C5+SUM(B2:D20)"),
         (&[7, 1, 1, 100, 3, 3, 1], "=C7+SUM(B4:D11)"),
+        // Several edits, each on the sheet that the one before it left.
+        (&[0, 0, 1, 0, 0, 1, 1, 6, 1], "=#REF!+SUM(B4:D10)"),
+        (&[2, 4, 1, 9, 1, 0, 2], "=C8+SUM(B1:D6)"),
         // Neither an edit nor lines that exist.
         (&[0, 4], "=C5+SUM(B2:D9)"),
         (&[9, 4, 1], "=C5+SUM(B2:D9)"),
@@ -256,6 +259,8 @@ fn a_kept_formula_text_follows_a_renamed_sheet() {
         ),
         ("=Data!Rate+Data!A1#", "='O''Neil 2'!Rate+'O''Neil 2'!A1#"),
         ("=SUM(Data:Other!B8)", "=SUM('O''Neil 2:Other'!B8)"),
+        ("=SUM(Data:'My Plan'!B8)", "=SUM('O''Neil 2:My Plan'!B8)"),
+        ("=SUM('My Plan':Data!B8)", "=SUM('My Plan:O''Neil 2'!B8)"),
         ("=[Book.xlsx]Data!B8", "=[Book.xlsx]Data!B8"),
         ("=Database!B8&\"Data!B8\"", "=Database!B8&\"Data!B8\""),
     ] {
@@ -266,5 +271,9 @@ fn a_kept_formula_text_follows_a_renamed_sheet() {
     assert_eq!(
         rename_formula_sheet(quoted, "o'neil 2", "Data"),
         "=Data!B8+'My Data'!B8"
+    );
+    assert_eq!(
+        rename_formula_sheet("=SUM(Data:'My Plan'!B8)", "my plan", "Plan"),
+        "=SUM(Data:Plan!B8)"
     );
 }

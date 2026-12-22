@@ -103,7 +103,17 @@
             }
           }
         ]
-      ]
+      ],
+      "morePeers": {
+        "moves two rows down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 9
+        }
+      },
+      "failsInTypeScript": ["moves two rows down"]
     },
     {
       "name": "a range typed",
@@ -233,7 +243,14 @@
             }
           }
         ]
-      ]
+      ],
+      "morePeers": {
+        "deletes the other sheet": {
+          "op": "removeSheet",
+          "sheet": "other"
+        }
+      },
+      "failsInTypeScript": ["deletes the other sheet"]
     },
     {
       "name": "a reference to another sheet cleared",
@@ -268,7 +285,14 @@
             }
           }
         ]
-      ]
+      ],
+      "morePeers": {
+        "deletes the other sheet": {
+          "op": "removeSheet",
+          "sheet": "other"
+        }
+      },
+      "failsInTypeScript": ["deletes the other sheet"]
     },
     {
       "name": "a reference from another sheet typed",
@@ -440,7 +464,17 @@
             }
           }
         ]
-      ]
+      ],
+      "morePeers": {
+        "moves two rows down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 9
+        }
+      },
+      "failsInTypeScript": ["moves two rows down"]
     },
     {
       "name": "a sheet with formulas deleted",
@@ -701,8 +735,18 @@
         "inserts two rows in the middle",
         "deletes row 2",
         "inserts a column before",
-        "deletes column B"
-      ]
+        "deletes column B",
+        "moves two rows down"
+      ],
+      "morePeers": {
+        "moves two rows down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 9
+        }
+      }
     },
     {
       "name": "a merge added",
@@ -764,8 +808,18 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
-      ]
+        "deletes column B",
+        "moves two rows down"
+      ],
+      "morePeers": {
+        "moves two rows down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 9
+        }
+      }
     },
     {
       "name": "a row height",
@@ -785,8 +839,18 @@
       "failsInTypeScript": [
         "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2"
-      ]
+        "deletes row 2",
+        "moves two rows down"
+      ],
+      "morePeers": {
+        "moves two rows down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 9
+        }
+      }
     },
     {
       "name": "a hidden row",
@@ -1091,8 +1155,18 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
-      ]
+        "deletes column B",
+        "moves two rows down"
+      ],
+      "morePeers": {
+        "moves two rows down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 9
+        }
+      }
     },
     {
       "name": "a protected range added",
@@ -3207,6 +3281,178 @@
         "inserts a column before",
         "deletes column B"
       ]
+    },
+    {
+      "name": "a formula that reads a table typed",
+      "before": [
+        {
+          "op": "addTable",
+          "table": {
+            "id": "orders",
+            "name": "Orders",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 8,
+                "col": 2
+              }
+            },
+            "columns": [
+              {
+                "id": "b",
+                "name": "Region"
+              },
+              {
+                "id": "c",
+                "name": "Amount"
+              }
+            ],
+            "headerRow": true,
+            "totalsRow": false
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 11,
+              "col": 0
+            },
+            "value": {
+              "kind": "formula",
+              "src": "=SUM(Orders[Amount])"
+            }
+          }
+        ]
+      ],
+      "morePeers": {
+        "renames the table": {
+          "op": "updateTable",
+          "sheet": "data",
+          "tableId": "orders",
+          "patch": {
+            "name": "Sales"
+          }
+        },
+        "renames a table column": {
+          "op": "updateTable",
+          "sheet": "data",
+          "tableId": "orders",
+          "patch": {
+            "columns": [
+              {
+                "id": "b",
+                "name": "Region"
+              },
+              {
+                "id": "c",
+                "name": "Net"
+              }
+            ]
+          }
+        }
+      },
+      "failsInTypeScript": ["renames the table", "renames a table column"]
+    },
+    {
+      "name": "a formula that reads a table cleared",
+      "before": [
+        {
+          "op": "addTable",
+          "table": {
+            "id": "orders",
+            "name": "Orders",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 8,
+                "col": 2
+              }
+            },
+            "columns": [
+              {
+                "id": "b",
+                "name": "Region"
+              },
+              {
+                "id": "c",
+                "name": "Amount"
+              }
+            ],
+            "headerRow": true,
+            "totalsRow": false
+          }
+        },
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 11,
+            "col": 0
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=SUM(Orders[Amount])"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 11,
+                "col": 0
+              },
+              "end": {
+                "row": 11,
+                "col": 0
+              }
+            }
+          }
+        ]
+      ],
+      "morePeers": {
+        "renames the table": {
+          "op": "updateTable",
+          "sheet": "data",
+          "tableId": "orders",
+          "patch": {
+            "name": "Sales"
+          }
+        },
+        "renames a table column": {
+          "op": "updateTable",
+          "sheet": "data",
+          "tableId": "orders",
+          "patch": {
+            "columns": [
+              {
+                "id": "b",
+                "name": "Region"
+              },
+              {
+                "id": "c",
+                "name": "Net"
+              }
+            ]
+          }
+        }
+      },
+      "failsInTypeScript": ["renames the table", "renames a table column"]
     }
   ]
 }

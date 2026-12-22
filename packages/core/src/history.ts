@@ -11,9 +11,9 @@ import {
   type ResizeOperation,
 } from "./axis-resize.js";
 import {
-  type FormulaFollower,
-  formulaFollower,
-  renamedSheetFollower,
+  addChange,
+  type FormulaChange,
+  linesChange,
   withFollowedFormulas,
 } from "./history-formulas.js";
 import { editedCells } from "./operation-facts.js";
@@ -39,7 +39,7 @@ export type HistoryPart =
       /** What a peer's edits left of `range`; unset while it is whole. */
       pieces?: readonly RangePiece[];
       /** The peer's edits its formulas follow once undo writes them as text. */
-      followers?: FormulaFollower[];
+      changes?: FormulaChange[];
     };
 
 export type HistoryAction = HistoryPart[];
@@ -305,13 +305,13 @@ export class UndoManager {
 
   /** Writes the name a peer gave `sheet` into the saved formulas. */
   renameSheet(sheet: SheetId, from: string, to: string): void {
-    const follow = renamedSheetFollower(from, to);
+    const change: FormulaChange = { kind: "renamed", from, to };
 
     for (const entries of [this.undo_stack, this.redo_stack]) {
       for (const entry of [...entries].reverse()) {
         const redo = { kind: "patches" as const, patches: entry.redo };
         const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
-        const passed = follow_until_rename(parts, sheet, follow);
+        const passed = follow_until_rename(parts, sheet, change);
         entry.redo = redo.patches;
 
         // Before the user's own rename of the sheet, the steps use the name that one replaced.
@@ -357,8 +357,10 @@ export class UndoManager {
 
       if (change.edits.length > 0) {
         part.pieces = pieces_after(snapshot_pieces(part), change.edits);
-        const followers = change.edits.map((edit) => formulaFollower(edit, change.sheetName));
-        part.followers = [...(part.followers ?? []), ...followers];
+        part.changes ??= [];
+        for (const edit of change.edits) {
+          addChange(part.changes, linesChange(edit, change.sheetName));
+        }
       }
       if (part.pieces?.length === 0) part.dispose();
       else moved.push(part);
@@ -390,9 +392,9 @@ export class UndoManager {
       let rebased: DocumentOp[] = [operation];
       for (const edit of change.edits) {
         const map_pivot = this.pivot_mapper(edit, change.extent);
-        const follow = formulaFollower(edit, change.sheetName);
+        const lines = linesChange(edit, change.sheetName);
         rebased = rebase_patches(rebased, edit, map_pivot).map((patch) =>
-          withFollowedFormulas(patch, follow),
+          withFollowedFormulas(patch, lines),
         );
       }
       moved.push(...rebased);
@@ -537,11 +539,12 @@ function entry_size(entry: UndoEntry): number {
 function follow_until_rename(
   parts: readonly HistoryPart[],
   sheet: SheetId,
-  follow: FormulaFollower,
+  change: FormulaChange,
 ): boolean {
   for (const part of parts) {
     if (part.kind === "rangeSnapshot") {
-      part.followers = [...(part.followers ?? []), follow];
+      part.changes ??= [];
+      addChange(part.changes, change);
       continue;
     }
 
@@ -550,7 +553,7 @@ function follow_until_rename(
     );
     const passed = own < 0 ? part.patches.length : own;
     part.patches = part.patches.map((patch, index) =>
-      index < passed ? withFollowedFormulas(patch, follow) : patch,
+      index < passed ? withFollowedFormulas(patch, change) : patch,
     );
 
     if (own >= 0) return false;
@@ -578,8 +581,8 @@ function snapshot_patches(
   part: RangeSnapshotPart,
   preparation: TransactionPreparation | undefined,
 ): DocumentOp[] {
-  const { followers = [] } = part;
-  const followed = (patch: DocumentOp) => followers.reduce(withFollowedFormulas, patch);
+  const { changes = [] } = part;
+  const followed = (patch: DocumentOp) => changes.reduce(withFollowedFormulas, patch);
 
   const [first, ...others] = snapshot_pieces(part);
   if (!first) return [];

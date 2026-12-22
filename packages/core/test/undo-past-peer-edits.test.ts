@@ -11,6 +11,8 @@ interface EditCase {
   before: DocumentOp[];
   /** The user's undo steps, in order. */
   steps: DocumentOp[][];
+  /** Peers' edits for this case alone. */
+  morePeers?: Record<string, DocumentOp>;
   /** Peers' edits that need something the steps removed. */
   impossibleAfter?: string[];
   /**
@@ -105,12 +107,12 @@ describe("undo and redo after a peer's edit", () => {
     await initSheetwrite();
   });
 
-  describe.each(Object.entries(peers))("that %s", (peer_name, peer) => {
-    for (const edit of edits) {
+  describe.each(edits.map((edit): [string, EditCase] => [edit.name, edit]))("%s", (_name, edit) => {
+    for (const [peer_name, peer] of Object.entries({ ...peers, ...edit.morePeers })) {
       if (edit.impossibleAfter?.includes(peer_name)) continue;
 
       const run = edit.failsInTypeScript?.includes(peer_name) ? test.failing : test;
-      run(edit.name, () => {
+      run(`a peer ${peer_name}`, () => {
         compare(edit, peer, edit.peerWithout?.[peer_name] ?? peer);
       });
     }

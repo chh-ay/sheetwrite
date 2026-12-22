@@ -102,19 +102,19 @@ export function formulaAfterLines(
   axis: "row" | "column",
   edit: FormulaAxisEdit,
 ): string {
+  const edits = Uint32Array.from(lineEditNumbers(axis, edit));
+
+  return getEngine().formulaAfterEdit(source, edited_sheet, on_edited_sheet, edits);
+}
+
+/** `edit` as the engine's `formulaAfterEdit` takes it; several may follow each other. */
+export function lineEditNumbers(axis: "row" | "column", edit: FormulaAxisEdit): number[] {
   const kinds =
     axis === "row" ? { insert: 0, remove: 1, move: 2 } : { insert: 3, remove: 4, move: 5 };
-  const numbers =
-    edit.kind === "move"
-      ? [kinds.move, edit.from, edit.count, edit.to]
-      : [edit.delta > 0 ? kinds.insert : kinds.remove, edit.at, Math.abs(edit.delta)];
 
-  return getEngine().formulaAfterEdit(
-    source,
-    edited_sheet,
-    on_edited_sheet,
-    Uint32Array.from(numbers),
-  );
+  return edit.kind === "move"
+    ? [kinds.move, edit.from, edit.count, edit.to]
+    : [edit.delta > 0 ? kinds.insert : kinds.remove, edit.at, Math.abs(edit.delta)];
 }
 
 /** {@link formulaAfterLines} for a formula on the edited sheet: only references without a sheet name follow. */
