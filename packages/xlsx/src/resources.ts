@@ -18,6 +18,7 @@ import {
   XlsxResourceError,
 } from "@sheetwrite/core/codec";
 
+import type { FormulaSpellings } from "./formula.js";
 import type { RichErrorCode, RichErrorValues } from "./rich-errors.js";
 import type { SharedStringTable } from "./writer-strings.js";
 
@@ -27,8 +28,8 @@ export interface XlsxCodecContext {
   readonly options: XlsxWorkbookOptions | undefined;
   /** Warnings given to `onWarning` so far; see `MAX_WARNINGS`. */
   warningCount: number;
-  /** OOXML spellings of cell and defined-name formulas, computed in one batch. */
-  formulas?: ReadonlyMap<string, string>;
+  /** On export, `ExportFormulas.formulas`. */
+  formulas?: FormulaSpellings;
   /** On export, `ExportFormulas.arrayFormulas`. */
   arrayFormulas?: ReadonlySet<string>;
   /** On export, `ExportFormulas.refusedFormulas`. */

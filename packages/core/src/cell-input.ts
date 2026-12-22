@@ -291,7 +291,7 @@ export function parseCellEntry(
   if (locale === undefined || locale === "en-US") {
     const end = trimmed.length;
     const percent = trimmed.charCodeAt(end - 1) === PERCENT_CODE_UNIT;
-    const plain = parsePlainDecimal(trimmed, 0, percent ? end - 1 : end, percent ? 2 : 0);
+    const plain = parse_plain_decimal(trimmed, 0, percent ? end - 1 : end, percent ? 2 : 0);
     if (plain !== undefined) {
       const value: CellValue = { kind: "literal", value: plain };
       if (!percent) return { value };
@@ -372,7 +372,7 @@ const EXACT_POWERS_OF_TEN: readonly number[] = [
  * The result equals `Number()`: the digits form an exact integer below 2^53
  * and the power of ten is exact, so one IEEE division rounds correctly.
  */
-export function parsePlainDecimal(
+function parse_plain_decimal(
   text: string,
   start: number,
   end: number,

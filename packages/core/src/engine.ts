@@ -103,6 +103,29 @@ export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) 
   }
 }
 
+let holders = 0;
+let free_waiters: (() => void)[] = [];
+
+/** Keeps a memory release from replacing the instance until the returned function runs once. */
+export function holdEngine(): () => void {
+  holders += 1;
+  return () => {
+    holders -= 1;
+    if (holders > 0) return;
+    const waiters = free_waiters;
+    free_waiters = [];
+    for (const resolve of waiters) resolve();
+  };
+}
+
+/** Resolves when nothing holds the instance; `undefined` when nothing does now. */
+export function waitForEngineHolders(): Promise<void> | undefined {
+  if (holders === 0) return undefined;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  free_waiters.push(resolve);
+  return promise;
+}
+
 export function isEngineLoaded(): boolean {
   return engine_instance !== undefined;
 }

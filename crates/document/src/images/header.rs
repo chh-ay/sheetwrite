@@ -30,8 +30,45 @@ fn gif_size(bytes: &[u8]) -> Option<[u32; 2]> {
     let header = bytes
         .strip_prefix(b"GIF87a")
         .or_else(|| bytes.strip_prefix(b"GIF89a"))?;
+    let [screen_width, screen_height] = little_endian_pair(header)?;
 
-    Some(pair(header)?.map(|side| u16::from_le_bytes(side).into()))
+    let packed = *header.get(4)?;
+    let has_colors = packed & 0x80 != 0;
+    let colors_length = if has_colors { 6 << (packed & 7) } else { 0 };
+    let mut rest = header.get(7 + colors_length..)?;
+
+    loop {
+        match rest {
+            // Browsers make room up to the far corner of the first frame, and
+            // cut off later ones.
+            [0x2c, frame @ ..] => {
+                let [left, top] = little_endian_pair(frame)?;
+                let [width, height] = little_endian_pair(frame.get(4..)?)?;
+                return Some([
+                    screen_width.max(left + width),
+                    screen_height.max(top + height),
+                ]);
+            }
+            [0x21, _kind, parts @ ..] => rest = after_gif_parts(parts)?,
+            _ => return None,
+        }
+    }
+}
+
+fn little_endian_pair(bytes: &[u8]) -> Option<[u32; 2]> {
+    Some(pair(bytes)?.map(|side| u16::from_le_bytes(side).into()))
+}
+
+/// Each part starts with its length, and an empty one ends them.
+fn after_gif_parts(mut parts: &[u8]) -> Option<&[u8]> {
+    loop {
+        let (&length, rest) = parts.split_first()?;
+        parts = rest.get(usize::from(length)..)?;
+
+        if length == 0 {
+            return Some(parts);
+        }
+    }
 }
 
 /// Goes from segment to segment up to the one that starts a frame.

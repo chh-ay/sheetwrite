@@ -68,7 +68,7 @@ in the browser or headless on a server, under the MIT licence.
 - **What it doesn't model is kept**, such as Excel's own slicers and query tables, and written back
   on save; anything dropped comes with a warning.
   - [Kept parts](https://www.sheetwrite.dev/docs/import-export/kept-parts-and-round-trips/)
-- **CSV and TSV**, with formula injection kept out of exports.
+- **CSV and TSV**, with an option that keeps text from running as a formula in a spreadsheet app.
   - [CSV and TSV](https://www.sheetwrite.dev/docs/import-export/csv-and-tsv/)
 
 ### 📊 Analysis

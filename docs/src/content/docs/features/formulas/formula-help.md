@@ -15,6 +15,7 @@ When a cell editor or the formula bar holds a formula (text that starts with `=`
   - **Add the missing )** for a formula that ends before its parentheses close;
   - **Remove the extra )** for a `)` that closes nothing;
   - **Did you mean SUM?** for an unknown function within two edits of a known one, such as `SUMM`;
+  - **Write [It''s]** for a table column whose name needs a `'` in a formula, such as `Sales[It's]`;
   - **Did you mean SalesUnits?** for a name that no defined name or table has but one comes within two edits of. Such a name is marked as an error too, because the cell would show `#NAME?`. A formula with `LET` or `LAMBDA` gets no name fixes, because it names its own values.
 
   Excel offers a correction only after Enter, as a yes or no question about the whole formula. Here the fix shows while you type, says in words what it changes, and changes only the marked text. Without a fix to offer, Tab commits and moves right, as in Excel.

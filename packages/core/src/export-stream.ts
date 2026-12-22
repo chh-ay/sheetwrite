@@ -1,5 +1,3 @@
-const OUTPUT_CHUNK_BYTES = 64 * 1024;
-
 /**
  * A byte stream over `chunks` that pulls one chunk per read, so no chunk is
  * produced before a reader asks for it. A failure or a cancel closes the
@@ -32,28 +30,4 @@ export function readableBytes(
     },
     { highWaterMark: 0 },
   );
-}
-
-/** UTF-16 units joined before one encode; at most 3 UTF-8 bytes each keeps a batch near one chunk. */
-const BATCH_UNITS = 16 * 1024;
-
-/** Pack small field fragments into bounded UTF-8 byte chunks with one encode per batch. */
-export function* utf8Chunks(fragments: Iterable<string>): Generator<Uint8Array> {
-  const encoder = new TextEncoder();
-  const batch: string[] = [];
-  let units = 0;
-  function* flush(): Generator<Uint8Array> {
-    const encoded = encoder.encode(batch.join(""));
-    batch.length = 0;
-    units = 0;
-    for (let offset = 0; offset < encoded.length; offset += OUTPUT_CHUNK_BYTES) {
-      yield encoded.subarray(offset, offset + OUTPUT_CHUNK_BYTES);
-    }
-  }
-  for (const fragment of fragments) {
-    batch.push(fragment);
-    units += fragment.length;
-    if (units >= BATCH_UNITS) yield* flush();
-  }
-  if (units > 0) yield* flush();
 }

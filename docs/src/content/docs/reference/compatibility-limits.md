@@ -114,21 +114,18 @@ The store also holds row and column inserts to these limits, so a sheet never gr
 
 See [persistence and recovery](/docs/features/data/persistence/) and [document operations](/docs/reference/document-operations/).
 
-## Delimited text
+## CSV and TSV
 
-[`DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS`](/docs/api/core/default-delimited-text-resource-limits/) owns synchronous CSV/TSV defaults. Except for the writer window, exceeding a ceiling throws `DelimitedTextResourceError` before the next oversized parse/encode allocation; no partial string is returned.
+[`CsvLimits`](/docs/api/core/csv-limits/) bounds what `openCsv` and `previewCsv` read. A larger file fails with the code `resource-limit`, and no part of it is imported. Export has no limits: it streams.
 
 | Resource | Default and unit | Why / evidence class | Behavior at or above the boundary | Supported override |
 | --- | --- | --- | --- | --- |
-| `maxInputBytes` | 32 MiB UTF-8 input | Resource defense: bound the caller-owned string before parser allocations | At the ceiling parses; above it throws | `DelimitedTextOptions.resourceLimits.maxInputBytes` |
-| `maxOutputBytes` | 64 MiB UTF-8 output, including BOM | Resource defense: bound the single returned string | At the ceiling returns; above it throws | `DelimitedTextOptions.resourceLimits.maxOutputBytes` |
-| `maxRows` | 1,048,576 syntactic records | Compatibility: Excel's worksheet height | Record 1,048,577 throws | `DelimitedTextOptions.resourceLimits.maxRows` |
-| `maxColumns` | 16,384 fields in one record | Compatibility: worksheet width | Field 16,385 in one record throws | `DelimitedTextOptions.resourceLimits.maxColumns` |
-| `maxCells` | 4,194,304 aggregate fields, as XLSX's `maxCells` | Resource defense: bound parser arrays and encoder work | Aggregate field 4,194,305 throws | `DelimitedTextOptions.resourceLimits.maxCells` |
-| `maxFieldBytes` | 1 MiB decoded UTF-8 per field | Resource defense: prevent one quoted field dominating memory | One byte above the ceiling throws | `DelimitedTextOptions.resourceLimits.maxFieldBytes` |
-| `maxWriterWindowRows` | 4,096 rows per packed store read | Resource defense: bound each synchronous store window | Export continues with the next window; this is not a total-row ceiling | `DelimitedTextOptions.resourceLimits.maxWriterWindowRows` |
+| `maxRows` | 1,048,576 rows | Compatibility: Excel's worksheet height | Row 1,048,577 fails | `limits.maxRows` |
+| `maxColumns` | 16,384 fields in one row | Compatibility: Excel's worksheet width | Field 16,385 in one row fails | `limits.maxColumns` |
+| `maxCells` | 20,000,000 cells, rows times columns | Resource defense: the most one local sheet holds | A file that needs more fails | `limits.maxCells`, together with the store's `maxLocalPagedCells` |
+| `maxFieldUtf8Bytes` | 1 MiB of UTF-8 per field | Resource defense: an unclosed quote must not take the whole file into one cell | One byte above the ceiling fails | `limits.maxFieldUtf8Bytes` |
 
-The override object accepts positive safe integers. CSV and TSV still return complete in-memory strings; raising byte/cell ceilings is not streaming. See [CSV and TSV options and edge cases](/docs/import-export/csv-and-tsv/#options-and-edge-cases).
+A paste has fixed limits: 32 MB of text, 1,048,576 rows, 16,384 columns and 4,194,304 cells. See [CSV and TSV](/docs/import-export/csv-and-tsv/#limits-and-cancelling).
 
 ## Synchronization and presence
 

@@ -3,7 +3,7 @@
 
 use crate::permute::PERMUTE_PARTIAL_SPILL;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
-use crate::tests::support::shown;
+use crate::tests::support::{shown, write_number_column};
 
 const ROWS: usize = 6;
 const COLS: usize = 4;
@@ -136,4 +136,55 @@ fn the_current_region_is_bounded_by_empty_rows_and_columns() {
     assert_eq!(store.current_region(sheet, 1, 1), [1, 1, 3, 2]);
     assert_eq!(store.current_region(sheet, 5, 0), [5, 0, 5, 0]);
     assert!(store.current_region(sheet, ROWS, 0).is_empty());
+}
+
+/// `?` is a cell no page has brought.
+fn half_read(edit: impl FnOnce(&mut CellStore, u32) -> u32) -> Vec<String> {
+    const UNREAD: u8 = 0;
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(2, ROWS, 2, 0, 100);
+    store.begin_page_load();
+    write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0]);
+    write_number_column(&mut store, sheet, 1, 0, &[10.0, 20.0]);
+    store.set_formula(sheet, 2, 1, "=A3*10", 0);
+    store.commit_sources();
+    store.recompute(sheet);
+
+    store.begin_remote_load();
+    assert_eq!(edit(&mut store, sheet), BLOCK_OK);
+    store.commit_sources();
+    store.recompute(sheet);
+
+    (0..ROWS)
+        .map(|row| {
+            let cells = [0, 1].map(|column| {
+                if store.cell_state(sheet, row, column) == UNREAD {
+                    "?".to_owned()
+                } else {
+                    shown(&store, sheet, row, column)
+                }
+            });
+            cells.join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn a_cell_no_page_brought_stays_unread_when_another_client_moves_it() {
+    assert_eq!(
+        half_read(|store, sheet| store.permute_rows(sheet, 0, 0, 2, &[5, 2, 4, 0, 3, 1])),
+        ["? ?", "3 30", "? ?", "1 10", "? ?", "2 20"]
+    );
+    assert_eq!(
+        half_read(|store, sheet| store.move_rows(sheet, 0, 1, 4)),
+        ["2 20", "3 30", "? ?", "? ?", "1 10", "? ?"]
+    );
+    assert_eq!(
+        half_read(|store, sheet| store.move_cols(sheet, 0, 1, 1)),
+        ["10 1", "20 2", "30 3", "? ?", "? ?", "? ?"]
+    );
+    assert_eq!(
+        half_read(|store, sheet| store.move_cells(sheet, 2, 0, 2, 1, sheet, 0, 0, false)),
+        ["3 10", "? 20", " 30", " ?", "? ?", "? ?"]
+    );
 }

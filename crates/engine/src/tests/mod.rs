@@ -27,6 +27,7 @@ mod missing_module;
 mod moves;
 mod named_formula;
 mod number_search;
+mod operator_chains;
 mod paged;
 mod query;
 mod recalculation;

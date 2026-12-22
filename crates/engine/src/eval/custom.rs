@@ -334,6 +334,7 @@ fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[Stri
         Ast::Func(_, arguments, _) => any(arguments),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => deeper(left) || deeper(right),
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => deeper(inner),
+        Ast::Chain(chain, _) => chain.operands().any(deeper),
         Ast::LetSlot { expression, .. } => deeper(expression),
         Ast::DefinedName(id, _) => names.read(*id).formula().is_some_and(deeper),
         Ast::Num(_)
