@@ -5,11 +5,12 @@
 //! Each one adds its share of a coupon, and the price discounts the cash
 //! flows from the settlement date, as on the Microsoft Support pages.
 
-use super::day_count::{days_360_us, period_months, Basis, Coupons, Date};
+use super::coupons::{period_months, Coupons};
 use super::{
-    basis_arg, date_arg, ensure, frequency_arg, number_arg, require_arity, solve, FuncAccumulator,
-    FACE_VALUE,
+    basis_arg, date_arg, ensure, frequency_arg, growth, number_arg, require_arity, solve,
+    FuncAccumulator, FACE_VALUE,
 };
+use crate::eval::day_count::{days_360_us, Basis, Date};
 use crate::types::FormulaResult;
 
 /// The odd first period bond of ODDFPRICE and ODDFYIELD.
@@ -47,7 +48,11 @@ pub(super) fn first_period(values: &FuncAccumulator, is_yield: bool) -> FormulaR
             && bond.settlement > bond.issue,
     )?;
     ensure(bond.rate >= 0.0 && if is_yield { quote > 0.0 } else { quote >= 0.0 })?;
+    ensure(bond.redemption > 0.0)?;
     ensure(bond.is_on_maturity_schedule())?;
+    ensure(
+        !Coupons::find(bond.issue, bond.first_coupon, bond.frequency).starts_before_excel_dates(),
+    )?;
 
     if !is_yield {
         return Ok(bond.price(quote));
@@ -105,12 +110,12 @@ impl FirstPeriodBond {
         let first_share = self.days(self.settlement, self.first_coupon) / period_days;
         let odd_share = self.days(self.issue, self.first_coupon) / period_days;
         let accrued_share = self.days(self.issue, self.settlement) / period_days;
-        let mut value = self.redemption / base.powf(coupons - 1.0 + first_share);
+        let mut value = self.redemption / growth(base, coupons - 1.0 + first_share);
 
-        value += coupon * odd_share / base.powf(first_share);
+        value += coupon * odd_share / growth(base, first_share);
 
         for index in 2..=coupons as u64 {
-            value += coupon / base.powf(index as f64 - 1.0 + first_share);
+            value += coupon / growth(base, index as f64 - 1.0 + first_share);
         }
 
         value - coupon * accrued_share
@@ -153,12 +158,12 @@ impl FirstPeriodBond {
         let coupons = Coupons::find(self.first_coupon, self.maturity, self.frequency).remaining;
         let coupon = FACE_VALUE * self.rate / self.frequency;
         let base = annual_yield / self.frequency + 1.0;
-        let mut value = self.redemption / base.powf(first_share + whole_periods + coupons);
+        let mut value = self.redemption / growth(base, first_share + whole_periods + coupons);
 
-        value += coupon * odd_share / base.powf(whole_periods + first_share);
+        value += coupon * odd_share / growth(base, whole_periods + first_share);
 
         for index in 1..=coupons as u64 {
-            value += coupon / base.powf(index as f64 + whole_periods + first_share);
+            value += coupon / growth(base, index as f64 + whole_periods + first_share);
         }
 
         value - coupon * accrued_share
@@ -228,8 +233,9 @@ pub(super) fn last_period(values: &FuncAccumulator, is_yield: bool) -> FormulaRe
 
     ensure(bond.maturity > bond.settlement && bond.settlement > bond.last_interest)?;
     ensure(rate >= 0.0 && if is_yield { quote > 0.0 } else { quote >= 0.0 })?;
+    ensure(redemption > 0.0)?;
 
-    let shares = bond.shares();
+    let shares = bond.shares()?;
     let coupon = FACE_VALUE * rate / bond.frequency;
     let at_maturity = shares.period * coupon + redemption;
     let accrued = shares.accrued * coupon;
@@ -257,9 +263,13 @@ impl LastPeriodBond {
         }
     }
 
-    fn shares(&self) -> LastPeriodShares {
-        let quasi_periods =
-            Coupons::find(self.last_interest, self.maturity, self.frequency).remaining as u64;
+    /// `#NUM!` when a period starts before serial 0 or ends after the year
+    /// 9999 (verified in Excel 16.0.20625).
+    fn shares(&self) -> FormulaResult<LastPeriodShares> {
+        let coupons = Coupons::find(self.last_interest, self.maturity, self.frequency);
+        ensure(!coupons.starts_before_excel_dates())?;
+
+        let quasi_periods = coupons.remaining as u64;
         let months = period_months(self.frequency);
         let mut earlier = self.last_interest;
         let mut shares = LastPeriodShares {
@@ -291,6 +301,8 @@ impl LastPeriodBond {
             earlier = later;
         }
 
-        shares
+        ensure(!earlier.is_after_excel_dates())?;
+
+        Ok(shares)
     }
 }

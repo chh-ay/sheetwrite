@@ -2,7 +2,7 @@
 //! without touching the directories again.
 
 use super::paged::{all_bits, bit, DirtyView};
-use super::{dense_resolved, dense_source, RawCells, StyledCell};
+use super::{dense_resolved, dense_source, CellStorage, RawCells, StyledCell};
 use crate::derived::{decode_cell, ABSENT_TAG};
 use crate::types::KIND_EMPTY;
 
@@ -31,7 +31,43 @@ pub(crate) struct CellRun<'a> {
     pub(super) calculated: &'a [u64],
 }
 
+impl CellStorage {
+    pub(crate) fn holds_value(&self, row: usize, column: usize) -> bool {
+        self.contains_cell(row, column) && self.kind_at(self.index(row, column)) != KIND_EMPTY
+    }
+
+    /// The rows from `first_row` on whose cell in `column` holds a value,
+    /// ascending. Pages without any are skipped whole.
+    pub(crate) fn filled_rows(
+        &self,
+        column: usize,
+        first_row: usize,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let base = column * self.row_count();
+        let end = if column < self.n_cols() {
+            base + self.row_count()
+        } else {
+            base
+        };
+        let run_from = move |start: usize| (start < end).then(|| self.tile_run(start, end));
+
+        std::iter::successors(run_from(base + first_row), move |run| run_from(run.end))
+            .filter(|run| !run.is_blank())
+            .flat_map(|run| (run.start..run.end).map(move |index| (index, run.resolved(index).0)))
+            .filter(|&(_, kind)| kind != KIND_EMPTY)
+            .map(move |(index, _)| index - base)
+    }
+}
+
 impl CellRun<'_> {
+    /// Whether the run's blocks show that it holds nothing, without a look at its cells.
+    const fn is_blank(&self) -> bool {
+        !self.is_dense
+            && self.kinds.is_empty()
+            && self.dirty.is_none()
+            && self.calculated.is_empty()
+    }
+
     #[inline]
     fn dirty_cell(&self, index: usize) -> Option<StyledCell> {
         let cell = self.dirty?.get(index - self.dirty_base)?;

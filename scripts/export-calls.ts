@@ -216,6 +216,8 @@ function argument_for(
     case "Uint8Array":
       if (name === "bytes") return saved_bytes(random, store);
       return Uint8Array.from(list(random, () => random.between(0, 9)));
+    case "CellStore":
+      return store;
     case "RangeSnapshot":
       return store.captureRange?.(sheets[0], 0, 0, random.between(1, 9), random.between(1, 4));
     default:
