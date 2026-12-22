@@ -1247,6 +1247,7 @@ interface DataModel
 interface DataSource
   export interface DataSource {
     readonly capabilities: DataSourceCapabilities;
+    readonly retry?: boolean;
     getRows(request: DataSourceRequest): Promise<DataSourcePage>;
   }
 
@@ -1261,6 +1262,13 @@ interface DataSourceColumnBand
     start: number;
     end: number;
     keys: readonly string[];
+  }
+
+interface DataSourceErrorEvent
+  export interface DataSourceErrorEvent {
+    request: Omit<DataSourceRequest, "signal">;
+    error: SheetwriteError;
+    retryInMs: number | null;
   }
 
 interface DataSourcePage
@@ -2281,10 +2289,7 @@ interface GridEvents
       requested: "worker";
       error: SheetwriteError
     };
-    "datasource-error": {
-      request: Omit<DataSourceRequest, "signal">;
-      error: SheetwriteError;
-    };
+    "datasource-error": DataSourceErrorEvent;
     "loading-change": {
       sheet: SheetId;
       waiting: boolean

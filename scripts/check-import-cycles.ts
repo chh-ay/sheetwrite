@@ -486,6 +486,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "DataSource",
       "DataSourceCapabilities",
       "DataSourceColumnBand",
+      "DataSourceErrorEvent",
       "DataSourcePage",
       "DataSourceRequest",
       "DataSourceStorageOptions",
