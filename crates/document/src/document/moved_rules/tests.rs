@@ -10,7 +10,9 @@ use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::from_json;
 
 /// Sheet, areas and formula of a rule.
@@ -480,11 +482,11 @@ fn rule(object_type: ObjectType, number: usize, (_, at, formula): Rule) -> Docum
     if object_type == ObjectType::ValidationRule {
         let mut read: crate::ValidationRule = from_json(&json).unwrap();
         read.areas = areas(at);
-        DocumentObject::ValidationRule(Box::new(read))
+        OnDemandObject::ValidationRule(Box::new(read)).into()
     } else {
         let mut read: crate::ConditionalFormat = from_json(&json).unwrap();
         read.areas = areas(at);
-        DocumentObject::ConditionalFormat(Box::new(read))
+        OnDemandObject::ConditionalFormat(Box::new(read)).into()
     }
 }
 
@@ -635,7 +637,7 @@ fn a_piece_gets_the_lowest_free_id_and_keeps_the_priority() {
     let formats: Vec<_> = objects(&document)
         .into_iter()
         .map(|(_, object)| {
-            let DocumentObject::ConditionalFormat(format) = object else {
+            let Some(OnDemandObject::ConditionalFormat(format)) = object.on_demand() else {
                 panic!("{object:?}");
             };
 
@@ -689,7 +691,7 @@ fn a_thousand_edits_leave_few_rules() {
     }
 
     let own_row = objects(&document).into_iter().filter(|(_, object)| {
-        matches!(object, DocumentObject::ConditionalFormat(format) if format.priority.get() == 2)
+        matches!(object.on_demand(), Some(OnDemandObject::ConditionalFormat(format)) if format.priority.get() == 2)
     });
     assert_eq!(own_row.count(), 1);
     assert!(most < 60, "{most} rules");

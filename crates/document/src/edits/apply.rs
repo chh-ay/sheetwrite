@@ -4,7 +4,7 @@ use crate::edits::problems::no_room_problem;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::record::{checked_list, choice, record};
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 
 choice! {
     /// What to do about a cell that a permission or a validation rule refuses.
@@ -17,7 +17,7 @@ choice! {
 }
 
 checked_list! {
-    Permissions of ShortText, up to 1_000
+    Permissions of KeptText, up to 1_000
 }
 
 record! {
@@ -40,7 +40,7 @@ impl Default for EditOptions {
 }
 
 impl Permissions {
-    pub(super) fn contains(&self, needed: &ShortText) -> bool {
+    pub(super) fn contains(&self, needed: &KeptText) -> bool {
         self.0.contains(needed)
     }
 }

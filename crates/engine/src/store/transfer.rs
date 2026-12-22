@@ -229,6 +229,20 @@ impl CellStore {
         Ok(())
     }
 
+    fn read_objects(&mut self, objects: &str) -> Result<(), String> {
+        let mut sheets: Vec<_> = self.sheet_ids.iter().collect();
+        sheets.sort_unstable_by_key(|(_, sheet)| sheet.raw());
+
+        let all_named = sheets
+            .into_iter()
+            .all(|(id, &sheet)| self.objects.name_sheet(sheet, id, &self.sheet_names[sheet]));
+        if all_named && self.objects.read_transfer(objects) {
+            Ok(())
+        } else {
+            Err("invalid transferred objects".into())
+        }
+    }
+
     /// Takes no seed: the bytes hold the state of the store's random numbers.
     pub fn read_memory_state(
         clock: ChosenClock,
@@ -249,6 +263,7 @@ impl CellStore {
         store.read_tab_order(&mut input)?;
         store.sheet_lookup = read_names(&mut input, sheets)?;
         store.sheet_ids = read_names(&mut input, sheets)?;
+        store.read_objects(&input.text()?)?;
         store.read_defined_names(&mut input)?;
         store.read_tables(&mut input)?;
 
@@ -390,6 +405,7 @@ impl CellStore {
             sheet_order: _, // `tab_order` below
             sheet_lookup,
             sheet_ids,
+            objects,
             strings,
             formula_slots: _, // as `sheets`
             graph,
@@ -438,6 +454,7 @@ impl CellStore {
 
         write_names(&mut out, sheet_lookup);
         write_names(&mut out, sheet_ids);
+        out.text(&objects.as_transfer());
         self.write_defined_names(&mut out);
         self.write_tables(&mut out);
 
