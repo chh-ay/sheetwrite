@@ -114,6 +114,8 @@ When the grid has focus and is not editing, the keys follow Excel's defaults. Th
 | Ctrl/Cmd + Space / Shift + Space | Select the active cell's column / row. |
 | Ctrl/Cmd + A | Select the current region around the active cell; press again for the whole sheet. |
 | F2 | Edit the active cell, with the caret at the end. |
+| Shift + F3 | Open [Insert Function](/docs/features/grid/editing-and-clipboard/#insert-function), also during an edit. |
+| Ctrl + Shift + U | Expand the formula bar to several lines, or make it one line again. |
 | Alt + Down | Open the filter dropdown of an AutoFilter header cell, the list of a cell with a list validation rule, or else [Pick From Drop-down List](/docs/features/grid/editing-and-clipboard/#pick-from-drop-down-list). |
 | Delete | Clear the values of the selected cells. Their formats stay, as in Excel. |
 | Backspace | Clear the active cell and start editing it; Escape restores it. |
@@ -233,7 +235,7 @@ console.log(grid.getSelectedRows()); // [2, 5]
 | `false` | Turn off all built-in keys. Your code handles every key. |
 | `(e, grid) => boolean` | Intercept each keydown before the defaults. Return `true` to consume the key, or `false` to let the built-in handler continue. |
 
-The actions you can rebind are `copy`, `cut`, `paste`, `pasteValues`, `pasteSpecial` (Ctrl/Cmd + Alt + V, and Ctrl + Cmd + V on a Mac), `undo`, `redo`, `find`, `replace`, `clearContents`, `editNote`, `bold` (Ctrl/Cmd + B or 2), `italic` (Ctrl/Cmd + I or 3), `underline` (Ctrl/Cmd + U or 4), `strikethrough` (Ctrl/Cmd + 5), `insertDate` (Ctrl/Cmd + ;), `insertTime` (Ctrl/Cmd + Shift + ;), `selectAll` (Ctrl/Cmd + A), `fillDown` (Ctrl/Cmd + D), `fillRight` (Ctrl/Cmd + R), `toggleFilter` (Ctrl/Cmd + Shift + L), `formatCells` (Ctrl/Cmd + 1), `formatGeneral`, `formatNumber`, `formatTime`, `formatDate`, `formatCurrency`, `formatPercent` and `formatScientific` (Ctrl/Cmd + Shift + ~, 1 to 6), `hideRows` and `unhideRows` (Ctrl/Cmd + 9, with Shift), `hideColumns` and `unhideColumns` (Ctrl/Cmd + 0, with Shift), `insertCells` (Ctrl/Cmd + Shift + = or Ctrl/Cmd and the keypad +), `deleteCells` (Ctrl/Cmd + -), `nextSheet` (Ctrl + Page Down, or with Alt), `previousSheet` (Ctrl + Page Up, or with Alt) and `insertSheet` (Shift + F11). See [KeyboardOptions](/docs/api/core/keyboard-options/) and [KeyShortcut](/docs/api/core/key-shortcut/).
+The actions you can rebind are `copy`, `cut`, `paste`, `pasteValues`, `pasteSpecial` (Ctrl/Cmd + Alt + V, and Ctrl + Cmd + V on a Mac), `undo`, `redo`, `find`, `replace`, `clearContents`, `editNote`, `insertFunction` (Shift + F3), `bold` (Ctrl/Cmd + B or 2), `italic` (Ctrl/Cmd + I or 3), `underline` (Ctrl/Cmd + U or 4), `strikethrough` (Ctrl/Cmd + 5), `insertDate` (Ctrl/Cmd + ;), `insertTime` (Ctrl/Cmd + Shift + ;), `selectAll` (Ctrl/Cmd + A), `fillDown` (Ctrl/Cmd + D), `fillRight` (Ctrl/Cmd + R), `toggleFilter` (Ctrl/Cmd + Shift + L), `formatCells` (Ctrl/Cmd + 1), `formatGeneral`, `formatNumber`, `formatTime`, `formatDate`, `formatCurrency`, `formatPercent` and `formatScientific` (Ctrl/Cmd + Shift + ~, 1 to 6), `hideRows` and `unhideRows` (Ctrl/Cmd + 9, with Shift), `hideColumns` and `unhideColumns` (Ctrl/Cmd + 0, with Shift), `insertCells` (Ctrl/Cmd + Shift + = or Ctrl/Cmd and the keypad +), `deleteCells` (Ctrl/Cmd + -), `nextSheet` (Ctrl + Page Down, or with Alt), `previousSheet` (Ctrl + Page Up, or with Alt) and `insertSheet` (Shift + F11). See [KeyboardOptions](/docs/api/core/keyboard-options/) and [KeyShortcut](/docs/api/core/key-shortcut/).
 
 ## Edge cases and limits
 

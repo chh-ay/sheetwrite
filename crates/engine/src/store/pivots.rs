@@ -72,7 +72,7 @@ const INVALID_SOURCE_PADDING: usize = 4;
 
 /// Numbers per pivot in a `pivotStatus` record; twin of
 /// `PIVOT_STATUS_STRIDE` in `packages/core/src/store/pivot-status.ts`.
-pub(super) const STATUS_STRIDE: usize = 8;
+pub(super) const STATUS_STRIDE: usize = 9;
 
 const FILTER_NULL: u32 = 0;
 const FILTER_NUMBER: u32 = 1;
@@ -579,7 +579,7 @@ impl CellStore {
                                 .source_kind_at(data.cells.index(row as usize, column as usize))
                                 != KIND_EMPTY);
                     let size = u32::from(!user_anchor);
-                    [error.slot() as u32 + 1, row, column, size, size, 0, 0, 0]
+                    [error.slot() as u32 + 1, row, column, size, size, 0, 0, 0, 0]
                 }
                 (None, Some(layout)) => [
                     0,
@@ -590,8 +590,9 @@ impl CellStore {
                     layout.header_rows as u32,
                     layout.label_cols as u32,
                     layout.page_rows as u32,
+                    layout.report_columns() as u32,
                 ],
-                (None, None) => [0, row, column, 0, 0, 0, 0, 0],
+                (None, None) => [0, row, column, 0, 0, 0, 0, 0, 0],
             };
             status.extend(record);
         }
@@ -639,6 +640,7 @@ impl CellStore {
             layout.header_rows,
             layout.label_cols,
             layout.page_rows,
+            layout.report_columns(),
         ]
         .map(|count| u32::try_from(count).unwrap_or(u32::MAX));
         let mut cells: Vec<Value> = (0..layout.rows * layout.columns)
@@ -796,7 +798,7 @@ pub struct PivotOutput {
     kinds: Vec<u8>,
     numbers: Vec<f64>,
     texts: Vec<String>,
-    layout: [u32; 5],
+    layout: [u32; 6],
 }
 
 /// A summary: the lists hold one entry per output cell.

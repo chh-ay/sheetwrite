@@ -1,19 +1,19 @@
-use std::collections::BTreeSet;
-
 use super::ModelName;
 use crate::column_id::ColumnId;
 use crate::ids::ObjectId;
-use crate::moved_cells::FollowsCells;
+use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::{checked_list, record};
+use crate::repeats::first_repeat;
+use crate::tabs::Tabs;
 
 const LEVEL_COUNT_MAX: usize = 64;
 
 checked_list! {
     /// Outermost first, each column once.
     HierarchyLevels of ColumnId, up to LEVEL_COUNT_MAX, if |levels: &[ColumnId]| {
-        let different: BTreeSet<_> = levels.iter().collect();
+        let repeat = first_repeat(levels.len(), &|one, other| levels[one].cmp(&levels[other]));
 
-        !levels.is_empty() && different.len() == levels.len()
+        !levels.is_empty() && repeat.is_none()
     }
 }
 
@@ -28,4 +28,8 @@ record! {
     }
 }
 
-impl FollowsCells for Hierarchy {}
+impl FollowsCells for Hierarchy {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+}
