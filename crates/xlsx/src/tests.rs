@@ -141,6 +141,12 @@ fn tokens(input: impl Input) -> Result<String> {
     }
 }
 
+/// Writes the workbook again without a change.
+fn write_again(file: &[u8]) -> Result<Vec<u8>> {
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    workbook.write_changed(&[], |text, _from, _to| text.to_owned(), Vec::new())
+}
+
 #[test]
 fn reads_every_workbook_in_the_repository() {
     let mut read_count = 0;
@@ -172,6 +178,8 @@ fn reads_every_workbook_in_the_repository() {
                 );
             }
 
+            let written = write_again(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(written == file, "{name} stays byte for byte the same");
             read_count += 1;
         }
     }

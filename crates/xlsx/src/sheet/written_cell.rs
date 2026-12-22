@@ -30,6 +30,13 @@ pub struct WrittenCell<'a> {
 }
 
 /// The texts are spelled as in a file, without `=`.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the writer of whole workbooks needs the other kinds"
+    )
+)]
 #[derive(Debug, Clone, Copy)]
 pub enum WrittenFormula<'a> {
     Normal(&'a str),
@@ -130,7 +137,7 @@ const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
     }
 }
 
-fn write_formula(
+pub(super) fn write_formula(
     xml: &mut String,
     prefix: &str,
     formula: &WrittenFormula<'_>,

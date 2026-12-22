@@ -29,6 +29,8 @@ pub enum ErrorKind {
     Xml(XmlFault),
     Package(PackageFault),
     Sheet(SheetFault),
+    /// The file is fine, but the change can't be made in it.
+    Change(ChangeFault),
     TooLarge(Excess),
 }
 
@@ -84,6 +86,16 @@ pub enum SheetFault {
     Name,
     Table,
     Link,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeFault {
+    /// An array formula or a spill fills the cell.
+    InsideArray,
+    /// A chart sheet, or a sheet whose XML lists no cells.
+    NoPlaceForCells,
+    /// The workbook has a digital signature, which any change breaks.
+    Signed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +171,7 @@ impl ErrorKind {
             Self::Xml(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Package(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Sheet(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
+            Self::Change(fault) => fault.description(),
             Self::TooLarge(excess) => match excess.limit {
                 Limit::InflatedBytes => (
                     "The file is too large once it is unpacked",
@@ -238,6 +251,25 @@ impl PackageFault {
     }
 }
 
+impl ChangeFault {
+    const fn description(self) -> (&'static str, ProblemCode) {
+        match self {
+            Self::InsideArray => (
+                "A formula in another cell fills this one, so it can't change alone",
+                ProblemCode::SplitsSpill,
+            ),
+            Self::NoPlaceForCells => (
+                "This sheet has no cells, such as a chart sheet",
+                ProblemCode::EditNotSupported,
+            ),
+            Self::Signed => (
+                "The workbook has a digital signature, which a change would break",
+                ProblemCode::EditNotSupported,
+            ),
+        }
+    }
+}
+
 impl SheetFault {
     const fn description(self) -> &'static str {
         match self {
@@ -247,7 +279,7 @@ impl SheetFault {
             Self::SheetName => "A sheet has a name that Excel refuses or that another sheet has",
             Self::NoVisibleSheet => "A workbook needs a sheet that isn't hidden",
             Self::Address => "A row or cell has an impossible address",
-            Self::RowOrder => "The rows are not in order",
+            Self::RowOrder => "The rows, or the cells of a row, are not in order",
             Self::Value => "A cell's number can't be read",
             Self::SharedString => "A cell refers to a text that doesn't exist",
             Self::LongText => "A cell has a text of more than 32,767 characters, Excel's limit",
@@ -271,8 +303,11 @@ impl fmt::Display for Error {
             ErrorKind::TooLarge(Excess { max, actual, .. }) => {
                 write!(formatter, " ({actual}, with a limit of {max})")?;
             }
-            ErrorKind::Zip(_) | ErrorKind::Xml(_) | ErrorKind::Package(_) | ErrorKind::Sheet(_) => {
-            }
+            ErrorKind::Zip(_)
+            | ErrorKind::Xml(_)
+            | ErrorKind::Package(_)
+            | ErrorKind::Sheet(_)
+            | ErrorKind::Change(_) => {}
         }
 
         if let Some(subject) = &self.0.subject {
@@ -324,6 +359,12 @@ impl From<XmlFault> for Error {
 impl From<PackageFault> for Error {
     fn from(fault: PackageFault) -> Self {
         ErrorKind::Package(fault).into()
+    }
+}
+
+impl From<ChangeFault> for Error {
+    fn from(fault: ChangeFault) -> Self {
+        ErrorKind::Change(fault).into()
     }
 }
 

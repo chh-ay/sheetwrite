@@ -1,16 +1,20 @@
-//! The `sheetwrite` program: it looks into Excel workbooks and recalculates them, without Excel and
-//! without a browser. Each command reads the file, asks the engine where it has to, and gives a
-//! report as text or JSON. Nothing here writes a workbook or decides what a formula means.
+//! The `sheetwrite` program: it looks into Excel workbooks, recalculates and edits them, without
+//! Excel and without a browser. Each command reads the file, asks the engine where it has to, and
+//! gives a report as text or JSON. Nothing here decides what a formula means or how a file spells
+//! a cell.
 
 mod arguments;
 mod calculation;
 mod cell_content;
+mod edit;
+mod edited_workbook;
 mod formula_text;
 mod formula_tokens;
 mod inspect;
 mod moment;
 mod recalculate;
 mod report;
+mod saved_workbook;
 mod sheet_size;
 mod uncalculable;
 mod validate;
@@ -41,6 +45,7 @@ pub fn run(
         Command::Inspect(asked) => inspect::run(asked),
         Command::Validate(asked) => validate::run(asked),
         Command::Recalc(asked) => recalculate::run(asked),
+        Command::Edit(asked) => edit::run(asked),
     };
 
     let written = match result {
@@ -76,11 +81,27 @@ fn write_outcome(
     if is_json {
         outcome.report.write_json(output)?;
     } else {
-        outcome.report.write_text(output)?;
+        let mut text = Vec::new();
+        outcome.report.write_text(&mut text)?;
+        output.write_all(without_controls(&text).as_bytes())?;
     }
 
     output.flush()?;
     Ok(outcome.status)
+}
+
+/// A workbook may hold characters that a terminal takes for commands. They are shown as `\u{1b}`.
+fn without_controls(text: &[u8]) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for character in String::from_utf8_lossy(text).chars() {
+        if character.is_control() && !matches!(character, '\n' | '\t') {
+            shown.extend(character.escape_unicode());
+        } else {
+            shown.push(character);
+        }
+    }
+
+    shown
 }
 
 fn write_failure(
@@ -93,7 +114,9 @@ fn write_failure(
         failure.write_json(output)?;
         output.flush()?;
     } else {
-        failure.write_text(messages)?;
+        let mut text = Vec::new();
+        failure.write_text(&mut text)?;
+        messages.write_all(without_controls(&text).as_bytes())?;
     }
 
     Ok(failure.status)
