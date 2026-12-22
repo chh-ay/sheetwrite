@@ -61,6 +61,8 @@ interface UndoEntry {
   shortened?: boolean;
   /** A peer moved the same lines or took cells that the step moved apart, so nothing can apply it. */
   given_up?: boolean;
+  /** A peer edited the document since `undo` and `redo` were read from it. */
+  others_wrote?: boolean;
 }
 
 /** An entry undo or redo applies: the parts to apply and the step's name. */
@@ -70,6 +72,8 @@ export interface HistoryStep {
   readonly shortened: boolean;
   /** Nothing can apply the step any more, nor the ones behind it, which are gone. */
   readonly givenUp?: boolean;
+  /** A peer edited since: see {@link UndoManager.replaceOpposite}. */
+  readonly othersWrote?: boolean | undefined;
 }
 
 /** Excel's undo-list names for the commits that say what they did. */
@@ -515,13 +519,45 @@ export class UndoManager {
     if (entry.given_up) return given_up_step(entry);
 
     this.redo_stack.push(entry);
-    return { action: entry.undo, name: entry.name, shortened: entry.shortened === true };
+    return {
+      action: entry.undo,
+      name: entry.name,
+      shortened: entry.shortened === true,
+      othersWrote: entry.others_wrote,
+    };
   }
 
   /** Restore the most recently moved undo entry after its transaction was rejected. */
   restoreUndo(): void {
     const entry = this.redo_stack.pop();
     if (entry) this.push_undo(entry);
+  }
+
+  /** Someone else's edit applied. */
+  othersWrote(): void {
+    for (const entry of [...this.undo_stack, ...this.redo_stack]) entry.others_wrote = true;
+  }
+
+  /**
+   * Replaces what brings the step back that undo or redo just applied, so that
+   * the two always lead back to the same document: the step may have replaced
+   * or deleted what others wrote since.
+   */
+  replaceOpposite(direction: "undo" | "redo", opposite: HistoryAction): void {
+    if (direction === "undo") {
+      const entry = this.redo_stack.at(-1);
+      if (entry) {
+        entry.redo = materializeHistoryAction(opposite);
+        delete entry.others_wrote;
+      }
+      dispose_parts(opposite);
+      return;
+    }
+
+    const entry = this.pop_undo();
+    if (!entry) return;
+    dispose_entry(entry);
+    this.push_undo({ ...entry, undo: opposite, others_wrote: false });
   }
 
   /** Whether the step taken last from the undo stack put cells in other places. */
@@ -559,6 +595,7 @@ export class UndoManager {
       action: entry.redo.length > 0 ? [{ kind: "patches", patches: entry.redo }] : [],
       name: entry.name,
       shortened: entry.shortened === true,
+      othersWrote: entry.others_wrote,
     };
   }
 
@@ -730,10 +767,14 @@ function moves_cells(operation: DocumentOp): boolean {
   );
 }
 
-function dispose_entry(entry: UndoEntry): void {
-  for (const part of entry.undo) {
+function dispose_parts(action: HistoryAction): void {
+  for (const part of action) {
     if (part.kind === "rangeSnapshot") part.dispose();
   }
+}
+
+function dispose_entry(entry: UndoEntry): void {
+  dispose_parts(entry.undo);
 }
 
 /** For the half of a step that applies to the sheet as it is now. */

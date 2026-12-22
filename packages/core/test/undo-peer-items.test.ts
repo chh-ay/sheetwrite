@@ -203,3 +203,42 @@ test("undo keeps a name that a peer defined again", () => {
   expect(document.total()).toBe(2);
   document.close();
 });
+
+/** My edit, what someone else writes afterwards, and what my undo replaces or deletes of it. */
+test.each<[string, DocumentOp, readonly DocumentOp[]]>([
+  [
+    "a cell, note and row height in rows that I inserted",
+    { op: "addRows", sheet: SHEET, at: 3, count: 2 },
+    [formula(3, "=7"), note(4, "theirs"), height(3, 44)],
+  ],
+  ["the cell that I typed in", formula(5, "=1"), [formula(5, "=7")]],
+  [
+    "a cell in the column that I inserted",
+    {
+      op: "addColumns",
+      sheet: SHEET,
+      at: 0,
+      columns: [{ key: "new", header: "new", width: 80, type: "general" }],
+    },
+    [formula(5, "=7")],
+  ],
+])("undo and redo lead back to what someone else wrote: %s", (_name, mine, theirs) => {
+  const document = open_document();
+  const state = () => [
+    document.notes(),
+    document.heights(),
+    ...Array.from({ length: 14 }, (_, row) => document.formula(row)),
+  ];
+  document.commit(mine);
+  for (const operation of theirs) document.peer(operation);
+  const before = state();
+  expect(before).toContain("=7");
+
+  for (const _round of [1, 2]) {
+    document.undo();
+    expect(state()).not.toEqual(before);
+    document.redo();
+    expect(state()).toEqual(before);
+  }
+  document.close();
+});

@@ -122,7 +122,8 @@ export interface DocumentControllerOptions {
 
 export class DocumentController {
   private readonly history = new UndoManager();
-  private applying_history: "undo" | "redo" | null = null;
+  /** The undo or redo that applies now. */
+  private applying_history: (HistoryStep & { readonly direction: "undo" | "redo" }) | null = null;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
 
   constructor(private readonly options: DocumentControllerOptions) {
@@ -273,17 +274,25 @@ export class DocumentController {
     const reservation = admission?.reservation;
 
     if (this.applying_history) {
+      // After others wrote, only what this step replaces now leads back to the same document.
+      const replaced = this.applying_history.othersWrote ? this.inverses("undo") : undefined;
       let outcome: ApplyTransactionResult;
 
       try {
-        outcome = this.store_apply(patches, reason, admitted_patches);
+        outcome = this.store_apply(patches, reason, admitted_patches, replaced);
       } catch (error) {
         reservation?.cancel();
+        replaced?.dispose();
         throw error;
       }
 
       reservation?.finish(outcome);
       if (outcome.status === "rejected") this.options.onMutationRejected(outcome.issues);
+
+      const opposite = outcome.status === "applied" && replaced?.take(outcome.transaction.patches);
+      if (!opposite) replaced?.dispose();
+      else if (opposite.unread.length > 0) disposeParts(opposite.action);
+      else this.history.replaceOpposite(this.applying_history.direction, opposite.action);
 
       return outcome;
     }
@@ -379,7 +388,9 @@ export class DocumentController {
   /** Says that the steps before a too large undo go with it (see `UndoManager.giveUpUndone`). */
   private with_undo_note(issue: MutationIssue): MutationIssue {
     const goes_with_older =
-      this.applying_history === "undo" && is_too_large(issue) && this.history.undoneMovesCells;
+      this.applying_history?.direction === "undo" &&
+      is_too_large(issue) &&
+      this.history.undoneMovesCells;
     if (!goes_with_older) return issue;
 
     const note = "This change and the ones before it can no longer be undone.";
@@ -1378,6 +1389,7 @@ export class DocumentController {
     }
 
     keep_items();
+    moves.push(() => this.history.othersWrote());
     return moves;
   }
 
@@ -1385,7 +1397,7 @@ export class DocumentController {
     step: HistoryStep,
     reason: "undo" | "redo",
   ): ApplyTransactionResult | null {
-    this.applying_history = reason;
+    this.applying_history = { ...step, direction: reason };
     let outcome: ApplyTransactionResult;
     const preparation = new TransactionPreparation();
     try {
