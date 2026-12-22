@@ -293,9 +293,9 @@ fn groups_by_thousands(text: &str, conventions: &Conventions) -> bool {
         return true;
     };
     let digits = |group: &str| group.bytes().take_while(u8::is_ascii_digit).count();
-    let first = first.trim_start_matches(|sign: char| !sign.is_ascii_digit());
-    (1..=3).contains(&digits(first))
-        && !first.starts_with('0')
+    let leading = first.trim_start_matches(|sign: char| !sign.is_ascii_digit());
+    (1..=3).contains(&digits(leading))
+        && !leading.starts_with('0')
         && others.split(',').all(|group| digits(group) == 3)
 }
 
