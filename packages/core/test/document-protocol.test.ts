@@ -492,14 +492,15 @@ describe("workbook document protocol", () => {
     );
   });
 
-  it("leaves out each merge that overlaps an earlier one, and names it", () => {
+  it("leaves out each merge that overlaps an earlier one that stays, and names it", () => {
     const merge = (r0: number, r1: number) => ({ r0, c0: 0, r1, c1: 1 });
-    const merges = [merge(4, 6), merge(0, 1), merge(6, 8), merge(1, 2), merge(9, 9)];
+    // The last one overlaps only A7:B9, which is left out itself.
+    const merges = [merge(4, 6), merge(0, 1), merge(6, 8), merge(1, 2), merge(8, 9)];
 
     const result = validateWorkbookSnapshot(merge_snapshot(merges, 10, 3));
 
     if (!result.ok) throw new Error(JSON.stringify(result.errors));
-    expect(result.value.sheets[0]!.merges).toEqual([merge(4, 6), merge(0, 1), merge(9, 9)]);
+    expect(result.value.sheets[0]!.merges).toEqual([merge(4, 6), merge(0, 1), merge(8, 9)]);
     expect(result.repairs).toEqual([
       {
         path: "sheets[0].merges[2]",

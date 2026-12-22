@@ -58,6 +58,7 @@ import {
   MAX_HYPERLINKS_PER_SHEET,
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
+import { mergesToLeaveOut } from "./merge-repair.js";
 import { formulaNameKey } from "./name-key.js";
 import { upgradeOldSnapshot } from "./old-saves.js";
 import { patchSheetId } from "./operation-facts.js";
@@ -3689,15 +3690,14 @@ function validate_json_safe_snapshot(
       merges.push(merge);
     }
 
-    // Moving rows or columns could save this until 0.8.1.
-    const is_overlapping = overlappingMergeIndices(merges);
+    const is_left_out = mergesToLeaveOut(merges, overlappingMergeIndices(merges));
     for (const [index, { r0, c0, r1, c1 }] of merges.entries()) {
-      if (!is_overlapping[index]) continue;
+      if (!is_left_out[index]) continue;
       const cells = rangeA1({ row: r0, col: c0 }, { row: r1, col: c1 });
       const problem = `The merge ${cells} overlaps an earlier one and is left out`;
       invalid(repairs, `${path}.merges[${index}]`, problem, "overlapping-merge");
     }
-    const kept_merges = merges.filter((_merge, index) => !is_overlapping[index]);
+    const kept_merges = merges.filter((_merge, index) => !is_left_out[index]);
 
     // Only a sheet with a duplicate address pays for the Set that names each
     // duplicate in cell order.
