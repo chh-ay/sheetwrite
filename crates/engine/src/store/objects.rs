@@ -7,9 +7,9 @@ use crate::formula_rewrite::shift_from;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
-    refusal_answer, to_json, ChangeError, Document, DocumentObject, DocumentRefusal, MovedCells,
-    MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, OnDemandCode, RecordError, RowOrder,
-    SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
+    refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentObject, DocumentRefusal,
+    MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, OnDemandCode, RecordError,
+    RowOrder, SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -90,6 +90,15 @@ impl CellStore {
     pub fn sheet_objects(&self, sheet: u32, object_type: &str) -> Option<String> {
         let sheet_id = self.objects.sheet_id(SheetHandle::from_raw(sheet))?;
         objects_answer(&self.objects.document, Some(sheet_id), object_type)
+    }
+
+    /// Where the objects of a list are after an edit that only shifted them, four
+    /// numbers each: first row and column, last row and column. `None` when they
+    /// need more than that; [`Self::sheet_objects`] has everything.
+    #[must_use]
+    pub fn sheet_object_areas(&self, sheet: u32, object_type: &str) -> Option<Vec<u32>> {
+        let sheet_id = self.objects.sheet_id(SheetHandle::from_raw(sheet))?;
+        shifted_areas(&self.objects.document, sheet_id, object_type)
     }
 
     /// How many rows and columns of a sheet are frozen. A merge can't be drawn

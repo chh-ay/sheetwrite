@@ -9,8 +9,8 @@ import type { CellStore } from "@sheetwrite/wasm";
 import { cellA1 } from "../a1.js";
 import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
-import type { CellAddress, MergeRange, SheetId } from "../types/coordinates.js";
-import type { DocumentOp, ProtectedRange, Sheet } from "../types/document.js";
+import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
+import type { CellNote, DocumentOp, ProtectedRange, Sheet } from "../types/document.js";
 import {
   linkObject,
   linkOf,
@@ -31,7 +31,12 @@ import type { SheetRegistry } from "./sheet-registry.js";
 type Answer =
   | { readonly refused: { readonly code: string } }
   | {
-      readonly changed: readonly { readonly type: ObjectType; readonly sheetId: SheetId }[];
+      readonly changed: readonly {
+        readonly type: ObjectType;
+        readonly sheetId: SheetId;
+        /** Only the places of the objects are new. */
+        readonly shifted?: true;
+      }[];
       readonly undo: readonly ObjectChange[];
       readonly afterMovingBack?: readonly ObjectChange[];
     };
@@ -72,10 +77,67 @@ function with_id<T extends { id: string }>(list: readonly T[] = [], item: T): T[
 const without_id = <T extends { id: string }>(list: readonly T[] = [], id: string): T[] =>
   list.filter((item) => item.id !== id);
 
+/** The ids of a list of notes or merges, which the list doesn't show. */
+class KnownIds {
+  private by_place: Map<string, string> | undefined;
+
+  /** In the order of the list. */
+  constructor(private readonly ids: string[] = []) {}
+
+  /** By place, such as `B2`. `places` are those of the list, in its order. */
+  at(places: () => string[]): ReadonlyMap<string, string> {
+    this.by_place ??= new Map(places().map((place, position) => [place, this.ids[position]!]));
+
+    return this.by_place;
+  }
+
+  add(place: string, id: string): void {
+    this.ids.push(id);
+    this.by_place?.set(place, id);
+  }
+
+  remove(place: string, position: number): void {
+    this.ids.splice(position, 1);
+    this.by_place?.delete(place);
+  }
+
+  /** The objects are the same ones at other places. */
+  moved(): void {
+    this.by_place = undefined;
+  }
+}
+
+const note_places = (notes: readonly CellNote[] = []) =>
+  notes.map(({ addr }) => cellA1(addr.row, addr.col));
+
+const merge_places = (merges: readonly MergeRange[] = []) => merges.map(mergeArea);
+
+/** The area at a position of the numbers that `sheetObjectAreas` gives. */
+function area_at(areas: Uint32Array, position: number): MergeRange {
+  const start = position * 4;
+
+  return {
+    r0: areas[start]!,
+    c0: areas[start + 1]!,
+    r1: areas[start + 2]!,
+    c1: areas[start + 3]!,
+  };
+}
+
+function range_at(sheet: SheetId, areas: Uint32Array, position: number): Range {
+  const { r0, c0, r1, c1 } = area_at(areas, position);
+
+  return { sheet, start: { row: r0, col: c0 }, end: { row: r1, col: c1 } };
+}
+
 export class SheetObjects {
-  /** By sheet, the id of the note on a cell, such as `B2`, and of the merge of an area. */
-  private readonly notes = new Map<SheetId, Map<string, string>>();
-  private readonly merges = new Map<SheetId, Map<string, string>>();
+  private readonly notes = new Map<SheetId, KnownIds>();
+  private readonly merges = new Map<SheetId, KnownIds>();
+  /**
+   * Of each outdated list, how it was before its objects shifted; null when more
+   * than their places is new.
+   */
+  private readonly outdated = new WeakMap<Sheet, Partial<Record<ObjectType, unknown[] | null>>>();
   private last_id = 0;
 
   /** Makes a list of the engine the list of the sheet. */
@@ -83,11 +145,11 @@ export class SheetObjects {
     readonly [Type in ObjectType]: (sheet: Sheet, objects: readonly ObjectTypes[Type][]) => void;
   } = {
     note: (sheet, notes) => {
-      this.notes.set(sheet.id, new Map(notes.map(({ id, cell }) => [cell, id])));
+      this.notes.set(sheet.id, new KnownIds(notes.map(({ id }) => id)));
       sheet.notes = notes.map((note) => noteOf(sheet.id, note));
     },
     merge: (sheet, merges) => {
-      this.merges.set(sheet.id, new Map(merges.map(({ id, area }) => [area, id])));
+      this.merges.set(sheet.id, new KnownIds(merges.map(({ id }) => id)));
       sheet.merges = merges.map(mergeOf);
     },
     link: (sheet, links) => {
@@ -95,6 +157,40 @@ export class SheetObjects {
     },
     protectedRange: (sheet, ranges) => {
       sheet.protectedRanges = ranges.map((range) => protectedRangeOf(sheet.id, range));
+    },
+  };
+
+  /** Gives the objects of the list new places. */
+  private readonly place: {
+    readonly [Type in ObjectType]: (
+      sheet: Sheet,
+      list: NonNullable<Sheet[(typeof LIST_NAMES)[Type]]>,
+      areas: Uint32Array,
+    ) => void;
+  } = {
+    note: (sheet, notes, areas) => {
+      this.notes.get(sheet.id)?.moved();
+      sheet.notes = notes.map((note, position) => {
+        const { r0: row, c0: col } = area_at(areas, position);
+
+        return { ...note, addr: { sheet: sheet.id, row, col } };
+      });
+    },
+    merge: (sheet, merges, areas) => {
+      this.merges.get(sheet.id)?.moved();
+      sheet.merges = merges.map((_, position) => area_at(areas, position));
+    },
+    link: (sheet, links, areas) => {
+      sheet.hyperlinks = links.map((link, position) => ({
+        ...link,
+        ranges: [range_at(sheet.id, areas, position)],
+      }));
+    },
+    protectedRange: (sheet, ranges, areas) => {
+      sheet.protectedRanges = ranges.map((range, position) => ({
+        ...range,
+        ranges: [range_at(sheet.id, areas, position)],
+      }));
     },
   };
 
@@ -159,9 +255,9 @@ export class SheetObjects {
   setNote(addr: CellAddress, text: string, visible: boolean): boolean {
     const sheet_id = addr.sheet;
     const sheet = this.with_current(sheet_id, "note");
-    const ids = ids_of(this.notes, sheet_id);
+    const known = known_ids(this.notes, sheet_id);
     const cell = cellA1(addr.row, addr.col);
-    const known_id = ids.get(cell);
+    const known_id = known.at(() => note_places(sheet.notes)).get(cell);
     const is_on_cell = (note: { addr: CellAddress }) =>
       note.addr.row === addr.row && note.addr.col === addr.col;
 
@@ -169,7 +265,7 @@ export class SheetObjects {
       if (known_id === undefined) return false;
       if (!this.change([{ type: "note", sheetId: sheet_id, remove: known_id }])) return false;
 
-      ids.delete(cell);
+      known.remove(cell, sheet.notes?.findIndex(is_on_cell) ?? 0);
       sheet.notes = sheet.notes?.filter((note) => !is_on_cell(note));
 
       return true;
@@ -179,11 +275,12 @@ export class SheetObjects {
     if (!this.change([{ type: "note", sheetId: sheet_id, put }])) return false;
 
     const note = noteOf(sheet_id, put);
-    ids.set(cell, put.id);
-    sheet.notes =
-      known_id === undefined
-        ? [...(sheet.notes ?? []), note]
-        : sheet.notes?.map((other) => (is_on_cell(other) ? note : other));
+    if (known_id === undefined) {
+      known.add(cell, put.id);
+      sheet.notes = [...(sheet.notes ?? []), note];
+    } else {
+      sheet.notes = sheet.notes?.map((other) => (is_on_cell(other) ? note : other));
+    }
 
     return true;
   }
@@ -193,7 +290,7 @@ export class SheetObjects {
     const put = { id: this.next_id(), area: mergeArea(merge) };
     if (!this.change([{ type: "merge", sheetId, put }])) return false;
 
-    ids_of(this.merges, sheetId).set(put.area, put.id);
+    known_ids(this.merges, sheetId).add(put.area, put.id);
     sheet.merges = [...(sheet.merges ?? []), mergeOf(put)];
 
     return true;
@@ -202,14 +299,15 @@ export class SheetObjects {
   /** The caller has checked that the sheet has this merge. */
   removeMerge(sheetId: SheetId, merge: MergeRange): boolean {
     const sheet = this.with_current(sheetId, "merge");
-    const ids = ids_of(this.merges, sheetId);
+    const known = known_ids(this.merges, sheetId);
     const area = mergeArea(merge);
-    const id = ids.get(area);
+    const id = known.at(() => merge_places(sheet.merges)).get(area);
     if (id === undefined || !this.change([{ type: "merge", sheetId, remove: id }])) return false;
 
-    ids.delete(area);
     // Merges don't overlap, so only one of them starts there.
-    sheet.merges = sheet.merges?.filter(({ r0, c0 }) => r0 !== merge.r0 || c0 !== merge.c0);
+    const is_it = ({ r0, c0 }: MergeRange) => r0 === merge.r0 && c0 === merge.c0;
+    known.remove(area, sheet.merges?.findIndex(is_it) ?? 0);
+    sheet.merges = sheet.merges?.filter((other) => !is_it(other));
 
     return true;
   }
@@ -263,10 +361,10 @@ export class SheetObjects {
     const moved = JSON.parse(answer) as Answer;
     if ("refused" in moved) return null;
 
-    for (const { type, sheetId: sheet_id } of moved.changed) {
+    for (const { type, sheetId: sheet_id, shifted } of moved.changed) {
       const sheet = this.sheets.find(sheet_id);
       // An edit can remove the sheet itself.
-      if (sheet) this.outdate(sheet, type);
+      if (sheet) this.outdate(sheet, type, shifted === true);
       else this.forget(sheet_id);
     }
 
@@ -293,10 +391,17 @@ export class SheetObjects {
   }
 
   /** The list is read when something first asks for it, so many edits in a row read it once. */
-  private outdate(sheet: Sheet, type: ObjectType): void {
+  private outdate(sheet: Sheet, type: ObjectType, is_shifted: boolean): void {
     const name = LIST_NAMES[type];
-    const shared = { configurable: true, enumerable: true };
+    const outdated = this.outdated.get(sheet) ?? {};
+    const is_outdated = outdated[type] !== undefined;
+    const before = is_outdated ? outdated[type] : sheet[name];
 
+    outdated[type] = (is_shifted && before) || null;
+    if (is_outdated) return;
+
+    this.outdated.set(sheet, outdated);
+    const shared = { configurable: true, enumerable: true };
     Object.defineProperty(sheet, name, {
       ...shared,
       get: () => {
@@ -305,6 +410,7 @@ export class SheetObjects {
         return sheet[name];
       },
       set: (value) => {
+        delete outdated[type];
         Object.defineProperty(sheet, name, { ...shared, writable: true, value });
       },
     });
@@ -322,7 +428,16 @@ export class SheetObjects {
     // Someone can still hold a sheet that was removed, and which has no handle.
     const is_here = this.sheets.find(sheet.id) === sheet;
     const handle = is_here ? this.sheets.handles.get(sheet.id) : undefined;
-    const list = handle === undefined ? undefined : this.wasm().sheetObjects(handle, type);
+    if (handle === undefined) return this.show[type](sheet, []);
+
+    const before = this.outdated.get(sheet)?.[type] as
+      | NonNullable<Sheet[(typeof LIST_NAMES)[Type]]>
+      | null
+      | undefined;
+    const areas = before ? this.wasm().sheetObjectAreas(handle, type) : undefined;
+    if (before && areas) return this.place[type](sheet, before, areas);
+
+    const list = this.wasm().sheetObjects(handle, type);
     const objects = list === undefined ? [] : (JSON.parse(list) as ObjectTypes[Type][]);
 
     this.show[type](sheet, objects);
@@ -341,12 +456,12 @@ export class SheetObjects {
   }
 }
 
-function ids_of(all: Map<SheetId, Map<string, string>>, sheet: SheetId): Map<string, string> {
-  let ids = all.get(sheet);
-  if (!ids) {
-    ids = new Map();
-    all.set(sheet, ids);
+function known_ids(all: Map<SheetId, KnownIds>, sheet: SheetId): KnownIds {
+  let known = all.get(sheet);
+  if (!known) {
+    known = new KnownIds();
+    all.set(sheet, known);
   }
 
-  return ids;
+  return known;
 }

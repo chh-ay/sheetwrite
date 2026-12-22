@@ -77,25 +77,29 @@ fn write_changes(out: &mut String, name: &str, changes: &ObjectChanges) {
     changes.write(out);
 }
 
+/// A list with `"shifted":true` differs only in the places of its objects, which
+/// [`shifted_areas`] gives.
 fn write_changed_places(
     out: &mut String,
     changed: &ObjectChanges,
     shifted: &[(ObjectScope, ObjectType)],
 ) {
-    let changed_places = changed.iter().map(|(key, _)| (&key.scope, key.object_type));
-    let mut places: Vec<_> = changed_places.collect();
-    // The keys are in the order of their scopes and types.
+    let of_shifted = shifted
+        .iter()
+        .map(|(scope, object_type)| (scope, *object_type, true));
+    let of_changed = changed
+        .iter()
+        .map(|(key, _)| (&key.scope, key.object_type, false));
+
+    // A list with other changes too counts as changed: `false` comes first.
+    let mut places: Vec<_> = of_changed.collect();
     places.dedup();
-    places.extend(
-        shifted
-            .iter()
-            .map(|(scope, object_type)| (scope, *object_type)),
-    );
+    places.extend(of_shifted);
     places.sort_unstable();
-    places.dedup();
+    places.dedup_by_key(|(scope, object_type, _)| (*scope, *object_type));
 
     out.push_str("\"changed\":[");
-    for (position, (scope, object_type)) in places.into_iter().enumerate() {
+    for (position, (scope, object_type, is_shifted)) in places.into_iter().enumerate() {
         if position > 0 {
             out.push(',');
         }
@@ -105,9 +109,36 @@ fn write_changed_places(
         if let ObjectScope::Sheet(sheet_id) = scope {
             place.field("sheetId", sheet_id);
         }
+        place.field("shifted", &is_shifted);
         place.close();
     }
     out.push(']');
+}
+
+/// The first and last row and column of each object of a list, in its order: four
+/// numbers each. `None` when an object is on several areas or points to cells.
+#[must_use]
+pub fn shifted_areas(
+    document: &Document,
+    sheet_id: &SheetId,
+    object_type: &str,
+) -> Option<Vec<u32>> {
+    let known_type = ObjectType::from_word(object_type)?;
+    let scope = ObjectScope::Sheet(sheet_id.clone());
+
+    let mut numbers = Vec::new();
+    for object in document.objects().iter(&scope, known_type) {
+        let area = object.only_place()?;
+        let (first, last) = (area.first(), area.last());
+        numbers.extend([
+            first.row.index(),
+            first.col.index(),
+            last.row.index(),
+            last.col.index(),
+        ]);
+    }
+
+    Some(numbers)
 }
 
 /// Every object, as the changes that put them into an empty document.

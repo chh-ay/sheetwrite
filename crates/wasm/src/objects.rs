@@ -23,6 +23,15 @@ impl CellStore {
         self.0.sheet_objects(sheet, object_type)
     }
 
+    /// Where the objects of a list are after an edit that only shifted them, four
+    /// numbers each: first row and column, last row and column. `undefined` when
+    /// they need more than that; `sheetObjects` has everything.
+    #[wasm_bindgen(js_name = sheetObjectAreas)]
+    #[must_use]
+    pub fn sheet_object_areas(&self, sheet: u32, object_type: &str) -> Option<Vec<u32>> {
+        self.0.sheet_object_areas(sheet, object_type)
+    }
+
     /// How many rows and columns of a sheet are frozen. A merge can't be drawn
     /// across their edge, so an edit that would move one there is refused.
     #[wasm_bindgen(js_name = setFrozenLines)]
