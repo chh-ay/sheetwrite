@@ -213,10 +213,11 @@ fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
                 book.store.insert_lines(handle, axis, at, count)
             } else {
                 book.store.remove_lines(handle, axis, at, count)
-            };
-            let lost = lost.expect("the sheet has room for the edit");
+            }
+            .expect("the sheet has room for the edit");
             book.store.commit_sources();
             let edited = book.read();
+
             book.store.begin_mutation();
             let back = if inserts {
                 book.store.remove_lines(handle, axis, at, count)
