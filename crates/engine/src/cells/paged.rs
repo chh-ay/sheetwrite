@@ -137,6 +137,11 @@ const fn set_bit(bits: &mut [u64], offset: usize) {
     bits[offset.div_euclid(BITS_PER_WORD)] |= 1 << (offset % BITS_PER_WORD);
 }
 
+#[inline]
+const fn clear_bit(bits: &mut [u64], offset: usize) {
+    bits[offset.div_euclid(BITS_PER_WORD)] &= !(1 << (offset % BITS_PER_WORD));
+}
+
 /// One source cell of paged storage as a read finds it: its scalar and
 /// style, whether its page holds it, and whether an edit does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1390,11 +1395,9 @@ impl PagedStorage {
         true
     }
 
-    pub(super) fn mark_clean(&mut self, row: usize, column: usize) -> bool {
-        let Some(slot) = self.dirty_slot(row, column) else {
-            return false;
-        };
-
+    /// Removes the edit of a cell from the dirty overlay and returns it.
+    fn take_dirty(&mut self, row: usize, column: usize) -> Option<DirtySlot> {
+        let slot = self.dirty_slot(row, column)?;
         let cell = self.slots[slot];
         self.remove_revision_slot(cell.revision, cell.revision_index);
         if let SlotBlock::Rows(block) = cell.block() {
@@ -1402,6 +1405,27 @@ impl PagedStorage {
         }
         self.release_dirty_block(cell.block());
         self.free_slot(slot);
+        Some(cell)
+    }
+
+    /// Drops what an edit or a page wrote to a cell, so that it reads as not loaded.
+    pub(super) fn unload(&mut self, row: usize, column: usize) {
+        self.take_dirty(row, column);
+        let (page, offset) = self.split(row);
+        let id = self.page_id(column, page);
+        if id.is_none() {
+            return;
+        }
+        let clean = self.records[id].clean;
+        if clean.is_some() {
+            clear_bit(&mut self.clean[clean].loaded, offset);
+        }
+    }
+
+    pub(super) fn mark_clean(&mut self, row: usize, column: usize) -> bool {
+        let Some(cell) = self.take_dirty(row, column) else {
+            return false;
+        };
         self.write_clean(
             row,
             column,

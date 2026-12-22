@@ -99,6 +99,34 @@ export class SparseIntervals {
     this.bands.splice(0, this.bands.length, ...next);
   }
 
+  /** Follow an insert of `count` rows at `at`: a band across it is cut in two around the new rows. */
+  insert(at: number, count: number): void {
+    const bands = this.bands.splice(0);
+    for (const { start, end } of bands) {
+      if (start >= at) this.bands.push({ start: start + count, end: end + count });
+      else if (end <= at) this.bands.push({ start, end });
+      else this.bands.push({ start, end: at }, { start: at + count, end: end + count });
+    }
+  }
+
+  /** Follow a delete of `count` rows at `at`. */
+  delete(at: number, count: number): void {
+    this.remove(at, at + count);
+    const bands = this.bands.splice(0);
+    for (const { start, end } of bands) {
+      const shift = start >= at ? count : 0;
+      this.add(start - shift, end - shift);
+    }
+  }
+
+  /** Follow a move of `count` rows from `from`, whose first row lands on `to`. */
+  move(from: number, count: number, to: number): void {
+    const moved = this.intersections(from, from + count);
+    this.delete(from, count);
+    this.insert(to, count);
+    for (const { start, end } of moved) this.add(start - from + to, end - from + to);
+  }
+
   forEachGap(start: number, end: number, visit: (start: number, end: number) => void): void {
     let cursor = start;
     let band = this.atOrAfter(start);
@@ -169,6 +197,24 @@ export class SparseColumnIntervals {
       if (!this.columns.get(column)?.covers(start, end)) return false;
     }
     return true;
+  }
+
+  /** Apply a row insert, delete or move to every column. */
+  changeRows(change: (rows: SparseIntervals) => void): void {
+    for (const [column, rows] of this.columns) {
+      change(rows);
+      if (rows.bandCount === 0) this.columns.delete(column);
+    }
+  }
+
+  /** Give each column its index after an edit; `null` drops it. */
+  remapColumns(remap: (column: number) => number | null): void {
+    const columns = [...this.columns];
+    this.columns.clear();
+    for (const [column, rows] of columns) {
+      const index = remap(column);
+      if (index !== null) this.columns.set(index, rows);
+    }
   }
 
   firstRectangle(): { start: number; end: number; columns: number[] } | null {

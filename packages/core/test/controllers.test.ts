@@ -16,7 +16,6 @@ function controller_for(
 ): DocumentController {
   return new DocumentController({
     store,
-    loadable: store,
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,
@@ -281,11 +280,15 @@ describe("DocumentController", () => {
         },
       ],
     });
-    const controller = controller_for(store, {
-      // A custom Store has no compact SheetwriteStore range snapshots. The
-      // controller must still construct complete serializable inverses.
-      loadable: null,
+    // A custom Store has no engine behind it, so no compact range snapshots.
+    // The controller must still construct complete serializable inverses.
+    const custom = new Proxy(store, {
+      get(target, key) {
+        const member: unknown = Reflect.get(target, key, target);
+        return typeof member === "function" ? member.bind(target) : member;
+      },
     });
+    const controller = controller_for(custom);
 
     expect(
       controller.commit([{ op: "removeRows", sheet: "s1", at: 1, count: 2 }], "api").status,

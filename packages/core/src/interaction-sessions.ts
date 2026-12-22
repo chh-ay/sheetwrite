@@ -51,6 +51,7 @@ import type { SheetwriteStore } from "./store.js";
 import { filterScopeAt } from "./store/autofilter.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
+import type { UnloadedCells } from "./store/unloaded-cells.js";
 import { TapMenu } from "./tap-menu.js";
 import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
@@ -271,6 +272,8 @@ export interface InteractionDependencies {
   pasteValues: () => void;
   pasteSpecial: () => void;
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
+  /** Refuse a fill whose source is still loading. */
+  refuseUnloaded: (cells: UnloadedCells) => void;
   /** Runs before a cell editor opens; hides the note card that would cover it. */
   onEditStart: () => void;
   /** Ends the cut that waits for a paste; returns whether there was one. */
@@ -365,6 +368,7 @@ export class InteractionSessions {
       customLists: deps.customLists,
       readOnly: deps.readOnly,
       commit: deps.commit,
+      refuseUnloaded: deps.refuseUnloaded,
       undo: deps.undo,
     });
     deps.scroller.addEventListener("contextmenu", this.on_context_menu);

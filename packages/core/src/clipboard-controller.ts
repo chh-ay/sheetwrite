@@ -39,7 +39,9 @@ import { PICTURE_TOKEN_TYPE } from "./picture.js";
 import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-reference.js";
-import { rangesIntersect } from "./store/ranges.js";
+import { storeEngine } from "./store/engine-registry.js";
+import { cellRange, rangesIntersect } from "./store/ranges.js";
+import { stillLoading, UnloadedCells } from "./store/unloaded-cells.js";
 import type {
   CellAlign,
   CellErrorCode,
@@ -163,6 +165,8 @@ export interface ClipboardControllerDeps {
    * than a paste may have. `reason` is a sentence that starts in lower case.
    */
   onPasteRefused?: (reason: string) => void;
+  /** Tells the user why a copy or cut took nothing, as a sentence. */
+  onCopyRefused?: (reason: string) => void;
   /**
    * Paste an image the clipboard holds as a picture at the active cell, as
    * Excel pastes a copied picture or screenshot.
@@ -330,8 +334,6 @@ function commit_refusal_reason(
       switch (result.reason) {
         case "read-only":
           return "the sheet is read-only.";
-        case "incomplete-data":
-          return "the sheet is still loading. Paste again when it has loaded.";
         default:
           return "the paste does not fit on the sheet.";
       }
@@ -1022,6 +1024,7 @@ export class ClipboardController {
   async copy(): Promise<ClipboardOutcome> {
     const snapshot = this.capture(false);
     if (!snapshot) return "empty";
+    if (snapshot instanceof UnloadedCells) return this.refuse_copy(snapshot);
     this.end_cut();
     const write = this.writes.next();
     try {
@@ -1037,6 +1040,7 @@ export class ClipboardController {
 
   async cut(): Promise<ClipboardOutcome> {
     const snapshot = this.capture(true);
+    if (snapshot instanceof UnloadedCells) return this.refuse_copy(snapshot);
     if (!snapshot?.source) return "empty";
     const source = snapshot.source;
     const write = this.writes.next();
@@ -1064,6 +1068,11 @@ export class ClipboardController {
     } finally {
       write.close();
     }
+  }
+
+  private refuse_copy(cells: UnloadedCells): ClipboardOutcome {
+    this.deps.onCopyRefused?.(`${stillLoading(cells)}. Copy again when the values show.`);
+    return "rejected";
   }
 
   private async write_captured(
@@ -2227,8 +2236,13 @@ export class ClipboardController {
    * Copy and Cut take the active cell that Go To left on a hidden row. A cut
    * of a spill's child cell is refused, as in a selection.
    */
-  private capture_hidden_cell(cut: boolean, addr: CellAddress): CapturedClipboard | null {
+  private capture_hidden_cell(
+    cut: boolean,
+    addr: CellAddress,
+  ): CapturedClipboard | UnloadedCells | null {
     const { store } = this.deps;
+    const unloaded = storeEngine(store)?.unloadedCells(cellRange(addr));
+    if (unloaded) return unloaded;
     const owner = store.getSpillAnchor(addr);
     const child = owner !== null && (owner.row !== addr.row || owner.col !== addr.col);
     if (cut && child) return null;
@@ -2280,9 +2294,9 @@ export class ClipboardController {
    * the rectangle in data rows when they are one block. Without a focus cell,
    * the active cell on a hidden row is captured alone
    * ({@link capture_hidden_cell}). Returns `null` without a focused rectangle
-   * or a hidden active cell.
+   * or a hidden active cell, and the cells that wait when some are still loading.
    */
-  private capture(cut: boolean): CapturedClipboard | null {
+  private capture(cut: boolean): CapturedClipboard | UnloadedCells | null {
     const focus = this.deps.selection().focusCell;
     if (!focus) {
       const hidden = this.deps.hiddenActive?.();
@@ -2383,6 +2397,15 @@ export class ClipboardController {
           end: { row: last_data_row, col: rect.c1 },
         }
       : null;
+
+    const engine = storeEngine(this.deps.store);
+    for (let index = 0; engine && index < (contiguous ? 1 : row_count); index++) {
+      const start = { row: data_row_at(index), col: rect.c0 };
+      const last_row = contiguous ? last_data_row : start.row;
+      const end = { row: last_row, col: rect.c1 };
+      const unloaded = engine.unloadedCells({ sheet: active_sheet, start, end });
+      if (unloaded) return unloaded;
+    }
 
     const hyperlinks =
       contiguous && !merged

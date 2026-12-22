@@ -181,12 +181,8 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import {
-  addedSheetId,
-  setDenseLoadProbe,
-  storeEngine,
-  storeGeneration,
-} from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -195,6 +191,7 @@ import {
   resolveActiveSheet,
   visibleSheetNeighbor,
 } from "./store/ranges.js";
+import { UnloadedCells, type UnloadedIssue, unloadedCellsIssue } from "./store/unloaded-cells.js";
 import {
   autoFilterPatch,
   clearViewPatch,
@@ -960,6 +957,8 @@ export class GridImpl implements Grid {
   private freeze_bars: FreezeBars | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
+  /** The cell whose edit was refused because it is still loading, and what the grid says beside it. */
+  private refused_edit: { readonly addr: CellAddress; readonly message: string } | null = null;
   private selection: SelectionModel;
   private readonly mutation_revisions = new MutationRevisionIndex();
   /** The open side panel; closing it runs the panel's cleanup. */
@@ -1114,13 +1113,16 @@ export class GridImpl implements Grid {
 
     this.document = new DocumentController({
       store: this.store,
-      loadable: this.loadable,
       readOnly: () => this.read_only,
       epoch: () => this.store_epoch,
       materializeVirtualColumns: (patches) => this.materialize_virtual_columns(patches),
       fitPivotOutputs: (applied) => this.fit_pivot_outputs(applied),
       onMutationRejected: (issues) => {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
+      },
+      // An `api` edit has a caller to read the result, and a paste says why itself.
+      onUnloadedRefused: (issue, reason) => {
+        if (reason !== "api" && reason !== "paste") this.show_unloaded_refusal(issue);
       },
       onHistoryApplied: (patches, step) => {
         this.select_changed_cells(patches);
@@ -1257,15 +1259,7 @@ export class GridImpl implements Grid {
       },
       sheet.rowCount,
     );
-    // A dense sheet holds a cell that waits for its page as empty; the
-    // controller knows it waits, so the store reports it as the grid shows it.
-    setDenseLoadProbe(
-      this.store,
-      (address) =>
-        address.sheet === this.active_sheet &&
-        storeEngine(this.store)?.isPaged(address.sheet) === false &&
-        this.datasource_controller.isUnloaded(address.col, address.row),
-    );
+    if (this.has_datasource) storeEngine(this.store)?.awaitPages();
 
     this.search_controller = new SearchController({
       store: this.store,
@@ -1325,6 +1319,9 @@ export class GridImpl implements Grid {
       },
       onPasteRefused: (reason) => {
         this.action_feedback.show(`Nothing was pasted: ${reason}`, "warning");
+      },
+      onCopyRefused: (reason) => {
+        this.action_feedback.show(`Nothing was copied: ${reason}`, "warning");
       },
       pastePicture: async (image, token) =>
         (await this.picture_inputs()).paste(image, token, this.picture_cell()),
@@ -1666,6 +1663,9 @@ export class GridImpl implements Grid {
       // Ctrl+Alt+V opens Excel's Paste Special dialog.
       pasteSpecial: () => this.run_keyboard_clipboard(this.clipboard.pasteSpecial({ ask: true })),
       commit: (patches, reason) => this.document.commit(patches, reason),
+      refuseUnloaded: (cells) => {
+        this.document.refuseUnloaded(unloadedCellsIssue(cells, 0), "fill");
+      },
       readOnly: () => this.read_only,
       onEditStart: () => {
         this.notes?.hideCard();
@@ -1747,6 +1747,7 @@ export class GridImpl implements Grid {
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
+      refusedEdit: () => this.refused_edit_message(),
       pivotButtons: () => this.pivot_field_buttons(),
       pivotExpandButtons: (content_top, height) => this.pivot_expand_buttons(content_top, height),
       scheduleRender: () => this.schedule_render(),
@@ -3206,6 +3207,43 @@ export class GridImpl implements Grid {
       label: "Select them",
       run: () => this.setSelection({ kind: "multi", ranges }),
     });
+  }
+
+  /** Say why an edit over cells still loading changed nothing: beside the active cell when it is one of them. */
+  private show_unloaded_refusal({ ranges, message }: UnloadedIssue): void {
+    const addr = this.active_address();
+    if (!addr || !ranges.some((range) => rangeContains(range, addr))) {
+      this.action_feedback.show(message, "warning");
+      return;
+    }
+    this.refused_edit = { addr, message };
+    this.schedule_render();
+  }
+
+  /** The refusal the active cell shows; it ends when the user moves on or the cell loads. */
+  private refused_edit_message(): string | null {
+    const refused = this.refused_edit;
+    if (!refused) return null;
+    const { sheet, row, col } = refused.addr;
+    const active = this.active_address();
+    if (
+      active?.sheet === sheet &&
+      active.row === row &&
+      active.col === col &&
+      this.store.getCellLoadState?.(active) === "unloaded"
+    ) {
+      return refused.message;
+    }
+    this.refused_edit = null;
+    return null;
+  }
+
+  /** The active cell, or a merge's first cell, in sheet rows. */
+  private active_address(): CellAddress | null {
+    const focus = this.selection.focusCell;
+    if (!focus) return null;
+    const cell = this.anchor_cell(focus.row, focus.col);
+    return { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col };
   }
 
   /** The validation rule over the cell at view `row`, `col`, if any; a merge answers for its anchor. */
@@ -4795,11 +4833,11 @@ export class GridImpl implements Grid {
   private sheet_has_data(id: SheetId): boolean {
     const engine = storeEngine(this.store);
     if (!engine) return true;
-    return engine
-      .captureSheetCells(id)
-      .some(
-        ({ value }) => value.kind !== "literal" || (value.value !== null && value.value !== ""),
-      );
+    const cells = engine.captureSheetCells(id);
+    if (cells instanceof UnloadedCells) return true;
+    return cells.some(
+      ({ value }) => value.kind !== "literal" || (value.value !== null && value.value !== ""),
+    );
   }
 
   /**
@@ -5379,13 +5417,12 @@ export class GridImpl implements Grid {
   }
 
   copySheet(id: SheetId, options: { index?: number; name?: string } = {}): SheetLifecycleResult {
-    const plan = planSheetCopy(
-      this.store,
-      (sheet) => this.document.snapshotSheet(sheet),
-      id,
-      options,
-    );
-    if (!plan) return this.reject_sheet(id, "sheet-not-found");
+    const source = this.document.snapshotSheet(id);
+    if (!source) return this.reject_sheet(id, "sheet-not-found");
+    if ("message" in source) {
+      return { ...this.document.refuseUnloaded(source, "structure"), sheet: id };
+    }
+    const plan = planSheetCopy(this.store, source, options);
     return { ...this.document.commit(plan.operations, "structure"), sheet: plan.sheet };
   }
 
@@ -6540,11 +6577,12 @@ export class GridImpl implements Grid {
     options: { hasHeader?: boolean } = {},
   ): ApplyTransactionResult {
     const engine = storeEngine(this.store);
-    if (!engine || engine.queryCapability(range.sheet).status !== "complete") {
-      return { status: "noop", epoch: this.store_epoch, reason: "incomplete-data" };
-    }
+    const unloaded = engine?.unloadedCells(range);
+    if (unloaded) return this.document.refuseUnloaded(unloadedCellsIssue(unloaded, 0), "sort");
 
-    const plan = engine.sortRangePlan(range, keys, options.hasHeader ?? false);
+    const plan: SortRangePlan = engine
+      ? engine.sortRangePlan(range, keys, options.hasHeader ?? false)
+      : { kind: "refused", message: "This grid's store can't sort a range." };
     if (plan.kind === "unchanged") {
       return { status: "noop", epoch: this.store_epoch, reason: "empty" };
     }
@@ -7145,7 +7183,6 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
-    cleanup(() => setDenseLoadProbe(this.store, undefined));
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());

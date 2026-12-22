@@ -375,6 +375,8 @@ export interface OverlayPainterDeps {
   zoom: () => number;
   /** The validation rule over the cell at view `row`, `col`, if any. */
   validationRuleAt: (row: number, col: number) => DataValidationRule | undefined;
+  /** Why the last edit of the active cell changed nothing, until that no longer holds. */
+  refusedEdit: () => string | null;
   /** Excel's field buttons in the headers of the sheet's pivots, in sheet rows. */
   pivotButtons: () => readonly PivotFieldButton[];
   /** The +/- buttons of the sheet's pivots in the rows a viewport `height` tall from `contentTop` shows. */
@@ -2087,7 +2089,8 @@ export class OverlayPainter {
    * What Excel shows beside the active cell of a validation rule: the
    * dropdown arrow of a list rule, and the input message in a box below the
    * cell, starting at its middle. Screen readers hear the input message as
-   * the cell's description (`aria-mirror.ts`).
+   * the cell's description (`aria-mirror.ts`). The same box says why an edit
+   * of the cell was refused, in place of the input message.
    */
   private paint_validation(
     theme: Theme,
@@ -2098,10 +2101,12 @@ export class OverlayPainter {
   ): void {
     const focus = this.deps.selection().focusCell;
     const rule = focus ? this.deps.validationRuleAt(focus.row, focus.col) : undefined;
+    const refused = this.deps.refusedEdit();
     const cell =
-      focus && rule ? this.deps.screenRect(focus.row, focus.col, content_top, scroll_left) : null;
+      focus && (rule || refused !== null)
+        ? this.deps.screenRect(focus.row, focus.col, content_top, scroll_left)
+        : null;
     if (
-      !rule ||
       !cell ||
       cell.y + cell.h <= theme.headerHeight ||
       cell.y >= client_h ||
@@ -2112,7 +2117,7 @@ export class OverlayPainter {
       return;
     }
 
-    if (hasListDropdown(rule)) {
+    if (rule && hasListDropdown(rule)) {
       const button = listButtonRect(cell, this.deps.zoom());
       const el = this.acquire_button(button);
       el.className = "sheetwrite-list-button";
@@ -2121,25 +2126,32 @@ export class OverlayPainter {
       glyph.style.setProperty("--sheetwrite-icon-size", `${button.w}px`);
       glyph.dataset.icon = "filterArrow";
     }
-    if (!hasInputMessage(rule)) {
+    const input = rule && hasInputMessage(rule) ? rule : undefined;
+    if (refused === null && !input) {
       this.input_message?.remove();
       return;
     }
 
     let card = this.input_message;
     if (!card) {
-      card = h("div", {
-        class: "sheetwrite-card sheetwrite-input-message",
-        "aria-hidden": "true",
-      });
+      card = h("div", { class: "sheetwrite-card sheetwrite-input-message" });
       card.style.position = "absolute";
       card.style.pointerEvents = "none";
       this.input_message = card;
     }
-    card.replaceChildren(
-      h("strong", { hidden: !rule.inputTitle }, rule.inputTitle ?? ""),
-      h("span", null, rule.inputMessage ?? ""),
-    );
+    const title = refused === null ? (input?.inputTitle ?? "") : "";
+    const message = refused ?? input?.inputMessage ?? "";
+    // An unchanged card is left alone, so a screen reader hears a refusal once.
+    if (card.lastChild?.textContent !== message || card.firstChild?.textContent !== title) {
+      if (refused === null) {
+        card.setAttribute("aria-hidden", "true");
+        card.removeAttribute("role");
+      } else {
+        card.removeAttribute("aria-hidden");
+        card.setAttribute("role", "alert");
+      }
+      card.replaceChildren(h("strong", { hidden: !title }, title), h("span", null, message));
+    }
     card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
     card.style.top = `${Math.round(cell.y + cell.h + INPUT_MESSAGE_GAP)}px`;
     if (!card.isConnected) this.popups.appendChild(card);

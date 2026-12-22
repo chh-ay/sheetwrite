@@ -5,6 +5,7 @@ import type { SheetwriteErrorMessage } from "../errors.js";
 import { queriesInJoinOrder } from "../saved-query.js";
 import type { SheetwriteStore } from "../store.js";
 import { storeEngine } from "../store/engine-registry.js";
+import { UnloadedCells } from "../store/unloaded-cells.js";
 import type { SyncCoordinator } from "../sync.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
@@ -152,7 +153,7 @@ function reference_guards(
     const addresses = [...offsets]
       .sort((left, right) => left - right)
       .map((offset) => ({ row: Math.floor(offset / width), col: offset % width }));
-    const cells = engine.captureCells(sheet.id, addresses);
+    const cells = engine.captureLoadedCells(sheet.id, addresses);
 
     addresses.forEach((address, index) => {
       const cell = cells[index];
@@ -304,7 +305,7 @@ function cell_bands(
 
     const range = rect_range(sheet, { r0: start, c0: rect.c0, r1: end, c1: rect.c1 });
     const capture = store.captureRangeHistory(range);
-    if (!capture) {
+    if (!capture || capture instanceof UnloadedCells) {
       throw new HistoryError(
         "integrity",
         errorMessage("history-historical-cells-not-read", "Historical cells could not be read"),

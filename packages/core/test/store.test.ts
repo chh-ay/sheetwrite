@@ -9,6 +9,7 @@ import { releaseEngineMemory } from "../src/engine-memory.js";
 import { initSheetwrite } from "../src/grid.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
+import { UnloadedCells } from "../src/store/unloaded-cells.js";
 import type { CellAddress, CellStyle, ChangeEvent, DocumentOp, Workbook } from "../src/types.js";
 import { makeColumnarData, makeWorkbook } from "./fixtures.js";
 
@@ -107,7 +108,9 @@ describe("SheetwriteStore", () => {
       const issuing_epoch = before.stringPoolEpoch;
       expect(before.values[0]).toBe("original");
       const history = store.captureRangeHistory(range);
-      if (!history) throw new Error("Expected captured text history");
+      if (!history || history instanceof UnloadedCells) {
+        throw new Error("Expected captured text history");
+      }
       try {
         let observed_sweep = false;
         for (let edit = 0; edit < 6_000; edit++) {
@@ -895,8 +898,8 @@ describe("stable formula sheet identity", () => {
     // The cell is an ordinary one again: a range edit can keep it for its
     // undo, and the engine's memory can be released.
     const history = store.captureRangeHistory({ sheet: "summary", start: cell, end: cell });
-    expect(history).not.toBeNull();
-    history?.dispose();
+    if (!history || history instanceof UnloadedCells) throw new Error("Expected captured history");
+    history.dispose();
     await releaseEngineMemory();
     expect(store.getCell(cell).resolved).toBeNull();
     store.dispose();
@@ -1161,7 +1164,10 @@ describe("paged datasource storage", () => {
       store.applyTransaction({
         patches: [{ op: "setRangeStyle", range, style: { bold: true } }],
       }),
-    ).toMatchObject({ status: "noop", reason: "incomplete-data" });
+    ).toMatchObject({
+      status: "rejected",
+      issues: [{ kind: "incomplete-data", ranges: [range], operationIndex: 0 }],
+    });
     expect(store.getRangeMutationAllocationStats()).toMatchObject({
       documentOperations: 0,
       ffiCalls: 0,

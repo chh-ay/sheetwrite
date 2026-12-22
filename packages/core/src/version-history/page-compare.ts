@@ -480,7 +480,7 @@ export function calculatedDetails(
 
   const calculated: CalculatedDetail[] = [];
   for (const [sheet, list] of by_sheet) {
-    const sources = engine.captureCells(
+    const sources = engine.captureLoadedCells(
       sheet,
       list.map(({ row, col }) => ({ row, col })),
     );
