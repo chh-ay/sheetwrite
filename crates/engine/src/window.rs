@@ -145,7 +145,15 @@ fn same_across_row(ast: &Ast) -> bool {
             reference.flags.start.col_abs() && reference.flags.end.col_abs()
         }
         Ast::SheetSpan(span) => span.flags.start.col_abs() && span.flags.end.col_abs(),
-        Ast::Func(Func::Column | Func::Cell | Func::Indirect, ..) => false,
+        Ast::Func(Func::Column | Func::Cell | Func::Indirect, ..)
+        | Ast::Name(_)
+        | Ast::DefinedName(..)
+        | Ast::UnresolvedStructured(_)
+        | Ast::Structured(_)
+        | Ast::UnknownFunc(_)
+        | Ast::Lambda(_)
+        | Ast::Parameter { .. }
+        | Ast::RegexPattern(_) => false,
         Ast::Func(func, ..) if func.draws_random() => false,
         Ast::Func(..)
         | Ast::Bin(..)
@@ -162,13 +170,6 @@ fn same_across_row(ast: &Ast) -> bool {
         | Ast::InvalidRef
         | Ast::LetName { .. }
         | Ast::Array(_) => true,
-        Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::UnknownFunc(_) => false,
-        #[cfg(feature = "analysis")]
-        Ast::Lambda(_) | Ast::Parameter { .. } | Ast::RegexPattern(_) => false,
     }
 }
 

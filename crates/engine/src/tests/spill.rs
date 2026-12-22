@@ -356,22 +356,18 @@ fn a_spill_that_reads_a_later_one_cell_spill_sees_it() {
 /// possible spill.
 #[test]
 fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
-    let mut sources = vec![
+    let sources = [
         "=SEQUENCE($J$1)",
         "=SEQUENCE($J$1)*2",
         "=SEQUENCE($J$1,1,10)+0",
         "=CHOOSEROWS($I$1:$I$20,$J$1,1)",
         "=CHOOSECOLS($I$1:$I$3,$J$1/$J$1)",
         "=INDEX(SEQUENCE($J$1,2),0,1)",
+        "=MUNIT($J$1)",
+        "=EXPAND($I$1:$I$2,$J$1)",
+        "=MAKEARRAY($J$1,1,LAMBDA(r,c,r))",
+        "=WRAPROWS($I$1:$I$6,$J$1)",
     ];
-    if cfg!(feature = "analysis") {
-        sources.extend([
-            "=MUNIT($J$1)",
-            "=EXPAND($I$1:$I$2,$J$1)",
-            "=MAKEARRAY($J$1,1,LAMBDA(r,c,r))",
-            "=WRAPROWS($I$1:$I$6,$J$1)",
-        ]);
-    }
 
     for source in sources {
         let mut store = CellStore::new();

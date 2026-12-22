@@ -246,9 +246,10 @@ fn unary_parts(ast: &Ast) -> Option<(UnaryOp, &Ast)> {
         | Ast::Cmp(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
-        | Ast::Array { .. } => None,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => None,
     }
 }
 
@@ -291,8 +292,9 @@ fn binary_parts(ast: &Ast) -> Option<BinaryParts<'_>> {
         | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
-        | Ast::Array { .. } => None,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => None,
     }
 }
