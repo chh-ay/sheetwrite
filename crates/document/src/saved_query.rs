@@ -11,7 +11,6 @@ pub use condition::QueryCondition;
 pub use condition::QueryConditions;
 pub use condition::QueryOperator;
 pub use condition::QueryTextSearch;
-pub use condition::QueryValue;
 pub use locator::PublicLocator;
 pub use source::CsvSource;
 pub use source::Delimiter;
@@ -43,11 +42,11 @@ pub use step::QueryUnpivot;
 
 use sheetwrite_base::{Area, CellPos};
 
-use crate::change::SheetArea;
 use crate::column_id::is_a_name;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::record::{checked_text, record};
+use crate::sheet_area::SheetArea;
 
 checked_text! {
     /// Two queries of a workbook have different names, also without case.

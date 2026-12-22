@@ -6,7 +6,7 @@ use sheetwrite_base::{
 
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
-use crate::change::{RowOrder, SheetArea};
+use crate::formula::a1_text::A1Text;
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
@@ -15,7 +15,9 @@ use crate::moved_cells::FollowsCells;
 use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
 use crate::short_text::ShortText;
+use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
 fn cell(name: &str) -> CellPos {
@@ -144,7 +146,11 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         | DocumentObject::DateTable(_)
         | DocumentObject::Hierarchy(_)
         | DocumentObject::StoredTable(_)
-        | DocumentObject::SavedQuery(_) => panic!("{object:?} is on no cells"),
+        | DocumentObject::SavedQuery(_)
+        | DocumentObject::ValidationRule(_)
+        | DocumentObject::ConditionalFormat(_)
+        | DocumentObject::Table(_)
+        | DocumentObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
     }
 }
 
@@ -164,16 +170,13 @@ fn after_edit(object: &DocumentObject, moved: &MovedCells<'_>) -> Covered {
     let sheet = SheetId::new("s1").unwrap();
     let cells = |kept: Option<&DocumentObject>| kept.map(cells_of_object).unwrap_or_default();
 
-    match object.after_move(&ObjectScope::Sheet(sheet), moved) {
-        AfterMove::Same => Some([cells(Some(object)), BTreeSet::new()]),
-        AfterMove::Changed {
-            on_own_sheet,
-            on_target_sheet,
-        } => Some([
-            cells(on_own_sheet.as_ref()),
-            cells(on_target_sheet.as_ref()),
+    match object.pieces_after_move(&ObjectScope::Sheet(sheet), moved, &A1Text) {
+        Ok(None) => Some([cells(Some(object)), BTreeSet::new()]),
+        Ok(Some(pieces)) => Some([
+            cells(pieces.on_own_sheet.first()),
+            cells(pieces.on_target_sheet.first()),
         ]),
-        AfterMove::Refused(_) => None,
+        Err(_) => None,
     }
 }
 

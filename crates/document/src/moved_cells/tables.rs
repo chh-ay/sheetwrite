@@ -1,0 +1,264 @@
+//! A table stays one block with its header on top. Where Excel refuses an edit
+//! that would break it up, so do we.
+
+use sheetwrite_base::{Area, Axis, LineMove, LineShift, Lines, PartShift, Shift};
+
+use super::{EffectOnSheet, MoveRefusal, MovedCells};
+use crate::ids::ObjectScope;
+
+/// The cells of a table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TableCells {
+    pub(crate) area: Area,
+    pub(crate) has_header: bool,
+    pub(crate) has_totals: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TableAfter {
+    Gone,
+    OnOwnSheet {
+        cells: TableCells,
+        columns: ColumnEdit,
+    },
+    OnTargetSheet(TableCells),
+}
+
+/// What happens to the columns of a table, which are counted from its first one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ColumnEdit {
+    Same,
+    Inserted { at: u32, count: u32 },
+    Removed { first: u32, last: u32 },
+    Moved { first: u32, count: u32, to: u32 },
+}
+
+type AfterEdit = Result<Option<TableAfter>, MoveRefusal>;
+
+impl TableCells {
+    fn rows(self) -> Lines {
+        self.area.lines(Axis::Row)
+    }
+
+    /// The rows between the header and the totals; `None` when there are none.
+    pub(crate) fn data_rows(self) -> Option<Lines> {
+        let rows = self.rows();
+        let first = rows.first() + u32::from(self.has_header);
+        let end = rows.last() + 1 - u32::from(self.has_totals);
+
+        Lines::between(Axis::Row, first, end.checked_sub(1)?)
+    }
+
+    fn with_lines(self, lines: Lines) -> Self {
+        Self {
+            area: self.area.with_lines(lines),
+            ..self
+        }
+    }
+}
+
+const fn on_own_sheet(cells: TableCells) -> TableAfter {
+    TableAfter::OnOwnSheet {
+        cells,
+        columns: ColumnEdit::Same,
+    }
+}
+
+impl MovedCells<'_> {
+    /// `None` when the table stays as it is.
+    pub(crate) fn follow_table(&self, scope: &ObjectScope, table: TableCells) -> AfterEdit {
+        let after = match self.effect_in(scope) {
+            None | Some(EffectOnSheet::PastedOver(_)) => None,
+            Some(EffectOnSheet::Removed) => Some(TableAfter::Gone),
+            Some(EffectOnSheet::CutAway(cut)) => cut
+                .source()
+                .covers(table.area)
+                .then(|| cut.moved_part(table.area))
+                .flatten()
+                .map(|area| TableAfter::OnTargetSheet(TableCells { area, ..table })),
+            Some(EffectOnSheet::Shift(Shift::Cut(cut))) => cut
+                .source()
+                .covers(table.area)
+                .then(|| cut.moved_part(table.area))
+                .flatten()
+                .map(|area| on_own_sheet(TableCells { area, ..table })),
+            Some(EffectOnSheet::Shift(Shift::Lines(shift))) => self.after_lines(shift, table)?,
+            Some(EffectOnSheet::Shift(Shift::Part(part))) => self.after_part(part, table)?,
+            Some(EffectOnSheet::Sorted(places)) => {
+                let sorted = places.area();
+                let is_among_data = table
+                    .data_rows()
+                    .is_some_and(|data| data.covers(sorted.lines(Axis::Row)));
+                if sorted.intersects(table.area) && !is_among_data {
+                    return Err(MoveRefusal::TearsTable);
+                }
+
+                None
+            }
+        };
+
+        Ok(after.filter(|changed| *changed != on_own_sheet(table)))
+    }
+
+    /// Cells inserted or deleted inside a table must be as wide as the table, or
+    /// as high; beside it, they may reach past it.
+    fn after_part(&self, part: PartShift, table: TableCells) -> AfterEdit {
+        let across = part.across();
+        let beside = table.area.lines(across.axis());
+        if !across.meets(beside) {
+            return Ok(None);
+        }
+
+        let after = self.after_lines(part.shift(), table)?;
+        let changes = after.is_some_and(|changed| changed != on_own_sheet(table));
+        let fits = if is_inside(part.shift(), table.area) {
+            across == beside
+        } else {
+            across.covers(beside)
+        };
+
+        if changes && !fits {
+            Err(MoveRefusal::TearsTable)
+        } else {
+            Ok(after)
+        }
+    }
+
+    fn after_lines(&self, shift: LineShift, table: TableCells) -> AfterEdit {
+        let lines = table.area.lines(shift.axis());
+        if let LineShift::Insert(inserted) = shift {
+            let is_pushed_off = inserted.first() <= lines.last()
+                && lines.last() + inserted.count() >= lines.axis().length();
+            if is_pushed_off {
+                return Err(MoveRefusal::TearsTable);
+            }
+        }
+
+        let Some(carried) = shift.carry(lines) else {
+            return Ok(Some(TableAfter::Gone));
+        };
+        let cells = table.with_lines(carried);
+
+        match (shift, shift.axis()) {
+            (LineShift::Insert(_), Axis::Row) => Ok(Some(on_own_sheet(cells))),
+            (LineShift::Remove(removed), Axis::Row) => without_rows(removed, table, cells),
+            (LineShift::Move(moved), Axis::Row) => {
+                if !self.brings_back && moves_out_of(moved, table) {
+                    return Err(MoveRefusal::TearsTable);
+                }
+
+                Ok(Some(on_own_sheet(cells)))
+            }
+            (_, Axis::Column) => {
+                let columns = column_edit(shift, lines)?;
+                let area = if matches!(columns, ColumnEdit::Moved { .. }) {
+                    table
+                } else {
+                    cells
+                };
+
+                Ok(Some(TableAfter::OnOwnSheet {
+                    cells: area,
+                    columns,
+                }))
+            }
+        }
+    }
+}
+
+fn is_inside(shift: LineShift, area: Area) -> bool {
+    let lines = area.lines(shift.axis());
+    let splits = |at: Lines| lines.first() < at.first() && at.first() <= lines.last();
+    let cuts = |taken: Lines| taken.meets(lines) && !taken.covers(lines);
+
+    match shift {
+        LineShift::Insert(inserted) => splits(inserted),
+        LineShift::Remove(removed) => cuts(removed),
+        LineShift::Move(moved) => cuts(moved.from()) || splits(moved.landing()),
+    }
+}
+
+fn without_rows(removed: Lines, before: TableCells, after: TableCells) -> AfterEdit {
+    let rows = before.rows();
+    if !removed.meets(rows) {
+        return Ok(Some(on_own_sheet(after)));
+    }
+
+    if before.has_header && removed.first() <= rows.first() {
+        return Err(MoveRefusal::RemovesTableHeader);
+    }
+
+    if before.data_rows().is_none_or(|data| removed.covers(data)) {
+        return Err(MoveRefusal::RemovesTableRows);
+    }
+
+    let loses_totals = before.has_totals && rows.last() <= removed.last();
+    Ok(Some(on_own_sheet(TableCells {
+        has_totals: before.has_totals && !loses_totals,
+        ..after
+    })))
+}
+
+/// The header and the totals keep their places, and data rows stay between them.
+/// Rows from elsewhere may be moved in.
+fn moves_out_of(moved: LineMove, table: TableCells) -> bool {
+    let (from, rows) = (moved.from(), table.rows());
+    if !from.meets(rows) || from.covers(rows) {
+        return false;
+    }
+
+    !table
+        .data_rows()
+        .is_some_and(|data| data.covers(from) && data.covers(moved.landing()))
+}
+
+fn column_edit(shift: LineShift, columns: Lines) -> Result<ColumnEdit, MoveRefusal> {
+    let from_first = |column: u32| column - columns.first();
+
+    match shift {
+        LineShift::Insert(inserted) => {
+            let is_between =
+                columns.first() < inserted.first() && inserted.first() <= columns.last();
+
+            Ok(if is_between {
+                ColumnEdit::Inserted {
+                    at: from_first(inserted.first()),
+                    count: inserted.count(),
+                }
+            } else {
+                ColumnEdit::Same
+            })
+        }
+        LineShift::Remove(removed) if removed.meets(columns) => Ok(ColumnEdit::Removed {
+            first: from_first(removed.first().max(columns.first())),
+            last: from_first(removed.last().min(columns.last())),
+        }),
+        LineShift::Remove(_) => Ok(ColumnEdit::Same),
+        LineShift::Move(moved) => moved_columns(moved, columns),
+    }
+}
+
+/// Excel lets rows into a table, but no columns.
+fn moved_columns(moved: LineMove, columns: Lines) -> Result<ColumnEdit, MoveRefusal> {
+    let (from, landing) = (moved.from(), moved.landing());
+    if from.covers(columns) {
+        return Ok(ColumnEdit::Same);
+    }
+
+    if columns.covers(from) && columns.covers(landing) {
+        return Ok(ColumnEdit::Moved {
+            first: from.first() - columns.first(),
+            count: from.count(),
+            to: landing.first() - columns.first(),
+        });
+    }
+
+    let closed = LineShift::Remove(from).carry(columns);
+    let splits =
+        closed.is_some_and(|rest| rest.first() < landing.first() && landing.first() <= rest.last());
+    if from.meets(columns) || splits {
+        Err(MoveRefusal::TearsTable)
+    } else {
+        Ok(ColumnEdit::Same)
+    }
+}

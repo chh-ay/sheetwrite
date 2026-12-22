@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::names::{folded, NamesInUse};
+use super::names::NamesInUse;
 use super::{other_than_changed, workbook_key};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::ObjectChanges;
@@ -9,6 +9,7 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
 use crate::objects::Objects;
 use crate::saved_query::SavedQuery;
+use crate::text_rules::folded;
 
 const COUNT_MAX: usize = 1_024;
 

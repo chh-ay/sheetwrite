@@ -1,9 +1,8 @@
-//! Tables on sheets aren't objects yet. Until they are, the engine checks that
-//! the tables and columns named here exist.
+//! The engine checks that the tables and columns named here exist.
 
 use std::collections::BTreeMap;
 
-use super::names::{folded, NamesInUse};
+use super::names::NamesInUse;
 use super::{other_than_changed, workbook_key};
 use crate::data_model::Relationship;
 use crate::ids::{ObjectId, ObjectScope};
@@ -11,6 +10,7 @@ use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
 use crate::objects::Objects;
+use crate::text_rules::folded;
 
 const MODEL_TYPES: [ObjectType; 6] = [
     ObjectType::Relationship,
@@ -84,7 +84,11 @@ fn check_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), Object
             | DocumentObject::Note(_)
             | DocumentObject::Link(_)
             | DocumentObject::Merge(_)
-            | DocumentObject::ProtectedRange(_) => {}
+            | DocumentObject::ProtectedRange(_)
+            | DocumentObject::ValidationRule(_)
+            | DocumentObject::ConditionalFormat(_)
+            | DocumentObject::Table(_)
+            | DocumentObject::DefinedName(_) => {}
         }
     }
 

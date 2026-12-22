@@ -5,6 +5,8 @@ mod data_model;
 mod names;
 mod overlap;
 mod saved_queries;
+pub(crate) mod tables;
+mod workbook_names;
 
 use sheetwrite_base::Area;
 
@@ -25,6 +27,8 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         return Err(ObjectRefusal::OverlapsMerge(merge));
     }
 
+    tables::check(objects, previous)?;
+    workbook_names::check(objects, previous)?;
     data_model::check(objects, previous)?;
     saved_queries::check(objects, previous)
 }

@@ -85,13 +85,13 @@ pub(crate) use checked_list;
 /// first variant stands in after a fault, so it must not hold the type itself.
 macro_rules! one_of {
     ($(#[$attribute:meta])* $choice:ident {
-        $first:ident($first_type:ty) = $first_name:literal
+        $(#[$first_attribute:meta])* $first:ident($first_type:ty) = $first_name:literal
         $(, $(#[$variant_attribute:meta])* $variant:ident($type:ty) = $name:literal)* $(,)?
     }) => {
         $(#[$attribute])*
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum $choice {
-            $first($first_type),
+            $(#[$first_attribute])* $first($first_type),
             $($(#[$variant_attribute])* $variant($type)),*
         }
 

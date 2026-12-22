@@ -1,8 +1,6 @@
-use sheetwrite_base::JsonKind;
-
 use crate::column_id::ColumnId;
-use crate::finite_number::FiniteNumber;
-use crate::record::{checked_list, choice, one_of, record, Input, Record};
+use crate::plain_value::PlainValue;
+use crate::record::{checked_list, choice, one_of, record};
 
 /// Each level takes two of the 128 levels that the JSON reader allows, and the
 /// document around a query needs some. A deeper condition could be saved but
@@ -25,43 +23,11 @@ choice! {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum QueryValue {
-    Null,
-    Logical(bool),
-    Number(FiniteNumber),
-    Text(String),
-}
-
-impl Record for QueryValue {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        match input.kind() {
-            Some(JsonKind::Null) => Self::Null,
-            Some(JsonKind::Bool) => Self::Logical(bool::read(input)),
-            Some(JsonKind::Number) => Self::Number(FiniteNumber::read(input)),
-            Some(JsonKind::String) => Self::Text(String::read(input)),
-            Some(JsonKind::Array | JsonKind::Object) | None => {
-                input.refuse();
-                Self::Null
-            }
-        }
-    }
-
-    fn write(&self, out: &mut String) {
-        match self {
-            Self::Null => out.push_str("null"),
-            Self::Logical(value) => value.write(out),
-            Self::Number(value) => value.write(out),
-            Self::Text(value) => value.write(out),
-        }
-    }
-}
-
 record! {
     QueryComparison {
         column_id: ColumnId = "columnId",
         operator: QueryOperator = "operator",
-        value: QueryValue = "value",
+        value: PlainValue = "value",
     }
 }
 

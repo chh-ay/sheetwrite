@@ -5,11 +5,6 @@ use crate::object::change::ObjectChanges;
 use crate::object::change::ObjectKey;
 use crate::object::refusal::ObjectRefusal;
 
-/// Names that differ only in case are the same name.
-pub(super) fn folded(name: &str) -> String {
-    name.to_lowercase()
-}
-
 pub(super) struct NamesInUse<'c, Name> {
     previous: &'c ObjectChanges,
     users: BTreeMap<Name, ObjectKey>,

@@ -1,6 +1,14 @@
+mod moved_rules;
+mod tables;
+
+pub use tables::RenamedColumn;
+pub use tables::RowsToRemove;
+pub use tables::TypedHeaders;
+
+use crate::formula::FormulaReferences;
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
-use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells};
+use crate::moved_cells::{MoveRefusal, MovedCells};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
@@ -46,17 +54,20 @@ impl Document {
 
     /// Makes the objects follow their cells and then makes the changes, or does
     /// nothing if either can't be done. Objects that keep the rules also keep
-    /// them when their cells move. The undo of a move is a move back with
+    /// them when their cells move, except where a cut puts a table or a merge
+    /// onto a table. The undo of a move is a move back with
     /// [`MovedObjects::not_restored_by_moving_back`].
     pub fn move_cells(
         &mut self,
         moved: &MovedCells<'_>,
         changes: ObjectChanges,
+        formulas: &dyn FormulaReferences,
     ) -> Result<MovedObjects, ObjectRefusal> {
-        let mut previous = self.objects.apply(self.changes_of_move(moved)?);
+        let mut previous = self.objects.apply(self.changes_of_move(moved, formulas)?);
         self.change_after_move(changes, &mut previous)?;
 
-        let back = match self.changes_of_move(&moved.reversed()) {
+        let checked = rules::tables::check(&self.objects, &previous);
+        let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {
             Ok(back) => back,
             // An edit that can't be undone isn't made.
             Err(refusal) => {
@@ -90,8 +101,12 @@ impl Document {
 
     /// Removes the objects of a sheet that goes, and breaks what points to it.
     /// Returns the changes that undo it.
-    pub fn remove_sheet(&mut self, sheet_id: &SheetId) -> Result<ObjectChanges, ObjectRefusal> {
-        let changes = self.changes_of_move(&MovedCells::remove_sheet(sheet_id))?;
+    pub fn remove_sheet(
+        &mut self,
+        sheet_id: &SheetId,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
+        let changes = self.changes_of_move(&MovedCells::remove_sheet(sheet_id), formulas)?;
         Ok(self.objects.apply(changes))
     }
 
@@ -129,35 +144,38 @@ impl Document {
         })
     }
 
-    fn changes_of_move(&self, moved: &MovedCells<'_>) -> Result<ObjectChanges, ObjectRefusal> {
+    fn changes_of_move(
+        &self,
+        moved: &MovedCells<'_>,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         let mut arrivals = Vec::new();
 
         for (key, object) in self.objects.all() {
-            match object.after_move(&key.scope, moved) {
-                AfterMove::Same => {}
-                AfterMove::Changed {
-                    on_own_sheet,
-                    on_target_sheet,
-                } => {
-                    changes.0.insert(key.clone(), on_own_sheet);
-                    arrivals.extend(on_target_sheet);
-                }
-                AfterMove::Refused(refusal) => {
-                    return Err(match refusal {
-                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key.clone()),
-                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key.clone()),
-                    });
-                }
+            let after = object.pieces_after_move(&key.scope, moved, formulas);
+            let Some(pieces) = after.map_err(|refusal| refusal_of(refusal, key.clone()))? else {
+                continue;
+            };
+
+            let mut on_own_sheet = pieces.on_own_sheet.into_iter();
+            changes.0.insert(key.clone(), on_own_sheet.next());
+            for piece in on_own_sheet {
+                self.add_with_free_id(&mut changes, &key.scope, piece);
             }
+
+            arrivals.extend(pieces.on_target_sheet);
         }
 
         if let Some(target_sheet_id) = moved.target_sheet_id() {
+            let scope = ObjectScope::Sheet(target_sheet_id.clone());
+            self.make_room_for_rules(&mut changes, &scope, &arrivals, formulas)?;
             for object in arrivals {
                 self.add_arrival(&mut changes, target_sheet_id, object);
             }
         }
 
+        self.join_equal_rules(&mut changes, formulas);
         Ok(changes)
     }
 
@@ -169,19 +187,32 @@ impl Document {
         sheet_id: &SheetId,
         arrived: DocumentObject,
     ) {
-        let mut object = arrived;
-        let mut key = ObjectKey::of(&object, &ObjectScope::Sheet(sheet_id.clone()));
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        let key = ObjectKey::of(&arrived, &scope);
+        let whole = self
+            .object_after(changes, &key)
+            .and_then(|other| arrived.joined_with(other));
+
+        if let Some(object) = whole {
+            changes.0.insert(key, Some(object));
+        } else {
+            self.add_with_free_id(changes, &scope, arrived);
+        }
+    }
+
+    /// The lowest number that is free, so every peer makes the same id.
+    fn add_with_free_id(
+        &self,
+        changes: &mut ObjectChanges,
+        scope: &ObjectScope,
+        added: DocumentObject,
+    ) {
+        let mut object = added;
+        let mut key = ObjectKey::of(&object, scope);
         let own_id = key.id.clone();
 
         for number in 2.. {
-            let there = match changes.0.get(&key) {
-                Some(changed) => changed.as_ref(),
-                None => self.objects.object(&key),
-            };
-
-            let Some(other) = there else { break };
-            if let Some(whole) = object.joined_with(other) {
-                object = whole;
+            if self.object_after(changes, &key).is_none() {
                 break;
             }
 
@@ -191,7 +222,31 @@ impl Document {
 
         changes.0.insert(key, Some(object));
     }
+
+    fn object_after<'d>(
+        &'d self,
+        changes: &'d ObjectChanges,
+        key: &ObjectKey,
+    ) -> Option<&'d DocumentObject> {
+        match changes.0.get(key) {
+            Some(changed) => changed.as_ref(),
+            None => self.objects.object(key),
+        }
+    }
 }
 
+const fn refusal_of(refusal: MoveRefusal, key: ObjectKey) -> ObjectRefusal {
+    match refusal {
+        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
+        MoveRefusal::TearsTable => ObjectRefusal::TearsTable(key),
+        MoveRefusal::RemovesTableHeader => ObjectRefusal::RemovesTableHeader(key),
+        MoveRefusal::RemovesTableRows => ObjectRefusal::RemovesTableRows(key),
+        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
+        MoveRefusal::FormulaTooLong => ObjectRefusal::FormulaTooLong(key),
+    }
+}
+
+#[cfg(test)]
+mod recorded_edits;
 #[cfg(test)]
 mod tests;

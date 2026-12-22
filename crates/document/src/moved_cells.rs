@@ -1,8 +1,18 @@
+mod formulas;
+mod tables;
+
+pub(crate) use formulas::HoldsFormulas;
+pub(crate) use formulas::Pieces;
+pub(crate) use tables::ColumnEdit;
+pub(crate) use tables::TableAfter;
+pub(crate) use tables::TableCells;
+
 use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, PartShift, Shift};
 
 use crate::areas::Areas;
-use crate::change::SheetArea;
+use crate::formula::FormulaReferences;
 use crate::ids::{ObjectScope, SheetId};
+use crate::sheet_area::SheetArea;
 use crate::sorted_rows::{RowPlaces, SortedRows};
 
 /// What moving cells makes of an object. An object that is on no cells and
@@ -10,6 +20,28 @@ use crate::sorted_rows::{RowPlaces, SortedRows};
 pub(crate) trait FollowsCells: Clone {
     fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
         AfterMove::Same
+    }
+
+    /// As [`Self::after_move`], for a type with formulas: an edit can cut it into
+    /// pieces that need different ones.
+    fn pieces_after_move(
+        &self,
+        scope: &ObjectScope,
+        moved: &MovedCells<'_>,
+        _formulas: &dyn FormulaReferences,
+    ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
+        self.after_move(scope, moved).into_pieces()
+    }
+
+    /// The cells of a rule; `None` for every other type.
+    fn rule_areas(&self) -> Option<&Areas> {
+        None
+    }
+
+    /// The same rule on other cells. `None` when it isn't a rule, or a formula
+    /// gets too long.
+    fn rule_written_for(&self, _areas: Areas, _formulas: &dyn FormulaReferences) -> Option<Self> {
+        None
     }
 
     /// Whole again, if these are two parts of one object on two sheets.
@@ -20,7 +52,12 @@ pub(crate) trait FollowsCells: Clone {
 
 /// An edit that moves cells, with the sheets it touches.
 #[derive(Clone, Copy, Debug)]
-pub struct MovedCells<'a>(Movement<'a>);
+pub struct MovedCells<'a> {
+    movement: Movement<'a>,
+    /// An undo. It isn't refused where the user's own edit would be: a row that
+    /// was moved into a table may leave it again.
+    brings_back: bool,
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Movement<'a> {
@@ -44,7 +81,13 @@ enum Movement<'a> {
 pub enum MoveRefusal {
     /// Only a part of a merge would move.
     Torn,
+    /// Excel asks for whole rows of a table, or for the whole table.
+    TearsTable,
+    RemovesTableHeader,
+    /// A table keeps at least one row under its header.
+    RemovesTableRows,
     TooManyAreas,
+    FormulaTooLong,
 }
 
 /// What becomes of an object, or of its cells, when cells move.
@@ -73,6 +116,20 @@ impl<T> AfterMove<T> {
                 on_target_sheet: on_target_sheet.map(&change),
             },
             Self::Refused(refusal) => AfterMove::Refused(refusal),
+        }
+    }
+
+    pub(crate) fn into_pieces(self) -> Result<Option<Pieces<T>>, MoveRefusal> {
+        match self {
+            Self::Same => Ok(None),
+            Self::Changed {
+                on_own_sheet,
+                on_target_sheet,
+            } => Ok(Some(Pieces {
+                on_own_sheet: on_own_sheet.into_iter().collect(),
+                on_target_sheet: on_target_sheet.into_iter().collect(),
+            })),
+            Self::Refused(refusal) => Err(refusal),
         }
     }
 
@@ -108,9 +165,16 @@ enum EffectOnSheet<'a> {
 }
 
 impl<'a> MovedCells<'a> {
+    const fn new(movement: Movement<'a>) -> Self {
+        Self {
+            movement,
+            brings_back: false,
+        }
+    }
+
     #[must_use]
     pub const fn on_sheet(sheet_id: &'a SheetId, shift: Shift) -> Self {
-        Self(Movement::OnSheet { sheet_id, shift })
+        Self::new(Movement::OnSheet { sheet_id, shift })
     }
 
     /// Cells cut from one sheet and pasted on another one, or on the same.
@@ -119,7 +183,7 @@ impl<'a> MovedCells<'a> {
         if source_sheet_id == target_sheet_id {
             Self::on_sheet(source_sheet_id, Shift::Cut(cut))
         } else {
-            Self(Movement::ToOtherSheet {
+            Self::new(Movement::ToOtherSheet {
                 source_sheet_id,
                 target_sheet_id,
                 cut,
@@ -129,7 +193,7 @@ impl<'a> MovedCells<'a> {
 
     #[must_use]
     pub fn sort(sheet_id: &'a SheetId, rows: &'a SortedRows) -> Self {
-        Self(Movement::Sort {
+        Self::new(Movement::Sort {
             sheet_id,
             places: rows.there(),
         })
@@ -137,17 +201,17 @@ impl<'a> MovedCells<'a> {
 
     /// Nothing brings these cells back, so [`Self::reversed`] is the same again.
     pub(crate) const fn remove_sheet(sheet_id: &'a SheetId) -> Self {
-        Self(Movement::RemoveSheet(sheet_id))
+        Self::new(Movement::RemoveSheet(sheet_id))
     }
 
     pub(crate) const fn is_sort(&self) -> bool {
-        matches!(self.0, Movement::Sort { .. })
+        matches!(self.movement, Movement::Sort { .. })
     }
 
-    /// The edit that brings the cells back.
+    /// The edit that brings the cells back. An undo is made with this one.
     #[must_use]
     pub const fn reversed(&self) -> Self {
-        Self(match self.0 {
+        let movement = match self.movement {
             Movement::OnSheet { sheet_id, shift } => Movement::OnSheet {
                 sheet_id,
                 shift: shift.reversed(),
@@ -169,11 +233,16 @@ impl<'a> MovedCells<'a> {
                 places: places.reversed(),
             },
             Movement::RemoveSheet(sheet_id) => Movement::RemoveSheet(sheet_id),
-        })
+        };
+
+        Self {
+            movement,
+            brings_back: !self.brings_back,
+        }
     }
 
     pub(crate) const fn target_sheet_id(&self) -> Option<&SheetId> {
-        match self.0 {
+        match self.movement {
             Movement::OnSheet { .. } | Movement::Sort { .. } | Movement::RemoveSheet(_) => None,
             Movement::ToOtherSheet {
                 target_sheet_id, ..
@@ -182,7 +251,7 @@ impl<'a> MovedCells<'a> {
     }
 
     fn effect_on(&self, sheet_id: &SheetId) -> Option<EffectOnSheet<'a>> {
-        match self.0 {
+        match self.movement {
             Movement::OnSheet {
                 sheet_id: edited,
                 shift,
@@ -219,6 +288,7 @@ impl<'a> MovedCells<'a> {
     pub(crate) fn follow_areas(&self, scope: &ObjectScope, areas: &Areas) -> AfterMove<Areas> {
         let after = match self.effect_in(scope) {
             None => return AfterMove::Same,
+            Some(EffectOnSheet::Removed) => AfterMove::on_own_sheet(None),
             Some(EffectOnSheet::Shift(shift)) => {
                 AfterMove::on_own_sheet(areas.replaced(|area| shift.pieces(area)))
             }
@@ -230,7 +300,6 @@ impl<'a> MovedCells<'a> {
                 AfterMove::on_own_sheet(areas.replaced(|area| area.without(cut.target())))
             }
             Some(EffectOnSheet::Sorted(places)) => areas_after_sort(places, areas),
-            Some(EffectOnSheet::Removed) => AfterMove::on_own_sheet(None),
         };
 
         let has_too_many = matches!(
@@ -250,6 +319,7 @@ impl<'a> MovedCells<'a> {
     pub(crate) fn follow_whole(&self, scope: &ObjectScope, area: Area) -> AfterMove<Area> {
         let after = match self.effect_in(scope) {
             None => return AfterMove::Same,
+            Some(EffectOnSheet::Removed) => AfterMove::on_own_sheet(None),
             Some(EffectOnSheet::Shift(Shift::Lines(shift))) => after_line_shift(shift, area),
             Some(EffectOnSheet::Shift(Shift::Part(part))) => after_part_shift(part, area),
             Some(EffectOnSheet::Shift(Shift::Cut(cut))) => {
@@ -277,7 +347,6 @@ impl<'a> MovedCells<'a> {
             }
             Some(EffectOnSheet::PastedOver(cut)) => pasted_over(cut, area),
             Some(EffectOnSheet::Sorted(places)) => area_after_sort(places, area),
-            Some(EffectOnSheet::Removed) => AfterMove::on_own_sheet(None),
         };
 
         after.unless_same(&area)
@@ -294,12 +363,12 @@ impl<'a> MovedCells<'a> {
 
         match self.effect_on(sheet_id) {
             None | Some(EffectOnSheet::Sorted(_)) => Some(reference.clone()),
-            Some(EffectOnSheet::Removed) => None,
             Some(EffectOnSheet::Shift(shift)) => match shift.carry(*area) {
                 Carried::Same => Some(reference.clone()),
                 Carried::At(followed) => Some(on(sheet_id, followed)),
                 Carried::Gone => None,
             },
+            Some(EffectOnSheet::Removed) => None,
             Some(EffectOnSheet::CutAway(cut)) => match cut.cut_away(*area) {
                 CutAway::Taken(followed) => {
                     let target_sheet_id = self.target_sheet_id().unwrap_or(sheet_id);

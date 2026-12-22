@@ -1,8 +1,8 @@
 use crate::areas::Areas;
-use crate::change::SheetArea;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::record::{record, write_string, Fields, Input, ObjectWriter, Record};
+use crate::sheet_area::SheetArea;
 use crate::short_text::ShortText;
 use crate::text_rules::is_within;
 

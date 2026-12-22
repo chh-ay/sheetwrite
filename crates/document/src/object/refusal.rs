@@ -10,6 +10,19 @@ pub enum ObjectRefusal {
     OverlapsMerge(ObjectKey),
     /// The edit would move only a part of the merge.
     TearsMerge(ObjectKey),
+    OverlapsTable(ObjectKey),
+    /// The edit would move only a part of a table's rows or columns.
+    TearsTable(ObjectKey),
+    /// The edit would remove the header, but not the whole table.
+    RemovesTableHeader(ObjectKey),
+    /// The edit would remove every row between the header and the totals.
+    /// [`crate::Document::rows_to_remove`] tells which ones to leave.
+    RemovesTableRows(ObjectKey),
+    /// The table has more or fewer columns than its area, or no row for data.
+    TableDoesntFitItsArea(ObjectKey),
+    /// With the references after the edit, a formula would be longer than Excel's
+    /// longest.
+    FormulaTooLong(ObjectKey),
     /// The edit would leave the object in more pieces than it can have.
     TooManyAreas(ObjectKey),
     /// The workbook can't hold one more of this type.
@@ -38,6 +51,12 @@ impl ObjectRefusal {
             Self::CellHasNote(_) => "cell-has-note",
             Self::OverlapsMerge(_) => "overlaps-merge",
             Self::TearsMerge(_) => "tears-merge",
+            Self::OverlapsTable(_) => "overlaps-table",
+            Self::TearsTable(_) => "tears-table",
+            Self::RemovesTableHeader(_) => "removes-table-header",
+            Self::RemovesTableRows(_) => "removes-table-rows",
+            Self::TableDoesntFitItsArea(_) => "table-doesnt-fit-its-area",
+            Self::FormulaTooLong(_) => "formula-too-long",
             Self::TooManyAreas(_) => "too-many-areas",
             Self::TooMany(_) => "too-many-objects",
             Self::NameTaken(_) => "name-taken",
@@ -60,6 +79,12 @@ impl ObjectRefusal {
             | Self::CellHasNote(key)
             | Self::OverlapsMerge(key)
             | Self::TearsMerge(key)
+            | Self::OverlapsTable(key)
+            | Self::TearsTable(key)
+            | Self::RemovesTableHeader(key)
+            | Self::RemovesTableRows(key)
+            | Self::TableDoesntFitItsArea(key)
+            | Self::FormulaTooLong(key)
             | Self::TooManyAreas(key)
             | Self::NameTaken(key)
             | Self::RelatesTableToItself(key)

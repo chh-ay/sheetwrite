@@ -1,17 +1,23 @@
 pub(crate) mod change;
 pub(crate) mod refusal;
 
+use crate::areas::Areas;
+use crate::conditional_format::ConditionalFormat;
 use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
+use crate::defined_name::DefinedName;
+use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::Link;
 use crate::merge::Merge;
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{FollowsCells, MoveRefusal, MovedCells, Pieces};
 use crate::note::Note;
 use crate::protected_range::ProtectedRange;
 use crate::record::{choice, Fields, ObjectWriter, Record};
 use crate::saved_query::SavedQuery;
+use crate::table::Table;
+use crate::validation_rule::ValidationRule;
 
 /// Each type is a `record!` with a field `id: ObjectId`, implements
 /// `FollowsCells` and says where its objects can be: `on Sheet`, `on Workbook`
@@ -61,14 +67,35 @@ macro_rules! document_objects {
                 }
             }
 
-            pub(crate) fn after_move(
+            /// `None` when it stays as it is.
+            pub(crate) fn pieces_after_move(
                 &self,
                 scope: &ObjectScope,
                 moved: &MovedCells<'_>,
-            ) -> AfterMove<Self> {
+                formulas: &dyn FormulaReferences,
+            ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
                 match self {
                     $(Self::$variant(object) => {
-                        object.after_move(scope, moved).map(Self::$variant)
+                        let pieces = object.pieces_after_move(scope, moved, formulas)?;
+                        Ok(pieces.map(|all| all.map(Self::$variant)))
+                    }),*
+                }
+            }
+
+            pub(crate) fn rule_areas(&self) -> Option<&Areas> {
+                match self {
+                    $(Self::$variant(object) => object.rule_areas()),*
+                }
+            }
+
+            pub(crate) fn rule_written_for(
+                &self,
+                areas: Areas,
+                formulas: &dyn FormulaReferences,
+            ) -> Option<Self> {
+                match self {
+                    $(Self::$variant(object) => {
+                        object.rule_written_for(areas, formulas).map(Self::$variant)
                     }),*
                 }
             }
@@ -114,6 +141,10 @@ document_objects! {
     Link = "link" on Sheet,
     Merge = "merge" on Sheet,
     ProtectedRange = "protectedRange" on Sheet,
+    ValidationRule = "validationRule" on Sheet,
+    ConditionalFormat = "conditionalFormat" on Sheet,
+    Table = "table" on Sheet,
+    DefinedName = "name" on Sheet | Workbook,
     Relationship = "relationship" on Workbook,
     Measure = "measure" on Workbook,
     CalculatedColumn = "calculatedColumn" on Workbook,
