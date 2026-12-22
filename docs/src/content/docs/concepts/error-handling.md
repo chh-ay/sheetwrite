@@ -51,18 +51,14 @@ that needs a real `Error` (for `instanceof` or a stack) should create or receive
 `SheetwriteError`.
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Operational recovery"
-declare function retryVisibleRows(request: {
-  readonly sheet: string;
-  readonly start: number;
-  readonly end: number;
-  readonly revision: number;
-}): void;
+declare function showRowsNotLoaded(message: string, tryAgain: () => void): void;
 declare function reportDegradedRendering(code: string): void;
 declare function promptToEnableXlsx(): void;
 
-grid.on("datasource-error", ({ request, error }) => {
-  if (error.retryable !== false) {
-    retryVisibleRows(request);
+grid.on("datasource-error", ({ error, retryInMs }) => {
+  // Until then, the grid asks again by itself.
+  if (retryInMs === null) {
+    showRowsNotLoaded(error.message, () => grid.refresh());
   }
 });
 

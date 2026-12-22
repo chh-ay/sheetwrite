@@ -125,11 +125,33 @@ The grid requests rows ahead of the scroll before they come into view. It measur
 - During a fast fling or a scrollbar drag the view passes the rows next to it before a request could return. The grid requests the rows where the view will be when the request returns instead, and aborts requests for rows it has already passed.
 - On a paged sheet, prefetched cells stay within the `cacheBytes` budget left beside the visible cells.
 
+## When a request fails
+
+When `getRows` throws, rejects or returns a malformed page, the grid emits `datasource-error` and asks for the same rows again after 1, 2, 4, 8 and 16 seconds, as long as it still needs them. Repaints and selection changes in between do not send more requests. After the last try the rows are given up.
+
+- The event's `retryInMs` is the pause before the next try, or `null` when the grid does not ask again by itself. Show a "Try again" button then.
+- `grid.refresh()` asks at once for all failed rows. Rows that were given up are also asked for when the user scrolls away and comes back.
+- For a failure that will not go away, such as a missing permission, throw an error with `retryable: false`.
+- Set `retry: false` on the datasource when `getRows` has its own retries.
+- While a next try is planned, the rows still count as loading for `loading-change`.
+
+```ts prelude="core" partial="requires a mounted grid with a datasource" title="Offer another try"
+const banner = document.querySelector<HTMLElement>("#load-error");
+const try_again = document.querySelector<HTMLButtonElement>("#try-again");
+
+grid.on("datasource-error", ({ retryInMs }) => {
+  if (banner && retryInMs === null) banner.hidden = false;
+});
+try_again?.addEventListener("click", () => {
+  if (banner) banner.hidden = true;
+  grid.refresh();
+});
+```
+
 ## Edge cases and limits
 
 - Formulas, references and styles that arrive in a page do not emit change events.
-- A short page marks only the returned rows loaded.
-- A malformed range emits `datasource-error` and stays retryable.
+- A short page marks only the returned rows loaded. A page without any of the requested rows is asked for once more, then reported as an error and not tried again.
 - Resetting or destroying the grid aborts outstanding requests.
 - A late page never overwrites a cell edited after that request began.
 

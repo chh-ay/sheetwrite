@@ -4,6 +4,62 @@ export interface RowBand {
   end: number;
 }
 
+export function rowsIntersect(a: RowBand, b: RowBand): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+/** Whether two ascending column lists share a column. */
+export function columnsIntersect(a: readonly number[], b: readonly number[]): boolean {
+  let left = 0;
+  let right = 0;
+  while (left < a.length && right < b.length) {
+    const left_column = a[left]!;
+    const right_column = b[right]!;
+    if (left_column === right_column) return true;
+    if (left_column < right_column) left += 1;
+    else right += 1;
+  }
+  return false;
+}
+
+/** How many of the ascending `columns` the ascending `wanted` also holds. */
+export function sharedColumns(columns: readonly number[], wanted: readonly number[]): number {
+  let shared = 0;
+  let left = 0;
+  let right = 0;
+  while (left < columns.length && right < wanted.length) {
+    const left_column = columns[left] ?? 0;
+    const right_column = wanted[right] ?? 0;
+    if (left_column === right_column) {
+      shared += 1;
+      left += 1;
+      right += 1;
+    } else if (left_column < right_column) {
+      left += 1;
+    } else {
+      right += 1;
+    }
+  }
+  return shared;
+}
+
+/** Whether the ascending `superset` holds every one of the ascending `columns`. */
+export function columnsSubset(columns: readonly number[], superset: readonly number[]): boolean {
+  let candidate = 0;
+  let available = 0;
+  while (candidate < columns.length && available < superset.length) {
+    if (columns[candidate] === superset[available]) {
+      candidate += 1;
+      available += 1;
+    } else if (columns[candidate]! > superset[available]!) {
+      available += 1;
+    } else {
+      return false;
+    }
+  }
+  return candidate === columns.length;
+}
+
 /** Sorted, disjoint half-open intervals. */
 export class SparseIntervals {
   private readonly bands: RowBand[] = [];

@@ -1,4 +1,9 @@
+import { FailedRequests, retryPause } from "./datasource-failures.js";
 import {
+  columnsIntersect,
+  columnsSubset,
+  rowsIntersect,
+  sharedColumns,
   SparseColumnIntervals,
   SparseColumnOwners,
   SparseColumnVisibleWaits,
@@ -15,6 +20,7 @@ import type { CellAddress, SheetId } from "./types/coordinates.js";
 import type {
   DataSource,
   DataSourceColumnBand,
+  DataSourceErrorEvent,
   DataSourcePage,
   DataSourceRequest,
 } from "./types/data.js";
@@ -86,7 +92,11 @@ export interface DatasourceControllerOptions {
   onRowsLoaded: () => void;
   /** Called when the view starts or stops waiting on `getRows` for rows it shows. */
   onVisibleWaitChange?: (waiting: boolean) => void;
-  onError: (request: Omit<DataSourceRequest, "signal">, error: unknown) => void;
+  onError: (
+    request: DataSourceErrorEvent["request"],
+    error: unknown,
+    retryInMs: DataSourceErrorEvent["retryInMs"],
+  ) => void;
   /** Monotonic clock injection for deterministic residency traces. */
   now?: () => number;
 }
@@ -107,7 +117,10 @@ interface PendingDemand extends RowBand {
   readonly durableOrigin: boolean;
   /** Off-viewport cells that formulas in the viewport read. */
   readonly formulaReadOrigin: boolean;
+  /** Pages in a row that came back without any of these rows. */
   readonly attempt: number;
+  /** Requests in a row that failed for these rows. */
+  readonly failures: number;
 }
 
 interface ActiveRequest extends RowBand {
@@ -126,9 +139,9 @@ interface ActiveRequest extends RowBand {
   priority: RequestPriority;
   direction: -1 | 0 | 1;
   readonly attempt: number;
+  readonly failures: number;
   /** Controller clock time the request was sent. */
   readonly startedAt: number;
-  released: boolean;
 }
 
 export interface DatasourcePrefetchTelemetry {
@@ -161,7 +174,7 @@ export interface DatasourcePrefetchTelemetry {
   readonly activeSpeculativeRows: number;
   /** Per-column interval count, independent of logical sheet area. */
   readonly loadedBands: number;
-  /** Per-column request-ownership interval count. */
+  /** Per-column interval count of rows asked for, or failed and not asked for again yet. */
   readonly ownedBands: number;
   /** Union of waiting row spans across requested physical columns. */
   readonly visibleWaitingRows: number;
@@ -237,60 +250,6 @@ function normalize_bounds(start: number, end: number, row_count: number): RowBan
   const normalized_start = Math.min(row_count, Math.max(0, Math.floor(start)));
   const normalized_end = Math.min(row_count, Math.max(normalized_start, Math.ceil(end)));
   return { start: normalized_start, end: normalized_end };
-}
-
-function rows_intersect(a: RowBand, b: RowBand): boolean {
-  return a.start < b.end && b.start < a.end;
-}
-
-function columns_intersect(a: readonly number[], b: readonly number[]): boolean {
-  let left = 0;
-  let right = 0;
-  while (left < a.length && right < b.length) {
-    const left_column = a[left]!;
-    const right_column = b[right]!;
-    if (left_column === right_column) return true;
-    if (left_column < right_column) left += 1;
-    else right += 1;
-  }
-  return false;
-}
-
-/** How many of the ascending `columns` the ascending `wanted` also holds. */
-function shared_columns(columns: readonly number[], wanted: readonly number[]): number {
-  let shared = 0;
-  let left = 0;
-  let right = 0;
-  while (left < columns.length && right < wanted.length) {
-    const left_column = columns[left] ?? 0;
-    const right_column = wanted[right] ?? 0;
-    if (left_column === right_column) {
-      shared += 1;
-      left += 1;
-      right += 1;
-    } else if (left_column < right_column) {
-      left += 1;
-    } else {
-      right += 1;
-    }
-  }
-  return shared;
-}
-
-function columns_subset(columns: readonly number[], superset: readonly number[]): boolean {
-  let candidate = 0;
-  let available = 0;
-  while (candidate < columns.length && available < superset.length) {
-    if (columns[candidate] === superset[available]) {
-      candidate += 1;
-      available += 1;
-    } else if (columns[candidate]! > superset[available]!) {
-      available += 1;
-    } else {
-      return false;
-    }
-  }
-  return candidate === columns.length;
 }
 
 function request_without_signal(request: ActiveRequest): Omit<DataSourceRequest, "signal"> {
@@ -374,8 +333,13 @@ export class DatasourceController {
   private readonly loaded = new SparseColumnIntervals();
   private readonly owners = new SparseColumnOwners();
   private readonly visible_wait_started = new SparseColumnVisibleWaits();
-  private readonly active_ids = new Map<number, ActiveRequest>();
-  private readonly requests = new Set<ActiveRequest>();
+  /** Requests whose page has not arrived. A request in neither this nor `failed` is over. */
+  private readonly requests = new Map<number, ActiveRequest>();
+  /** Failed requests. They still own their rows, so no repaint asks for those again. */
+  private readonly failed = new FailedRequests<ActiveRequest>((request) => {
+    this.ask_again(request, request.failures + 1);
+    this.drain_demand();
+  });
   private readonly durable_demand = new SparseColumnIntervals();
   private viewport_demand: PendingDemand | null = null;
   private formula_read_demand: PendingDemand[] = [];
@@ -384,7 +348,6 @@ export class DatasourceController {
   private draining_demand = false;
   private row_count: number;
   private next_request_id = 1;
-  private generation = 0;
   private destroyed = false;
   private readonly row_motion = new ScrollAxisMotion();
   private readonly column_motion = new ScrollAxisMotion();
@@ -491,6 +454,9 @@ export class DatasourceController {
         });
       }
     }
+    for (const { columns, start, end } of this.failed.givenUp()) {
+      this.visible_wait_started.discard(columns, start, end);
+    }
 
     const fully_resident = this.loaded.covers(bounds.start, bounds.end, columns);
     this.telemetry.measuredFrames += 1;
@@ -506,6 +472,7 @@ export class DatasourceController {
         durableOrigin: false,
         formulaReadOrigin: false,
         attempt: 0,
+        failures: 0,
       };
       this.formula_read_demand = formula_reads;
       this.set_speculative_demand(plan.fetch, visible_rows, effective_direction);
@@ -539,7 +506,7 @@ export class DatasourceController {
     const speculative_rows = new SparseIntervals();
     let active_speculative_requests = 0;
 
-    for (const request of this.requests) {
+    for (const request of this.requests.values()) {
       if (!request.speculativeOrigin) continue;
 
       active_speculative_requests += 1;
@@ -605,14 +572,15 @@ export class DatasourceController {
 
     let pending_request_bytes = 0;
 
-    for (const request of this.requests) {
+    const held_requests = this.held_requests();
+    for (const request of held_requests) {
       pending_request_bytes +=
         192 +
         request.columns.length * 8 +
         request.bands.reduce((bytes, band) => bytes + 32 + band.keys.length * 8, 0);
     }
 
-    const request_index_bytes = this.active_ids.size * 48;
+    const request_index_bytes = held_requests.length * 48;
     const queued_demand_bytes = queued_demand_entries * 40;
     const wait_sample_bytes = this.visible_wait_durations.length * 16;
     const schema_bytes =
@@ -635,14 +603,14 @@ export class DatasourceController {
         owner: "js.datasource.pending-requests",
         logicalBytes: pending_request_bytes,
         allocatedBytes: pending_request_bytes,
-        entries: this.requests.size,
+        entries: held_requests.length,
         measurement: "hash-capacity-v1",
       },
       {
         owner: "js.datasource.request-index",
         logicalBytes: request_index_bytes,
         allocatedBytes: request_index_bytes,
-        entries: this.active_ids.size,
+        entries: held_requests.length,
         measurement: "hash-capacity-v1",
       },
       {
@@ -682,15 +650,20 @@ export class DatasourceController {
     if (this.row_count !== normalized) this.reset(normalized);
   }
 
+  /** Asks now for all rows whose request failed, also those that were given up. */
+  retryFailed(): void {
+    for (const request of this.failed.all()) this.ask_again(request, 0);
+    this.drain_demand();
+  }
+
   reset(rowCount: number): void {
     const normalized = normalize_row_count(rowCount);
-    this.generation += 1;
     this.durable_demand.clear();
     this.viewport_demand = null;
     this.formula_read_demand.length = 0;
     this.speculative_demand.length = 0;
     this.retry_demand.length = 0;
-    for (const request of [...this.requests]) this.abort_request(request, "reset");
+    for (const request of this.held_requests()) this.abort_request(request, "reset");
     this.row_count = normalized;
     this.loaded.clear();
     this.owners.clear();
@@ -707,13 +680,12 @@ export class DatasourceController {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.generation += 1;
     this.durable_demand.clear();
     this.viewport_demand = null;
     this.formula_read_demand.length = 0;
     this.speculative_demand.length = 0;
     this.retry_demand.length = 0;
-    for (const request of [...this.requests]) this.abort_request(request, "destroy");
+    for (const request of this.held_requests()) this.abort_request(request, "destroy");
     this.loaded.clear();
     this.owners.clear();
     this.visible_wait_started.clear();
@@ -890,6 +862,7 @@ export class DatasourceController {
         durableOrigin: false,
         formulaReadOrigin: true,
         attempt: 0,
+        failures: 0,
       });
     }
 
@@ -954,6 +927,7 @@ export class DatasourceController {
           durableOrigin: false,
           formulaReadOrigin: false,
           attempt: 0,
+          failures: 0,
         });
       }
     }
@@ -989,6 +963,7 @@ export class DatasourceController {
             durableOrigin: true,
             formulaReadOrigin: false,
             attempt: 0,
+            failures: 0,
           };
           if (!this.dispatch_range(datasource, loadable, demand)) return;
           this.durable_demand.remove(durable.columns, durable.start, durable.end);
@@ -1034,7 +1009,13 @@ export class DatasourceController {
 
         const owner_band = this.owners.rows(column)?.atOrAfter(row);
         if (owner_band && owner_band.start <= row) {
-          const request = this.active_ids.get(owner_band.owner);
+          const failed = this.failed.get(owner_band.owner);
+          if (failed?.priority === "speculative" && demand.priority === "visible") {
+            // The pause was for rows nobody saw. Now the view needs them.
+            this.drop(failed);
+            continue;
+          }
+          const request = failed ?? this.requests.get(owner_band.owner);
           if (request) {
             if (demand.durableOrigin) request.durableDemand = true;
             if (demand.priority === "visible" && request.priority === "speculative") {
@@ -1084,14 +1065,15 @@ export class DatasourceController {
   }
 
   private preemption_candidate(demand: PendingDemand): ActiveRequest | undefined {
-    let candidate = [...this.requests].find(
+    const requests = Array.from(this.requests.values());
+    let candidate = requests.find(
       (request) => request.priority === "speculative" && !request.durableDemand,
     );
     if (candidate || !demand.viewportOrigin) return candidate;
-    candidate = [...this.requests].find(
+    candidate = requests.find(
       (request) =>
         request.durableDemand &&
-        (!rows_intersect(request, demand) || !columns_intersect(request.columns, demand.columns)),
+        (!rowsIntersect(request, demand) || !columnsIntersect(request.columns, demand.columns)),
     );
     if (candidate) this.durable_demand.add(candidate.columns, candidate.start, candidate.end);
     return candidate;
@@ -1113,6 +1095,7 @@ export class DatasourceController {
       durableOrigin: durable_origin,
       formulaReadOrigin: formula_read_origin,
       attempt,
+      failures,
     } = demand;
     const schema = this.schema();
     const bands = this.canonical_bands(columns, schema);
@@ -1139,12 +1122,11 @@ export class DatasourceController {
       priority,
       direction,
       attempt,
+      failures,
       startedAt: this.now(),
-      released: false,
     };
 
-    this.active_ids.set(id, active_request);
-    this.requests.add(active_request);
+    this.requests.set(id, active_request);
     storeEngine(loadable)?.beginPageRequest();
 
     const requested_rows = end - start;
@@ -1169,39 +1151,19 @@ export class DatasourceController {
       revision,
     };
 
-    const generation = this.generation;
-    let pending: Promise<DataSourcePage>;
-    try {
-      pending = datasource.getRows(request);
-    } catch (error) {
-      this.clear_owned(active_request);
-      this.visible_wait_started.discard(
-        active_request.columns,
-        active_request.start,
-        active_request.end,
-      );
-      this.sync_visible_wait();
-      this.finish_request(active_request);
-      queueMicrotask(() => {
-        if (this.destroyed || generation !== this.generation || controller.signal.aborted) return;
-        this.options.onError(request_without_signal(active_request), error);
-      });
-
-      return;
-    }
-
-    Promise.resolve(pending)
+    // The executor turns a `getRows` that throws into a rejection.
+    new Promise<DataSourcePage>((resolve) => resolve(datasource.getRows(request)))
       .then((page) => {
-        if (!this.can_hydrate(active_request, generation)) return;
+        if (!this.is_out(active_request)) return;
         const response_columns = this.validate_page(page, active_request);
-        if (!this.can_hydrate(active_request, generation)) return;
+        if (!this.is_out(active_request)) return;
         const loaded_end = page.start + page.rows.length;
         const progressed = page.rows.length > 0 && response_columns.length > 0;
         if (progressed) {
           loadable.loadPage(active_request.sheet, page.start, page.columns, page.rows, (address) =>
             this.options.isCellNewerThan(address, revision),
           );
-          if (!this.can_hydrate(active_request, generation)) return;
+          if (!this.is_out(active_request)) return;
           this.loaded.add(response_columns, page.start, loaded_end);
           this.record_completed_waits(response_columns, page.start, loaded_end);
           this.record_fetch_time(this.now() - active_request.startedAt);
@@ -1215,29 +1177,33 @@ export class DatasourceController {
                 "datasource-page-no-progress",
                 "Datasource page made no coverage progress",
               ),
+              // The source answered, and the retries above already asked again.
+              { retryable: false },
             );
           }
 
-          this.requeue_partial(active_request, progressed ? 0 : active_request.attempt + 1);
+          if (progressed) this.requeue(active_request, 0, 0);
+          else this.requeue(active_request, active_request.attempt + 1, active_request.failures);
         }
 
-        this.clear_owned(active_request);
+        this.drop(active_request);
       })
       .catch((error: unknown) => {
-        if (!this.can_hydrate(active_request, generation)) return;
-        this.clear_owned(active_request);
-        this.visible_wait_started.discard(
-          active_request.columns,
-          active_request.start,
-          active_request.end,
-        );
-        this.sync_visible_wait();
-        this.options.onError(request_without_signal(active_request), error);
+        if (this.is_out(active_request)) this.fail_request(datasource, active_request, error);
       })
-      .finally(() => {
-        this.finish_request(active_request);
-        if (!this.destroyed && generation === this.generation) this.drain_demand();
-      });
+      .finally(() => this.drain_demand());
+  }
+
+  /** Holds the rows of a failed request until their next try, and reports the failure. */
+  private fail_request(datasource: DataSource, request: ActiveRequest, error: unknown): void {
+    const pause = retryPause(datasource, error, request.failures + 1);
+    this.end_request(request);
+    this.failed.add(request, pause);
+    if (pause === null) {
+      this.visible_wait_started.discard(request.columns, request.start, request.end);
+      this.sync_visible_wait();
+    }
+    this.options.onError(request_without_signal(request), error, pause);
   }
 
   private validate_page(page: DataSourcePage, request: ActiveRequest): readonly number[] {
@@ -1390,16 +1356,22 @@ export class DatasourceController {
     return response_columns;
   }
 
-  private can_hydrate(request: ActiveRequest, generation: number): boolean {
-    return (
-      !this.destroyed &&
-      !request.released &&
-      generation === this.generation &&
-      !request.controller.signal.aborted
-    );
+  /** Whether the page of `request` is still awaited. */
+  private is_out(request: ActiveRequest): boolean {
+    return this.requests.get(request.id) === request;
   }
 
-  private requeue_partial(request: ActiveRequest, attempt: number): void {
+  /** Requests that own rows: those out and those that failed. */
+  private held_requests(): ActiveRequest[] {
+    return [...this.requests.values(), ...this.failed.all()];
+  }
+
+  private ask_again(request: ActiveRequest, failures: number): void {
+    this.drop(request);
+    this.requeue(request, 0, failures);
+  }
+
+  private requeue(request: ActiveRequest, attempt: number, failures: number): void {
     this.retry_demand.push({
       start: request.start,
       end: request.end,
@@ -1410,6 +1382,7 @@ export class DatasourceController {
       durableOrigin: request.durableDemand,
       formulaReadOrigin: request.formulaReadOrigin,
       attempt,
+      failures,
     });
   }
 
@@ -1661,7 +1634,7 @@ export class DatasourceController {
 
   private remaining_speculative_rows(column_count: number): number {
     const active = new SparseIntervals();
-    for (const request of this.requests) {
+    for (const request of this.requests.values()) {
       if (request.speculativeOrigin) active.add(request.start, request.end);
     }
     const horizon_rows = Math.min(
@@ -1770,9 +1743,9 @@ export class DatasourceController {
             (read) =>
               rows_intersect(demand, read) && columns_intersect(demand.columns, read.columns),
           )) ||
-        (rows_intersect(demand, viewport) && columns_subset(demand.columns, viewport.columns)),
+        (rowsIntersect(demand, viewport) && columnsSubset(demand.columns, viewport.columns)),
     );
-    for (const request of [...this.requests]) {
+    for (const request of this.held_requests()) {
       if (request.durableDemand) continue;
       if (request.formulaReadOrigin) {
         const still_read = formula_reads.some(
@@ -1784,14 +1757,14 @@ export class DatasourceController {
       }
 
       const intersects_viewport =
-        rows_intersect(request, viewport) && columns_subset(request.columns, viewport.columns);
+        rowsIntersect(request, viewport) && columnsSubset(request.columns, viewport.columns);
       if (request.speculativeOrigin) {
         if (intersects_viewport) continue;
         const still_wanted = keep.some(
           (rectangle) =>
             request.start >= rectangle.start &&
             request.end <= rectangle.end &&
-            shared_columns(request.columns, rectangle.columns) >=
+            sharedColumns(request.columns, rectangle.columns) >=
               KEEP_COLUMN_SHARE * request.columns.length,
         );
         if (!cancel_generation && still_wanted) {
@@ -1815,12 +1788,12 @@ export class DatasourceController {
   }
 
   private abort_request(request: ActiveRequest, reason: AbortReason): void {
-    if (request.released) return;
-    request.controller.abort();
-    this.clear_owned(request);
+    const was_out = this.is_out(request);
+    this.drop(request);
     this.visible_wait_started.discard(request.columns, request.start, request.end);
     this.sync_visible_wait();
-    this.finish_request(request);
+    if (!was_out) return;
+    request.controller.abort();
     this.telemetry.aborts += 1;
     if (reason === "reversal") this.telemetry.reversalAborts += 1;
     else if (reason === "jump") this.telemetry.jumpAborts += 1;
@@ -1828,15 +1801,17 @@ export class DatasourceController {
     else if (reason === "destroy") this.telemetry.destroyAborts += 1;
   }
 
-  private clear_owned(request: ActiveRequest): void {
+  /** Gives up the rows of `request`, so that they can be asked for again. */
+  private drop(request: ActiveRequest): void {
     this.owners.remove(request.id, request.columns);
+    this.failed.remove(request.id);
+    this.end_request(request);
   }
 
-  private finish_request(request: ActiveRequest): void {
-    if (request.released) return;
-    request.released = true;
-    this.requests.delete(request);
-    this.active_ids.delete(request.id);
+  /** Frees what a request holds while it is out: its slot, its revision and the engine's count. */
+  private end_request(request: ActiveRequest): void {
+    if (!this.is_out(request)) return;
+    this.requests.delete(request.id);
     if (this.options.loadable) storeEngine(this.options.loadable)?.endPageRequest();
     request.releaseRevision();
   }
@@ -1845,7 +1820,7 @@ export class DatasourceController {
     for (;;) {
       const id = this.next_request_id;
       this.next_request_id = id === 0xffff_ffff ? 1 : id + 1;
-      if (!this.active_ids.has(id)) return id;
+      if (!this.requests.has(id) && !this.failed.get(id)) return id;
     }
   }
 

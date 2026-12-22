@@ -36,7 +36,7 @@ import type {
   AggregateOp,
   ColumnarData,
   DataSource,
-  DataSourceRequest,
+  DataSourceErrorEvent,
   DataSourceStorageOptions,
 } from "./data.js";
 import type {
@@ -1410,11 +1410,8 @@ export interface GridEvents {
    * `fatal`.
    */
   "renderer-fallback": { requested: "worker"; error: SheetwriteError };
-  /** A `DataSource.getRows` call failed; `request` is the request it was given. */
-  "datasource-error": {
-    request: Omit<DataSourceRequest, "signal">;
-    error: SheetwriteError;
-  };
+  /** A `DataSource.getRows` call failed. Fires for each failed try. */
+  "datasource-error": DataSourceErrorEvent;
   /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
    * `DataSource.getRows`. Fires once per change, a microtask after it, so a
@@ -2245,7 +2242,10 @@ export interface Grid extends Disposable {
   rendererKind(): "canvas" | "worker";
   /** Listen for a grid event; returns the function that removes the listener. */
   on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
-  /** Repaint the grid now, for example after a custom renderer's inputs changed. */
+  /**
+   * Repaint the grid now, for example after a custom renderer's inputs changed,
+   * and ask the datasource again for rows it failed to load.
+   */
   refresh(): void;
   /**
    * Free the memory this grid can build again. That is decoded cell strings,
