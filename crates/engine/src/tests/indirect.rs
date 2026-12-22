@@ -273,7 +273,6 @@ fn offset_indirect_one_cell_results_are_values_outside_the_spill_owner_budget() 
     assert_eq!(number(&store, sheet, 1, 2), 3.0);
 }
 
-#[cfg(feature = "analysis")]
 #[test]
 fn offset_indirect_merged_reads_do_not_report_a_false_cycle() {
     // More reads than one anchor keeps apart, so they merge into A2:C301,

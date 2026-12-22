@@ -46,7 +46,6 @@ fn expression_size(
         return definition_size(table, (own, *id), depth + 1);
     }
     let mut size: usize = 1;
-    #[cfg(feature = "analysis")]
     if let Ast::Lambda(definition) = ast {
         size = size.saturating_add(definition.parameters.len());
     }

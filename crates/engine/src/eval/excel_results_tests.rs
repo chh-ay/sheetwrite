@@ -10,27 +10,18 @@ use crate::tests::support::{
     assert_formulas, assert_results_on, formula_mismatches, shown, write_cells,
 };
 
-// The engineering, statistics, finance and array functions exist only in the
-// analysis engine, and so do their tests.
-#[cfg(feature = "analysis")]
 mod array_tests;
-#[cfg(feature = "analysis")]
 mod database_tests;
-#[cfg(feature = "analysis")]
 mod engineering_tests;
-#[cfg(feature = "analysis")]
 mod finance_tests;
 mod lifting_tests;
 mod math_tests;
-#[cfg(feature = "analysis")]
 mod statistics_tests;
 mod text_date_tests;
-#[cfg(feature = "analysis")]
 mod workbook_cases;
 
 /// The distribution examples, which `distributions.rs` checks cover every
 /// function of the family.
-#[cfg(feature = "analysis")]
 pub(super) use statistics_tests::DISTRIBUTION_EXAMPLES;
 
 /// `Data!A1:A3` = 1, 2, 3; `B1:B3` = 10, 20, 30; `C1:C3` = 4, 5, 6;
@@ -118,7 +109,6 @@ fn functions_take_at_most_255_arguments() {
             (format!("=NPV(0,{})", vec!["1"; 254].join(",")), "254"),
             (format!("={}", call("AVERAGEA", 255, "1")), "1"),
         ],
-        #[cfg(feature = "analysis")]
         vec![
             (format!("={}", call("IMSUM", 255, "\"1+i\"")), "255+255i"),
             (format!("={}", call("IMSUM", 256, "\"1+i\"")), "#VALUE!"),
@@ -131,7 +121,6 @@ fn functions_take_at_most_255_arguments() {
     assert_formulas(&mut store, report, 0, &cases);
 }
 
-#[cfg(feature = "analysis")]
 #[test]
 fn lambda_arguments_can_be_errors_that_the_body_handles() {
     assert_results(&[
@@ -557,7 +546,6 @@ fn subtotal_function_rules() {
 /// The AGGREGATE example (errors in A1 and A4), each function number
 /// against its named function, and options for errors and nested
 /// subtotals.
-#[cfg(feature = "analysis")]
 #[test]
 fn aggregate_function() {
     assert_results_on(
@@ -627,7 +615,6 @@ fn aggregate_function() {
 }
 
 /// Sales by product and year, as in the GROUPBY and PIVOTBY examples.
-#[cfg(feature = "analysis")]
 const SALES: &[&[&str]] = &[
     &["Pear", "2024", "10", "1"],
     &["Apple", "2023", "20", "1"],
@@ -638,7 +625,6 @@ const SALES: &[&[&str]] = &[
 /// GROUPBY and PIVOTBY: subtotals, sort orders, filters, headers, several
 /// value columns, relative totals with PERCENTOF or a two-parameter LAMBDA,
 /// and their errors.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn group_and_pivot_functions() {
@@ -736,7 +722,6 @@ fn group_and_pivot_functions() {
 /// their text unchanged, as Excel does when the editing language is not a
 /// double-byte one (verified in Excel 16.0.20625); BAHTTEXT shows the
 /// example of its Microsoft page.
-#[cfg(feature = "analysis")]
 #[test]
 fn byte_width_and_baht_functions() {
     assert_results(&[
@@ -911,29 +896,17 @@ fn a_formula_that_reads_an_empty_cell_holds_0() {
         ("=MODE.SNGL(Data!F1,2,2)", "#VALUE!"),
         ("=MODE.SNGL(Data!F1:F2,2,2)", "2"),
         ("=EOMONTH(Data!F1,0)", "31"),
-        #[cfg(feature = "analysis")]
         ("=MODE(Data!F1,2,2)", "#VALUE!"),
-        #[cfg(feature = "analysis")]
         ("=MODE.MULT(Data!F1,2,2)", "#VALUE!"),
-        #[cfg(feature = "analysis")]
         ("=WRAPCOLS(Data!F1,3)", "#VALUE!"),
-        #[cfg(feature = "analysis")]
         ("=WRAPROWS(Data!F1,3)", "#VALUE!"),
-        #[cfg(feature = "analysis")]
         ("=ARRAYTOTEXT(Data!F1)", "#VALUE!"),
-        #[cfg(feature = "analysis")]
         ("=VALUETOTEXT(Data!F1,1)", ""),
-        #[cfg(feature = "analysis")]
         ("=TEXTSPLIT(Data!F1,\",\")", "#VALUE!"),
-        #[cfg(feature = "analysis")]
         ("=TEXTAFTER(Data!F1,\"x\")", "#N/A"),
-        #[cfg(feature = "analysis")]
         ("=SERIESSUM(Data!F1,0,1,{1,2})", "#NUM!"),
-        #[cfg(feature = "analysis")]
         ("=XNPV(Data!F1,{-100,110},{39448,39508})", "#NUM!"),
-        #[cfg(feature = "analysis")]
         ("=VDB(Data!F1,300,10,0,1)", "-300"),
-        #[cfg(feature = "analysis")]
         ("=LAMBDA(cell,cell)(Data!F1)", "0"),
     ]);
     // `Data!D3` is empty, so the third spilled element is 0.
