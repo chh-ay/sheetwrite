@@ -881,6 +881,7 @@ fn yearfrac(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 }
 
 /// A part of DATE or TIME: a minute of -2.5 is -3.
+#[inline(never)]
 fn date_time_part(values: &FuncAccumulator, index: usize) -> Result<f64, FormulaError> {
     number_arg(values, index, None).map(almost_whole)
 }
@@ -896,7 +897,8 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     if hour.max(minute).max(second) > limit || total < 0.0 {
         return Err(FormulaError::Num);
     }
-    Ok(total.rem_euclid(SECONDS_PER_DAY as f64) / SECONDS_PER_DAY as f64)
+    // In integers: a remainder of floats adds 2 KB to the engine.
+    Ok(rem_floor_nonnegative(total as i64, SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
 }
 
 #[expect(
@@ -962,22 +964,25 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
     Some(result.map_or_else(Value::Error, Value::number))
 }
 
+/// The month or day of DATE. One outside 16 bits reads as the largest one,
+/// also below zero.
+#[inline(never)]
+fn day_or_month(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
+    let limit = MAX_DATE_TIME_PART as f64;
+    let number = date_time_part(values, index)?;
+    Ok(if (-limit - 1.0..=limit).contains(&number) {
+        number as i64
+    } else {
+        MAX_DATE_TIME_PART
+    })
+}
+
 /// DATE(year, month, day); `#NUM!` for a date before the calendar starts.
 fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 3)?;
     let year = integer_arg(values, 0, None)?;
-    let limit = MAX_DATE_TIME_PART as f64;
-    // A month or day outside 16 bits reads as the largest one, also below zero.
-    let part = |index| {
-        date_time_part(values, index).map(|number| {
-            if (-limit - 1.0..=limit).contains(&number) {
-                number as i64
-            } else {
-                MAX_DATE_TIME_PART
-            }
-        })
-    };
-    let (month, day) = (part(1)?, part(2)?);
+    let month = day_or_month(values, 1)?;
+    let day = day_or_month(values, 2)?;
     if month == MAX_DATE_TIME_PART {
         return Err(FormulaError::Num);
     }

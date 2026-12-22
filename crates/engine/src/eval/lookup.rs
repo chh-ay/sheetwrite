@@ -17,7 +17,7 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
-use super::analysis::{lookup_pattern_family, LookupPattern};
+use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
@@ -26,7 +26,9 @@ use super::value::{compare_text_case_insensitive, number_from_value};
 
 mod search;
 
-use search::{find_match, find_stored_number, Occurrence, PagedList, Search, SearchState};
+use search::{
+    find_match, find_stored_number, Fallback, Occurrence, PagedList, Search, SearchState,
+};
 
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.
@@ -142,6 +144,16 @@ impl XlookupFound {
 struct LookupQuery<'a> {
     key: &'a Value,
     search: Search,
+}
+
+impl LookupQuery<'_> {
+    /// A key that is no text matches exactly in place of a pattern.
+    const fn without_pattern(mut self) -> Self {
+        if let Search::Regex(occurrence) = self.search {
+            self.search = Search::Scan(Fallback::Nothing, occurrence);
+        }
+        self
+    }
 }
 
 /// Search states per range group: one for each part.
@@ -870,12 +882,12 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<Option<usize>, FormulaError> {
         let (Search::Regex(_), Value::Text(text)) = (query.search, query.key) else {
-            return self.search_list((argument, part), query, None, pass);
+            return self.search_list((argument, part), query.without_pattern(), None, pass);
         };
         let mut pattern = lookup_pattern_family(pass.results, text)?;
         let found = self.search_list((argument, part), query, Some(&mut pattern), pass);
 
-        pattern.return_steps(pass.results);
+        lookup_pattern_end_family(pass.results, pattern)?;
         found
     }
 

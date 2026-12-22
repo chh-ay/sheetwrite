@@ -645,20 +645,15 @@ fn with_search<'t, T>(
 
 /// The lookup value of XLOOKUP or XMATCH as a pattern, with the steps that
 /// this recalculation's patterns have taken: a lookup reads its list while it
-/// borrows the pass, so it carries them until [`Self::return_steps`].
+/// borrows the pass, so it carries them until [`lookup_pattern_end_family`].
 pub(in crate::eval) struct LookupPattern {
     program: Rc<Program>,
     extra: ExtraSteps,
+    took_too_long: bool,
 }
 
-impl LookupPattern {
-    pub(in crate::eval) fn return_steps(self, results: &mut FormulaResults) {
-        *results.extra_regex_steps() = self.extra;
-    }
-}
-
-/// The suffix keeps this and [`lookup_pattern_matches_family`] out of line, in
-/// the text family's module with the REGEX functions.
+/// The suffix keeps this and the two functions after it out of line, in the
+/// text family's module with the REGEX functions.
 #[inline(never)]
 pub(in crate::eval) fn lookup_pattern_family(
     results: &mut FormulaResults,
@@ -667,22 +662,45 @@ pub(in crate::eval) fn lookup_pattern_family(
     let program = compile_regex(results, &[], pattern, false)?;
     let extra = std::mem::take(results.extra_regex_steps());
 
-    Ok(LookupPattern { program, extra })
+    Ok(LookupPattern {
+        program,
+        extra,
+        took_too_long: false,
+    })
 }
 
+/// Whether `text` ends the search: it matches, or searching it took too long,
+/// which [`lookup_pattern_end_family`] reports.
 #[inline(never)]
 pub(in crate::eval) fn lookup_pattern_matches_family(
     pattern: &mut LookupPattern,
     text: &str,
-) -> Result<bool, FormulaError> {
-    let LookupPattern { program, extra } = pattern;
-    extra.lend(text, |steps_left| {
+) -> bool {
+    let LookupPattern { program, extra, .. } = pattern;
+    let found = extra.lend(text, |steps_left| {
         let mut search = Search::new(program, text, Detail::Existence, *steps_left);
-        let found = search.next_match()?.is_some();
+        let found = search.has_match();
 
         *steps_left = search.steps_left();
-        Ok(found)
-    })
+        found
+    });
+
+    pattern.took_too_long = found.is_err();
+    found.unwrap_or(true)
+}
+
+/// Gives the steps back to the pass; `#VALUE!` when the search took too long.
+#[inline(never)]
+pub(in crate::eval) fn lookup_pattern_end_family(
+    results: &mut FormulaResults,
+    pattern: LookupPattern,
+) -> Result<(), FormulaError> {
+    *results.extra_regex_steps() = pattern.extra;
+    if pattern.took_too_long {
+        return Err(FormulaError::Value);
+    }
+
+    Ok(())
 }
 
 fn append_text(output: &mut String, text: &str) -> Result<(), FormulaError> {

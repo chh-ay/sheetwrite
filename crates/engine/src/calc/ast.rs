@@ -459,6 +459,7 @@ impl NodeShape {
 impl Ast {
     /// The name that this LAMBDA parameter declares: `x`, or `[x]` for one
     /// that a call can leave out, which parses as a column of a table.
+    #[inline(never)]
     pub(crate) fn declared_parameter(&self) -> Option<&str> {
         if let Self::Name(name) = self {
             return Some(name);

@@ -174,6 +174,7 @@ mod groupby;
 mod hypothesis;
 pub(crate) use groupby::grouping;
 pub(crate) use pivot_data::ast_calls_pivot_data;
+pub(super) use text::lookup_pattern_end_family;
 pub(super) use text::lookup_pattern_family;
 pub(super) use text::lookup_pattern_matches_family;
 pub(super) use text::LookupPattern;

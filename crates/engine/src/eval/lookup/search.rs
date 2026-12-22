@@ -83,8 +83,7 @@ pub(super) enum Search {
     Scan(Fallback, Occurrence),
     /// A key that is not text matches exactly.
     Wildcard(Occurrence),
-    /// XMATCH's and XLOOKUP's match mode 3. As with a wildcard, a key that is
-    /// not text matches exactly.
+    /// XMATCH's and XLOOKUP's match mode 3, for a key that is text.
     Regex(Occurrence),
     /// XMATCH's and XLOOKUP's search modes 2 and -2.
     Binary(Fallback, SortOrder),
@@ -201,10 +200,7 @@ pub(super) fn find_match<L: SearchList>(
             }
         },
         Search::Regex(occurrence) => {
-            let Some(program) = pattern else {
-                return Ok(scan(list, key, (Fallback::Nothing, occurrence), shared));
-            };
-            return pattern_scan(list, program, occurrence);
+            pattern.and_then(|program| pattern_scan(list, program, occurrence))
         }
         Search::Scan(fallback, occurrence) => scan(list, key, (fallback, occurrence), shared),
         Search::Binary(fallback, order) => binary_search(list, key, fallback, order),
@@ -349,18 +345,11 @@ fn pattern_scan<L: SearchList>(
     list: &L,
     pattern: &mut LookupPattern,
     occurrence: Occurrence,
-) -> FormulaResult<Option<usize>> {
-    let mut failure = None;
-    let found = occurrence.find(list.len(), |position| {
-        let Entry::Text(text) = list.entry(position) else {
-            return false;
-        };
-        lookup_pattern_matches_family(pattern, text).unwrap_or_else(|error| {
-            failure = Some(error);
-            true
-        })
-    });
-    failure.map_or(Ok(found), Err)
+) -> Option<usize> {
+    occurrence.find(
+        list.len(),
+        |position| matches!(list.entry(position), Entry::Text(text) if lookup_pattern_matches_family(pattern, text)),
+    )
 }
 
 /// Excel's halving steps, which also decide the answer in an unsorted list.

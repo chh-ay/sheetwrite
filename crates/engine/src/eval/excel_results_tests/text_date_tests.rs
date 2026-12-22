@@ -639,7 +639,7 @@ fn patterns_find_line_ends_as_in_excel() {
     ]);
 }
 
-/// Recorded in Excel, except the last: that pattern takes more steps than a
+/// Recorded in Excel, except the last two: that pattern takes more steps than a
 /// formula has.
 #[test]
 fn heavy_patterns_end() {
@@ -655,6 +655,7 @@ fn heavy_patterns_end() {
             (r#"=LEN(REGEXREPLACE(C1,"a{65535}","x"))"#, "5000"),
             (r#"=REGEXEXTRACT(C1,"a{65535}")"#, "#N/A"),
             (r#"=REGEXTEST(A1,"a{3000}[^a]|a{3001}[^a]")"#, "#VALUE!"),
+            (r#"=XMATCH("a{3000}[^a]|a{3001}[^a]",A1:C1,3)"#, "#VALUE!"),
         ],
     );
 }

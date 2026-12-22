@@ -59,11 +59,12 @@ pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
 fn is_computed_table(area: &Ast) -> bool {
     match area {
         Ast::Array(table) => table.rows() > 1 && table.columns() > 1,
-        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            is_table(left) || is_table(right)
-        }
-        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => is_table(inner),
-        Ast::Chain(chain, _) => chain.operands().any(is_table),
+        Ast::Bin(..)
+        | Ast::Cmp(..)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
+        | Ast::Chain(..) => area.any_child(&mut is_table),
         Ast::Func(Func::Sort | Func::Filter | Func::Unique, arguments, _) => {
             arguments.first().is_some_and(is_table)
         }

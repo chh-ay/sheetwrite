@@ -598,7 +598,9 @@ pub(in crate::eval) fn call_produces_array<'a>(
             }
         })
         .collect();
-    kinds.resize(callee.parameters.len(), Kind::Scalar);
+    while kinds.len() < callee.parameters.len() {
+        kinds.push(Kind::Scalar);
+    }
     body_produces_array(callee, created, &kinds, shapes)
 }
 
@@ -917,7 +919,7 @@ impl<'a, 'p> Context<'a, 'p> {
             .iter()
             .map(|argument| self.bind(argument))
             .collect::<Result<Vec<_>, _>>()?;
-        slots.resize(callee.definition.parameters.len(), Slot::Missing);
+        add_left_out(&mut slots, &callee.definition);
         self.enter_call(&callee, &mut slots)?;
         Ok(callee)
     }
@@ -942,7 +944,7 @@ impl<'a, 'p> Context<'a, 'p> {
             slots.clear();
             return Err(FormulaError::Value);
         }
-        slots.resize(callee.definition.parameters.len(), Slot::Missing);
+        add_left_out(slots, &callee.definition);
         self.enter_call(callee, slots)?;
         let value = self.single_value(&callee.definition.body);
         self.leave_call();
@@ -1325,6 +1327,13 @@ impl Context<'_, '_> {
     }
 }
 
+/// Adds the parameters that a call of `definition` left out.
+fn add_left_out(slots: &mut Vec<Slot>, definition: &LambdaDefinition) {
+    while slots.len() < definition.parameters.len() {
+        slots.push(Slot::Missing);
+    }
+}
+
 /// Calls `function`, a LAMBDA, with `slots`, as GROUPBY and PIVOTBY call a
 /// LAMBDA aggregation.
 pub(in crate::eval) fn call_with_slots(
@@ -1338,7 +1347,7 @@ pub(in crate::eval) fn call_with_slots(
         if !callee.definition.accepts(slots.len()) {
             return Err(FormulaError::Value);
         }
-        slots.resize(callee.definition.parameters.len(), Slot::Missing);
+        add_left_out(&mut slots, &callee.definition);
         context.enter_call(&callee, &mut slots)?;
         let value = context.aggregation_value(&callee.definition.body);
         context.leave_call();
