@@ -814,12 +814,13 @@ impl<'a, 'p> Context<'a, 'p> {
                 }
             }
             Argument::Array(matrix) => Slot::array(matrix, None),
+            Argument::Value(Value::Error(error)) if is_array => return Err(error),
             // The body was shaped for an array here, so one value is an
             // array of one cell.
-            Argument::Value(value) if is_array && !matches!(value, Value::Error(_)) => {
+            Argument::Value(value) if is_array => {
                 Slot::array(EvalMatrix::new(1, 1, vec![value]), None)
             }
-            // An error argument is bound as a value, so the body can handle
+            // Any other error argument is bound as a value, so the body can handle
             // it (`LAMBDA(x,IFERROR(x,0))(1/0)` is 0).
             Argument::Value(value) => Slot::element(value, None),
         })

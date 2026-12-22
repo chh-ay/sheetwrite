@@ -91,6 +91,13 @@ impl CellStore {
             Ok(found) => found,
             Err(error) => return Argument::error(error),
         };
+        let rows = returned.row_end - returned.row_start + 1;
+        let columns = returned.col_end - returned.col_start + 1;
+        let length = u32_from_usize(found.len);
+        // The wrong size is an error whether or not the key is there.
+        if length != if found.down { rows } else { columns } {
+            return Argument::error(FormulaError::Value);
+        }
         let Some(position) = found.position else {
             return match optional_ast(arguments, 3) {
                 Some(fallback) => self.eval_argument(fallback, at.deeper(), pass),
@@ -98,10 +105,7 @@ impl CellStore {
             };
         };
         let offset = u32_from_usize(position);
-        let rows = returned.row_end - returned.row_start + 1;
-        let columns = returned.col_end - returned.col_start + 1;
-        let length = u32_from_usize(found.len);
-        let range = if found.down && rows == length {
+        let range = if found.down {
             let row = returned.row_start + offset;
             CellRange::new(
                 returned.sheet,
@@ -110,7 +114,7 @@ impl CellStore {
                 row,
                 returned.col_end,
             )
-        } else if !found.down && columns == length {
+        } else {
             let column = returned.col_start + offset;
             CellRange::new(
                 returned.sheet,
@@ -119,8 +123,6 @@ impl CellStore {
                 returned.row_end,
                 column,
             )
-        } else {
-            return Argument::error(FormulaError::Value);
         };
         Argument::Reference(Reference::Range(range))
     }

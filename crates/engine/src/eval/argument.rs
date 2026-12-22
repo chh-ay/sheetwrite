@@ -340,10 +340,14 @@ impl CellStore {
         if let Some(range) = range_from_ast(written, self.name_scope(at.sheet)) {
             return self.selected_reference(*func, arguments, Reference::Range(range), at, pass);
         }
-        let evaluated = self.eval_argument(written, at.deeper(), pass);
-        if let Argument::Reference(reference) = evaluated {
-            return self.selected_reference(*func, arguments, reference, at, pass);
-        }
+        let evaluated = match self.eval_argument(written, at.deeper(), pass) {
+            Argument::Reference(reference) => {
+                return self.selected_reference(*func, arguments, reference, at, pass);
+            }
+            // `DROP(INDEX(A1:A3,9),1)` is INDEX's #REF!.
+            Argument::Value(Value::Error(error)) => return Argument::error(error),
+            evaluated => evaluated,
+        };
         let mut resolved = arguments.clone();
         resolved[source] = evaluated.into_node();
         self.eval_computed(&Ast::call(*func, resolved), at, pass)
