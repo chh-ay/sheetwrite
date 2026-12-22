@@ -37,6 +37,12 @@ export type WorkerReply = { surface: Surface } | { run: CaseRun };
 const NOW = Date.UTC(2026, 11, 22, 9, 30);
 const RANDOM_SEED = 0.5;
 
+// An engine reads the clock with `Date.now()` or with `new Date()`, which also
+// tells it the time zone.
+process.env.TZ = "UTC";
+globalThis.Date = new Proxy(Date, {
+  construct: (date, values) => Reflect.construct(date, values.length === 0 ? [NOW] : values),
+});
 Date.now = () => NOW;
 Math.random = () => RANDOM_SEED;
 // The engine writes a panic's message to the console before it traps.

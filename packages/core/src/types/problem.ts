@@ -5,9 +5,11 @@ export type ProblemCode =
   | "unclosed-quote"
   | "uneven-row"
   | "long-text"
+  | "binary-data"
   | "not-converted"
   | "guessed-delimiter"
   | "guessed-encoding"
+  | "rows-left-out"
   | "formula-like-text"
   | "missing-character";
 

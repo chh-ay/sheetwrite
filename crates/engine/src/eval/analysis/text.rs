@@ -196,9 +196,7 @@ fn mode(
     arguments: &[Ast],
     index: usize,
 ) -> Result<bool, FormulaError> {
-    match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))
-        ?.floor()
-    {
+    match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))?.floor() {
         0.0 => Ok(false),
         1.0 => Ok(true),
         _ => Err(FormulaError::Value),
@@ -829,8 +827,7 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
     arity(arguments, 2, 4)?;
     let text = context.text(arguments, 0, "")?;
     let pattern = context.text(arguments, 1, "")?;
-    let return_mode =
-        number_from_value(&context.scalar(arguments, 2, Value::number(0.0)))?.floor();
+    let return_mode = number_from_value(&context.scalar(arguments, 2, Value::number(0.0)))?.floor();
     if !matches!(return_mode, 0.0 | 1.0 | 2.0) {
         return Err(FormulaError::Value);
     }

@@ -10,9 +10,7 @@ use crate::query::find::formats::{FindFormats, FormatTable, FormattedText};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{
-    FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-};
+use crate::types::{FormulaError, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Content {
@@ -47,27 +45,31 @@ pub fn used_size(
         return (0, 0);
     };
 
-    let row_at = |index: usize| rows.map_or(index, |order| usize_from_u32(order[index]));
-    let has_value = |index: usize, column: usize| {
-        let row = row_at(index);
-        data.cells.contains_cell(row, column)
-            && data.cells.kind_at(data.cells.index(row, column)) != KIND_EMPTY
+    let cells = &data.cells;
+    let is_filled = |column: usize| cells.filled_rows(column, 0).next().is_some();
+    let filled = columns
+        .iter()
+        .map(|&column| usize_from_u32(column))
+        .enumerate()
+        .filter(|&(_, column)| is_filled(column));
+
+    let Some(order) = rows else {
+        return filled.fold((0, 0), |(used_rows, _), (index, column)| {
+            let last_row = cells.filled_rows(column, used_rows).last();
+            (last_row.map_or(used_rows, |row| row + 1), index + 1)
+        });
     };
 
-    let row_count = rows.map_or_else(|| data.cells.row_count(), <[u32]>::len);
-    let used_rows = (0..row_count)
-        .rev()
-        .find(|&index| {
-            columns
-                .iter()
-                .any(|&column| has_value(index, usize_from_u32(column)))
-        })
-        .map_or(0, |last| last + 1);
-    let used_columns = columns
-        .iter()
-        .rposition(|&column| (0..used_rows).any(|index| has_value(index, usize_from_u32(column))))
-        .map_or(0, |last| last + 1);
-    (used_rows, used_columns)
+    filled.fold((0, 0), |(used_rows, used_columns), (index, column)| {
+        let has_value = |&row: &u32| cells.holds_value(usize_from_u32(row), column);
+        let last_row = order[used_rows..].iter().rposition(has_value);
+        // The view can hide every value of a column.
+        let is_shown = last_row.is_some() || order[..used_rows].iter().any(has_value);
+        (
+            last_row.map_or(used_rows, |last| used_rows + last + 1),
+            if is_shown { index + 1 } else { used_columns },
+        )
+    })
 }
 
 pub struct Export {
