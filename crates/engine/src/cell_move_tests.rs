@@ -221,12 +221,11 @@ fn part_of_a_spill_moves_as_empty_cells() {
         );
         store.recompute(data);
         assert_eq!(is_empty(&store, data, 5, 4), !shift);
-        for cell in 0..8_u32 {
-            let (spill_row, spill_column) = (cell as usize / 2, cell as usize % 2);
-            assert_eq!(
-                number(&store, data, spill_row, spill_column),
-                f64::from(cell + 1)
-            );
+        let spilled = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]];
+        for (row, values) in spilled.iter().enumerate() {
+            for (column, &value) in values.iter().enumerate() {
+                assert_eq!(number(&store, data, row, column), value);
+            }
         }
     }
 }
