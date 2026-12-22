@@ -119,9 +119,14 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
     storage: "dense",
   }));
   if (workbook.externalLinks?.length) steps.push({ op: "links", links: workbook.externalLinks });
-  for (const { id, columns, name, range, headerRow: header_row, totalsRow: totals_row } of sheets.flatMap(
-    ({ tables = [] }) => tables,
-  )) {
+  for (const {
+    id,
+    columns,
+    name,
+    range,
+    headerRow: header_row,
+    totalsRow: totals_row,
+  } of sheets.flatMap(({ tables = [] }) => tables)) {
     steps.push({
       op: "table",
       id,

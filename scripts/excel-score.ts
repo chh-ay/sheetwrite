@@ -21,6 +21,8 @@ import { isWorse, OUTCOMES, type RowScore, scoreBuild } from "./engine-compare/s
  *
  *   --jobs <n>           processes (default half the CPU threads)
  *   --timeout <seconds>  a case that takes longer hangs (default 20)
+ *   --known <score.json> the scores of an earlier run, taken over for a build
+ *                        with the same engine; rows recorded since are scored
  *   --out <folder>       where score.md and score.json go
  */
 const { values: options, positionals } = parseArgs({
@@ -28,6 +30,7 @@ const { values: options, positionals } = parseArgs({
   options: {
     jobs: { type: "string", default: String(Math.max(1, Math.floor(availableParallelism() / 2))) },
     timeout: { type: "string", default: "20" },
+    known: { type: "string" },
     out: { type: "string", default: "test-results/excel-score" },
   },
 });
@@ -37,20 +40,42 @@ if (recordings === undefined || builds.length < 1 || builds.length > 2) {
   throw new Error("usage: bun scripts/excel-score.ts <recordings> <build> [<changed build>]");
 }
 
+/** What score.json holds: each row with its score by every engine, in the order of `engines`. */
+interface ScoreFile {
+  engines: string[];
+  rows: { id: string; subject: string; text: string; excel: string; scores: RowScore[] }[];
+}
+
 const { cases, skipped } = await readRecordings(resolve(recordings));
 const rows = cases.flatMap((made) => made.rows);
+const known: ScoreFile = options.known
+  ? await Bun.file(options.known).json()
+  : { engines: [], rows: [] };
+
+/** The known scores of the engine with this fingerprint, for the rows that are still the same. */
+function known_scores(fingerprint: string): Map<string, RowScore> {
+  const at = known.engines.indexOf(fingerprint);
+  const current = new Map(rows.map((row) => [row.id, `${row.text}\n${excel_shown(row)}`]));
+  return new Map(
+    known.rows.flatMap(({ id, text, excel, scores }) => {
+      const score = scores[at];
+      return score && current.get(id) === `${text}\n${excel}` ? [[id, score] as const] : [];
+    }),
+  );
+}
 const scored: { fingerprint: string; scores: Map<string, RowScore> }[] = [];
 for (const build of builds) {
   const directory = resolve(build);
-  scored.push({
-    fingerprint: await engineFingerprint(directory),
-    scores: await scoreBuild(
-      directory,
-      cases,
-      Number(options.jobs),
-      Number(options.timeout) * 1_000,
-    ),
-  });
+  const fingerprint = await engineFingerprint(directory);
+  const taken = known_scores(fingerprint);
+  const left = cases.filter((made) => made.rows.some(({ id }) => !taken.has(id)));
+  const made = await scoreBuild(
+    directory,
+    left,
+    Number(options.jobs),
+    Number(options.timeout) * 1_000,
+  );
+  scored.push({ fingerprint, scores: new Map([...taken, ...made]) });
 }
 
 function table(scores: ReadonlyMap<string, RowScore>): string[] {
@@ -150,18 +175,17 @@ const report = [
 ];
 await mkdir(options.out, { recursive: true });
 await Bun.write(join(options.out, "score.md"), report.join("\n"));
-await Bun.write(
-  join(options.out, "score.json"),
-  JSON.stringify(
-    rows.map((row) => ({
-      id: row.id,
-      subject: row.subject,
-      text: row.text,
-      excel: excel_shown(row),
-      scores: scored.map(({ scores }) => scores.get(row.id)),
-    })),
-  ),
-);
+const file: ScoreFile = {
+  engines: scored.map(({ fingerprint }) => fingerprint),
+  rows: rows.map((row) => ({
+    id: row.id,
+    subject: row.subject,
+    text: row.text,
+    excel: excel_shown(row),
+    scores: scored.flatMap(({ scores }) => scores.get(row.id) ?? []),
+  })),
+};
+await Bun.write(join(options.out, "score.json"), JSON.stringify(file));
 for (const { fingerprint, scores } of scored) {
   const [, , all] = table(scores);
   console.log(`engine ${fingerprint}: ${all}`);
