@@ -133,7 +133,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let results = &mut *pass.results;
-        if self.iteration.is_some()
+        if self.circular.is_iterating()
             && results.pulled(id).is_some()
             && results.unfinished.is_run_complete()
             && !self.join_loop_of(cell, &mut results.unfinished)
@@ -302,7 +302,7 @@ impl CellStore {
         let dropped = results.unfinished.stack.drain(position..);
         for entry in dropped.filter(|entry| entry.is_started) {
             results.visiting.remove(entry.id);
-            if self.iteration.is_some() {
+            if self.circular.is_iterating() {
                 iteration::leave_runtime_formula();
             }
         }
@@ -310,7 +310,7 @@ impl CellStore {
 
     pub(super) fn start_formula(&self, id: FormulaId, results: &mut FormulaResults) {
         results.visiting.insert(id);
-        if self.iteration.is_some() {
+        if self.circular.is_iterating() {
             if let Some(cell) = self.formula_slots.location(id) {
                 iteration::enter_runtime_formula(cell);
             }
@@ -325,7 +325,7 @@ impl CellStore {
         results: &mut FormulaResults,
     ) {
         results.visiting.remove(id);
-        if self.iteration.is_none() {
+        if !self.circular.is_iterating() {
             self.settle_result(id, result, results);
             return;
         }

@@ -16,7 +16,7 @@ use crate::cells::{
 };
 use crate::clock::ChosenClock;
 use crate::eval::{IterationLimits, RandomSource};
-use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore};
+use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
     StoreMemoryStats, SHEET_INDEXES_METADATA, STRING_INDEX, STRING_POOL_SPANS, STRING_POOL_UTF8,
@@ -102,6 +102,7 @@ mod unloaded_cells;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
 pub use cell_reads::CellSnapshot;
+use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use range_transfer::RangeSnapshot;
 use storage_limits::StorageLimits;
@@ -145,22 +146,7 @@ pub struct CellStore {
     pub(crate) volatile_serial: f64,
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
-    /// Iterative calculation limits; `None` while iteration is off, as in a
-    /// new Excel workbook, so circular references show 0. Boxed so
-    /// workbooks that never turn iteration on pay one pointer.
-    pub(crate) iteration: Option<Box<IterationLimits>>,
-    /// The formulas that show a circular reference while iteration is off:
-    /// the members of each loop and every formula that reads one. A pass
-    /// that does not recalculate one still reads it as circular, so a
-    /// formula entered later that reads a loop shows 0 too, as in Excel.
-    pub(crate) circular: FormulaBits,
-    /// Counts the changes of `circular`, so the host reads the loops again
-    /// only after one.
-    pub(crate) circular_revision: u32,
-    /// Whether the running pass keeps the value each circular formula holds
-    /// instead of showing 0: a load, which keeps the values the file saved,
-    /// and a recalculation that no edit started, as in Excel.
-    pub(crate) keep_circular_values: bool,
+    pub(crate) circular: Circular,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
     #[expect(
         clippy::box_collection,
@@ -217,10 +203,7 @@ impl CellStore {
             volatile_serial: 0.0,
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,
-            iteration: None,
-            circular: FormulaBits::default(),
-            circular_revision: 0,
-            keep_circular_values: false,
+            circular: Circular::default(),
             pivots: None,
             relationships: None,
             stored_tables: None,
@@ -1283,7 +1266,7 @@ impl CellStore {
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
         metadata.add_payload(size_of::<Self>(), size_of::<Self>());
-        if self.iteration.is_some() {
+        if self.circular.is_iterating() {
             metadata.add_payload(size_of::<IterationLimits>(), size_of::<IterationLimits>());
         }
         metadata.add_vec::<SheetData>(self.sheets.len(), self.sheets.capacity());

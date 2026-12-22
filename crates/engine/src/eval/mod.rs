@@ -585,7 +585,7 @@ impl CellStore {
         if !pass.results.is_settled(id) {
             return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
         }
-        if self.iteration.is_some() && pass.results.unfinished.is_run_complete() {
+        if self.circular.is_iterating() && pass.results.unfinished.is_run_complete() {
             iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
         }
         // This pass wrote the whole result, errors included, to the

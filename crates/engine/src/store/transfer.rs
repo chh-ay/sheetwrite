@@ -21,7 +21,7 @@ fn write_names(out: &mut Writer, names: &FxHashMap<String, SheetHandle>) {
 /// instead of panicking after the store is published.
 // One shared check instead of a copy at every handle the decoder reads.
 #[inline(never)]
-fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<SheetHandle> {
+pub(super) fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<SheetHandle> {
     let handle = SheetHandle::from_raw(input.u32()?);
     if handle.index() >= sheets {
         return Err("invalid transferred sheet handle".into());
@@ -275,13 +275,6 @@ impl CellStore {
         store.volatile_serial = f64::from_bits(input.u64()?);
         store.random = RandomSource::from_state(input.u64()?);
         store.limits = StorageLimits::read_transfer(&mut input)?;
-        if input.bool()? {
-            let max_iterations = input.u32()?;
-            let max_change = f64::from_bits(input.u64()?);
-            let limits = IterationLimits::new(max_iterations, max_change)
-                .ok_or("invalid transferred iteration limits")?;
-            store.iteration = Some(Box::new(limits));
-        }
 
         let sheets = input.count()?;
 
@@ -303,18 +296,8 @@ impl CellStore {
             store.sheets.push(data);
         }
 
-        for _ in 0..input.count()? {
-            let cell = AbsCellKey {
-                sheet: sheet_handle(&mut input, sheets)?,
-                row: input.u32()?,
-                column: input.u32()?,
-            };
-            let formula = store
-                .formula_id(cell)
-                .ok_or("invalid transferred circular reference")?;
-            store.circular.insert(formula);
-        }
-        store.circular_revision = input.u32()?;
+        store.circular =
+            Circular::read_transfer(&mut input, sheets, |cell| store.formula_id(cell))?;
 
         input.finish()?;
 
@@ -412,16 +395,12 @@ impl CellStore {
             volatile_serial,
             random,
             limits,
-            iteration,
-            circular: _,          // `write_circular` below
-            circular_revision: _, // as `circular`
-            bindings: _,          // `write_defined_names` and `write_tables` below
+            circular,
+            bindings: _, // `write_defined_names` and `write_tables` below
             // Rebuilt when needed.
             formula_results: _,
             _formula_templates: _,
             regex_patterns: _,
-            // Off in an idle store.
-            keep_circular_values: _,
             // The host sends these to the new store again.
             recalculation: _,
             conditional_rules: _,
@@ -457,13 +436,8 @@ impl CellStore {
         out.u64(volatile_serial.to_bits());
         out.u64(random.state());
         limits.write_transfer(&mut out);
-        out.bool(iteration.is_some());
-        if let Some(limits) = iteration {
-            out.u32(limits.max_iterations());
-            out.u64(limits.max_change().to_bits());
-        }
         self.write_sheets(&mut out);
-        self.write_circular(&mut out);
+        circular.write_transfer(&mut out, |id| self.formula_slots.location(id));
 
         Ok(out.0)
     }
@@ -479,21 +453,6 @@ impl CellStore {
                 write_formula(out, entry, &self.written_names());
             }
         }
-    }
-
-    fn write_circular(&self, out: &mut Writer) {
-        let cells: Vec<_> = self
-            .circular
-            .ids()
-            .filter_map(|id| self.formula_slots.location(id))
-            .collect();
-        out.usize(cells.len());
-        for cell in cells {
-            out.u32(cell.sheet.raw());
-            out.u32(cell.row);
-            out.u32(cell.column);
-        }
-        out.u32(self.circular_revision);
     }
 }
 

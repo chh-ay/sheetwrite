@@ -274,12 +274,13 @@ impl CellStore {
     /// in row-major order. A formula that only reads a loop is in none of them.
     pub(crate) fn circular_loops(&mut self) -> Vec<u32> {
         let mut runs = Vec::new();
-        if self.circular.is_empty() {
+        if self.circular.formulas().is_empty() {
             return runs;
         }
         // Removed formulas leave the set before their ids are freed.
         let mut cyclic: Vec<AbsCellKey> = self
             .circular
+            .formulas()
             .ids()
             .filter_map(|id| self.formula_slots.location(id))
             .collect();
@@ -513,7 +514,7 @@ impl CellStore {
         })?;
         let mut members: Vec<_> = pending.into_iter().collect();
         sort_cells_row_major(&mut members);
-        let limits = self.iteration.as_deref().copied()?;
+        let limits = self.circular.limits()?;
         let swept = self.resweep_members(&members, affected, results, limits);
         if swept.is_none() {
             let ids = members.iter().filter_map(|&member| self.formula_id(member));
