@@ -148,6 +148,7 @@ import {
   type PaintedWindowTransform,
   ReadWindowController,
 } from "./read-window-controller.js";
+import { RefusedEdit } from "./refused-edit.js";
 import { regionStylesTransform, type StyledRegion } from "./region-styles.js";
 import {
   createRuntimeResourceSnapshot,
@@ -181,12 +182,8 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import {
-  addedSheetId,
-  setDenseLoadProbe,
-  storeEngine,
-  storeGeneration,
-} from "./store/engine-registry.js";
+import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
   collapseRowGroup,
@@ -195,6 +192,7 @@ import {
   resolveActiveSheet,
   visibleSheetNeighbor,
 } from "./store/ranges.js";
+import { unloadedCellsIssue } from "./store/unloaded-cells.js";
 import {
   autoFilterPatch,
   clearViewPatch,
@@ -341,6 +339,8 @@ const DOCKED_PANEL_GAP = 1;
 /** Excel's question before it deletes a sheet that holds data, with Sheetwrite's name. */
 const DELETE_SHEET_MESSAGE =
   "Sheetwrite will permanently delete this sheet. Do you want to continue?";
+const DELETE_LOADING_SHEET_MESSAGE =
+  "Some cells of this sheet are still loading. Sheetwrite will permanently delete the sheet, and you can't undo this or your earlier changes. Do you want to continue?";
 const GRID_COMMANDS: readonly GridCommandName[] = [
   "bold",
   "italic",
@@ -960,6 +960,21 @@ export class GridImpl implements Grid {
   private freeze_bars: FreezeBars | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
+  private readonly refused_edit = new RefusedEdit({
+    activeCell: () => {
+      const focus = this.selection.focusCell;
+      if (!focus) return null;
+      const { row, col } = this.anchor_cell(focus.row, focus.col);
+      return { sheet: this.active_sheet, row: this.to_data_row(row), col };
+    },
+    isLoading: (addr) => this.store.getCellLoadState?.(addr) === "unloaded",
+    revealActiveCell: () => {
+      const focus = this.selection.focusCell;
+      if (focus) this.scrollToCell({ sheet: this.active_sheet, ...focus });
+      this.schedule_render();
+    },
+    notify: (message) => this.action_feedback.show(message, "warning"),
+  });
   private selection: SelectionModel;
   private readonly mutation_revisions = new MutationRevisionIndex();
   /** The open side panel; closing it runs the panel's cleanup. */
@@ -1114,13 +1129,16 @@ export class GridImpl implements Grid {
 
     this.document = new DocumentController({
       store: this.store,
-      loadable: this.loadable,
       readOnly: () => this.read_only,
       epoch: () => this.store_epoch,
       materializeVirtualColumns: (patches) => this.materialize_virtual_columns(patches),
       fitPivotOutputs: (applied) => this.fit_pivot_outputs(applied),
       onMutationRejected: (issues) => {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
+      },
+      // An `api` edit has a caller to read the result, and a paste says why itself.
+      onUnloadedRefused: (issue, reason) => {
+        if (reason !== "api" && reason !== "paste") this.refused_edit.show(issue);
       },
       onHistoryApplied: (patches, step) => {
         this.select_changed_cells(patches);
@@ -1233,9 +1251,6 @@ export class GridImpl implements Grid {
               .map(({ start, end }) => ({ start, end })),
           };
 
-          // The controller's own page checks carry this code without the
-          // request, so they are wrapped once to add it; host failures with
-          // another code keep their identity.
           const failure =
             isSheetwriteError(error) && error.code !== "datasource-request-failed"
               ? normalizeSheetwriteError(error, "datasource-request-failed", "datasource-request")
@@ -1257,15 +1272,7 @@ export class GridImpl implements Grid {
       },
       sheet.rowCount,
     );
-    // A dense sheet holds a cell that waits for its page as empty; the
-    // controller knows it waits, so the store reports it as the grid shows it.
-    setDenseLoadProbe(
-      this.store,
-      (address) =>
-        address.sheet === this.active_sheet &&
-        storeEngine(this.store)?.isPaged(address.sheet) === false &&
-        this.datasource_controller.isUnloaded(address.col, address.row),
-    );
+    if (this.has_datasource) storeEngine(this.store)?.loads.awaitPages();
 
     this.search_controller = new SearchController({
       store: this.store,
@@ -1326,12 +1333,13 @@ export class GridImpl implements Grid {
       onPasteRefused: (reason) => {
         this.action_feedback.show(`Nothing was pasted: ${reason}`, "warning");
       },
+      onCopyRefused: (reason) => {
+        this.action_feedback.show(`Nothing was copied: ${reason}`, "warning");
+      },
       pastePicture: async (image, token) =>
         (await this.picture_inputs()).paste(image, token, this.picture_cell()),
       validationReads: () => storeEngine(this.store)?.validationReads,
-      // Excel's cut moves, and its paste writes into, the rows a filter or
-      // Hide Rows hides without a word; say so. Show them clears the filters
-      // and shows the step's hidden rows, as one undo step.
+      // Excel moves or overwrites hidden rows without a word; say so.
       onHiddenRowsMoved: (count, step, spans) => {
         const rows = count === 1 ? "1 hidden row" : `${count} hidden rows`;
         // The rows are the sheet's that is active now; Show them acts on it
@@ -1663,9 +1671,11 @@ export class GridImpl implements Grid {
       cut: () => this.run_keyboard_clipboard(this.clipboard.cut()),
       paste: () => this.run_keyboard_clipboard(this.clipboard.paste()),
       pasteValues: () => this.run_keyboard_clipboard(this.clipboard.pasteValues()),
-      // Ctrl+Alt+V opens Excel's Paste Special dialog.
       pasteSpecial: () => this.run_keyboard_clipboard(this.clipboard.pasteSpecial({ ask: true })),
       commit: (patches, reason) => this.document.commit(patches, reason),
+      refuseUnloaded: (cells) => {
+        this.document.refuseUnloaded(unloadedCellsIssue(cells, 0), "fill");
+      },
       readOnly: () => this.read_only,
       onEditStart: () => {
         this.notes?.hideCard();
@@ -1747,6 +1757,7 @@ export class GridImpl implements Grid {
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
+      refusedEdit: () => this.refused_edit.message(),
       pivotButtons: () => this.pivot_field_buttons(),
       pivotExpandButtons: (content_top, height) => this.pivot_expand_buttons(content_top, height),
       scheduleRender: () => this.schedule_render(),
@@ -4750,23 +4761,18 @@ export class GridImpl implements Grid {
     });
   }
 
-  /**
-   * The Delete and the menu commands of a sheet tab bar, `tabs()`: the
-   * grid's own or the spreadsheet shell's. As in Excel, Delete removes a sheet
-   * that holds data only after the user answers Delete to "… will permanently
-   * delete this sheet", and an empty sheet at once. Move or Copy is a modal
-   * dialog, so the menu closes under it.
-   */
+  /** Delete and the menu commands of a sheet tab bar; as in Excel, Delete asks unless the sheet is empty. */
   private sheet_tab_actions(tabs: () => SheetTabs | null): SheetTabActions {
     return {
       remove: (id) => {
-        if (!this.sheet_has_data(id)) return this.removeSheet(id);
+        const contents = this.sheet_contents(id);
+        if (contents === "blank") return this.removeSheet(id);
         void this.open_dialog(
           import("./dialog.js"),
           (dialogs, host) =>
             dialogs.confirmDialog(host, {
               title: "Delete Sheet",
-              message: DELETE_SHEET_MESSAGE,
+              message: contents === "loading" ? DELETE_LOADING_SHEET_MESSAGE : DELETE_SHEET_MESSAGE,
               ok: "Delete",
             }).result,
         ).then((confirmed) => {
@@ -4791,15 +4797,17 @@ export class GridImpl implements Grid {
     };
   }
 
-  /** Whether sheet `id` holds a value or formula; a store without an engine is assumed to. */
-  private sheet_has_data(id: SheetId): boolean {
+  /** A store without an engine is assumed to hold data. */
+  private sheet_contents(id: SheetId): "blank" | "data" | "loading" {
     const engine = storeEngine(this.store);
-    if (!engine) return true;
-    return engine
-      .captureSheetCells(id)
-      .some(
-        ({ value }) => value.kind !== "literal" || (value.value !== null && value.value !== ""),
-      );
+    if (!engine) return "data";
+    const unread: Range[] = [];
+    const cells = engine.captureSheetCells(id, unread);
+    if (unread.length > 0) return "loading";
+    const has_data = cells.some(
+      ({ value }) => value.kind !== "literal" || (value.value !== null && value.value !== ""),
+    );
+    return has_data ? "data" : "blank";
   }
 
   /**
@@ -5379,13 +5387,12 @@ export class GridImpl implements Grid {
   }
 
   copySheet(id: SheetId, options: { index?: number; name?: string } = {}): SheetLifecycleResult {
-    const plan = planSheetCopy(
-      this.store,
-      (sheet) => this.document.snapshotSheet(sheet),
-      id,
-      options,
-    );
-    if (!plan) return this.reject_sheet(id, "sheet-not-found");
+    const source = this.document.snapshotSheet(id);
+    if (!source) return this.reject_sheet(id, "sheet-not-found");
+    if ("message" in source) {
+      return { ...this.document.refuseUnloaded(source, "structure"), sheet: id };
+    }
+    const plan = planSheetCopy(this.store, source, options);
     return { ...this.document.commit(plan.operations, "structure"), sheet: plan.sheet };
   }
 
@@ -6540,11 +6547,12 @@ export class GridImpl implements Grid {
     options: { hasHeader?: boolean } = {},
   ): ApplyTransactionResult {
     const engine = storeEngine(this.store);
-    if (!engine || engine.queryCapability(range.sheet).status !== "complete") {
-      return { status: "noop", epoch: this.store_epoch, reason: "incomplete-data" };
-    }
+    const unloaded = engine?.loads.within(range);
+    if (unloaded) return this.document.refuseUnloaded(unloadedCellsIssue(unloaded, 0), "sort");
 
-    const plan = engine.sortRangePlan(range, keys, options.hasHeader ?? false);
+    const plan: SortRangePlan = engine
+      ? engine.sortRangePlan(range, keys, options.hasHeader ?? false)
+      : { kind: "refused", message: "This grid's store can't sort a range." };
     if (plan.kind === "unchanged") {
       return { status: "noop", epoch: this.store_epoch, reason: "empty" };
     }
@@ -7145,7 +7153,6 @@ export class GridImpl implements Grid {
     const cleanup = (operation: () => void): void => failures.run(operation);
 
     cleanup(() => this.lifetime.close());
-    cleanup(() => setDenseLoadProbe(this.store, undefined));
     cleanup(() => this.datasource_controller.destroy());
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());

@@ -116,6 +116,81 @@ export function editedCells(patch: DocumentOp): Range | null {
   }
 }
 
+/** What must be loaded before `patch` applies. The switch is exhaustive: a new operation states its need. */
+export function cellsReadToApply(patch: DocumentOp): readonly Range[] | "sheet" {
+  switch (patch.op) {
+    case "setRangeStyle":
+    case "clearRange":
+    case "permuteRows":
+      return [normalizedRange(patch.range)];
+    case "moveCells":
+      return movedCellBounds(patch);
+    case "removeRows":
+    case "moveRows":
+    case "removeColumns":
+    case "moveColumns":
+      return "sheet";
+    case "setSheetMeta": {
+      const { sortKeys: sort_keys, filters, autoFilter: auto_filter } = patch.patch;
+      return sort_keys?.length || filters?.length || auto_filter != null ? "sheet" : [];
+    }
+    case "updateTable":
+      return patch.patch.columns?.some((column) => column.filter !== undefined) ? "sheet" : [];
+    case "set":
+    case "setRange":
+    case "setBlock":
+    case "restoreBlock":
+    case "setNote":
+    case "addRows":
+    case "addColumns":
+    case "setColumn":
+    case "setRowMeta":
+    case "addMerge":
+    case "removeMerge":
+    case "addSheet":
+    case "removeSheet":
+    case "renameSheet":
+    case "moveSheet":
+    case "setSheetVisibility":
+    case "addTable":
+    case "removeTable":
+    case "setValidationRule":
+    case "removeValidationRule":
+    case "setHyperlink":
+    case "removeHyperlink":
+    case "setProtectedRange":
+    case "removeProtectedRange":
+    case "setNamedRange":
+    case "removeNamedRange":
+    case "setCalculation":
+    case "setExternalLinks":
+    case "setRelationship":
+    case "removeRelationship":
+    case "setMeasure":
+    case "removeMeasure":
+    case "setDateTable":
+    case "removeDateTable":
+    case "setCalculatedColumn":
+    case "removeCalculatedColumn":
+    case "setHierarchy":
+    case "removeHierarchy":
+    case "setQuery":
+    case "removeQuery":
+    case "setChart":
+    case "removeChart":
+    case "setPivot":
+    case "removePivot":
+    case "setSlicer":
+    case "removeSlicer":
+    case "addMedia":
+    case "setPicture":
+    case "removePicture":
+    case "setDashboardItem":
+    case "removeDashboardItem":
+      return [];
+  }
+}
+
 /**
  * The cells whose contents `patch` writes, which pivot output may own; null
  * for operations that write no cell contents, such as a style-only clear.
