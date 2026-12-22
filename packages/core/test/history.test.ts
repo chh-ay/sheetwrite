@@ -165,7 +165,6 @@ describe("history restore measurement", () => {
         colCount: 4,
         values: [1.5, -0, 'quote " — 😀', 'quote " — 😀', true, false, null, 1e-7],
         formulas: [[1, "=SUM(A1:B2)"]],
-        refs: [[2, { sheet: "sheet", row: 0, col: 0 }]],
         styleTable: [{}, { bold: true }],
         styleIds: [0, 1, 1, 0, 0, 0, 1, 1],
       },

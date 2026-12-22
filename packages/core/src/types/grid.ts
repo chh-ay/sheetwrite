@@ -1967,8 +1967,8 @@ export interface Grid extends Disposable {
   /**
    * Replace the active match with `replacement`, then advance to the next match
    * (re-scanning against the new data). Formula text is rewritten unless
-   * `lookIn` is `"values"`, and note text when it is `"notes"`; reference
-   * cells and formulas the new text would break are skipped. Honors the active
+   * `lookIn` is `"values"`, and note text when it is `"notes"`; formulas the
+   * new text would break are skipped. Honors the active
    * {@link SearchOptions} (matchCase; `wholeCell` swaps the entire cell). The
    * write is one undoable step. No-op when read-only or when there is no
    * active match.
@@ -1977,8 +1977,8 @@ export interface Grid extends Disposable {
   /**
    * Replace every current match in a single undoable transaction (one
    * `undo()` restores them all), then re-scan. Formula text is rewritten
-   * unless `lookIn` is `"values"`; reference cells and formulas the new text
-   * would break are skipped and not counted. No-op when read-only.
+   * unless `lookIn` is `"values"`; formulas the new text would break are
+   * skipped and not counted. No-op when read-only.
    */
   replaceAll(replacement: string): ReplaceResult;
   /**

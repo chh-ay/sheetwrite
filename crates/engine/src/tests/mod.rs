@@ -22,6 +22,7 @@ mod functions;
 mod indirect;
 mod iteration;
 mod local_paged;
+mod missing_module;
 mod moves;
 mod named_formula;
 mod number_search;

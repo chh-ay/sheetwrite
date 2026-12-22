@@ -55,7 +55,6 @@ function make_fake_store(
     },
     getFormula: () => null,
     getSpillAnchor: () => null,
-    getRefTarget: () => null,
     circularReferences: () => NO_LOOPS,
     recalculateVolatile: () => {},
     getVisibleWindow: (sheet, rows, cols) => {
