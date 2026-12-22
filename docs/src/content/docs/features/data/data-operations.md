@@ -134,6 +134,11 @@ documented character order, and skips apostrophes and hyphens. Errors are equal
 to each other. A descending sort reverses this order, but blank cells are last
 in both directions. Rows with equal keys keep their order.
 
+Edits don't sort or filter again, as in Excel. A row you change stays where it
+is, and an inserted row shows directly above the row it was inserted before.
+Undoing a removed row puts it back in its place. To apply the view again, call
+`reapplyFilter()`, or `setViewSort` with the same keys.
+
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 grid.setViewSort([
   { col: 4, ascending: false }, // primary key

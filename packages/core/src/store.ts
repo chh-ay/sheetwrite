@@ -1183,6 +1183,7 @@ export class SheetwriteStore implements Store {
           admitted_resources !== undefined &&
           resource_resolution.admitted === admitted_resources &&
           !this.protection_resolver,
+        origin: remote_load ? "someone-else" : commit_reason === "undo" ? "undo" : "own",
         replayPivotSources:
           source === "remote" || commit_reason === "undo" || commit_reason === "redo",
         beforeApply:
@@ -1269,6 +1270,7 @@ export class SheetwriteStore implements Store {
       const effects = this.engine.applyPatches(patches, {
         remoteLoad: remote_load,
         captureChanges: false,
+        origin: "undo",
       });
       if (effects.refused || effects.appliedPatches.length !== patches.length) {
         throw new Error("Transaction rollback failed");
