@@ -216,13 +216,13 @@ impl Translation {
         }
         let shifted = i64::from(value).checked_add(delta)?;
         let translated = if self.wrap {
-            shifted.rem_euclid(i64::from(sheet_length(axis)))
+            shifted.rem_euclid(i64::from(axis.length()))
         } else {
             shifted
         };
         u32::try_from(translated)
             .ok()
-            .filter(|&index| index < sheet_length(axis))
+            .filter(|&index| index < axis.length())
     }
 
     /// Move the cell reference at (`row`, `column`) in place. Returns false,

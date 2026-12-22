@@ -135,7 +135,7 @@ impl CellStore {
         // Saved pivot output and pivot sources move as a delete where the
         // block was and an insert where it lands; core sends the moved
         // definitions again.
-        self.shift_pivots(sheet, LineShift::Remove(moved.lines()));
+        self.shift_pivots(sheet, LineShift::Remove(moved.from()));
         self.shift_pivots(sheet, LineShift::Insert(moved.landing()));
         before
     }

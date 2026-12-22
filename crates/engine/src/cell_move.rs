@@ -220,13 +220,13 @@ impl CellMove {
         } else {
             ((c0, c1), (r0, r1), (from.row, self.rows))
         };
-        let (block_start, landing, last) = if down {
-            (from.row, to.row, SHEET_ROWS - 1)
+        let (block_start, landing) = if down {
+            (from.row, to.row)
         } else {
-            (from.column, to.column, SHEET_COLS - 1)
+            (from.column, to.column)
         };
         let outside = cross_start < first || cross_end >= first + count;
-        if sheet != from.sheet || outside || (start == 0 && end >= last) {
+        if sheet != from.sheet || outside {
             return Fate::Kept;
         }
         // Inserting at the block's start, or deleting from where it lands.
@@ -239,16 +239,14 @@ impl CellMove {
         };
         let (mut moved_start, mut moved_end) = (start, end);
         let shift = inserted_or_removed(lines, landing > block_start);
-        if !carry_bounds(shift, &mut moved_start, &mut moved_end) || moved_start > last {
-            return Fate::Lost;
-        }
-        let clamped_end = moved_end.min(last);
-        if (moved_start, clamped_end) == (start, end) {
+        if !carry_bounds(shift, &mut moved_start, &mut moved_end) {
+            Fate::Lost
+        } else if (moved_start, moved_end) == (start, end) {
             Fate::Kept
         } else if down {
-            Fate::Moved(sheet, moved_start, c0, clamped_end, c1)
+            Fate::Moved(sheet, moved_start, c0, moved_end, c1)
         } else {
-            Fate::Moved(sheet, r0, moved_start, r1, clamped_end)
+            Fate::Moved(sheet, r0, moved_start, r1, moved_end)
         }
     }
 }
