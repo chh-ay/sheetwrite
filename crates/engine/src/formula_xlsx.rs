@@ -872,6 +872,42 @@ fn export_formula(
     )
 }
 
+/// Spells formulas for a file, one at a time.
+pub(crate) struct FileSpelling {
+    tables: FormulaTables<'static>,
+    /// Without a workbook, a name stands for nothing.
+    bindings: Bindings,
+}
+
+/// A formula as a file holds it.
+pub(crate) struct FileFormulaText {
+    /// Without `=`.
+    pub(crate) text: String,
+    /// Whether Excel must read it as a dynamic array.
+    pub(crate) is_dynamic: bool,
+}
+
+impl FileSpelling {
+    pub(crate) fn new(table_names: &[String]) -> Self {
+        Self {
+            tables: FormulaTables::new(table_names, ""),
+            bindings: Bindings::default(),
+        }
+    }
+
+    /// `table` is the name of the table that holds the formula's cell.
+    pub(crate) fn spell(&self, source: &str, table: Option<&str>) -> FileFormulaText {
+        let shapes = Shapes::top(NameScope::new(&self.bindings, SheetHandle::from_raw(0)));
+        let (changed, is_dynamic) = export_formula(source, &self.tables.inside(table), shapes);
+        let mut text = changed.unwrap_or_else(|| source.to_owned());
+        if text.starts_with('=') {
+            text.remove(0);
+        }
+
+        FileFormulaText { text, is_dynamic }
+    }
+}
+
 /// [`export_formula`] of a text already lexed into `tokens`, from one legacy
 /// reading.
 fn export_tokens(

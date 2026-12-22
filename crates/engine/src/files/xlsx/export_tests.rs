@@ -1,0 +1,183 @@
+//! A sheet goes into a file and comes back through the import.
+
+use std::io::Cursor;
+
+use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
+
+use super::export::{column_styles, ExportWarning, HostSpelling, SheetExport, SheetOptions};
+use super::loading_tests::{formula, load, shown};
+use super::test_workbook::write_workbook;
+use crate::sheet_handle::SheetHandle;
+use crate::store::CellStore;
+
+/// Knows no other workbook, and takes `RTD` for live data.
+struct Host;
+
+impl HostSpelling for Host {
+    fn spell(&mut self, formula: &str) -> Option<String> {
+        formula
+            .contains("[Budget.xlsx]")
+            .then(|| formula.replace("[Budget.xlsx]", "[1]"))
+    }
+
+    fn reads_live_data(&mut self, formula: &str) -> bool {
+        formula.contains("RTD(")
+    }
+}
+
+struct Exported {
+    file: Vec<u8>,
+    warnings: Vec<ExportWarning>,
+}
+
+fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize) -> Exported {
+    let mut formats = vec![sheetwrite_document::Style::default(); 3];
+    formats[1].font.bold = Some(true);
+    formats[2].font.italic = Some(true);
+    let workbook = NewWorkbook {
+        sheets: vec![NewSheet::new("Sheet1")],
+        cell_formats: sheetwrite_xlsx::CellFormats::Listed(formats),
+        ..NewWorkbook::default()
+    };
+    let mut writer = workbook
+        .write_to(Vec::new())
+        .unwrap()
+        .start_sheet()
+        .unwrap();
+    let mut export = SheetExport::new(store, sheet, options);
+    while export.rows(store, &mut writer, &mut Host, slice).unwrap() {}
+
+    Exported {
+        file: writer.finish().unwrap().finish().unwrap(),
+        warnings: export.take_warnings(),
+    }
+}
+
+fn sheet_xml(file: &[u8]) -> String {
+    let mut package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut part = package.part("xl/worksheets/sheet1.xml").unwrap();
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 4096];
+    loop {
+        match sheetwrite_xlsx::Input::read(&mut part, &mut chunk).unwrap() {
+            0 => return String::from_utf8(bytes).unwrap(),
+            count => bytes.extend_from_slice(&chunk[..count]),
+        }
+    }
+}
+
+/// Every cell's formula and shown value, row by row.
+fn content(store: &CellStore, sheet: u32) -> Vec<String> {
+    let columns = store.sheets[SheetHandle::from_raw(sheet)].cells.n_cols();
+    let places = (0..12).flat_map(|row| (0..columns).map(move |column| (row, column)));
+    places
+        .map(|(row, column)| {
+            let source = formula(store, sheet, row, column).unwrap_or_default();
+            format!("{source} {}", shown(store, sheet, row, column))
+        })
+        .collect()
+}
+
+const ROWS: &str = "<row r=\"1\"><c r=\"A1\"><v>1.5</v></c><c r=\"B1\" t=\"str\"><v> a&lt;b </v></c>\
+     <c r=\"C1\" t=\"b\"><v>1</v></c><c r=\"D1\" t=\"e\"><v>#DIV/0!</v></c></row>\
+     <row r=\"3\"><c r=\"A3\"><f>A1*2</f></c><c r=\"B3\"><f>B1&amp;\"x\"</f></c>\
+     <c r=\"C3\"><f>_xlfn.LET(_xlpm.x,A1,_xlpm.x+1)</f></c><c r=\"D3\"><f>1/0</f></c></row>\
+     <row r=\"5\"><c r=\"A5\" cm=\"1\"><f t=\"array\" ref=\"A5:B7\">_xlfn.SEQUENCE(3,2)</f></c></row>\
+     <row r=\"9\"><c r=\"C9\"><v>7</v></c></row>\
+     <row r=\"12\"><c r=\"D12\"><v>8</v></c></row>";
+
+fn loaded() -> (CellStore, u32) {
+    let (mut store, attached) = load(write_workbook(&[ROWS]));
+    let sheet = attached.sheets[0];
+    store.set_formula(sheet, 4, 0, "=SEQUENCE(3,2)", 0);
+    store.recompute(sheet);
+    (store, sheet)
+}
+
+/// A slice may end anywhere, and the file is the same.
+#[test]
+fn a_sheet_comes_back_whatever_the_slices() {
+    let (mut store, sheet) = loaded();
+    let whole = export(&mut store, sheet, SheetOptions::default(), 1000);
+    assert_eq!(whole.warnings, []);
+
+    for slice in [1, 2, 3] {
+        let sliced = export(&mut store, sheet, SheetOptions::default(), slice);
+        assert_eq!(sliced.file, whole.file, "{slice} rows a time");
+    }
+
+    let (read, attached) = load(whole.file);
+    assert_eq!(attached.problems, []);
+    let (before, after) = (content(&store, sheet), content(&read, attached.sheets[0]));
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_spill_fills_its_area_and_a_blocked_one_says_why() {
+    let (mut store, sheet) = loaded();
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+    assert!(
+        xml.contains("ref=\"A5:B7\">_xlfn.SEQUENCE(3,2)</f><v>1</v></c><c r=\"B5\"><v>2</v>"),
+        "{xml}"
+    );
+
+    store.set_number(sheet, 5, 1, 9.0, 0);
+    store.recompute(sheet);
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+    assert!(
+        xml.contains(
+            "<c r=\"A5\" vm=\"1\" cm=\"1\" t=\"e\"><f t=\"array\" aca=\"1\" ca=\"1\" ref=\"A5\">"
+        ),
+        "{xml}"
+    );
+}
+
+#[test]
+fn formats_go_by_column_and_a_blank_cell_keeps_its_own() {
+    let (mut store, sheet) = loaded();
+    store.set_number(sheet, 0, 0, 1.0, 5);
+    store.set_number(sheet, 0, 2, 1.0, 5);
+    store.clear_cell(sheet, 1, 2, 5);
+    let styles = column_styles(&store, sheet);
+    assert!(styles.contains(&(0, 5)) && styles.contains(&(2, 5)) && !styles.contains(&(1, 5)));
+
+    let options = SheetOptions {
+        formats: [((0, 5), 1), ((2, 5), 2)].into_iter().collect(),
+        ..SheetOptions::default()
+    };
+    let xml = sheet_xml(&export(&mut store, sheet, options, 5).file);
+    assert!(xml.contains("<c r=\"A1\" s=\"1\"><v>1</v></c>"), "{xml}");
+    assert!(
+        xml.contains("<row r=\"2\"><c r=\"C2\" s=\"2\"/></row>"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn formulas_that_excel_refuses_or_that_start_something_are_not_written() {
+    let (mut store, sheet) = loaded();
+    store.set_formula(sheet, 9, 0, "=RTD(\"a\",,\"b\")", 0);
+    store.set_formula(sheet, 9, 1, "=1+", 0);
+    store.set_formula(sheet, 9, 2, "=[Budget.xlsx]Plan!A1", 0);
+    store.set_formula(sheet, 9, 3, "=NOW()", 0);
+    store.recompute(sheet);
+
+    let exported = export(&mut store, sheet, SheetOptions::default(), 5);
+
+    let xml = sheet_xml(&exported.file);
+    let row = &xml[xml.find("<row r=\"10\">").unwrap()..];
+    assert!(!row.contains("RTD(") && !row.contains("1+"), "{row}");
+    assert!(row.contains("<f>[1]Plan!A1</f>"), "{row}");
+    assert!(row.contains("<f ca=\"1\">NOW()</f>"), "{row}");
+    assert!(
+        matches!(
+            exported.warnings.as_slice(),
+            [
+                ExportWarning::LiveData { at: (9, 0) },
+                ExportWarning::RefusedFormula { at: (9, 1), .. },
+            ]
+        ),
+        "{:?}",
+        exported.warnings
+    );
+}
