@@ -131,6 +131,10 @@ impl CellStore {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
     pub fn move_rows(
         &mut self,
         sheet: u32,
@@ -143,6 +147,10 @@ impl CellStore {
         self.move_block(handle, false, (from, count, to), made_by)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
     pub fn move_cols(
         &mut self,
         sheet: u32,

@@ -17,6 +17,10 @@ impl Document {
     /// column of each, `texts` is a JSON list, and `shown` holds the positions of
     /// those that are always shown, in order. Returns `false`, adding none, when
     /// one can't be there.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
     pub fn open_notes(
         &mut self,
         sheet_id: &SheetId,
@@ -25,18 +29,18 @@ impl Document {
         texts: &str,
         shown: &[u32],
     ) -> bool {
-        let Ok(Texts(texts)) = from_json(texts) else {
+        let Ok(Texts(note_texts)) = from_json(texts) else {
             return false;
         };
 
         let (places, rest) = cells.as_chunks::<2>();
-        if !rest.is_empty() || places.len() != texts.len() {
+        if !rest.is_empty() || places.len() != note_texts.len() {
             return false;
         }
 
         let mut next_shown = shown.iter().peekable();
         let mut positions = 0..;
-        let notes = places.iter().zip(texts).map(|(&[row, column], text)| {
+        let notes = places.iter().zip(note_texts).map(|(&[row, column], text)| {
             let position = positions.next();
             Some(DocumentObject::Note(Note {
                 id: counted_id(first_id, position?)?,

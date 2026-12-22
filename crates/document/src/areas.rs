@@ -17,7 +17,7 @@ impl Areas {
     }
 
     /// Moves the only area; several stay as they are.
-    pub(crate) fn move_only(&mut self, to: Area) {
+    pub(crate) const fn move_only(&mut self, to: Area) {
         if let [only] = self.0.as_mut_slice() {
             *only = to;
         }

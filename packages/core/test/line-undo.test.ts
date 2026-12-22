@@ -292,8 +292,11 @@ test("a cut that moves a protected cell along can be undone without permission f
     onMutationRejected: (issues) => refusals.push(...issues.map((issue) => issue.message)),
     onHistoryApplied: () => {},
   });
-  const protectedRange = { id: "p", ranges: [area("a", 15, 2, 15, 3)] };
-  controller.commit([{ op: "setProtectedRange", sheet: "a", protectedRange }], "api");
+  const protected_range = { id: "p", ranges: [area("a", 15, 2, 15, 3)] };
+  controller.commit(
+    [{ op: "setProtectedRange", sheet: "a", protectedRange: protected_range }],
+    "api",
+  );
   const before = documentState(store);
 
   // Everything below in columns D to F moves up, so the protected D16 becomes D11.

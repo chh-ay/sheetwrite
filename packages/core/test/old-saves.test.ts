@@ -17,7 +17,7 @@ import type { SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
  * edits are made, `checkpoint` those of a history that starts with the finished
  * workbook, and `queue` the edits as they wait for a server.
  */
-const { documentId, versionId, snapshot, history, queue } = saved;
+const { documentId: document_id, versionId: version_id, snapshot, history, queue } = saved;
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -81,21 +81,27 @@ function with_bytes(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, with_bytes(item)]));
 }
 
-const objects_of = ({ id, hyperlinks, protectedRanges, notes, merges }: SheetSnapshot) => ({
+const objects_of = ({
   id,
   hyperlinks,
-  protectedRanges,
+  protectedRanges: protected_ranges,
+  notes,
+  merges,
+}: SheetSnapshot) => ({
+  id,
+  hyperlinks,
+  protectedRanges: protected_ranges,
   notes,
   merges,
 });
 
 test.each([
-  ["recorded edits", history, versionId],
+  ["recorded edits", history, version_id],
   ["a whole workbook", saved.checkpoint, saved.checkpointVersionId],
 ])("a version history of 0.8.1 with %s can be read", async (_what, requests, id) => {
   const storage = new MemoryHistoryStorage();
   for (const request of requests) await storage.put(with_bytes(request) as HistoryPutRequest);
-  const archive = await HistoryArchive.open({ documentId, storage });
+  const archive = await HistoryArchive.open({ documentId: document_id, storage });
 
   const version = await archive.readVersion(id);
 

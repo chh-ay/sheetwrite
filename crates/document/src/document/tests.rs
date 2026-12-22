@@ -609,13 +609,14 @@ fn shifting_in_place_equals_recording_every_change() {
     let mut random = Random(23);
     let sheet = SheetId::new("s1").unwrap();
     let (mut shifted_count, mut recorded_count) = (0, 0);
+    let mut object_count = 0;
     for round in 0..4_000 {
         let mut document = Document::with_sheets(&["s1", "s2"]);
         for _ in 0..random.below(12) {
             let scope = ObjectScope::Sheet(random.sheet_id());
             let put = put_on(&scope, random.object());
             // One that overlaps an earlier one is refused and left out.
-            drop(document.change(changes(vec![put])));
+            object_count += usize::from(document.change(changes(vec![put])).is_ok());
         }
 
         let moved = MovedCells::on_sheet(&sheet, random.shift());
@@ -645,6 +646,7 @@ fn shifting_in_place_equals_recording_every_change() {
         assert_eq!(document, before, "round {round}: {moved:?}");
     }
 
+    assert!(object_count > 10_000, "{object_count}");
     assert!(shifted_count > 1_000, "{shifted_count}");
     assert!(recorded_count > 100, "{recorded_count}");
 }

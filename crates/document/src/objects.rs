@@ -122,17 +122,7 @@ impl Objects {
     pub(crate) fn shift(&mut self, edit: &LineEdit) -> Vec<(ObjectScope, ObjectType)> {
         let mut changed = Vec::new();
         for list in &mut self.lists {
-            let mut is_changed = false;
-            for object in &mut list.objects {
-                if let Shifted::To(places) = object.shifted(&list.scope, edit) {
-                    // It holds the objects too, and each would be copied.
-                    list.by_row = None;
-                    object.to_mut().shift_to(places);
-                    is_changed = true;
-                }
-            }
-
-            if is_changed {
+            if list.shift(edit) {
                 changed.push((list.scope.clone(), list.object_type));
             }
         }
@@ -169,6 +159,21 @@ impl ObjectList {
             objects: Vec::new(),
             by_row: None,
         }
+    }
+
+    /// [`Objects::shift`] for one list. Returns whether an object moved.
+    fn shift(&mut self, edit: &LineEdit) -> bool {
+        let mut is_changed = false;
+        for object in &mut self.objects {
+            if let Shifted::To(places) = object.shifted(&self.scope, edit) {
+                // It holds the objects too, and each would be copied.
+                self.by_row = None;
+                object.to_mut().shift_to(places);
+                is_changed = true;
+            }
+        }
+
+        is_changed
     }
 
     fn place(&self, id: &ObjectId) -> Result<usize, usize> {

@@ -227,8 +227,12 @@ describe("snapshot persistence boundary", () => {
       protectionResolver: () => "allow",
     });
     const kept = () => {
-      const { name, notes, protectedRanges } = grid.store.getWorkbook().sheets[0]!;
-      return structuredClone({ name, notes, protectedRanges });
+      const {
+        name,
+        notes,
+        protectedRanges: protected_ranges,
+      } = grid.store.getWorkbook().sheets[0]!;
+      return structuredClone({ name, notes, protectedRanges: protected_ranges });
     };
     const before = kept();
     expect(before.name).toBe(name);

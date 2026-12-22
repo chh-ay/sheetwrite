@@ -118,6 +118,10 @@ impl CellStore {
     /// cell write that failed), `5` an object that refuses the move. A peer's move takes a
     /// merge apart where the person's own is refused.
     #[wasm_bindgen(js_name = moveRows)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
+    )]
     pub fn move_rows(
         &mut self,
         sheet: u32,
@@ -132,6 +136,10 @@ impl CellStore {
 
     /// Column counterpart of [`CellStore::move_rows`].
     #[wasm_bindgen(js_name = moveCols)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
+    )]
     pub fn move_cols(
         &mut self,
         sheet: u32,

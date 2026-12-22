@@ -18,5 +18,26 @@
     "packages/core/src/types/grid.ts": 2320,
     "packages/xlsx/src/pivot.ts": 2986
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/document-protocol.ts",
+      "lines": 4207,
+      "reason": "The checks of the range lists of links and protected ranges, and the call that brings a 0.8 workbook into today's form."
+    },
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 1573,
+      "reason": "Undo adds what the engine's document says can't come back by moving the cells back."
+    },
+    {
+      "file": "packages/core/src/history-archive.ts",
+      "lines": 1520,
+      "reason": "The call that brings recorded edits of 0.8 into today's form."
+    },
+    {
+      "file": "packages/core/src/sync.ts",
+      "lines": 2283,
+      "reason": "The call that brings waiting edits of 0.8 into today's form."
+    }
+  ]
 }
