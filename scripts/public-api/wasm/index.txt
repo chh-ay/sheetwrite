@@ -47,6 +47,7 @@ class CellStore
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
+    beginRollback: () => void;
     blockedSpillRanges: (sheet: number) => Uint32Array;
     calcErrorSubType: (cell: Uint32Array | number[], source: string) => number;
     captureRange: (sheet: number, r0: number, c0: number, rows: number, columns: number) => RangeSnapshot | undefined;
@@ -69,6 +70,7 @@ class CellStore
     dataEdgeOrdered: (sheet: number, order: Uint32Array | number[], row: number, column: number, d_row: number, d_col: number) => number;
     distinctValues: (sheet: number, column: number, limit: number) => DistinctColumn;
     distinctValuesInRows: (sheet: number, column: number, start_row: number, end_row: number, limit: number, rows: Uint32Array | number[] | null | undefined, counted: boolean) => DistinctColumn;
+    endRollback: () => void;
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
@@ -76,6 +78,7 @@ class CellStore
     findTextsEnd: () => void;
     findTextsFormats: (sheet: number, locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[], formulas: boolean) => boolean;
     findTextsStart: (sheet: number) => void;
+    forgetUnsavedCells: () => void;
     formulaMatrixResourceStats: () => Float64Array;
     formulaReadBands: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[], max_cells: number) => Uint32Array;
     formulaSource: (sheet: number, row: number, column: number) => string | undefined;
@@ -87,6 +90,7 @@ class CellStore
     insertCols: (sheet: number, at: number, count: number) => LostFormulas | undefined;
     isLocalPaged: (sheet: number) => boolean;
     isPaged: (sheet: number) => boolean;
+    keepUnsavedCells: () => void;
     loadedSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
     markRangeClean: (sheet: number, start_row: number, end_row: number, start_col: number, end_col: number) => void;
     memoryStats: () => Float64Array;
@@ -360,6 +364,7 @@ interface InitOutput
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
+    readonly cellstore_beginRollback: (a: number) => void;
     readonly cellstore_blockedSpillRanges: (a: number, b: number) => [number,
       number];
     readonly cellstore_calcErrorSubType: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -386,6 +391,7 @@ interface InitOutput
     readonly cellstore_dataEdgeOrdered: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_distinctValues: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_distinctValuesInRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly cellstore_endRollback: (a: number) => void;
     readonly cellstore_exportMemoryState: (a: number) => [number,
       number,
       number,
@@ -398,6 +404,7 @@ interface InitOutput
     readonly cellstore_findTextsEnd: (a: number) => void;
     readonly cellstore_findTextsFormats: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => number;
     readonly cellstore_findTextsStart: (a: number, b: number) => void;
+    readonly cellstore_forgetUnsavedCells: (a: number) => void;
     readonly cellstore_formulaMatrixResourceStats: (a: number) => [number,
       number];
     readonly cellstore_formulaReadBands: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
@@ -416,6 +423,7 @@ interface InitOutput
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_isLocalPaged: (a: number, b: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
+    readonly cellstore_keepUnsavedCells: (a: number) => void;
     readonly cellstore_loadedSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_markRangeClean: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
