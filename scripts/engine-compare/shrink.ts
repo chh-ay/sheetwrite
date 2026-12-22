@@ -19,7 +19,7 @@ class Shrinker {
   constructor(
     public steps: Step[],
     private readonly shows: StillShows,
-  ) { }
+  ) {}
 
   get exhausted(): boolean {
     return this.tries >= TRY_LIMIT;

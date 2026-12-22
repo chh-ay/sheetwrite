@@ -57,14 +57,14 @@ export type Step =
   | { op: "limits"; dense: number; local: number }
   | { op: "sheet"; name: string; rows: number; cols: number; storage: Storage }
   | {
-    op: "write";
-    sheet: number;
-    row: number;
-    col: number;
-    cells: CellInput[][];
-    how: WriteMethod;
-    style?: number;
-  }
+      op: "write";
+      sheet: number;
+      row: number;
+      col: number;
+      cells: CellInput[][];
+      how: WriteMethod;
+      style?: number;
+    }
   | {
       /** Copies a formula written for the cell (`row`, `col`) to every cell of `rect`. */
       op: "fill";
@@ -81,14 +81,14 @@ export type Step =
   | { op: "delete"; axis: Axis; sheet: number; at: number; count: number }
   | { op: "moveAxis"; axis: Axis; sheet: number; from: number; count: number; to: number }
   | {
-    op: "moveCells";
-    sheet: number;
-    rect: Rect;
-    toSheet: number;
-    toRow: number;
-    toCol: number;
-    shift: boolean;
-  }
+      op: "moveCells";
+      sheet: number;
+      rect: Rect;
+      toSheet: number;
+      toRow: number;
+      toCol: number;
+      shift: boolean;
+    }
   | { op: "sort"; sheet: number; rect: Rect; keys: { col: number; ascending: boolean }[] }
   | { op: "removeSheet"; sheet: number }
   | { op: "restoreSheet"; sheet: number }
@@ -97,15 +97,15 @@ export type Step =
   | { op: "name"; name: string; scope: number | null; target: NameTarget }
   | { op: "removeName"; name: string; scope: number | null }
   | {
-    op: "table";
-    id: string;
-    name: string;
-    sheet: number;
-    rect: Rect;
-    header: boolean;
-    totals: boolean;
-    columns: string[];
-  }
+      op: "table";
+      id: string;
+      name: string;
+      sheet: number;
+      rect: Rect;
+      header: boolean;
+      totals: boolean;
+      columns: string[];
+    }
   | { op: "removeTable"; id: string }
   | { op: "pivots"; sheet: number; pivots: PivotDefinition[] }
   | { op: "model"; model: DataModel }

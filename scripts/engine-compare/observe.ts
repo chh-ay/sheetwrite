@@ -77,7 +77,11 @@ function error_fact(slot: number): string {
 }
 
 /** One cell as a reader gives it: its kind, number and text; undefined for an empty cell. */
-export function cellFact(kind: number, number: number, text: string | undefined): string | undefined {
+export function cellFact(
+  kind: number,
+  number: number,
+  text: string | undefined,
+): string | undefined {
   if (kind === KIND_ERROR) return text ?? error_fact(number);
   if (kind === KIND_STRING) return textFact(text ?? "");
   if (kind === KIND_BOOL) return number === 0 ? "FALSE" : "TRUE";

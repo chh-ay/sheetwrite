@@ -4,8 +4,8 @@ import { basename, join } from "node:path";
 import { initSheetwrite } from "../../packages/core/src/grid.js";
 import { ERROR_SENTINELS } from "../../packages/core/src/store/wire-tags.js";
 import type { CellValue } from "../../packages/core/src/types/cell.js";
-import type { WorkbookSnapshot } from "../../packages/core/src/types/document.js";
 import type { Range } from "../../packages/core/src/types/coordinates.js";
+import type { WorkbookSnapshot } from "../../packages/core/src/types/document.js";
 import { sheetwriteWorkbookBackend } from "../../packages/xlsx/src/index.js";
 import type { CellResult, ConformanceCase, ConformanceResult } from "../conformance/types.js";
 import { cellAddress, numberFact, textFact } from "./observe.js";
@@ -36,7 +36,8 @@ function excel_result(entry: ConformanceCase, target: [number, number]): ExcelRe
     ({ producer, status }) => producer === "excel-desktop" && status === "reviewed",
   );
   const result: ConformanceResult | undefined = observation?.result;
-  if (!observation || !result || result.type === "workbook" || result.type === "unsupported") return;
+  if (!observation || !result || result.type === "workbook" || result.type === "unsupported")
+    return;
   let value: string;
   if (result.type === "array") {
     const first = result.value[0]?.[0];

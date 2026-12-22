@@ -21,7 +21,7 @@ class UnreadableFormula extends Error {}
 class Reader {
   at = 0;
 
-  constructor(readonly text: string) { }
+  constructor(readonly text: string) {}
 
   private get char(): string {
     return this.text[this.at] ?? "";
@@ -37,7 +37,7 @@ class Reader {
     const start = this.at;
     const operands: FormulaNode[] = [];
     if (",)}".includes(this.char)) return atom(start, start);
-    for (; ;) {
+    for (;;) {
       operands.push(this.operand());
       this.skip_space();
       const operator = OPERATORS.find((symbol) => this.text.startsWith(symbol, this.at));

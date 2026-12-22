@@ -142,7 +142,9 @@ class Comparison {
     if (!surfaces) throw new Error("a comparison needs at least one job");
     try {
       const { makers } = this.plan;
-      const found = await this.each("cases", makers, (pair, maker) => this.scan(pair, maker.make()));
+      const found = await this.each("cases", makers, (pair, maker) =>
+        this.scan(pair, maker.make()),
+      );
       const { groups, not_examined } = await this.examine(found.flat());
       return {
         engines: this.settings.engines,
@@ -213,7 +215,8 @@ class Comparison {
     const differing = differingSteps(runs);
     // After the first difference the workbooks are no longer the same.
     const steps = made.setup === undefined ? differing.slice(0, 1) : differing;
-    const detailed = steps.length === 0 ? runs : await pair.run(made.steps, { details: steps, checks: [] });
+    const detailed =
+      steps.length === 0 ? runs : await pair.run(made.steps, { details: steps, checks: [] });
     return [...differences(detailed, steps), ...failures(runs), ...inconsistencies(runs)];
   }
 
@@ -278,7 +281,9 @@ class Comparison {
     const small = new Map<string, Finding[]>();
     for (let batch = [...waiting]; batch.length > 0;) {
       const items = batch.flatMap(([key, list]) =>
-        list.splice(0, small.has(key) ? list.length : examined).map((finding) => ({ key, finding })),
+        list
+          .splice(0, small.has(key) ? list.length : examined)
+          .map((finding) => ({ key, finding })),
       );
       const shrunk = await this.each("findings", items, (pair, { finding }) =>
         this.shrink(pair, finding),

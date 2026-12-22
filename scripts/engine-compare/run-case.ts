@@ -90,7 +90,12 @@ export interface CaseWishes {
 export class CaseRunner {
   private readonly driver: CaseDriver;
   private readonly inconsistencies: Inconsistency[] = [];
-  private readonly run: CaseRun = { hashes: [], details: {}, inconsistencies: this.inconsistencies, called: [] };
+  private readonly run: CaseRun = {
+    hashes: [],
+    details: {},
+    inconsistencies: this.inconsistencies,
+    called: [],
+  };
   private readonly repeatable: boolean;
   private current = EMPTY;
   private step = 0;
@@ -358,13 +363,15 @@ function is_repeatable(steps: readonly Step[]): boolean {
 
 function writes_cell(step: Step, sheet: number, row: number, col: number): boolean {
   if (step.op !== "write" && step.op !== "clear") return false;
-  const { row: top, col: left, rows, cols } =
-    step.op === "clear"
-      ? step.rect
-      : { ...step, rows: step.cells.length, cols: step.cells[0]?.length ?? 0 };
-  return (
-    step.sheet === sheet && row >= top && row < top + rows && col >= left && col < left + cols
-  );
+  const {
+    row: top,
+    col: left,
+    rows,
+    cols,
+  } = step.op === "clear"
+    ? step.rect
+    : { ...step, rows: step.cells.length, cols: step.cells[0]?.length ?? 0 };
+  return step.sheet === sheet && row >= top && row < top + rows && col >= left && col < left + cols;
 }
 
 /** `facts` with `"#N/A"` as `#N/A`: the batched read gives an error as its text. */

@@ -137,7 +137,7 @@ export class CaseDriver {
   }
 
   private note(value: unknown): void {
-    this.returns.push(typeof value === "string" ? value : JSON.stringify(value) ?? "undefined");
+    this.returns.push(typeof value === "string" ? value : (JSON.stringify(value) ?? "undefined"));
   }
 
   get undoDepth(): number {
@@ -275,7 +275,8 @@ export class CaseDriver {
         this.note(this.preview(step.sheet, step.row, step.col, step.formula));
         return undefined;
       case "text":
-        for (const fact of formulaTextFacts(this.module, this.engine, step.formulas)) this.note(fact);
+        for (const fact of formulaTextFacts(this.module, this.engine, step.formulas))
+          this.note(fact);
         return undefined;
       case "acknowledge":
       case "undo":
@@ -324,6 +325,48 @@ export class CaseDriver {
     }
     if (step.how === "page" || before === undefined) return undefined;
     return () => this.note(this.store.restoreRange(handle, step.row, step.col, before));
+  }
+
+  private fill({
+    op: _op,
+    row,
+    col,
+    formula,
+    rect,
+    ...step
+  }: Extract<Step, { op: "fill" }>): (() => void) | undefined {
+    const cells = Array.from({ length: rect.rows }, (_, down) =>
+      Array.from({ length: rect.cols }, (_, right) => ({
+        f: this.engine.translateFormula(formula, rect.row + down - row, rect.col + right - col),
+      })),
+    );
+    return this.write({ op: "write", ...step, row: rect.row, col: rect.col, cells });
+  }
+
+  private set_rules({ sheet, rules }: Extract<Step, { op: "rules" }>): void {
+    const corners = ({ row, col, rows, cols }: Rect) => [row, col, row + rows - 1, col + cols - 1];
+    const bounds = rules.flatMap(({ areas }) => {
+      const each = areas.map(corners);
+      return [0, 1, 2, 3].map((side) =>
+        (side < 2 ? Math.min : Math.max)(...each.map((corner) => corner[side] ?? 0)),
+      );
+    });
+    this.store.setConditionalRules(
+      this.sheet(sheet).handle,
+      Uint8Array.from(rules, ({ kind }) => kind),
+      Uint32Array.from(bounds),
+      Float64Array.from(rules, ({ number }) => number),
+      rules.map(({ text }) => text),
+      Uint8Array.from(rules, ({ flags }) => flags),
+      new Float64Array(),
+      [],
+      // A rule over one area is sent by its bounds alone.
+      Uint32Array.from(
+        rules.flatMap(({ areas }) =>
+          areas.length === 1 ? [0] : [areas.length, ...areas.flatMap(corners)],
+        ),
+      ),
+    );
   }
 
   private write_cell(handle: number, { row, col, input, style }: PlacedCell): unknown {
@@ -401,7 +444,8 @@ export class CaseDriver {
       referenceOffsets: Uint32Array.from(references, ([offset]) => offset),
       referenceTargets: Uint32Array.from(references.flatMap(([, target]) => target)),
     };
-    if (how === "sparse") return this.module.setSparseCells(this.store, handle, { ...block, offsets });
+    if (how === "sparse")
+      return this.module.setSparseCells(this.store, handle, { ...block, offsets });
     if (how === "block") return this.module.setBlockCells(this.store, handle, block);
     return this.module.setColumnBlockCells(this.store, handle, block);
   }
@@ -449,7 +493,8 @@ export class CaseDriver {
   private resize(step: Extract<Step, { op: "insert" | "delete" }>): (() => void) | undefined {
     const sheet = this.sheet(step.sheet);
     const { axis, at, count } = step;
-    const size = axis === "rows" ? this.store.rowCount(sheet.handle) : this.store.colCount(sheet.handle);
+    const size =
+      axis === "rows" ? this.store.rowCount(sheet.handle) : this.store.colCount(sheet.handle);
     if (at + (step.op === "delete" ? count : 0) > size) {
       this.note("refused: the edit runs past the sheet");
       return undefined;
@@ -691,9 +736,7 @@ export class CaseDriver {
     for (const [index, cells] of image.cells) {
       const { handle, live } = this.sheet(index);
       if (!live) continue;
-      const current = new Map(
-        this.saved(handle).map((cell) => [position(cell), cell] as const),
-      );
+      const current = new Map(this.saved(handle).map((cell) => [position(cell), cell] as const));
       const changed = cells.filter((cell) => !same_input(current.get(position(cell)), cell));
       for (const cell of cells) current.delete(position(cell));
       for (const { row, col } of current.values()) this.store.clearCell(handle, row, col, 0);
@@ -801,7 +844,10 @@ export class CaseDriver {
   }
 
   private define(
-    step: Extract<Step, { op: "name" | "removeName" | "table" | "removeTable" | "pivots" | "model" }>,
+    step: Extract<
+      Step,
+      { op: "name" | "removeName" | "table" | "removeTable" | "pivots" | "model" }
+    >,
   ): (() => void) | undefined {
     const before = this.image();
     const { definitions } = this;
@@ -1068,10 +1114,11 @@ export class CaseDriver {
     const saved = this.saved(handle);
     for (const cell of saved) {
       const style = cell.style === 0 ? "" : ` (style ${cell.style})`;
-      observation.saved[`${index}!${cellName(cell.row, cell.col)}`] =
-        inputFact(cell.input) + style;
+      observation.saved[`${index}!${cellName(cell.row, cell.col)}`] = inputFact(cell.input) + style;
     }
-    const loaded = store.isFullyLoaded(handle) ? "" : `, ${store.pagedStats(handle)[1]} cells loaded`;
+    const loaded = store.isFullyLoaded(handle)
+      ? ""
+      : `, ${store.pagedStats(handle)[1]} cells loaded`;
     observation.saved[`${index}`] =
       `${store.rowCount(handle)} rows, ${store.colCount(handle)} columns${loaded}`;
     const filled = readRanges(store.spillRanges(handle), sheet, observation.spills);
@@ -1082,7 +1129,8 @@ export class CaseDriver {
     readValues(store, sheet, saved, filled, this.window, observation.values, observation.formats);
     // A cell of a page that is not loaded shows an error nobody entered; `saved` counts those cells.
     for (const [label, value] of Object.entries(observation.values)) {
-      if (value === "#GETTING_DATA" && !(label in observation.saved)) delete observation.values[label];
+      if (value === "#GETTING_DATA" && !(label in observation.saved))
+        delete observation.values[label];
     }
   }
 

@@ -63,7 +63,8 @@ export function approvalFor(
   if (symptom.kind !== "difference") return undefined;
   return approvals.find(({ match }) => {
     const { aspect, change, functions: needed = [], formula } = match;
-    if (aspect !== symptom.what || (change !== undefined && change !== symptom.change)) return false;
+    if (aspect !== symptom.what || (change !== undefined && change !== symptom.change))
+      return false;
     if (!needed.every((name) => functions.includes(name))) return false;
     if (formula === undefined) return true;
     const pattern = new RegExp(formula, "i");

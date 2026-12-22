@@ -62,7 +62,8 @@ export function seedCalls(cases: readonly ConformanceCase[]): SeedCalls {
     if (formula === undefined || subject?.kind !== "function") continue;
     const tree = parseFormula(formula);
     const call =
-      tree && [...formulaNodes(tree)].find(({ kind, name }) => kind === "call" && name === subject.name);
+      tree &&
+      [...formulaNodes(tree)].find(({ kind, name }) => kind === "call" && name === subject.name);
     if (!call) continue;
     const cells = Array.from({ length: SEED_ROWS }, (): CellInput[] =>
       new Array(SEED_COLS).fill(null),
@@ -140,15 +141,13 @@ function formula_workbook(seeds: readonly Seed[]): Step[] {
   return [
     { op: "sheet", name: "Main", rows: FORMULA_ROWS, cols: FORMULA_COLS, storage: "dense" },
     { op: "sheet", name: "Data", rows: FORMULA_ROWS, cols: FORMULA_COLS, storage: "dense" },
-    ...seeds.map(
-      (_, index): Step => ({
-        op: "sheet",
-        name: `S${index}`,
-        rows: SEED_ROWS,
-        cols: SEED_COLS,
-        storage: "dense",
-      }),
-    ),
+    ...seeds.map((_, index): Step => ({
+      op: "sheet",
+      name: `S${index}`,
+      rows: SEED_ROWS,
+      cols: SEED_COLS,
+      storage: "dense",
+    })),
     { op: "write", sheet: 1, row: 0, col: 0, how: "block", cells: grid(DATA_SHEET) },
     { op: "write", sheet: 1, row: TABLE_ROW, col: 0, how: "block", cells: grid(TABLE_SHEET) },
     {
@@ -169,16 +168,14 @@ function formula_workbook(seeds: readonly Seed[]): Step[] {
     },
     { op: "name", name: "Later", scope: null, target: { formula: "=OFFSET(Data!$A$1,0,0,3,1)" } },
     { op: "name", name: "Twice", scope: null, target: { formula: "=LAMBDA(x,x*2)" } },
-    ...seeds.map(
-      ({ cells }, index): Step => ({
-        op: "write",
-        sheet: index + 2,
-        row: 0,
-        col: 0,
-        how: "block",
-        cells: grid(cells),
-      }),
-    ),
+    ...seeds.map(({ cells }, index): Step => ({
+      op: "write",
+      sheet: index + 2,
+      row: 0,
+      col: 0,
+      how: "block",
+      cells: grid(cells),
+    })),
   ];
 }
 
@@ -275,7 +272,18 @@ export function nestedCase(
 }
 
 const BINARY = ["+", "-", "*", "/", "^", "&", "=", "<>", "<", ">="];
-const OPERANDS = ["1", "2.5", "Data!A1", "Data!A2", '"3"', "TRUE", "Data!B1", "Nums", "Data!A1:A3", "-4%"];
+const OPERANDS = [
+  "1",
+  "2.5",
+  "Data!A1",
+  "Data!A2",
+  '"3"',
+  "TRUE",
+  "Data!B1",
+  "Nums",
+  "Data!A1:A3",
+  "-4%",
+];
 
 function repeated(count: number, separator: string, item: (index: number) => string): string {
   return Array.from({ length: count }, (_, index) => item(index)).join(separator);

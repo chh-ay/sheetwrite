@@ -5,8 +5,8 @@ import {
   rebaseMovedRange,
   rebaseRangeSpan,
 } from "../../packages/core/src/store/ranges.js";
-import type { DataModel } from "../../packages/core/src/types/data-model.js";
 import type { Range } from "../../packages/core/src/types/coordinates.js";
+import type { DataModel } from "../../packages/core/src/types/data-model.js";
 import type { PivotDefinition } from "../../packages/core/src/types/pivot.js";
 import type { Axis, Rect } from "./types.js";
 
@@ -118,7 +118,8 @@ export class Definitions {
         gone.push(table.id);
         continue;
       }
-      const columns = axis === "cols" ? this.shifted_columns(table, remap, at, delta) : table.columns;
+      const columns =
+        axis === "cols" ? this.shifted_columns(table, remap, at, delta) : table.columns;
       this.tables.set(table.id, { ...table, range, columns });
       sent.push(table.id);
     }

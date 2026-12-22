@@ -56,7 +56,8 @@ const { values: options, positionals } = parseArgs({
 
 function whole_number(name: string, text: string): number {
   const number = Number(text);
-  if (!Number.isSafeInteger(number) || number < 1) throw new Error(`--${name} takes a whole number`);
+  if (!Number.isSafeInteger(number) || number < 1)
+    throw new Error(`--${name} takes a whole number`);
   return number;
 }
 

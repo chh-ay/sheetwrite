@@ -4,8 +4,15 @@ import { pathToFileURL } from "node:url";
 import { decodePackedWindow } from "../../packages/core/src/store/window-reader.js";
 import type * as Engine from "../../packages/wasm/loader.js";
 import type { CellStore, EngineInstance } from "../../packages/wasm/loader.js";
-import { CaseRunner } from "./run-case.js";
-import { type CaseRun, type CheckName, PROTOCOL, type Step, type Surface } from "./types.js";
+import { CaseRunner, readAreas } from "./run-case.js";
+import {
+  type CaseRun,
+  type CheckName,
+  PROTOCOL,
+  type ReadArea,
+  type Step,
+  type Surface,
+} from "./types.js";
 
 /**
  * One build of the engine in its own process: `bun worker.ts <packages/wasm>`.

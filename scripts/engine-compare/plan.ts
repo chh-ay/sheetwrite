@@ -81,9 +81,9 @@ function workbook_case(
 
 export async function planRun(seed: number, size: RunSize): Promise<Plan> {
   const corpus = await loadCorpus();
-  const inventory = (
-    await Bun.file(new URL("../../test/conformance/formula-contract.inventory.json", import.meta.url)).json()
-  ) as {
+  const inventory = (await Bun.file(
+    new URL("../../test/conformance/formula-contract.inventory.json", import.meta.url),
+  ).json()) as {
     functions: { canonical: string; signature: string }[];
     signatureProfiles: Record<string, { returns: string }>;
   };

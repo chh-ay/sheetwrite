@@ -1,5 +1,5 @@
-import { calledFunctions } from "./formulas.js";
 import { parseFormula } from "./formula-tree.js";
+import { calledFunctions } from "./formulas.js";
 import { differingLabels } from "./run-case.js";
 import {
   ASPECTS,
@@ -125,7 +125,8 @@ function both_sides(symptoms: readonly Symptom[]): Symptom[] {
   for (const symptom of symptoms) {
     const key = [symptom.kind, symptom.what, symptom.change, symptom.step].join("|");
     const known = merged.get(key);
-    if (known) known.sides = SIDES.filter((side) => [...known.sides, ...symptom.sides].includes(side));
+    if (known)
+      known.sides = SIDES.filter((side) => [...known.sides, ...symptom.sides].includes(side));
     else merged.set(key, { ...symptom });
   }
   return [...merged.values()];
@@ -182,12 +183,16 @@ export function inconsistencies(runs: Runs): Symptom[] {
 export function caseFormulas(steps: readonly Step[]): string[] {
   return steps.flatMap((step) => {
     if (step.op === "text") return step.formulas;
-    if (step.op === "preview") return [step.formula];
+    if (step.op === "preview" || step.op === "fill") return [step.formula];
+    if (step.op === "rules")
+      return step.rules.map(({ text }) => text).filter((text) => text.startsWith("="));
     if (step.op === "name") return "formula" in step.target ? [step.target.formula] : [];
     if (step.op !== "write") return [];
-    return step.cells.flat().flatMap((input) =>
-      typeof input === "object" && input !== null && "f" in input ? [input.f] : [],
-    );
+    return step.cells
+      .flat()
+      .flatMap((input) =>
+        typeof input === "object" && input !== null && "f" in input ? [input.f] : [],
+      );
   });
 }
 

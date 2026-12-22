@@ -59,14 +59,10 @@ export class EditSequence {
   constructor(
     private readonly random: Random,
     private readonly seeds: SeedCalls,
-  ) { }
+  ) {}
 
   /** Takes over a workbook that `steps` build, with the sizes of its sheets. */
-  static on(
-    steps: readonly Step[],
-    random: Random,
-    seeds: SeedCalls,
-  ): EditSequence {
+  static on(steps: readonly Step[], random: Random, seeds: SeedCalls): EditSequence {
     const sequence = new EditSequence(random, seeds);
     for (const step of steps) {
       sequence.steps.push(step);
@@ -314,13 +310,13 @@ export class EditSequence {
       this.tables > 0 && random.chance(0.4)
         ? { table: `t${random.between(1, this.tables)}` }
         : {
-          range: rangeOf(source_sheet.index, {
-            row: 0,
-            col: 0,
-            rows: source_sheet.data + 1,
-            cols: DATA_COLS,
-          }),
-        };
+            range: rangeOf(source_sheet.index, {
+              row: 0,
+              col: 0,
+              rows: source_sheet.data + 1,
+              cols: DATA_COLS,
+            }),
+          };
     const [row_field = 0, col_field = 1] = random.shuffled([0, 1, 4]);
     const pivot: PivotDefinition = {
       id: `p${this.pivots}`,
@@ -333,9 +329,7 @@ export class EditSequence {
         {
           field: random.pick([1, 2]),
           aggregation: random.pick(AGGREGATIONS),
-          ...(random.chance(0.2)
-            ? { showValuesAs: { calculation: random.pick(SHOWN_AS) } }
-            : {}),
+          ...(random.chance(0.2) ? { showValuesAs: { calculation: random.pick(SHOWN_AS) } } : {}),
         },
       ],
       ...(random.chance(0.3) ? { filters: [{ field: 0, values: ["pen", "Ink", null] }] } : {}),
@@ -434,7 +428,12 @@ export class EditSequence {
     const col = random.between(DATA_COLS, sheet.cols - 1);
     const at = { op: "write" as const, sheet: sheet.index, how: "cells" as const };
     this.steps.push({ ...at, row, col, cells: [[{ f: `=SEQUENCE(${random.between(2, 5)})` }]] });
-    this.steps.push({ ...at, row: row + 1, col, cells: [[random.pick<CellInput>([1, "x", { f: "=1" }])]] });
+    this.steps.push({
+      ...at,
+      row: row + 1,
+      col,
+      cells: [[random.pick<CellInput>([1, "x", { f: "=1" }])]],
+    });
     if (random.chance(0.7)) this.steps.push({ ...at, row: row + 1, col, cells: [[null]] });
   }
 
@@ -446,13 +445,26 @@ export class EditSequence {
     this.steps.push({
       op: "query",
       query: random.pick([
-        { kind: "search", sheet, text: random.pick(["p", "1", "*n", "=S"]), whole: random.chance(0.3), formulas: random.chance(0.4) },
+        {
+          kind: "search",
+          sheet,
+          text: random.pick(["p", "1", "*n", "=S"]),
+          whole: random.chance(0.3),
+          formulas: random.chance(0.4),
+        },
         { kind: "filter", sheet, col, criterion: random.pick([">5", "=p*", "<>12", "<=20"]) },
         { kind: "order", sheet, cols: [col, 1], ascending: [0, 1] },
         { kind: "distinct", sheet, col },
         { kind: "aggregate", sheet, col, operation: random.between(0, 4) },
         { kind: "region", sheet, row, col },
-        { kind: "edge", sheet, row, col: random.between(0, cols - 1), down: random.pick([1, -1]), right: 0 },
+        {
+          kind: "edge",
+          sheet,
+          row,
+          col: random.between(0, cols - 1),
+          down: random.pick([1, -1]),
+          right: 0,
+        },
       ]),
     });
   }
@@ -490,7 +502,17 @@ export class EditSequence {
     random.weighted<() => void>([
       [14, () => this.write_values()],
       [12, () => this.enter_formula()],
-      [5, () => this.steps.push({ op: "clear", sheet: sheet.index, rect: this.rect(sheet), contents: true, style: random.chance(0.5) })],
+      [
+        5,
+        () =>
+          this.steps.push({
+            op: "clear",
+            sheet: sheet.index,
+            rect: this.rect(sheet),
+            contents: true,
+            style: random.chance(0.5),
+          }),
+      ],
       [9, () => this.resize("insert")],
       [9, () => this.resize("delete")],
       [6, () => this.move_axis()],
@@ -498,17 +520,48 @@ export class EditSequence {
       [6, () => this.sort()],
       [5, () => this.remove_sheet()],
       [2, () => this.rename_sheet(sheet)],
-      [2, () => this.steps.push({ op: "orderSheets", order: random.shuffled(this.sheets.map(({ index }) => index)) })],
+      [
+        2,
+        () =>
+          this.steps.push({
+            op: "orderSheets",
+            order: random.shuffled(this.sheets.map(({ index }) => index)),
+          }),
+      ],
       [1, () => this.add_sheet(random.chance(0.35))],
       [6, () => this.block_spill()],
       [3, () => this.define_name(random.pick(NAMES))],
       [1, () => this.steps.push({ op: "removeName", name: random.pick(NAMES), scope: null })],
       [2, () => this.add_table(sheet)],
-      [1, () => this.steps.push({ op: "removeTable", id: `t${random.between(1, Math.max(1, this.tables))}` })],
+      [
+        1,
+        () =>
+          this.steps.push({
+            op: "removeTable",
+            id: `t${random.between(1, Math.max(1, this.tables))}`,
+          }),
+      ],
       [2, () => this.add_pivot()],
       [3, () => this.hide_rows()],
-      [2, () => this.steps.push({ op: "blockers", sheet: sheet.index, bounds: random.chance(0.5) ? [2, 6, 4, 7] : [] })],
-      [1, () => this.steps.push({ op: "iterate", enabled: random.chance(0.5), iterations: 20, change: 0.001 })],
+      [
+        2,
+        () =>
+          this.steps.push({
+            op: "blockers",
+            sheet: sheet.index,
+            bounds: random.chance(0.5) ? [2, 6, 4, 7] : [],
+          }),
+      ],
+      [
+        1,
+        () =>
+          this.steps.push({
+            op: "iterate",
+            enabled: random.chance(0.5),
+            iterations: 20,
+            change: 0.001,
+          }),
+      ],
       [1, () => this.steps.push({ op: "tick", serial: 46_000 + random.between(0, 900) / 4 })],
       [2, () => this.steps.push({ op: "acknowledge" })],
       [1, () => this.steps.push({ op: "transfer" })],
@@ -518,7 +571,11 @@ export class EditSequence {
   }
 
   private rename_sheet(sheet: SheetModel): void {
-    sheet.name = this.random.pick([`New ${sheet.index}`, `Q${sheet.index}`, `O'Neil ${sheet.index}`]);
+    sheet.name = this.random.pick([
+      `New ${sheet.index}`,
+      `Q${sheet.index}`,
+      `O'Neil ${sheet.index}`,
+    ]);
     // A formula written later names the sheet in quotes, where an apostrophe is doubled.
     this.steps.push({ op: "renameSheet", sheet: sheet.index, name: sheet.name });
     sheet.name = sheet.name.replaceAll("'", "''");

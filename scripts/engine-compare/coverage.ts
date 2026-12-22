@@ -1,3 +1,4 @@
+import { caseFormulas } from "./findings.js";
 import {
   ARGUMENT_SHAPES,
   type ArgumentShape,
@@ -5,7 +6,6 @@ import {
   formulaNodes,
   parseFormula,
 } from "./formula-tree.js";
-import { caseFormulas } from "./findings.js";
 import type { Step, StepOp } from "./types.js";
 
 /** Every step the driver knows, so the report can name the ones a run never took. */

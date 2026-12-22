@@ -1,7 +1,7 @@
-import { CHECKS, type CheckName, type Step } from "./types.js";
 import type { CompareResult } from "./compare.js";
 import type { FindingGroup } from "./findings.js";
 import { cellName, inputFact } from "./observe.js";
+import { CHECKS, type CheckName, type Step } from "./types.js";
 
 const CASES_SHOWN = 3;
 const STEP_TEXT_LIMIT = 400;
@@ -117,7 +117,9 @@ export function reportText(result: CompareResult): string {
     ),
     `- Approved differences that matched nothing: ${listed(result.unusedApprovals)}`,
     "",
-    ...Object.entries(not_examined).map(([key, count]) => `- Not examined: ${count} more of ${key}`),
+    ...Object.entries(not_examined).map(
+      ([key, count]) => `- Not examined: ${count} more of ${key}`,
+    ),
     "",
     section(
       "Differences",
