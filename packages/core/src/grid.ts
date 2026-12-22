@@ -122,7 +122,7 @@ import {
 } from "./lazy-ui.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import type { MoveGrips } from "./move-grips.js";
-import { draggableBlock, moveBlock, type MoveLinesHost, moveSelected } from "./move-lines.js";
+import { type MoveLinesHost, moveSelected } from "./move-lines.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { attachNoticeCenter } from "./notices.js";
@@ -2148,6 +2148,7 @@ export class GridImpl implements Grid {
     }
 
     this.row_selection?.applyOps(event.transaction.patches);
+    this.move_grips?.follow(event.transaction.patches);
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
@@ -2669,8 +2670,8 @@ export class GridImpl implements Grid {
         scroller: this.scroller,
         geometry: this.geometry,
         theme: () => this.theme,
-        block: () => (this.can_drag_lines() ? draggableBlock(this.move_lines()) : null),
-        move: (block, gap) => void moveBlock(this.move_lines(), block, gap),
+        lines: this.move_lines(),
+        canDrag: () => this.can_drag_lines(),
       });
       this.lifetime.add(() => this.move_grips?.destroy());
       this.schedule_render();

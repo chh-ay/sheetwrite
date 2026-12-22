@@ -5,6 +5,9 @@
 
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import type { SelectionModel } from "./selection.js";
+import { cutsMerge } from "./store/line-items.js";
+import { deleteRemap, insertRemap, moveRemap, remapSpan } from "./store/ranges.js";
+import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 
@@ -15,6 +18,14 @@ export interface LineBlock {
   readonly axis: LineAxis;
   readonly first: number;
   readonly last: number;
+}
+
+/** The sheet's own rows or columns that a drag holds, whatever others do to the sheet meanwhile. */
+export interface HeldLines {
+  readonly sheet: SheetId;
+  readonly axis: LineAxis;
+  readonly from: number;
+  readonly count: number;
 }
 
 export interface MoveLinesHost {
@@ -79,6 +90,99 @@ export function draggableBlock(host: MoveLinesHost): LineBlock | null {
   return block !== null && is_adjacent(host, block) ? block : null;
 }
 
+/** The sheet's lines behind `block`. */
+export function holdLines(host: MoveLinesHost, { axis, first, last }: LineBlock): HeldLines {
+  const from = sheet_line(host.geometry, axis, first);
+  return { sheet: host.sheet().id, axis, from, count: last - first + 1 };
+}
+
+/** Where the held lines are after `patches`; null once they are gone, apart or sorted. */
+export function followLines(held: HeldLines, patches: readonly DocumentOp[]): HeldLines | null {
+  let { from, count } = held;
+  for (const patch of patches) {
+    const remap = line_remap(held, from, count, patch);
+    if (remap === undefined) continue;
+
+    const span = remap && remapSpan(from, from + count - 1, remap.at);
+    if (!span) return null;
+
+    const kept = span[1] - span[0] + 1;
+    if (remap.removes ? kept > count : kept !== count) return null;
+    from = span[0];
+    count = kept;
+  }
+  return { ...held, from, count };
+}
+
+interface LineRemap {
+  readonly at: (index: number) => number | null;
+  readonly removes: boolean;
+}
+
+/** How `patch` renumbers the held axis; undefined when it doesn't, null when it scatters the held lines. */
+function line_remap(
+  { sheet, axis }: HeldLines,
+  from: number,
+  count: number,
+  patch: DocumentOp,
+): LineRemap | null | undefined {
+  if (patch.op === "permuteRows") {
+    const { range } = patch;
+    if (range.sheet !== sheet || axis === "columns") return undefined;
+    const top = Math.min(range.start.row, range.end.row);
+    const bottom = Math.max(range.start.row, range.end.row);
+    return top < from + count && bottom >= from ? null : undefined;
+  }
+  if (!("sheet" in patch) || patch.sheet !== sheet) return undefined;
+
+  const is_rows = axis === "rows";
+  switch (patch.op) {
+    case "removeSheet":
+      return null;
+    case "addRows":
+      return is_rows ? { at: insertRemap(patch.at, patch.count), removes: false } : undefined;
+    case "addColumns":
+      return is_rows
+        ? undefined
+        : { at: insertRemap(patch.at, patch.columns.length), removes: false };
+    case "removeRows":
+    case "removeColumns":
+      return is_rows === (patch.op === "removeRows")
+        ? { at: deleteRemap(patch.at, patch.count), removes: true }
+        : undefined;
+    case "moveRows":
+    case "moveColumns":
+      return is_rows === (patch.op === "moveRows")
+        ? { at: moveRemap(patch.from, patch.count, patch.to), removes: false }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** The held lines as they show now; null when some are hidden or the view shows another order or sheet. */
+export function shownBlock(
+  host: MoveLinesHost,
+  { sheet, axis, from, count }: HeldLines,
+): LineBlock | null {
+  if (host.sheet().id !== sheet || is_sorted_view(host.sheet())) return null;
+
+  const position = (line: number): number =>
+    axis === "rows"
+      ? (host.geometry.toViewRow(line) ?? -1)
+      : host.geometry.columnIndices.indexOf(line);
+  const first = position(from);
+  const last = position(from + count - 1);
+  return first !== -1 && last - first === count - 1 ? { axis, first, last } : null;
+}
+
+/** Whether the block holds only part of a merged cell, which no move may cut. */
+export function cutsMergedCell(host: MoveLinesHost, block: LineBlock): boolean {
+  const held = holdLines(host, block);
+  const axis = block.axis === "rows" ? "row" : "column";
+  return host.sheet().merges?.some((merge) => cutsMerge(merge, axis, held)) ?? false;
+}
+
 /**
  * Move `block` to the gap before position `gap`, where the line count stands
  * for the end, as one undo step, and keep it selected. It lands right beside
@@ -96,6 +200,8 @@ export function moveBlock(host: MoveLinesHost, block: LineBlock, gap: number): b
   const to =
     gap < first ? sheet_line(geometry, axis, gap) : sheet_line(geometry, axis, gap - 1) + 1 - count;
 
+  const selected = selected_block(host, axis);
+  const is_selected = selected?.first === first && selected.last === last;
   const outcome = host.commit([
     { op: axis === "rows" ? "moveRows" : "moveColumns", sheet: host.sheet().id, from, count, to },
   ]);
@@ -105,14 +211,29 @@ export function moveBlock(host: MoveLinesHost, block: LineBlock, gap: number): b
   }
   if (outcome.status !== "applied") return false;
 
-  if (axis === "rows") {
-    const landed = geometry.toViewRow(to);
-    if (landed !== null) host.selection().shift(landed - first, 0);
+  if (is_selected) {
+    const rows = axis === "rows" ? (geometry.toViewRow(to) ?? first) - first : 0;
+    host.selection().shift(rows, axis === "rows" ? 0 : to - from);
   } else {
-    host.selection().shift(0, to - from);
+    select_lines(host, { sheet: host.sheet().id, axis, from: to, count });
   }
   host.moved(axis, gap < first ? gap : gap - 1);
   return true;
+}
+
+/** Select the moved lines whole, when someone else's edit left the selection on other ones. */
+function select_lines(host: MoveLinesHost, held: HeldLines): void {
+  const block = shownBlock(host, held);
+  if (block === null) return;
+
+  const selection = host.selection();
+  if (block.axis === "rows") {
+    selection.selectRow(block.first);
+    selection.extendTo(block.last, host.geometry.firstColumn());
+  } else {
+    selection.selectColumn(held.from);
+    selection.extendTo(0, held.from + held.count - 1);
+  }
 }
 
 /** Move the selected rows or columns past the shown line before (-1) or after (1) them. */

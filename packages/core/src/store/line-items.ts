@@ -96,6 +96,20 @@ export function rebaseRowMeta(meta: Sheet, remap: (row: number) => number | null
     .filter((group): group is RowGroup => group !== null);
 }
 
+/**
+ * Whether the moved rows or columns hold some of the merge's lines but not
+ * all. Excel refuses such a move, also one that stays inside the merge.
+ */
+export function cutsMerge(
+  merge: MergeRange,
+  axis: SheetAxis,
+  { from, count }: { readonly from: number; readonly count: number },
+): boolean {
+  const [start, end] = axis === "row" ? [merge.r0, merge.r1] : [merge.c0, merge.c1];
+  const last = from + count - 1;
+  return start <= last && end >= from && (start < from || end > last);
+}
+
 /** `merge` after the edit; null when none of its cells, or only one, is left. */
 export function rebaseMerge(merge: MergeRange, axis: SheetAxis, remap: Remap): MergeRange | null {
   const rows = axis === "row" ? remapSpan(merge.r0, merge.r1, remap) : [merge.r0, merge.r1];

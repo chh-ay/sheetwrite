@@ -89,7 +89,8 @@ Only the rows or columns you see selected ever move:
 - Next to hidden rows, the block lands beside the shown row you drop it at.
 - A [sorted view](/docs/features/data/data-operations/#display-views) shows another order than the sheet has, so nothing moves until you clear it.
 - Nothing moves in a read-only grid, on a sheet with a protected range that your `protectionResolver` doesn't allow, or while the sheet's cells are still loading.
-- A move that would split a table or PivotTable is refused, and the grid says so.
+- A move that would split a table or PivotTable, or take only part of a merged cell, is refused, and the grid says so.
+- When someone else inserts, deletes or moves rows during your drag, the drag keeps the rows it started with. It ends when they are gone or no longer side by side.
 
 ## Merged cells
 

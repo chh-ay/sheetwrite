@@ -165,6 +165,100 @@ describe("the move grip", () => {
     },
   );
 
+  describe("while someone else edits the sheet", () => {
+    const rows_op = { sheet: "s1", count: 1 } as const;
+    const kept = 10;
+
+    it.each<{ change: string; theirs: DocumentOp[]; line: number | null; after: number[] }>([
+      {
+        change: "a row inserted at the top",
+        theirs: [{ op: "addRows", ...rows_op, at: 0 }],
+        // The pointer stays, so the block lands one of the sheet's rows earlier.
+        line: 6,
+        after: [NaN, 0, 3, 4, 1, 2, 5, 6, 7, 8],
+      },
+      {
+        change: "the dragged rows moved down",
+        theirs: [{ op: "moveRows", ...rows_op, count: 2, from: 1, to: 7 }],
+        line: 6,
+        after: [0, 3, 4, 5, 6, 7, 1, 2, 8, 9].slice(0, kept),
+      },
+      {
+        change: "one of the dragged rows deleted",
+        theirs: [{ op: "removeRows", ...rows_op, at: 2 }],
+        line: 6,
+        after: [0, 3, 4, 5, 6, 1, 7, 8, 9],
+      },
+      {
+        change: "the dragged rows deleted",
+        theirs: [{ op: "removeRows", ...rows_op, count: 2, at: 1 }],
+        line: null,
+        after: [0, 3, 4, 5, 6, 7, 8, 9],
+      },
+      {
+        change: "a row inserted between the dragged ones",
+        theirs: [{ op: "addRows", ...rows_op, at: 2 }],
+        line: null,
+        after: [0, 1, NaN, 2, 3, 4, 5, 6, 7, 8],
+      },
+    ])("moves only the dragged rows after $change", async ({ theirs, line, after }) => {
+      mount();
+      select_rows(1, 2);
+      const handle = await grip();
+      const y = HEADER + 6 * ROW;
+      pointer(handle, "pointerdown", GUTTER - 5, HEADER + 1.5 * ROW);
+      pointer(handle, "pointermove", GUTTER - 5, y);
+
+      expect(grid.applyRemoteOperations(theirs).status).toBe("applied");
+      const drawn = host.querySelector<HTMLElement>(".sheetwrite-move-line");
+      expect(drawn?.hidden ? null : drawn?.style.top).toBe(
+        line === null ? null : `${HEADER + line * ROW}px`,
+      );
+
+      pointer(handle, "pointerup", GUTTER - 5, y);
+      expect(order(after.length)).toEqual(after);
+    });
+  });
+
+  it("offers no place to rows that hold only part of a merged cell, and says why", async () => {
+    mount();
+    const merge = { r0: 2, c0: 1, r1: 4, c1: 2 };
+    store.applyTransaction({ patches: [{ op: "addMerge", sheet: "s1", merge }] });
+    select_rows(2, 2);
+    const handle = await grip();
+
+    pointer(handle, "pointerdown", GUTTER - 5, HEADER + 2.5 * ROW);
+    pointer(handle, "pointermove", GUTTER - 5, HEADER + 8 * ROW);
+    expect(host.querySelector<HTMLElement>(".sheetwrite-move-line")?.hidden).toBe(true);
+    pointer(handle, "pointerup", GUTTER - 5, HEADER + 8 * ROW);
+
+    expect(order()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(store.getWorkbook().sheets[0]?.merges).toMatchObject([merge]);
+    expect(host.querySelector(".sheetwrite-notice-message")?.textContent).toBe(
+      "We can't do that to a merged cell.",
+    );
+  });
+
+  it("moves a whole merged cell with its rows", () => {
+    mount();
+    const merge = { r0: 2, c0: 1, r1: 4, c1: 2 };
+    store.applyTransaction({ patches: [{ op: "addMerge", sheet: "s1", merge }] });
+    select_rows(2, 4);
+    grid.actions.moveRowDown();
+    expect(store.getWorkbook().sheets[0]?.merges).toMatchObject([{ r0: 3, c0: 1, r1: 5, c1: 2 }]);
+  });
+
+  it("a second pointer on the dots leaves the running drag alone", async () => {
+    mount();
+    select_rows(1, 2);
+    const handle = await grip();
+    pointer(handle, "pointerdown", GUTTER - 5, HEADER + 1.5 * ROW);
+    pointer(handle, "pointermove", GUTTER - 5, HEADER + 6 * ROW);
+    pointer(handle, "pointerdown", GUTTER - 5, HEADER + 1.5 * ROW);
+    pointer(handle, "pointerup", GUTTER - 5, HEADER + 6 * ROW);
+    expect(order()).toEqual([0, 3, 4, 5, 1, 2, 6, 7, 8, 9]);
+  });
+
   it("drags whole columns", async () => {
     mount();
     grid.setSelection({ kind: "column", sheet: "s1", col: 0 });

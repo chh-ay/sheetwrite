@@ -5,7 +5,20 @@
 
 import { h } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
-import { type LineAxis, type LineBlock, lineCount } from "./move-lines.js";
+import {
+  cutsMergedCell,
+  draggableBlock,
+  followLines,
+  type HeldLines,
+  holdLines,
+  type LineAxis,
+  type LineBlock,
+  lineCount,
+  type MoveLinesHost,
+  moveBlock,
+  shownBlock,
+} from "./move-lines.js";
+import type { DocumentOp } from "./types/document.js";
 import type { Theme } from "./types/render.js";
 
 export interface MoveGripsHost {
@@ -13,9 +26,9 @@ export interface MoveGripsHost {
   readonly scroller: HTMLElement;
   readonly geometry: GeometryLayoutController;
   theme(): Theme;
-  /** The selected rows or columns the grip can move now, or null. */
-  block(): LineBlock | null;
-  move(block: LineBlock, gap: number): void;
+  readonly lines: MoveLinesHost;
+  /** Whether rows and columns can be dragged now: not in a read-only grid, nor while a cell is edited. */
+  canDrag(): boolean;
 }
 
 /** The grip's box as grid.css draws it: across the header's text, and along it. */
@@ -31,7 +44,9 @@ const SCROLL_MOST = 1600;
 const LONGEST_FRAME_MS = 50;
 
 interface Drag {
-  readonly block: LineBlock;
+  held: HeldLines;
+  /** The held lines as they show now. */
+  block: LineBlock;
   readonly listeners: AbortController;
   clientX: number;
   clientY: number;
@@ -76,7 +91,7 @@ export class MoveGrips {
     // A dragged grip keeps the pointer, so it stays where it was pressed.
     if (this.drag !== null) return;
 
-    const block = this.host.block();
+    const block = this.selected();
     const at = block === null ? null : this.grip_place(block);
     this.grip.hidden = at === null;
     if (block === null || at === null) return;
@@ -94,6 +109,33 @@ export class MoveGrips {
     this.grip.style.left = `${left}px`;
     this.grip.style.top = `${at.y}px`;
     this.grip.style.color = color;
+  }
+
+  /**
+   * Keep a drag on its rows or columns after an edit, someone else's or one
+   * of ours, and draw the line anew; without them the drag ends.
+   */
+  follow(patches: readonly DocumentOp[]): void {
+    const { drag } = this;
+    if (drag === null) return;
+
+    const held = followLines(drag.held, patches);
+    const block = held && this.shown(held);
+    if (held === null || block === null) {
+      this.end_drag(false);
+      return;
+    }
+    drag.held = held;
+    drag.block = block;
+    this.preview(drag);
+  }
+
+  private selected(): LineBlock | null {
+    return this.host.canDrag() ? draggableBlock(this.host.lines) : null;
+  }
+
+  private shown(held: HeldLines): LineBlock | null {
+    return this.host.canDrag() ? shownBlock(this.host.lines, held) : null;
   }
 
   /** The grip's layout place: on the block's first row in view, or at its first edge in view. */
@@ -135,10 +177,12 @@ export class MoveGrips {
   }
 
   private start_drag(event: PointerEvent): void {
-    const block = this.host.block();
+    const block = this.selected();
     if (event.button !== 0 || block === null) return;
     event.preventDefault();
     event.stopPropagation();
+    // A second pointer, such as a pen beside a mouse, leaves the running drag alone.
+    if (this.drag !== null) return;
 
     const { grip } = this;
     grip.setPointerCapture(event.pointerId);
@@ -146,6 +190,7 @@ export class MoveGrips {
     const listeners = new AbortController();
     const { signal } = listeners;
     this.drag = {
+      held: holdLines(this.host.lines, block),
       block,
       listeners,
       clientX: event.clientX,
@@ -193,12 +238,8 @@ export class MoveGrips {
     delete this.grip.dataset.active;
     this.line.hidden = true;
 
-    // Another edit during the drag may have moved the selection, and the block with it.
-    const block = is_drop ? this.host.block() : null;
-    const { axis, first, last } = drag.block;
-    if (block?.axis === axis && block.first === first && block.last === last) {
-      this.host.move(block, drag.gap);
-    }
+    const block = is_drop ? this.shown(drag.held) : null;
+    if (block !== null) moveBlock(this.host.lines, block, drag.gap);
     this.place(this.content_top, this.scroll_left);
   }
 
@@ -234,7 +275,7 @@ export class MoveGrips {
     drag.gap = gap;
 
     const { line } = this;
-    line.hidden = gap >= first && gap <= last + 1;
+    line.hidden = (gap >= first && gap <= last + 1) || cutsMergedCell(this.host.lines, drag.block);
     if (line.hidden) return;
 
     const place = Math.max(start, Math.min(end, screen + offset));
