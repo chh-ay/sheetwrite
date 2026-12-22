@@ -166,8 +166,17 @@ impl<'a> Input<'a, '_> {
             return entries;
         }
 
-        // An entry of the wrong type stays unread, which ends the list.
-        while self.json.next_element() == Ok(true) {
+        loop {
+            match self.json.next_element() {
+                Ok(true) => {}
+                Ok(false) => break,
+                // The entry before wasn't read to its end, as it had the wrong type.
+                Err(_) => {
+                    self.refuse();
+                    break;
+                }
+            }
+
             if entries.len() == count_max {
                 keep_first(self.fault, || RecordError::TooManyEntries {
                     field: self.path.to_string(),
@@ -184,8 +193,16 @@ impl<'a> Input<'a, '_> {
                 },
                 fault: self.fault,
             };
+            let is_null = entry.is_null();
             entries.push(T::read(&mut entry));
-            self.json = entry.json;
+
+            // Reading `null` as "left out" leaves it unread.
+            if is_null {
+                let skipped = self.json.skip();
+                self.or_refuse(skipped);
+            } else {
+                self.json = entry.json;
+            }
         }
 
         entries

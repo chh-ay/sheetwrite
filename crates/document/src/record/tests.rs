@@ -1,4 +1,4 @@
-use super::{from_json, to_json, RecordError};
+use super::{from_json, to_json, write_list, Input, Record, RecordError};
 use crate::link::Link;
 use crate::merge::Merge;
 use crate::note::Note;
@@ -146,5 +146,32 @@ fn a_whole_number_may_be_written_in_any_way_json_allows() {
 
     for json in ["2.5", "-1", "4294967296", "1e999"] {
         assert_eq!(from_json::<u32>(json).err(), invalid(""), "{json}");
+    }
+}
+
+struct Entries<T>(Vec<T>);
+
+impl<T: Record> Record for Entries<T> {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        Self(input.list(4))
+    }
+
+    fn write(&self, out: &mut String) {
+        write_list(out, &self.0);
+    }
+}
+
+#[test]
+fn a_list_is_read_to_its_end_or_refused() {
+    let entries = from_json::<Entries<Option<u32>>>("[null, 1, null, null]").unwrap();
+    assert_eq!(entries.0, [None, Some(1), None, None]);
+    assert_eq!(to_json(&entries), "[null,1,null,null]");
+
+    let flags = from_json::<Entries<bool>>("[null, true]").unwrap();
+    assert_eq!(flags.0, [false, true]);
+
+    for json in ["[1, true, 2]", "[1, null, 2]", "[1, [2], 3]"] {
+        let refusal = from_json::<Entries<u32>>(json).err();
+        assert_eq!(refusal, invalid("[1]"), "{json}");
     }
 }
