@@ -96,7 +96,9 @@ impl Lines {
         self.first < self.last && self.last == self.axis.length() - 1
     }
 
-    pub(crate) const fn covers(self, other: Self) -> bool {
+    /// `other` has the same axis.
+    #[must_use]
+    pub const fn covers(self, other: Self) -> bool {
         self.first <= other.first && other.last <= self.last
     }
 
@@ -120,7 +122,9 @@ impl Lines {
         }
     }
 
-    pub(crate) const fn meets(self, other: Self) -> bool {
+    /// Whether they share a line. `other` has the same axis.
+    #[must_use]
+    pub const fn meets(self, other: Self) -> bool {
         self.first <= other.last && other.first <= self.last
     }
 

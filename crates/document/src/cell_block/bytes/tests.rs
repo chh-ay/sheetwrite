@@ -77,10 +77,12 @@ fn random_block(random: &mut Random, blanks_in_ten: u32) -> CellBlock {
         if random.below(10) < blanks_in_ten {
             continue;
         }
+
         if parts != BlockParts::Styles {
             let source = random_source(random, &mut builder);
             builder.set_content(at, source).unwrap();
         }
+
         if parts != BlockParts::Content {
             builder.set_style(at, random.below(4)).unwrap();
         }
@@ -99,6 +101,7 @@ fn all_a_reader_sees(block: &CellBlock) -> Vec<String> {
     if let Some(content) = block.content() {
         lines.extend(content.columns().flatten().map(shown));
     }
+
     if let Some(styles) = block.styles() {
         lines.extend(
             styles
@@ -141,6 +144,7 @@ fn a_block_reads_back_as_it_was_written() {
             all_a_reader_sees(&block),
             "round {round}"
         );
+
         assert_eq!(read.to_bytes(), bytes, "round {round}");
     }
 }
@@ -170,10 +174,12 @@ fn changed_bytes_give_an_error_or_a_valid_block() {
             refused_count += 1;
             continue;
         };
+
         accepted_count += 1;
         let again = CellBlock::from_bytes(&block.to_bytes(), 1_000).unwrap();
         assert_eq!(all_a_reader_sees(&again), all_a_reader_sees(&block));
     }
+
     assert!(refused_count > 1_000, "{refused_count}");
     assert!(accepted_count > 1_000, "{accepted_count}");
 }
@@ -227,12 +233,14 @@ fn each_error_has_a_fixed_number_in_the_bytes() {
         CellError::Null,
         CellError::Busy,
     ];
+
     let mut builder =
         CellBlockBuilder::new(BlockSize::new(11, 1).unwrap(), BlockParts::Content).unwrap();
     for (row, error) in (0..).zip(errors) {
         let at = CellOffset { row, column: 0 };
         builder.set_content(at, CellSource::Error(error)).unwrap();
     }
+
     let bytes = builder.finish().to_bytes();
 
     let kinds = 21..32;
