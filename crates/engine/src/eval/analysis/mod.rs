@@ -547,7 +547,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: forecast_ets::NAMES,
         module: Module::Forecast,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |_| true,
         value_args: |id| forecast_ets::value_args(forecast_ets::Function::of(id)),
         evaluate: Some(scalar_hook!(forecast_ets_scalar: forecast_ets::evaluate)),
         evaluate_ast: None,
@@ -769,6 +769,11 @@ pub(crate) const fn accepts_sheet_span(id: u16) -> bool {
 /// does.
 pub(crate) const fn accepts_union(id: u16) -> bool {
     matches!(id, MODE_ID | STDEV_ID | STDEVP_ID | VAR_ID | VARP_ID)
+}
+
+/// Whether the function itself decides which argument's error it shows.
+pub(super) fn keeps_errors(id: u16) -> bool {
+    matches!(family(id).module, Module::Forecast)
 }
 
 /// Returns the positions `0..count` in stable sorted order.

@@ -3,16 +3,17 @@
 //!
 //! Microsoft documents the arguments of these functions but not the
 //! algorithm. The experiments behind each rule are on issue #384. Known gaps:
-//! - FORECAST.ETS.CONFINT can differ from Excel in the last one to three
-//!   digits, because Excel's normal quantile uses its own algorithm;
+//! - FORECAST.ETS.CONFINT at a confidence of 85% or less can differ in the
+//!   last digits, because Excel's normal quantile uses its own algorithm;
 //! - a target 2,147,483,647.5 steps out differs from the tenth digit on;
-//! - a timeline with points off the step grid, and the step FORECAST.ETS.STAT
-//!   shows for quarterly and yearly dates.
+//! - a timeline with points off the step grid.
 
+mod calendar_units;
 mod date_order;
 mod detection;
 mod model;
 mod series;
+mod usual_gap;
 
 #[cfg(test)]
 mod recorded_tests;
@@ -23,7 +24,7 @@ mod verified_tests;
 
 use self::model::Fit;
 use self::series::{Aggregation, Completion, Series};
-use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use crate::convert::{excel_integer, f64_from_usize};
@@ -127,10 +128,50 @@ struct Fitted {
     fit: Fit,
 }
 
+/// Excel reads every argument of one value first, then compares the sizes of
+/// the values and the timeline, and only then looks at the options' ranges.
+/// Errors in cells of the values or the timeline come after all of that.
+fn check_arguments(function: Function, values: &FuncAccumulator) -> FormulaResult<()> {
+    let (data, least, most) = match function {
+        Function::FORECAST_ETS => (1, 3, 6),
+        Function::FORECAST_ETS_CONFINT => (1, 3, 7),
+        Function::FORECAST_ETS_SEASONALITY => (0, 2, 4),
+        Function::FORECAST_ETS_STAT => (0, 3, 6),
+    };
+
+    require_arity(values, least, most)?;
+
+    let single = value_args(function);
+    for index in 0..values.arg_count() {
+        if single.takes(index) {
+            number_arg(values, index, Some(0.0))?;
+            continue;
+        }
+
+        if let Some(
+            [FuncValue {
+                value: Value::Error(error),
+                from_range: false,
+            }],
+        ) = values.arg(index)
+        {
+            return Err(*error);
+        }
+    }
+
+    let size = |index: usize| values.arg(index).unwrap_or_default().len();
+    if size(data) != size(data + 1) {
+        return Err(FormulaError::Na);
+    }
+
+    Ok(())
+}
+
 fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
+    check_arguments(function, values)?;
+
     match function {
         Function::FORECAST_ETS => {
-            require_arity(values, 3, 6)?;
             let target = number_arg(values, 0, None)?;
             let options = read_options(values, 3)?;
             let Fitted { series, fit } = fitted(values, 1, options)?;
@@ -141,7 +182,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             Ok(fit.forecast(horizon))
         }
         Function::FORECAST_ETS_CONFINT => {
-            require_arity(values, 3, 7)?;
             let target = number_arg(values, 0, None)?;
             let level = number_arg(values, 3, Some(DEFAULT_LEVEL))?;
             if !(0.0..1.0).contains(&level) {
@@ -156,18 +196,11 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             fit.interval(&series.values, horizon, level)
         }
         Function::FORECAST_ETS_SEASONALITY => {
-            require_arity(values, 2, 4)?;
             let data = read_data_options(values, 2)?;
             let series = read_series(values, 0, data)?;
             Ok(f64_from_usize(detection::seasonality(&series.values)))
         }
         Function::FORECAST_ETS_STAT => {
-            require_arity(values, 3, 6)?;
-            // A code that is no number comes before one out of range.
-            for code in 2..6 {
-                number_arg(values, code, Some(1.0))?;
-            }
-
             let statistic = whole_number(values, 2, STATISTIC_CODES)?;
             let options = read_options(values, 3)?;
             if statistic == STEP {
