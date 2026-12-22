@@ -326,6 +326,8 @@ pub(crate) enum Ast {
     /// expansion still see the reads and the arrays.
     LetSlot {
         slot: u32,
+        /// The LAMBDAs between the binding and this use.
+        lambdas: u16,
         expression: Box<Self>,
     },
     /// A use, or the binding name, of a LET binding resolved when the formula

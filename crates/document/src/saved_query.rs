@@ -11,7 +11,6 @@ pub use condition::QueryCondition;
 pub use condition::QueryConditions;
 pub use condition::QueryOperator;
 pub use condition::QueryTextSearch;
-pub use condition::QueryValue;
 pub use locator::PublicLocator;
 pub use source::CsvSource;
 pub use source::Delimiter;
@@ -23,7 +22,6 @@ pub use source::QueryColumns;
 pub use source::QuerySource;
 pub use source::RecordPath;
 pub use source::SourceId;
-pub use step::Chosen;
 pub use step::NewQueryColumn;
 pub use step::QueryAggregate;
 pub use step::QueryAggregates;
@@ -41,13 +39,12 @@ pub use step::QuerySummary;
 pub use step::QueryTypeChange;
 pub use step::QueryUnpivot;
 
-use sheetwrite_base::{Area, CellPos};
-
-use crate::change::SheetArea;
 use crate::column_id::is_a_name;
-use crate::ids::{ObjectId, ObjectScope, SheetId};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{checked_text, record};
+use crate::sheet_cell::SheetCell;
+use crate::tabs::Tabs;
 
 checked_text! {
     /// Two queries of a workbook have different names, also without case.
@@ -59,19 +56,12 @@ checked_text! {
 }
 
 record! {
-    QueryStartCell {
-        sheet_id: SheetId = "sheetId",
-        cell: CellPos = "cell",
-    }
-}
-
-record! {
     /// The first refresh creates the table. From then on, the table's own place
     /// counts, and the name and start cell only if it is removed.
     QueryOutput {
         table_id: ObjectId = "tableId",
         table_name: QueryTableName = "tableName",
-        start_cell: QueryStartCell = "startCell",
+        start_cell: SheetCell = "startCell",
     }
 }
 
@@ -101,38 +91,37 @@ impl SavedQuery {
 }
 
 impl FollowsCells for SavedQuery {
+    /// The query stays, and loads nowhere.
+    fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        match &self.output {
+            Some(output) if tabs.tab(&output.start_cell.sheet_id).is_none() => {
+                WithoutMissingSheets::Changed(Self {
+                    output: None,
+                    ..self.clone()
+                })
+            }
+            Some(_) | None => WithoutMissingSheets::Same,
+        }
+    }
+
     fn after_move(&self, _scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         let Some(output) = &self.output else {
             return AfterMove::Same;
         };
 
-        let QueryStartCell { sheet_id, cell } = &output.start_cell;
-        let start = SheetArea {
-            sheet_id: sheet_id.clone(),
-            area: Area::new(*cell, *cell),
-        };
-
-        // A start cell that is gone keeps its place: the table may still be
-        // there without its first column, and the query must go on filling it.
-        let Some(followed) = moved.follow_reference(&start) else {
-            return AfterMove::Same;
-        };
-
-        if followed == start {
+        let start_cell = moved.follow_cell(&output.start_cell);
+        if start_cell == output.start_cell {
             return AfterMove::Same;
         }
 
-        let start_cell = QueryStartCell {
-            sheet_id: followed.sheet_id,
-            cell: followed.area.first(),
-        };
+        let moved_output = Some(QueryOutput {
+            start_cell,
+            ..output.clone()
+        });
 
         AfterMove::Changed {
             on_own_sheet: Some(Self {
-                output: Some(QueryOutput {
-                    start_cell,
-                    ..output.clone()
-                }),
+                output: moved_output,
                 ..self.clone()
             }),
             on_target_sheet: None,

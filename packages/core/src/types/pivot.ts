@@ -529,6 +529,11 @@ export interface PivotResultView {
   pageRows: number;
   /** Number of columns at the left that hold row labels. */
   labelCols: number;
+  /**
+   * Number of columns of the report below the report filter rows. `cols` is
+   * larger when those rows are wider, as above a single value.
+   */
+  reportCols: number;
   /** The output values, row by row. */
   cells: CellScalar[];
 }

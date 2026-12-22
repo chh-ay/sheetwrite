@@ -82,6 +82,10 @@ impl CellError {
     pub const CIRCULAR_PAYLOAD: u64 = Self::SHOWN_COUNT as u64;
 
     #[must_use]
+    #[expect(
+        clippy::match_same_arms,
+        reason = "one arm per error in slot order, as `ERROR_SENTINELS` in wire-tags.ts lists them"
+    )]
     pub const fn shown_text(self) -> &'static str {
         match self {
             Self::DivZero => "#DIV/0!",
@@ -92,9 +96,10 @@ impl CellError {
             Self::Na => "#N/A",
             Self::Spill => "#SPILL!",
             Self::Calc => "#CALC!",
-            Self::GettingData | Self::Loading => "#GETTING_DATA",
+            Self::GettingData => "#GETTING_DATA",
             Self::Null => "#NULL!",
             Self::Busy => "#BUSY!",
+            Self::Loading => "#GETTING_DATA",
             Self::Circular => "0",
         }
     }

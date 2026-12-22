@@ -1,9 +1,10 @@
 use crate::areas::Areas;
 use crate::change::SheetArea;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{record, write_string, Fields, Input, ObjectWriter, Record};
 use crate::short_text::ShortText;
+use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
 const ADDRESS_UNITS_MAX: usize = 2_048;
@@ -169,6 +170,21 @@ impl Link {
 }
 
 impl FollowsCells for Link {
+    fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        match &self.target {
+            LinkTarget::Cells(cells) if tabs.tab(&cells.sheet_id).is_none() => {
+                WithoutMissingSheets::Changed(Self {
+                    target: LinkTarget::Broken,
+                    ..self.clone()
+                })
+            }
+            LinkTarget::Cells(_)
+            | LinkTarget::Web(_)
+            | LinkTarget::Name(_)
+            | LinkTarget::Broken => WithoutMissingSheets::Same,
+        }
+    }
+
     fn joined_with(&self, part: &Self) -> Option<Self> {
         let is_same = self.with_areas(part.areas.clone()) == *part;
         let areas = self.areas.joined_with(&part.areas)?;
