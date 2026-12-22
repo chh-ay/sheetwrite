@@ -337,7 +337,8 @@ impl CellStore {
             random,
             limits,
             circular,
-            bindings: _, // `write_defined_names` and `write_tables` below
+            bindings: _,    // `write_defined_names` and `write_tables` below
+            undo_record: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,
             _formula_templates: _,
