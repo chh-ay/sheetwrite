@@ -1,21 +1,14 @@
-//! What a field of a file becomes in a cell.
-
 use crate::eval::text_entry::{read_entry, Conventions, Entry, EntryFormat};
 use crate::types::FormulaError;
 
-/// How fields without a column type convert.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Convert {
-    /// What can't be anything else converts. A field that may be an
-    /// identifier or that Excel is known to damage stays text.
+    /// Converts only what can be nothing else, so identifiers keep their digits.
     Safe,
-    /// As when Excel opens the file, formulas included.
     Excel,
-    /// Every field stays text.
     Nothing,
 }
 
-/// The type a caller gives a column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColumnType {
     Text,
@@ -30,12 +23,10 @@ pub(crate) enum FieldValue {
     Entry(Entry),
     Boolean(bool),
     Error(FormulaError),
-    /// Text that Excel enters as a formula. Whether it is a valid one shows
-    /// when the sheet is complete.
+    /// Not checked yet: it can name cells further down.
     Formula,
 }
 
-/// The value of a field of a column without a type.
 pub(crate) fn convert(text: &str, rule: Convert, conventions: &Conventions) -> FieldValue {
     match rule {
         Convert::Nothing => FieldValue::Text,
@@ -44,8 +35,7 @@ pub(crate) fn convert(text: &str, rule: Convert, conventions: &Conventions) -> F
     }
 }
 
-/// The value of a field in a column of `column_type`, `None` when it doesn't
-/// fit the type and stays text.
+/// `None` when the field does not fit the type.
 pub(crate) fn convert_typed(
     text: &str,
     column_type: ColumnType,
@@ -65,8 +55,7 @@ pub(crate) fn convert_typed(
     }
 }
 
-/// A date or a time, also as `2024-01-02T03:04:05`, which Excel keeps as
-/// text where nobody asked for a date.
+/// Also `2024-01-02T03:04:05`, which Excel keeps as text.
 fn typed_date(text: &str, conventions: &Conventions) -> Option<Entry> {
     let trimmed = text.trim_matches(' ');
     let entry = match trimmed.split_once('T') {
@@ -78,7 +67,6 @@ fn typed_date(text: &str, conventions: &Conventions) -> Option<Entry> {
     entry.filter(|found| found.format.is_date() || found.format.is_time())
 }
 
-/// `TRUE` and `FALSE`, and what database exports write for them.
 fn typed_boolean(text: &str) -> Option<bool> {
     let is = |word: &str| text.trim_matches(' ').eq_ignore_ascii_case(word);
     if is("true") || is("t") || is("1") {
@@ -100,7 +88,6 @@ fn boolean(text: &str) -> Option<bool> {
     }
 }
 
-/// The error values that a file can bring into a cell.
 const ERRORS: [FormulaError; 9] = [
     FormulaError::DivZero,
     FormulaError::Ref,
@@ -113,7 +100,6 @@ const ERRORS: [FormulaError; 9] = [
     FormulaError::Null,
 ];
 
-/// A boolean or an error value, which both rules read alike.
 fn word(text: &str) -> Option<FieldValue> {
     match text.as_bytes().first()? {
         b't' | b'T' | b'f' | b'F' => boolean(text).map(FieldValue::Boolean),
@@ -141,7 +127,7 @@ fn excel(text: &str, conventions: &Conventions) -> FieldValue {
     FieldValue::Text
 }
 
-/// Digits of another script count: Excel reads those of 17 scripts.
+/// Excel also reads the digits of other scripts.
 fn has_digit(text: &str) -> bool {
     text.bytes()
         .any(|byte| byte.is_ascii_digit() || !byte.is_ascii())
@@ -166,22 +152,19 @@ fn safe(text: &str, conventions: &Conventions) -> FieldValue {
     }
 }
 
-/// Whether [`Convert::Safe`] keeps `text` as an identifier: digits that a
-/// number would lose. One in a column makes the whole column text, so that
+/// Digits that a number would lose. One makes the whole column text, so that
 /// `00123` and `10123` stay the same kind of value.
 pub(crate) fn is_identifier(text: &str, conventions: &Conventions) -> bool {
     shape(text.trim_matches(' '), conventions) == Shape::Identifier
 }
 
-/// The most digits of a whole number that every number type keeps exactly.
 const EXACT_DIGITS: usize = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
-    /// A plain decimal with an optional `-`, exponent and `%`.
+    /// An optional `-`, exponent and `%`.
     Number,
-    /// Digits with leading zeros, more than a number keeps, a `+` before
-    /// them, or a whole number and `E` as in the part number `2E3`.
+    /// Such as `00123`, 16 digits, `+15551234` or the part number `2E3`.
     Identifier,
     Other,
 }
@@ -235,8 +218,7 @@ fn shape(text: &str, conventions: &Conventions) -> Shape {
         }
     }
     let ends = at == bytes.len() || bytes.get(at..) == Some(b"%");
-    // `0012.5` would lose digits too, but no identifier looks like it: it
-    // stays text on its own, and its column does not.
+    // `0012.5` stays text on its own, without its column.
     let keeps_digits = bytes.first() != Some(&b'+') && !is_padded && whole <= EXACT_DIGITS;
     if ends && keeps_digits {
         Shape::Number
@@ -245,8 +227,6 @@ fn shape(text: &str, conventions: &Conventions) -> Shape {
     }
 }
 
-/// A plain decimal as the nearest number, all its digits read. Excel keeps
-/// 15 digits; a file that Sheetwrite or a database wrote has up to 17.
 fn exact_number(text: &str, conventions: &Conventions) -> Option<Entry> {
     if !text.bytes().all(|byte| {
         byte.is_ascii_digit() || matches!(byte, b'.' | b',' | b'-' | b'+' | b'e' | b'E' | b'%')
@@ -267,7 +247,7 @@ fn exact_number(text: &str, conventions: &Conventions) -> Option<Entry> {
         } else {
             EntryFormat::Percent
         };
-        // The exponent divides without a second rounding.
+        // Dividing by 100 would round a second time.
         (format!("{percent}e-2").parse::<f64>().ok()?, format)
     } else {
         let format = if has_exponent {
@@ -277,15 +257,13 @@ fn exact_number(text: &str, conventions: &Conventions) -> Option<Entry> {
         };
         (decimal.parse::<f64>().ok()?, format)
     };
-    // `-0` is 0 in a cell.
     number.is_finite().then_some(Entry {
         number: number + 0.0,
         format,
     })
 }
 
-/// Whether text that reads as `format` can be nothing else. `1/2`, `MARCH1`
-/// and `Jan-26` have no year, `4:3` is a ratio, `(5)` a list number.
+/// `1/2` and `Jan-26` have no year, `4:3` is a ratio, `(5)` a list number.
 fn is_unmistakable(text: &str, format: EntryFormat) -> bool {
     match format {
         EntryFormat::General

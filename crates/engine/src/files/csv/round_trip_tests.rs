@@ -6,7 +6,7 @@ use sheetwrite_delimited::{
 use super::column::{ColumnRequest, ColumnSummary};
 use super::export::{Export, ExportOptions, Values};
 use super::field::{ColumnType, Convert};
-use super::import::{Import, ImportOptions, QuotedFields};
+use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
 use crate::cells::{payload_num, payload_str_id};
 use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::query::find::formats::{FindFormats, FormatTable};
@@ -50,18 +50,17 @@ fn options() -> ImportOptions {
     }
 }
 
-fn read(bytes: &[u8], options: ImportOptions) -> Import {
+fn read(bytes: &[u8], options: ImportOptions) -> LoadedFile {
     let mut import = Import::new(options);
     import.push(bytes).expect("the file is within the limits");
-    import.finish().expect("the file is within the limits");
-    import
+    import.finish().expect("the file is within the limits")
 }
 
 /// Attaches `import` to a new sheet of `store`, each format as its own style.
-fn attach(store: &mut CellStore, import: Import) -> SheetHandle {
+fn attach(store: &mut CellStore, file: LoadedFile) -> SheetHandle {
     let sheet = store.try_add_sheet(0, 0).expect("an empty sheet");
     let styles: Vec<u32> = (0..EntryFormat::ALL.len() as u32).collect();
-    import.attach(store, sheet, &styles).expect("the cells fit");
+    file.attach(store, sheet, &styles).expect("the cells fit");
     store.commit_sources();
     sheet
 }
@@ -270,9 +269,9 @@ fn any_split_of_the_bytes_reads_the_same() {
         for part in [start, end] {
             import.push(part).expect("the file is within the limits");
         }
-        import.finish().expect("the file is within the limits");
+        let file = import.finish().expect("the file is within the limits");
         let mut store = CellStore::new();
-        let sheet = attach(&mut store, import);
+        let sheet = attach(&mut store, file);
         assert_eq!(cells(&store, sheet), whole, "cut at {at}");
     }
 }
@@ -286,10 +285,8 @@ fn a_sheet_that_holds_too_much_is_refused_and_leaves_the_store_as_it_was() {
     import
         .push(b"1,2,3\n4,5,6\n")
         .expect("a sample is only kept");
-    assert_eq!(
-        import.finish(),
-        Err(ReadError::Refused(LoadRefusal::TooManyCells))
-    );
+    let refused = import.finish().err();
+    assert_eq!(refused, Some(ReadError::Refused(LoadRefusal::TooManyCells)));
 
     let mut rows = options();
     rows.read.limits.rows_max = 1;

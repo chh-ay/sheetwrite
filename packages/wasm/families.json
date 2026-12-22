@@ -123,5 +123,15 @@
     "paths": [],
     "entries": ["^cellstore_setHostFunction\\b"],
     "bit": 12
+  },
+  "csv": {
+    "paths": [
+      "files::csv::",
+      "sheetwrite_delimited::",
+      "store::bulk_load::",
+      "eval::value::text_entry::"
+    ],
+    "entries": ["^csvimport_", "^csvsheet_", "^csvexport_"],
+    "bit": 15
   }
 }

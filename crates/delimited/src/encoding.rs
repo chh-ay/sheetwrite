@@ -1,9 +1,7 @@
-//! Bytes to text, a chunk at a time. Any split of the same bytes gives the
-//! same text: a character cut by a chunk's end waits for the rest of it.
+//! Bytes to text, the same for any split of the bytes into chunks.
 
 use crate::windows_1252;
 
-/// How a file stores its characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
     Utf8,
@@ -12,28 +10,21 @@ pub enum Encoding {
     Windows1252,
 }
 
-/// How the encoding was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncodingSource {
-    /// The caller named it.
     Given,
-    /// The file starts with a byte order mark.
     ByteOrderMark,
-    /// The bytes decide: they are ASCII, valid UTF-8, or UTF-16 whose first
-    /// two characters are ASCII.
+    /// ASCII, valid UTF-8, or UTF-16 that starts with two ASCII characters.
     Bytes,
-    /// The first character past ASCII is not UTF-8, so the text is read as
-    /// Windows-1252, which gives every byte a character.
+    /// The first character past ASCII is not UTF-8.
     Guessed,
 }
 
-/// Receives decoded text in order.
 pub(crate) trait TextSink {
     type Stop;
 
     fn text(&mut self, text: &str) -> Result<(), Self::Stop>;
 
-    /// One piece of bytes that is no character in the encoding.
     fn invalid(&mut self) -> Result<(), Self::Stop>;
 }
 
@@ -41,18 +32,14 @@ const UTF8_MARK: &[u8] = b"\xEF\xBB\xBF";
 const UTF16_LITTLE_ENDIAN_MARK: &[u8] = b"\xFF\xFE";
 const UTF16_BIG_ENDIAN_MARK: &[u8] = b"\xFE\xFF";
 const HIGH_SURROGATES: std::ops::RangeInclusive<u16> = 0xD800..=0xDBFF;
-/// The bytes that decide between the marks and unmarked UTF-16.
 const START_BYTES: usize = 4;
 
-/// The bytes still to decode, or why the sink stopped.
 type Rest<'a, S> = Result<&'a [u8], <S as TextSink>::Stop>;
 
 #[derive(Clone, Copy, Debug)]
 enum Phase {
-    /// Fewer than [`START_BYTES`] bytes have come.
     Start,
-    /// Only ASCII has come, which UTF-8 and Windows-1252 write alike, so the
-    /// first other character can still decide between them.
+    /// UTF-8 and Windows-1252 write ASCII alike, so either can still follow.
     Ascii,
     Decided(Encoding),
 }
@@ -62,11 +49,9 @@ pub(crate) struct Decoder {
     phase: Phase,
     given: Option<Encoding>,
     source: EncodingSource,
-    /// The bytes of a start or a character that the last chunk cut.
     held: Vec<u8>,
-    /// A UTF-16 high surrogate that waits for its low one.
+    /// Waits for its low surrogate.
     high_surrogate: Option<u16>,
-    /// Reused for the text of encodings other than UTF-8.
     converted: String,
 }
 
@@ -82,7 +67,7 @@ impl Decoder {
         }
     }
 
-    /// The encoding as far as it is known; ASCII counts as UTF-8.
+    /// ASCII counts as UTF-8.
     pub(crate) const fn encoding(&self) -> (Encoding, EncodingSource) {
         let encoding = match self.phase {
             Phase::Start | Phase::Ascii => Encoding::Utf8,
@@ -105,7 +90,6 @@ impl Decoder {
         self.decode(rest, sink)
     }
 
-    /// The end of the input: what still waits is all there is of it.
     pub(crate) fn finish<S: TextSink>(&mut self, sink: &mut S) -> Result<(), S::Stop> {
         if matches!(self.phase, Phase::Start) {
             self.decode_start(sink)?;
@@ -194,8 +178,7 @@ impl Decoder {
         sink.text(text)
     }
 
-    /// Adds bytes to the character the last chunk cut until it is whole or
-    /// cannot become one, and gives the bytes after it.
+    /// Completes the character that the last chunk cut and gives the bytes after it.
     fn complete_character<'a, S: TextSink>(
         &mut self,
         bytes: &'a [u8],
@@ -268,24 +251,19 @@ impl Decoder {
         Ok(())
     }
 
-    /// Reports an invalid character after the text before it.
     fn send_invalid<S: TextSink>(&mut self, sink: &mut S) -> Result<(), S::Stop> {
         self.send_converted(sink)?;
         sink.invalid()
     }
 }
 
-/// What a file's first bytes tell.
 struct Start {
-    /// `None` while the bytes are ASCII.
     encoding: Option<Encoding>,
     source: EncodingSource,
-    /// The length of the byte order mark to skip.
     mark: usize,
 }
 
-/// A byte order mark wins over the encoding the caller named, as in Excel's
-/// Power Query.
+/// A mark wins over the encoding given, as in Excel.
 fn read_start(start: &[u8], given: Option<Encoding>) -> Start {
     let marked = [
         (Encoding::Utf8, UTF8_MARK),

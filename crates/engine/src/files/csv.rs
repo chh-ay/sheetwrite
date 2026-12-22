@@ -17,7 +17,7 @@ use crate::store::CellStore;
 use column::ColumnRequest;
 use export::{Export, ExportOptions, Values};
 use field::{ColumnType, Convert};
-use import::{Import, ImportError, ImportOptions, QuotedFields};
+use import::{Import, ImportError, ImportOptions, LoadedFile, QuotedFields};
 
 mod column;
 mod export;
@@ -79,27 +79,28 @@ const fn column_request(number: u8) -> ColumnRequest {
     }
 }
 
-/// The number of a failure and its place, `[number, row, column]`.
-fn failure_numbers(error: ImportError) -> Vec<u32> {
+/// `limit row column`, as JavaScript splits it.
+fn failure_text(error: ImportError) -> String {
     match error {
         ReadError::TooLarge { limit, place } => {
-            let number = match limit {
-                Limit::Rows => 1,
-                Limit::Columns => 2,
-                Limit::FieldBytes { is_quoted: false } => 3,
-                Limit::FieldBytes { is_quoted: true } => 4,
+            let name = match limit {
+                Limit::Rows => "rows",
+                Limit::Columns => "columns",
+                Limit::FieldBytes { is_quoted: false } => "field",
+                Limit::FieldBytes { is_quoted: true } => "quote",
             };
-            vec![number, place.row as u32, place.column as u32]
+            format!("{name} {} {}", place.row, place.column)
         }
-        ReadError::Refused(refusal) => vec![refusal_number(refusal), 0, 0],
+        ReadError::Refused(refusal) => refusal_text(refusal),
     }
 }
 
-const fn refusal_number(refusal: LoadRefusal) -> u32 {
+fn refusal_text(refusal: LoadRefusal) -> String {
     match refusal {
-        LoadRefusal::TooManyCells => 5,
-        LoadRefusal::OutOfMemory => 6,
+        LoadRefusal::TooManyCells => "cells 0 0",
+        LoadRefusal::OutOfMemory => "memory 0 0",
     }
+    .to_owned()
 }
 
 /// Appends `[count, places, row, column, …]`.
@@ -111,8 +112,8 @@ fn push_occurrences(numbers: &mut Vec<u32>, found: &Occurrences) {
     }
 }
 
-/// A file on its way into a sheet. It holds the cells itself: until
-/// `attach`, no store knows of it, and `free` drops them all.
+/// A CSV file whose end has not come. It holds the cells itself, so `free`
+/// leaves no trace.
 #[wasm_bindgen]
 pub struct CsvImport {
     import: Import,
@@ -202,34 +203,65 @@ impl CsvImport {
         }
     }
 
-    /// Reads the file's next bytes. `undefined`, or why the file can't be
-    /// read further: `[1, row, column]` for too many rows, 2 for too many
-    /// columns, 3 for a field that is too long, 4 for one whose quote is
-    /// still open, 5 for too many cells, 6 for no memory.
-    pub fn push(&mut self, bytes: &[u8]) -> Option<Vec<u32>> {
-        self.import.push(bytes).err().map(failure_numbers)
+    /// Reads the file's next bytes. Throws `limit row column` when the file
+    /// can't be read further: `rows`, `columns`, `field` (too long), `quote`
+    /// (too long and its quote still open), `cells` or `memory`.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.import.push(bytes).map_err(failure_text)
     }
 
-    /// The file's end; fails as `push`.
-    pub fn finish(&mut self) -> Option<Vec<u32>> {
-        self.import.finish().err().map(failure_numbers)
+    /// 0 until enough of the file is read to know how.
+    #[wasm_bindgen(js_name = rowsRead)]
+    pub fn rows_read(&self) -> usize {
+        self.import.rows_read()
     }
 
-    /// `[rows read, delimiter, how it was found, encoding, how it was found]`:
-    /// the delimiter's code, 0 before enough of the file is read; found as
-    /// given, by the `sep=` line, consistent, guessed or not found. The
-    /// encoding counts from 0, found as given, by its mark, by the bytes or
-    /// guessed.
+    /// The file's end. Throws as `push`.
+    pub fn finish(self) -> Result<CsvSheet, String> {
+        let file = self.import.finish().map_err(failure_text)?;
+        Ok(CsvSheet {
+            file,
+            conventions: self.conventions,
+        })
+    }
+
+    /// Ends the read here for a preview, without the row that is cut.
+    pub fn stop(self) -> Result<CsvSheet, String> {
+        let file = self.import.stop().map_err(refusal_text)?;
+        Ok(CsvSheet {
+            file,
+            conventions: self.conventions,
+        })
+    }
+}
+
+/// The cells of a CSV file and what they were read from.
+#[wasm_bindgen]
+pub struct CsvSheet {
+    file: LoadedFile,
+    conventions: Conventions,
+}
+
+impl std::fmt::Debug for CsvSheet {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("CsvSheet").finish_non_exhaustive()
+    }
+}
+
+#[wasm_bindgen]
+impl CsvSheet {
+    /// `[delimiter, source, encoding, source]`. A delimiter is given, named
+    /// by a `sep=` line, consistent, guessed or not found; an encoding is
+    /// given, named by its mark, by the bytes, or guessed. Both count from 0.
     pub fn found(&self) -> Vec<u32> {
-        let (encoding, encoding_source) = self.import.encoding();
+        let (encoding, encoding_source) = self.file.encoding();
         let (delimiter, delimiter_source) = self
-            .import
+            .file
             .dialect()
             .map_or((0, DelimiterSource::NoneFound), |dialect| {
                 (dialect.delimiter, dialect.delimiter_source)
             });
         vec![
-            self.import.rows_read() as u32,
             u32::from(delimiter),
             delimiter_source_number(delimiter_source),
             encoding_number(encoding),
@@ -237,9 +269,9 @@ impl CsvImport {
         ]
     }
 
-    /// `[rows, columns]` of the sheet once the file has ended.
+    /// `[rows, columns]` of the sheet.
     pub fn size(&self) -> Vec<u32> {
-        let (rows, columns) = self.import.size();
+        let (rows, columns) = self.file.size();
         vec![rows as u32, columns as u32]
     }
 
@@ -248,7 +280,7 @@ impl CsvImport {
     /// the cells of another kind as `[count, places, row, column, …]`.
     pub fn columns(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
-        for column in self.import.columns() {
+        for column in self.file.columns() {
             let summary = column.summary();
             numbers.push(u32::from(column.request == ColumnRequest::Skip));
             numbers.push(summary.column_type.map_or(0, column_type_number));
@@ -265,7 +297,7 @@ impl CsvImport {
         let mut numbers = Vec::new();
         let none = Occurrences::default();
         for kind in ProblemKind::ALL {
-            let found = self.import.problems().map_or(&none, |all| all.of(kind));
+            let found = self.file.problems().map_or(&none, |all| all.of(kind));
             push_occurrences(&mut numbers, found);
         }
         numbers
@@ -275,14 +307,14 @@ impl CsvImport {
     /// the order of `firstTexts`.
     #[wasm_bindgen(js_name = firstRowLengths)]
     pub fn first_row_lengths(&self) -> Vec<u32> {
-        let rows = self.import.first_rows();
+        let rows = self.file.first_rows();
         rows.iter().map(|row| row.len() as u32).collect()
     }
 
     /// The fields of the first rows as written, one row after the other.
     #[wasm_bindgen(js_name = firstTexts)]
     pub fn first_texts(&self) -> Vec<String> {
-        self.import.first_rows().concat()
+        self.file.first_rows().concat()
     }
 
     /// The number format codes a cell can get, General first and empty.
@@ -297,21 +329,21 @@ impl CsvImport {
     /// each.
     #[wasm_bindgen(js_name = usedFormats)]
     pub fn used_formats(&self) -> u32 {
-        self.import.used_formats()
+        self.file.used_formats()
     }
 
-    /// Gives the cells to `sheet` of `store`, which holds nothing yet, and
-    /// enters the formulas. `styles` has the style of each of `formats`. 0,
-    /// or 5 when the store's sheets hold too many cells, 6 for no memory.
-    /// The import can't be used afterwards.
+    /// Gives the cells to `sheet` of `store`, which holds nothing yet.
+    /// `styles` has the style of each of `formats`. Throws as `push`, for
+    /// `cells` and `memory`.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: the copy of the array is Rust's"
     )]
-    pub fn attach(self, store: &mut CellStore, sheet: u32, styles: Vec<u32>) -> u32 {
+    pub fn attach(self, store: &mut CellStore, sheet: u32, styles: Vec<u32>) -> Result<(), String> {
         let handle = SheetHandle::from_raw(sheet);
-        let attached = self.import.attach(store, handle, &styles);
-        attached.map_or_else(refusal_number, |()| 0)
+        self.file
+            .attach(store, handle, &styles)
+            .map_err(refusal_text)
     }
 }
 

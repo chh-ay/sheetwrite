@@ -1,8 +1,4 @@
-//! What a read found in a file that a person should know about, with the
-//! place of each. A problem never stops a read; what stops one is a
-//! [`ReadError`].
-
-/// A field: its record and its position in the record, both from 0.
+/// Record and field, from 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Place {
     pub row: usize,
@@ -11,13 +7,13 @@ pub struct Place {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProblemKind {
-    /// Bytes that are no character in the encoding became U+FFFD.
+    /// Became U+FFFD.
     InvalidCharacter,
-    /// Text came after a field's closing quote, and the field keeps it.
+    /// The field keeps the text.
     TextAfterQuote,
-    /// A quote was never closed, so its field took the rest of the file.
+    /// The field took the rest of the file.
     UnclosedQuote,
-    /// A record has more or fewer fields than the first one that has any.
+    /// Against the first record that has fields.
     UnevenRow,
 }
 
@@ -30,16 +26,14 @@ impl ProblemKind {
     ];
 }
 
-/// The places of one kind of problem.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Occurrences {
     pub count: usize,
-    /// The first [`Occurrences::PLACES_MAX`] places, in file order.
     pub places: Vec<Place>,
 }
 
 impl Occurrences {
-    /// Enough places to find a pattern; a broken file can have one a field.
+    /// Enough to see a pattern; a broken file can have one a field.
     pub const PLACES_MAX: usize = 10;
 
     pub fn add(&mut self, place: Place) {
@@ -80,7 +74,6 @@ impl Problems {
     }
 }
 
-/// The most a file may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub rows_max: usize,
@@ -89,25 +82,18 @@ pub struct Limits {
     pub field_bytes_max: usize,
 }
 
-/// The limit a file passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
     Rows,
     Columns,
     FieldBytes {
-        /// The field's quote was never closed in the text read so far, the
-        /// usual cause of an endless field.
+        /// An open quote is the usual cause of an endless field.
         is_quoted: bool,
     },
 }
 
-/// Why a read stopped before the end of the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadError<E> {
-    TooLarge {
-        limit: Limit,
-        place: Place,
-    },
-    /// The receiver of the records refused one.
+    TooLarge { limit: Limit, place: Place },
     Refused(E),
 }

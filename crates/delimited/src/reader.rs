@@ -1,16 +1,14 @@
-//! A file's bytes to records, chunk by chunk. The first text is held back as
-//! a sample until the delimiter is known; its size counts text and not
-//! chunks, so any split of the same bytes reads the same.
+//! A file's bytes to records. The first text is held back as a sample until
+//! the delimiter is known.
 
 use crate::dialect::{detect, separator_line, DelimiterSource};
 use crate::encoding::{Decoder, Encoding, EncodingSource, TextSink};
 use crate::problem::{Limits, ProblemKind, Problems, ReadError};
 use crate::scanner::{QuotedBreak, RecordSink, Scanner, Stop};
 
-/// What the caller knows about a file.
 #[derive(Clone, Copy, Debug)]
 pub struct ReadOptions {
-    /// The encoding of a file without a byte order mark; `None` finds it.
+    /// `None` finds it; a byte order mark always wins.
     pub encoding: Option<Encoding>,
     /// An [`is_delimiter`](crate::is_delimiter) byte; `None` finds it.
     pub delimiter: Option<u8>,
@@ -19,17 +17,13 @@ pub struct ReadOptions {
     pub limits: Limits,
 }
 
-/// What a first line `sep=;` is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeparatorLine {
-    /// An instruction, as when Excel opens a file: it names the delimiter
-    /// unless the caller did, and is no record.
+    /// It names the delimiter, as when Excel opens a file.
     Instruction,
-    /// A record, as in Excel's Power Query.
     Record,
 }
 
-/// How a file is read, as given or as found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dialect {
     pub delimiter: u8,
@@ -37,17 +31,17 @@ pub struct Dialect {
     pub quoted_break: QuotedBreak,
 }
 
-/// The first text of a file, without a separator line.
+/// The file's first text after a separator line.
 #[derive(Clone, Copy, Debug)]
 pub struct Sample<'a> {
     pub text: &'a str,
-    /// The sample is the whole file; otherwise its last record may be cut.
+    /// Otherwise the last record may be cut.
     pub is_whole: bool,
     pub dialect: Dialect,
 }
 
 impl Sample<'_> {
-    /// Gives `sink` the sample's records, without a last one that may be cut.
+    /// Leaves out a last record that may be cut.
     pub fn read<S: RecordSink>(&self, limits: Limits, sink: &mut S) -> Result<(), Stop<S>> {
         let dialect = self.dialect;
         let mut scanner = Scanner::new(dialect.delimiter, dialect.quoted_break, limits);
@@ -59,20 +53,18 @@ impl Sample<'_> {
     }
 }
 
-/// Receives a file: first how it is read, then its records.
 pub trait FileSink: RecordSink {
-    /// Called once, before the first record.
+    /// Comes once, before the first record.
     fn start(&mut self, sample: &Sample<'_>) -> Result<(), Self::Refusal>;
 }
 
-/// UTF-8 bytes of text held back to find the delimiter and the columns'
-/// types: about 160 KB is one record of 16,384 numbers.
+/// Holds a record of 16,384 numbers, about 160 KB.
 const SAMPLE_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Default)]
 struct Head {
     text: String,
-    /// Offsets in `text` of the characters that replaced invalid bytes.
+    /// Offsets of the U+FFFD that replaced invalid bytes.
     invalid: Vec<usize>,
 }
 
@@ -99,7 +91,6 @@ impl Reader {
         }
     }
 
-    /// Reads the next bytes of the file.
     pub fn push<S: FileSink>(&mut self, bytes: &[u8], sink: &mut S) -> Result<(), Stop<S>> {
         let mut text_sink = BodySink {
             options: &self.options,
@@ -109,7 +100,6 @@ impl Reader {
         self.decoder.push(bytes, &mut text_sink)
     }
 
-    /// The end of the file.
     pub fn finish<S: FileSink>(&mut self, sink: &mut S) -> Result<(), Stop<S>> {
         let mut text_sink = BodySink {
             options: &self.options,
@@ -124,13 +114,11 @@ impl Reader {
         }
     }
 
-    /// The encoding, as far as the bytes read have told it.
     #[must_use]
     pub const fn encoding(&self) -> (Encoding, EncodingSource) {
         self.decoder.encoding()
     }
 
-    /// Records read so far.
     #[must_use]
     pub const fn rows(&self) -> usize {
         match &self.body {
@@ -139,7 +127,6 @@ impl Reader {
         }
     }
 
-    /// What the records read so far had; `None` before the first.
     #[must_use]
     pub const fn problems(&self) -> Option<&Problems> {
         match &self.body {
@@ -149,7 +136,6 @@ impl Reader {
     }
 }
 
-/// Decoded text on its way to the sample or the scanner.
 struct BodySink<'a, S> {
     options: &'a ReadOptions,
     body: &'a mut Body,
@@ -185,7 +171,6 @@ impl<S: FileSink> TextSink for BodySink<'_, S> {
 }
 
 impl<S: FileSink> BodySink<'_, S> {
-    /// Finds how the file is read from its sample, then reads the sample.
     fn start_reading(&mut self, is_whole: bool) -> Result<(), Stop<S>> {
         let Body::Sampling(head) = &mut *self.body else {
             return Ok(());

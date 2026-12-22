@@ -1,5 +1,3 @@
-//! A CSV or TSV file into the cells of a new sheet, as its bytes arrive.
-
 use sheetwrite_delimited::{
     Dialect, Encoding, EncodingSource, Field, FileSink, Place, Problems, ReadError, ReadOptions,
     Reader, RecordSink, Sample,
@@ -15,16 +13,14 @@ use crate::store::bulk_load::{LoadRefusal, RowBlock, SheetLoad};
 use crate::store::CellStore;
 use crate::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
-/// What quotes around a field say about its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuotedFields {
-    /// The field is text, and `""` an empty one.
+    /// Also `""`, an empty text.
     Text,
-    /// Nothing, as in Excel: the field converts and `""` is a blank.
+    /// As in Excel, which ignores them.
     Convert,
-    /// The field is text when its characters don't need the quotes, unless
-    /// the file quotes every value. Sheetwrite and many databases mark text
-    /// this way, while `"1,234.50"` has quotes only for its comma.
+    /// Text if its characters need no quotes, unless the file quotes every value:
+    /// `"00123"` is marked as text, `"1,234.50"` has quotes for its comma.
     TextWhereNeedless,
 }
 
@@ -33,10 +29,9 @@ pub(crate) struct ImportOptions {
     pub(crate) read: ReadOptions,
     pub(crate) convert: Convert,
     pub(crate) conventions: Conventions,
-    /// By the file's columns; later ones are [`ColumnRequest::Unset`].
+    /// By the file's columns; the rest are [`ColumnRequest::Unset`].
     pub(crate) columns: Vec<ColumnRequest>,
     pub(crate) quoted_fields: QuotedFields,
-    /// The first records to keep as written, for a preview.
     pub(crate) first_rows_max: usize,
     pub(crate) cells_max: usize,
 }
@@ -60,25 +55,40 @@ impl Import {
         self.reader.push(bytes, &mut self.cells)
     }
 
-    pub(crate) fn finish(&mut self) -> Result<(), ImportError> {
-        self.reader.finish(&mut self.cells)?;
-        self.cells.flush().map_err(ReadError::Refused)
-    }
-
-    /// Rows and columns of the sheet, without the columns skipped.
-    pub(crate) fn size(&self) -> (usize, usize) {
-        (self.cells.load.rows(), self.cells.load.columns())
-    }
-
     pub(crate) const fn rows_read(&self) -> usize {
         self.reader.rows()
+    }
+
+    pub(crate) fn finish(mut self) -> Result<LoadedFile, ImportError> {
+        self.reader.finish(&mut self.cells)?;
+        self.stop().map_err(ReadError::Refused)
+    }
+
+    /// For a preview: leaves out the record that the last chunk cut.
+    pub(crate) fn stop(mut self) -> Result<LoadedFile, LoadRefusal> {
+        self.cells.flush()?;
+        Ok(LoadedFile {
+            reader: self.reader,
+            cells: self.cells,
+        })
+    }
+}
+
+pub(crate) struct LoadedFile {
+    reader: Reader,
+    cells: CellSink,
+}
+
+impl LoadedFile {
+    pub(crate) const fn size(&self) -> (usize, usize) {
+        (self.cells.load.rows(), self.cells.load.columns())
     }
 
     pub(crate) const fn encoding(&self) -> (Encoding, EncodingSource) {
         self.reader.encoding()
     }
 
-    /// How the file is read; `None` before the sample is complete.
+    /// `None` when a preview stopped within the sample.
     pub(crate) const fn dialect(&self) -> Option<Dialect> {
         self.cells.dialect
     }
@@ -91,7 +101,6 @@ impl Import {
         &self.cells.columns
     }
 
-    /// Whether any cell has each [`EntryFormat`], one bit each.
     pub(crate) const fn used_formats(&self) -> u32 {
         self.cells.used_formats
     }
@@ -100,9 +109,7 @@ impl Import {
         &self.cells.first_rows
     }
 
-    /// Gives the cells to `sheet`, a sheet of `store` that holds nothing yet,
-    /// and enters the formulas. `styles` has the store's style of each
-    /// [`EntryFormat`].
+    /// `sheet` holds nothing yet; `styles` has the store's style of each [`EntryFormat`].
     pub(crate) fn attach(
         self,
         store: &mut CellStore,
@@ -118,16 +125,15 @@ impl Import {
     }
 }
 
-/// A field that Excel enters as a formula, at its cell.
 pub(crate) struct FileFormula {
     row: usize,
     column: usize,
-    /// The field after `=`.
+    /// Without the `=`.
     source: String,
 }
 
 impl CellStore {
-    /// Replaces a loaded text with its formula, unless it is no valid one.
+    /// Text that is no valid formula stays.
     fn enter_file_formula(&mut self, sheet: SheetHandle, formula: FileFormula) {
         if check_formula_syntax(&formula.source).is_none() {
             self.set_formula(sheet.raw(), formula.row, formula.column, &formula.source, 0);
@@ -142,13 +148,10 @@ struct CellSink {
     formulas: Vec<FileFormula>,
     first_rows: Vec<Vec<String>>,
     dialect: Option<Dialect>,
-    /// The sample or a field so far is a value without quotes.
     has_unquoted: bool,
-    /// One bit for each [`EntryFormat`].
     used_formats: u32,
-    /// The field that comes next.
     place: Place,
-    /// Columns of the sheet so far in this record.
+    /// Without the columns skipped.
     cells_in_row: usize,
     options: ImportOptions,
 }
@@ -197,7 +200,6 @@ impl CellSink {
         }
     }
 
-    /// Whether the quotes of `field` make it a text.
     fn is_marked_text(&self, field: Field<'_>) -> bool {
         field.is_quoted
             && match self.options.quoted_fields {
@@ -303,7 +305,7 @@ impl FileSink for CellSink {
             has_unquoted: false,
             column: 0,
         };
-        // A sample that passes a limit stops the read itself, with the place.
+        // The read itself stops at a limit and names the place.
         let _past_a_limit = sample.read(self.options.read.limits, &mut survey);
         let Survey {
             mut unquoted_identifiers,
@@ -312,7 +314,7 @@ impl FileSink for CellSink {
             ..
         } = survey;
         self.has_unquoted = has_unquoted;
-        // Identifiers never need quotes, so quotes make them text.
+        // Identifiers never need quotes, so quotes mark them as text.
         let quotes_convert = match self.options.quoted_fields {
             QuotedFields::Text => false,
             QuotedFields::Convert => true,
@@ -330,10 +332,8 @@ impl FileSink for CellSink {
     }
 }
 
-/// What the sample says about the whole file.
 struct Survey<'a> {
     conventions: &'a Conventions,
-    /// The columns with an identifier.
     unquoted_identifiers: Vec<usize>,
     quoted_identifiers: Vec<usize>,
     has_unquoted: bool,
@@ -363,5 +363,4 @@ impl RecordSink for Survey<'_> {
     }
 }
 
-/// One bit per format needs no more formats than bits.
 const _: () = assert!(EntryFormat::ALL.len() <= 32);

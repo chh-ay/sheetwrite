@@ -1,14 +1,6 @@
-//! Text to records. The rules are Excel's, recorded from `Csv.Document` in
-//! Excel 16.0:
-//!
-//! - A field is quoted when its first character is a quote. Inside, two
-//!   quotes are one, and delimiters and line breaks are text.
-//! - Text after the closing quote belongs to the field, further quotes
-//!   included: `"ab"c"d` is `abc"d`.
-//! - A quote later in an unquoted field is text, also after a space.
-//! - A quote that is never closed takes the rest of the file.
-//! - CR LF, LF and CR each end a record. An empty line is a record without
-//!   fields. A line end after the last record adds none.
+//! Text to records, by the rules Excel opens a file with: a quote opens a
+//! quoted field only as its first character, text after the closing quote
+//! belongs to the field, and an empty line is a record without fields.
 
 use crate::problem::{Limit, Limits, Place, ProblemKind, Problems, ReadError};
 
@@ -16,16 +8,13 @@ pub(crate) const QUOTE: u8 = b'"';
 pub(crate) const LINE_FEED: u8 = b'\n';
 pub(crate) const CARRIAGE_RETURN: u8 = b'\r';
 
-/// One field's text without its quotes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Field<'a> {
     pub text: &'a str,
-    /// The field started with a quote: `""` is an empty text where nothing
-    /// is a blank.
+    /// Tells the empty text `""` from a blank.
     pub is_quoted: bool,
 }
 
-/// Receives the fields of each record in order, then the record's end.
 pub trait RecordSink {
     type Refusal;
 
@@ -34,24 +23,23 @@ pub trait RecordSink {
     fn end_record(&mut self) -> Result<(), Self::Refusal>;
 }
 
-/// Why a read into `S` stopped.
 pub(crate) type Stop<S> = ReadError<<S as RecordSink>::Refusal>;
 
-/// What a line break inside quotes is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuotedBreak {
     Text,
-    /// It ends the field and the record, as `QuoteStyle.None` asks for.
+    /// As `QuoteStyle.None` asks for.
     RecordEnd,
 }
 
-/// Where the text read so far ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     FieldStart,
+    /// A line feed that comes next belongs to the same line end.
+    AfterCarriageReturn,
     Unquoted,
     Quoted,
-    /// After a quote inside quotes, which closes the field or doubles.
+    /// The quote closes the field or is the first of two.
     QuoteInQuotes,
     AfterClosingQuote,
 }
@@ -62,15 +50,10 @@ pub(crate) struct Scanner {
     quoted_break: QuotedBreak,
     limits: Limits,
     state: State,
-    /// The last chunk ended with CR, so an LF right after it is part of the
-    /// same line end.
-    follows_carriage_return: bool,
-    /// The text so far of a field that the last chunk cut or that has quotes
-    /// to remove. Every other field is a slice of the chunk.
+    /// A field that a chunk cut or that has quotes to remove; others are slices.
     partial: String,
     place: Place,
     quote_opened_at: Place,
-    /// The number of fields of the first record that has any.
     width: Option<usize>,
     problems: Problems,
 }
@@ -82,7 +65,6 @@ impl Scanner {
             quoted_break,
             limits,
             state: State::FieldStart,
-            follows_carriage_return: false,
             partial: String::new(),
             place: Place::default(),
             quote_opened_at: Place::default(),
@@ -95,7 +77,6 @@ impl Scanner {
         &self.problems
     }
 
-    /// Records ended so far.
     pub(crate) const fn rows(&self) -> usize {
         self.place.row
     }
@@ -106,12 +87,12 @@ impl Scanner {
 
     pub(crate) fn scan<S: RecordSink>(&mut self, text: &str, sink: &mut S) -> Result<(), Stop<S>> {
         let mut rest = text;
-        if self.follows_carriage_return && !rest.is_empty() {
-            self.follows_carriage_return = false;
-            rest = rest.strip_prefix('\n').unwrap_or(rest);
-        }
         while let Some(&first) = rest.as_bytes().first() {
             rest = match self.state {
+                State::AfterCarriageReturn => {
+                    self.state = State::FieldStart;
+                    rest.strip_prefix('\n').unwrap_or(rest)
+                }
                 State::FieldStart if first == QUOTE => {
                     self.state = State::Quoted;
                     self.quote_opened_at = self.place;
@@ -127,9 +108,15 @@ impl Scanner {
         Ok(())
     }
 
-    /// The end of the text ends the record it is in.
     pub(crate) fn finish<S: RecordSink>(&mut self, sink: &mut S) -> Result<(), Stop<S>> {
-        if self.state == State::FieldStart && self.place.column == 0 {
+        let is_at_record_start = match self.state {
+            State::AfterCarriageReturn => true,
+            State::FieldStart => self.place.column == 0,
+            State::Unquoted | State::Quoted | State::QuoteInQuotes | State::AfterClosingQuote => {
+                false
+            }
+        };
+        if is_at_record_start {
             return Ok(());
         }
         if self.state == State::Quoted {
@@ -140,8 +127,7 @@ impl Scanner {
         self.end_record(sink)
     }
 
-    /// Reads up to the delimiter or line end that ends the field, and gives
-    /// the text after it.
+    /// Returns the text after the field.
     fn scan_unquoted<'a, S: RecordSink>(
         &mut self,
         text: &'a str,
@@ -236,7 +222,7 @@ impl Scanner {
         byte == self.delimiter || byte == LINE_FEED || byte == CARRIAGE_RETURN
     }
 
-    /// Goes past the delimiter or line end that `text` starts with.
+    /// `text` starts with the delimiter or a line end.
     fn end_terminated<'a, S: RecordSink>(
         &mut self,
         text: &'a str,
@@ -248,7 +234,7 @@ impl Scanner {
         self.end_line(text, sink)
     }
 
-    /// Goes past the line end that `text` starts with, which ends the record.
+    /// `text` starts with a line end.
     fn end_line<'a, S: RecordSink>(
         &mut self,
         text: &'a str,
@@ -258,7 +244,9 @@ impl Scanner {
         let Some(rest) = text.strip_prefix('\r') else {
             return Ok(after(text, 1));
         };
-        self.follows_carriage_return = rest.is_empty();
+        if rest.is_empty() {
+            self.state = State::AfterCarriageReturn;
+        }
         Ok(rest.strip_prefix('\n').unwrap_or(rest))
     }
 
@@ -337,12 +325,10 @@ impl Scanner {
     }
 }
 
-/// `text` without its first `count` bytes, which are ASCII characters.
 fn after(text: &str, count: usize) -> &str {
     text.get(count..).unwrap_or_default()
 }
 
-/// The offset of the first delimiter or line end.
 fn field_end(bytes: &[u8], delimiter: u8) -> Option<usize> {
     bytes
         .iter()

@@ -1,22 +1,17 @@
-//! Text as Excel reads it into a cell, from a file it opens or as typed: the
-//! number together with the number format that shows it as written. The
-//! forms are the ones of [`super::text_value`]; a [`Conventions`] adds a
-//! locale's separators and the order of its dates. The formats were recorded
-//! in Excel 16.0 (en-US) by opening a file with one form per line.
+//! Text as Excel reads it into a cell: the number together with the number
+//! format that shows it as written.
 
 use std::borrow::Cow;
 
 pub(crate) use super::text_value::DateOrder;
 use super::text_value::{date_and_time, decimal, dressed_number, folded_digits};
 
-/// A number and the format its cell gets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Entry {
     pub(crate) number: f64,
     pub(crate) format: EntryFormat,
 }
 
-/// The number formats that an entry can give its cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum EntryFormat {
@@ -76,7 +71,7 @@ impl EntryFormat {
         Self::ClockTimeSeconds,
     ];
 
-    /// The format's code in a cell style; empty for General.
+    /// Empty for General.
     pub(crate) fn code(self, conventions: &Conventions) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             Self::General => "",
@@ -107,7 +102,6 @@ impl EntryFormat {
         })
     }
 
-    /// Whether the format shows a day.
     pub(crate) const fn is_date(self) -> bool {
         matches!(
             self,
@@ -132,20 +126,18 @@ impl EntryFormat {
     }
 }
 
-/// How a locale writes numbers and dates.
 #[derive(Clone, Debug)]
 pub(crate) struct Conventions {
     pub(crate) decimal: char,
     pub(crate) group: char,
-    /// Read beside `/` and `-`, which every locale has.
+    /// Read beside `/` and `-`.
     pub(crate) date_separator: char,
     pub(crate) date_order: DateOrder,
-    /// The format code of a short date.
+    /// A number format code.
     pub(crate) short_date: String,
 }
 
-/// The digits a group separator that is a space must have after it, so that
-/// the space of `1 1/2` is none.
+/// Tells a group separator that is a space from the space in `1 1/2`.
 const GROUP_DIGITS: usize = 3;
 
 impl Conventions {
@@ -159,13 +151,11 @@ impl Conventions {
         }
     }
 
-    /// Whether text needs no change for the readers, which read en-US signs.
     const fn has_us_signs(&self) -> bool {
         self.decimal == '.' && self.group == ',' && self.date_separator != '.'
     }
 
-    /// `text` with en-US separators; `None` when it has one that no number
-    /// has here.
+    /// `None` when a sign of `text` is in no number of this locale.
     pub(crate) fn us_number<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
         if self.has_us_signs() || !text.contains(|sign: char| self.is_number_sign(sign)) {
             return Some(Cow::Borrowed(text));
@@ -205,8 +195,7 @@ impl Conventions {
             && after.bytes().take_while(u8::is_ascii_digit).count() == GROUP_DIGITS
     }
 
-    /// `text` with `/` between the parts of a date and `.` before a fraction
-    /// of a second.
+    /// Makes the parts of a date and of a second en-US.
     fn us_date<'a>(&self, text: &'a str) -> Cow<'a, str> {
         if self.has_us_signs() {
             return Cow::Borrowed(text);
@@ -233,9 +222,7 @@ const fn is_space(sign: char) -> bool {
     matches!(sign, ' ' | '\u{A0}' | '\u{202F}')
 }
 
-/// What Excel makes of `text` in a General cell when it is a number, a date
-/// or a time; `None` when the cell keeps the text. Spaces may surround a
-/// number and not a date, as in a file that Excel opens.
+/// Spaces may surround a number and not a date, as in a file that Excel opens.
 pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry> {
     let folded = folded_digits(text.trim_matches(' '));
     if let Some(number) = conventions.us_number(&folded) {

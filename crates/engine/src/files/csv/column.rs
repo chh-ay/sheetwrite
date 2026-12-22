@@ -1,21 +1,15 @@
-//! What each column of a file became.
-
 use sheetwrite_delimited::{Occurrences, Place};
 
 use super::field::{ColumnType, FieldValue};
 use crate::eval::text_entry::EntryFormat;
 
-/// What the caller asks of one column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColumnRequest {
-    /// Each field converts by the file's rule.
     Unset,
     Typed(ColumnType),
-    /// The column does not reach the sheet.
     Skip,
 }
 
-/// What a cell holds, as a column's type names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Kind {
@@ -55,29 +49,23 @@ impl Kind {
     }
 }
 
-/// The cells of one column, counted by what they hold.
 #[derive(Clone, Debug)]
 pub(crate) struct Column {
     pub(crate) request: ColumnRequest,
     /// A sampled field is an identifier, so every field stays text.
     pub(crate) holds_identifiers: bool,
-    /// The place of the first of each kind below the first record, and how
-    /// many there are. Blanks are not counted.
+    /// First places below the first record, by [`Kind`]; blanks are not counted.
     kinds: [Occurrences; Kind::COUNT],
-    /// The first record's field is text: it may name the column, so it
-    /// doesn't decide the type.
+    /// It may name the column, so it does not decide the type.
     first_is_text: bool,
     format: EntryFormat,
 }
 
-/// A column's type and its exceptions.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ColumnSummary {
-    /// `None` for a column without a value below the first record.
+    /// `None` for a column of blanks.
     pub(crate) column_type: Option<ColumnType>,
-    /// The number format of its first number or date.
     pub(crate) format: EntryFormat,
-    /// Cells that hold something else than the type.
     pub(crate) others: Occurrences,
 }
 
@@ -92,7 +80,6 @@ impl Column {
         }
     }
 
-    /// Counts a cell. A text in the first record is noted and not counted.
     #[inline]
     pub(crate) fn note(&mut self, value: FieldValue, place: Place) {
         let kind = Kind::of(value);

@@ -1,14 +1,6 @@
-//! Fills a new sheet from a file, block by block, while the file is read.
-//!
-//! A [`SheetLoad`] owns its cells and its texts until [`SheetLoad::attach`]
-//! gives them to a store. Nothing can read, edit or recalculate a sheet that
-//! is half filled, no string collection of the store can renumber its texts,
-//! and dropping the load leaves no trace.
-//!
-//! Rows arrive in order and their number is unknown until the end. The first
-//! blocks are kept as they came, since a small sheet is stored densely, which
-//! needs its size. A load that grows past the dense limit moves them to
-//! pages, and later blocks go there directly.
+//! Fills a new sheet while its file is read. A [`SheetLoad`] keeps its cells
+//! and texts to itself until [`SheetLoad::attach`]: nothing reads or edits a
+//! half-filled sheet, and dropping the load leaves no trace.
 
 use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
 use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
@@ -18,11 +10,9 @@ use crate::types::{StringStorage, NO_STRING};
 
 use super::CellStore;
 
-/// Consecutive rows of different lengths, one after the other.
 #[derive(Debug, Default)]
 pub(crate) struct RowBlock {
     cells: Vec<StyledCell>,
-    /// Where each row ends in `cells`.
     row_ends: Vec<usize>,
 }
 
@@ -39,8 +29,7 @@ impl RowBlock {
         self.row_ends.len()
     }
 
-    /// Whether the block is large enough to hand over: about 1 MB of cells,
-    /// or as many rows, for a file of empty lines.
+    /// About 1 MB of cells, or as many rows for a file of empty lines.
     pub(crate) fn is_full(&self) -> bool {
         const FULL: usize = 1 << 16;
         self.cells.len() >= FULL || self.row_ends.len() >= FULL
@@ -58,16 +47,14 @@ impl RowBlock {
     }
 }
 
-/// Why a load can't take more rows or can't become a sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LoadRefusal {
-    /// The store's sheets would pass their cell limit.
     TooManyCells,
     OutOfMemory,
 }
 
 enum Cells {
-    /// Blocks in row order, until the size of the sheet is known.
+    /// A dense sheet needs its size first.
     Staged(Vec<RowBlock>),
     Paged(CellStorage),
 }
@@ -77,12 +64,10 @@ pub(crate) struct SheetLoad {
     strings: StringStorage,
     rows: usize,
     columns: usize,
-    /// The most cells of the sheet, rows times columns.
     cells_max: usize,
 }
 
-/// The styles a load gave its cells are numbers of its own, from 0 for none;
-/// a list gives the store's style of each.
+/// The store's style for each style number that the loaded cells carry.
 type StyleIds<'a> = &'a [u32];
 
 impl SheetLoad {
@@ -96,7 +81,6 @@ impl SheetLoad {
         }
     }
 
-    /// The payload of a text cell.
     pub(crate) fn text(&mut self, text: &str) -> u64 {
         encode_str_id(self.strings.intern(text))
     }
@@ -109,7 +93,6 @@ impl SheetLoad {
         self.columns
     }
 
-    /// Adds `block` below the rows so far.
     pub(crate) fn append(&mut self, block: RowBlock) -> Result<(), LoadRefusal> {
         let start = self.rows;
         let rows = start + block.rows();
@@ -145,8 +128,7 @@ impl SheetLoad {
         Ok(())
     }
 
-    /// Gives the loaded cells to `sheet`, a live sheet of `store` that holds
-    /// nothing yet and has the load's size or none.
+    /// `sheet` is live and holds nothing yet.
     pub(crate) fn attach(
         mut self,
         store: &mut CellStore,
@@ -184,8 +166,7 @@ impl SheetLoad {
     }
 }
 
-/// Writes consecutive blocks from the first row on, freeing each when it is
-/// written.
+/// Frees each block once it is written.
 fn write_blocks(cells: &mut CellStorage, blocks: Vec<RowBlock>) {
     let mut start = 0;
     for block in blocks {
@@ -194,8 +175,7 @@ fn write_blocks(cells: &mut CellStorage, blocks: Vec<RowBlock>) {
     }
 }
 
-/// Writes the cells of `block` that hold a value or a style; `cells` holds
-/// nothing there, and an empty page takes no memory.
+/// Skips empty cells, so an empty page takes no memory.
 fn write_block(cells: &mut CellStorage, start: usize, block: &RowBlock) {
     let mut row_starts = Vec::with_capacity(block.rows());
     let mut cell_start = 0;
@@ -228,8 +208,7 @@ fn write_block(cells: &mut CellStorage, start: usize, block: &RowBlock) {
 }
 
 impl StringStorage {
-    /// Takes the texts of `loaded` over and returns the id each has here, or
-    /// `None` when the ids stay as they are, because this pool was empty.
+    /// Returns the new id of each text, or `None` when the ids stay the same.
     fn adopt(&mut self, loaded: Self) -> Option<Vec<u32>> {
         if self.len() == 0 {
             let epoch = self.epoch.wrapping_add(1);

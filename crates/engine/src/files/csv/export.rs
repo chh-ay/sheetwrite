@@ -1,5 +1,3 @@
-//! Rows of a sheet into the bytes of a CSV or TSV file.
-
 use sheetwrite_delimited::{Occurrences, Place, Quotes, WriteOptions, Writer};
 
 use super::field::{convert, Convert, FieldValue};
@@ -13,15 +11,12 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING};
 
-/// What a cell's field holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Values {
-    /// The value with all its digits, in a form that reads back as the same
-    /// value. Text that would read back as another value gets quotes.
+    /// Reads back as the same value; text that would not gets quotes.
     Exact,
-    /// The text the cell shows, as Excel writes it.
+    /// As Excel writes it.
     Shown,
-    /// The formula of a cell that has one, else as [`Values::Exact`].
     Formulas,
 }
 
@@ -30,7 +25,6 @@ pub(crate) struct ExportOptions {
     pub(crate) values: Values,
     /// Puts `'` before text that a spreadsheet may run as a formula.
     pub(crate) escape_formulas: bool,
-    /// The sheet's columns to write, in order.
     pub(crate) columns: Vec<u32>,
 }
 
@@ -38,13 +32,11 @@ pub(crate) struct Export {
     writer: Writer,
     options: ExportOptions,
     formats: FindFormats,
-    /// The form of numbers by the index of their format code.
     forms: Vec<NumberForm>,
     conventions: Conventions,
-    /// The cells whose text starts like a formula, by their place in the file.
+    /// Places in the file of text that starts like a formula.
     formula_like: Occurrences,
     place: Place,
-    /// One field's text, kept for its allocation.
     text: String,
 }
 
@@ -67,7 +59,6 @@ impl Export {
         }
     }
 
-    /// Writes a record of texts, such as the columns' names.
     pub(crate) fn names(&mut self, names: &[String]) {
         for name in names {
             self.push_text(name);
@@ -75,7 +66,6 @@ impl Export {
         self.end_record();
     }
 
-    /// Writes `rows` of `sheet` in the order given.
     pub(crate) fn rows(&mut self, store: &CellStore, sheet: SheetHandle, rows: &[u32]) {
         let Some(data) = store.sheets.get(sheet.index()) else {
             return;
@@ -160,8 +150,7 @@ impl Export {
 
     fn push_number(&mut self, number: f64, style: u32, column: usize) {
         if self.options.values == Values::Shown {
-            // A date that Excel can't show fills its cell with `#`; the
-            // number says more.
+            // A date that Excel can't show is only `#`; the number says more.
             if let Some(FormattedText::Shown(text)) = self.formats.text(number, style, column) {
                 self.push_plain(&text);
                 return;
@@ -201,7 +190,6 @@ impl Export {
         }
     }
 
-    /// Quotes around text that a reader without them takes for another value.
     fn quotes_for(&self, text: &str) -> Quotes {
         let is_text = !text.is_empty()
             && convert(text, Convert::Excel, &self.conventions) == FieldValue::Text;
@@ -213,9 +201,7 @@ impl Export {
     }
 }
 
-/// Whether Excel may run `text` as a formula when it opens the file or takes
-/// a paste: the signs that <https://owasp.org/www-community/attacks/CSV_Injection>
-/// lists.
+/// <https://owasp.org/www-community/attacks/CSV_Injection>
 fn starts_like_formula(text: &str) -> bool {
     text.starts_with(['=', '+', '-', '@', '\t', '\r'])
 }

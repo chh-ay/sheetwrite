@@ -1,5 +1,4 @@
-//! Records to a file's bytes. A field is quoted only when the reader would
-//! otherwise read it as something else.
+//! Records to a file's bytes.
 
 use crate::dialect::separator_line;
 use crate::encoding::Encoding;
@@ -13,7 +12,6 @@ pub enum LineEnd {
     LineFeed,
 }
 
-/// Whether a file starts with its encoding's byte order mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ByteOrderMark {
     Written,
@@ -26,31 +24,27 @@ pub struct WriteOptions {
     pub delimiter: u8,
     pub line_end: LineEnd,
     pub encoding: Encoding,
-    /// Windows-1252 has no mark and ignores this.
+    /// Windows-1252 has no mark.
     pub mark: ByteOrderMark,
 }
 
-/// When a field gets quotes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quotes {
-    /// The field has a delimiter, a quote or a line break, or starts the file
-    /// with text that a reader takes as an instruction.
+    /// Without them the reader would take the text apart or as `sep=`.
     WhereNeeded,
-    /// To mark the field as text, or as an empty text and not a blank.
+    /// Marks the field as text.
     Always,
 }
 
 const MARK: char = '\u{FEFF}';
-/// What Excel writes for a character its encoding lacks.
+/// As Excel writes it.
 const MISSING_CHARACTER: u8 = b'?';
 
 #[derive(Debug)]
 pub struct Writer {
     options: WriteOptions,
-    /// The text since the last [`Writer::take`].
     text: String,
     place: Place,
-    /// The fields whose characters the encoding lacks.
     missing_characters: Occurrences,
 }
 
@@ -71,7 +65,6 @@ impl Writer {
         }
     }
 
-    /// Writes the next field of the record.
     pub fn field(&mut self, text: &str, quotes: Quotes) {
         self.blank();
         let has_quotes = quotes == Quotes::Always
@@ -97,7 +90,7 @@ impl Writer {
         self.text.push('"');
     }
 
-    /// Writes the next field of the record as a blank: nothing between its delimiters.
+    /// A field with nothing between its delimiters.
     pub fn blank(&mut self) {
         if self.place.column > 0 {
             self.text.push(char::from(self.options.delimiter));
@@ -116,13 +109,12 @@ impl Writer {
         };
     }
 
-    /// UTF-8 bytes of text written and not taken.
+    /// UTF-8 bytes that [`Writer::take`] has not returned.
     #[must_use]
     pub const fn pending_bytes(&self) -> usize {
         self.text.len()
     }
 
-    /// The bytes written since the last call.
     pub fn take(&mut self) -> Vec<u8> {
         let text = std::mem::take(&mut self.text);
         match self.options.encoding {
@@ -136,7 +128,7 @@ impl Writer {
         }
     }
 
-    /// The fields that lost a character to the encoding, which `?` replaced.
+    /// Fields where `?` replaced a character.
     #[must_use]
     pub const fn missing_characters(&self) -> &Occurrences {
         &self.missing_characters
@@ -155,8 +147,7 @@ impl Writer {
     }
 }
 
-/// Whether a file that starts with `text` would lose it: a byte order mark is
-/// skipped, and `sep=;` names the delimiter.
+/// The reader would skip `text` at the start of a file.
 fn starts_an_instruction(text: &str) -> bool {
     text.starts_with(MARK) || separator_line(text).is_some()
 }

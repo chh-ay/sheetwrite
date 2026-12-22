@@ -1,6 +1,3 @@
-//! The crate through its public interface. The record rules are Excel 16.0's,
-//! recorded from `Csv.Document` and from opening the same text as a file.
-
 use super::*;
 
 const LIMITS: Limits = Limits {
@@ -54,7 +51,7 @@ impl FileSink for File {
 }
 
 type FoundEncoding = (Encoding, EncodingSource);
-/// The bytes, the encoding asked for, the one found and the record's fields.
+/// Bytes, encoding given, encoding found, fields.
 type EncodingCase<'a> = (&'a [u8], Option<Encoding>, FoundEncoding, &'a str);
 type Read = (File, FoundEncoding, Problems);
 type ReadOutcome = Result<Read, ReadError<()>>;
@@ -278,7 +275,6 @@ fn limits_stop_a_file_at_the_field_that_passes_them() {
     assert_eq!(stop("1,\"ab\n1,2"), Some((field(true), 0, 1)));
 }
 
-/// A small linear congruential generator, so a failure repeats.
 struct Random(u64);
 
 impl Random {

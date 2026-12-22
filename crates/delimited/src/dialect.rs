@@ -1,44 +1,34 @@
-//! Which character separates a file's fields, read from its first text.
+//! Finds the character that separates a file's fields.
 
 use crate::problem::{Limits, ReadError};
 use crate::scanner::{Field, QuotedBreak, RecordSink, Scanner, CARRIAGE_RETURN, LINE_FEED, QUOTE};
 
-/// How the delimiter was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DelimiterSource {
-    /// The caller named it.
     Given,
     /// The file's first line is `sep=` and the character.
     SeparatorLine,
-    /// It alone splits every record of the sample into the same number of
-    /// fields, two or more.
+    /// The only character that splits every sampled record alike.
     Consistent,
-    /// It splits the sample best, but not every record alike, or another
-    /// character splits them alike too.
+    /// It splits most sampled records alike, or another splits them all too.
     Guessed,
     /// Nothing splits the sample, so each record is one field.
     NoneFound,
 }
 
-/// The characters looked for, the least likely to be part of a field first:
-/// a file with semicolons often has decimal commas, but one with commas
-/// seldom has a semicolon in every record.
+/// Least likely inside a field first: files with semicolons often have
+/// decimal commas.
 const CANDIDATES: [u8; 4] = *b"\t;|,";
 const COMMA: u8 = b',';
 
-/// Whether `delimiter` can separate fields: an ASCII character that is
-/// neither a quote nor part of a line end, so it never splits a UTF-8
-/// character.
+/// ASCII, so that it never splits a UTF-8 character.
 #[must_use]
 pub const fn is_delimiter(delimiter: u8) -> bool {
     delimiter.is_ascii() && !matches!(delimiter, 0 | QUOTE | LINE_FEED | CARRIAGE_RETURN)
 }
 
-/// The delimiter a `sep=;` first line names and the length of the line,
-/// which Excel reads as an instruction and not as data, also with spaces
-/// around the `=` and after the delimiter. Excel takes the line in quotes
-/// too; here quotes keep it as data, so that a cell with such text can be
-/// written.
+/// Excel also takes the line in quotes; here quotes keep it as data, so a
+/// cell with such text can be written.
 pub(crate) fn separator_line(text: &str) -> Option<(u8, usize)> {
     let line = text.split(['\r', '\n']).next()?;
     let (name, value) = line.split_once('=')?;
@@ -56,7 +46,6 @@ pub(crate) fn separator_line(text: &str) -> Option<(u8, usize)> {
     Some((delimiter, line.len() + line_end))
 }
 
-/// Counts the fields of each record that has any.
 #[derive(Default)]
 struct FieldCounts {
     current: usize,
@@ -80,7 +69,6 @@ impl RecordSink for FieldCounts {
     }
 }
 
-/// How evenly a character splits the sample.
 #[derive(Clone, Copy)]
 struct Split {
     delimiter: u8,

@@ -1,5 +1,4 @@
-//! A stored number as text that reads back as the same number, in Excel's
-//! en-US forms: `12.5`, `1.5E-7`, `12.5%`, `2024-01-02 03:04:05`.
+//! Numbers as text that reads back as the same number, in Excel's en-US forms.
 
 use std::fmt::Write;
 
@@ -7,7 +6,6 @@ use crate::eval::excel_date_parts;
 use crate::eval::number_locale::{date_kind, DateKind};
 use crate::float_text::{shortest_digits, Digits, NumberText};
 
-/// How a cell's number format makes its number read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NumberForm {
     Decimal,
@@ -17,7 +15,6 @@ pub(crate) enum NumberForm {
 }
 
 impl NumberForm {
-    /// The form of numbers shown with the format `code`.
     pub(crate) fn of_code(code: &str) -> Self {
         match date_kind(code) {
             Some(DateKind::Date) => Self::Date,
@@ -28,8 +25,7 @@ impl NumberForm {
     }
 }
 
-/// Appends `number` in `form`, or as a decimal where the form can't hold it:
-/// a date outside 1900 to 9999, a negative time.
+/// Falls back to a decimal for a date outside 1900 to 9999 or a negative time.
 pub(crate) fn push_number(text: &mut String, number: f64, form: NumberForm) {
     let is_written = match form {
         NumberForm::Decimal => false,
@@ -42,8 +38,7 @@ pub(crate) fn push_number(text: &mut String, number: f64, form: NumberForm) {
     }
 }
 
-/// Whole numbers from here on would read back as identifiers, and Excel
-/// keeps 15 digits.
+/// Longer whole numbers would read back as identifiers.
 const PLAIN_MAX: f64 = 1e15;
 const PLAIN_MIN: f64 = 1e-5;
 
@@ -53,7 +48,6 @@ fn push_decimal(text: &mut String, number: f64) {
         push_exponent(text, number);
         return;
     }
-    // `-0` is 0 in a cell.
     text.push_str(NumberText::of(number + 0.0).as_str());
 }
 
@@ -70,12 +64,10 @@ fn push_exponent(text: &mut String, number: f64) {
         text.push_str(rest);
     }
     let sign = if exponent < 0 { '-' } else { '+' };
-    // Writing to a `String` never fails.
     _ = write!(text, "E{sign}{:02}", exponent.unsigned_abs());
 }
 
-/// Moves the decimal point, which keeps every digit, where multiplying by
-/// 100 would round.
+/// Moves the decimal point, because multiplying by 100 would round.
 fn push_percent(text: &mut String, number: f64) -> bool {
     let magnitude = number.abs();
     if magnitude != 0.0 && !(PLAIN_MIN..PLAIN_MAX / 100.0).contains(&magnitude) {
@@ -90,7 +82,7 @@ fn push_percent(text: &mut String, number: f64) -> bool {
     }
     let Digits { digits, exponent } = shortest_digits(magnitude);
     let all = digits.to_string();
-    // Digits before the point: `exponent + 1` for the number, two more here.
+    // Digits before the point.
     match usize::try_from(exponent + 3) {
         Ok(whole) if whole >= all.len() => {
             text.push_str(&all);
@@ -115,12 +107,11 @@ fn push_percent(text: &mut String, number: f64) -> bool {
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const MILLISECONDS_PER_HOUR: u64 = 3_600_000;
-/// The serial after 9999-12-31.
+/// 9999-12-31 is the last date.
 const DATE_END: f64 = 2_958_466.0;
-/// Excel reads times below this many days (10,000 hours).
 const TIME_END: f64 = 416.0;
 
-/// `2024-01-02`, with the time when there is one, to the millisecond.
+/// To the millisecond.
 fn push_date(text: &mut String, number: f64) -> bool {
     if !(1.0..DATE_END).contains(&number) {
         return false;
