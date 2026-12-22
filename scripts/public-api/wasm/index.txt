@@ -191,7 +191,7 @@ class CsvExport
     problems: () => Uint32Array;
     rows: (store: CellStore, sheet: number, rows: Uint32Array | number[]) => number;
     take: () => Uint8Array;
-    static create: (store: CellStore, sheet: number, delimiter: number, encoding: number, has_line_feed_only: boolean, has_mark: boolean, values: number, escape_formulas: boolean, columns: Uint32Array | number[], locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[]) => CsvExport | undefined
+    static create: (store: CellStore, sheet: number, delimiter: number, encoding: number, has_line_feed_only: boolean, has_mark: boolean, content: number, prefix_formula_like_text: boolean, columns: Uint32Array | number[], locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[]) => CsvExport | undefined
   }
 
 class CsvImport

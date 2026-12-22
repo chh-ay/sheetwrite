@@ -57,6 +57,18 @@
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
     {
+      "path": "packages/core/src/clipboard.ts",
+      "reason": "Type-only module is verified by package and consumer typechecks"
+    },
+    {
+      "path": "packages/core/src/types/csv.ts",
+      "reason": "Type-only modules are verified by package and consumer typechecks"
+    },
+    {
+      "path": "packages/core/src/types/problem.ts",
+      "reason": "Type-only modules are verified by package and consumer typechecks"
+    },
+    {
       "path": "packages/core/src/types/data.ts",
       "reason": "Type-only modules are verified by package and consumer typechecks"
     },
@@ -147,6 +159,14 @@
     {
       "path": "crates/queries/src/lib.rs",
       "reason": "Module wiring only; query behavior is covered through crate contract tests"
+    },
+    {
+      "path": "crates/delimited/src/lib.rs",
+      "reason": "Module wiring only; the reader and the writer are covered through crate contract tests"
+    },
+    {
+      "path": "crates/engine/src/files.rs",
+      "reason": "Module wiring only; reading and writing files is covered in files/"
     },
     {
       "path": "packages/core/src/version-history/panel-contract.ts",
