@@ -6,11 +6,12 @@
 // https://support.microsoft.com/en-us/office/calculate-values-in-a-pivottable-11f41417-da80-435c-a5c6-b0185e59da77
 // https://support.microsoft.com/en-us/office/sort-data-in-a-pivottable-or-pivotchart-e41f7107-b92d-44ef-861f-24430830450a
 
+import { parseTypedNumber } from "../cell-input.js";
 import type { DialogCode } from "../dialog-host.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
-import { parseGeneralNumber, shortDateFormat } from "../general-entry.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
+import { shortDateFormat } from "../number-locales.js";
 import { formatNumber } from "../number-texts.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
@@ -127,10 +128,7 @@ export async function openGrouping(
   const date_format = shortDateFormat();
   const show = (value: number): string =>
     dates ? formatNumber(value, date_format) : String(value);
-  const read = (text: string): number | null => {
-    const parsed = parseGeneralNumber(text.trim());
-    return parsed === null ? null : parsed.value;
-  };
+  const read = (text: string): number | null => parseTypedNumber(text.trim(), "general");
 
   const body = h("div", "sheetwrite-dialog-section");
   const start = auto_bound(

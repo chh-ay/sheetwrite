@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
   cellDisplayText,
@@ -6,14 +6,20 @@ import {
   cellScalarToText,
   formulaBarText,
   parseCellEntry,
-  parseCellInput,
   parseCellLiteralInput,
+  PastedEntries,
 } from "../src/cell-input.js";
+import { CellTexts } from "../src/cell-texts.js";
+import { initSheetwrite } from "../src/grid.js";
 import type { CellFormat } from "../src/types.js";
 
 const year = new Date().getFullYear();
 
-describe("parseCellInput", () => {
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
+describe("parseCellEntry", () => {
   it.each([
     ["=Sales!E2", "text", undefined, { kind: "formula", src: "=Sales!E2" }],
     ["42.5", "number", undefined, 42.5],
@@ -30,6 +36,9 @@ describe("parseCellInput", () => {
     ["not-a-date", "date", undefined, "not-a-date"],
     ["($ 1,234.50)", "currency", undefined, -1234.5],
     ["USD 12", "currency", undefined, "USD 12"],
+    // Recorded in Excel: a comma that doesn't group thousands makes text.
+    ["59,00", "currency", undefined, "59,00"],
+    ["-60,1", "currency", undefined, "-60,1"],
     // Excel reads a percentage, date or time in any number format.
     ["12%", "number", "0%", 0.12],
     ["1/5/2025", "number", "m/d/yyyy", 45_662],
@@ -50,7 +59,7 @@ describe("parseCellInput", () => {
     ["#getting_data", "general", undefined, { kind: "error", error: "#GETTING_DATA" }],
     ["#CONNECT!", "general", undefined, "#CONNECT!"],
   ] as const)("reads %p in a %s column (format %p)", (raw, type, format, expected) => {
-    expect(parseCellInput(raw, type as CellFormat, format)).toEqual(
+    expect(parseCellEntry(raw, type as CellFormat, format).value).toEqual(
       typeof expected === "object" && expected !== null
         ? expected
         : { kind: "literal", value: expected },
@@ -64,8 +73,11 @@ describe("parseCellInput", () => {
 
   it("keeps serial 60 through the editor and through its displayed date", () => {
     expect(cellDisplayText(60, "yyyy-mm-dd")).toBe("1900-02-29");
-    expect(parseCellInput(cellScalarToText(60), "number")).toEqual({ kind: "literal", value: 60 });
-    expect(parseCellInput(cellDisplayText(60, "yyyy-mm-dd"), "date")).toEqual({
+    expect(parseCellEntry(cellScalarToText(60), "number").value).toEqual({
+      kind: "literal",
+      value: 60,
+    });
+    expect(parseCellEntry(cellDisplayText(60, "yyyy-mm-dd"), "date").value).toEqual({
       kind: "literal",
       value: 60,
     });
@@ -102,10 +114,10 @@ describe("typing into a general column", () => {
     // Percentages and amounts.
     ["12%", undefined, 0.12, "0%"],
     ["12.5%", undefined, 0.125, "0.00%"],
-    ["$4.50", undefined, 4.5, "$#,##0.00"],
-    ["$1,200", undefined, 1200, "$#,##0"],
-    ["-$4.50", undefined, -4.5, "$#,##0.00"],
-    ["€7", undefined, 7, "€#,##0"],
+    ["$4.50", undefined, 4.5, "$#,##0.00_);[Red]($#,##0.00)"],
+    ["$1,200", undefined, 1200, "$#,##0_);[Red]($#,##0)"],
+    ["-$4.50", undefined, -4.5, "$#,##0.00_);[Red]($#,##0.00)"],
+    ["€7", undefined, 7, "[$€-2] #,##0;[Red]-[$€-2] #,##0"],
     // Dates and fractions.
     ["1/15/2026", undefined, 46_037, "m/d/yyyy"],
     ["1/15/26", undefined, 46_037, "m/d/yyyy"],
@@ -133,7 +145,7 @@ describe("typing into a general column", () => {
     ["4,5", "de-DE", 4.5, null],
     ["15.01.2026", "de-DE", 46_037, "dd.mm.yyyy"],
     ["15/01/2026", "en-GB", 46_037, "dd/mm/yyyy"],
-    ["15/01/2026 12:00:00", "en-GB", 46_037.5, "dd/mm/yyyy h:mm:ss"],
+    ["15/01/2026 12:00:00", "en-GB", 46_037.5, "dd/mm/yyyy h:mm"],
     ["1/15/2026", "en-GB", "1/15/2026", null],
     ["2026-01-15", "nl-NL", 46_037, "dd-mm-yyyy"],
   ] as const)("reads %p (locale %p)", (raw, locale, value, format) => {
@@ -213,5 +225,92 @@ describe("typing into a general column", () => {
 
   it("shows a time in the formula bar on the clock of the locale", () => {
     expect(formulaBarText(21.5 / 24, "h:mm", "en-GB")).toBe("21:30:00");
+  });
+});
+
+// What the editor opens with must be what the column reads, or opening a cell
+// and pressing Enter changes it.
+describe("a column's locale", () => {
+  // Excel shows and reads 15 digits.
+  const digits = (value: unknown) => (typeof value === "number" ? value.toPrecision(15) : value);
+  const locales = [
+    undefined,
+    "en-GB",
+    "de-DE",
+    "fr-FR",
+    "de-CH",
+    "sv-SE",
+    "ja-JP",
+    "pt-BR",
+    "en-IN",
+    "da-DK",
+    "hu-HU",
+    "ko-KR",
+    "ar-EG",
+    "fa-IR",
+    "zh-CN",
+    "ru-RU",
+  ];
+  const formats = [
+    undefined,
+    "0.00",
+    "#,##0.00",
+    "0%",
+    "0.00%",
+    "m/d/yyyy",
+    "m/d/yyyy h:mm",
+    "h:mm",
+  ];
+  const values = [
+    0, 5, -3, 0.25, 1.5, 12.34, 1234.5, 1_234_567.891, 45_000, 46_037.5, 46_037.395833333336, -0.07,
+    1e21, 1e-7, 60, 2_958_465.99,
+  ];
+
+  it.each(["general", "number", "currency", "date"] as const)(
+    "reads back what the editor shows in a %s column",
+    (type) => {
+      const changed: unknown[] = [];
+      for (const locale of locales) {
+        for (const format of formats) {
+          for (const value of values) {
+            const text = cellEditText(value, type, format, locale);
+            const reread = parseCellEntry(text, type, format, locale).value;
+            if (reread.kind !== "literal" || digits(reread.value) !== digits(value)) {
+              changed.push([locale, format, value, text, reread]);
+            }
+          }
+        }
+      }
+      expect(changed).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["en-GB", "£5", 5],
+    ["en-GB", "-£1,234.50", -1234.5],
+    ["ja-JP", "￥500", 500],
+    ["zh-CN", "¥500", 500],
+    ["de-CH", "CHF 5", 5],
+    ["sv-SE", "5,50 kr", 5.5],
+    ["pt-BR", "R$ 5,00", 5],
+    ["de-DE", "1.234,50 €", 1234.5],
+  ])("reads the currency of %s", (locale, text, value) => {
+    for (const type of ["currency", "general"] as const) {
+      expect(parseCellEntry(text, type, undefined, locale).value).toEqual({
+        kind: "literal",
+        value,
+      });
+    }
+  });
+
+  it("pastes each column in its own locale", () => {
+    const pasted = new PastedEntries(CellTexts.from(["5/12/2026", "1,5"]));
+    const value = (index: number, type: CellFormat, locale?: string) =>
+      pasted.at(index, { type, numberLocale: locale }).value;
+    const number = (value: number | string) => ({ kind: "literal", value }) as const;
+    expect(value(0, "date")).toEqual(number(46_154));
+    expect(value(0, "date", "en-GB")).toEqual(number(46_361));
+    expect(value(1, "number")).toEqual(number("1,5"));
+    expect(value(1, "number", "de-DE")).toEqual(number(1.5));
   });
 });

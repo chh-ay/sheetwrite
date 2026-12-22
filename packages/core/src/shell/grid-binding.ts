@@ -17,6 +17,7 @@ export function commitCellInput(grid: Grid, snapshot: CellInputSnapshot, raw: st
     raw,
     snapshot.format,
     style.numberFormat,
+    snapshot.numberLocale,
   );
   const general = style.numberFormat === undefined || style.numberFormat === "General";
   grid.applyTransaction({
