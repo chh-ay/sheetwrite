@@ -1146,8 +1146,15 @@ export class GridImpl implements Grid {
         this.edit_draft_listeners.add(listener);
         return () => this.edit_draft_listeners.delete(listener);
       },
-      setText: (text, start, end) => this.interactions.setEditText(text, start, end),
-      caret: () => this.interactions.editCaret,
+      setText: (text, start, end) => {
+        if (!this.interactions.setEditText(text, start, end)) return false;
+
+        // The other surfaces show it too; the one that wrote it holds the text already.
+        for (const listener of this.edit_draft_listeners) listener.text(text);
+        return true;
+      },
+      read: () => this.interactions.openEditor?.draft ?? null,
+      focus: () => this.interactions.openEditor?.focus(),
       commit: (navigate) => this.interactions.commitEdit(navigate),
       cancel: () => this.interactions.cancelEdit(),
     });

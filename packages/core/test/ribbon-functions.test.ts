@@ -8,7 +8,7 @@ import {
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { GridConfig } from "../src/types.js";
-import { makeWorkbook } from "./fixtures.js";
+import { answerDialog, elementAdded, makeWorkbook } from "./fixtures.js";
 
 const RIBBON_MODULE = "../src/ribbon/ribbon.js";
 
@@ -70,34 +70,64 @@ function tab(host: HTMLElement, name: string): HTMLElement {
   return found;
 }
 
-it("Formulas › Insert Function shows only in a grid with host functions, and starts a formula", async () => {
-  const plain = await setup({ ribbon: true }, []);
-  tab(plain.host, "Formulas").click();
-  const plain_insert = plain.host.querySelector<HTMLButtonElement>(
-    '[data-command="insertFunction"]',
-  );
-  if (plain_insert === null) throw new Error("no Insert Function command");
-  // Explain Formula keeps the tab when there is no host function.
-  expect(plain_insert.hidden).toBe(true);
-  expect(tab(plain.host, "Formulas").hidden).toBe(false);
+function type(input: HTMLInputElement, text: string): void {
+  input.value = text;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
 
+it("Formulas › Insert Function finds a function by what it does and fills its arguments", async () => {
   const { grid, host } = await setup({ ribbon: true }, [TAX_RATE_FUNCTION]);
-  tab(host, "Formulas").click();
-  const insert = host.querySelector<HTMLButtonElement>('[data-command="insertFunction"]');
-  if (insert === null) throw new Error("no Insert Function command");
-  expect(insert.hidden).toBe(false);
-
-  grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 0 } });
+  const cell = { sheet: "s1", row: 1, col: 0 };
+  grid.setSelection({ kind: "cell", addr: cell });
   await settled();
-  insert.click();
-  const item = document.querySelector<HTMLButtonElement>(
-    '.sheetwrite-ribbon-popup [role="menuitem"]',
-  );
-  expect(item?.textContent).toBe("TAXRATE");
-  expect(item?.title).toBe("TAXRATE(region, [year]): Sales tax rate of a region.");
+  tab(host, "Formulas").click();
+  host.querySelector<HTMLButtonElement>('[data-command="insertFunction"]')?.click();
 
-  item?.click();
-  expect(host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor")?.value).toBe(
-    "=TAXRATE(",
+  const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+  const search = dialog.querySelector<HTMLInputElement>("input[type=search]");
+  if (search === null) throw new Error("no search field");
+  type(search, "sales region");
+  const options = [...dialog.querySelectorAll('[role="option"]')];
+  expect(options.map((option) => option.textContent)).toEqual(["TAXRATE"]);
+  expect(dialog.querySelector('[role="status"]')?.textContent).toBe(
+    "TAXRATE(region, [year])Sales tax rate of a region.",
   );
+
+  await answerDialog(host, "OK");
+  const panel = await elementAdded(host, ".sheetwrite-panel", HTMLElement);
+  const editor = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
+  expect(editor?.value).toBe("=TAXRATE()");
+  const fields = [...panel.querySelectorAll<HTMLInputElement>("input")];
+  expect(fields.map((field) => field.labels?.[0]?.textContent)).toEqual(["region", "year"]);
+
+  // An optional argument left empty leaves no comma behind.
+  fields[1]?.focus();
+  fields[0]?.focus();
+  if (fields[0] !== undefined) type(fields[0], '"EU"');
+  expect(editor?.value).toBe('=TAXRATE("EU")');
+  [...panel.querySelectorAll("button")].find((button) => button.textContent === "OK")?.click();
+  expect(grid.store.getFormula(cell)).toBe('=TAXRATE("EU")');
+  expect(host.querySelector(".sheetwrite-panel-host")?.hasAttribute("hidden")).toBe(true);
+});
+
+it("closing Function Arguments without OK leaves the cell as it was", async () => {
+  const { grid, host } = await setup({ ribbon: true }, []);
+  const cell = { sheet: "s1", row: 0, col: 0 };
+  grid.applyTransaction({
+    patches: [{ op: "set", addr: cell, value: { kind: "formula", src: "=SUM(1,2)" } }],
+  });
+  grid.setSelection({ kind: "cell", addr: cell });
+  await settled();
+  tab(host, "Formulas").click();
+  host.querySelector<HTMLButtonElement>('[data-command="insertFunction"]')?.click();
+
+  // A stored formula goes straight to the arguments of its call.
+  const panel = await elementAdded(host, ".sheetwrite-panel", HTMLElement);
+  const fields = [...panel.querySelectorAll<HTMLInputElement>("input")];
+  expect(fields.map((field) => field.value)).toEqual(["1", "2", ""]);
+
+  if (fields[0] !== undefined) type(fields[0], "100");
+  panel.querySelector<HTMLButtonElement>(".sheetwrite-panel-close")?.click();
+  expect(host.querySelector("textarea.sheetwrite-editor")).toBeNull();
+  expect(grid.store.getFormula(cell)).toBe("=SUM(1,2)");
 });

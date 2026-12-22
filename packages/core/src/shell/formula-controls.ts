@@ -763,8 +763,8 @@ const EXPANDED_LINES = 3;
  * Before the text are Excel's three buttons. Cancel does what Escape does and
  * Enter stores the edit without leaving the cell; both follow an edit that
  * started in the cell or in the bar, and are grey while nothing is edited.
- * Insert Function lists the functions at the caret, starting a formula when
- * the cell has none.
+ * Insert Function asks for a function and its arguments, as Excel's two
+ * dialogs do; in a call it goes straight to that call's arguments.
  *
  * The arrow after the text, or Ctrl+Shift+U in the bar or the grid, expands
  * the bar to several lines that wrap, and back. On a phone the arrow shows
@@ -821,9 +821,12 @@ export function createFormulaBar(
   const enter_button = bar_button("Enter", "Enter", "enterFormula", () => commit());
   enter_button.dataset.action = "enter";
 
-  const function_button = bar_button("Insert Function", "Insert Function", "insertFunction", () =>
-    insert_function(),
-  );
+  // The dialog, the panel and the functions' data load on first use.
+  const function_button = bar_button("Insert Function", "Insert Function", "insertFunction", () => {
+    void import("../insert-function.js").then(({ insertFunction: run }) => {
+      if (!lifetime.closed) return run(grid);
+    });
+  });
 
   const expand_button = h(
     "button",
@@ -991,33 +994,6 @@ export function createFormulaBar(
     size();
     assist.update();
     if (!read_only) share_text();
-  };
-
-  /**
-   * Lists the functions at the caret of the formula being typed, or in a new
-   * formula. A stored formula opens in its last call, which the guide shows,
-   * as Excel opens it in Function Arguments; other typed text stays as it is.
-   */
-  const insert_function = (): void => {
-    const text = input.value;
-    const is_formula = text.startsWith("=");
-    const is_stored = edit === "none";
-    if (!is_formula && !is_stored && text !== "") return;
-
-    const last_call_end = text.lastIndexOf(")");
-    let caret = draft?.caret() ?? input.selectionEnd;
-    if (is_stored) caret = last_call_end < 0 ? text.length : last_call_end;
-
-    input.focus();
-    if (!is_formula) {
-      input.value = "=";
-      caret = 1;
-      on_input();
-    }
-
-    input.setSelectionRange(caret, caret);
-    if (is_formula && is_stored) assist.update();
-    else assist.listFunctions();
   };
 
   const on_focus = (): void => {

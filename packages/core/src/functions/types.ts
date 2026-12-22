@@ -70,6 +70,11 @@ export interface FormulaFunctionMetadata {
   readonly name: string;
   /** One sentence for formula help: what the function returns. */
   readonly description: string;
+  /**
+   * The category Insert Function lists the function in, such as `Financial`.
+   * Functions without one are listed under Custom.
+   */
+  readonly category?: string;
   /** The arguments, in call order. */
   readonly arguments: readonly FormulaArgumentMetadata[];
   /** Kind of value returned, such as `"number"`; shown in help only. */
@@ -125,7 +130,7 @@ export interface BuiltInFunctionTable {
   readonly argumentNames: readonly (readonly string[])[];
   /**
    * Each row holds the name, family index, signature index, engine/volatility
-   * flags and argument names index.
+   * flags, argument names index and summary.
    */
-  readonly functions: readonly (readonly [string, number, number, number, number])[];
+  readonly functions: readonly (readonly [string, number, number, number, number, string])[];
 }

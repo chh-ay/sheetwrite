@@ -182,6 +182,69 @@
   font-weight: var(--sheetwrite-weight-strong);
 }
 
+/* Function Arguments: a field per argument, its result at the end of the
+   label's line. A required argument's name is bold, as in Excel. */
+.sheetwrite-arguments-function,
+.sheetwrite-arguments-choices {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-arguments-choices {
+  padding-inline-start: var(--sheetwrite-space-inset);
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-arguments-fields {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-sm);
+}
+
+.sheetwrite-arguments-head {
+  display: flex;
+  gap: var(--sheetwrite-gap);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.sheetwrite-arguments-head > [data-required] {
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-arguments-value {
+  overflow: hidden;
+  color: var(--sheetwrite-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-arguments-line {
+  display: flex;
+  gap: var(--sheetwrite-gap);
+}
+
+.sheetwrite-arguments-line > .sheetwrite-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheetwrite-arguments-about {
+  min-height: 2lh;
+}
+
+/* Only a panel that covers the cells needs a way to reach them, and only for
+   the field in use. While it picks, that field is all that stays. */
+.sheetwrite-panel-body:not([data-covers]) .sheetwrite-arguments-pick,
+.sheetwrite-panel-field:not([data-active]) .sheetwrite-arguments-pick,
+.sheetwrite-panel:has(> [data-picking]) > .sheetwrite-panel-header,
+[data-picking] > :not(.sheetwrite-arguments-fields),
+[data-picking] .sheetwrite-panel-field:not([data-active]) {
+  display: none;
+}
+
 /* A field: its label above its control, and an error under it. */
 .sheetwrite-panel-field {
   display: grid;

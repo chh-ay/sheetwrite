@@ -23,8 +23,6 @@ import {
   pixelsToPoints,
   pointsToPixels,
 } from "../format-presets.js";
-import { signature } from "../functions/signature.js";
-import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { ZOOM_MIN, ZOOM_MAX } from "../grid-constants.js";
 import { createHyperlinkId, isSafeExternalHyperlink } from "../hyperlink.js";
 import type { IconName } from "../icons/icon-names.js";
@@ -38,8 +36,6 @@ import {
 } from "../panels/panel-loader.js";
 import { pivotsInstalled } from "../pivot-ui.js";
 import { queryCommandsOf } from "../query-commands.js";
-import { selectionCell } from "../selection.js";
-import { storeEngine } from "../store/engine-registry.js";
 import type { CellTextRotation } from "../types/cell.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import { xlsxImportCommand } from "../workbook-io.js";
@@ -525,42 +521,11 @@ function outline(group: boolean): (grid: Grid) => void {
   };
 }
 
-/** Functions the host registered on the grid's store. */
-function host_functions(grid: Grid): readonly FormulaFunctionMetadata[] {
-  return storeEngine(grid.store)?.hostFunctions?.metadata() ?? [];
+/** Formulas › Insert Function, as the formula bar's fx button runs it. The code loads on first use. */
+async function show_insert_function(grid: Grid): Promise<void> {
+  const { insertFunction: run } = await import("../insert-function.js");
+  await run(grid);
 }
-
-/**
- * Starts a formula that calls `name` in the focus cell, as a pick in Excel's
- * Insert Function does; the user types the arguments. The selection holds the
- * same coordinates the formula bar edits with.
- */
-function start_formula(grid: Grid, name: string): void {
-  const cell = selectionCell(grid.getSelection());
-  if (cell !== null) grid.beginEdit(cell.row, cell.col, `=${name}(`);
-}
-
-/**
- * Formulas › Insert Function lists the host functions with their signature
- * and description. It shows only while the store has host functions;
- * built-in functions stay with formula autocomplete.
- */
-const insert_function: RibbonMenuSpec = {
-  kind: "menu",
-  id: "insertFunction",
-  keyTip: "F",
-  label: "Insert Function",
-  icon: "insertFunction",
-  availability: "edit",
-  large: true,
-  available: (grid) => host_functions(grid).length > 0,
-  items: (grid) =>
-    host_functions(grid).map((fn) => ({
-      label: fn.name,
-      description: `${signature(fn)}: ${fn.description}`,
-      run: (target: Grid) => start_formula(target, fn.name),
-    })),
-};
 
 /** Percent label for a zoom factor, e.g. 1.1 → "110%". */
 export function zoomLabel(zoom: number): string {
@@ -1036,7 +1001,12 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
         label: "Function Library",
         icon: "insertFunction",
         layout: "flow",
-        controls: [insert_function],
+        controls: [
+          button("Insert Function", "insertFunction", show_insert_function, "edit", {
+            large: true,
+            keyTip: "F",
+          }),
+        ],
       },
       {
         id: "definedNames",

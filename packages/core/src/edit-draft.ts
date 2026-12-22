@@ -28,8 +28,10 @@ export interface EditDraftChannel {
    * cannot be edited as text.
    */
   setText(text: string, selectionStart: number, selectionEnd: number): boolean;
-  /** The caret in the open cell editor's text; null when no text is edited in the cell. */
-  caret(): number | null;
+  /** The open cell editor's text and caret; null when no text is edited in the cell. */
+  read(): { readonly text: string; readonly caret: number } | null;
+  /** Give the open cell editor the keys. */
+  focus(): void;
   /**
    * Commit the open cell edit and move as the key does; without `navigate`, as
    * Excel's Enter button does. False when the edit stays open because its

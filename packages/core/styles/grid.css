@@ -1546,6 +1546,37 @@
   border-radius: 0;
 }
 
+/* Insert Function: the list keeps its height while a search shortens it, and
+   the text about the function has room for two lines, so nothing jumps. */
+.sheetwrite-insert-function-list .sheetwrite-dialog-listbox {
+  --sheetwrite-rows: 7;
+
+  box-sizing: content-box;
+  height: calc(var(--sheetwrite-rows) * var(--sheetwrite-size-row));
+  scroll-snap-type: y mandatory;
+}
+
+.sheetwrite-insert-function-list .sheetwrite-row {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.sheetwrite-insert-function-syntax,
+.sheetwrite-insert-function-description {
+  min-height: 1lh;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-insert-function-syntax {
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-insert-function-description {
+  min-height: 2lh;
+  color: var(--sheetwrite-color-text-secondary);
+}
+
 /* A dialog's tabs: labels on one line over a divider, the shown tab in
    strong text over a 2 px accent rule. On a narrow dialog the strip scrolls
    sideways (src/dialog-fields.ts brings the shown tab into view) and never

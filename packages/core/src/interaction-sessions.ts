@@ -1302,9 +1302,9 @@ export class InteractionSessions {
     return true;
   }
 
-  /** The caret in the cell editor's text; null while it is closed. */
-  get editCaret(): number | null {
-    return this.active_editor === this.editor ? this.editor.caret : null;
+  /** The cell editor while it is open; null for a custom editor. */
+  get openEditor(): EditController | null {
+    return this.active_editor === this.editor && this.editor.isEditing ? this.editor : null;
   }
 
   /**
