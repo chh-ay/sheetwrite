@@ -64,6 +64,8 @@ export type Step =
       cells: CellInput[][];
       how: WriteMethod;
       style?: number;
+      /** The formulas are as Excel stored them before dynamic arrays. */
+      legacy?: boolean;
     }
   | {
       /** Copies a formula written for the cell (`row`, `col`) to every cell of `rect`. */

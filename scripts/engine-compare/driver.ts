@@ -311,6 +311,7 @@ export class CaseDriver {
 
   private write(step: WriteStep): (() => void) | undefined {
     const { handle } = this.sheet(step.sheet);
+    if (step.legacy) return this.write({ ...step, legacy: false, cells: this.modern(step.cells) });
     const rows = step.cells.length;
     const cols = step.cells[0]?.length ?? 0;
     const before = this.store.captureRange(handle, step.row, step.col, rows, cols);
@@ -325,6 +326,16 @@ export class CaseDriver {
     }
     if (step.how === "page" || before === undefined) return undefined;
     return () => this.note(this.store.restoreRange(handle, step.row, step.col, before));
+  }
+
+  private modern(cells: readonly CellInput[][]): CellInput[][] {
+    return cells.map((inputs) =>
+      inputs.map((input) => {
+        if (typeof input !== "object" || input === null || !("f" in input)) return input;
+        const [f = ""] = this.module.formulasFromXlsx(this.engine, [input.f], true);
+        return { f };
+      }),
+    );
   }
 
   private fill({

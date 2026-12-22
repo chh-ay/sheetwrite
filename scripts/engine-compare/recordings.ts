@@ -3,12 +3,15 @@ import { basename, join } from "node:path";
 
 import { parseFormula } from "./formula-tree.js";
 import { calledFunctions } from "./formulas.js";
-import { cellAddress, numberFact, textFact } from "./observe.js";
+import { cellAddress, cellName, numberFact, textFact } from "./observe.js";
 import type { CellInput, NameTarget, Rect, Step } from "./types.js";
 
 /** Formulas entered in one case, so that one crash costs few of them. */
 const FORMULAS_PER_CASE = 100;
 const SPARE_CELLS = 45;
+/** What Excel puts below the last column of a table: a sum of numbers, a count of anything else. */
+const SUM_SHOWN = 109;
+const COUNT_SHOWN = 103;
 /** The cells a sheet of the engine can hold in memory. */
 const SHEET_CELLS = 20_000_000;
 
@@ -34,7 +37,7 @@ interface RecordedAnswer {
 interface RecordedReading {
   step: number;
   refused?: string;
-  watched: { range: string; sheet: string; values?: RecordedValue[][] }[];
+  watched?: { range: string; sheet: string; values?: RecordedValue[][] }[];
 }
 
 interface RecordedGroup {
@@ -209,25 +212,28 @@ class GroupSteps {
 
   private add_table(table: NonNullable<RecordedGroup["tables"]>[number]): void {
     if (table.header === false) throw new NotReproduced("a table without a header");
-    if (table.totals) throw new NotReproduced("a table with a totals row");
     const sheet = this.sheet(table.sheet);
     const rect = rect_of(table.range);
-    const columns = Array.from({ length: rect.cols }, (_, offset) => {
-      const header = this.written(sheet, rect.row, rect.col + offset);
+    const { row, col, cols } = rect;
+    const columns = Array.from({ length: cols }, (_, offset) => {
+      const header = this.written(sheet, row, col + offset);
       if (typeof header !== "string") throw new NotReproduced("a table header Excel writes itself");
       return header;
     });
+    const totals = table.totals === true;
+    if (totals && cols === 1) throw new NotReproduced("a totals row over one column");
+    const total_row = row + rect.rows;
+    const last = col + cols - 1;
+    if (totals) rect.rows += 1;
     this.tables += 1;
-    this.steps.push({
-      op: "table",
-      id: `t${this.tables}`,
-      name: table.name,
-      sheet,
-      rect,
-      header: true,
-      totals: false,
-      columns,
-    });
+    const id = `t${this.tables}`;
+    const { name } = table;
+    this.steps.push({ op: "table", id, name, sheet, rect, header: true, totals, columns });
+    if (!totals) return;
+    const sums = typeof this.written(sheet, row + 1, last) === "number";
+    const data = `${cellName(row + 1, last)}:${cellName(total_row - 1, last)}`;
+    this.write(sheet, total_row, col, "Total");
+    this.write(sheet, total_row, last, `=SUBTOTAL(${sums ? SUM_SHOWN : COUNT_SHOWN},${data})`);
   }
 
   private written(sheet: number, row: number, col: number): CellInput | undefined {
@@ -363,18 +369,28 @@ function formula_cases(
   const { row, col } = rect_of(group.at);
   const entered: { step: Step; row: RecordedRow }[] = [];
   for (const [index, answer] of group.results.entries()) {
-    const { formula, spill } = answer;
-    if (typeof formula !== "string") skip("a formula entered as an array or an old formula");
+    const { spill } = answer;
+    const legacy = typeof answer.formula === "object" && answer.formula.legacy !== undefined;
+    const formula = typeof answer.formula === "string" ? answer.formula : answer.formula.legacy;
+    if (formula === undefined) skip("a formula entered with Ctrl+Shift+Enter");
     else if (spill !== undefined && row + rect_of(spill).rows > height) {
       skip("a spill longer than a sheet in memory can be");
     } else if (answer.hung !== undefined || answer.failed !== undefined)
       skip("no answer from Excel");
     else {
       entered.push({
-        step: { op: "write", sheet: 0, row, col, how: "cells", cells: [[{ f: formula }]] },
+        step: {
+          op: "write",
+          sheet: 0,
+          row,
+          col,
+          how: "cells",
+          cells: [[{ f: formula }]],
+          ...(legacy ? { legacy } : {}),
+        },
         row: {
           id: `${file}/${group.id}/${index + 1}`,
-          subject: subject_of(formula),
+          subject: `${subject_of(formula)}${legacy ? " in an old file" : ""}`,
           text: formula,
           step: 0,
           sheet: 0,
@@ -413,7 +429,7 @@ function edit_case(
     const step = group.steps[reading.step];
     try {
       if (step && reason === undefined && reading.refused === undefined) made.edit(step);
-      for (const { range, sheet, values } of reading.watched) {
+      for (const { range, sheet, values } of reading.watched ?? []) {
         if (reason !== undefined || values === undefined) {
           skip(reason ?? "a range on a sheet that is gone");
           continue;
@@ -436,7 +452,7 @@ function edit_case(
     } catch (error) {
       if (!(error instanceof NotReproduced)) throw error;
       reason = error.message;
-      for (const _ of reading.watched) skip(reason);
+      for (const _ of reading.watched ?? []) skip(reason);
     }
   }
   return [{ setup, steps: made.steps.slice(setup.length), rows, independent: false }];
@@ -461,7 +477,7 @@ export async function readRecordings(folder: string): Promise<Recordings> {
       } catch (error) {
         if (!(error instanceof NotReproduced)) throw error;
         const readings = group.steps?.length
-          ? group.after.reduce((sum, { watched }) => sum + watched.length, 0)
+          ? group.after.reduce((sum, { watched = [] }) => sum + watched.length, 0)
           : 0;
         skip(error.message, group.results.length + readings);
       }
