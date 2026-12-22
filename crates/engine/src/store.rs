@@ -1669,7 +1669,7 @@ impl CellStore {
         };
         let ParsedFormula { mut ast, features } = parse_bound_with_features(
             source,
-            &|name| self.sheet_handle(name),
+            &|name| self.sheet_called(name),
             &|span| place_span(span, &self.tab_order()),
             &|written| self.bindings.tables.bind(written, at),
         )?;
