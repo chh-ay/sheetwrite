@@ -147,9 +147,6 @@ struct Fault {
 /// Each entry of a list, or the first fault in it.
 pub(crate) type ReadEntries<T> = Vec<Result<T, RecordError>>;
 
-/// Reads or skips one entry of a list.
-type EntryReader<'r, 'a> = dyn FnMut(&mut Input<'a, '_>) + 'r;
-
 /// The entries of a list, each with its own first fault. The path of a field
 /// starts at its entry.
 pub(crate) fn entries_from_json<T>(
@@ -346,12 +343,18 @@ impl<'a> Input<'a, '_> {
     /// A list of more than `count_max` entries is refused.
     pub(crate) fn list<T: Record>(&mut self, count_max: usize) -> Vec<T> {
         let mut entries = Vec::new();
-        self.each_entry(count_max, &mut |entry| entries.push(T::read(entry)));
+        self.each_entry(count_max, |entry| entries.push(T::read(entry)));
 
         entries
     }
 
-    pub(crate) fn each_entry(&mut self, count_max: usize, read: &mut EntryReader<'_, 'a>) {
+    /// `read` is no `dyn`: the engine's modules are split by direct calls, so a
+    /// reader behind a pointer would put its whole type in the first module.
+    pub(crate) fn each_entry(
+        &mut self,
+        count_max: usize,
+        mut read: impl FnMut(&mut Input<'a, '_>),
+    ) {
         if self.json.enter_array().is_err() {
             self.refuse();
             return;
