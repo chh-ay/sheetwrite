@@ -115,22 +115,31 @@ function run_case(id: string, steps: readonly Step[]): CaseResult {
       const before = state;
       state = driver.observe();
 
-      if (step.op === "undo" && could_undo) {
+      const from_history = (step.op === "undo" && could_undo) || (step.op === "redo" && could_redo);
+
+      if (from_history && answer !== "applied") {
+        // Core keeps a refused step, so the next undo or redo meets it again. Only one that is too
+        // large is given up, sometimes with the steps before it, which ends what can be checked.
+        compare(index, step.op as "undo" | "redo", before, state);
+        if (answer === "resource-limit") {
+          result.steps.push({ answer: `${step.op} given up`, values: "", saved: "" });
+          break;
+        }
+      } else if (step.op === "undo" && could_undo) {
         const edit = done.pop();
         if (edit) undone.push(edit);
-        if (edit && answer === "applied") compare(index, "undo", edit.before, state);
+        if (edit) compare(index, "undo", edit.before, state);
       } else if (step.op === "redo" && could_redo) {
         const edit = undone.pop();
         if (edit) done.push(edit);
-        if (edit && answer === "applied") compare(index, "redo", edit.after, state);
+        if (edit) compare(index, "redo", edit.after, state);
       } else if (answer === "applied") {
         done.push({ before, after: state });
         undone.length = 0;
       }
 
       if (answer === "applied") {
-        const reloaded = { values: driver.reloaded(), saved: state.saved };
-        compare(index, "reload", state, reloaded);
+        compare(index, "reload", state, driver.reloaded());
       }
     } catch (error) {
       const shown = error instanceof Error ? `${error.name}: ${error.message}` : String(error);

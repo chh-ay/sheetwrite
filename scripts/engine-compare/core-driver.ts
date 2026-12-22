@@ -195,14 +195,14 @@ export class CoreDriver {
     return state;
   }
 
-  /** The values a workbook opened from this one's save shows. */
-  reloaded(): Facts {
+  /** What a workbook opened from this one's save shows, and saves again. */
+  reloaded(): CoreState {
     const copy = this.core.SheetwriteStore.fromSnapshot(
       JSON.parse(JSON.stringify(this.store.exportSnapshot())),
     );
 
     try {
-      return this.observe(copy).values;
+      return this.observe(copy);
     } finally {
       copy.dispose();
     }
