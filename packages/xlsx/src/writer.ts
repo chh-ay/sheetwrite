@@ -205,15 +205,12 @@ function metadata_snapshot(
         : {}),
       cells: sheet.cells.flatMap((block) => {
         const preserved = block.cells
-          .filter((cell) => cell.value.kind === "ref" || has_exact_border_width(cell.style))
+          .filter((cell) => has_exact_border_width(cell.style))
           .map((cell) => ({
             rowOffset: cell.rowOffset,
             colOffset: cell.colOffset,
-            value:
-              cell.value.kind === "ref"
-                ? structuredClone(cell.value)
-                : ({ kind: "literal", value: null } as const),
-            ...(has_exact_border_width(cell.style) ? { style: structuredClone(cell.style) } : {}),
+            value: { kind: "literal", value: null } as const,
+            style: structuredClone(cell.style),
           }));
         return preserved.length > 0 ? [{ ...block, cells: preserved }] : [];
       }),

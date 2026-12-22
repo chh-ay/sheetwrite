@@ -114,7 +114,7 @@ describe("grid.styleRange", () => {
         {
           op: "set",
           addr: A(9_999, 2),
-          value: { kind: "ref", target: A(0, 0) },
+          value: { kind: "formula", src: "=A1" },
           style: { italic: true },
         },
       ],
@@ -143,7 +143,7 @@ describe("grid.styleRange", () => {
       resolved: 42,
       style: { color: "#123456", bold: true },
     });
-    expect(store.getRefTarget(A(9_999, 2))).toEqual(A(0, 0));
+    expect(store.getFormula(A(9_999, 2))).toBe("=A1");
     expect(store.getCell(A(9_999, 2))).toMatchObject({
       resolved: 7,
       style: { italic: true, bold: true },

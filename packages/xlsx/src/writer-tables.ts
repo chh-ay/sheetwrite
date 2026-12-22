@@ -2,7 +2,6 @@ import type {
   ColumnFilter,
   SheetSnapshot,
   SnapshotCell,
-  WorkbookSnapshot,
   WorkbookTableTotalsFunction,
   WorkbookTableXmlElement,
 } from "@sheetwrite/core";
@@ -203,7 +202,6 @@ const VALUE_TOTALS: ColumnTotals = { function: "sum" };
  * is declared for, and a label other than the cell's text.
  */
 function totals_of_cell(
-  snapshot: WorkbookSnapshot,
   sheet: SheetSnapshot,
   table: WrittenTable,
   column: WrittenTable["columns"][number],
@@ -217,7 +215,7 @@ function totals_of_cell(
     return VALUE_TOTALS;
   }
   if (value.kind === "error") return VALUE_TOTALS;
-  const saved = savedFormula(snapshot, sheet, value, context);
+  const saved = savedFormula(sheet, value, context);
   if (saved.kind !== "formula") return VALUE_TOTALS;
   const call = /^SUBTOTAL\((\d+),(.*)\)$/su.exec(saved.text);
   const listed =
@@ -245,7 +243,6 @@ function stored_totals(column: WrittenTable["columns"][number]): ColumnTotals {
 }
 
 export function tableXml(
-  snapshot: WorkbookSnapshot,
   table: WrittenTable,
   nativeId: number,
   sheet: SheetSnapshot,
@@ -306,14 +303,7 @@ export function tableXml(
   const values = new Map(lastRow.map((cell) => [cell.col, cell.source.value]));
   for (const [index, column] of table.columns.entries()) {
     const totals = table.totalsRow
-      ? totals_of_cell(
-          snapshot,
-          sheet,
-          table,
-          column,
-          values.get(table.range.start.col + index),
-          context,
-        )
+      ? totals_of_cell(sheet, table, column, values.get(table.range.start.col + index), context)
       : stored_totals(column);
     const name = ` name="${xstringAttribute(column.name)}"`;
     const query_field = queryTableFieldIds

@@ -143,16 +143,13 @@ export class HistoryCells {
   private scalar(addr: CellAddress): SetOperation {
     const cell = this.store.getCell(addr);
     const formula = this.store.getFormula(addr);
-    const ref_target = this.store.getRefTarget(addr);
     const owner = this.store.getSpillAnchor(addr);
     const is_spill_child = owner !== null && (owner.row !== addr.row || owner.col !== addr.col);
     const value: CellValue = formula
       ? { kind: "formula", src: formula }
-      : ref_target
-        ? { kind: "ref", target: ref_target }
-        : cell.error !== undefined && !is_spill_child
-          ? { kind: "error", error: cell.error }
-          : { kind: "literal", value: is_spill_child ? null : cell.resolved };
+      : cell.error !== undefined && !is_spill_child
+        ? { kind: "error", error: cell.error }
+        : { kind: "literal", value: is_spill_child ? null : cell.resolved };
     return { op: "set", addr, value, style: cell.style };
   }
 }
