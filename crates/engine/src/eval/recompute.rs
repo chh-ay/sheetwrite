@@ -356,12 +356,7 @@ impl CellStore {
             stored_ast
         };
 
-        let computed = self.evaluate_anchor(ast, anchor, &mut pass, settle);
-        let evaluated = if calculation.waits() {
-            Err(FormulaError::Loading)
-        } else {
-            computed
-        };
+        let evaluated = calculation.settle(self.evaluate_anchor(ast, anchor, &mut pass, settle));
         pass.results.visiting.remove(id);
         if let Some(enclosing) = enclosing_reads {
             let reads = finish_runtime_reads(enclosing);

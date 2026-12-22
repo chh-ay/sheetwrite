@@ -7,7 +7,7 @@ use std::cell::Cell;
 
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_with_entry, SheetData};
-use crate::types::{CellKey, FormulaError};
+use crate::types::{CellKey, FormulaError, FormulaResult};
 
 thread_local! {
     /// How often a calculation met something that is not loaded. A count
@@ -45,6 +45,15 @@ impl Calculation {
     #[inline]
     pub(super) fn waits(self) -> bool {
         MET.with(Cell::get) != self.met_before
+    }
+
+    /// A spilling formula's `result`, or `#GETTING_DATA` when it waits.
+    pub(super) fn settle<T>(self, result: FormulaResult<T>) -> FormulaResult<T> {
+        if self.waits() {
+            return Err(FormulaError::Loading);
+        }
+
+        result
     }
 }
 
