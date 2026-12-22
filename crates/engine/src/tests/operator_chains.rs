@@ -70,7 +70,7 @@ fn chains_of_full_length_calculate_and_move_as_in_excel() {
         assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
 
         // The references move with their cells, and the values stay.
-        assert!(store.add_rows(sheet, 0, 1));
+        assert!(store.add_rows(sheet, 0, 1).is_some());
         store.recompute(sheet);
         for (row, (formula, value)) in cases.iter().enumerate() {
             let moved = formula.replace("$A$3", "$A$4").replace("$A$1", "$A$2");
