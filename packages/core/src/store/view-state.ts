@@ -8,6 +8,13 @@ import type { SheetId } from "../types/coordinates.js";
 import type { RowGroup, Sheet, SortKey } from "../types/document.js";
 import type { ResourceOwnerBytes } from "../types/store.js";
 import {
+  keptAfterEdit,
+  keptWithRestored,
+  type RowEdit,
+  sortedAfterEdit,
+  sortedWithRestored,
+} from "./applied-rows.js";
+import {
   conditionCriterion,
   dynamicDateSpan,
   type FilterScope,
@@ -39,6 +46,10 @@ const ABSENT_VIEW_ROW = 0xffff_ffff;
 /** The sheet's filter scopes that filter a column, with `filters` as the worksheet's. */
 function active_scopes(meta: Sheet, filters: ReadonlyMap<number, ColumnFilter>): FilterScope[] {
   return filterScopes(meta, filters).filter((scope) => scope.filters.size > 0);
+}
+
+function filters_of(scopes: readonly FilterScope[]): AppliedView["filters"] {
+  return scopes.flatMap((scope) => [...scope.filters]);
 }
 
 type PackedRowIndexKind = "empty" | "sparse" | "dense";
@@ -83,11 +94,31 @@ const COMPARE_OP: Record<"gt" | "gte" | "lt" | "lte" | "eq" | "neq", number> = {
   neq: 5,
 };
 
+/**
+ * What the filters and the sort gave when they last ran. As in Excel, an edit
+ * doesn't run them again, so a row that no longer matches stays until the user
+ * applies the view again.
+ */
+interface AppliedView {
+  /** The rows that the filters keep, ascending; `null` without a filter. */
+  readonly kept: Uint32Array | null;
+
+  /** The kept rows in the order of the sort; `null` without one. */
+  readonly sorted: Uint32Array | null;
+
+  /** What gave these rows: each filtered column, of the sheet and its tables, and the sort. */
+  readonly filters: readonly (readonly [col: number, filter: ColumnFilter])[];
+  readonly sortKeys: readonly SortKey[];
+}
+
+const NOTHING_APPLIED: AppliedView = { kept: null, sorted: null, filters: [], sortKeys: [] };
+
 interface ViewState {
   sortKeys: SortKey[];
   filters: Map<number, ColumnFilter>;
   hiddenRows: Set<number>;
   groups: RowGroup[];
+  applied: AppliedView;
 }
 
 /** Owns the mutable view permutation and its query configuration. */
@@ -96,6 +127,12 @@ export class StoreViewState {
   private readonly row_index_by_sheet = new Map<SheetId, PackedRowIndex>();
   private readonly state_by_sheet = new Map<SheetId, ViewState>();
   private readonly engine_hidden_rows: EngineHiddenRows;
+
+  /**
+   * While an undo runs: each sheet whose rows it changed, with the rows that it
+   * brought back, ascending.
+   */
+  private rows_undone: Map<SheetId, Uint32Array> | null = null;
 
   constructor(
     private wasm: CellStore,
@@ -203,25 +240,32 @@ export class StoreViewState {
     return this.order_by_sheet.has(sheet);
   }
 
-  /** Refresh state after row/group/query metadata has been applied to the workbook. */
-  metadataChanged(sheet: SheetId): void {
+  /** The sheet has other filters or sort keys, or the same ones again to apply them again. */
+  filtersChanged(sheet: SheetId): void {
     const meta = this.sheets.sheetMeta(sheet);
     const state = this.ensure_state(sheet);
-
     state.sortKeys = meta.sortKeys?.map((key) => ({ ...key })) ?? [];
     state.filters = new Map(
       meta.filters?.map(([col, filter]) => [col, cloneColumnFilter(filter)]) ?? [],
     );
-    state.hiddenRows = new Set(meta.hiddenRows ?? []);
-    state.groups = meta.rowGroups?.map((group) => ({ ...group })) ?? [];
+    this.take_hidden_rows(state, meta);
 
-    this.recompute(sheet);
+    // The undo of a row edit also puts back the filters, which didn't change.
+    if (this.rows_undone?.has(sheet) && this.is_applied(state, meta)) this.show(sheet, state);
+    else this.apply(sheet, state);
+  }
+
+  /** Rows were hidden or shown by hand, or a row group changed. */
+  hiddenRowsChanged(sheet: SheetId): void {
+    const state = this.ensure_state(sheet);
+    this.take_hidden_rows(state, this.sheets.sheetMeta(sheet));
+    this.show(sheet, state);
   }
 
   /**
    * Build the view of a sheet that was loaded with saved hidden rows, row
    * groups, filters (its own or its tables') or sort keys, as
-   * {@link metadataChanged} does for a live edit. A sheet without them keeps
+   * {@link filtersChanged} does for a live edit. A sheet without them keeps
    * no view state.
    */
   sheetLoaded(sheet: SheetId): void {
@@ -232,61 +276,84 @@ export class StoreViewState {
       active_scopes(meta, new Map(meta.filters ?? [])).length > 0 ||
       (meta.sortKeys?.length ?? 0) > 0
     ) {
-      this.metadataChanged(sheet);
+      this.filtersChanged(sheet);
     }
   }
 
   /** Filters and sort keys read cell values, so cells loaded after the sheet change the view. */
   cellsLoaded(sheet: SheetId): void {
     const state = this.state_by_sheet.get(sheet);
-    if (
-      state &&
-      (state.sortKeys.length > 0 ||
-        active_scopes(this.sheets.sheetMeta(sheet), state.filters).length > 0)
-    ) {
-      this.recompute(sheet);
+    if (state && (state.applied.kept !== null || state.applied.sorted !== null)) {
+      this.apply(sheet, state);
     }
   }
 
   /**
-   * The row edit already moved the hidden rows and row groups in the
-   * workbook metadata; clear the sort and build the view again from that
-   * metadata. Column filters keep: they name columns, not rows, as an
-   * AutoFilter's do in Excel when rows are inserted or deleted.
+   * The row edit already moved the hidden rows, row groups and tables in the
+   * workbook. The rows shown stay where they are, and inserted rows show beside
+   * their neighbour.
    */
-  rowsChanged(sheet: SheetId): void {
+  rowsChanged(sheet: SheetId, edit: RowEdit): void {
     const state = this.state_by_sheet.get(sheet);
-    if (state) {
-      const meta = this.sheets.sheetMeta(sheet);
-      meta.sortKeys = [];
-      state.sortKeys = [];
-      state.hiddenRows = new Set(meta.hiddenRows ?? []);
-      state.groups = meta.rowGroups?.map((group) => ({ ...group })) ?? [];
+    if (state === undefined) {
+      this.engine_hidden_rows.viewChanged(sheet, null);
+      return;
     }
 
-    this.recompute(sheet);
+    this.take_hidden_rows(state, this.sheets.sheetMeta(sheet));
+    const { kept, sorted } = state.applied;
+    state.applied = {
+      ...state.applied,
+      kept: kept && keptAfterEdit(kept, edit),
+      sorted: sorted && sortedAfterEdit(sorted, edit),
+    };
+
+    const undone = this.rows_undone;
+    undone?.set(sheet, keptAfterEdit(undone.get(sheet) ?? EMPTY_U32, edit));
+
+    this.show_or_apply(sheet, state);
   }
 
-  /**
-   * Column shifts invalidate the sort but preserve row visibility. Column
-   * filters move with their columns; a removed column's filter goes.
-   */
+  /** With `undoes`, the operations up to {@link finishUndo} bring back rows instead of adding new ones. */
+  startTransaction(undoes: boolean): void {
+    this.rows_undone = undoes ? new Map() : null;
+  }
+
+  /** The filters and the sort decide on the rows that the undo brought back; the others stay. */
+  finishUndo(): void {
+    const undone = this.rows_undone;
+    this.rows_undone = null;
+    if (undone === null) return;
+
+    for (const [sheet, rows] of undone) {
+      const state = this.state_by_sheet.get(sheet);
+      if (state && rows.length > 0) this.apply_to_restored(sheet, state, rows);
+    }
+  }
+
+  /** Filters and sort keys go with their columns; those of a removed column go. */
   columnsChanged(sheet: SheetId, remap: (col: number) => number | null): void {
     const state = this.state_by_sheet.get(sheet);
-    if (state) {
-      const meta = this.sheets.sheetMeta(sheet);
-      const filters: Array<[number, ColumnFilter]> = [];
-      for (const [col, filter] of meta.filters ?? []) {
-        const moved = remap(col);
-        if (moved !== null) filters.push([moved, filter]);
-      }
-      meta.sortKeys = [];
-      meta.filters = filters;
-      state.sortKeys = [];
-      state.filters = new Map(filters);
+    if (state === undefined) return;
+
+    const meta = this.sheets.sheetMeta(sheet);
+    const filters: Array<[number, ColumnFilter]> = [];
+    for (const [col, filter] of meta.filters ?? []) {
+      const moved = remap(col);
+      if (moved !== null) filters.push([moved, filter]);
     }
 
-    this.recompute(sheet);
+    const sort_keys = state.sortKeys.flatMap((key) => {
+      const moved = remap(key.col);
+      return moved === null ? [] : [{ ...key, col: moved }];
+    });
+
+    meta.filters = filters;
+    state.filters = new Map(filters);
+    meta.sortKeys = sort_keys;
+    state.sortKeys = sort_keys.map((key) => ({ ...key }));
+
+    this.show_or_apply(sheet, state);
   }
 
   removeSheet(sheet: SheetId): void {
@@ -300,9 +367,16 @@ export class StoreViewState {
     let order_bytes = 0;
     let order_entries = 0;
 
-    for (const order of this.order_by_sheet.values()) {
-      order_bytes += order.byteLength;
-      order_entries += order.length;
+    // The shown rows can be the kept or the sorted ones themselves.
+    const row_lists = new Set(this.order_by_sheet.values());
+    for (const { applied } of this.state_by_sheet.values()) {
+      if (applied.kept) row_lists.add(applied.kept);
+      if (applied.sorted) row_lists.add(applied.sorted);
+    }
+
+    for (const rows of row_lists) {
+      order_bytes += rows.byteLength;
+      order_entries += rows.length;
     }
 
     let inverse_bytes = 0;
@@ -402,70 +476,130 @@ export class StoreViewState {
     return this.run_filters(this.sheets.handleOf(sheet), filters);
   }
 
-  private recompute(sheet: SheetId): void {
-    const state = this.state_by_sheet.get(sheet);
-    const hidden = state ? this.hidden_row_set(state) : null;
+  private take_hidden_rows(state: ViewState, meta: Sheet): void {
+    state.hiddenRows = new Set(meta.hiddenRows ?? []);
+    state.groups = meta.rowGroups?.map((group) => ({ ...group })) ?? [];
+  }
+
+  /** After an edit: a filter that went with its column or table hides no rows any more. */
+  private show_or_apply(sheet: SheetId, state: ViewState): void {
+    const scopes = active_scopes(this.sheets.sheetMeta(sheet), state.filters);
+    const lost_filter = filters_of(scopes).length !== state.applied.filters.length;
+    const lost_sort = state.sortKeys.length !== state.applied.sortKeys.length;
+    if (lost_filter || lost_sort) this.apply(sheet, state);
+    else this.show(sheet, state);
+  }
+
+  /** Whether the sheet still has the filters and the sort that gave the rows shown. */
+  private is_applied({ filters, sortKeys, applied }: ViewState, meta: Sheet): boolean {
+    const now = [filters_of(active_scopes(meta, filters)), sortKeys];
+    return JSON.stringify(now) === JSON.stringify([applied.filters, applied.sortKeys]);
+  }
+
+  private apply(sheet: SheetId, state: ViewState): void {
+    state.applied = this.run_view(sheet, state);
+    this.show(sheet, state);
+  }
+
+  /** Applies the view to the `restored` rows only; the others stay where they are. */
+  private apply_to_restored(sheet: SheetId, state: ViewState, restored: Uint32Array): void {
+    const { kept, sorted } = state.applied;
+    if (kept === null && sorted === null) return;
+
+    const fresh = this.run_view(sheet, state);
+    const { rowCount: row_count } = this.sheets.sheetMeta(sheet);
+    state.applied = {
+      ...fresh,
+      kept: kept && fresh.kept && keptWithRestored(kept, fresh.kept, restored, row_count),
+      sorted:
+        sorted && fresh.sorted && sortedWithRestored(sorted, fresh.sorted, restored, row_count),
+    };
+
+    this.show(sheet, state);
+  }
+
+  /** Runs the filters and the sort on the cells as they are now. */
+  private run_view(sheet: SheetId, state: ViewState): AppliedView {
     const meta = this.sheets.sheetMeta(sheet);
-    const row_count = meta.rowCount;
-    const scopes = state ? active_scopes(meta, state.filters) : [];
+    const scopes = active_scopes(meta, state.filters);
+    if (state.sortKeys.length === 0 && scopes.length === 0) return NOTHING_APPLIED;
 
-    if (state === undefined || (state.sortKeys.length === 0 && scopes.length === 0 && !hidden)) {
-      this.engine_hidden_rows.viewChanged(sheet, null);
-      this.drop_order(sheet);
-      return;
-    }
+    const kept = this.kept_rows(sheet, scopes, meta.rowCount);
+    return {
+      kept,
+      sorted: state.sortKeys.length > 0 ? this.sorted_rows(sheet, state.sortKeys, kept) : null,
+      filters: filters_of(scopes),
+      sortKeys: state.sortKeys,
+    };
+  }
 
-    const has_sort = state.sortKeys.length > 0;
+  private kept_rows(
+    sheet: SheetId,
+    scopes: readonly FilterScope[],
+    row_count: number,
+  ): Uint32Array | null {
     const handle = this.sheets.handleOf(sheet);
-    let survivors: Uint32Array | null = null;
     const [only] = scopes;
-    if (scopes.length === 1 && only) {
-      survivors = keepOutsideAutoFilter(
+    if (only === undefined) return null;
+    if (scopes.length === 1) {
+      return keepOutsideAutoFilter(
         this.run_filters(handle, only.filters),
         only.autoFilter,
         row_count,
       );
-    } else if (scopes.length > 1) {
-      const kept = scopes.map((scope) => ({
-        kept: this.run_filters(handle, scope.filters),
-        autoFilter: scope.autoFilter,
-      }));
-      survivors = keepOutsideScopes(kept, row_count);
-    }
-    this.engine_hidden_rows.viewChanged(sheet, survivors);
-
-    if (hidden) {
-      if (survivors) {
-        survivors = survivors.filter((row) => !hidden.has(row));
-      } else {
-        const kept: number[] = [];
-        for (let row = 0; row < row_count; row++) if (!hidden.has(row)) kept.push(row);
-        survivors = Uint32Array.from(kept);
-      }
     }
 
-    if (survivors && survivors.length === 0) {
-      this.set_order(sheet, EMPTY_U32);
-      return;
-    }
+    const kept = scopes.map((scope) => ({
+      kept: this.run_filters(handle, scope.filters),
+      autoFilter: scope.autoFilter,
+    }));
+    return keepOutsideScopes(kept, row_count);
+  }
 
-    if (!has_sort) {
-      this.set_order(sheet, survivors ?? EMPTY_U32);
-      return;
-    }
+  private sorted_rows(
+    sheet: SheetId,
+    keys: readonly SortKey[],
+    kept: Uint32Array | null,
+  ): Uint32Array {
+    // To the engine, no rows mean all of them.
+    if (kept?.length === 0) return EMPTY_U32;
 
-    const { cols, ascending, list_lengths, list_entries } = sortKeyArguments(state.sortKeys);
-    this.set_order(
-      sheet,
-      this.wasm.sortRowsMulti(
-        handle,
-        cols,
-        ascending,
-        survivors ?? EMPTY_U32,
-        list_lengths,
-        list_entries,
-      ),
+    const { cols, ascending, list_lengths, list_entries } = sortKeyArguments(keys);
+    return this.wasm.sortRowsMulti(
+      this.sheets.handleOf(sheet),
+      cols,
+      ascending,
+      kept ?? EMPTY_U32,
+      list_lengths,
+      list_entries,
     );
+  }
+
+  /** Shows the applied rows without those hidden by hand or by a row group. */
+  private show(sheet: SheetId, state: ViewState): void {
+    const { kept, sorted } = state.applied;
+    this.engine_hidden_rows.viewChanged(sheet, kept);
+
+    const rows = sorted ?? kept;
+    const hidden = this.hidden_row_set(state);
+    if (hidden === null) {
+      if (rows === null) this.drop_order(sheet);
+      else this.set_order(sheet, rows);
+      return;
+    }
+
+    if (rows !== null) {
+      this.set_order(
+        sheet,
+        rows.filter((row) => !hidden.has(row)),
+      );
+      return;
+    }
+
+    const shown: number[] = [];
+    const { rowCount: row_count } = this.sheets.sheetMeta(sheet);
+    for (let row = 0; row < row_count; row++) if (!hidden.has(row)) shown.push(row);
+    this.set_order(sheet, Uint32Array.from(shown));
   }
 
   private run_filters(handle: number, filters: ReadonlyMap<number, ColumnFilter>): Uint32Array {
@@ -602,6 +736,7 @@ export class StoreViewState {
         ),
         hiddenRows: new Set(meta.hiddenRows ?? []),
         groups: meta.rowGroups?.map((group) => ({ ...group })) ?? [],
+        applied: NOTHING_APPLIED,
       };
       this.state_by_sheet.set(sheet, state);
     }

@@ -3556,6 +3556,7 @@ export class StoreDataEngine {
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
+      undoes = false,
       replayPivotSources = false,
       beforeApply,
       afterApply,
@@ -3564,6 +3565,8 @@ export class StoreDataEngine {
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
+      /** The patches undo an edit, so rows they insert are ones that were there before. */
+      undoes?: boolean;
       replayPivotSources?: boolean;
       /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
       beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
@@ -3585,6 +3588,7 @@ export class StoreDataEngine {
 
     if (remoteLoad) this.wasm.beginRemoteLoad();
     try {
+      this.view.startTransaction(undoes);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
       // Consecutive `set` operations make one engine write. A run the engine
       // refuses, which writes nothing, falls back to a write per operation.
@@ -3674,13 +3678,6 @@ export class StoreDataEngine {
       this.flush_pivots();
       this.range_mutation_stats.documentOperations += applied_patches.length;
       this.range_mutation_stats.jsPatchObjects += applied_patches.length;
-
-      return {
-        appliedPatches: applied_patches,
-        changes,
-        storageRevision: storage_revision,
-        ...(refused ? { refused } : {}),
-      };
     } finally {
       // Most transactions queue no hidden rows, so the flush and its nested
       // try run only when one did. Run on every edit, they make
@@ -3689,6 +3686,25 @@ export class StoreDataEngine {
       if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
       else this.commit_engine_sources();
     }
+
+    if (undoes) this.finish_undo();
+
+    return {
+      appliedPatches: applied_patches,
+      changes,
+      storageRevision: storage_revision,
+      ...(refused ? { refused } : {}),
+    };
+  }
+
+  /** Filters and sorts the rows an undo brought back, now that their formulas are calculated. */
+  private finish_undo(): void {
+    this.view.finishUndo();
+    if (!this.view.hasQueuedHiddenRows()) return;
+
+    this.flush_hidden_rows_and_commit();
+    // The engine reports only this second calculation, so charts read all their cells again.
+    this.recalculated_rect_count = -1;
   }
 
   /** Send the queued hidden rows a formula may read, then close the mutation, even when the engine rejects the runs. */
@@ -3960,14 +3976,16 @@ export class StoreDataEngine {
           : this.edited_lines(this.wasm.addRows(handle, patch.at, patch.count));
         if (!applied) return false;
         meta.rowCount += patch.count;
+        const rows_edit = { kind: "insert", at: patch.at, count: patch.count } as const;
         if (patch.atEnd) {
-          this.view.rowsChanged(patch.sheet);
+          this.view.rowsChanged(patch.sheet, rows_edit);
           return true;
         }
         this.rebase_sheet_axis(patch.sheet, "row", insertRemap(patch.at, patch.count), {
           at: patch.at,
           delta: patch.count,
         });
+        this.view.rowsChanged(patch.sheet, rows_edit);
 
         this.rebase_charts({
           kind: "insert",
@@ -4004,6 +4022,11 @@ export class StoreDataEngine {
         this.rebase_sheet_axis(patch.sheet, "row", deleteRemap(patch.at, patch.count), {
           at: patch.at,
           delta: patch.atEnd ? 0 : -patch.count,
+        });
+        this.view.rowsChanged(patch.sheet, {
+          kind: "remove",
+          at: patch.at,
+          count: patch.count,
         });
         this.rebase_charts({
           kind: "delete",
@@ -4152,7 +4175,7 @@ export class StoreDataEngine {
 
         if (patch.meta?.hidden) sheet.hiddenRows.add(patch.row);
         else sheet.hiddenRows.delete(patch.row);
-        this.view.metadataChanged(patch.sheet);
+        this.view.hiddenRowsChanged(patch.sheet);
         return true;
       }
 
@@ -4180,8 +4203,6 @@ export class StoreDataEngine {
         const links = upsertById(sheet.hyperlinks ?? [], hyperlink, MAX_HYPERLINKS_PER_SHEET);
         if (!links) return false;
         sheet.hyperlinks = links;
-
-        this.view.metadataChanged(patch.sheet);
         return true;
       }
 
@@ -4190,7 +4211,6 @@ export class StoreDataEngine {
         const links = sheet.hyperlinks ?? [];
         if (!links.some((hyperlink) => hyperlink.id === patch.id)) return false;
         sheet.hyperlinks = links.filter((hyperlink) => hyperlink.id !== patch.id);
-        this.view.metadataChanged(patch.sheet);
         return true;
       }
 
@@ -4273,7 +4293,6 @@ export class StoreDataEngine {
           pictures.splice(Math.min(patch.index, pictures.length), 0, picture);
         }
         sheet.pictures = pictures;
-        this.view.metadataChanged(patch.sheet);
         return true;
       }
 
@@ -4281,7 +4300,6 @@ export class StoreDataEngine {
         const sheet = this.sheets.find(patch.sheet);
         if (!sheet?.pictures?.some((picture) => picture.id === patch.id)) return false;
         sheet.pictures = sheet.pictures.filter((picture) => picture.id !== patch.id);
-        this.view.metadataChanged(patch.sheet);
         return true;
       }
 
@@ -4490,7 +4508,7 @@ export class StoreDataEngine {
         dropInactiveTableFilters(table);
         if (!this.sync_table(table)) return false;
         sheet.tables = [...(sheet.tables ?? []), table];
-        if (tableHidesRows(table)) this.view.metadataChanged(sheet.id);
+        if (tableHidesRows(table)) this.view.filtersChanged(sheet.id);
         return true;
       }
 
@@ -4541,7 +4559,7 @@ export class StoreDataEngine {
         const next_tables = [...tables];
         next_tables[index] = next;
         sheet.tables = next_tables;
-        if (tableHidesRows(current) || tableHidesRows(next)) this.view.metadataChanged(sheet.id);
+        if (tableHidesRows(current) || tableHidesRows(next)) this.view.filtersChanged(sheet.id);
 
         const renames: [string, string, string][] = [[current.name, "", next.name]];
         for (const column of next.columns) {
@@ -4562,7 +4580,7 @@ export class StoreDataEngine {
         if (!sheet || !tables || index < 0 || !this.wasm.removeTable(patch.tableId)) return false;
         const removed = tables[index];
         sheet.tables = [...tables.slice(0, index), ...tables.slice(index + 1)];
-        if (removed && tableHidesRows(removed)) this.view.metadataChanged(sheet.id);
+        if (removed && tableHidesRows(removed)) this.view.filtersChanged(sheet.id);
         return true;
       }
 
@@ -4657,7 +4675,7 @@ export class StoreDataEngine {
 
         if (patch.patch.rowGroups !== undefined) {
           sheet.rowGroups = patch.patch.rowGroups.map((group) => ({ ...group }));
-          this.view.metadataChanged(patch.sheet);
+          this.view.hiddenRowsChanged(patch.sheet);
         }
 
         const { autoFilter: auto_filter } = patch.patch;
@@ -4680,7 +4698,7 @@ export class StoreDataEngine {
           if (auto_filter === null) delete sheet.autoFilter;
           else if (auto_filter !== undefined) sheet.autoFilter = cloneJsonValue(auto_filter);
 
-          this.view.metadataChanged(patch.sheet);
+          this.view.filtersChanged(patch.sheet);
         }
 
         return true;
@@ -4973,7 +4991,7 @@ export class StoreDataEngine {
     if (sheet.autoFilter) {
       sheet.autoFilter = { range: rebaseMovedRange(sheet.autoFilter.range, axis, patch) };
     }
-    if (axis === "row") this.view.rowsChanged(patch.sheet);
+    if (axis === "row") this.view.rowsChanged(patch.sheet, { kind: "move", remap: move_at });
     else this.view.columnsChanged(patch.sheet, move_at);
     if (before_cells && changes) this.push_permuted_changes(span, before_cells, changes);
     return restored;
@@ -5692,8 +5710,7 @@ export class StoreDataEngine {
     rebaseSheetAutoFilter(meta, axis, remap);
     this.window_reader.conditionalRulesChanged(sheet);
 
-    if (axis === "row") this.view.rowsChanged(sheet);
-    else this.view.columnsChanged(sheet, remap);
+    if (axis === "column") this.view.columnsChanged(sheet, remap);
   }
 
   /**

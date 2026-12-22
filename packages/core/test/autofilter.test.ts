@@ -186,6 +186,105 @@ describe("AutoFilter", () => {
     expect(shown(store)).not.toContain("banana");
   });
 
+  it("keeps the shown rows through row edits and their undo, as Excel does", () => {
+    const { grid, store } = mount();
+    grid.setAutoFilter(RANGE);
+    grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 5 });
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "s1", row: 4, col: 1 }, value: { kind: "literal", value: 1 } },
+      ],
+    });
+
+    // Banana no longer matches, but only Reapply may hide it. A new row shows.
+    grid.insertRows(4);
+    const with_new_row = ["Title", "Item", "Apricot", null, "banana", "grape", "Total"];
+    expect(shown(store)).toEqual(with_new_row);
+
+    // Of apple and Apricot, undo brings back only the one that was shown.
+    grid.removeRows(2, 2);
+    expect(shown(store)).toEqual(["Title", "Item", null, "banana", "grape", "Total"]);
+    grid.undo();
+    expect(shown(store)).toEqual(with_new_row);
+
+    store.hideRows("s1", [3]);
+    expect(shown(store)).toEqual(["Title", "Item", null, "banana", "grape", "Total"]);
+    store.showRows("s1", [3]);
+    expect(shown(store)).toEqual(with_new_row);
+
+    // Rows that a sheet grows by at its end go through a path of their own.
+    grid.applyTransaction({
+      patches: [{ op: "addRows", sheet: "s1", at: 9, count: 2, atEnd: true }],
+    });
+    expect(shown(store)).toEqual([...with_new_row, null, null]);
+    grid.undo();
+    expect(shown(store)).toEqual(with_new_row);
+
+    grid.reapplyFilter();
+    expect(shown(store)).toEqual(["Title", "Item", "Apricot", "grape", "Total"]);
+  });
+
+  it("keeps the order of a sorted view through row edits and their undo", () => {
+    const { grid, store } = mount(
+      snapshot([
+        ["one", 1],
+        ["four", 4],
+        ["three", 3],
+        ["two", 2],
+      ]),
+    );
+    grid.setViewSort([{ col: 1, ascending: false }]);
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: { sheet: "s1", row: 2, col: 1 }, value: { kind: "literal", value: 9 } },
+      ],
+    });
+    expect(shown(store)).toEqual(["four", "three", "two", "one"]);
+
+    // A new row shows directly above the one it was inserted before.
+    grid.insertRows(3);
+    expect(shown(store)).toEqual(["four", "three", null, "two", "one"]);
+
+    grid.removeRows(0);
+    expect(shown(store)).toEqual(["four", "three", null, "two"]);
+    grid.undo();
+    expect(shown(store)).toEqual(["four", "three", null, "two", "one"]);
+
+    // The same keys again sort by the values as they are now.
+    grid.setViewSort([{ col: 1, ascending: false }]);
+    expect(shown(store)).toEqual(["three", "four", "two", "one", null]);
+  });
+
+  it("sorts and filters a restored row by what its formula gives", () => {
+    const { grid, store } = mount(
+      snapshot([
+        ["two and a half", null],
+        ["four", 4],
+        ["three", 3],
+        ["two", 2],
+      ]),
+    );
+    grid.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "s1", row: 0, col: 1 },
+          value: { kind: "formula", src: "=B2-1.5" },
+        },
+      ],
+    });
+    grid.setViewSort([{ col: 1, ascending: false }]);
+    grid.removeRows(0);
+    grid.undo();
+    expect(shown(store)).toEqual(["four", "three", "two and a half", "two"]);
+
+    grid.setViewSort([]);
+    grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 2.2 });
+    grid.removeRows(0);
+    grid.undo();
+    expect(shown(store)).toEqual(["two and a half", "four", "three"]);
+  });
+
   it("moves with inserted rows and columns, and goes with its header row", () => {
     const { grid } = mount();
     grid.setAutoFilter(RANGE);
