@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use super::expr::{Expr, Junction, Kind};
+use super::syntax::{Expr, Junction, Kind};
 use crate::convert::f64_from_u64;
 use crate::plan::{CompareOp, MAX_PREDICATE_DEPTH};
 

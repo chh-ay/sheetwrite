@@ -5,14 +5,14 @@
 //! supported forms back to saved queries. Imported M is data: nothing in it
 //! is evaluated, and no source is fetched while it is read.
 
-mod emit;
-mod expr;
 mod import;
+mod literal_text;
 mod parse;
-mod text;
+mod section_text;
+mod syntax;
 
-pub use emit::{emit_section, Section};
 pub use import::{import_section, SectionImport, Unsupported};
+pub use section_text::{emit_section, Section};
 
 use crate::plan::{ColumnSpec, Diagnostic, JoinKind, Limits, Plan};
 use crate::plan_wire::{definition, Cursor, PlanWire, PlanWriter, NO_COLUMN};

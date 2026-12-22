@@ -2,7 +2,7 @@
 //! without rows, so an imported plan is one it accepts. The columns of a plan step never depend
 //! on the rows.
 
-use super::forms::{
+use super::arguments::{
     column_pairs, conversions, identifier, is_number, name_or_names, names, pairs, text,
     type_mapping, Conversion,
 };
@@ -11,13 +11,13 @@ use super::{
 };
 use crate::column::{Batch, Column};
 use crate::execute::apply_step;
-use crate::m::expr::{Expr, Junction, Kind};
-use crate::m::{join_form, JoinForm, LEFT_ROW, MATCHES, RIGHT_ROW};
 use crate::name_key::NameIndex;
 use crate::plan::{
     Aggregate, AggregateOp, ColumnType, CompareOp, ErrorPolicy, JoinKind, Limits, Literal,
     OutputColumn, Plan, Predicate, Step,
 };
+use crate::power_query::syntax::{Expr, Junction, Kind};
+use crate::power_query::{join_form, JoinForm, LEFT_ROW, MATCHES, RIGHT_ROW};
 
 const JOIN_KINDS: [JoinKind; 8] = [
     JoinKind::Inner,

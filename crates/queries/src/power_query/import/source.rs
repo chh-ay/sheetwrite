@@ -1,9 +1,9 @@
-use super::forms::{conversions, identifier, name_or_names, names, text, Conversion};
+use super::arguments::{conversions, identifier, name_or_names, names, text, Conversion};
 use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
-use crate::m::expr::{Expr, Kind};
-use crate::m::{MSourceKind, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE};
 use crate::name_key::NameIndex;
 use crate::plan::ColumnType;
+use crate::power_query::syntax::{Expr, Kind};
+use crate::power_query::{MSourceKind, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE};
 
 const DEFAULT_DELIMITER: u8 = b',';
 

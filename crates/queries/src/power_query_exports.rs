@@ -5,9 +5,9 @@ use std::mem;
 use wasm_bindgen::prelude::*;
 
 use crate::buffers::saturating_u32;
-use crate::m::{decode_queries, emit_section, encode_queries, import_section, Loss};
 use crate::plan::{Diagnostic, Limits};
 use crate::plan_wire::{PlanWire, PlanWriter};
+use crate::power_query::{decode_queries, emit_section, encode_queries, import_section, Loss};
 use crate::transport::error;
 
 /// Section documents above this size are rejected before lexing.

@@ -15,15 +15,11 @@ mod group;
 mod join;
 mod json;
 mod keys;
-#[expect(
-    clippy::min_ident_chars,
-    reason = "Power Query's formula language is called M; the module carries its name"
-)]
-mod m;
 mod mixed;
 mod name_key;
 mod plan;
 mod plan_wire;
+mod power_query;
 mod power_query_exports;
 mod predicate;
 mod source;
@@ -34,13 +30,13 @@ mod wire;
 
 pub use column::{Batch, Column, Value};
 pub use execute::execute;
-pub use m::{
-    decode_queries, emit_section, import_section, Loss, MQuery, MSource, MSourceKind, Section,
-    SectionImport, Unsupported,
-};
 pub use plan::{
     Aggregate, AggregateOp, ColumnSpec, ColumnType, CompareOp, Diagnostic, ErrorPolicy, JoinKind,
     Limits, Literal, OutputColumn, Plan, Predicate, SourceSpec, Step,
 };
 pub use plan_wire::{decode_plan, PlanWire};
+pub use power_query::{
+    decode_queries, emit_section, import_section, Loss, MQuery, MSource, MSourceKind, Section,
+    SectionImport, Unsupported,
+};
 pub use source::parse_source;

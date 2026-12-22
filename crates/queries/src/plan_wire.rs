@@ -12,8 +12,8 @@ use crate::plan::{
 };
 use crate::wire::{decode_strings, decode_type};
 
-mod writer;
-pub(crate) use writer::PlanWriter;
+mod encoded_plan;
+pub(crate) use encoded_plan::PlanWriter;
 
 /// Code and literal lanes above this length are rejected before decoding; saved plans and
 /// query lists are small.

@@ -8,7 +8,7 @@
 //! then by added row-index columns, and groups sort by their keys, which gives
 //! the engine's order.
 
-use super::text::{field, identifier, member_name, text};
+use super::literal_text::{field, identifier, member_name, text};
 use super::{
     dependency_order, join_form, JoinForm, Loss, MQuery, MSourceKind, CULTURE, HOST_SOURCE_MESSAGE,
     HOST_SOURCE_REASON, LEFT_ROW, MATCHES, RIGHT_ROW, UTF8_CODE_PAGE,

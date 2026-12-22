@@ -1,8 +1,8 @@
 use super::{refuse, Outcome};
-use crate::m::expr::{Expr, Kind};
-use crate::m::CULTURE;
 use crate::name_key::NameIndex;
 use crate::plan::ColumnType;
+use crate::power_query::syntax::{Expr, Kind};
+use crate::power_query::CULTURE;
 
 type ExprPair<'a> = (&'a Expr, &'a Expr);
 type ColumnPair<'a> = (&'a str, &'a Expr);

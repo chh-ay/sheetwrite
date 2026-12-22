@@ -4,7 +4,7 @@
 //! common shapes of the same M functions (function reference:
 //! <https://learn.microsoft.com/powerquery-m/power-query-m-function-reference>).
 
-mod forms;
+mod arguments;
 mod source;
 mod steps;
 #[cfg(test)]
@@ -13,13 +13,13 @@ mod tests;
 use std::cell::Cell;
 use std::ops::Range;
 
-use super::expr::Kind;
 use super::parse::{parse_section, Member};
+use super::syntax::Kind;
 use super::{dependency_order, Loss, MQuery, MSource};
 use crate::column::{Batch, Column};
 use crate::name_key::NameIndex;
 use crate::plan::{ColumnSpec, Limits};
-use forms::{column_pairs, identifier};
+use arguments::{column_pairs, identifier};
 use source::{typed_source, DeclaredColumn, TypedSource};
 use steps::Builder;
 
