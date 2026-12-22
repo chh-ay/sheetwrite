@@ -19,7 +19,7 @@ import type {
   SheetSnapshot,
 } from "../../packages/core/src/types.js";
 import { cellName, numberFact, textFact } from "./observe.js";
-import type { CellInput, Facts, Rect, Step, StepOp } from "./types.js";
+import type { CellInput, Facts, Rect, Step } from "./types.js";
 
 /** Cells of a sheet read after each step; generated sheets are smaller. */
 const ROWS_READ = 80;
@@ -274,9 +274,15 @@ export class CoreDriver {
       case "pivots":
         return this.set_pivots(sheet_id(step.sheet), step.pivots);
       case "iterate": {
-        const { enabled: iterate, iterations: maxIterations, change: maxChange } = step;
-        return [{ op: "setCalculation", calculation: { iterate, maxIterations, maxChange } }];
+        const { enabled: iterate, iterations: max_iterations, change: max_change } = step;
+        return [
+          {
+            op: "setCalculation",
+            calculation: { iterate, maxIterations: max_iterations, maxChange: max_change },
+          },
+        ];
       }
+      // Core has no single operation for the other steps; a case goes on without them.
       default:
         return undefined;
     }
@@ -341,22 +347,3 @@ export class CoreDriver {
     ];
   }
 }
-
-/** Steps core has no single operation for; a case goes on without them. */
-export const STEPS_LEFT_OUT: readonly StepOp[] = [
-  "limits",
-  "fill",
-  "rules",
-  "restoreSheet",
-  "orderSheets",
-  "model",
-  "links",
-  "hide",
-  "blockers",
-  "tick",
-  "acknowledge",
-  "transfer",
-  "query",
-  "preview",
-  "text",
-];
