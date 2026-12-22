@@ -157,6 +157,10 @@ impl<'a, W: Write> SheetWriter<'a, W> {
             Some(
                 WrittenFormula::Array { area, text } | WrittenFormula::Spilling { area, text },
             ) => {
+                if self.meets_table(area) {
+                    return Err(SheetFault::FilledTable);
+                }
+
                 self.filled_areas.push(area);
                 !text.is_empty() && fills_from(area, cell.at)
             }
@@ -169,6 +173,12 @@ impl<'a, W: Write> SheetWriter<'a, W> {
             Some(WrittenFormula::Xml(_)) => false,
         };
         is_complete.then_some(()).ok_or(SheetFault::Formula)
+    }
+
+    /// Whether a formula would fill several cells of which one is in a table.
+    fn meets_table(&self, filled: Area) -> bool {
+        let mut tables = self.tables.iter();
+        filled.first() != filled.last() && tables.any(|table| table.area().intersects(filled))
     }
 
     #[cold]

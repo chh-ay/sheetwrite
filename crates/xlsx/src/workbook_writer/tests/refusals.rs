@@ -2,9 +2,9 @@
 
 use std::io::Write;
 
-use sheetwrite_base::CellError;
+use sheetwrite_base::{Area, CellError};
 
-use super::{cell, column, formula, write, write_sheet, PLAIN_SHEET};
+use super::{cell, column, formula, write, write_sheet, write_with_tables, PLAIN_SHEET};
 use crate::address::parse_area;
 use crate::{
     DefinedName, LinkedName, LinkedWorkbook, NewSheet, NewWorkbook, Table, Visibility, WrittenCell,
@@ -279,6 +279,41 @@ fn a_long_text_opens_again_and_a_longer_one_is_refused() {
             .to_string();
         assert!(
             message.ends_with("Excel's limit (the cell Data!A1)."),
+            "{message}"
+        );
+    }
+}
+
+/// Excel refuses the whole workbook for one such formula. One cell is allowed.
+#[test]
+fn a_formula_that_fills_cells_of_a_table_is_refused() {
+    let area = |text: &str| parse_area(text.as_bytes()).unwrap();
+    let filling = |filled: Area| {
+        let formula = Some(WrittenFormula::Spilling {
+            area: filled,
+            text: "_xlfn.SEQUENCE(1,2)",
+        });
+        WrittenCell {
+            formula,
+            ..WrittenCell::new(filled.first(), WrittenValue::Number(1.0))
+        }
+    };
+    let without_header = Table {
+        has_header_row: false,
+        ..table("T", "B2:C4")
+    };
+    let write_filled = |place| {
+        let tables = std::slice::from_ref(&without_header);
+        write_with_tables(tables, &PLAIN_SHEET, &[filling(area(place))])
+    };
+
+    for allowed in ["B2", "D2:E2", "B5:C5", "A1:F1"] {
+        assert!(write_filled(allowed).is_ok(), "{allowed}");
+    }
+    for refused in ["B2:C2", "C3:D3", "A4:B4", "B1:B2"] {
+        let message = write_filled(refused).unwrap_err().to_string();
+        assert!(
+            message.contains("fills several cells of a table"),
             "{message}"
         );
     }

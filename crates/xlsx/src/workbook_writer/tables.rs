@@ -3,7 +3,7 @@
 
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::Row;
+use sheetwrite_base::{Area, Row};
 
 use super::root;
 use crate::error::{Error, Result, SheetFault};
@@ -38,6 +38,10 @@ impl NewTable {
             table: own,
             written_header_count: 0,
         }
+    }
+
+    pub(super) const fn area(&self) -> Area {
+        self.table.area
     }
 
     pub(super) fn special_row(&self, row: Row) -> Option<TableRow> {
