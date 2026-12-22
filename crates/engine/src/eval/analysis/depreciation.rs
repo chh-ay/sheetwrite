@@ -147,22 +147,25 @@ impl Asset {
         total
     }
 
-    /// Declining balance until straight line over the periods left gives
-    /// more, which it then does to the end of the life. The value left is
-    /// carried from period to period and the straight-line periods are one
-    /// product, which gives Excel's bits (verified in Excel 16.0.20625).
+    /// Declining balance until straight line over the rest of the life gives
+    /// more. A start inside a period moves every period: from 2.9 they are
+    /// 0 to 0.9, 0.9 to 1.9, and so on.
     fn switching_between(&self, start: f64, end: f64) -> f64 {
         let rate = self.declining_rate();
+        let shift = start.fract();
         let mut value = self.cost;
         let mut total = 0.0;
+        let mut elapsed = 0.0;
 
-        for step in 0..whole_steps(1.0, end.ceil()) {
-            let elapsed = step as f64;
+        for step in 0..whole_steps(0.0, end.ceil()) {
+            if elapsed >= end {
+                break;
+            }
             let left = value - self.salvage;
             let declining = (value * rate).min(left);
             let straight_line = left / (self.life - elapsed);
 
-            if straight_line > declining {
+            if declining < left && straight_line > declining {
                 return total + straight_line * (end - start.max(elapsed));
             }
             if declining <= 0.0 {
@@ -172,34 +175,37 @@ impl Asset {
                 return total + self.long_switching(value, elapsed, start, end);
             }
 
-            if elapsed + 1.0 > start {
-                total += declining * period_share(elapsed, start, end);
+            if elapsed >= start {
+                total += declining * (end - elapsed).min(1.0);
             }
-            value -= declining;
+            if step == 0 && shift > 0.0 {
+                value -= declining * shift;
+                elapsed = shift;
+            } else {
+                value -= declining;
+                elapsed += 1.0;
+            }
         }
 
         total
     }
 
-    /// [`Self::switching_between`] from `elapsed` periods on, where the asset
-    /// is worth `value` and still declines: the value at each end of the
-    /// request, from one power each.
+    /// [`Self::switching_between`] past [`SINGLE_PERIODS`], from an asset
+    /// worth `value` after `elapsed` periods.
     #[expect(
         clippy::while_float,
         reason = "a bisection: every step moves one end to a whole number between them, so it ends"
     )]
     fn long_switching(&self, value: f64, elapsed: f64, start: f64, end: f64) -> f64 {
-        let rate = self.declining_rate();
-        let declined =
-            |after: f64| (value * ((after - elapsed) * (-rate).ln_1p()).exp()).max(self.salvage);
-        let switches = |after: f64| {
-            let left = declined(after) - self.salvage;
-            left / (self.life - after) > declined(after) * rate || left <= 0.0
+        let log_kept = (-self.declining_rate()).ln_1p();
+        let life = self.life - elapsed;
+        let declined = |periods: f64| (value * (periods * log_kept).exp()).max(self.salvage);
+        let switches = |periods: f64| {
+            let left = declined(periods) - self.salvage;
+            left / (life - periods) > declined(periods) * self.declining_rate() || left <= 0.0
         };
 
-        // Once straight line gives more it always does, so a bisection finds
-        // the first such period.
-        let (mut before, mut switch) = (elapsed, end.ceil());
+        let (mut before, mut switch) = (0.0, (end - elapsed).ceil());
         while switch - before > 1.0 {
             let middle = (before + (switch - before) / 2.0).floor();
             if middle <= before || middle >= switch {
@@ -212,19 +218,19 @@ impl Asset {
             }
         }
 
-        let lost_by = |periods: f64| {
+        let lost_after = |periods: f64| {
             let whole = periods.floor().min(switch);
             let left = declined(whole);
             let next_loss = if whole < switch {
                 left - declined(whole + 1.0)
-            } else if whole < self.life {
-                (left - self.salvage) / (self.life - whole)
+            } else if whole < life {
+                (left - self.salvage) / (life - whole)
             } else {
                 0.0
             };
             value - left + next_loss * (periods - whole)
         };
-        lost_by(end) - lost_by(start.max(elapsed))
+        lost_after(end - elapsed) - lost_after(start.max(elapsed) - elapsed)
     }
 }
 

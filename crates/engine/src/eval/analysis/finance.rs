@@ -5,6 +5,7 @@ use super::super::lift::ValueArgs;
 use super::super::math::excel_power_of;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
+use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -273,11 +274,17 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
         }
         let rate = ((1.0 - (salvage / cost).powf(1.0 / life)) * DB_RATE_PRECISION).round()
             / DB_RATE_PRECISION;
-        let first = cost * rate * month / MONTHS_PER_YEAR;
-        if whole_period == 1.0 {
-            return Ok(first);
+        let mut depreciation = cost * rate * (month / MONTHS_PER_YEAR);
+        let mut value = cost;
+        for _ in 0..whole_steps(2.0, whole_period) {
+            value -= depreciation;
+            depreciation = value * rate;
+            // At the latest after some 750,000 periods, as a rate is 0 or at
+            // least 0.001.
+            if depreciation == 0.0 {
+                break;
+            }
         }
-        let depreciation = (cost - first) * excel_power_of(1.0 - rate, whole_period - 2.0) * rate;
         Ok(if whole_period > life {
             depreciation * (MONTHS_PER_YEAR - month) / MONTHS_PER_YEAR
         } else {

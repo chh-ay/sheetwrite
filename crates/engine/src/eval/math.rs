@@ -92,7 +92,7 @@ pub(super) fn excel_power_of(base: f64, exponent: f64) -> f64 {
         return (exponent * base.ln()).exp();
     }
 
-    let mut left = exponent as u32;
+    let mut left = exponent as i32;
     let mut square = base;
     let mut power = 1.0;
     while left != 0 {
