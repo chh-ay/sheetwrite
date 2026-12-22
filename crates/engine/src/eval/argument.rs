@@ -20,11 +20,6 @@ pub(super) enum Reference {
 }
 
 impl Reference {
-    pub(super) const fn is_one_cell(&self) -> bool {
-        matches!(self, Self::Range(range)
-            if range.row_start == range.row_end && range.col_start == range.col_end)
-    }
-
     pub(super) fn areas(&self) -> &[CellRange] {
         match self {
             Self::Range(range) => std::slice::from_ref(range),
@@ -124,7 +119,7 @@ fn is_position(func: Func, argument: usize) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "every other node and function gives an array or a value; listing the other Ast and Func variants adds nothing"
 )]
-pub(super) fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
+fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
         Ast::Cell(..)
         | Ast::AbsCell(..)
@@ -162,15 +157,6 @@ pub(super) fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         }
         _ => false,
     }
-}
-
-/// [`can_be_reference`] for the hot path of the aggregates: it takes a
-/// branching function for one that can, without looking at its arguments.
-pub(super) fn may_pass_cell(argument: &Ast, names: NameScope<'_>) -> bool {
-    matches!(
-        argument,
-        Ast::Func(Func::If | Func::Ifs | Func::Switch | Func::Choose, ..)
-    ) || can_be_reference(argument, names)
 }
 
 impl CellStore {

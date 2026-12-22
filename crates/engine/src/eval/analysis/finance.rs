@@ -420,7 +420,7 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
         cash_scale += cash.abs();
         last_date = last_date.max(date);
     }
-    let mut rate = number_arg(
+    let rate = number_arg(
         arguments,
         if is_internal { 2 } else { 0 },
         is_internal.then_some(XIRR_DEFAULT_GUESS),
@@ -456,6 +456,17 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     if !has_positive || !has_negative || last_date == first_date {
         return Err(FormulaError::Num);
     }
+    internal_rate(rate, cash_scale, discount)
+}
+
+/// XIRR's rate from a first guess: Newton's method over `discount`, which gives
+/// the present value at a rate and its derivative.
+fn internal_rate(
+    guess: f64,
+    cash_scale: f64,
+    mut discount: impl FnMut(f64) -> (f64, f64),
+) -> FormulaResult<f64> {
+    let mut rate = guess;
     for _ in 0..XIRR_MAX_ITERATIONS {
         let (present, derivative) = discount(rate);
         if !present.is_finite() || !derivative.is_finite() || derivative == 0.0 {

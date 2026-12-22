@@ -11,7 +11,6 @@ use crate::types::{
     EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
 
-use super::shape::Extent;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
 use super::{date, financial, math, statistics, text};
 
@@ -145,20 +144,6 @@ impl FuncAccumulator {
 
     pub(super) fn push_range(&mut self, value: Value) -> Result<(), FormulaError> {
         self.push(value, true)
-    }
-
-    /// Adds an argument of one value, read from a cell or not. An error ends
-    /// the call unless it keeps errors.
-    #[inline(always)]
-    pub(super) fn push_one(
-        &mut self,
-        (value, is_cell): (Value, bool),
-    ) -> Result<Extent, FormulaError> {
-        if let (Value::Error(error), false) = (&value, self.keeps_errors) {
-            return Err(*error);
-        }
-        self.push(value, is_cell)?;
-        Ok(Extent::CELL)
     }
 
     /// `#[inline(always)]`, as are `push_scalar` and `finish_arg_with_missing`:

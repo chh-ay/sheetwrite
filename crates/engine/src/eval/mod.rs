@@ -61,6 +61,7 @@ mod subtotal_tests;
 mod text;
 #[cfg(test)]
 mod text_tests;
+mod unfinished;
 mod value;
 mod wildcard;
 
@@ -91,7 +92,6 @@ use crate::types::{
 };
 
 use areas::has_areas;
-use argument::{can_be_reference, may_pass_cell, Argument};
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
@@ -101,9 +101,7 @@ pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
 };
-use dependency::{
-    collect_affected_formulas, seed_additional_depth_errors, seed_dependency_depth_errors,
-};
+use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
@@ -122,6 +120,7 @@ use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
+pub(crate) use unfinished::UnfinishedFormulas;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
 pub(crate) use value::compare_text_case_insensitive;
@@ -583,16 +582,9 @@ impl CellStore {
         // A formula this pass settled has its result in its cell already;
         // iteration still records the read.
         if !pass.results.is_settled(id) {
-            // A formula evaluated inside a shifted read, such as a dependency
-            // a defined name reads before the pass has computed it, reads its
-            // own references where they are written. Top-level evaluations
-            // start unshifted.
-            if place::reference_shift() != (0, 0) {
-                return self.eval_unshifted_family(id, pass, depth + 1);
-            }
-            return self.eval_formula_id(id, pass, depth + 1);
+            return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
         }
-        if self.iteration.is_some() {
+        if self.iteration.is_some() && pass.results.unfinished.is_run_complete() {
             iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
         }
         // This pass wrote the whole result, errors included, to the
@@ -609,76 +601,8 @@ impl CellStore {
         }
     }
 
-    /// [`Self::eval_formula_id`] under no reference shift. Cold and out of
-    /// line: only a dependency met inside a shifted read needs it, and
-    /// `eval_at` keeps its plain call.
-    #[cold]
-    #[inline(never)]
-    fn eval_unshifted_family(
-        &self,
-        id: FormulaId,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> EvalResult {
-        place::read_shifted((0, 0), || self.eval_formula_id(id, pass, depth))
-    }
-
-    /// Evaluate a selected id without repeating its address-index lookup.
-    pub(crate) fn eval_formula_id(
-        &self,
-        id: FormulaId,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> EvalResult {
-        if depth > FORMULA_RECURSION_LIMIT {
-            return Value::Error(FormulaError::Num);
-        }
-        let Some(key) = self.formula_slots.location(id) else {
-            return Value::Error(FormulaError::Ref);
-        };
-        if pass.results.is_settled(id) {
-            let (row, column) = key.local();
-            return self.eval_at(
-                EvalAt::new(key.sheet, depth),
-                row as usize,
-                column as usize,
-                pass,
-            );
-        }
-        if let Some(result) = pass.results.pulled(id) {
-            if self.iteration.is_some() {
-                iteration::record_iteration_read(key);
-            }
-            if let Value::Error(error) = result {
-                not_loaded::read_error(*error);
-            }
-
-            return result.clone();
-        }
-        if !pass.results.visiting.insert(id) {
-            return self.back_edge_value(key);
-        }
-
-        if self.iteration.is_some() {
-            iteration::enter_runtime_formula(key);
-        }
-        let result = self.eval_formula_body(id, pass, depth);
-        pass.results.visiting.remove(id);
-        pass.results.pull(id, result.clone());
-        if self.iteration.is_some() {
-            self.finish_runtime_formula(key, pass).unwrap_or(result)
-        } else {
-            result
-        }
-    }
-
     /// Evaluates a formula without consulting or filling its pass result.
-    fn eval_formula_body(
-        &self,
-        id: FormulaId,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> EvalResult {
+    fn eval_formula_body(&self, id: FormulaId, pass: &mut EvalPass<'_>) -> EvalResult {
         #[cfg(test)]
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let Some(key) = self.formula_slots.location(id) else {
@@ -696,16 +620,16 @@ impl CellStore {
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
         let result = if entry.has_spill_refs() {
-            let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
+            let resolved = self.resolve_spill_refs(ast, sheet, pass, 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
-                self.eval_matrix_arg(&resolved, sheet, pass, depth + 1)
+                self.eval_matrix_arg(&resolved, sheet, pass, 1)
                     .map(EvalMatrix::into_first)
                     .unwrap_or_else(Value::Error)
             } else {
-                self.eval_ast(&resolved, sheet, pass, depth + 1)
+                self.eval_ast(&resolved, sheet, pass, 1)
             }
         } else {
-            self.eval_ast(ast, sheet, pass, depth + 1)
+            self.eval_ast(ast, sheet, pass, 1)
         };
 
         if calculation.waits() {
@@ -1208,60 +1132,6 @@ impl CellStore {
         self.eval_scalar_call_family(func, arguments, sheet, pass, depth)
     }
 
-    /// An argument that is one value, and whether it counts as read from a
-    /// range. One cell does where `func` takes a range, also when a function
-    /// passes it on: with text in B1, `=SUM(5,7,IF(TRUE,B1))` is 12.
-    #[inline(always)]
-    fn one_value(
-        &self,
-        func: Func,
-        argument: &Ast,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> (Value, bool) {
-        let is_cell = matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
-        let takes_cells = treats_cell_as_reference(func);
-        if takes_cells && !is_cell && may_pass_cell(argument, self.name_scope(at.sheet)) {
-            return self.passed_value(argument, at, pass);
-        }
-        let value = self.eval_ast(argument, at.sheet, pass, at.depth);
-        (value, is_cell && takes_cells)
-    }
-
-    /// The value of an argument that may return a reference, and whether it
-    /// is what one cell holds.
-    #[inline(never)]
-    fn passed_value(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> (Value, bool) {
-        let (returned, place) = match self.chosen_argument(argument, at, pass) {
-            Ok(chosen) => chosen,
-            Err(value) => return (value, false),
-        };
-        if matches!(returned, Ast::Cell(..) | Ast::AbsCell(..)) {
-            return (
-                self.eval_ast(returned, place.sheet, pass, place.depth),
-                true,
-            );
-        }
-        if !can_be_reference(returned, self.name_scope(place.sheet)) {
-            return (
-                self.eval_ast(returned, place.sheet, pass, place.depth),
-                false,
-            );
-        }
-
-        match self.eval_argument(returned, place, pass) {
-            Argument::Reference(reference) if reference.is_one_cell() => {
-                (self.eval_one_cell(&reference, place.depth, pass), true)
-            }
-            Argument::Reference(_) => (
-                self.eval_ast(returned, place.sheet, pass, place.depth),
-                false,
-            ),
-            Argument::Array(matrix) => (matrix.into_first(), false),
-            Argument::Value(value) => (value, false),
-        }
-    }
-
     /// The argument collection of a scalar built-in and the built-in itself
     /// (`apply_func_inline`). Out of line, so the routing in
     /// [`Self::eval_func_family`] keeps a small frame for the calls it
@@ -1286,7 +1156,6 @@ impl CellStore {
     ) -> EvalResult {
         let mut values = FuncAccumulator::for_func(func);
         let keeps_errors = values.keeps_errors();
-        let at = EvalAt::new(sheet, depth + 1);
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
         let collected = 'collect: {
@@ -1370,16 +1239,40 @@ impl CellStore {
                             Extent::CELL
                         }
                         Some(Err(error)) => break 'collect Err(error),
-                        None => match values.push_one(self.one_value(func, argument, at, pass)) {
-                            Ok(shape) => shape,
-                            Err(error) => break 'collect Err(error),
-                        },
+                        None => {
+                            let value = self.eval_ast(argument, sheet, pass, depth + 1);
+                            if let (Value::Error(error), false) = (&value, keeps_errors) {
+                                break 'collect Err(*error);
+                            }
+                            let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
+                                && treats_cell_as_reference(func)
+                            {
+                                values.push_range(value)
+                            } else {
+                                values.push_scalar(value)
+                            };
+                            if let Err(error) = pushed {
+                                break 'collect Err(error);
+                            }
+                            Extent::CELL
+                        }
                     }
                 } else {
-                    match values.push_one(self.one_value(func, argument, at, pass)) {
-                        Ok(shape) => shape,
-                        Err(error) => break 'collect Err(error),
+                    let value = self.eval_ast(argument, sheet, pass, depth + 1);
+                    if let (Value::Error(error), false) = (&value, keeps_errors) {
+                        break 'collect Err(*error);
                     }
+                    let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
+                        && treats_cell_as_reference(func)
+                    {
+                        values.push_range(value)
+                    } else {
+                        values.push_scalar(value)
+                    };
+                    if let Err(error) = pushed {
+                        break 'collect Err(error);
+                    }
+                    Extent::CELL
                 };
                 if let Err(error) = values.finish_arg_with_missing(
                     shape.rows,

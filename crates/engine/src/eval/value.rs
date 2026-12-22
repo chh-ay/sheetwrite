@@ -153,17 +153,6 @@ pub(super) fn number_from_value(value: &Value) -> Result<f64, FormulaError> {
     }
 }
 
-/// Excel rounds a position, a mode or a part of a date down, so -0.1 is as
-/// wrong as -1. It allows for the rounding error of single precision:
-/// `INDEX(A1:A6,-1.19E-7)` is the whole column and with -1.2E-7 `#VALUE!`,
-/// and `INDEX(A1:A6,3-2E-7)` is the third cell. CHOOSE, TAKE, DROP and MID
-/// allow for none (verified in Excel 16.0).
-pub(super) fn rounded_down(number: f64) -> f64 {
-    let tolerance = f64::from(f32::EPSILON) * number.abs().clamp(1.0, 4.0);
-
-    (number + tolerance).floor()
-}
-
 pub(super) fn bool_from_value(value: &Value) -> Result<bool, FormulaError> {
     match value {
         Value::Bool(flag) => Ok(*flag),

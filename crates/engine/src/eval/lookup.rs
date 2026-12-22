@@ -22,7 +22,7 @@ use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
 use super::lift::LiftedCall;
-use super::value::{compare_text_case_insensitive, number_from_value, rounded_down};
+use super::value::{compare_text_case_insensitive, number_from_value};
 
 mod search;
 
@@ -31,7 +31,7 @@ use search::{find_match, find_stored_number, Occurrence, PagedList, Search, Sear
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.
 pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
-    let number = rounded_down(number_from_value(value)?);
+    let number = number_from_value(value)?.floor();
     if number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
         return Err(FormulaError::Value);
     }
@@ -45,12 +45,6 @@ pub(super) fn positive_index(value: &Value) -> Result<usize, FormulaError> {
         return Err(FormulaError::Value);
     }
     Ok(index as usize - 1)
-}
-
-/// CHOOSE's position. It rounds down like [`positive_index`], but takes
-/// 3-1E-8 for 2.
-pub(super) fn choice_index(value: &Value) -> Result<usize, FormulaError> {
-    positive_index(&Value::Number(number_from_value(value)?.floor()))
 }
 
 /// Which part of a lookup range holds the search list.

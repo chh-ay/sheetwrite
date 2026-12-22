@@ -9,7 +9,7 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::text::limited_text;
-use super::super::value::{bool_from_value, number_from_value, rounded_down, text_from_value};
+use super::super::value::{bool_from_value, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
@@ -197,7 +197,7 @@ fn mode(
     index: usize,
 ) -> Result<bool, FormulaError> {
     match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))
-        .map(rounded_down)?
+        ?.floor()
     {
         0.0 => Ok(false),
         1.0 => Ok(true),
@@ -830,7 +830,7 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
     let text = context.text(arguments, 0, "")?;
     let pattern = context.text(arguments, 1, "")?;
     let return_mode =
-        number_from_value(&context.scalar(arguments, 2, Value::number(0.0))).map(rounded_down)?;
+        number_from_value(&context.scalar(arguments, 2, Value::number(0.0)))?.floor();
     if !matches!(return_mode, 0.0 | 1.0 | 2.0) {
         return Err(FormulaError::Value);
     }
