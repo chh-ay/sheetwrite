@@ -1,216 +1,284 @@
-//! WASM bindings for the Power Query codec. Lanes move out once, as in `transport`.
+//! Saved queries to and from Power Query's formula language, which is called M.
+//!
+//! Export writes one `section Section1;` document ([MS-QDEFF] 2.3.2). Import
+//! reads M text with a bounded lexer and parser and maps only the exact
+//! supported forms back to saved queries. Imported M is data: nothing in it
+//! is evaluated, and no source is fetched while it is read.
 
-use std::mem;
+mod import;
+mod literal_text;
+mod parse;
+mod section_text;
+mod syntax;
 
-use wasm_bindgen::prelude::*;
+pub use import::{import_section, SectionImport, Unsupported};
+pub use section_text::{emit_section, Section};
 
-use crate::buffers::saturating_u32;
-use crate::m::{decode_queries, emit_section, encode_queries, import_section, PlanWriter};
-use crate::plan::{Diagnostic, Limits};
-use crate::plan_wire::{PlanWire, NO_COLUMN};
-use crate::transport::error;
+use crate::plan::{ColumnSpec, Diagnostic, JoinKind, Limits, Plan};
+use crate::plan_wire::{definition, Cursor, PlanWire, PlanWriter, NO_COLUMN};
+use crate::wire::{decode_type, encode_type};
 
-/// Section documents above this size are rejected before lexing.
-const MAX_SECTION_BYTES: usize = 4 * 1024 * 1024;
+const SOURCE_CSV: u32 = 1;
+const SOURCE_JSON: u32 = 2;
+const SOURCE_HOST: u32 = 3;
 
-/// A string table with one entry per item, packed as UTF-8 plus offsets.
-#[derive(Debug, Default)]
-struct Strings {
-    text: Vec<u8>,
-    offsets: Vec<u32>,
+/// Culture of every exported type conversion, so a refresh does not depend on the user's locale.
+const CULTURE: &str = "en-US";
+/// The `Encoding` option of `Csv.Document` takes a Windows code page; 65001 is UTF-8, the
+/// encoding the engine reads.
+const UTF8_CODE_PAGE: u32 = 65_001;
+const LEFT_ROW: &str = "Sheetwrite.LeftRow";
+const RIGHT_ROW: &str = "Sheetwrite.RightRow";
+const MATCHES: &str = "Sheetwrite.Matches";
+const HOST_SOURCE_REASON: &str = "Sheetwrite.HostSource";
+const HOST_SOURCE_MESSAGE: &str = "The host application supplies this source.";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loss {
+    /// Index in the list that was exported or imported.
+    pub query: usize,
+    /// `None` when the difference is in the source or the query as a whole.
+    pub step: Option<usize>,
+    /// Stable code that names the difference, such as `member-name`.
+    pub code: &'static str,
 }
 
-impl Strings {
-    fn push(&mut self, value: &str) {
-        if self.offsets.is_empty() {
-            self.offsets.push(0);
+/// `Table.Join` returns both sides' columns even for a semi or anti join, so a join that keeps
+/// one side is a `Table.NestedJoin` with that side first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JoinForm<'a> {
+    Both(&'a str),
+    KeepsLeft(&'a str),
+    KeepsRight(&'a str),
+}
+
+const fn join_form(join: JoinKind) -> JoinForm<'static> {
+    const SEMI: &str = "JoinKind.LeftSemi";
+    const ANTI: &str = "JoinKind.LeftAnti";
+
+    match join {
+        JoinKind::Inner => JoinForm::Both("JoinKind.Inner"),
+        JoinKind::Left => JoinForm::Both("JoinKind.LeftOuter"),
+        JoinKind::Right => JoinForm::Both("JoinKind.RightOuter"),
+        JoinKind::Full => JoinForm::Both("JoinKind.FullOuter"),
+        JoinKind::LeftSemi => JoinForm::KeepsLeft(SEMI),
+        JoinKind::RightSemi => JoinForm::KeepsRight(SEMI),
+        JoinKind::LeftAnti => JoinForm::KeepsLeft(ANTI),
+        JoinKind::RightAnti => JoinForm::KeepsRight(ANTI),
+    }
+}
+
+/// Query indexes in an order where every query comes after its `inputs`, which are lists of
+/// indexes too. Queries that wait on each other in a cycle come last.
+fn dependency_order(inputs: &[Vec<usize>]) -> Vec<usize> {
+    let mut readers: Vec<Vec<usize>> = vec![Vec::new(); inputs.len()];
+    let mut missing: Vec<usize> = Vec::with_capacity(inputs.len());
+    let mut order: Vec<usize> = Vec::with_capacity(inputs.len());
+
+    for (query, sources) in inputs.iter().enumerate() {
+        missing.push(sources.len());
+        if sources.is_empty() {
+            order.push(query);
         }
-
-        self.text.extend_from_slice(value.as_bytes());
-        self.offsets.push(saturating_u32(self.text.len()));
-    }
-
-    fn finish(mut self) -> Self {
-        if self.offsets.is_empty() {
-            self.offsets.push(0);
+        for source in sources {
+            if let Some(list) = readers.get_mut(*source) {
+                list.push(query);
+            }
         }
+    }
 
-        self
+    let mut next = 0;
+    while let Some(finished) = order.get(next).copied() {
+        next += 1;
+        for reader in readers.get(finished).into_iter().flatten() {
+            let Some(count) = missing.get_mut(*reader) else {
+                continue;
+            };
+            *count -= 1;
+            if *count == 0 {
+                order.push(*reader);
+            }
+        }
+    }
+
+    let in_cycle = missing.iter().enumerate().filter(|entry| *entry.1 > 0);
+    order.extend(in_cycle.map(|entry| entry.0));
+    order
+}
+
+/// How a saved query reads its data; mirrors `SavedQuerySource` in core.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QuerySourceKind {
+    /// Delimited text, read with these options.
+    Csv {
+        delimiter: u8,
+        /// Whether the first record names the columns.
+        headers: bool,
+        /// Whether an empty field reads as null rather than empty text.
+        empty_is_null: bool,
+    },
+    /// A JSON document whose rows are the objects of one array.
+    Json {
+        /// Member names leading from the root to the row array.
+        path: Vec<String>,
+    },
+    /// Rows the host supplies, such as a worksheet table.
+    Host,
+}
+
+/// Where a saved query reads its rows and the columns it declares.
+#[derive(Clone, Debug)]
+pub struct QuerySource {
+    /// How the source bytes are parsed.
+    pub kind: QuerySourceKind,
+    /// The host's id for the source.
+    pub source_id: String,
+    /// Where the host loads the source from, such as a URL; the engine never fetches it.
+    pub locator: Option<String>,
+    /// Declared columns, in source order.
+    pub columns: Vec<ColumnSpec>,
+}
+
+/// One saved query as the codec sees it; join inputs name other query IDs.
+#[derive(Clone, Debug)]
+pub struct SavedQuery {
+    /// Stable id that join steps of other queries refer to.
+    pub id: String,
+    /// Display name, written as the M member name.
+    pub name: String,
+    pub source: QuerySource,
+    /// Steps applied to the source rows, in order.
+    pub steps: Plan,
+    /// Output table name, if any. Query-list lanes carry it; the M section text does not, so
+    /// `import_section` sets it to `None`.
+    pub output: Option<String>,
+}
+
+fn optional_string(cursor: &mut Cursor<'_>) -> Result<Option<String>, Diagnostic> {
+    // Absent strings use the same sentinel as an aggregate without a column.
+    let index = cursor.code()?;
+    if index == NO_COLUMN {
+        return Ok(None);
+    }
+
+    cursor.string_at(index).map(Some)
+}
+
+fn flag(cursor: &mut Cursor<'_>) -> Result<bool, Diagnostic> {
+    match cursor.code()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(definition()),
     }
 }
 
-/// Section text, member names, and differences as (query, step or `NO_COLUMN`, code) triples.
-#[wasm_bindgen(js_name = PowerQuerySection)]
-#[derive(Debug)]
-#[expect(
-    unnameable_types,
-    reason = "a wasm-bindgen export that only JavaScript names"
-)]
-pub struct PowerQuerySection {
-    text: String,
-    members: Strings,
-    losses: Vec<u32>,
-    loss_codes: Strings,
-}
-
-#[wasm_bindgen]
-impl PowerQuerySection {
-    #[wasm_bindgen(js_name = takeText)]
-    pub fn take_text(&mut self) -> String {
-        mem::take(&mut self.text)
+fn query(cursor: &mut Cursor<'_>, limits: &Limits) -> Result<SavedQuery, Diagnostic> {
+    let id = cursor.string()?;
+    let name = cursor.string()?;
+    let kind_code = cursor.code()?;
+    let source_id = cursor.string()?;
+    let locator = optional_string(cursor)?;
+    let count = cursor.count()?;
+    let mut columns = Vec::with_capacity(count);
+    for _ in 0..count {
+        let id = cursor.string()?;
+        let name = cursor.string()?;
+        let column_type = u8::try_from(cursor.code()?)
+            .ok()
+            .and_then(|code| decode_type(code).ok())
+            .ok_or_else(definition)?;
+        columns.push(ColumnSpec {
+            id,
+            name,
+            column_type,
+        });
     }
 
-    #[wasm_bindgen(js_name = takeMemberText)]
-    pub fn take_member_text(&mut self) -> Vec<u8> {
-        mem::take(&mut self.members.text)
-    }
-
-    #[wasm_bindgen(js_name = takeMemberOffsets)]
-    pub fn take_member_offsets(&mut self) -> Vec<u32> {
-        mem::take(&mut self.members.offsets)
-    }
-
-    /// Three codes per difference; the third indexes the loss code strings.
-    #[wasm_bindgen(js_name = takeLosses)]
-    pub fn take_losses(&mut self) -> Vec<u32> {
-        mem::take(&mut self.losses)
-    }
-
-    #[wasm_bindgen(js_name = takeLossText)]
-    pub fn take_loss_text(&mut self) -> Vec<u8> {
-        mem::take(&mut self.loss_codes.text)
-    }
-
-    #[wasm_bindgen(js_name = takeLossOffsets)]
-    pub fn take_loss_offsets(&mut self) -> Vec<u32> {
-        mem::take(&mut self.loss_codes.offsets)
-    }
-}
-
-/// Writes saved queries, encoded as query-list lanes, as one M section.
-#[wasm_bindgen(js_name = emitPowerQuery)]
-#[expect(unreachable_pub, reason = "a wasm-bindgen export")]
-pub fn emit_power_query(
-    codes: &[u32],
-    numbers: &[f64],
-    text: &[u8],
-    offsets: &[u32],
-) -> Result<PowerQuerySection, JsValue> {
-    let queries = decode_queries(
-        PlanWire {
-            codes,
-            numbers,
-            text,
-            offsets,
+    let kind = match kind_code {
+        SOURCE_CSV => QuerySourceKind::Csv {
+            delimiter: u8::try_from(cursor.code()?).ok().ok_or_else(definition)?,
+            headers: flag(cursor)?,
+            empty_is_null: flag(cursor)?,
         },
-        &Limits::default(),
-    )
-    .map_err(error)?;
-    let section = emit_section(&queries);
+        SOURCE_JSON => QuerySourceKind::Json {
+            path: cursor.strings()?,
+        },
+        SOURCE_HOST => QuerySourceKind::Host,
+        _ => return Err(definition()),
+    };
+    let output = optional_string(cursor)?;
+    let steps = cursor.steps(limits)?;
 
-    let mut members = Strings::default();
-    for member in &section.members {
-        members.push(member);
-    }
-
-    let mut losses = Vec::with_capacity(section.losses.len() * 3);
-    let mut loss_codes = Strings::default();
-    for (position, loss) in section.losses.iter().enumerate() {
-        losses.push(saturating_u32(loss.query));
-        losses.push(loss.step.map_or(NO_COLUMN, saturating_u32));
-        losses.push(saturating_u32(position));
-        loss_codes.push(loss.code);
-    }
-
-    Ok(PowerQuerySection {
-        text: section.text,
-        members: members.finish(),
-        losses,
-        loss_codes: loss_codes.finish(),
+    Ok(SavedQuery {
+        id,
+        name,
+        source: QuerySource {
+            kind,
+            source_id,
+            locator,
+            columns,
+        },
+        steps,
+        output,
     })
 }
 
-/// Imported queries as query-list lanes, and unsupported members as
-/// (start, end) byte spans with name, reason and detail strings.
-#[wasm_bindgen(js_name = PowerQueryImport)]
-#[derive(Debug)]
-#[expect(
-    unnameable_types,
-    reason = "a wasm-bindgen export that only JavaScript names"
-)]
-pub struct PowerQueryImport {
-    queries: PlanWriter,
-    spans: Vec<u32>,
-    unsupported: Strings,
+/// Decodes the query list lanes the host encoder writes: a query count, then each query.
+pub fn decode_queries(wire: PlanWire<'_>, limits: &Limits) -> Result<Vec<SavedQuery>, Diagnostic> {
+    let mut cursor = Cursor::new(wire)?;
+    let count = cursor.count()?;
+    let queries = (0..count)
+        .map(|_| query(&mut cursor, limits))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if !cursor.finished() {
+        return Err(definition());
+    }
+
+    Ok(queries)
 }
 
-#[wasm_bindgen]
-impl PowerQueryImport {
-    #[wasm_bindgen(js_name = takeCodes)]
-    pub fn take_codes(&mut self) -> Vec<u32> {
-        mem::take(&mut self.queries.codes)
-    }
+/// Encodes queries in the same lane layout, for the host decoder.
+pub(crate) fn encode_queries(queries: &[SavedQuery], writer: &mut PlanWriter) {
+    writer.code_usize(queries.len());
 
-    #[wasm_bindgen(js_name = takeNumbers)]
-    pub fn take_numbers(&mut self) -> Vec<f64> {
-        mem::take(&mut self.queries.numbers)
-    }
+    for query in queries {
+        writer.string(&query.id);
+        writer.string(&query.name);
 
-    #[wasm_bindgen(js_name = takeText)]
-    pub fn take_text(&mut self) -> Vec<u8> {
-        mem::take(&mut self.queries.text)
-    }
+        let source = &query.source;
+        writer.code(match source.kind {
+            QuerySourceKind::Csv { .. } => SOURCE_CSV,
+            QuerySourceKind::Json { .. } => SOURCE_JSON,
+            QuerySourceKind::Host => SOURCE_HOST,
+        });
+        writer.string(&source.source_id);
+        writer.optional_string(source.locator.as_deref());
+        writer.code_usize(source.columns.len());
+        for column in &source.columns {
+            writer.string(&column.id);
+            writer.string(&column.name);
+            writer.code(u32::from(encode_type(column.column_type)));
+        }
 
-    #[wasm_bindgen(js_name = takeOffsets)]
-    pub fn take_offsets(&mut self) -> Vec<u32> {
-        mem::take(&mut self.queries.offsets)
-    }
+        match &source.kind {
+            QuerySourceKind::Csv {
+                delimiter,
+                headers,
+                empty_is_null,
+            } => {
+                writer.code(u32::from(*delimiter));
+                writer.code(u32::from(*headers));
+                writer.code(u32::from(*empty_is_null));
+            }
+            QuerySourceKind::Json { path } => writer.strings(path),
+            QuerySourceKind::Host => {}
+        }
 
-    /// Two UTF-8 byte offsets per unsupported member: start and end of its text.
-    #[wasm_bindgen(js_name = takeSpans)]
-    pub fn take_spans(&mut self) -> Vec<u32> {
-        mem::take(&mut self.spans)
-    }
-
-    /// Three strings per unsupported member: name, reason and detail.
-    #[wasm_bindgen(js_name = takeUnsupportedText)]
-    pub fn take_unsupported_text(&mut self) -> Vec<u8> {
-        mem::take(&mut self.unsupported.text)
-    }
-
-    #[wasm_bindgen(js_name = takeUnsupportedOffsets)]
-    pub fn take_unsupported_offsets(&mut self) -> Vec<u32> {
-        mem::take(&mut self.unsupported.offsets)
+        writer.optional_string(query.output.as_deref());
+        writer.steps(&query.steps);
     }
 }
 
-/// Reads an M section document without evaluating it.
-#[wasm_bindgen(js_name = importPowerQuery)]
-#[expect(unreachable_pub, reason = "a wasm-bindgen export")]
-pub fn import_power_query(text: &str) -> Result<PowerQueryImport, JsValue> {
-    if text.len() > MAX_SECTION_BYTES {
-        return Err(error(Diagnostic::limit()));
-    }
-
-    let (queries, unsupported) =
-        import_section(text).map_err(|reason| error(Diagnostic::new(reason)))?;
-
-    let mut writer = PlanWriter::default();
-    encode_queries(&queries, &mut writer);
-
-    let mut spans = Vec::with_capacity(unsupported.len() * 2);
-    let mut strings = Strings::default();
-    for entry in &unsupported {
-        spans.push(saturating_u32(entry.span.start));
-        spans.push(saturating_u32(entry.span.end));
-        strings.push(&entry.member);
-        strings.push(entry.reason);
-        strings.push(&entry.detail);
-    }
-
-    Ok(PowerQueryImport {
-        queries: writer.finish(),
-        spans,
-        unsupported: strings.finish(),
-    })
-}
+#[cfg(test)]
+mod tests;

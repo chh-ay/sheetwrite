@@ -3413,6 +3413,7 @@ interface PowerQueryExport
 interface PowerQueryImport
   export interface PowerQueryImport {
     readonly queries: readonly SavedQuery[];
+    readonly losses?: readonly PowerQueryLoss[];
     readonly unsupported: readonly PowerQueryUnsupported[];
   }
 
@@ -3530,6 +3531,10 @@ type QueryPredicate
   }
     | {
     readonly kind: "isNull";
+    readonly column: string
+  }
+    | {
+    readonly kind: "isTrue";
     readonly column: string
   }
     | {

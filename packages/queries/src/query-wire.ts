@@ -52,7 +52,7 @@ const STEP_KINDS = [
   "group",
   "unpivot",
 ] as const;
-const PREDICATE_KINDS = ["compare", "isNull", "contains", "and", "or", "not"] as const;
+const PREDICATE_KINDS = ["compare", "isNull", "isTrue", "contains", "and", "or", "not"] as const;
 const LITERAL_NULL = 0;
 const LITERAL_FALSE = 1;
 const LITERAL_TRUE = 2;
@@ -170,6 +170,7 @@ class Reader {
       case "compare":
         return { kind, column: this.string(), op: this.pick(COMPARE_OPS), value: this.literal() };
       case "isNull":
+      case "isTrue":
         return { kind, column: this.string() };
       case "contains":
         return { kind, column: this.string(), text: this.string() };
