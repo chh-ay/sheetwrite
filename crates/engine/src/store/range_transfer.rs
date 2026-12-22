@@ -529,7 +529,11 @@ impl CellStore {
             let key = cell_key(r0 + *row as usize, c0 + *column as usize)?;
             sources.insert(
                 key,
-                self.parse_formula_entry(entry.captured_source(), sheet, key.0, key.1),
+                self.parse_array_formula(
+                    entry.captured_source(),
+                    AbsCellKey::from_local(sheet, key),
+                    entry.array_size(),
+                ),
             );
         }
         Some(sources)

@@ -1,7 +1,7 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use crate::calc::{is_external_sheet, NamedRangeRef};
+use crate::calc::{is_external_sheet, ArraySize, NamedRangeRef};
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult, TransferSource};
 use crate::types::{CellRange, ReadSet};
@@ -41,6 +41,9 @@ fn read_names(
 
 pub(super) fn write_formula(out: &mut Writer, entry: &FormulaEntry, names: &WrittenNames<'_>) {
     out.text(&entry.source(names));
+    let area = entry.array_size();
+    out.u32(area.map_or(0, |size| size.rows));
+    out.u32(area.map_or(0, |size| size.columns));
     out.bool(entry.ast.is_some());
     out.error(entry.source_error());
     out.bool(entry.volatile());
@@ -74,6 +77,10 @@ impl CellStore {
         column: u32,
     ) -> TransferResult<FormulaEntry> {
         let source = input.text()?;
+        let area = ArraySize {
+            rows: input.u32()?,
+            columns: input.u32()?,
+        };
         let sheets = self.sheet_names.len();
 
         let (ast, features) = if input.bool()? {
@@ -81,7 +88,12 @@ impl CellStore {
             let (tree, features) = self
                 .resolve_formula_ast(&source, sheet, row, column)
                 .map_err(|_| "invalid transferred formula".to_owned())?;
-            (Some(tree), features)
+            let formula = if area.rows == 0 {
+                tree
+            } else {
+                tree.filling(area)
+            };
+            (Some(formula), features)
         } else {
             (None, ParseFeatures::default())
         };

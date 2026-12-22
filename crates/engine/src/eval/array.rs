@@ -1,7 +1,7 @@
 //! Bounded dynamic-array evaluation: the dispatch for every array
 //! expression, the array functions (FILTER, SORT, UNIQUE, TAKE, DROP,
-//! CHOOSECOLS, CHOOSEROWS, TRANSPOSE, SEQUENCE and TRIMRANGE), spill
-//! references (`A1#`), and the size bound a spill is charged before its
+//! CHOOSECOLS, CHOOSEROWS, TRANSPOSE, SEQUENCE and TRIMRANGE), array
+//! formulas that fill a fixed area, spill references (`A1#`), and the size bound a spill is charged before its
 //! evaluation.
 
 use std::ops::Range;
@@ -29,6 +29,7 @@ use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
 
+mod area;
 mod items;
 mod produces;
 mod size;
@@ -264,6 +265,9 @@ impl CellStore {
             Ast::Func(Func::AnchorArray, arguments, _) => {
                 let range = self.spill_reference(arguments, sheet);
                 return self.eval_array(&range, sheet, pass, depth);
+            }
+            Ast::Func(Func::ArrayArea, arguments, _) => {
+                self.eval_array_area(arguments, EvalAt::new(sheet, depth + 1), pass)
             }
             Ast::Func(func, arguments, _) if is_runtime_reference(*func) => self
                 .eval_runtime_reference_matrix(

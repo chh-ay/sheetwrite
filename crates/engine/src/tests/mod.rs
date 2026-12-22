@@ -12,6 +12,7 @@ use crate::sheet_handle::SheetHandle;
 pub(crate) mod support;
 use support::*;
 
+mod array_formulas;
 mod cell_shift;
 mod circular;
 mod external_reference;

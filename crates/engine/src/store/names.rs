@@ -1575,7 +1575,8 @@ impl CellStore {
                 .formula_slots
                 .get(formula)
                 .map(|entry| entry.source(&self.written_names()).into_owned())?;
-            return Some(self.parse_formula_entry(&source, at.sheet, at.row, at.column));
+            let size = self.formula_slots.get(formula)?.array_size();
+            return Some(self.parse_array_formula(&source, at, size));
         }
         let names = NameScope::new(&self.bindings, at.sheet);
         self.formula_slots.get_mut(formula).and_then(|entry| {

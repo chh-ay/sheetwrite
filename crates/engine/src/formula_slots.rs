@@ -336,6 +336,9 @@ struct ReferenceUsers {
     tables: TableUsers,
     /// The formulas that call GETPIVOTDATA.
     pivot_readers: FormulaBits,
+    /// The array formulas entered with Ctrl+Shift+Enter over several cells,
+    /// which an edit has to change whole.
+    arrays: FormulaBits,
 }
 
 impl ReferenceUsers {
@@ -353,10 +356,11 @@ impl ReferenceUsers {
         }
         self.tables.add_memory_stats(formulas);
         self.pivot_readers.add_memory_stats(formulas);
+        self.arrays.add_memory_stats(formulas);
     }
 
     fn is_empty(&self) -> bool {
-        if !self.pivot_readers.is_empty() {
+        if !self.pivot_readers.is_empty() || !self.arrays.is_empty() {
             return false;
         }
         self.missing_sheets.is_empty() && self.tables.by_formula.is_empty()
@@ -461,7 +465,11 @@ impl FormulaStore {
             .filter(|entry| entry.uses_tables())
             .and_then(|entry| entry.ast.as_ref());
         let pivot_reader = stored.is_some_and(FormulaEntry::calls_pivot_data);
-        if !missing && table_tree.is_none() && !pivot_reader && self.references.is_none() {
+        let fills_cells = stored
+            .and_then(FormulaEntry::array_size)
+            .is_some_and(|size| size.rows > 1 || size.columns > 1);
+        let is_found_elsewhere = missing || table_tree.is_some() || pivot_reader || fills_cells;
+        if !is_found_elsewhere && self.references.is_none() {
             return;
         }
         let mut names = Vec::new();
@@ -488,6 +496,13 @@ impl FormulaStore {
         } else {
             // Never a pivot reader: nothing to release.
         }
+        if fills_cells {
+            index.arrays.insert(id);
+        } else if index.arrays.remove(id) {
+            index.arrays.release_if_empty();
+        } else {
+            // Never an array: nothing to release.
+        }
         if index.is_empty() {
             self.references = None;
         }
@@ -504,6 +519,11 @@ impl FormulaStore {
             .iter()
             .filter_map(|(&id, names)| names.iter().any(|held| keys.contains(held)).then_some(id))
             .collect()
+    }
+
+    /// The array formulas entered with Ctrl+Shift+Enter over several cells.
+    pub(crate) fn arrays(&self) -> impl Iterator<Item = FormulaId> + '_ {
+        self.references.iter().flat_map(|index| index.arrays.ids())
     }
 
     /// The formulas whose cells an edit of table slot `table` changes: those

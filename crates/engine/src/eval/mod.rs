@@ -1052,6 +1052,7 @@ impl CellStore {
             | Func::TrimRef(_)
             | Func::Intersect
             | Func::Single
+            | Func::ArrayArea
             | Func::Union
             | Func::Areas
             | Func::Choose

@@ -3,7 +3,7 @@
 //!
 //! The walk is as deep as the formula, which the parser limits.
 
-use crate::calc::{Ast, Func, OperatorChain, Shape};
+use crate::calc::{array_size_of, Ast, Func, OperatorChain, Shape};
 use crate::convert::usize_from_u32;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
@@ -225,6 +225,9 @@ impl CellStore {
         match func {
             Func::AnchorArray => self.size_bound(&self.spill_reference(arguments, sheet), sheet),
             Func::Sort => self.argument_bound(source, sheet),
+            Func::ArrayArea => array_size_of(arguments).map_or(SizeBound::UNKNOWN, |size| {
+                SizeBound::exactly(usize_from_u32(size.rows), usize_from_u32(size.columns))
+            }),
             Func::Filter | Func::Unique | Func::TrimRange => {
                 self.argument_bound(source, sheet).or_smaller()
             }

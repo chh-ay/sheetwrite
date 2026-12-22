@@ -243,6 +243,11 @@ pub(crate) enum Func {
     /// `_xlfn._TRO_TRAILING`, `_xlfn._TRO_LEADING` or `_xlfn._TRO_ALL`, and
     /// the name is not in the function table.
     TrimRef(TrimEdges),
+    /// The root of an array formula that was entered with Ctrl+Shift+Enter:
+    /// the expression, then the rows and the columns of the area its result
+    /// fills. Only [`Ast::filling`] makes it. The formula's text and files
+    /// don't hold it, and the name is not in the function table.
+    ArrayArea,
     Analysis(u16),
 }
 
@@ -363,6 +368,7 @@ macro_rules! define_function_registry {
                 Func::Single => "SINGLE",
                 Func::RangeOp => "RANGE",
                 Func::TrimRef(edges) => edges.excel_name(),
+                Func::ArrayArea => "ARRAYAREA",
                 Func::Analysis(id) => crate::eval::analysis::name(id),
             }
         }
@@ -377,7 +383,8 @@ macro_rules! define_function_registry {
                 | Func::Intersect
                 | Func::Single
                 | Func::RangeOp
-                | Func::TrimRef(_) => 0,
+                | Func::TrimRef(_)
+                | Func::ArrayArea => 0,
                 Func::Analysis(id) => crate::eval::analysis::profile(id),
             }
         }
@@ -390,7 +397,8 @@ macro_rules! define_function_registry {
                 | Func::Intersect
                 | Func::Single
                 | Func::RangeOp
-                | Func::TrimRef(_) => ValueArgs::NONE,
+                | Func::TrimRef(_)
+                | Func::ArrayArea => ValueArgs::NONE,
                 Func::Analysis(id) => crate::eval::analysis::value_args(id),
             }
         }

@@ -731,6 +731,9 @@ impl CellStore {
             }
             Func::Intersect => self.eval_intersection(arguments, sheet, pass, depth),
             Func::Single => self.eval_implicit_intersection(arguments, sheet, pass, depth),
+            Func::ArrayArea => self
+                .eval_array_area(arguments, EvalAt::new(sheet, depth + 1), pass)
+                .map_or_else(Value::Error, EvalMatrix::into_first),
             Func::Areas => self.eval_areas(arguments, sheet, pass, depth),
             Func::Choose => self
                 .eval_choose(arguments, at, pass)

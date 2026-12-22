@@ -4,9 +4,9 @@
 use crate::calc::{
     bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
     invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
-    rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
-    RangeFlags, RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit, TableRefresh,
-    WrittenNames, WrittenTableRef,
+    rename_sheet_refs, resolve_structured_refs, ArraySize, Ast, Func, LostReferences, NameId,
+    ParseFeatures, RangeFlags, RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit,
+    TableRefresh, WrittenNames, WrittenTableRef,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -546,6 +546,11 @@ impl FormulaEntry {
     /// The tree may use a defined name: a bare name or an unknown function.
     const NAME_REFS: u16 = 1 << 11;
     const CALLS_PIVOT_DATA: u16 = 1 << 12;
+
+    /// The area the formula fills, when it was entered with Ctrl+Shift+Enter.
+    pub(crate) fn array_size(&self) -> Option<ArraySize> {
+        self.ast.as_ref()?.array_size()
+    }
 
     /// Whether the tree holds a table reference, so its tables list it
     /// among their users.

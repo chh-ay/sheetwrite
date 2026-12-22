@@ -6,6 +6,7 @@
 /// `'Q1 Sales'`.
 pub mod a1_notation;
 mod area;
+mod array_areas;
 mod cell_error;
 mod cell_kind;
 mod excel_decimal;
@@ -21,6 +22,8 @@ mod a1_notation_tests;
 #[cfg(test)]
 mod area_tests;
 #[cfg(test)]
+mod array_areas_tests;
+#[cfg(test)]
 mod excel_decimal_tests;
 #[cfg(test)]
 mod json_tests;
@@ -31,6 +34,7 @@ pub use area::Area;
 pub use area::CellPos;
 pub use area::Col;
 pub use area::Row;
+pub use array_areas::partly_edited_array;
 pub use cell_error::CellError;
 pub use cell_kind::CellKind;
 pub use excel_decimal::excel_decimal;

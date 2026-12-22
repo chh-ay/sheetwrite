@@ -17,7 +17,7 @@ use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
+use crate::types::{cell_key, AbsCellKey, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
     Area, Axis, Carried, CellPos, Col, Cut, CutAway, LineShift, Lines, PartShift, Row, Shift,
 };
@@ -658,6 +658,11 @@ impl CellStore {
         } else {
             entry.source_with(&names, |ast| rehome_refs(ast, edit))
         };
-        self.parse_formula_entry(&text, edit.to.sheet, row, column)
+        let at = AbsCellKey {
+            sheet: edit.to.sheet,
+            row,
+            column,
+        };
+        self.parse_array_formula(&text, at, entry.array_size())
     }
 }

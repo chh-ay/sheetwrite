@@ -6,8 +6,8 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, has_unresolved_local_sheets, parse,
-    parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, Ast, ParseFeatures,
-    ParsedFormula, StructuredRef, WrittenNames,
+    parse_bound_with_features, place_span, sheet_name_key, workbook_name_key, ArraySize, Ast,
+    ParseFeatures, ParsedFormula, StructuredRef, WrittenNames,
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
@@ -37,6 +37,7 @@ use names::NameScope;
 mod always_calculated;
 #[cfg(test)]
 mod always_calculated_tests;
+mod array_areas;
 mod blocks;
 pub(crate) mod bulk_load;
 #[cfg(test)]
@@ -1397,8 +1398,34 @@ impl CellStore {
         formula_row: u32,
         formula_col: u32,
     ) -> FormulaEntry {
+        let at = AbsCellKey {
+            sheet: formula_sheet,
+            row: formula_row,
+            column: formula_col,
+        };
+        self.parse_array_formula(source, at, None)
+    }
+
+    /// The entry of the formula `source` in the cell `at`: one whose result
+    /// fills `size`, when it was entered with Ctrl+Shift+Enter.
+    pub(crate) fn parse_array_formula(
+        &self,
+        source: &str,
+        at: AbsCellKey,
+        size: Option<ArraySize>,
+    ) -> FormulaEntry {
+        let AbsCellKey {
+            sheet: formula_sheet,
+            row: formula_row,
+            column: formula_col,
+        } = at;
+
         match self.resolve_formula_ast(source, formula_sheet, formula_row, formula_col) {
-            Ok((ast, features)) => {
+            Ok((formula, features)) => {
+                let ast = match size {
+                    Some(area) => formula.filling(area),
+                    None => formula,
+                };
                 // Only a formula that uses a defined name reads its origin,
                 // to place a name relative to the cell.
                 let _origin = features.names.then(|| {

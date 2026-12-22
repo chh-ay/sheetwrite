@@ -21,7 +21,7 @@ use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
+use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{LineMove, LineShift};
 
 /// The cells of one moved column, read before any cell is written: their
@@ -454,7 +454,12 @@ impl CellStore {
             return;
         };
         slots.push(StyledCell::formula(style));
-        sources.insert(key, self.parse_formula_entry(&found, sheet, key.0, key.1));
+        let size = cell_key(source_row, source_col)
+            .and_then(|source| self.formula_id(AbsCellKey::from_local(sheet, source)))
+            .and_then(|id| self.formula_slots.get(id))
+            .and_then(FormulaEntry::array_size);
+        let at = AbsCellKey::from_local(sheet, key);
+        sources.insert(key, self.parse_array_formula(&found, at, size));
     }
 
     fn moved_source(

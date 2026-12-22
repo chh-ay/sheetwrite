@@ -136,6 +136,42 @@ impl CellStore {
         self.0.blocked_spill_ranges(sheet)
     }
 
+    /// Make the formula in a cell an array formula, as Ctrl+Shift+Enter does: its result fills
+    /// exactly `rows` × `columns` cells from there on and never spills. Writing the cell's formula
+    /// again takes the area away. Recalculate afterwards.
+    #[wasm_bindgen(
+        js_name = setArrayArea,
+        return_description = "`false`, changing nothing, when the cell has no formula or the area does not fit on the sheet."
+    )]
+    pub fn set_array_area(
+        &mut self,
+        sheet: u32,
+        row: usize,
+        column: usize,
+        rows: u32,
+        columns: u32,
+    ) -> bool {
+        self.0.set_array_area(sheet, row, column, rows, columns)
+    }
+
+    /// Find an array formula over several cells that an edit would change only in part, which Excel
+    /// refuses.
+    #[wasm_bindgen(
+        js_name = partlyEditedArray,
+        return_description = "The array's first row, first column, last row and last column; empty when the edit is allowed."
+    )]
+    #[must_use]
+    pub fn partly_edited_array(
+        &self,
+        sheet: u32,
+        #[wasm_bindgen(
+            param_description = "The edited areas: first row, first column, last row and last column of each, one after the other."
+        )]
+        edited: &[u32],
+    ) -> Vec<u32> {
+        self.0.partly_edited_array(sheet, edited)
+    }
+
     /// Row-major mask aligned with render-window layout; `1` marks a derived
     /// spill cell and deliberately excludes the anchor.
     #[wasm_bindgen(js_name = spillDerivedMask)]

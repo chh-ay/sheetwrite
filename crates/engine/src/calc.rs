@@ -71,6 +71,7 @@ pub(crate) const SHEET_ROWS: u32 = 1_048_576;
 pub(crate) const SHEET_COLS: u32 = 16_384;
 
 mod address;
+mod array_area;
 mod ast;
 mod binding;
 mod functions;
@@ -93,6 +94,7 @@ pub(crate) use sheetwrite_base::a1_notation::write_column_letters;
 pub(crate) use sheetwrite_base::a1_notation::write_sheet_name;
 
 pub(crate) use address::*;
+pub(crate) use array_area::*;
 pub(crate) use ast::*;
 pub(crate) use binding::*;
 pub(crate) use functions::*;

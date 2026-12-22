@@ -2,7 +2,7 @@
 //! decides, before anything is evaluated: the checks every argument and
 //! every spill decision start from.
 
-use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
+use crate::calc::{array_size_of, ArraySize, Ast, Func, Shape, LAMBDA_CALL};
 
 use crate::eval::index::index_selects_whole_axis;
 
@@ -287,6 +287,15 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
         Func::Index => Shape::Scalar,
+        // One cell holds one value, whatever the expression gives.
+        Func::ArrayArea => match array_size_of(arguments) {
+            None
+            | Some(ArraySize {
+                rows: 1,
+                columns: 1,
+            }) => Shape::Scalar,
+            Some(_) => Shape::Array,
+        },
         // One result for each cell of the reference, or of a union's first
         // area.
         Func::FormulaText | Func::IsFormula => arguments
