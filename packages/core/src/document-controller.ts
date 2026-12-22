@@ -44,7 +44,7 @@ import {
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey } from "./name-key.js";
-import { movedCellBounds } from "./operation-facts.js";
+import { movedBlock, movedCellBounds } from "./operation-facts.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { removedSheetRestores } from "./removed-sheet.js";
@@ -57,9 +57,9 @@ import {
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { tablesBeforeMoveBack } from "./store/line-items.js";
-import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
-import { rangesIntersect } from "./store/ranges.js";
+import type { MoveCellsOperation } from "./store/move-cells.js";
+import { normalizedRange, rangesIntersect } from "./store/ranges.js";
+import { tablesBeforeMoveBack } from "./store/undo-record.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import {
   type GridTransactionAdmissionDecision,
@@ -592,7 +592,7 @@ export class DocumentController {
             count: patch.count,
             to: patch.from,
           },
-          ...this.move_losses(patch, cells),
+          ...this.lost_formulas(patch, cells),
           // A partly moved source range does not map back exactly.
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
         ];
@@ -645,7 +645,7 @@ export class DocumentController {
             count: patch.count,
             to: patch.from,
           },
-          ...this.move_losses(patch, cells),
+          ...this.lost_formulas(patch, cells),
           // A partly moved source range does not map back exactly.
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
         ];
@@ -1117,82 +1117,34 @@ export class DocumentController {
     return [reverse, ...cells.cells(patch.range.sheet, losses)];
   }
 
-  /** A range that lost a moved row or column at its edge does not get it back from the move back. */
-  private move_losses(
+  /**
+   * Formulas that lost a reference, or a row or column at the edge of a range, and do not get it back
+   * from the move back. The store gives everything around the cells once the move has applied.
+   */
+  private lost_formulas(
     patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>,
     cells: HistoryCells,
   ): InversePart[] {
     const lost = storeEngine(this.options.store)?.moveLosses(patch);
     if (!lost) return [];
 
-    // The store gives the names back after a move of whole lines (`LineRecord`).
-    const names = patch.op === "moveCells" ? lost.names : [];
-
     return [
-      ...names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
+      ...lost.names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
       ...lost.cells.flatMap((addr) => cells.cells(addr.sheet, [addr])),
     ];
   }
 
-  /** The move back, then what it cannot restore: what the block landed on, and formulas that lost a reference. */
+  /** The move back, then the cells it cannot restore: those the block landed on. */
   private inverse_move_cells(patch: MoveCellsOperation, cells: HistoryCells): InversePart[] {
-    const move = cellBlockMove(patch);
-    const { from, to } = move;
-    const blocks = move.shift ? movedCellBounds(patch) : [to, from];
-    const landed = blocks[0]!;
-    const deleted = move.shift ? shiftDeletedCells(move) : to;
-    const sheet = this.sheet_by_id(to.sheet);
-    const meets_target = (range: Range) => rangesIntersect(range, landed);
-    // A conditional format has no ID, so each sheet gets its whole list back.
-    const formats = [...new Set([from.sheet, to.sheet])].map((id): DocumentOp => ({
-      op: "setSheetMeta",
-      sheet: id,
-      patch: { conditionalFormats: cloneJsonValue(this.sheet_by_id(id)?.conditionalFormats ?? []) },
-    }));
+    const from = normalizedRange(patch.range);
+    const to = movedBlock(patch);
+
     return [
-      {
-        op: "moveCells",
-        range: to,
-        to: { sheet: from.sheet, ...from.start },
-        ...(move.shift ? { shift: true as const } : {}),
-      },
-      ...blocks.flatMap((block) => cells.range(block)),
-      ...(sheet?.notes ?? [])
-        .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
-        .map((note): DocumentOp => ({
-          op: "setNote",
-          addr: { ...note.addr },
-          text: note.text,
-          visible: note.visible === true,
-        })),
-      ...(sheet?.hyperlinks ?? [])
-        .filter((link) => meets_target(link.range))
-        .map((link): DocumentOp => ({
-          op: "setHyperlink",
-          sheet: to.sheet,
-          hyperlink: cloneCellHyperlink(link),
-        })),
-      ...(sheet?.validationRules ?? [])
-        .filter((rule) => meets_target(rule.range))
-        .map((rule): DocumentOp => ({
-          op: "setValidationRule",
-          sheet: to.sheet,
-          rule: cloneJsonValue(rule),
-        })),
-      ...formats,
-      ...(sheet?.merges ?? [])
-        .filter((merge) => {
-          const cells = {
-            sheet: to.sheet,
-            start: { row: merge.r0, col: merge.c0 },
-            end: { row: merge.r1, col: merge.c1 },
-          };
-          // The move back returns the merges that went along with the block.
-          const went_along = move.shift !== true && rangesIntersect(from, cells);
-          return deleted !== null && rangesIntersect(deleted, cells) && !went_along;
-        })
-        .map((merge): DocumentOp => ({ op: "addMerge", sheet: to.sheet, merge: { ...merge } })),
-      ...this.move_losses(patch, cells),
+      { ...patch, range: to, to: { sheet: from.sheet, ...from.start } },
+      ...movedCellBounds(patch)
+        .reverse()
+        .flatMap((block) => cells.range(block)),
+      ...this.lost_formulas(patch, cells),
     ];
   }
 

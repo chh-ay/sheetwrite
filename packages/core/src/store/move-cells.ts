@@ -4,12 +4,13 @@
  * hyperlinks, validation and conditional-format rules and merged cells go
  * with it and replace those of the cells it lands on. A range elsewhere
  * follows the block by the rule the engine uses for formula references
- * (`moveCellRange`). A shifting move (Excel's Insert or Delete with Shift
+ * (`moved_range`). A shifting move (Excel's Insert or Delete with Shift
  * cells) moves every item and range by the rule of inserted and deleted
  * cells instead, and refuses to cut through a merged
  * cell.
  */
 import { moveFormulaCellRefs } from "../a1.js";
+import { mapChartSources } from "../chart-definition.js";
 import {
   mapPredicateFormulas,
   ruleAreas,
@@ -26,6 +27,7 @@ import type {
   DocumentOp,
   NamedRangeSnapshot,
   Sheet,
+  Workbook,
 } from "../types/document.js";
 import { nameWithoutCells } from "./line-items.js";
 import { cellRange, normalizedRange, SHEET_LAST } from "./ranges.js";
@@ -40,10 +42,20 @@ export interface CellBlockMove {
   readonly from: Range;
   readonly to: Range;
   readonly shift: boolean;
+  /** The last row and column of the source sheet, past which a shift puts nothing. */
+  readonly last: { readonly row: number; readonly col: number };
 }
 
-export function cellBlockMove(patch: MoveCellsOperation): CellBlockMove {
-  return { from: normalizedRange(patch.range), to: movedBlock(patch), shift: patch.shift === true };
+export function cellBlockMove(patch: MoveCellsOperation, workbook: Workbook): CellBlockMove {
+  const from = normalizedRange(patch.range);
+  const sheet = workbook.sheets.find(({ id }) => id === from.sheet);
+
+  return {
+    from,
+    to: movedBlock(patch),
+    shift: patch.shift === true,
+    last: { row: (sheet?.rowCount ?? 0) - 1, col: (sheet?.columns.length ?? 0) - 1 },
+  };
 }
 
 function holds(block: Range, sheet: SheetId, row: number, col: number): boolean {
@@ -94,7 +106,7 @@ const AXES = [
  * references; `null` when all its cells were deleted or pasted over, which a
  * formula shows as `#REF!`. Returns `range` itself when it keeps its place.
  */
-export function moveCellRange(range: Range, move: CellBlockMove): Range | null {
+function range_after_move(range: Range, move: CellBlockMove): Range | null {
   const { from, to, shift } = move;
   if (range.sheet !== from.sheet && range.sheet !== to.sheet) return range;
 
@@ -121,6 +133,49 @@ export function moveCellRange(range: Range, move: CellBlockMove): Range | null {
     start: { row: after[1]!, col: after[2]! },
     end: { row: after[3]!, col: after[4]! },
   };
+}
+
+/**
+ * `range` after `move`, as the document keeps it: a formula may read past the
+ * sheet's last row or column, but a rule, name or note ends there. See
+ * {@link pushesOffSheet} for a range that would start past it.
+ */
+function moved_range(range: Range, move: CellBlockMove): Range | null {
+  const after = range_after_move(range, move);
+  if (!move.shift || after === null || after === range) return after;
+
+  const { last } = move;
+  if (after.end.row <= last.row && after.end.col <= last.col) return after;
+
+  return {
+    ...after,
+    end: { row: Math.min(after.end.row, last.row), col: Math.min(after.end.col, last.col) },
+  };
+}
+
+/** Whether a shift would push a note, link, rule, merged cell or named range off the sheet as a whole. */
+export function pushesOffSheet(workbook: Workbook, move: CellBlockMove): boolean {
+  const { from, to, shift, last } = move;
+  if (!shift || (to.start.row <= from.start.row && to.start.col <= from.start.col)) return false;
+
+  const sheet = workbook.sheets.find(({ id }) => id === from.sheet);
+  if (!sheet) return false;
+
+  const ranges = [
+    ...(sheet.notes ?? []).map(({ addr }) => cellRange(addr)),
+    ...(sheet.hyperlinks ?? []).map((link) => link.range),
+    ...(sheet.validationRules ?? []).map((rule) => rule.range),
+    ...(sheet.conditionalFormats ?? []).flatMap(ruleAreas),
+    ...(sheet.merges ?? []).map((merge) => merge_range(sheet.id, merge)),
+    ...(workbook.namedRanges ?? []).flatMap(({ range }) =>
+      range?.sheet === sheet.id ? [range] : [],
+    ),
+  ];
+
+  return ranges.some((range) => {
+    const after = range_after_move(range, move);
+    return after !== null && (after.start.row > last.row || after.start.col > last.col);
+  });
 }
 
 /**
@@ -152,7 +207,7 @@ export function shiftDeletedCells(move: CellBlockMove): Range | null {
 }
 
 /** The lists of a sheet that hold items on ranges of cells, which a block move carries. */
-export type MovedSheetItems = "notes" | "hyperlinks" | "validationRules" | "conditionalFormats";
+type MovedSheetItems = "notes" | "hyperlinks" | "validationRules" | "conditionalFormats";
 
 /** How `moved_items` reads and moves one kind of item. */
 interface ItemKind<T> {
@@ -183,7 +238,7 @@ function moved_items<T>(
     const items: T[] = [];
     for (const item of from_items) {
       const range = kind.rangeOf(item);
-      const moved = moveCellRange(range, move);
+      const moved = moved_range(range, move);
       if (moved === range) items.push(item);
       else if (moved) items.push(kind.placed(item, moved, move));
     }
@@ -223,7 +278,7 @@ const VALIDATION_RULES: ItemKind<DataValidationRule> = {
 };
 
 /** Notes of both sheets after the move; see `moved_items`. */
-export function movedNotes(
+function moved_notes(
   fromNotes: readonly CellNote[],
   toNotes: readonly CellNote[],
   move: CellBlockMove,
@@ -232,7 +287,7 @@ export function movedNotes(
 }
 
 /** Hyperlinks of both sheets after the move; see `moved_items`. */
-export function movedHyperlinks(
+function moved_hyperlinks(
   fromLinks: readonly CellHyperlink[],
   toLinks: readonly CellHyperlink[],
   move: CellBlockMove,
@@ -241,7 +296,7 @@ export function movedHyperlinks(
 }
 
 /** Validation rules of both sheets after the move; see `moved_items`. */
-export function movedValidationRules(
+function moved_validation_rules(
   fromRules: readonly DataValidationRule[],
   toRules: readonly DataValidationRule[],
   move: CellBlockMove,
@@ -280,7 +335,7 @@ function shifted_rules(
   const shifted_list: ConditionalFormatRule[] = [];
   for (const rule of rules) {
     const areas = ruleAreas(rule).map(normalizedRange);
-    const moved = areas.map((area) => moveCellRange(area, move));
+    const moved = areas.map((area) => moved_range(area, move));
     if (moved.every((area, index) => area === areas[index])) {
       shifted_list.push(rule);
       continue;
@@ -299,7 +354,7 @@ function shifted_rules(
  * keeps its staying areas, and its moving ones become a rule of their own
  * on the target sheet. See `moved_items` for the other items.
  */
-export function movedConditionalFormats(
+function moved_conditional_formats(
   fromRules: readonly ConditionalFormatRule[],
   toRules: readonly ConditionalFormatRule[],
   move: CellBlockMove,
@@ -361,10 +416,10 @@ function merge_range(sheet: SheetId, merge: MergeRange): Range {
 }
 
 /** A name's range follows as a formula's range does. */
-export function movedName(name: NamedRangeSnapshot, move: CellBlockMove): NamedRangeSnapshot {
+function moved_name(name: NamedRangeSnapshot, move: CellBlockMove): NamedRangeSnapshot {
   if (!name.range) return name;
 
-  const range = moveCellRange(name.range, move);
+  const range = moved_range(name.range, move);
   if (!range) return nameWithoutCells(name);
 
   return range === name.range ? name : { ...name, range };
@@ -393,7 +448,7 @@ export function movedMerges(
         merges.push(merge);
         continue;
       }
-      const moved = moveCellRange(range, move);
+      const moved = moved_range(range, move);
       if (moved === null) continue;
       if (moved === range || size(moved) !== size(range)) return null;
       merges.push({
@@ -436,4 +491,50 @@ export function movedMerges(
   const kept_from_sheet = keep(kept_from, fromSheet.id);
   const kept_to = keep(toSheet.merges ?? [], toSheet.id);
   return kept_from_sheet && kept_to && { from: kept_from_sheet, to: [...kept_to, ...moving] };
+}
+
+/** Moves everything but cells and merged cells in `workbook` with the moved cells. */
+function follow_lists(workbook: Workbook, from: Sheet, to: Sheet, move: CellBlockMove): void {
+  const place = <K extends MovedSheetItems>(key: K, lists: { from: Sheet[K]; to: Sheet[K] }) => {
+    if (from[key] || lists.from?.length) from[key] = lists.from;
+    if (to[key] || lists.to?.length) to[key] = lists.to;
+  };
+
+  place("notes", moved_notes(from.notes ?? [], to.notes ?? [], move));
+  place("hyperlinks", moved_hyperlinks(from.hyperlinks ?? [], to.hyperlinks ?? [], move));
+  place(
+    "validationRules",
+    moved_validation_rules(from.validationRules ?? [], to.validationRules ?? [], move),
+  );
+  place(
+    "conditionalFormats",
+    moved_conditional_formats(from.conditionalFormats ?? [], to.conditionalFormats ?? [], move),
+  );
+
+  workbook.namedRanges = workbook.namedRanges?.map((name) => moved_name(name, move));
+
+  for (const owner of workbook.sheets) {
+    const charts = owner.charts?.map((chart) =>
+      mapChartSources(chart, (range) => moved_range(range, move) ?? "#REF!"),
+    );
+    // A list that stays the same keeps its identity, which the chart layer compares.
+    if (charts?.some((chart, index) => chart !== owner.charts?.[index])) owner.charts = charts;
+  }
+}
+
+/**
+ * Moves everything but cells in `workbook` with the moved cells.
+ * Merged cells that the move would cut through stay; the store refuses such a
+ * move before it calls this.
+ */
+export function followCells(workbook: Workbook, move: CellBlockMove): void {
+  const from = workbook.sheets.find(({ id }) => id === move.from.sheet);
+  const to = workbook.sheets.find(({ id }) => id === move.to.sheet);
+  if (!from || !to) return;
+
+  const merges = movedMerges(from, to, move);
+  if (merges && (from.merges || merges.from.length > 0)) from.merges = merges.from;
+  if (merges && (to.merges || merges.to.length > 0)) to.merges = merges.to;
+
+  follow_lists(workbook, from, to, move);
 }

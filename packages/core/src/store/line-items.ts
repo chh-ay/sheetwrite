@@ -1,13 +1,10 @@
-import type { LostFormulas } from "@sheetwrite/wasm";
-
 /**
  * What rows and columns carry besides their cells: row heights, merges, notes,
  * hyperlinks, rules, protected ranges and defined names. They follow inserted,
- * deleted and moved rows and columns here, and undo gets back what the edit
- * took.
+ * deleted and moved rows and columns here; `undo-record.ts` gives undo what the
+ * edit took.
  */
 import { type FormulaAxisEdit, formulaAfterLines, remapFormulaA1Refs } from "../a1.js";
-import { axisResize, isResizeOperation, type ResizeOperation } from "../axis-resize.js";
 import { ruleThroughEdit } from "../conditional-format.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
@@ -23,8 +20,6 @@ import type { WorkbookTable } from "../types/table.js";
 import { mapValidationFormulas } from "../validation-rule.js";
 import { remapWorkbookTableRuleColumns } from "../workbook-table.js";
 import {
-  deleteRemap,
-  insertRemap,
   moveRemap,
   rebaseMovedRange,
   rebaseRangeItems,
@@ -56,7 +51,10 @@ export function lineMove({ op, sheet, from, count, to }: MoveLinesOperation): Li
 }
 
 /** `range` after the edit, as a formula's range changes; null when none of it is left. */
-function range_after(range: Range, { sheet, axis, remap, formulas }: LineEdit): Range | null {
+export function rangeAfterLines(
+  range: Range,
+  { sheet, axis, remap, formulas }: LineEdit,
+): Range | null {
   if (range.sheet !== sheet) return range;
 
   return formulas.kind === "move"
@@ -243,7 +241,7 @@ function name_after(
     return formula === name.formula ? name : { ...name, formula };
   }
 
-  const range = range_after(name.range, edit);
+  const range = rangeAfterLines(name.range, edit);
   if (range === null) return nameWithoutCells(name);
 
   return range === name.range ? name : { ...name, range };
@@ -254,7 +252,7 @@ function follow_sheet_settings(sheet: Sheet, edit: LineEdit): void {
   const { axis, remap } = edit;
 
   if (edit.formulas.kind === "move") {
-    const filtered = sheet.autoFilter && range_after(sheet.autoFilter.range, edit);
+    const filtered = sheet.autoFilter && rangeAfterLines(sheet.autoFilter.range, edit);
     if (filtered) sheet.autoFilter = { range: filtered };
     return;
   }
@@ -270,46 +268,10 @@ function follow_sheet_settings(sheet: Sheet, edit: LineEdit): void {
   }
 }
 
-/** `range` over every place its rows have after the move, which keeps them together. */
-function with_all_rows(range: Range, remap: Remap): Range {
-  let first = Number.POSITIVE_INFINITY;
-  let last = Number.NEGATIVE_INFINITY;
-  for (let row = range.start.row; row <= range.end.row; row++) {
-    const moved = remap(row) ?? row;
-    first = Math.min(first, moved);
-    last = Math.max(last, moved);
-  }
-
-  return {
-    ...range,
-    start: { ...range.start, row: first },
-    end: { ...range.end, row: last },
-  };
-}
-
-/**
- * What has to apply before the move back: a table that lost a row at its edge
- * takes it again. Without that row, the move back would split the table.
- */
-export function tablesBeforeMoveBack(
-  tables: readonly WorkbookTable[],
-  operation: MoveLinesOperation,
-): DocumentOp[] {
-  const move = lineMove(operation);
-  if (move.axis === "column") return [];
-
-  return tables.flatMap((table): DocumentOp[] => {
-    const whole = with_all_rows(table.range, move.remap);
-    if (same(range_after(table.range, move), whole)) return [];
-
-    return [{ op: "updateTable", sheet: move.sheet, tableId: table.id, patch: { range: whole } }];
-  });
-}
-
 /** `table` after a move that keeps its lines together; its columns can change places. */
 export function tableAfterMove(table: WorkbookTable, move: LineEdit): WorkbookTable {
   if (move.axis === "row") {
-    const range = range_after(table.range, move);
+    const range = rangeAfterLines(table.range, move);
     return range === null || range === table.range ? table : { ...table, range };
   }
 
@@ -369,208 +331,4 @@ export function followLines(workbook: Workbook, edit: LineEdit): void {
   }
 
   workbook.namedRanges = workbook.namedRanges?.map((name) => name_after(name, sheet.name, edit));
-}
-
-/** A workbook whose lists stay as they are: an edit replaces lists, never their items. */
-function keep_lists(workbook: Workbook): Workbook {
-  return { ...workbook, sheets: workbook.sheets.map((sheet) => ({ ...sheet })) };
-}
-
-const same = (one: unknown, other: unknown): boolean =>
-  one === other || JSON.stringify(one) === JSON.stringify(other);
-
-/** The items of `before` that `back` does not hold as they were. */
-function lost<T>(
-  before: readonly T[] | undefined,
-  back: readonly T[] | undefined,
-  key: (item: T) => string,
-): T[] {
-  const held = new Map(back?.map((item) => [key(item), item]));
-
-  return (before ?? []).filter((item) => !same(item, held.get(key(item))));
-}
-
-const merge_key = (merge: MergeRange): string => `${merge.r0},${merge.c0},${merge.r1},${merge.c1}`;
-
-function lost_merges(before: Sheet, back: Sheet): DocumentOp[] {
-  const missing = lost(before.merges, back.merges, merge_key);
-  const wrong = lost(back.merges, before.merges, merge_key);
-
-  return [
-    ...wrong.map((merge): DocumentOp => ({ op: "removeMerge", sheet: before.id, merge })),
-    ...missing.map((merge): DocumentOp => ({ op: "addMerge", sheet: before.id, merge })),
-  ];
-}
-
-function lost_row_meta(before: Sheet, back: Sheet): DocumentOp[] {
-  const rows = new Set([...(before.rowHeights?.keys() ?? []), ...(before.hiddenRows ?? [])]);
-  const meta = (sheet: Sheet, row: number) => ({
-    height: sheet.rowHeights?.get(row),
-    hidden: sheet.hiddenRows?.has(row) || undefined,
-  });
-
-  return [...rows]
-    .filter((row) => !same(meta(before, row), meta(back, row)))
-    .map((row) => ({
-      op: "setRowMeta",
-      sheet: before.id,
-      row,
-      meta: defined_only(meta(before, row)),
-    }));
-}
-
-/** `value` without its undefined members, which an operation cannot carry. */
-function defined_only<T extends object>(value: T): T {
-  return Object.fromEntries(
-    Object.entries(value).filter(([, member]) => member !== undefined),
-  ) as T;
-}
-
-function lost_sheet_meta(before: Sheet, back: Sheet, undoing: LineEdit): DocumentOp[] {
-  // The inverse of a delete restores the filter itself, with the rows that it hid.
-  const filter_is_lost =
-    undoing.formulas.kind === "move" && !same(before.autoFilter, back.autoFilter);
-
-  const patch = defined_only({
-    autoFilter: filter_is_lost ? before.autoFilter : undefined,
-    filters: filter_is_lost ? (before.filters ?? []) : undefined,
-    conditionalFormats: same(before.conditionalFormats, back.conditionalFormats)
-      ? undefined
-      : before.conditionalFormats,
-    rowGroups: same(before.rowGroups, back.rowGroups) ? undefined : before.rowGroups,
-    frozenRows: before.frozenRows === back.frozenRows ? undefined : before.frozenRows,
-    frozenCols: before.frozenCols === back.frozenCols ? undefined : before.frozenCols,
-  });
-
-  return Object.keys(patch).length > 0 ? [{ op: "setSheetMeta", sheet: before.id, patch }] : [];
-}
-
-function lost_tables(before: Sheet, after: Sheet, back: Sheet, edit: LineEdit): DocumentOp[] {
-  return (before.tables ?? []).flatMap((table): DocumentOp[] => {
-    const kept = after.tables?.find((candidate) => candidate.id === table.id);
-    if (!kept) return [{ op: "addTable", table }];
-
-    const range = range_after(kept.range, edit);
-    const has_its_columns = kept.columns.length >= table.columns.length;
-    if (same(range, table.range) && has_its_columns) return [];
-
-    return [
-      {
-        op: "updateTable",
-        sheet: back.id,
-        tableId: table.id,
-        patch: {
-          range: table.range,
-          columns: table.columns,
-          autoFilter: table.autoFilter ?? null,
-          sortState: table.sortState ?? null,
-        },
-      },
-    ];
-  });
-}
-
-/**
- * The operations that restore what `back` does not. `before` is the workbook
- * before an edit, `after` the one after it, and `undoing` the edit that takes
- * it back. Tables come first, because names and formulas can read them.
- */
-function lost_items(before: Workbook, after: Workbook, undoing: LineEdit): DocumentOp[] {
-  const back = keep_lists(after);
-  followLines(back, undoing);
-
-  const sheet_in = (workbook: Workbook) =>
-    workbook.sheets.find((sheet) => sheet.id === undoing.sheet)!;
-  const [sheet, sheet_after, sheet_back] = [sheet_in(before), sheet_in(after), sheet_in(back)];
-  const id = sheet.id;
-  const by_id = (item: { id: string }) => item.id;
-  const name_key = (name: NamedRangeSnapshot) => `${name.scope ?? ""}\n${name.name.toLowerCase()}`;
-
-  return [
-    ...lost_tables(sheet, sheet_after, sheet_back, undoing),
-    ...lost(before.namedRanges, back.namedRanges, name_key).map((name): DocumentOp => ({
-      op: "setNamedRange",
-      namedRange: name,
-    })),
-    ...lost_row_meta(sheet, sheet_back),
-    ...lost_merges(sheet, sheet_back),
-    ...lost_sheet_meta(sheet, sheet_back, undoing),
-    ...lost(sheet.validationRules, sheet_back.validationRules, by_id).map((rule): DocumentOp => ({
-      op: "setValidationRule",
-      sheet: id,
-      rule,
-    })),
-    ...lost(sheet.protectedRanges, sheet_back.protectedRanges, by_id).map((range): DocumentOp => ({
-      op: "setProtectedRange",
-      sheet: id,
-      protectedRange: range,
-    })),
-    ...lost(sheet.notes, sheet_back.notes, (note) => `${note.addr.row},${note.addr.col}`).map(
-      (note): DocumentOp => ({ op: "setNote", ...note }),
-    ),
-    ...before.sheets.flatMap((owner, index) =>
-      lost(owner.hyperlinks, back.sheets[index]?.hyperlinks, by_id).map(
-        (hyperlink): DocumentOp => ({ op: "setHyperlink", sheet: owner.id, hyperlink }),
-      ),
-    ),
-  ];
-}
-
-/** An edit of whole rows or columns. */
-export type LineOperation = ResizeOperation | MoveLinesOperation;
-
-export function isLineOperation(operation: DocumentOp): operation is LineOperation {
-  return (
-    isResizeOperation(operation) || operation.op === "moveRows" || operation.op === "moveColumns"
-  );
-}
-
-/** The edit that takes `operation` back. */
-function undoing(operation: LineOperation): LineEdit {
-  if (!isResizeOperation(operation)) {
-    return lineMove({ ...operation, from: operation.to, to: operation.from });
-  }
-
-  const { sheet, axis, at, delta } = axisResize(operation);
-
-  return {
-    sheet,
-    axis: axis === "row" ? "row" : "column",
-    remap: delta > 0 ? deleteRemap(at, delta) : insertRemap(at, -delta),
-    // At the sheet's end no formula changes.
-    formulas: { kind: "shift", at, delta: operation.atEnd ? 0 : -delta },
-  };
-}
-
-/**
- * What one insert, delete or move of rows or columns takes from the workbook
- * around its cells. Made before the edit, it gives the operations that undo needs
- * besides the edit back.
- */
-export class LineRecord {
-  private readonly before: Workbook;
-  private readonly formulas: DocumentOp[] = [];
-
-  constructor(workbook: Workbook) {
-    this.before = keep_lists(workbook);
-  }
-
-  /** `sheets` gives the sheet of each engine handle; a removed sheet has none. */
-  addFormulas(lost_formulas: LostFormulas, sheets: readonly SheetId[]): void {
-    const cells = lost_formulas.cells();
-
-    for (const [index, src] of lost_formulas.sources().entries()) {
-      const [handle, row, col] = cells.subarray(index * 3);
-      const sheet = sheets[handle!];
-      if (sheet === undefined) continue;
-
-      const addr = { sheet, row: row!, col: col! };
-      this.formulas.push({ op: "set", addr, value: { kind: "formula", src } });
-    }
-  }
-
-  /** The operations for `operation`, once `after` is the workbook it left. */
-  finish(operation: LineOperation, after: Workbook): DocumentOp[] {
-    return [...lost_items(this.before, after, undoing(operation)), ...this.formulas];
-  }
 }
