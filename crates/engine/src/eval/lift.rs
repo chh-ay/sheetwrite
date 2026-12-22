@@ -12,9 +12,10 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
-use super::array::{ast_produces_array, call_shape, Shapes};
+use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::branches_are_lifted;
 use super::index::index_selects_whole_axis;
+use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::range_view::ValueRows;
@@ -190,12 +191,48 @@ fn element_args(
         .collect()
 }
 
+/// The argument of `VLOOKUP` and `HLOOKUP` that numbers the columns or rows
+/// to return.
+const TABLE_NUMBERS: usize = 2;
+
+/// The arguments of `VLOOKUP` and `HLOOKUP` besides the numbers that take one
+/// value: the key, and whether the table is sorted. When one of them is an
+/// array, only the first of the numbers counts.
+const TABLE_KEYS: [usize; 2] = [0, 3];
+
+const fn is_table_lookup(func: Func) -> bool {
+    matches!(func, Func::VLookup | Func::HLookup)
+}
+
+/// The first of several column or row numbers. One that is no number names a
+/// column past every table, so a found key gives `#REF!` and a missing one
+/// `#N/A`.
+fn first_table_number(numbers: &EvalMatrix) -> Value {
+    let past_every_table = Value::Number(f64::from(i32::MAX));
+    numbers
+        .values
+        .first()
+        .filter(|number| integer_arg(number).is_ok())
+        .cloned()
+        .unwrap_or(past_every_table)
+}
+
+/// The rows and columns that all operands are broadcast to.
+fn common_shape(operands: &[Option<Operand>]) -> (usize, usize) {
+    operands.iter().flatten().map(Operand::shape).fold(
+        (1, 1),
+        |(rows, columns), (operand_rows, operand_columns)| {
+            (rows.max(operand_rows), columns.max(operand_columns))
+        },
+    )
+}
+
 #[derive(Clone, Copy)]
-struct LiftedCall<'a> {
-    func: Func,
-    args: &'a [Ast],
-    sheet: SheetHandle,
-    depth: usize,
+pub(super) struct LiftedCall<'a> {
+    pub(super) func: Func,
+    pub(super) args: &'a [Ast],
+    pub(super) sheet: SheetHandle,
+    pub(super) depth: usize,
 }
 
 /// The arguments that the calls of all elements share.
@@ -207,6 +244,31 @@ struct SharedArguments<'a> {
     cells: usize,
     /// The error of a first argument whose array fails as a whole.
     source_error: Option<FormulaError>,
+}
+
+/// What the calls of all elements have cost so far.
+struct ElementSteps {
+    /// The cells of the shared arrays, which each call copies.
+    shared_cells: usize,
+    spent: usize,
+}
+
+impl ElementSteps {
+    /// Adds one call that built `built` cells, `#NUM!` past the limit.
+    const fn charge(&mut self, built: usize) -> Result<(), FormulaError> {
+        // A call that copies the shared arrays builds nothing new by it.
+        let computed = built.saturating_sub(self.shared_cells);
+        self.spent = self
+            .spent
+            .saturating_add(self.shared_cells)
+            .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
+
+        if self.spent > LIFT_STEP_LIMIT {
+            return Err(FormulaError::Num);
+        }
+
+        Ok(())
+    }
 }
 
 impl CellStore {
@@ -260,7 +322,47 @@ impl CellStore {
             return SizeBound::UNKNOWN;
         }
 
-        bound
+        // Several keys take only the first of the column numbers.
+        if is_table_lookup(func) {
+            bound.or_smaller()
+        } else {
+            bound
+        }
+    }
+
+    /// Settles the column or row numbers of `VLOOKUP` and `HLOOKUP` when they
+    /// are an array: with one key, the whole call's result; with several, the
+    /// first number stands for them all.
+    fn eval_table_numbers(
+        &self,
+        call: LiftedCall<'_>,
+        operands: &mut [Option<Operand>],
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<EvalMatrix, FormulaError>> {
+        let at = EvalAt::new(call.sheet, call.depth);
+        let has_several_keys = TABLE_KEYS.into_iter().any(|index| {
+            let Some(Some(key @ Operand::Array(_))) = operands.get(index) else {
+                return false;
+            };
+
+            key.shape() != (1, 1) || !self.gives_one_value(&call.args[index], at, pass)
+        });
+        let Some(Some(Operand::Array(numbers))) = operands.get(TABLE_NUMBERS) else {
+            return None;
+        };
+
+        if has_several_keys {
+            let first = first_table_number(numbers);
+            operands[TABLE_NUMBERS] = Some(Operand::Scalar(first));
+            return None;
+        }
+
+        let element = element_args(call.args, operands, 0, 0);
+        let one_key = LiftedCall {
+            args: &element,
+            ..call
+        };
+        Some(self.lookup_numbers(one_key, numbers, pass))
     }
 
     /// One argument that takes one value, evaluated once for every element:
@@ -308,16 +410,13 @@ impl CellStore {
             .refuse_too_large()?;
 
         let mut operands = Vec::with_capacity(arguments.len());
-        let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
+        let mut operand_bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
             let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
             let operand = lifted
                 .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
                 .transpose()?;
             if let Some(evaluated) = &operand {
-                let (operand_rows, operand_cols) = evaluated.shape();
-                rows = rows.max(operand_rows);
-                columns = columns.max(operand_cols);
                 operand_bytes = operand_bytes
                     .checked_add(evaluated.bytes())
                     .ok_or(FormulaError::Num)?;
@@ -325,6 +424,13 @@ impl CellStore {
             operands.push(operand);
         }
 
+        if is_table_lookup(func) {
+            if let Some(result) = self.eval_table_numbers(call, &mut operands, pass) {
+                return result;
+            }
+        }
+
+        let (rows, columns) = common_shape(&operands);
         let shared = self.shared_arguments(arguments, &operands, at, pass);
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
@@ -348,7 +454,10 @@ impl CellStore {
             }
             _ => None,
         };
-        let mut steps = 0_usize;
+        let mut steps = ElementSteps {
+            shared_cells: shared.cells,
+            spent: 0,
+        };
         for (row, column) in positions {
             let element = element_args(&shared.arguments, &operands, row, column);
             let value = match &source {
@@ -361,27 +470,28 @@ impl CellStore {
                     || self.eval_index_element(&element, at.deeper(), pass),
                     Value::Error,
                 ),
-                None => {
-                    let (value, built) = count_cells_built(|| {
-                        self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
-                    });
-
-                    // A call that copies the shared arrays builds nothing new by it.
-                    let computed = built.saturating_sub(shared.cells);
-                    steps = steps
-                        .saturating_add(shared.cells)
-                        .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
-                    if steps > LIFT_STEP_LIMIT {
-                        return Err(FormulaError::Num);
-                    }
-                    value
-                }
+                None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
             };
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }
 
         Ok(EvalMatrix::new(rows, columns, values))
+    }
+
+    /// The call for one element, its cost added to `steps`.
+    fn charged_element(
+        &self,
+        element: &Ast,
+        at: EvalAt,
+        steps: &mut ElementSteps,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let (value, built) =
+            count_cells_built(|| self.eval_ast(element, at.sheet, pass, at.depth + 1));
+        steps.charge(built)?;
+
+        Ok(value)
     }
 
     /// The arguments for the call of every element.
@@ -461,6 +571,7 @@ impl CellStore {
             Func::Index => {
                 return self.eval_index_array(element, at.sheet, pass, at.depth + 1);
             }
+            Func::XLookup => return self.eval_xlookup_array(element, at.deeper(), pass),
             Func::Analysis(id) => id,
             _ => return Err(FormulaError::Value),
         };
@@ -472,7 +583,12 @@ impl CellStore {
     /// Whether one element of `argument` is one value to Excel. A one-cell
     /// reference is, and so is what a function or an operator makes of it; a
     /// one-element array such as `{1}` is an array.
-    fn gives_one_value(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+    pub(super) fn gives_one_value(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> bool {
         let shapes = pass.shapes(self.name_scope(at.sheet));
         if at.depth > FORMULA_RECURSION_LIMIT || !ast_produces_array(argument, shapes) {
             return true;
@@ -553,6 +669,14 @@ impl CellStore {
                 .is_some_and(|picked| self.gives_reference(picked, at.deeper(), pass));
         }
 
+        if let Ast::Func(Func::XLookup, arguments, _) = ast {
+            let shapes = pass.shapes(self.name_scope(at.sheet));
+            return !lifts(Func::XLookup, arguments, shapes)
+                && arguments
+                    .get(2)
+                    .is_some_and(|returned| self.gives_reference(returned, at.deeper(), pass));
+        }
+
         if let Ast::Func(func, arguments, _) = ast {
             // A lifted call gives an array of values.
             if selects_from_source(*func)
@@ -601,6 +725,9 @@ const fn selects_from_source(func: Func) -> bool {
 fn returns_array(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     if let Func::Analysis(id) = func {
         return super::analysis::array_hooks(id, arguments, shapes).is_some();
+    }
+    if func == Func::XLookup {
+        return xlookup_returns_array(arguments, shapes);
     }
     if func == Func::Index {
         return index_selects_whole_axis(arguments);
