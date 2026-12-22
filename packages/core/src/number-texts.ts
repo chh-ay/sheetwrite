@@ -117,12 +117,10 @@ export class NumberTextRequest {
     if (count === 0) return [];
 
     const requested = [...this.formats.keys()];
-    const locales = requested.map((format) => format.locale);
-    const block = formatter_with(locales).showNumbers(
+    const block = formatter_with(requested.map((format) => format.locale)).showNumbers(
       Float64Array.from(this.numbers),
       Uint32Array.from(this.indices),
-      requested.map((format) => format.code),
-      locales,
+      requested.flatMap((format) => [format.code, format.locale]),
       Uint8Array.from(this.places),
     );
 
