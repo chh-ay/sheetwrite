@@ -22,8 +22,12 @@ type Place = (u32, u32);
 /// What a transaction writes to the sheets, one step after the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PlannedStep<'s> {
-    /// The row and the column of each cell.
-    Cells(&'s [[u32; 2]]),
+    /// The row and the column of each cell. None is written unless `last`, the last
+    /// cell of their range, is on the sheet.
+    Cells {
+        last: Place,
+        cells: &'s [[u32; 2]],
+    },
     Area {
         first: Place,
         size: Place,
@@ -129,34 +133,48 @@ impl PlannedSheet {
     fn plan(&mut self, store: &CellStore, step: PlannedStep<'_>, count_max: usize) -> PlannedRoom {
         match step {
             PlannedStep::NewSheet { .. } => PlannedRoom::Fits,
-            PlannedStep::Cells(cells) => {
+            PlannedStep::Cells { last, .. }
+                if last.0 >= self.row_count || last.1 >= self.column_count =>
+            {
+                PlannedRoom::Fits
+            }
+            PlannedStep::Cells { cells, .. } => {
                 let places = cells.iter().map(|&cell| cell.into());
                 self.write(store, places, count_max)
             }
-            PlannedStep::Area { first, size } => {
-                let (rows_left, columns_left) = (
-                    self.row_count.saturating_sub(first.0),
-                    self.column_count.saturating_sub(first.1),
-                );
-                if size.0 > rows_left || size.1 > columns_left {
-                    // It isn't written, but one that can never fit has a clearer reason.
-                    let cell_count = usize_from_u32(size.0).saturating_mul(usize_from_u32(size.1));
-                    let unsaved_count = self.unsaved_count.saturating_add(cell_count);
-                    return if unsaved_count > count_max {
-                        PlannedRoom::TooMany { unsaved_count }
-                    } else {
-                        PlannedRoom::Fits
-                    };
-                }
-
-                let rows = first.0..first.0 + size.0;
-                let places = (first.1..first.1 + size.1)
-                    .flat_map(|column| rows.clone().map(move |row| (row, column)));
-                self.write(store, places, count_max)
-            }
+            PlannedStep::Area { first, size } => self.write_area(store, first, size, count_max),
             PlannedStep::Shift(Some(shift)) => self.shift(store, shift),
             PlannedStep::Shift(None) => PlannedRoom::OutsideSheet { step: 0 },
         }
+    }
+
+    fn write_area(
+        &mut self,
+        store: &CellStore,
+        first: Place,
+        size: Place,
+        count_max: usize,
+    ) -> PlannedRoom {
+        let (rows_left, columns_left) = (
+            self.row_count.saturating_sub(first.0),
+            self.column_count.saturating_sub(first.1),
+        );
+        if size.0 > rows_left || size.1 > columns_left {
+            // It isn't written. A single cell is skipped, as in `Cells`, and a larger
+            // area is refused by its size before anything lists it.
+            let cell_count = usize_from_u32(size.0).saturating_mul(usize_from_u32(size.1));
+            let unsaved_count = self.unsaved_count.saturating_add(cell_count);
+            return if cell_count > 1 && unsaved_count > count_max {
+                PlannedRoom::TooMany { unsaved_count }
+            } else {
+                PlannedRoom::Fits
+            };
+        }
+
+        let rows = first.0..first.0 + size.0;
+        let places = (first.1..first.1 + size.1)
+            .flat_map(|column| rows.clone().map(move |row| (row, column)));
+        self.write(store, places, count_max)
     }
 
     fn write(
@@ -169,12 +187,11 @@ impl PlannedSheet {
         let cells = held.and_then(|sheet| store.sheets.get(sheet.index()));
 
         for (row, column) in places {
-            let is_on_sheet = row < self.row_count && column < self.column_count;
             let is_unsaved = cells.is_some_and(|data| {
                 let (at, of) = (usize_from_u32(row), usize_from_u32(column));
                 data.cells.is_cell_dirty(at, of)
             });
-            if !is_on_sheet || is_unsaved || !self.unsaved.insert((row, column)) {
+            if is_unsaved || !self.unsaved.insert((row, column)) {
                 continue;
             }
 
@@ -247,11 +264,14 @@ fn read_step<'s>(rest: &mut &'s [u32]) -> Option<(u32, PlannedStep<'s>)> {
 
     let step = match kind {
         CELLS => {
-            let [count] = read_numbers(rest)?;
+            let [last_row, last_column, count] = read_numbers(rest)?;
             let length = usize_from_u32(count).checked_mul(2)?;
             let (cells, others) = rest.split_at_checked(length)?;
             *rest = others;
-            PlannedStep::Cells(cells.as_chunks().0)
+            PlannedStep::Cells {
+                last: (last_row, last_column),
+                cells: cells.as_chunks().0,
+            }
         }
         AREA => {
             let [row, column, rows, columns] = read_numbers(rest)?;

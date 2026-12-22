@@ -62,7 +62,8 @@ fn random_step(random: &mut Random, model: &mut Model, steps: &mut Vec<u32>) {
 
     match random.below(5) {
         0 => {
-            steps.extend([CELLS, 0, 2, index(row), index(column), index(row), 0]);
+            let last = [index(row), index(column)];
+            steps.extend([CELLS, 0, last[0], last[1], 2, last[0], last[1], last[0], 0]);
             model.unsaved.extend([(row, column), (row, 0)]);
         }
         1 => {
@@ -169,13 +170,20 @@ fn lines_and_cells_outside_the_sheet() {
         (vec![MOVE_LINES, 0, 0, 0, 1, u32::MAX], outside(0)),
         (vec![AREA, 0, rows, 0, 2, 1], PlannedRoom::Fits),
         (
+            vec![AREA, 0, 0, 0, 3, 1, AREA, 0, rows, 0, 1, 1],
+            PlannedRoom::Fits,
+        ),
+        (
             vec![AREA, 0, 0, 0, u32::MAX, 1],
             PlannedRoom::TooMany {
                 unsaved_count: 4_294_967_295,
             },
         ),
-        (vec![CELLS, 0, 1, rows, 0], PlannedRoom::Fits),
-        (vec![CELLS, 0, 2, 0, 0], PlannedRoom::Unreadable),
+        (
+            vec![CELLS, 0, rows, 0, 4, 0, 0, 1, 0, 2, 0, rows, 0],
+            PlannedRoom::Fits,
+        ),
+        (vec![CELLS, 0, 0, 0, 2, 0, 0], PlannedRoom::Unreadable),
         (vec![9, 0], PlannedRoom::Unreadable),
         (
             vec![NEW_SHEET, 7, 2, 2, AREA, 7, 0, 0, 2, 2],

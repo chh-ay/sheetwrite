@@ -40,10 +40,11 @@ class PlannedSteps {
     this.operations.push(operation);
   }
 
-  addCells(operation: number, sheet: number, cells: readonly CellPlace[]): void {
-    const valid = cells.filter((cell) => cell.every(isIndex));
-    this.add(operation, CELLS, sheet, valid.length);
-    for (const [row, column] of valid) this.numbers.push(row, column);
+  /** The engine skips all of them unless `last`, the end of their range, is on the sheet. */
+  addCells(operation: number, sheet: number, last: CellPlace, cells: readonly CellPlace[]): void {
+    if (![last, ...cells].flat().every(isIndex)) return;
+    this.add(operation, CELLS, sheet, ...last, cells.length);
+    for (const [row, column] of cells) this.numbers.push(row, column);
   }
 }
 
@@ -140,7 +141,7 @@ export function unsavedCellsIssue(
           (cell): CellPlace => [block.startRow + cell.rowOffset, block.startCol + cell.colOffset],
         ),
       );
-      steps.addCells(index, number, places);
+      steps.addCells(index, number, [rowCount - 1, columns.length - 1], places);
       continue;
     }
     if (patch.op === "removeSheet") {
@@ -166,9 +167,14 @@ export function unsavedCellsIssue(
     if (patch.op === "set" || patch.op === "setRange") {
       const number = sheet === null ? null : sheet_number(sheet);
       if (number === null) continue;
-      const places: CellPlace[] =
-        patch.op === "set" ? [[patch.addr.row, patch.addr.col]] : cellsOfSetRange(patch);
-      steps.addCells(index, number, places);
+      if (patch.op === "set") {
+        const place: CellPlace = [patch.addr.row, patch.addr.col];
+        steps.addCells(index, number, place, [place]);
+        continue;
+      }
+
+      const { end } = normalizedRange(patch.range);
+      steps.addCells(index, number, [end.row, end.col], cellsOfSetRange(patch));
       continue;
     }
 
