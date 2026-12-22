@@ -116,6 +116,7 @@ function make_epoch_reader() {
         if (id !== 0) throw new Error(`Unexpected fixture pool ID ${id}`);
         return pool.text;
       }),
+    arrayAreas: () => new Uint32Array(),
     persistedCellData: () => new Float64Array([1, 0, KIND_STRING, 0, 0, 0, 0]),
   };
   const reader = new StoreWindowReader(

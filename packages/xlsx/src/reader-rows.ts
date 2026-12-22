@@ -1,4 +1,4 @@
-import type { CellValue, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
+import type { ArraySize, CellValue, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
 import { cellA1 } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
@@ -210,47 +210,39 @@ export async function ingestWorksheetRows(
       let shared_formula: string | undefined;
       let own_shared_formula: string | undefined;
       let dynamic_array = false;
+      let array: ArraySize | undefined;
       if (cell_formula) {
         const formula_text = decodeXstring(cell_formula.text);
         const formula_type = cell_formula.t ?? "normal";
         const cell_metadata = sheet_cell.cm;
         // Excel evaluates an array formula as an array over its `ref`: a
-        // dynamic one (`cm` metadata) spills from its first cell, and a
-        // legacy one (Ctrl+Shift+Enter) fills that range. Both read as a
-        // spill here.
+        // dynamic one (`cm` metadata) spills from its first cell, and one
+        // entered with Ctrl+Shift+Enter fills exactly that range.
         dynamic_array = formula_type === "array";
         const spill_area = dynamic_array ? parseCellRect(cell_formula.ref ?? "") : undefined;
-        const legacy_range =
-          spill_area !== undefined &&
-          (spill_area.r1 > spill_area.r0 || spill_area.c1 > spill_area.c0) &&
-          (cell_metadata === undefined ||
-            context.dynamicArrayMetadata?.has(cell_metadata) !== true);
-        if (legacy_range) {
-          emitWarning(row_context, {
-            code: "unsupported-feature",
-            message:
-              "Excel array formula (Ctrl+Shift+Enter) was read as a dynamic array that spills from its first cell",
-            sheet: reference.name,
-            cell: address_text,
-          });
-        }
-        // Excel writes a spill's area from its formula's cell; another area
-        // is not this formula's, and its covered cells keep their values.
+        // Excel writes the area from its formula's cell; another area is not
+        // this formula's, and its covered cells keep their values.
         if (spill_area && spill_area.r0 === address.row && spill_area.c0 === address.col) {
-          spill_areas ??= new SpillAreas(context.limits.maxColumnsPerSheet);
-          const admitted = spill_areas.add({
+          const area = {
             ...spill_area,
             r1: Math.min(spill_area.r1, context.limits.maxRowsPerSheet - 1),
             c1: Math.min(spill_area.c1, context.limits.maxColumnsPerSheet - 1),
-          });
-          if (!admitted) {
+          };
+          const spills =
+            cell_metadata !== undefined &&
+            context.dynamicArrayMetadata?.has(cell_metadata) === true;
+          spill_areas ??= new SpillAreas(context.limits.maxColumnsPerSheet);
+          if (!spill_areas.add(area)) {
             emitWarning(row_context, {
               code: "unsupported-feature",
-              message:
-                "Dynamic array overlaps another spill; the values saved in its cells were kept",
+              message: "Array formula overlaps another one; the values saved in its cells were kept",
               sheet: reference.name,
               cell: address_text,
             });
+          } else if (!spills) {
+            array = { rows: area.r1 - area.r0 + 1, cols: area.c1 - area.c0 + 1 };
+            max_row = Math.max(max_row, area.r1);
+            max_col = Math.max(max_col, area.c1);
           }
         }
         if (formula_type === "shared") {
@@ -311,6 +303,7 @@ export async function ingestWorksheetRows(
         } else {
           value = formula_text ? { kind: "formula", src: `=${formula_text}` } : null;
         }
+        if (array && value?.kind === "formula") value = { ...value, array };
       } else if (spill_areas?.covers(address.row, address.col)) {
         value = null;
       } else {

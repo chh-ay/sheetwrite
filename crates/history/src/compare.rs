@@ -133,6 +133,21 @@ mod tests {
     }
 
     #[test]
+    fn an_array_formula_over_other_cells_is_a_changed_formula() {
+        let versions = block(&[
+            Input::ArrayFormula("=A1:A4", 4, 1),
+            Input::ArrayFormula("=A1:A4", 4, 1),
+            Input::ArrayFormula("=A1:A4", 5, 1),
+            Input::Formula("=A1:A4"),
+        ]);
+        let change = |from, to| flags(Some(at(&versions, from, 0)), at(&versions, to, 0));
+
+        assert_eq!(change(0, 1), 0);
+        assert_eq!(change(0, 2), FORMULA);
+        assert_eq!(change(0, 3), FORMULA);
+    }
+
+    #[test]
     fn names_added_removed_formula_and_style_changes() {
         let before = block(&[
             Input::Empty,

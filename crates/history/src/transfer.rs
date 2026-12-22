@@ -17,6 +17,9 @@ const STRING_TAG_HIGH: u64 = 0xFFFC_0000;
 /// Error slot of a formula entry without a source error.
 const NO_ERROR: u32 = u32::MAX;
 
+/// The rows and columns, as two `u32`s, that an array formula fills.
+const AREA_BYTES: usize = 8;
+
 /// A `[start, end)` byte range in a block's `text`.
 pub(crate) type TextRange = (u32, u32);
 
@@ -33,7 +36,8 @@ pub(crate) struct Block {
     pub text: Vec<u8>,
     /// `[start, end)` byte ranges in `text`, one per block-local string ID.
     pub strings: Vec<TextRange>,
-    /// Formula source per cell index, as a `[start, end)` range in `text`;
+    /// Formula source per cell index, and an array formula's area behind it,
+    /// as a `[start, end)` range in `text`;
     /// `(0, 0)` for cells without a formula entry.
     pub formulas: Vec<TextRange>,
 }
@@ -64,7 +68,8 @@ impl Block {
         inside(row, rows, self.rows) && inside(column, columns, self.columns)
     }
 
-    /// Formula source of a cell; empty when the cell has no formula entry.
+    /// Formula source of a cell, with an array formula's area behind it; empty
+    /// when the cell has no formula entry.
     pub(crate) fn formula(&self, cell: usize) -> &[u8] {
         let (start, end) = self.formulas[cell];
 
@@ -234,8 +239,12 @@ pub(crate) fn read_block(bytes: &[u8], block: &mut Block) -> Result<(), InvalidT
             return Err(InvalidTransfer);
         }
 
-        let source = input.text(&mut block.text)?;
-        block.formulas[column * block.rows + row] = source;
+        let (start, _) = input.text(&mut block.text)?;
+        // The rows and columns that an array formula fills belong to what is compared.
+        if input.u8()? != 0 {
+            block.text.extend_from_slice(input.take(AREA_BYTES)?);
+        }
+        block.formulas[column * block.rows + row] = (start, u32::try_from(block.text.len())?);
 
         skip_formula_tail(&mut input)?;
     }
@@ -298,6 +307,8 @@ pub(crate) mod tests {
         Number(f64),
         Text(&'static str),
         Formula(&'static str),
+        /// An array formula and the rows and columns it fills.
+        ArrayFormula(&'static str, u32, u32),
     }
 
     /// Engine bytes of a block given row-major `cells` and `styles`.
@@ -321,20 +332,26 @@ pub(crate) mod tests {
                 Cell::Empty => (0, 0),
                 Cell::Number(value) => (1, value.to_bits()),
                 Cell::Text(text) => (KIND_STRING, text_payload(&mut strings, text)),
-                Cell::Formula(_) => (KIND_FORMULA, 0),
+                Cell::Formula(_) | Cell::ArrayFormula(..) => (KIND_FORMULA, 0),
             };
         }
         let formulas: Vec<_> = cells
             .iter()
             .take(cell_count)
             .enumerate()
-            .filter_map(|(input, cell)| match *cell {
-                Cell::Formula(source) => Some((
+            .filter_map(|(input, cell)| {
+                let (source, area) = match *cell {
+                    Cell::Formula(source) => (source, None),
+                    Cell::ArrayFormula(source, rows, columns) => (source, Some((rows, columns))),
+                    Cell::Empty | Cell::Number(_) | Cell::Text(_) => return None,
+                };
+
+                Some((
                     u32_from_usize(input.div_euclid(columns)),
                     u32_from_usize(input % columns),
                     source,
-                )),
-                Cell::Empty | Cell::Number(_) | Cell::Text(_) => None,
+                    area,
+                ))
             })
             .collect();
 
@@ -361,10 +378,15 @@ pub(crate) mod tests {
         }
         out.u32(7);
         out.u32(u32_from_usize(formulas.len()));
-        for (row, column, source) in formulas {
+        for (row, column, source, area) in formulas {
             out.u32(row);
             out.u32(column);
             out.runs(source.as_bytes());
+            out.0.push(u8::from(area.is_some()));
+            if let Some((rows, columns)) = area {
+                out.u32(rows);
+                out.u32(columns);
+            }
             out.0.push(1);
             out.u32(NO_ERROR);
             out.0.extend_from_slice(&[0, 0, 0]);

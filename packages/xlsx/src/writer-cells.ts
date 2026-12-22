@@ -1,5 +1,5 @@
 import type { CellScalar, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
-import { cellA1, colToA1 } from "@sheetwrite/core/codec";
+import { colToA1 } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { DYNAMIC_ARRAY_CELL_METADATA } from "./dynamic-array.js";
@@ -191,6 +191,15 @@ function cell_reference(row: number, col: number): string {
   return `${(column_letters[col] ??= colToA1(col))}${row + 1}`;
 }
 
+/** The `ref` of a formula at `cell` that fills `rows` × `cols` cells. */
+function area_reference(
+  { row, col }: Pick<AbsoluteCell, "row" | "col">,
+  { rows, cols }: { readonly rows: number; readonly cols: number },
+): string {
+  const first = cell_reference(row, col);
+  return rows > 1 || cols > 1 ? `${first}:${cell_reference(row + rows - 1, col + cols - 1)}` : first;
+}
+
 /**
  * A cell, written as Excel stores it. A formula whose result is an array, or
  * that `arrays` lists as an installed spill, is written as a dynamic array:
@@ -253,14 +262,16 @@ export function cellXml(
     // Excel stores a formula it calculates always with `ca`, and an array one
     // also with `aca`, in this attribute order.
     const always = formula_value?.calculateAlways === true;
+    if (value.array) {
+      // Entered with Ctrl+Shift+Enter: without `cm`, Excel fills this area and doesn't spill.
+      const area = area_reference(cell, value.array);
+      return `<c r="${reference}"${style_attribute}${cached.type}${cached.metadata}><f t="array"${always ? ' aca="1"' : ""} ref="${area}"${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
+    }
     if (spill === undefined && !saved.array) {
       return `<c r="${reference}"${style_attribute}${cached.type}${cached.metadata}><f${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;
-    const area =
-      spill && (spill.rows > 1 || spill.cols > 1)
-        ? `${reference}:${cellA1(spill.row + spill.rows - 1, spill.col + spill.cols - 1)}`
-        : reference;
+    const area = area_reference(cell, spill ?? { rows: 1, cols: 1 });
     return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"${cached.metadata}><f t="array"${always ? ' aca="1"' : ""} ref="${area}"${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
   }
   // A typed error constant is an error cell, as Excel writes `#N/A` typed in

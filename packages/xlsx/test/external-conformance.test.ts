@@ -104,7 +104,7 @@ describe("pinned external XLSX behavioral vectors", () => {
     ]);
   });
 
-  it("ports case 15: reads an array formula as a spill and a data table as its saved values, with exact warnings", async () => {
+  it("ports case 15: reads an array formula with its area and a data table as its saved values, with exact warnings", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await backend.fromXlsxWorkbook(
       one_sheet(
@@ -112,9 +112,11 @@ describe("pinned external XLSX behavioral vectors", () => {
       ),
       { onWarning: on_warning },
     );
-    expect(valuesOf(imported)).toEqual([{ kind: "formula", src: "=A2" }, literal(null)]);
+    expect(valuesOf(imported)).toEqual([
+      { kind: "formula", src: "=A2", array: { rows: 1, cols: 2 } },
+      literal(null),
+    ]);
     expect(warnings).toEqual([
-      expect.objectContaining({ code: "unsupported-feature", cell: "A1" }),
       expect.objectContaining({ code: "unsupported-feature", cell: "B1" }),
     ]);
   });

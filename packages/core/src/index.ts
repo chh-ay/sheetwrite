@@ -199,6 +199,7 @@ export type {
   AddSheetInput,
   AggregateOp,
   ApplyTransactionResult,
+  ArraySize,
   AutoFilter,
   BorderPreset,
   CalculatedColumn,

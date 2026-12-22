@@ -41,9 +41,15 @@ fn read_names(
 
 pub(super) fn write_formula(out: &mut Writer, entry: &FormulaEntry, names: &WrittenNames<'_>) {
     out.text(&entry.source(names));
+
+    // The version history reads this too: `crates/history/src/transfer.rs`.
     let area = entry.array_size();
-    out.u32(area.map_or(0, |size| size.rows));
-    out.u32(area.map_or(0, |size| size.columns));
+    out.bool(area.is_some());
+    if let Some(size) = area {
+        out.u32(size.rows);
+        out.u32(size.columns);
+    }
+
     out.bool(entry.ast.is_some());
     out.error(entry.source_error());
     out.bool(entry.volatile());
@@ -77,9 +83,13 @@ impl CellStore {
         column: u32,
     ) -> TransferResult<FormulaEntry> {
         let source = input.text()?;
-        let area = ArraySize {
-            rows: input.u32()?,
-            columns: input.u32()?,
+        let area = if input.bool()? {
+            Some(ArraySize {
+                rows: input.u32()?,
+                columns: input.u32()?,
+            })
+        } else {
+            None
         };
         let sheets = self.sheet_names.len();
 
@@ -88,10 +98,9 @@ impl CellStore {
             let (tree, features) = self
                 .resolve_formula_ast(&source, sheet, row, column)
                 .map_err(|_| "invalid transferred formula".to_owned())?;
-            let formula = if area.rows == 0 {
-                tree
-            } else {
-                tree.filling(area)
+            let formula = match area {
+                Some(size) => tree.filling(size),
+                None => tree,
             };
             (Some(formula), features)
         } else {

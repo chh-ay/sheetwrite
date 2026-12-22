@@ -137,11 +137,14 @@ children's values, as Excel does; XLSX import reads Excel's dynamic arrays back 
 formulas and drops those values. Internal rich copy preserves the anchor formula while treating children as
 derived blanks on paste; external TSV receives the displayed spill values. History snapshots
 likewise restore the anchor and recompute children, so undo never persists stale projections.
-Legacy OOXML array formulas (Ctrl+Shift+Enter, without the dynamic-array flag) import as
-anchor formulas that spill from their first cell, and drop the values saved in their range.
-Excel fills exactly the formula's range instead, so a result of another size differs; an
-array formula over more than one cell imports with an `unsupported-feature` warning. Export
-writes such a formula as a dynamic array. A data table (What-If Analysis) keeps the values
+A formula entered in Excel with Ctrl+Shift+Enter keeps its area. It fills exactly those cells and
+never spills: the result is cut off where the area is smaller, shows `#N/A` in the cells beyond
+it, and one row, column or value repeats across the area. As in Excel, an edit that would change
+only some of these cells is refused with "You can't change part of an array.", and a table can't
+hold an array of several cells. Export writes the formula back with its area. A formula cell's
+`array` field holds the area in the document; a write must include all of its cells.
+
+A data table (What-If Analysis) keeps the values
 Excel saved, which do not recalculate, with a warning.
 
 ## Editing a spill

@@ -228,7 +228,7 @@ describe("dynamic arrays in XLSX", () => {
     },
   );
 
-  it("reads Excel's array formulas as spills, legacy formulas with Excel's @, and data tables as their saved values", async () => {
+  it("reads Excel's dynamic arrays as spills, array formulas with their area, legacy formulas with Excel's @, and data tables as their saved values", async () => {
     const bytes = rawXlsx({
       sheets: [
         {
@@ -247,22 +247,71 @@ describe("dynamic arrays in XLSX", () => {
       onWarning: on_warning,
     });
 
-    // The covered cells A2:A3 and C2 keep no value: the spills fill them again.
+    // The covered cells A2:A3 and C2 keep no value: the formulas fill them again.
     expect(filled_cells(imported)).toEqual([
       { row: 0, col: 0, value: formula("=SEQUENCE(3)") },
-      { row: 0, col: 2, value: formula("=ROW(A1:A2)") },
+      {
+        row: 0,
+        col: 2,
+        value: { kind: "formula", src: "=ROW(A1:A2)", array: { rows: 2, cols: 1 } },
+      },
       { row: 0, col: 4, value: formula("=@A1:A3") },
       { row: 0, col: 5, value: formula("=SUM(@A1:A3)") },
       { row: 0, col: 6, value: { kind: "literal", value: 7 } },
       { row: 1, col: 6, value: { kind: "literal", value: 8 } },
     ]);
     expect(warnings.map((warning) => [warning.cell, warning.message])).toEqual([
-      [
-        "C1",
-        "Excel array formula (Ctrl+Shift+Enter) was read as a dynamic array that spills from its first cell",
-      ],
       ["G1", "Excel data table was kept as the values it saved, which do not recalculate"],
     ]);
+  });
+
+  it("fills exactly the area of a formula entered with Ctrl+Shift+Enter, and writes it back so", async () => {
+    // C1:C5 is longer than the result, D1:D2 shorter, and E1 holds its first value.
+    const arrays =
+      '<c r="C1"><f t="array" ref="C1:C5">A1:A3*2</f><v>2</v></c>' +
+      '<c r="D1"><f t="array" ref="D1:D2">A1:A3*3</f><v>3</v></c>' +
+      '<c r="E1"><f t="array" ref="E1">TRANSPOSE(A1:A3)</f><v>1</v></c>';
+    const file = rawXlsx({
+      sheets: [
+        {
+          xml: worksheet(
+            `<sheetData><row r="1"><c r="A1"><v>1</v></c>${arrays}</row>` +
+              '<row r="2"><c r="A2"><v>2</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData>',
+          ),
+        },
+      ],
+    });
+
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(file);
+    const store = SheetwriteStore.fromSnapshot(imported);
+    const shown = (col: number) =>
+      [0, 1, 2, 3, 4].map(
+        (row) => store.getCell({ sheet: imported.sheets[0]!.id, row, col }).resolved,
+      );
+    expect(shown(2)).toEqual([2, 4, 6, "#N/A", "#N/A"]);
+    expect(shown(3)).toEqual([3, 6, null, null, null]);
+    expect(shown(4)).toEqual([1, null, null, null, null]);
+
+    const written = await toXlsxWorkbook(store);
+    store.dispose();
+    const xml = partText(written, "xl/worksheets/sheet1.xml");
+    const cells = [...xml.matchAll(/<c r="([C-E]\d)"([^>]*?)(?:\/>|>(.*?)<\/c>)/gu)].map(
+      ([, name, attributes, content]) => [name, attributes?.includes(" cm=") === true, content],
+    );
+    expect(cells).toEqual([
+      ["C1", false, '<f t="array" ref="C1:C5">A1:A3*2</f><v>2</v>'],
+      ["D1", false, '<f t="array" ref="D1:D2">A1:A3*3</f><v>3</v>'],
+      ["E1", false, '<f t="array" ref="E1">TRANSPOSE(A1:A3)</f><v>1</v>'],
+      ["C2", false, "<v>4</v>"],
+      ["D2", false, "<v>6</v>"],
+      ["C3", false, "<v>6</v>"],
+      ["C4", false, "<v>#N/A</v>"],
+      ["C5", false, "<v>#N/A</v>"],
+    ]);
+    expect(partNames(written)).not.toContain("xl/metadata.xml");
+
+    const again = await sheetwriteWorkbookBackend.fromXlsxWorkbook(written);
+    expect(filled_cells(again)).toEqual(filled_cells(imported));
   });
 
   it("refuses a dynamic array that overlaps another, with a warning, and keeps its saved values", async () => {
@@ -283,7 +332,7 @@ describe("dynamic arrays in XLSX", () => {
       { row: 3, col: 0, value: { kind: "literal", value: 3 } },
     ]);
     expect(warnings.map((warning) => [warning.cell, warning.message])).toEqual([
-      ["A2", "Dynamic array overlaps another spill; the values saved in its cells were kept"],
+      ["A2", "Array formula overlaps another one; the values saved in its cells were kept"],
     ]);
   });
 
