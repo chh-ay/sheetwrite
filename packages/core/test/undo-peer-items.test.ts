@@ -176,23 +176,27 @@ describe.each(settings)("undo of a deleted row with %s", (_name, mine, theirs, r
   });
 });
 
-test("undo follows my cell to the row a peer moved it to, and leaves the peer's cell and note", () => {
+test("undo follows my note and my cell to the row a peer moved them to, and leaves the other row", () => {
   const document = open_document();
   document.commit(formula(5, "=5"));
   document.commit(formula(6, "=6"));
-  document.commit(note(6, "theirs"));
+  document.commit(note(6, "other"));
   document.commit(formula(5, "=55"));
   document.commit(note(5, "mine"));
   document.peer({ op: "moveRows", sheet: SHEET, from: 5, count: 1, to: 9 });
-
-  document.undo();
-  document.undo();
-  expect(document.formula(5)).toBe("=6");
-  expect(document.formula(9)).toBe("=5");
   expect(document.notes()).toEqual([
-    [5, "theirs"],
+    [5, "other"],
     [9, "mine"],
   ]);
+
+  document.undo();
+  expect(document.notes()).toEqual([[5, "other"]]);
+  expect(document.formula(9)).toBe("=55");
+
+  document.undo();
+  expect(document.notes()).toEqual([[5, "other"]]);
+  expect(document.formula(5)).toBe("=6");
+  expect(document.formula(9)).toBe("=5");
   document.close();
 });
 
