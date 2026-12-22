@@ -195,6 +195,10 @@
   color: var(--sheetwrite-color-text-secondary);
 }
 
+.sheetwrite-arguments-choices:empty {
+  display: none;
+}
+
 .sheetwrite-arguments-fields {
   display: flex;
   flex: none;
@@ -280,7 +284,9 @@
 
 /* A field scrolled into view stops above the pinned foot. */
 .sheetwrite-arguments-fields .sheetwrite-input {
-  scroll-margin-block-end: calc(2 * var(--sheetwrite-size-control) + var(--sheetwrite-space-inset));
+  scroll-margin-block-end: calc(
+    2 * var(--sheetwrite-size-control) + 4lh + 3 * var(--sheetwrite-space-inset)
+  );
 }
 
 /* Only a panel that covers the cells needs a way to reach them, and only for

@@ -20,7 +20,7 @@ import {
   withArgument,
   withoutEmptyEnd,
 } from "../function-arguments.js";
-import type { FormulaFunctionMetadata } from "../functions/types.js";
+import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "../functions/types.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { FormulaPreview } from "../store/formula-preview-result.js";
 import type { CellAddress } from "../types/coordinates.js";
@@ -31,7 +31,7 @@ import { panelActions, panelButton, panelControl, panelNote, panelTextInput } fr
 const PREVIEW_DELAY_MS = 120;
 
 /** The most of the panel's height the pinned foot may take; in a lower panel it scrolls along. */
-const FOOT_SHARE = 1 / 4;
+const FOOT_SHARE = 1 / 3;
 
 export interface FunctionArgumentsOptions {
   readonly draft: EditDraftChannel;
@@ -81,7 +81,7 @@ function argument_result(preview: FormulaPreview): ArgumentResult {
   return { text: previewLine(preview), ...(is_error ? { tone: "danger" as const } : {}) };
 }
 
-/** What the focused argument is, its kind, whether the call needs it, and the values it takes. */
+/** What the focused argument is, its kind and whether the call needs it. */
 function argument_lines({ name, meanings, required, metadata }: ArgumentField): HTMLElement[] {
   const kind = `${kind_words(metadata.types)}, ${required ? "required" : "optional"}`;
   const lines = meanings.flatMap(({ name: meant, description }) =>
@@ -97,14 +97,16 @@ function argument_lines({ name, meanings, required, metadata }: ArgumentField): 
     lines.push(h("p", "sheetwrite-panel-note", h("strong", null, name), `: ${kind}`));
   }
 
-  const { choices = [], description = "" } = metadata;
-  const is_named = choices.every(({ value }) => description.includes(`${value} = `));
-  if (is_named) return lines;
+  return lines;
+}
 
-  const values = choices.map((choice) =>
+/** The values the argument takes, unless its explanation already names them all. */
+function choice_items({ choices = [], description = "" }: FormulaArgumentMetadata): HTMLElement[] {
+  if (choices.every(({ value }) => description.includes(`${value} = `))) return [];
+
+  return choices.map((choice) =>
     h("li", null, h("strong", null, choice.value), `: ${choice.description}`),
   );
-  return [...lines, h("ul", "sheetwrite-arguments-choices", ...values)];
 }
 
 export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOptions): GridPanel {
@@ -129,6 +131,8 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
 
     const fields = h("div", "sheetwrite-arguments-fields");
     const about = h("div", { class: "sheetwrite-arguments-about", id: `${id}-about` });
+    // Can be long, as SUBTOTAL's, so it scrolls with the fields.
+    const choices = h("ul", { class: "sheetwrite-arguments-choices", id: `${id}-choices` });
     const result = panelNote();
     result.classList.add("sheetwrite-arguments-result");
     // Says the results after each change; the fields only link to theirs.
@@ -187,7 +191,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const add_row = (field: ArgumentField, index: number): Row => {
       const input = panelControl(panelTextInput());
       input.id = `${id}-field-${index}`;
-      input.setAttribute("aria-describedby", `${about.id} ${input.id}-result`);
+      input.setAttribute("aria-describedby", `${about.id} ${choices.id} ${input.id}-result`);
       if (field.required) input.setAttribute("aria-required", "true");
 
       const label = h("label", { class: "sheetwrite-panel-label", htmlFor: input.id }, field.name);
@@ -231,7 +235,10 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const activate = (index: number): void => {
       active = index;
       const field = rows[index]?.field;
-      if (field !== undefined) about.replaceChildren(...argument_lines(field));
+      if (field !== undefined) {
+        about.replaceChildren(...argument_lines(field));
+        choices.replaceChildren(...choice_items(field.metadata));
+      }
       for (const [at, row] of rows.entries())
         row.element.toggleAttribute("data-active", at === index);
 
@@ -268,12 +275,18 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       });
     }
     const cancel = panelButton("Cancel", close);
-    const foot = h("div", "sheetwrite-arguments-foot", result, panelActions(ok, cancel));
     const is_without = fn.arguments.length === 0;
+    const foot = h(
+      "div",
+      "sheetwrite-arguments-foot",
+      ...(is_without ? [] : [about]),
+      result,
+      panelActions(ok, cancel),
+    );
     body.append(
       h("p", "sheetwrite-arguments-function", h("strong", null, fn.name), `: ${fn.description}`),
       fields,
-      ...(is_without ? [panelNote("This function takes no arguments.")] : [about]),
+      is_without ? panelNote("This function takes no arguments.") : choices,
       live,
       foot,
     );
