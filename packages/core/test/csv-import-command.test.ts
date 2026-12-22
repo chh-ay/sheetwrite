@@ -139,3 +139,21 @@ it("offers the first rows of a file with more rows than a sheet holds", async ()
   expect(cell(most - 1, 0)).toBe(1);
   expect(host.textContent).toContain("Imported Long.csv with one thing to check.");
 });
+
+it("offers the rows before the one that makes a file too wide", async () => {
+  const narrow = 200_000;
+  const wide_row = `${Array.from({ length: 100 }, (_unused, column) => column).join(",")}\n`;
+  const file = new File(["1,2,3,4,5\n".repeat(narrow), wide_row.repeat(3)], "Wide.csv");
+  const preview_added = elementAdded(host, "dialog", HTMLDialogElement);
+  const { finished } = await pick(file);
+  const question_added = elementAdded(host, 'dialog[role="alertdialog"]', HTMLDialogElement);
+  button(await preview_added, "Load").click();
+
+  const question = await question_added;
+  expect(question.textContent).toContain("first 200,000");
+  button(question, "Load").click();
+  await finished;
+
+  expect(grid.store.getWorkbook().sheets[0]).toMatchObject({ rowCount: narrow });
+  expect(cell(narrow - 1, 4)).toBe(5);
+});

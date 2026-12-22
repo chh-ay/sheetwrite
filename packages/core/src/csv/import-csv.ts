@@ -52,16 +52,13 @@ async function ask_how_to_read(
   }
 }
 
-/** The rows that a file past a limit can still have, or `undefined` for another failure. */
-function rows_that_fit(error: unknown, column_count: number): number | undefined {
+/** The first rows of a file past a limit that can be opened, or `undefined` when there are none. */
+function rows_that_fit(error: unknown): number | undefined {
   if (!isSheetwriteError(error) || error.code !== "resource-limit") return undefined;
 
-  const { resource, limit } = error.context ?? {};
-  if (typeof limit !== "number") return undefined;
-  if (resource === "maxRows") return limit;
-  if (resource === "maxCells") return Math.max(1, Math.floor(limit / Math.max(1, column_count)));
-
-  return undefined;
+  const { resource, limit, rowsThatFit: rows_before } = error.context ?? {};
+  const rows = resource === "maxRows" ? limit : rows_before;
+  return typeof rows === "number" && rows > 0 ? rows : undefined;
 }
 
 /** What the file had that may surprise, or `null` when the user decided against a part of it. */
@@ -86,7 +83,7 @@ async function open_file(
   try {
     await load({});
   } catch (error) {
-    const rows = rows_that_fit(error, preview.columns.length);
+    const rows = rows_that_fit(error);
     if (rows === undefined) throw error;
 
     const wants_part = await host.code.confirmDialog(host, {

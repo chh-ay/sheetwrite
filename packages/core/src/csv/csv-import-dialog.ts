@@ -290,6 +290,9 @@ export function csvFailureText(error: unknown): string {
   if (resource === "maxFieldUtf8Bytes") {
     return "One field of this file is longer than 1 MB. Check the file for a quote that is never closed.";
   }
+  if (resource === "maxCells") {
+    return "This file has more than 20,000,000 cells. Split it into smaller files.";
+  }
 
   return errorDetail(error);
 }

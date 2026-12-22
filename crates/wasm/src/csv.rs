@@ -87,10 +87,12 @@ fn failure(error: ImportError) -> JsError {
 }
 
 fn refused(refusal: LoadRefusal) -> JsError {
-    javascript_error(match refusal {
-        LoadRefusal::TooManyCells => "cells 0 0",
-        LoadRefusal::OutOfMemory => "memory 0 0",
-    })
+    match refusal {
+        LoadRefusal::TooManyCells { rows_that_fit } => {
+            javascript_error(format!("cells {rows_that_fit} 0"))
+        }
+        LoadRefusal::OutOfMemory => javascript_error("memory 0 0"),
+    }
 }
 
 /// Appends `[count, places, row, column, …]`.
@@ -327,6 +329,7 @@ impl CsvSheet {
         }
 
         push_occurrences(&mut numbers, self.file.long_texts());
+        push_occurrences(&mut numbers, self.file.zero_byte());
         numbers
     }
 

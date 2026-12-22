@@ -155,6 +155,23 @@ describe("openCsv", () => {
       code: "resource-limit",
       context: { resource: "maxRows", limit: 2, at: "A3" },
     });
+
+    // The third row makes the sheet three columns wide, which is nine cells.
+    const too_wide = openCsv("a\nb\nc,d,e\n", { limits: { maxCells: 8 } });
+    await expect(too_wide).rejects.toMatchObject({
+      code: "resource-limit",
+      context: { resource: "maxCells", limit: 8, at: "A3", rowsThatFit: 2 },
+    });
+  });
+
+  it("warns that a file with zero bytes may not be text, and where", async () => {
+    const file = new Blob(["PK,1\n", new Uint8Array([3, 4, 20, 0, 0]), ",2\n"]);
+    const { workbook, problems } = await openCsv(file, { sheetName: "Data" });
+    using _store = workbook;
+    expect(problems).toMatchObject([{ code: "binary-data", severity: "warning", at: "Data!A2" }]);
+
+    const preview = await previewCsv(file);
+    expect(preview.problems.map(({ code }) => code)).toEqual(["binary-data"]);
   });
 
   it("leaves out rows past the limit when asked, and says so", async () => {

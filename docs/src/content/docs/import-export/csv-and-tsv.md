@@ -102,6 +102,7 @@ Nothing is dropped or guessed without a word. Each entry of `problems` has a sta
 | `unclosed-quote` | A quote that never closes, so its field holds the rest of the file. |
 | `uneven-row` | Rows with more or fewer fields than the first one. |
 | `long-text` | Texts longer than the 32,767 characters a cell in Excel holds. The cell keeps them whole. |
+| `binary-data` | The start of the file has zero bytes, which text doesn't have. It may be another kind of file with a CSV name. |
 | `formula-like-text` | Export: text that starts with `=`, `+`, `-` or `@`. With `prefixFormulaLikeText`, every text that got a `'`. |
 | `missing-character` | Export: characters the encoding lacks, written as `?`. |
 

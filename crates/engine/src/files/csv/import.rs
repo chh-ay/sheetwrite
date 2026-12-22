@@ -184,6 +184,11 @@ impl LoadedFile {
         &self.cells.long_texts
     }
 
+    /// The first cell with a zero byte near the start of the file. Text has none, other files do.
+    pub const fn zero_byte(&self) -> &Occurrences {
+        &self.cells.zero_byte
+    }
+
     #[must_use]
     pub const fn used_formats(&self) -> u32 {
         self.cells.used_formats
@@ -230,6 +235,7 @@ struct CellSink {
 
     /// Texts that Excel would split over several cells.
     long_texts: Occurrences,
+    zero_byte: Occurrences,
     first_rows: Vec<Vec<String>>,
     dialect: Option<Dialect>,
     used_formats: u32,
@@ -248,6 +254,7 @@ impl CellSink {
             columns: Vec::new(),
             formulas: Vec::new(),
             long_texts: Occurrences::default(),
+            zero_byte: Occurrences::default(),
             first_rows: Vec::new(),
             dialect: None,
             used_formats: 0,
@@ -400,6 +407,7 @@ impl FileSink for CellSink {
             quoted_identifiers: Vec::new(),
             first_row: Quoting::default(),
             rows_below: Quoting::default(),
+            zero_byte: None,
             place: Place::default(),
         };
 
@@ -414,8 +422,12 @@ impl FileSink for CellSink {
         let Survey {
             mut unquoted_identifiers,
             quoted_identifiers,
+            zero_byte,
             ..
         } = survey;
+        if let Some(place) = zero_byte {
+            self.zero_byte.add(place);
+        }
         // Identifiers never need quotes, so quotes mark them as text.
         if self.options.quoted_fields == QuotedFields::Infer {
             unquoted_identifiers.extend(quoted_identifiers);
@@ -453,6 +465,7 @@ struct Survey<'a> {
     quoted_identifiers: Vec<usize>,
     first_row: Quoting,
     rows_below: Quoting,
+    zero_byte: Option<Place>,
     place: Place,
 }
 
@@ -488,6 +501,10 @@ impl RecordSink for Survey<'_> {
 
     fn field(&mut self, field: Field<'_>) -> Result<(), LoadRefusal> {
         self.note_quoting(field);
+        if self.zero_byte.is_none() && field.text.contains('\0') {
+            self.zero_byte = Some(self.place);
+        }
+
         let columns = if field.is_quoted {
             &mut self.quoted_identifiers
         } else {

@@ -387,10 +387,11 @@ fn a_sheet_that_holds_too_much_is_refused_and_leaves_the_store_as_it_was() {
     let mut import = Import::new(few_cells, test_clock());
 
     import
-        .push(b"1,2,3\n4,5,6\n")
+        .push(b"1\n2\n3,4,5\n6\n")
         .expect("a sample is only kept");
     let refused = import.finish().err();
-    assert_eq!(refused, Some(ReadError::Refused(LoadRefusal::TooManyCells)));
+    let two_fit = LoadRefusal::TooManyCells { rows_that_fit: 2 };
+    assert_eq!(refused, Some(ReadError::Refused(two_fit)));
 
     let mut rows = options();
     rows.read.limits.rows_max = 1;

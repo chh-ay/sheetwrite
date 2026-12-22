@@ -39,6 +39,12 @@ const READ_PROBLEMS: readonly (Pick<Problem, "severity" | "message" | "hint"> & 
     message: "Texts are longer than the 32,767 characters that a cell in Excel holds.",
     hint: "The cells hold the whole text; shorten it before you export the sheet to Excel.",
   },
+  {
+    code: "binary-data",
+    severity: "warning",
+    message: "The file has zero bytes, which text doesn't have. It may not be a CSV file.",
+    hint: "Check that this is the right file, or set the `encoding` it was written in.",
+  },
 ];
 
 /** Names the cell at a place of the file; `undefined` for a place that is no cell. */
