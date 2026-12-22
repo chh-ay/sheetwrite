@@ -1904,7 +1904,7 @@ type DocumentValidationResult
     | {
     ok: true;
     value: WorkbookSnapshot;
-    repairs?: DocumentValidationError[]
+    repairs?: DocumentValidationError[];
   }
     | {
     ok: false;
