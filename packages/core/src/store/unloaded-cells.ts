@@ -8,10 +8,10 @@ import type { CellStore } from "@sheetwrite/wasm";
 import { rangeA1 } from "../a1.js";
 import { LOADING_VALUE } from "../cell-error.js";
 import { SparseColumnIntervals } from "../datasource-intervals.js";
-import { movedCellBounds } from "../operation-facts.js";
+import { type AxisEditOp, movedCellBounds, pivotWrittenRange } from "../operation-facts.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type { DataSourceColumnBand } from "../types/data.js";
-import type { DocumentOp, MutationIssue, Sheet } from "../types/document.js";
+import type { DocumentOp, MutationIssue, Sheet, SheetSnapshot } from "../types/document.js";
 import type { ResolvedCell } from "../types/store.js";
 import { deleteRemap, insertRemap, moveRemap, normalizedRange } from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
@@ -103,24 +103,31 @@ export class CellLoads {
   /** Paged sheets a complete snapshot filled: a cell no page holds is blank. */
   private readonly complete = new Set<SheetId>();
   /**
-   * Per dense sheet of a store with a datasource, the cells pages brought. The
-   * engine keeps this for paged sheets. `null` without a datasource: every
-   * cell of a dense sheet is then known.
+   * Per sheet, the blank cells that are known although the engine cannot say
+   * so. The engine keeps which cells of a paged sheet pages brought, so there
+   * these are the cells of rows, columns and sheets made here, until something
+   * is written over them. In a dense sheet the engine holds a cell that waits
+   * for its page as blank, so there these are all cells a page or an edit
+   * brought. `null` in a dense store without a datasource: every cell is known.
    */
-  private dense: Map<SheetId, SparseColumnIntervals> | null = null;
+  private blanks: Map<SheetId, SparseColumnIntervals> | null;
 
   constructor(
     private wasm: CellStore,
     private readonly sheets: SheetRegistry,
-  ) {}
+    /** Whether datasource sheets are paged, so that the engine tracks their pages. */
+    private readonly paged: boolean,
+  ) {
+    this.blanks = paged ? new Map() : null;
+  }
 
   replaceEngine(wasm: CellStore): void {
     this.wasm = wasm;
   }
 
-  /** From now on a datasource fills the dense sheets: a blank cell is known only once a page brought it. */
+  /** From now on a datasource fills the store: a blank cell of a dense sheet is known only once a page brought it. */
   awaitPages(): void {
-    this.dense ??= new Map(
+    this.blanks ??= new Map(
       this.sheets.workbook.sheets
         .filter((sheet) => !this.complete.has(sheet.id))
         .map((sheet) => [sheet.id, new SparseColumnIntervals()]),
@@ -141,19 +148,28 @@ export class CellLoads {
     start: number,
     end: number,
   ): void {
-    const loaded = this.dense?.get(sheet);
-    if (!loaded) return;
-    for (const band of bands) loaded.add(column_indices(band.start, band.end), start, end);
+    const blanks = this.blanks?.get(sheet);
+    if (blanks) for (const band of bands) this.written(blanks, band.start, band.end, start, end);
   }
 
   /** Whether no page has brought the cell, so that nothing is known of it. */
   isUnread(sheet: SheetId, row: number, col: number): boolean {
+    const { blanks } = this;
+    if (blanks === null || this.complete.has(sheet)) return false;
     const state = this.wasm.cellState(this.sheets.handleOf(sheet), row, col);
-    if (state === CELL_STATE_UNLOADED)
-      return !this.complete.has(sheet) && this.holds(sheet, row, col);
-    if (state !== CELL_STATE_LOADED_EMPTY) return false;
-    const loaded = this.dense?.get(sheet);
-    return loaded !== undefined && loaded.rows(col)?.intersects(row, row + 1) !== true;
+    if (state !== CELL_STATE_UNLOADED && (this.paged || state !== CELL_STATE_LOADED_EMPTY)) {
+      return false;
+    }
+    if (
+      blanks
+        .get(sheet)
+        ?.rows(col)
+        ?.intersects(row, row + 1)
+    )
+      return false;
+    // An edit can also write rows that it adds itself.
+    const meta = this.sheets.find(sheet);
+    return meta !== undefined && row < meta.rowCount && col < meta.columns.length;
   }
 
   /** The cell read at an address, or `null` when no page has brought it. */
@@ -163,40 +179,41 @@ export class CellLoads {
     if (cell.resolved === LOADING_VALUE && cell.error === undefined) {
       const state = this.wasm.cellState(this.sheets.handleOf(sheet), row, col);
       if (state !== CELL_STATE_UNLOADED) return cell;
-      return this.complete.has(sheet) ? { resolved: null, style: {} } : null;
+      return this.isUnread(sheet, row, col) ? null : { resolved: null, style: {} };
     }
-    const may_be_unread = cell.resolved === null && this.dense?.has(sheet);
-    return may_be_unread && this.isUnread(sheet, row, col) ? null : cell;
+    return cell.resolved === null && this.isUnread(sheet, row, col) ? null : cell;
   }
 
   /** The unread cells of `input`, at most `limit` ranges, or `null` when every cell is known. */
   within(input: Range, limit = MAX_UNLOADED_RANGES): UnloadedCells | null {
-    const range = normalizedRange(input);
-    const { sheet, start, end } = range;
-    const loaded = this.dense?.get(sheet);
+    const { sheet, start, end } = normalizedRange(input);
+    const { blanks, paged } = this;
+    if (blanks === null || this.complete.has(sheet)) return null;
     const handle = this.sheets.handleOf(sheet);
-    const engine_knows =
-      this.complete.has(sheet) ||
-      this.wasm.rangeFullyLoaded(handle, start.row, start.col, end.row, end.col);
-    if (!loaded && engine_knows) return null;
+    if (paged && this.wasm.rangeFullyLoaded(handle, start.row, start.col, end.row, end.col)) {
+      return null;
+    }
 
+    const known = blanks.get(sheet);
     const found = new RangeCollector(sheet, limit);
     for (let col = start.col; col <= end.col && !found.isFull; col++) {
-      if (loaded) {
-        const rows = loaded.rows(col);
-        const visit = (from: number, to: number) =>
-          this.add_blank_runs(found, sheet, col, from, to);
-        if (rows) rows.forEachGap(start.row, end.row + 1, visit);
-        else visit(start.row, end.row + 1);
-      } else {
+      const rows = known?.rows(col);
+      /** Rows the engine has nothing for; what `blanks` lists of them is known. */
+      const missing = (from: number, to: number): void => {
+        if (rows) rows.forEachGap(from, to, (first, last) => found.add(col, first, last));
+        else found.add(col, from, to);
+      };
+      if (paged) {
         const spans = this.wasm.loadedSpans(handle, start.row, end.row + 1, col);
         let cursor = start.row;
         for (let index = 0; index + 1 < spans.length; index += 2) {
           const span_start = spans[index] ?? cursor;
-          if (span_start > cursor) found.add(col, cursor, span_start);
+          if (span_start > cursor) missing(cursor, span_start);
           cursor = spans[index + 1] ?? cursor;
         }
-        if (cursor <= end.row) found.add(col, cursor, end.row + 1);
+        if (cursor <= end.row) missing(cursor, end.row + 1);
+      } else if (!rows?.covers(start.row, end.row + 1)) {
+        this.for_each_blank_run(sheet, col, start.row, end.row + 1, missing);
       }
       found.endColumn(col);
     }
@@ -216,7 +233,8 @@ export class CellLoads {
     cells: readonly { row: number; col: number }[],
     limit = MAX_UNLOADED_RANGES,
   ): UnloadedCells | null {
-    if (!this.dense?.has(sheet) && !this.awaits_engine_pages(sheet)) return null;
+    if (this.blanks === null || this.complete.has(sheet)) return null;
+    if (this.paged && this.wasm.isFullyLoaded(this.sheets.handleOf(sheet))) return null;
     const unread = cells.filter(({ row, col }) => this.isUnread(sheet, row, col));
     unread.sort((left, right) => left.col - right.col || left.row - right.row);
     const found = new RangeCollector(sheet, limit);
@@ -232,127 +250,157 @@ export class CellLoads {
     return found.result();
   }
 
-  /** Keep the known cells of dense sheets in step with an applied operation. */
+  /** Keep `blanks` in step with an applied operation. */
   follow(patch: DocumentOp): void {
-    const { dense } = this;
-    if (dense === null) return;
-    if (patch.op === "addSheet") {
-      // The operation carries every cell of the sheet it adds.
-      const { id, columns, rowCount: row_count } = patch.sheet;
-      const loaded = new SparseColumnIntervals();
-      loaded.add(column_indices(0, columns.length), 0, row_count);
-      dense.set(id, loaded);
-      return;
-    }
-    if (patch.op === "removeSheet") {
-      dense.delete(patch.sheet);
-      return;
-    }
-    if (patch.op === "permuteRows") {
-      this.follow_moved_cells([normalizedRange(patch.range)]);
-      return;
-    }
-    if (patch.op === "moveCells") {
-      this.follow_moved_cells(movedCellBounds(patch));
-      return;
-    }
-    if (
-      patch.op !== "addRows" &&
-      patch.op !== "removeRows" &&
-      patch.op !== "moveRows" &&
-      patch.op !== "addColumns" &&
-      patch.op !== "removeColumns" &&
-      patch.op !== "moveColumns"
-    ) {
-      return;
-    }
-    const loaded = dense.get(patch.sheet);
-    if (!loaded) return;
-    const { rowCount: row_count, columns } = this.sheets.sheetMeta(patch.sheet);
+    const { blanks } = this;
+    if (blanks === null) return;
     switch (patch.op) {
+      case "addSheet":
+        blanks.set(patch.sheet.id, this.added_sheet_blanks(patch.sheet));
+        return;
+      case "permuteRows":
+        this.follow_moved_cells([normalizedRange(patch.range)]);
+        return;
+      case "moveCells":
+        this.follow_moved_cells(movedCellBounds(patch));
+        return;
+      case "setRange": {
+        const known = blanks.get(patch.range.sheet);
+        const { start, end } = normalizedRange(patch.range);
+        const columns = column_indices(start.col, end.col + 1);
+        if (!known || (!this.paged && known.covers(start.row, end.row + 1, columns))) return;
+        // The operation lists its cells; the rest of its range is not written.
+        for (const { rowOffset: row_offset, colOffset: col_offset } of patch.cells) {
+          const row = start.row + row_offset;
+          const col = start.col + col_offset;
+          this.written(known, col, col + 1, row, row + 1);
+        }
+        return;
+      }
       case "addRows":
-        loaded.changeRows((rows) => rows.insert(patch.at, patch.count));
-        loaded.add(column_indices(0, columns.length), patch.at, patch.at + patch.count);
-        break;
       case "removeRows":
-        loaded.changeRows((rows) => rows.delete(patch.at, patch.count));
-        break;
       case "moveRows":
-        loaded.changeRows((rows) => rows.move(patch.from, patch.count, patch.to));
-        break;
       case "addColumns":
-        loaded.remapColumns(insertRemap(patch.at, patch.columns.length));
-        loaded.add(column_indices(patch.at, patch.at + patch.columns.length), 0, row_count);
-        break;
       case "removeColumns":
-        loaded.remapColumns(deleteRemap(patch.at, patch.count));
-        break;
       case "moveColumns":
-        loaded.remapColumns(moveRemap(patch.from, patch.count, patch.to));
-        break;
+        this.follow_axis_edit(patch);
+        return;
+      default: {
+        const range = pivotWrittenRange(patch);
+        const known = range && blanks.get(range.sheet);
+        if (!known) return;
+        const { start, end } = normalizedRange(range);
+        this.written(known, start.col, end.col + 1, start.row, end.row + 1);
+      }
     }
   }
 
   /** Make the cells of `range` unread again, as a rollback of a write over them must. */
-  forget(range: Range): void {
-    const { sheet, start, end } = range;
-    const loaded = this.dense?.get(sheet);
-    if (loaded) loaded.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
-    else {
+  forget({ sheet, start, end }: Range): void {
+    this.blanks?.get(sheet)?.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
+    if (this.paged) {
       this.wasm.unloadRange(this.sheets.handleOf(sheet), start.row, start.col, end.row, end.col);
     }
   }
 
   removeSheet(sheet: SheetId): void {
     this.complete.delete(sheet);
+    this.blanks?.delete(sheet);
   }
 
   clear(): void {
     this.complete.clear();
-    this.dense?.clear();
+    this.blanks?.clear();
+  }
+
+  /** A page or an edit brought cells: from now on the engine knows them in a paged sheet, and here in a dense one. */
+  private written(
+    known: SparseColumnIntervals,
+    start_col: number,
+    end_col: number,
+    start_row: number,
+    end_row: number,
+  ): void {
+    const columns = column_indices(start_col, end_col);
+    if (this.paged) known.remove(columns, start_row, end_row);
+    else if (!known.covers(start_row, end_row, columns)) known.add(columns, start_row, end_row);
+  }
+
+  /** The operation carries every cell of the sheet it adds, so the cells it leaves out are blank. */
+  private added_sheet_blanks(sheet: SheetSnapshot): SparseColumnIntervals {
+    const blanks = new SparseColumnIntervals();
+    blanks.add(column_indices(0, sheet.columns.length), 0, sheet.rowCount);
+    // In a dense sheet a cell the snapshot fills counts too, for when it is cleared.
+    if (!this.paged) return blanks;
+    for (const { startRow: start_row, startCol: start_col, cells } of sheet.cells) {
+      for (const { rowOffset: row_offset, colOffset: col_offset } of cells) {
+        const row = start_row + row_offset;
+        blanks.removeColumn(start_col + col_offset, row, row + 1);
+      }
+    }
+    return blanks;
+  }
+
+  private follow_axis_edit(patch: AxisEditOp): void {
+    const { blanks } = this;
+    const { rowCount: row_count, columns } = this.sheets.sheetMeta(patch.sheet);
+    let known = blanks?.get(patch.sheet);
+    if (!known) {
+      known = new SparseColumnIntervals();
+      blanks?.set(patch.sheet, known);
+    }
+    switch (patch.op) {
+      case "addRows":
+        known.changeRows((rows) => rows.insert(patch.at, patch.count));
+        known.add(column_indices(0, columns.length), patch.at, patch.at + patch.count);
+        return;
+      case "removeRows":
+        known.changeRows((rows) => rows.delete(patch.at, patch.count));
+        return;
+      case "moveRows":
+        known.changeRows((rows) => rows.move(patch.from, patch.count, patch.to));
+        return;
+      case "addColumns":
+        known.remapColumns(insertRemap(patch.at, patch.columns.length));
+        known.add(column_indices(patch.at, patch.at + patch.columns.length), 0, row_count);
+        return;
+      case "removeColumns":
+        known.remapColumns(deleteRemap(patch.at, patch.count));
+        return;
+      case "moveColumns":
+        known.remapColumns(moveRemap(patch.from, patch.count, patch.to));
+        return;
+    }
   }
 
   /** Cells changed places inside `blocks`: where any was unread, none of their blanks is known. */
   private follow_moved_cells(blocks: readonly Range[]): void {
-    const known = blocks.every(({ sheet, start, end }) =>
-      this.dense
-        ?.get(sheet)
-        ?.covers(start.row, end.row + 1, column_indices(start.col, end.col + 1)),
-    );
-    if (known) return;
+    const { blanks } = this;
+    const is_known = ({ sheet, start, end }: Range): boolean =>
+      blanks?.get(sheet)?.covers(start.row, end.row + 1, column_indices(start.col, end.col + 1)) ===
+      true;
+    if (blocks.every(is_known)) return;
     for (const { sheet, start, end } of blocks) {
-      this.dense
-        ?.get(sheet)
-        ?.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
+      blanks?.get(sheet)?.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
     }
   }
 
-  /** Whether the cell is inside its sheet; an edit can also write rows it adds itself. */
-  private holds(id: SheetId, row: number, col: number): boolean {
-    const sheet = this.sheets.find(id);
-    return sheet !== undefined && row < sheet.rowCount && col < sheet.columns.length;
-  }
-
-  private awaits_engine_pages(sheet: SheetId): boolean {
-    return !this.complete.has(sheet) && !this.wasm.isFullyLoaded(this.sheets.handleOf(sheet));
-  }
-
-  /** The blank cells of `start..end` in `col`, which no page brought; a cell with a value is known. */
-  private add_blank_runs(
-    found: RangeCollector,
+  /** The runs of blank cells of a dense column; a cell with a value is known. */
+  private for_each_blank_run(
     sheet: SheetId,
     col: number,
     start: number,
     end: number,
+    visit: (start: number, end: number) => void,
   ): void {
     const handle = this.sheets.handleOf(sheet);
     let run_start = start;
-    for (let row = start; row < end && !found.isFull; row++) {
+    for (let row = start; row < end; row++) {
       if (this.wasm.cellState(handle, row, col) === CELL_STATE_LOADED_EMPTY) continue;
-      if (row > run_start) found.add(col, run_start, row);
+      if (row > run_start) visit(run_start, row);
       run_start = row + 1;
     }
-    if (run_start < end) found.add(col, run_start, end);
+    if (run_start < end) visit(run_start, end);
   }
 }
 

@@ -56,13 +56,7 @@ export class SparseIntervals {
   add(start: number, end: number): void {
     if (start >= end) return;
 
-    let index = 0;
-    while (
-      index < this.bands.length &&
-      (this.bands[index]?.end ?? Number.POSITIVE_INFINITY) < start
-    )
-      index += 1;
-
+    let index = index_ending_after(this.bands, start - 1);
     let next_start = start;
     let next_end = end;
     const first = index;
@@ -84,19 +78,14 @@ export class SparseIntervals {
   remove(start: number, end: number): void {
     if (start >= end) return;
 
-    const next: RowBand[] = [];
-
-    for (const band of this.bands) {
-      if (band.end <= start || band.start >= end) {
-        next.push(band);
-        continue;
-      }
-
-      if (band.start < start) next.push({ start: band.start, end: start });
-      if (band.end > end) next.push({ start: end, end: band.end });
+    const first = index_ending_after(this.bands, start);
+    const kept: RowBand[] = [];
+    let last = first;
+    for (let band = this.bands[last]; band && band.start < end; band = this.bands[++last]) {
+      if (band.start < start) kept.push({ start: band.start, end: start });
+      if (band.end > end) kept.push({ start: end, end: band.end });
     }
-
-    this.bands.splice(0, this.bands.length, ...next);
+    if (last > first) this.bands.splice(first, last - first, ...kept);
   }
 
   /** Follow an insert of `count` rows at `at`: a band across it is cut in two around the new rows. */
@@ -533,6 +522,11 @@ export class SparseColumnVisibleWaits {
 }
 
 function band_at_or_after<T extends RowBand>(bands: readonly T[], row: number): T | undefined {
+  return bands[index_ending_after(bands, row)];
+}
+
+/** The index of the first band that ends after `row`, or the length when none does. */
+function index_ending_after(bands: readonly RowBand[], row: number): number {
   let low = 0;
   let high = bands.length;
 
@@ -543,5 +537,5 @@ function band_at_or_after<T extends RowBand>(bands: readonly T[], row: number): 
     else high = middle;
   }
 
-  return bands[low];
+  return low;
 }

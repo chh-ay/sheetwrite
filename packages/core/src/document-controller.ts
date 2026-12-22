@@ -89,10 +89,10 @@ import type {
 /** What {@link DocumentController.captureRollback} captured, by operation. */
 export type RollbackCapture = Map<DocumentOp, CapturedInverse>;
 
-/** The inverses of the operations that applied, last captured first in line to be put back. */
+/** The inverses of the operations that applied. */
 interface AppliedInverse {
   action: HistoryAction;
-  /** The cells a rollback makes unread again after `action`; empty in undo history. */
+  /** The cells `action` cannot put back because they were never loaded; a rollback makes them unread again. */
   unread: Range[];
 }
 
@@ -342,11 +342,19 @@ export class DocumentController {
     if (outcome.rejections?.length) this.options.onMutationRejected(outcome.rejections);
 
     const applied = outcome.transaction.patches;
-    const inverse = this.take_applied_inverses(patches, captured, applied).action;
+    const { action: inverse, unread } = this.take_applied_inverses(patches, captured, applied);
     const grown = this.apply_pivot_growth(applied, reason);
     inverse.push(...grown.inverse);
     for (const operation of trailingInverse) {
       inverse.push({ kind: "patches", patches: [operation] });
+    }
+
+    // A deleted sheet with cells that were never loaded cannot come back, and
+    // the steps before it need that sheet.
+    if (unread.length > 0) {
+      dispose_parts(inverse);
+      this.history.clear();
+      return outcome;
     }
 
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
@@ -528,7 +536,11 @@ export class DocumentController {
     return issue;
   }
 
-  /** Fill `captured`; a capture for undo stops at the first cell that was never loaded and names it. */
+  /**
+   * Fill `captured`. A capture for undo stops at the first operation that
+   * changes cells never loaded and answers with the refusal, except for a
+   * deleted sheet.
+   */
   private capture_inverses(
     patches: readonly DocumentOp[],
     purpose: "undo" | "rollback",
@@ -566,7 +578,9 @@ export class DocumentController {
       const parts = [...this.inverse_patch(patch, cells), ...this.pivot_restores(patch)];
       const inverse = cells.inverse(parts);
       captured.set(patch, inverse);
-      const issue = purpose === "undo" ? incomplete_issue(inverse, index) : null;
+      // Deleting a sheet cannot be undone in Excel either; `commit` then ends the history.
+      if (purpose === "rollback" || patch.op === "removeSheet") continue;
+      const issue = incomplete_issue(inverse, index);
       if (issue) return issue;
     }
     return null;

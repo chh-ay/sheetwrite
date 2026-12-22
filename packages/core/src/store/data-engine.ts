@@ -928,7 +928,7 @@ export class StoreDataEngine {
         this.wasm.setStorageLimits(storageLimits.maxDenseCells, storageLimits.maxLocalPagedCells);
         this.boundary_accounting.record("startup", "js-to-wasm", 0, "scalar");
       }
-      this.loads = new CellLoads(this.wasm, this.sheets);
+      this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(
@@ -1813,10 +1813,9 @@ export class StoreDataEngine {
 
   getCellLoadState(addr: CellAddress): CellLoadState {
     const state = this.wasm.cellState(this.sheets.handleOf(addr.sheet), addr.row, addr.col);
-    if (state === CELL_STATE_UNLOADED || this.loads.isUnread(addr.sheet, addr.row, addr.col)) {
-      return "unloaded";
+    if (state === CELL_STATE_UNLOADED || state === CELL_STATE_LOADED_EMPTY) {
+      return this.loads.isUnread(addr.sheet, addr.row, addr.col) ? "unloaded" : "loaded-empty";
     }
-    if (state === CELL_STATE_LOADED_EMPTY) return "loaded-empty";
     if (state === CELL_STATE_LOCAL_EDIT) return "local-edit";
     return "loaded-value";
   }
@@ -3975,6 +3974,7 @@ export class StoreDataEngine {
         if (run && run.patches.length > 1) {
           if (this.write_set_run(run, changes)) {
             applied_patches.push(...run.patches);
+            for (const written of run.patches) this.loads.follow(written);
             touched_sheets.add(run.bounds.sheet);
             operation_index += run.patches.length - 1;
             continue;
