@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 
@@ -6,6 +7,7 @@ import {
   type CoverageRecord,
   type CoverageTotals,
   evaluateCoveragePolicy,
+  expectedRustPaths,
   filterRuntimeRecords,
   type LcovRecord,
   mergeLcovRecords,
@@ -320,7 +322,9 @@ export async function runRustCoverage(root = resolve(import.meta.dir, "..")): Pr
     policy,
     language: "rust",
     records,
-    scoredPaths: scored_paths,
+    scoredPaths: expectedRustPaths(scored_paths, new Set(records.map(({ path }) => path)), (path) =>
+      readFileSync(resolve(root, path), "utf8"),
+    ),
   });
   print_table(records, totals);
   console.log(`Rust source coverage passed for ${records.length} scored runtime files`);
