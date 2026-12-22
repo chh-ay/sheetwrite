@@ -282,10 +282,16 @@ interface InitOutput
     readonly cellsnapshot_textIndex: (a: number) => [number,
       number];
     readonly cellstore_acknowledgeRevision: (a: number, b: bigint) => void;
-    readonly cellstore_addExternalSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
-    readonly cellstore_addPagedSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly cellstore_addExternalSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+      number,
+      number];
+    readonly cellstore_addPagedSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
+      number,
+      number];
     readonly cellstore_addRows: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_addSheet: (a: number, b: number, c: number) => number;
+    readonly cellstore_addSheet: (a: number, b: number, c: number) => [number,
+      number,
+      number];
     readonly cellstore_admitSourceRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
@@ -318,6 +324,8 @@ interface InitOutput
     readonly cellstore_distinctValues: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_distinctValuesInRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_exportMemoryState: (a: number) => [number,
+      number,
+      number,
       number];
     readonly cellstore_filterRows: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
@@ -336,8 +344,12 @@ interface InitOutput
     readonly cellstore_getCell: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_getWindow: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_getWindowRows: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly cellstore_importMemoryState: (a: any) => number;
-    readonly cellstore_importRangeMemoryState: (a: number, b: any, c: number, d: number, e: number) => number;
+    readonly cellstore_importMemoryState: (a: any) => [number,
+      number,
+      number];
+    readonly cellstore_importRangeMemoryState: (a: number, b: any, c: number, d: number, e: number) => [number,
+      number,
+      number];
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_isLocalPaged: (a: number, b: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
@@ -355,7 +367,9 @@ interface InitOutput
     readonly cellstore_moveRows: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_namedFormulaSource: (a: number, b: number, c: number, d: number) => [number,
       number];
-    readonly cellstore_new: () => number;
+    readonly cellstore_new: () => [number,
+      number,
+      number];
     readonly cellstore_pagedDirtyCoordinates: (a: number, b: number) => [number,
       number];
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
@@ -560,8 +574,8 @@ interface InitOutput
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_drop_slice: (a: number, b: number) => void;
-    readonly __externref_table_alloc: () => number;
     readonly __externref_table_dealloc: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_start: () => void;
   }
 
