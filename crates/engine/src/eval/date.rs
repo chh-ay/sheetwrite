@@ -277,7 +277,11 @@ fn meridiem_len(rest: &[u8]) -> usize {
 }
 
 pub(super) fn is_elapsed_unit(inside: &str) -> bool {
-    elapsed_unit(inside.to_ascii_lowercase().as_bytes()) != 0
+    let unit = inside.as_bytes();
+    unit.first().is_some_and(|first| {
+        matches!(first.to_ascii_lowercase(), b'h' | b'm' | b's')
+            && unit.iter().all(|byte| byte.eq_ignore_ascii_case(first))
+    })
 }
 
 /// The seconds in one unit of an elapsed-time bracket such as `[h]`, `[mm]`

@@ -661,8 +661,17 @@ pub(super) fn format_text(text: &str, code: &str) -> String {
     while let Some(ch) = chars.next() {
         match ch {
             '@' => shown.push_str(text),
-            '"' => shown.extend(chars.by_ref().take_while(|&next| next != '"')),
-            '\\' => shown.extend(chars.next()),
+            '"' => {
+                let quoted = chars.as_str();
+                let end = quoted.find('"').unwrap_or(quoted.len());
+                shown.push_str(&quoted[..end]);
+                chars = quoted.get(end + 1..).unwrap_or_default().chars();
+            }
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    shown.push(next);
+                }
+            }
             '_' => {
                 chars.next();
                 shown.push(' ');
@@ -671,7 +680,7 @@ pub(super) fn format_text(text: &str, code: &str) -> String {
                 chars.next();
             }
             '[' => {
-                chars.by_ref().find(|&next| next == ']');
+                chars.any(|next| next == ']');
             }
             _ => shown.push(ch),
         }
@@ -982,6 +991,12 @@ struct Digits<'a> {
 }
 
 /// An integer digit, or the locale's group separator for [`grouped`]'s `,`.
+fn push_integer(integer: &[u8], group: &str, text: &mut String) {
+    for &byte in integer {
+        push_integer_byte(byte, group, text);
+    }
+}
+
 fn push_integer_byte(byte: u8, group: &str, text: &mut String) {
     if byte == b',' {
         text.push_str(group);
@@ -1024,9 +1039,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
             }
             Token::Digit(placeholder) => {
                 if integer_slot == 0 {
-                    integer[..overflow]
-                        .iter()
-                        .for_each(|&byte| push_integer_byte(byte, digits.group, text));
+                    push_integer(&integer[..overflow], digits.group, text);
                 }
                 if integer_slot >= missing {
                     push_integer_byte(
@@ -1045,9 +1058,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
             Token::Point => {
                 // `.0` has no place for whole digits and writes them all the same.
                 if !after_point && layout.integer_placeholders == 0 {
-                    integer
-                        .iter()
-                        .for_each(|&byte| push_integer_byte(byte, digits.group, text));
+                    push_integer(integer, digits.group, text);
                 }
 
                 after_point = true;

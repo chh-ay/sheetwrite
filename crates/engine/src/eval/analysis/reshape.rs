@@ -4,8 +4,7 @@
 //! of the result. Otherwise `shape` gives a size that the limits accept and
 //! `bound` gives an upper bound of cells.
 
-use std::cmp::Ordering;
-
+use super::super::array::sort_keys::order_by_keys;
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
@@ -14,7 +13,7 @@ use super::super::matrix::{
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
 };
 use super::super::shape::{ArrayShape, Extent};
-use super::super::value::{bool_from_value, compare_sorted, number_from_value};
+use super::super::value::{bool_from_value, number_from_value};
 use super::super::{EvalAt, EvalPass};
 use crate::calc::{Ast, Func, SheetRef, SheetSpanRef};
 use crate::convert::usize_from_u32;
@@ -719,23 +718,19 @@ fn sort_by(
         return Err(FormulaError::Num);
     }
 
-    let order = super::sorted_positions(item_count, &mut |left, right| {
-        keys.iter()
-            .map(|key| {
-                let values = &key.values.values;
-                compare_sorted(&values[left], &values[right], key.is_descending)
-            })
-            .find(|ordering| ordering.is_ne())
-            .unwrap_or(Ordering::Equal)
-    });
+    let key_values: Vec<&Value> = (0..item_count)
+        .flat_map(|item| keys.iter().map(move |key| &key.values.values[item]))
+        .collect();
+    let descending: Vec<bool> = keys.iter().map(|key| key.is_descending).collect();
+    let order = order_by_keys(&key_values, &descending);
 
     let mut output = inputs.reserve(source.rows, source.columns)?;
     for row in 0..source.rows {
         for column in 0..source.columns {
             let (from_row, from_col) = if sorts_rows {
-                (order[row], column)
+                (usize_from_u32(order[row]), column)
             } else {
-                (row, order[column])
+                (row, usize_from_u32(order[column]))
             };
             output.push(&source.values[from_row * source.columns + from_col])?;
         }

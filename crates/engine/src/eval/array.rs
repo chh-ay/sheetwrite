@@ -4,12 +4,11 @@
 //! references (`A1#`), and the shape and spill-budget checks made before
 //! evaluation.
 
-use std::cmp::Ordering;
-
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -25,12 +24,12 @@ use super::matrix::{
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::{ArrayShape, Extent};
-use super::value::{bool_from_value, compare_sorted, number_from_value};
+use super::value::{bool_from_value, number_from_value};
 use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 
 mod items;
 mod produces;
-mod sort_keys;
+pub(super) mod sort_keys;
 mod spill_reference;
 
 use items::{item_hash, items_equal};
@@ -41,6 +40,7 @@ pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
 pub(crate) use produces::Shapes;
+use sort_keys::order_by_keys;
 
 fn sequence_shape(arguments: &[Ast]) -> FormulaResult<ArrayShape> {
     if arguments.is_empty() || arguments.len() > 4 {
@@ -1109,28 +1109,19 @@ impl CellStore {
                 reader.value(row, column).unwrap_or(&Value::Blank)
             }));
         }
-        let item_keys = |item: usize| &key_values[item * sort_keys.len()..];
-        let indices = super::analysis::sorted_positions(item_count, &mut |left, right| {
-            sort_keys
-                .iter()
-                .zip(item_keys(left).iter().zip(item_keys(right)))
-                .map(|(key, (left_value, right_value))| {
-                    compare_sorted(left_value, right_value, key.is_descending)
-                })
-                .find(|ordering| ordering.is_ne())
-                .unwrap_or(Ordering::Equal)
-        });
+        let descending: Vec<bool> = sort_keys.iter().map(|key| key.is_descending).collect();
+        let order = order_by_keys(&key_values, &descending);
 
         if !by_col {
-            return Ok(array.pick(indices.into_iter()));
+            return Ok(array.pick(order.into_iter().map(usize_from_u32)));
         }
 
         // `ValueRows` picks only rows, so reordered columns are copied.
         let matrix = array.into_matrix();
         let mut values = Vec::with_capacity(matrix.values.len());
         for row in 0..matrix.rows {
-            for &column in &indices {
-                values.push(matrix.values[row * matrix.columns + column].clone());
+            for &column in &order {
+                values.push(matrix.values[row * matrix.columns + usize_from_u32(column)].clone());
             }
         }
         Ok(ValueRows::matrix(EvalMatrix::new(

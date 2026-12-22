@@ -26,8 +26,8 @@ pub(crate) fn excel_quotes_sheet_name(name: &str) -> bool {
         .and_then(|rest| rest.split_once(']'))
         .unwrap_or(("", name));
     let is_plain = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '\\' | '.' | '?');
-    !book.chars().all(is_plain)
-        || !sheet.chars().all(is_plain)
+    let has_only_plain = [book, sheet].iter().all(|part| part.chars().all(is_plain));
+    !has_only_plain
         || sheet.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '.' | '?'))
         || sheet.eq_ignore_ascii_case("TRUE")
         || sheet.eq_ignore_ascii_case("FALSE")

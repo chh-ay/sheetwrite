@@ -56,7 +56,7 @@ impl SectionParts {
 }
 
 /// Whether a decimal point after `previous` still belongs to a date or time.
-fn continues_date(previous: char) -> bool {
+const fn continues_date(previous: char) -> bool {
     is_date_letter(previous)
         || matches!(
             previous.to_ascii_lowercase(),
@@ -68,84 +68,84 @@ fn continues_date(previous: char) -> bool {
 pub(in crate::eval) fn is_malformed(code: &str) -> bool {
     let mut number = 1;
     let mut parts = SectionParts::default();
-    let mut rest = code;
+    let mut chars = code.chars();
     let mut previous = None;
-    while let Some(ch) = rest.chars().next() {
-        let at = rest;
-        rest = &rest[ch.len_utf8()..];
-        let mut skip_char = || match rest.chars().next() {
-            Some(skipped) => {
-                rest = &rest[skipped.len_utf8()..];
-                true
-            }
-            None => false,
+    loop {
+        let at = chars.as_str();
+        let Some(ch) = chars.next() else {
+            return parts.conflict(number);
         };
-
         let starts_with = |word: &str| {
             at.get(..word.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(word))
         };
 
         match ch {
-            '"' => rest = rest.split_once('"').map_or("", |(_, after)| after),
-            '\\' => _ = skip_char(),
+            '"' => _ = chars.any(|next| next == '"'),
+            '\\' => _ = chars.next(),
             '_' | '*' => {
-                if !skip_char() {
+                if chars.next().is_none() {
                     return true;
                 }
             }
-            '[' => match rest.split_once(']') {
-                Some((inside, after)) if parts.accept_bracket(inside) => {
-                    // A color or a condition leaves the section at its start.
-                    if is_elapsed_unit(inside) {
-                        previous = Some(']');
-                    }
-                    rest = after;
-                    continue;
-                }
-                _ => return true,
-            },
-            ';' => {
-                number += 1;
-                if parts.conflict(number - 1) || parts.text || number > MAX_SECTIONS {
+            '[' => {
+                let bracket = chars.as_str();
+                let Some(end) = bracket.find(']') else {
+                    return true;
+                };
+                if !parts.accept_bracket(&bracket[..end]) {
                     return true;
                 }
 
+                // A color or a condition leaves the section at its start.
+                if parts.elapsed {
+                    previous = Some(']');
+                }
+                chars = bracket[end + 1..].chars();
+                continue;
+            }
+            ';' => {
+                if parts.conflict(number) || parts.text || number == MAX_SECTIONS {
+                    return true;
+                }
+
+                number += 1;
                 parts = SectionParts::default();
             }
             '@' => parts.text = true,
             // Not digits of a number: `ss.00`, and `h.0` writes its zero as it is.
             '.' if parts.date && previous.is_some_and(continues_date) => {
-                rest = rest.trim_start_matches('0');
+                while chars.as_str().starts_with('0') {
+                    chars.next();
+                }
             }
             '0' | '#' | '?' => parts.digits = true,
             ':' => parts.colon = true,
             '/' if matches!(previous, None | Some(';')) => return true,
             '.' => parts.point = true,
-            _ if starts_with("general") => {
+            'G' | 'g' if starts_with("general") => {
                 parts.general = true;
-                rest = &at["general".len()..];
+                chars = at["general".len()..].chars();
             }
-            _ if starts_with("am/pm") || starts_with("a/p") => {
+            'A' | 'a' if starts_with("am/pm") || starts_with("a/p") => {
                 parts.late_meridiem = parts.elapsed;
                 parts.date = true;
-                rest = &at[if starts_with("a/p") { 3 } else { 5 }..];
+                chars = at[if starts_with("a/p") { 3 } else { 5 }..].chars();
             }
-            'E' | 'e' if rest.starts_with(['+', '-']) => {
+            'E' | 'e' if chars.as_str().starts_with(['+', '-']) => {
                 let has_mantissa = parts.digits || parts.point;
-                if !has_mantissa || !rest[1..].starts_with(['0', '#', '?']) {
+                let digit = chars.clone().nth(1);
+                if !has_mantissa || !matches!(digit, Some('0' | '#' | '?')) {
                     return true;
                 }
             }
             'N' | 'n' | 'E' | 'B' => return true,
-            'b' | 'e' => parts.date = true,
-            _ if is_date_letter(ch) || matches!(ch, 'g' | 'G') => parts.date = true,
+            'b' | 'e' | 'G' | 'g' => parts.date = true,
+            _ if is_date_letter(ch) => parts.date = true,
             _ if !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()) => parts.date = true,
             _ => {}
         }
 
         previous = Some(ch);
     }
-
-    parts.conflict(number)
 }
