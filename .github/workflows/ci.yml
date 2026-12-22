@@ -904,7 +904,10 @@ jobs:
 
   required:
     name: Required CI
-    if: always()
+    # Also after a failed or skipped job, but not in a cancelled run: a newer push cancels the
+    # run, and `always()` then waited for a runner only to report a failure nobody had caused.
+    # The job ends as "cancelled" there, which doesn't satisfy the branch protection.
+    if: ${{ !cancelled() }}
     needs:
       - preflight
       - unit-coverage
