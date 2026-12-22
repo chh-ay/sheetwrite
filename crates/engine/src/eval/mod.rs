@@ -676,8 +676,9 @@ impl CellStore {
     }
 
     /// The value of the cell written as `cell` in the formula being calculated,
-    /// on the sheet of `at`.
-    #[inline]
+    /// on the sheet of `at`. `#[inline(always)]`: every cell read in a formula
+    /// comes through here, and a call of its own costs `=IF(A1>B1,B1,C1)` 2%.
+    #[inline(always)]
     fn eval_placed_cell(
         &self,
         cell: (u32, u32, RefFlags),
@@ -1168,6 +1169,17 @@ impl CellStore {
         // the next call either way.
         let collected = 'collect: {
             for argument in arguments {
+                // A number written in the call needs none of the checks below.
+                if let Ast::Num(number) = argument {
+                    let pushed = values
+                        .push_scalar(Value::number(*number))
+                        .and_then(|()| values.finish_arg_with_missing(1, 1, false));
+                    if let Err(error) = pushed {
+                        break 'collect Err(error);
+                    }
+                    continue;
+                }
+
                 // An array parameter's values go straight into the accumulator.
                 if let Some(read) = analysis::lambda::read_parameter_values(
                     pass.results.call_frame(),

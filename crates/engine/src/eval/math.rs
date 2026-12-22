@@ -80,6 +80,11 @@ const NEGATIVE_BASE_ROOT_LIMIT: f64 = i32::MAX as f64;
 /// `#DIV/0!`.
 #[inline(never)]
 pub(super) fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
+    // The most common power, with the same bits as the steps below.
+    if exponent == 2.0 {
+        return finite(base * base);
+    }
+
     if base != 0.0 {
         return finite(excel_power_of(base, exponent));
     }

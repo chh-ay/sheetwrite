@@ -229,9 +229,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         list: &mut dyn ArgumentList,
     ) -> Option<FormulaResult<Extent>> {
+        // Asked first, because most arguments end here: the tables cost more.
+        if !may_pass_reference(slot.argument) {
+            return None;
+        }
+
         let is_read_as_reference =
             treats_cell_as_reference(slot.func) && !value_args(slot.func).takes(slot.index);
-        if may_pass_reference(slot.argument) && is_read_as_reference {
+        if is_read_as_reference {
             self.push_returned(slot, at, pass, list)
         } else {
             None
