@@ -14,6 +14,7 @@ import {
   intersectingMerges,
   prepareMergeIndex,
 } from "./canvas-paint.js";
+import { CellMessageCard } from "./cell-message-card.js";
 import { contrastRatio, relativeLuminance } from "./color-contrast.js";
 import { h } from "./dom.js";
 import type { EditRect } from "./editor.js";
@@ -81,9 +82,6 @@ const PRESENCE_LABEL_SCAN_STEP = 4;
 const AVERAGE_GLYPH_EM = 0.6;
 const NOTE_INDICATOR_SIZE = 8;
 const NOTE_INDICATOR_COLOR = "#f59e0b";
-
-/** Gap between a selected cell and its validation input message. */
-const INPUT_MESSAGE_GAP = 4;
 
 /** Edge of the dropdown arrow beside a selected list cell, in CSS pixels at zoom 1. */
 const LIST_BUTTON_SIZE = 18;
@@ -375,6 +373,7 @@ export interface OverlayPainterDeps {
   zoom: () => number;
   /** The validation rule over the cell at view `row`, `col`, if any. */
   validationRuleAt: (row: number, col: number) => DataValidationRule | undefined;
+  refusedEdit: () => string | null;
   /** Excel's field buttons in the headers of the sheet's pivots, in sheet rows. */
   pivotButtons: () => readonly PivotFieldButton[];
   /** The +/- buttons of the sheet's pivots in the rows a viewport `height` tall from `contentTop` shows. */
@@ -467,7 +466,7 @@ export class OverlayPainter {
   private presence_hit_count = 0;
   private readonly pointer_target: HTMLElement;
   /** The active cell's validation input message; built when one first shows. */
-  private input_message: HTMLDivElement | null = null;
+  private message_card: CellMessageCard | null = null;
 
   // Threaded into the `forEachRect` selection callback, which cannot take args.
   private paint_content_top = 0;
@@ -524,6 +523,7 @@ export class OverlayPainter {
   private last_presence_version = -1;
   private last_cut_version = -1;
   private last_flash_version = -1;
+  private last_refused: string | null = null;
   private last_search_version = -1;
   private last_geometry_version = -1;
   private last_paint_notes: readonly CellNote[] | undefined;
@@ -824,8 +824,10 @@ export class OverlayPainter {
     const fill_c1 = fill ? fill.c1 : 0;
     const fill_tip = this.deps.fillTip();
     const auto_fill_target = this.deps.autoFillTarget();
+    const refused = this.deps.refusedEdit();
 
     if (
+      refused === this.last_refused &&
       theme === this.last_paint_theme &&
       content_top === this.last_content_top &&
       scroll_left === this.last_scroll_left &&
@@ -871,6 +873,7 @@ export class OverlayPainter {
     this.last_presence_version = this.presence_version;
     this.last_cut_version = this.cut_version;
     this.last_flash_version = this.flash_version;
+    this.last_refused = refused;
     this.last_search_version = search_version;
     this.last_geometry_version = geometry_version;
     this.last_paint_notes = notes;
@@ -2085,9 +2088,8 @@ export class OverlayPainter {
 
   /**
    * What Excel shows beside the active cell of a validation rule: the
-   * dropdown arrow of a list rule, and the input message in a box below the
-   * cell, starting at its middle. Screen readers hear the input message as
-   * the cell's description (`aria-mirror.ts`).
+   * dropdown arrow of a list rule, and the input message in a card. The card
+   * also says why an edit of the cell was refused.
    */
   private paint_validation(
     theme: Theme,
@@ -2098,21 +2100,23 @@ export class OverlayPainter {
   ): void {
     const focus = this.deps.selection().focusCell;
     const rule = focus ? this.deps.validationRuleAt(focus.row, focus.col) : undefined;
+    const refused = this.last_refused;
     const cell =
-      focus && rule ? this.deps.screenRect(focus.row, focus.col, content_top, scroll_left) : null;
+      focus && (rule || refused !== null)
+        ? this.deps.screenRect(focus.row, focus.col, content_top, scroll_left)
+        : null;
     if (
-      !rule ||
       !cell ||
       cell.y + cell.h <= theme.headerHeight ||
       cell.y >= client_h ||
       cell.x + cell.w <= theme.rowHeaderWidth ||
       cell.x >= client_w
     ) {
-      this.input_message?.remove();
+      this.message_card?.hide();
       return;
     }
 
-    if (hasListDropdown(rule)) {
+    if (rule && hasListDropdown(rule)) {
       const button = listButtonRect(cell, this.deps.zoom());
       const el = this.acquire_button(button);
       el.className = "sheetwrite-list-button";
@@ -2121,28 +2125,20 @@ export class OverlayPainter {
       glyph.style.setProperty("--sheetwrite-icon-size", `${button.w}px`);
       glyph.dataset.icon = "filterArrow";
     }
-    if (!hasInputMessage(rule)) {
-      this.input_message?.remove();
+    const input = rule && hasInputMessage(rule) ? rule : undefined;
+    if (refused === null && !input) {
+      this.message_card?.hide();
       return;
     }
 
-    let card = this.input_message;
-    if (!card) {
-      card = h("div", {
-        class: "sheetwrite-card sheetwrite-input-message",
-        "aria-hidden": "true",
-      });
-      card.style.position = "absolute";
-      card.style.pointerEvents = "none";
-      this.input_message = card;
-    }
-    card.replaceChildren(
-      h("strong", { hidden: !rule.inputTitle }, rule.inputTitle ?? ""),
-      h("span", null, rule.inputMessage ?? ""),
+    this.message_card ??= new CellMessageCard(this.popups);
+    this.message_card.show(
+      refused === null
+        ? { kind: "input", title: input?.inputTitle ?? "", text: input?.inputMessage ?? "" }
+        : { kind: "refusal", title: "", text: refused },
+      cell,
+      client_h,
     );
-    card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
-    card.style.top = `${Math.round(cell.y + cell.h + INPUT_MESSAGE_GAP)}px`;
-    if (!card.isConnected) this.popups.appendChild(card);
   }
 
   /**

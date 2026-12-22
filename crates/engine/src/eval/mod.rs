@@ -103,8 +103,7 @@ use iteration::IterationPassGuard;
 pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name, ExpandedLet};
 pub(crate) use let_slots::{resolve_let_names, LetFrame};
-pub(crate) use lift::value_args;
-use lookup::option_code;
+pub(crate) use lift::ValueArgs;
 pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
@@ -185,7 +184,7 @@ fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value 
             .map(Value::text)
             .unwrap_or(Value::Error(FormulaError::Ref)),
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
-        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
+        KIND_ERROR => Value::Error(FormulaError::from_calculated_or_value_error(payload)),
         _ => Value::Blank,
     }
 }
@@ -277,37 +276,6 @@ impl<'a> LiteralSources<'a> {
         let (kind, payload) = self.sources.literal(index)?;
         Some(literal_cell_value(strings, kind, payload))
     }
-}
-
-/// The match mode (exact, next smaller, next larger, wildcard) and search
-/// mode (direction, or a halving search over sorted values) of a lookup, as
-/// `XLOOKUP` and `XMATCH` take them.
-#[derive(Clone, Copy)]
-struct LookupModes {
-    match_mode: i32,
-    search_mode: i32,
-}
-
-/// The modes of XMATCH and XLOOKUP. A missing argument takes its default,
-/// and an argument error is returned unchanged.
-fn lookup_modes(
-    match_mode_arg: Option<Value>,
-    search_mode_arg: Option<Value>,
-) -> FormulaResult<LookupModes> {
-    let match_mode = match match_mode_arg.as_ref().map(option_code).transpose()? {
-        None => 0,
-        Some(mode @ -1..=2) => mode,
-        Some(_) => return Err(FormulaError::Value),
-    };
-    let search_mode = match search_mode_arg.as_ref().map(option_code).transpose()? {
-        None => 1,
-        Some(mode @ (-2 | -1 | 1 | 2)) => mode,
-        Some(_) => return Err(FormulaError::Value),
-    };
-    Ok(LookupModes {
-        match_mode,
-        search_mode,
-    })
 }
 
 fn address_text(

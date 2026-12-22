@@ -56,7 +56,7 @@ fn text_matches_the_shared_cases() {
         .iter()
         .filter_map(|(value, code, expected)| {
             let actual = format_basic_text(&Value::Number(*value), code)
-                .unwrap_or_else(|error| error.sentinel().to_owned());
+                .unwrap_or_else(|error| error.shown_text().to_owned());
             (&actual != expected)
                 .then(|| format!("TEXT({value}, {code:?}) = {actual:?}, expected {expected:?}"))
         })

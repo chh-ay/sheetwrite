@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 function guarded_run(command: readonly [string, ...string[]]): {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly output: string;
 } {
   const result = Bun.spawnSync([...command], {

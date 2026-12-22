@@ -108,7 +108,7 @@ fn word(text: &str) -> Option<FieldValue> {
         b't' | b'T' | b'f' | b'F' => boolean(text).map(FieldValue::Boolean),
         b'#' => ERRORS
             .into_iter()
-            .find(|error| text.eq_ignore_ascii_case(error.sentinel()))
+            .find(|error| text.eq_ignore_ascii_case(error.shown_text()))
             .map(FieldValue::Error),
         _ => None,
     }

@@ -76,7 +76,7 @@ fn cells(store: &CellStore, sheet: SheetHandle) -> Vec<Vec<Cell>> {
             KIND_NUMBER => Cell::Number(payload_num(payload)),
             KIND_STRING => text(store.strings.get(payload_str_id(payload)).expect("a text")),
             KIND_BOOL => Cell::Boolean(payload_num(payload) != 0.0),
-            KIND_ERROR => Cell::Error(FormulaError::of_payload(payload)),
+            KIND_ERROR => Cell::Error(FormulaError::from_calculated_or_value_error(payload)),
             other => panic!("unexpected kind {other}"),
         }
     };

@@ -25,15 +25,16 @@ interface CrateRule {
 }
 
 /**
- * Every crate under `crates/`, by folder. A new crate adds its row here. The crates marked
- * `usesJavaScript` export to it themselves; that ends for each one when its exports move to a
- * crate of their own.
+ * Every crate under `crates/`, by folder. A new crate adds its row here. A crate that exports to
+ * JavaScript itself stops when its exports move to a crate of their own.
  */
 const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
+  base: { dependsOn: [], usesJavaScript: false },
   delimited: { dependsOn: [], usesJavaScript: false },
-  engine: { dependsOn: ["delimited"], usesJavaScript: true },
-  history: { dependsOn: [], usesJavaScript: true },
-  queries: { dependsOn: [], usesJavaScript: true },
+  document: { dependsOn: ["base"], usesJavaScript: false },
+  engine: { dependsOn: ["base", "delimited"], usesJavaScript: true },
+  history: { dependsOn: ["base"], usesJavaScript: true },
+  queries: { dependsOn: ["delimited"], usesJavaScript: true },
 };
 
 const JAVASCRIPT_PACKAGE = /^(?:wasm-bindgen|js-sys|web-sys)(?:-|$)/u;

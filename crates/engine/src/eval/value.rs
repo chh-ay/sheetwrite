@@ -71,7 +71,7 @@ pub(super) fn cached_formula_value(
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_EMPTY => Value::Blank,
         KIND_NUMBER => Value::number(payload_num(payload)),
-        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
+        KIND_ERROR => Value::Error(FormulaError::from_calculated_or_value_error(payload)),
         _ => unreachable!("unsupported calculated scalar kind: {kind}"),
     }
 }
@@ -86,11 +86,9 @@ pub(crate) const fn boolean_text(value: bool) -> &'static str {
 }
 
 /// A finite decimal number written plainly (`1e3`, `.5`, `-2`). Criteria
-/// operands read only this form, since criteria compare text cells as
-/// text. Rust's float syntax also reads `inf`
-/// and `NaN`, which are text to Excel, so non-finite results are rejected.
+/// operands read only this form, since criteria compare text cells as text.
 pub(super) fn plain_number(text: &str) -> Option<f64> {
-    crate::convert::excel_decimal(text.trim()).filter(|value| value.is_finite())
+    sheetwrite_base::excel_decimal(text.trim())
 }
 
 /// Excel's rule for reading text as a number ([`read_number`]): a number

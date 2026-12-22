@@ -38,7 +38,6 @@ macro_rules! assert_size {
 mod calc;
 mod cell_move;
 mod cells;
-mod convert;
 mod data_model;
 mod dax;
 mod derived;
@@ -81,6 +80,8 @@ mod formula_tokens_tests;
 mod permute_tests;
 #[cfg(test)]
 mod tests;
+
+use sheetwrite_base::number_conversion as convert;
 
 pub use families::{set_resident_families, take_pending_families};
 pub use files::csv::csv_used_size;

@@ -257,7 +257,7 @@ Questions and bug reports go to the
 
 ## Development
 
-Contributor and CI tooling is pinned to Bun 1.4.5, Rust 1.100.1 with the
+Contributor and CI tooling is pinned to Bun 1.5.0, Rust 1.100.1 with the
 `wasm32-unknown-unknown` target, wasm-pack 0.15.1, and cargo-audit 0.23.0.
 The Bun engine range in `package.json` describes supported consumers; the
 `packageManager` field and `rust-toolchain.toml` define the exact contributor

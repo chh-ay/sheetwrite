@@ -448,7 +448,7 @@ fn with_value_text<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -> Op
         KIND_NUMBER => Some(visit(NumberText::of(sheet.cells.num_at(index)).as_str())),
         KIND_BOOL => Some(visit(boolean_text(sheet.cells.num_at(index) != 0.0))),
         KIND_FORMULA => match resolve_formula_cell(sheet, index, slots)? {
-            FormulaShows::Error(error) => Some(visit(error.sentinel())),
+            FormulaShows::Error(error) => Some(visit(error.shown_text())),
             FormulaShows::Text(id) => string_from_pool_ref(&store.strings, id).map(visit),
             FormulaShows::Bool(value) => Some(visit(boolean_text(value))),
             FormulaShows::Blank => None,
@@ -457,7 +457,7 @@ fn with_value_text<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -> Op
         KIND_STRING => {
             string_from_pool_ref(&store.strings, sheet.cells.str_id_at(index)).map(visit)
         }
-        KIND_ERROR => cell_error(sheet, index, slots).map(|error| visit(error.sentinel())),
+        KIND_ERROR => cell_error(sheet, index, slots).map(|error| visit(error.shown_text())),
         _ => None,
     }
 }
@@ -480,7 +480,7 @@ pub(super) fn cell_matches_text(
         KIND_NUMBER => needle.matches_number(sheet.cells.num_at(index)),
         KIND_BOOL => needle.matches(boolean_text(sheet.cells.num_at(index) != 0.0)),
         KIND_FORMULA => match resolve_formula_cell(sheet, index, slots) {
-            Some(FormulaShows::Error(error)) => needle.matches(error.sentinel()),
+            Some(FormulaShows::Error(error)) => needle.matches(error.shown_text()),
             Some(FormulaShows::Text(id)) => cache.matches(strings, id, needle),
             Some(FormulaShows::Bool(value)) => needle.matches(boolean_text(value)),
             Some(FormulaShows::Number(number)) => needle.matches_number(number),
@@ -488,7 +488,7 @@ pub(super) fn cell_matches_text(
         },
         KIND_STRING => cache.matches(strings, sheet.cells.str_id_at(index), needle),
         KIND_ERROR => {
-            cell_error(sheet, index, slots).is_some_and(|error| needle.matches(error.sentinel()))
+            cell_error(sheet, index, slots).is_some_and(|error| needle.matches(error.shown_text()))
         }
         _ => false,
     }

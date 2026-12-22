@@ -246,6 +246,15 @@ impl PagedStorage {
         self.move_dirty_rows(movement);
     }
 
+    pub(in crate::cells) fn unload(&mut self, row: usize, column: usize) {
+        self.take_dirty(row, column);
+        let (page, offset) = self.split(row);
+        if let Some(clean) = self.clean_id(column, page) {
+            let word = offset.div_euclid(BITS_PER_WORD);
+            self.clean[clean].loaded[word] &= !(1 << (offset % BITS_PER_WORD));
+        }
+    }
+
     /// Inspect loaded bits without reading values or changing eviction order.
     /// Dirty edits count as loaded even when their clean source was evicted.
     pub(in crate::cells) fn range_loaded(

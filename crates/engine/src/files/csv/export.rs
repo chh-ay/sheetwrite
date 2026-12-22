@@ -180,7 +180,9 @@ impl Export {
                 self.push_text(text.unwrap_or_default());
             }
             KIND_BOOL => self.push_plain(boolean_text(payload_num(payload) != 0.0)),
-            KIND_ERROR => self.push_plain(FormulaError::of_payload(payload).sentinel()),
+            KIND_ERROR => {
+                self.push_plain(FormulaError::from_calculated_or_value_error(payload).shown_text())
+            }
             _ => self.push_blank(),
         }
     }

@@ -13,7 +13,7 @@ const SHARED_COPIES: usize = 4;
 /// Columns: A mixed list, B ascending numbers with duplicates, C ascending
 /// text, D a list with an error, E results, F a list with formula cells, G
 /// descending numbers, H numbers around an infinity, I non-ASCII and mixed
-/// case text. Rows 1-10.
+/// case text, J unsorted with an empty cell in the middle. Rows 1-10.
 fn store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(12, 20);
@@ -64,6 +64,16 @@ fn store() -> (CellStore, u32) {
 
     store.set_string(sheet, 0, 8, "café", 0);
     store.set_string(sheet, 1, 8, "Key", 0);
+
+    // J: 10, 2, -1, FALSE, blank, 1, 2, 5, 4, 0
+    for (row, value) in [10.0, 2.0, -1.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 9, value, 0);
+    }
+    store.set_bool(sheet, 3, 9, false, 0);
+    for (row, value) in [1.0, 2.0, 5.0, 4.0, 0.0].into_iter().enumerate() {
+        store.set_number(sheet, row + 5, 9, value, 0);
+    }
+
     (store, sheet)
 }
 
@@ -91,7 +101,7 @@ const CASES: &[(&str, &str)] = &[
     ("=XMATCH(2,B1:B6,0,1)", "2"),
     ("=XMATCH(2,B1:B6,0,-1)", "3"),
     ("=XMATCH(2,B1:B6,0,2)", "2"),
-    ("=XMATCH(2,B1:B6,0,-2)", "#N/A"),
+    ("=XMATCH(2,B1:B6,0,-2)", "3"),
     ("=XLOOKUP(3,A1:A10,E1:E10,\"none\",0,-1)", "70"),
     // Text matches without case, in a mixed list and a sorted one.
     ("=MATCH(\"B\",A1:A10,0)", "2"),
@@ -101,10 +111,11 @@ const CASES: &[(&str, &str)] = &[
     ("=VLOOKUP(\"Cherry\",C1:E6,3,FALSE)", "40"),
     ("=MATCH(\"CAFÉ\",I1:I2,0)", "1"),
     ("=XMATCH(\"k*\",I1:I2,2)", "2"),
-    // Blank, 0, "" and FALSE.
-    ("=MATCH(0,A1:A10,0)", "4"),
-    ("=MATCH(FALSE,A1:A10,0)", "4"),
-    ("=MATCH(\"\",A1:A10,0)", "4"),
+    ("=MATCH(0,A1:A10,0)", "5"),
+    ("=MATCH(FALSE,A1:A10,0)", "9"),
+    ("=MATCH(\"\",A1:A10,0)", "8"),
+    ("=MATCH(A4,A1:A10,0)", "5"),
+    ("=XMATCH(A4,A1:A10)", "4"),
     ("=XMATCH(0,A1:A10,0,-1)", "5"),
     ("=XMATCH(FALSE,A1:A10,0,-1)", "9"),
     ("=XMATCH(\"\",A1:A10,0,-1)", "8"),
@@ -129,7 +140,7 @@ const CASES: &[(&str, &str)] = &[
     ("=XLOOKUP(2.6,A1:A10,E1:E10,\"none\",-1)", "100"),
     ("=XLOOKUP(6,B1:B6,E1:E6,\"none\",-1,2)", "50"),
     ("=XLOOKUP(6,G1:G6,E1:E6,\"none\",-1,-2)", "40"),
-    ("=XLOOKUP(6,G1:G6,E1:E6,\"none\",1,-2)", "20"),
+    ("=XLOOKUP(6,G1:G6,E1:E6,\"none\",1,-2)", "30"),
     // Binary search on a list in the wrong order.
     ("=XMATCH(5,G1:G6,0,2)", "#N/A"),
     ("=XMATCH(3,B1:B6,0,-2)", "#N/A"),
@@ -139,8 +150,10 @@ const CASES: &[(&str, &str)] = &[
     ("=MATCH(TRUE,B1:B6,0)", "#N/A"),
     ("=MATCH(2,C1:C6,1)", "#N/A"),
     ("=VLOOKUP(\"x\",B1:E6,2,TRUE)", "#N/A"),
-    // Errors in the list and in the key. The halving skips an error.
-    ("=MATCH(3,D1:D4,0)", "#DIV/0!"),
+    ("=MATCH(3,D1:D4,0)", "3"),
+    ("=VLOOKUP(4,D1:E4,2,FALSE)", "40"),
+    ("=HLOOKUP(20,D2:G2,1,FALSE)", "20"),
+    ("=XMATCH(9,D1:D4,1)", "2"),
     ("=MATCH(1,D1:D4,0)", "1"),
     ("=MATCH(5,D1:D4,1)", "4"),
     ("=XMATCH(4,D1:D4,0,-1)", "4"),
@@ -159,16 +172,26 @@ const CASES: &[(&str, &str)] = &[
     ("=HLOOKUP(2,B1:E1,2,FALSE)", "#N/A"),
     ("=HLOOKUP(10,B1:E1,2,FALSE)", "#REF!"),
     ("=HLOOKUP(\"apple\",C1:E2,2,FALSE)", "Banana"),
-    // A non-finite number fails a scan that reaches it, in either direction.
     ("=MATCH(1,H1:H3,0)", "1"),
-    ("=MATCH(2,H1:H3,0)", "#NUM!"),
+    ("=MATCH(2,H1:H3,0)", "3"),
     ("=XMATCH(2,H1:H3,0,-1)", "3"),
-    ("=XMATCH(1,H1:H3,0,-1)", "#NUM!"),
+    ("=XMATCH(1,H1:H3,0,-1)", "1"),
     // Lists of different shapes, and keys that are not found.
     ("=XLOOKUP(3,B1:B6,E1:E5)", "#VALUE!"),
     ("=MATCH(3,B1:C6,0)", "#N/A"),
     ("=XLOOKUP(99,B1:B6,E1:E6)", "#N/A"),
     ("=XLOOKUP(99,B1:B6,E1:E6,\"none\")", "none"),
+    // An entry of another type in the middle, and an empty last argument.
+    ("=MATCH(0,J1:J10)", "3"),
+    ("=MATCH(3,J1:J10)", "7"),
+    ("=LOOKUP(0,J1:J10,E1:E10)", "30"),
+    ("=VLOOKUP(0,J1:J10,1)", "-1"),
+    ("=MATCH(0,J1:J10,)", "10"),
+    ("=VLOOKUP(0,J1:J10,1,)", "0"),
+    // A list of one cell beside a longer return range.
+    ("=XLOOKUP(4,D2,E1:E6)", "#N/A"),
+    ("=XLOOKUP(4,B1,E1:E6)", "#N/A"),
+    ("=XLOOKUP(4,B1:B2,E1:E6)", "#VALUE!"),
 ];
 
 /// Excel's longest cell text, in bytes for ASCII.
