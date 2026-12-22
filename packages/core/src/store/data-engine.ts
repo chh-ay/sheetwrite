@@ -3556,7 +3556,10 @@ export class StoreDataEngine {
       afterApply,
     }: {
       remoteLoad: boolean;
-      /** A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}. */
+      /**
+       * A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}.
+       * Unlike `origin`, it leaves out one's own edits that are replayed.
+       */
       ownEdit?: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
