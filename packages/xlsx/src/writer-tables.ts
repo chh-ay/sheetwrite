@@ -1,4 +1,10 @@
-import type { ColumnFilter, SheetSnapshot, WorkbookTableXmlElement } from "@sheetwrite/core";
+import type {
+  ColumnFilter,
+  SheetSnapshot,
+  WorkbookSnapshot,
+  WorkbookTableTotalsFunction,
+  WorkbookTableXmlElement,
+} from "@sheetwrite/core";
 import { cellA1, labelToCol } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
@@ -7,7 +13,9 @@ import { MAIN_NS } from "./format.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { StylesRegistry } from "./styles.js";
 import { filterColumnXml } from "./writer-autofilter.js";
-import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
+import { savedFormula } from "./writer-cells.js";
+import type { AbsoluteCell } from "./writer.js";
+import { encodeXstring, escapeXml, XmlBuffer, xstringAttribute } from "./xml.js";
 
 /** A rule's start tag and text, before its children. */
 function append_rule_start(
@@ -163,14 +171,91 @@ function append_table_auto_filter(
   xml.append(`</${auto_filter.name}>`);
 }
 
+/** The `SUBTOTAL` function numbers that Excel's totals-row list writes. */
+const TOTALS_SUBTOTALS: ReadonlyMap<string, WorkbookTableTotalsFunction> = new Map([
+  ["101", "average"],
+  ["102", "countNums"],
+  ["103", "count"],
+  ["104", "max"],
+  ["105", "min"],
+  ["107", "stdDev"],
+  ["109", "sum"],
+  ["110", "var"],
+]);
+
+/** What a `<tableColumn>` says about its totals-row cell. */
+interface ColumnTotals {
+  readonly label?: string | undefined;
+  readonly function?: WorkbookTableTotalsFunction | undefined;
+  readonly formula?: WorkbookTableXmlElement | undefined;
+}
+
+/**
+ * Excel keeps any value under a listed function, and closes by itself when it
+ * saves one under `custom`.
+ */
+const VALUE_TOTALS: ColumnTotals = { function: "sum" };
+
+/**
+ * What the table part has to say about a totals-row cell for Excel to open the
+ * file: it refuses a formula, number, boolean or error value that no function
+ * is declared for, and a label other than the cell's text.
+ */
+function totals_of_cell(
+  snapshot: WorkbookSnapshot,
+  sheet: SheetSnapshot,
+  table: WrittenTable,
+  column: WrittenTable["columns"][number],
+  cell: AbsoluteCell | undefined,
+  context: XlsxCodecContext,
+): ColumnTotals {
+  if (cell === undefined) return {};
+  const { value } = cell.source;
+  if (value.kind === "literal") {
+    if (value.value === null) return {};
+    if (typeof value.value === "string") return { label: value.value };
+    return VALUE_TOTALS;
+  }
+  if (value.kind === "error") return VALUE_TOTALS;
+  const saved = savedFormula(snapshot, sheet, value, cell, context);
+  if (saved.kind !== "formula") return VALUE_TOTALS;
+  const call = /^SUBTOTAL\((\d+),(.*)\)$/su.exec(saved.text);
+  // A file puts `'` before these characters of a column name in a reference.
+  const own_column = `${table.name}[${column.name.replace(/[[\]#']/gu, "'$&")}]`;
+  const listed = call?.[2] === own_column ? TOTALS_SUBTOTALS.get(call[1] ?? "") : undefined;
+  if (listed !== undefined) return { function: listed };
+  return {
+    function: "custom",
+    formula: {
+      name: "totalsRowFormula",
+      attributes: saved.array ? { array: "1" } : {},
+      text: saved.text,
+      children: [],
+    },
+  };
+}
+
+/** The declaration a table keeps for when its totals row is shown again. */
+function stored_totals(column: WrittenTable["columns"][number]): ColumnTotals {
+  const { totalsRowFormula: formula } = column;
+  const external = formula !== undefined && formulaContainsExternalReference(formula.text);
+  return {
+    label: column.totalsRowLabel,
+    function: external ? undefined : column.totalsRowFunction,
+  };
+}
+
 export function tableXml(
-  table: NonNullable<SheetSnapshot["tables"]>[number],
+  snapshot: WorkbookSnapshot,
+  table: WrittenTable,
   nativeId: number,
   sheet: SheetSnapshot,
   context: XlsxCodecContext,
   styles: StylesRegistry,
   /** The `queryTableFieldId` of each column when a query fills the table. */
   queryTableFieldIds: readonly number[] | undefined,
+  /** The written cells of the table's last row. */
+  lastRow: readonly AbsoluteCell[],
 ): Uint8Array {
   const ref = areaA1(table.range);
   const xml = new XmlBuffer(context);
@@ -207,25 +292,42 @@ export function tableXml(
     }
   }
   xml.append(`<tableColumns count="${table.columns.length}">`);
-  for (const [index, column] of table.columns.entries()) {
-    const external_totals =
-      column.totalsRowFormula !== undefined &&
-      formulaContainsExternalReference(column.totalsRowFormula.text);
-    xml.append(
-      `<tableColumn id="${index + 1}"${queryTableFieldIds ? ` uniqueName="${index + 1}" name="${escapeXml(encodeXstring(column.name))}" queryTableFieldId="${queryTableFieldIds[index] ?? index + 1}"` : ` name="${escapeXml(encodeXstring(column.name))}"`}${column.totalsRowLabel !== undefined ? ` totalsRowLabel="${escapeXml(encodeXstring(column.totalsRowLabel))}"` : ""}${column.totalsRowFunction !== undefined && !external_totals ? ` totalsRowFunction="${escapeXml(column.totalsRowFunction)}"` : ""}>`,
-    );
-    for (const formula of [column.calculatedColumnFormula, column.totalsRowFormula]) {
-      if (!formula) continue;
-      if (formulaContainsExternalReference(formula.text)) {
-        emitWarning(context, {
-          code: "external-formula",
-          message: `External-data ${formula.name} on table ${table.name} was not emitted`,
-          sheet: sheet.name,
-        });
-      } else {
-        appendTableRule(xml, formula, styles);
-      }
+  const append_stored_formula = (formula: WorkbookTableXmlElement | undefined): void => {
+    if (!formula) return;
+    if (formulaContainsExternalReference(formula.text)) {
+      emitWarning(context, {
+        code: "external-formula",
+        message: `External-data ${formula.name} on table ${table.name} was not emitted`,
+        sheet: sheet.name,
+      });
+    } else {
+      appendTableRule(xml, formula, styles);
     }
+  };
+  const cells = new Map(lastRow.map((cell) => [cell.col, cell]));
+  for (const [index, column] of table.columns.entries()) {
+    const totals = table.totalsRow
+      ? totals_of_cell(
+          snapshot,
+          sheet,
+          table,
+          column,
+          cells.get(table.range.start.col + index),
+          context,
+        )
+      : stored_totals(column);
+    const name = ` name="${xstringAttribute(column.name)}"`;
+    const query_field = queryTableFieldIds
+      ? ` uniqueName="${index + 1}"${name} queryTableFieldId="${queryTableFieldIds[index] ?? index + 1}"`
+      : name;
+    const label =
+      totals.label === undefined ? "" : ` totalsRowLabel="${xstringAttribute(totals.label)}"`;
+    const totals_function =
+      totals.function === undefined ? "" : ` totalsRowFunction="${totals.function}"`;
+    xml.append(`<tableColumn id="${index + 1}"${query_field}${label}${totals_function}>`);
+    append_stored_formula(column.calculatedColumnFormula);
+    if (!table.totalsRow) append_stored_formula(column.totalsRowFormula);
+    else if (totals.formula) appendTableRule(xml, totals.formula, styles);
     xml.append("</tableColumn>");
   }
   xml.append("</tableColumns>");

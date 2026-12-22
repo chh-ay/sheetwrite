@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
+import type { CellValue, WorkbookTableTotalsFunction } from "@sheetwrite/core";
+
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import {
   BASE_STYLES_BODY,
@@ -12,12 +14,15 @@ import {
 import {
   book,
   cellsOf,
+  cellTexts,
   collectWarnings,
   formula,
   partText,
   range,
   sheet,
   sheetAt,
+  valuesOf,
+  withoutSidecar,
 } from "./workbook-fixtures.js";
 
 const TABLE_PART = "xl/tables/table1.xml";
@@ -50,15 +55,20 @@ function rule_table(rules: string, column_rules = "", column_attributes = ""): s
   return `<table xmlns="${TRANSITIONAL_MAIN}" id="1" displayName="Sales" ref="A1:A4" totalsRowCount="1">${rules}<tableColumns count="1"><tableColumn id="1" name="Amount"${column_attributes}>${column_rules}</tableColumn></tableColumns></table>`;
 }
 
+/** Rows of the `rule_table` range whose totals cell holds `formula_element`. */
+function totals_cell_row(formula_element: string): string {
+  return `<row r="1"><c r="A1" t="inlineStr"><is><t>Amount</t></is></c></row><row r="4"><c r="A4">${formula_element}<v>0</v></c></row>`;
+}
+
 const import_table = async (
   table_xml: string,
   options?: Parameters<typeof native_table_package>[1],
 ) => sheetAt(await backend.fromXlsxWorkbook(native_table_package(table_xml, options))).tables?.[0];
 
 /** Import `table_xml`, export it, and import the exported table part again on its own. */
-async function reimported(table_xml: string) {
+async function reimported(table_xml: string, options?: Parameters<typeof native_table_package>[1]) {
   const { warnings, onWarning: on_warning } = collectWarnings();
-  const imported = await backend.fromXlsxWorkbook(native_table_package(table_xml), {
+  const imported = await backend.fromXlsxWorkbook(native_table_package(table_xml, options), {
     onWarning: on_warning,
   });
   const saved = partText(
@@ -76,8 +86,7 @@ async function reimported(table_xml: string) {
 describe("native XLSX workbook tables", () => {
   it("round-trips Sheetwrite stable identities through native table parts and sidecar metadata", async () => {
     const source = book([
-      sheet("sheet-stable", "Data", [], {
-        rowCount: 4,
+      sheet("sheet-stable", "Data", [["Amount"], [1], [2], ["Total"]], {
         tables: [
           {
             id: "table-stable",
@@ -223,9 +232,10 @@ describe("native XLSX workbook tables", () => {
     const { table, again } = await reimported(
       rule_table(
         "",
-        '<calculatedColumnFormula array="1">IF([@Amount]&gt;0,[@Amount]*2,0)</calculatedColumnFormula><totalsRowFormula array="0">SUBTOTAL(109,[Amount])</totalsRowFormula>',
+        '<calculatedColumnFormula array="1">IF([@Amount]&gt;0,[@Amount]*2,0)</calculatedColumnFormula><totalsRowFormula array="1">A2:A3*2</totalsRowFormula>',
         ' totalsRowFunction="custom"',
       ),
+      { rows: totals_cell_row('<f t="array" ref="A4">A2:A3*2</f>') },
     );
     const column = table?.columns[0];
     expect(column).toMatchObject({
@@ -237,23 +247,186 @@ describe("native XLSX workbook tables", () => {
       },
       totalsRowFormula: {
         name: "totalsRowFormula",
-        attributes: { array: "0" },
-        text: "SUBTOTAL(109,[Amount])",
+        attributes: { array: "1" },
+        text: "A2:A3*2",
       },
     });
     expect(again?.columns[0]).toEqual(column);
   });
 
-  it.each(["none", "sum", "min", "max", "average", "count", "countNums", "stdDev", "var"])(
-    "round-trips native totals-row aggregate %s",
-    async (aggregate) => {
-      const { table, saved } = await reimported(
-        rule_table("", "", ` totalsRowFunction="${aggregate}"`),
+  it.each<[WorkbookTableTotalsFunction, number]>([
+    ["average", 101],
+    ["countNums", 102],
+    ["count", 103],
+    ["max", 104],
+    ["min", 105],
+    ["stdDev", 107],
+    ["sum", 109],
+    ["var", 110],
+  ])("round-trips native totals-row aggregate %s", async (aggregate, code) => {
+    const { table, saved } = await reimported(
+      rule_table("", "", ` totalsRowFunction="${aggregate}"`),
+      { rows: totals_cell_row(`<f>SUBTOTAL(${code},Sales[Amount])</f>`) },
+    );
+    expect(table?.columns[0]?.totalsRowFunction).toBe(aggregate);
+    expect(saved).toContain(`totalsRowFunction="${aggregate}"`);
+  });
+
+  // Excel refuses to open a file whose table part and totals-row cell disagree. For formulas
+  // and text these are the forms it writes itself; it keeps any other value under a function.
+  it.each<[string, CellValue | null, string, string, readonly string[]]>([
+    [
+      "a listed function",
+      formula("=SUBTOTAL(104,T[x])"),
+      ' totalsRowFunction="max"',
+      "SUBTOTAL(104,T[x])",
+      [],
+    ],
+    [
+      "a function outside the list",
+      formula("=SUBTOTAL(9,T[x])"),
+      ' totalsRowFunction="custom"><totalsRowFormula>SUBTOTAL(9,T[x])</totalsRowFormula>',
+      "SUBTOTAL(9,T[x])",
+      [],
+    ],
+    [
+      "another formula",
+      formula('=SUM(T[x])&" kg"'),
+      ' totalsRowFunction="custom"><totalsRowFormula>SUM(T[x])&amp;&quot; kg&quot;</totalsRowFormula>',
+      "SUM(T[x])&amp;&quot; kg&quot;",
+      [],
+    ],
+    [
+      "an array formula",
+      formula("=A2:A3*2"),
+      ' totalsRowFunction="custom"><totalsRowFormula array="1">A2:A3*2</totalsRowFormula>',
+      "A2:A3*2",
+      [],
+    ],
+    [
+      "text",
+      { kind: "literal", value: "a &\nb" },
+      ' totalsRowLabel="a &amp;_x000A_b"',
+      "a &amp;\nb",
+      [],
+    ],
+    ["a number", { kind: "literal", value: 5 }, ' totalsRowFunction="sum"', "<v>5</v>", []],
+    ["a boolean", { kind: "literal", value: true }, ' totalsRowFunction="sum"', "<v>1</v>", []],
+    [
+      "an error value",
+      { kind: "error", error: "#N/A" },
+      ' totalsRowFunction="sum"',
+      "<v>#N/A</v>",
+      [],
+    ],
+    ["a formula Excel refuses", formula("=SUM("), ' totalsRowFunction="sum"', "", ["formula-loss"]],
+    ["nothing", null, "", "", []],
+  ])(
+    "declares a totals-row cell that holds %s, whatever the table stored",
+    async (_name, value, declared, written, expected_warnings) => {
+      const { warnings, onWarning: on_warning } = collectWarnings();
+      const bytes = await backend.toXlsxWorkbook(
+        book([
+          sheet("s", "Data", [["x"], [1], [2], [value]], {
+            columns: [{ key: "x", header: "x", width: 80, type: "number", numberFormat: "0.00" }],
+            tables: [
+              {
+                id: "t",
+                name: "T",
+                range: range("s", 0, 0, 3, 0),
+                columns: [{ id: "c", name: "x", totalsRowLabel: "Old", totalsRowFunction: "sum" }],
+                headerRow: true,
+                totalsRow: true,
+              },
+            ],
+          }),
+        ]),
+        { onWarning: on_warning },
       );
-      expect(table?.columns[0]?.totalsRowFunction).toBe(aggregate);
-      expect(saved).toContain(`totalsRowFunction="${aggregate}"`);
+      const part = partText(bytes, TABLE_PART);
+      const column = /<tableColumn id="1" name="x"(.*?)<\/tableColumn>/su.exec(part)?.[1];
+      expect(column).toBe(declared.includes("><") ? declared : `${declared}>`);
+      const worksheet_part = "xl/worksheets/sheet1.xml";
+      const cell = /<c r="A4"[^>]*>(.*?)<\/c>/su.exec(partText(bytes, worksheet_part))?.[1] ?? "";
+      const cell_formula = /<f[^>]*>(.*?)<\/f>/su.exec(cell)?.[1];
+      expect(cellTexts(bytes, worksheet_part).get("A4") ?? cell_formula ?? cell).toBe(written);
+      expect(warnings.map(({ code }): string => code)).toEqual([...expected_warnings]);
     },
   );
+
+  it("writes the table references of a table as Excel saves them, and reads them back as it shows them", async () => {
+    const name = "Price [net]";
+    const cells = [
+      ["Qty", name, formula("=SUM(T)")],
+      [2, 5, formula("=T[@Qty]*T[@[Price '[net']]]")],
+      [3, formula("=[@Qty]*2"), formula("=SUM(T[[#Data],[Qty]:[Price '[net']]])")],
+      ["Total", formula("=SUBTOTAL(109,[Price '[net']])")],
+    ];
+    const source = book([
+      sheet("s", "Data", cells, {
+        tables: [
+          {
+            id: "t",
+            name: "T",
+            range: range("s", 0, 0, 3, 1),
+            columns: [
+              { id: "q", name: "Qty" },
+              { id: "p", name },
+            ],
+            headerRow: true,
+            totalsRow: true,
+          },
+        ],
+      }),
+    ]);
+    const bytes = await backend.toXlsxWorkbook(source);
+    const worksheet_xml = partText(bytes, "xl/worksheets/sheet1.xml");
+    expect([...worksheet_xml.matchAll(/<f[^>]*>(.*?)<\/f>/gsu)].map((match) => match[1])).toEqual([
+      "SUM(T[])",
+      "T[[#This Row],[Qty]]*T[[#This Row],[Price &apos;[net&apos;]]]",
+      "T[[#This Row],[Qty]]*2",
+      "SUM(T[[#Data],[Qty]:[Price &apos;[net&apos;]]])",
+      "SUBTOTAL(109,T[Price &apos;[net&apos;]])",
+    ]);
+    expect(partText(bytes, TABLE_PART)).toContain(' name="Price [net]" totalsRowFunction="sum"');
+    const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
+    expect(sheetAt(again).tables?.[0]?.columns[1]?.name).toBe(name);
+    expect(valuesOf(again).filter(({ kind }) => kind === "formula")).toEqual(
+      cells.flat().filter((cell) => typeof cell === "object"),
+    );
+  });
+
+  it("keeps a line break in a header, which Excel compares with the header cell", async () => {
+    const name = "Unit\nprice";
+    const bytes = await backend.toXlsxWorkbook(
+      book([
+        sheet("s", "Data", [[name], [1]], {
+          tables: [
+            {
+              id: "t",
+              name: "T",
+              range: range("s", 0, 0, 1, 0),
+              columns: [{ id: "c", name }],
+              headerRow: true,
+              totalsRow: false,
+            },
+          ],
+        }),
+      ]),
+    );
+    expect(partText(bytes, TABLE_PART)).toContain(' name="Unit_x000A_price"');
+    const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
+    expect(sheetAt(again).tables?.[0]?.columns[0]?.name).toBe(name);
+  });
+
+  it("reads back a totals-row text longer than a name may be", async () => {
+    const text = "n".repeat(300);
+    const { table, warnings } = await reimported(rule_table("", "", ` totalsRowLabel="${text}"`), {
+      rows: `<row r="4"><c r="A4" t="inlineStr"><is><t>${text}</t></is></c></row>`,
+    });
+    expect(table?.columns[0]?.totalsRowLabel).toBe(text);
+    expect(warnings).toEqual([]);
+  });
 
   it("remaps color filter and sort differential styles after worksheet rules register first", async () => {
     const options = {
