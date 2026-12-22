@@ -30,11 +30,13 @@ use rustc_hash::FxHashMap;
 mod defining;
 mod order;
 pub(crate) mod shapes;
+mod sheets;
 mod size;
 mod tables;
 mod uses;
 
 use order::FormulaPosition;
+use sheets::unquoted_sheet_name;
 use size::{levels, read_size};
 use uses::{
     add_users, follows_names, holds_lambda, is_positional, name_use, name_users_family,
@@ -43,11 +45,10 @@ use uses::{
 
 use super::CellStore;
 use crate::calc::{
-    bind_defined_names, carry_bounds, for_each_table_ref, invalidate_sheet_refs, is_external_sheet,
-    parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs, rewrite_axis,
-    sheet_name_key, sheet_name_needs_quotes, translate_name_refs, workbook_name_key,
-    write_sheet_name, ArrayLiteral, Ast, AxisEdit, NameId, NamedRangeRef, NodeVisit, RangeFlags,
-    RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    bind_defined_names, carry_bounds, for_each_table_ref, is_external_sheet, parse_name,
+    relative_reach, resolve_structured_refs, rewrite_axis, sheet_name_needs_quotes,
+    translate_name_refs, workbook_name_key, write_sheet_name, ArrayLiteral, Ast, AxisEdit, NameId,
+    NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_area::area_between;
 use crate::cell_move::{move_cell_refs, CellMove, Fate};
@@ -1679,52 +1680,6 @@ impl CellStore {
         }
     }
 
-    /// Follow the rename of the sheet `handle` from `old_name` to `name` in
-    /// every named formula: its references, and the names it qualifies by
-    /// that sheet (`Sheet2!Rate`), which a definition keeps unbound.
-    pub(super) fn rename_sheet_in_named_formulas(
-        &mut self,
-        handle: SheetHandle,
-        old_name: &str,
-        name: &str,
-    ) {
-        let sheets = &self.sheet_names;
-        let formulas = self
-            .bindings
-            .names
-            .entries_mut()
-            .iter_mut()
-            .flat_map(NameEntry::formulas_mut);
-        for formula in formulas {
-            let renamed = formula.rewrite(sheets, |ast| {
-                rename_sheet_refs(ast, handle, name) | rename_qualified_names(ast, old_name, name)
-            });
-            if renamed && sheet_name_key(old_name) == sheet_name_key(name) {
-                formula.source = formula.source_of(&formula.ast, sheets, Spelling::Current);
-            }
-        }
-    }
-
-    /// Turn a removed sheet's references into `#REF!`, adding the names
-    /// whose formula changed to `changed`. The definitions scoped to that
-    /// sheet are already removed.
-    pub(super) fn remove_sheet_from_named_formulas(
-        &mut self,
-        handle: SheetHandle,
-        changed: &mut Vec<String>,
-    ) {
-        let sheets = &self.sheet_names;
-        for entry in self.bindings.names.entries_mut() {
-            let mut invalidated = false;
-            for formula in entry.formulas_mut() {
-                invalidated |= formula.rewrite(sheets, |ast| invalidate_sheet_refs(ast, handle));
-            }
-            if invalidated {
-                changed.push(workbook_name_key(&entry.spelling));
-            }
-        }
-    }
-
     pub(super) fn add_defined_name_memory(&self, metadata: &mut MemoryOwnerStats) {
         self.bindings.names.add_memory(metadata);
     }
@@ -1765,35 +1720,4 @@ impl CellStore {
         );
         Ok(())
     }
-}
-
-/// The sheet name a qualifier writes, without its quotes: `'5 Day Roll'`
-/// is `5 Day Roll`, and `'Bob''s'` is `Bob's`.
-fn unquoted_sheet_name(qualifier: &str) -> Cow<'_, str> {
-    qualifier
-        .strip_prefix('\'')
-        .and_then(|inner| inner.strip_suffix('\''))
-        .map_or(Cow::Borrowed(qualifier), |inner| {
-            Cow::Owned(inner.replace("''", "'"))
-        })
-}
-
-/// Write the names in `ast` qualified by the sheet `old_name` with the
-/// sheet's new `name`; whether any changed.
-fn rename_qualified_names(ast: &mut Ast, old_name: &str, name: &str) -> bool {
-    if let Ast::Name(text) = ast {
-        let Some((qualifier, local)) = text.rsplit_once('!') else {
-            return false;
-        };
-        if sheet_name_key(&unquoted_sheet_name(qualifier)) != sheet_name_key(old_name) {
-            return false;
-        }
-        let mut renamed = String::new();
-        write_sheet_name(name, sheet_name_needs_quotes(name), &mut renamed);
-        renamed.push('!');
-        renamed.push_str(local);
-        *text = renamed.into_boxed_str();
-        return true;
-    }
-    ast.fold_children_mut(&mut |child| rename_qualified_names(child, old_name, name))
 }

@@ -3,7 +3,7 @@
 use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
-use crate::convert::{div_floor_nonnegative, f64_from_i64, rem_floor_nonnegative};
+use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
@@ -898,7 +898,8 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
         return Err(FormulaError::Num);
     }
     // In integers: a remainder of floats adds 2 KB to the engine.
-    Ok(rem_floor_nonnegative(total as i64, SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
+    let seconds = excel_integer(total)?;
+    Ok(rem_floor_nonnegative(seconds, SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
 }
 
 #[expect(
