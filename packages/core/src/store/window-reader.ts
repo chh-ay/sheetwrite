@@ -1208,20 +1208,17 @@ export class StoreWindowReader {
   private merge_hyperlink_styles(window: StyleOverlayWindow, sheet: SheetId): void {
     const merged = new Map<string, number>();
     for (const hyperlink of this.sheets.sheetMeta(sheet).hyperlinks ?? []) {
-      if (hyperlink.range.sheet !== sheet) continue;
-      const { start, end } = hyperlink.range;
-      // A link without its own style still overlays the default link look.
-      const key = JSON.stringify(hyperlink.style ?? null);
-      overlay_rect(
-        window,
-        merged,
-        [Math.min(start.row, end.row), Math.min(start.col, end.col)],
-        [Math.max(start.row, end.row), Math.max(start.col, end.col)],
-        () => key,
-        // Native XLSX hyperlink fonts can live on the cell, not the link.
-        // Defaults must not erase those explicit font properties.
-        (base) => ({ ...DEFAULT_HYPERLINK_STYLE, ...base, ...hyperlink.style }),
-      );
+      for (const { start, end } of hyperlink.ranges) {
+        overlay_rect(
+          window,
+          merged,
+          [start.row, start.col],
+          [end.row, end.col],
+          () => "link",
+          // The cell's own font, as in an XLSX file, wins over the usual look of a link.
+          (base) => ({ ...DEFAULT_HYPERLINK_STYLE, ...base }),
+        );
+      }
     }
   }
 

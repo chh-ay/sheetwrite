@@ -1461,6 +1461,19 @@ function validate_chart_shape(
   }
 }
 
+function validate_ranges_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ITEM_RANGES) {
+    invalid(errors, path, `Must be a list of 1 to ${MAX_ITEM_RANGES} ranges`);
+    return;
+  }
+
+  value.forEach((range, index) => validate_range_shape(range, `${path}[${index}]`, errors));
+}
+
 function validate_hyperlink_shape(
   value: unknown,
   path: string,
@@ -1479,7 +1492,7 @@ function validate_hyperlink_shape(
   }
 
   checkValue(id, path, errors, "id", "id");
-  validate_range_shape(ownValue(hyperlink, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(hyperlink, "ranges"), `${path}.ranges`, errors);
   const display = ownValue(hyperlink, "display");
   if (
     display !== undefined &&
@@ -1493,8 +1506,6 @@ function validate_hyperlink_shape(
     );
   }
 
-  const style = ownValue(hyperlink, "style");
-  if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
   const target_path = `${path}.target`;
   const target = recordAt(ownValue(hyperlink, "target"), target_path, errors);
   if (!target) return;
@@ -2309,7 +2320,7 @@ function validate_protected_range_shape(
   const protected_range = recordAt(entry, path, errors);
   if (!protected_range) return;
   checkField(protected_range, path, errors, "id", "id");
-  validate_range_shape(ownValue(protected_range, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(protected_range, "ranges"), `${path}.ranges`, errors);
   checkFields(protected_range, path, errors, PROTECTED_RANGE_FIELDS);
 }
 
@@ -3117,7 +3128,7 @@ function check_unique_inside<T, K>(
 
 /** Report each entry whose ID an earlier one has, and each whose range is outside `sheet`. */
 function check_ids_in_sheet(
-  entries: readonly { id: string; range: Range }[] | undefined,
+  entries: readonly ({ id: string } & ({ range: Range } | { ranges: Range[] }))[] | undefined,
   sheet: SheetSnapshot,
   base: string,
   errors: DocumentValidationError[],
@@ -3127,9 +3138,19 @@ function check_ids_in_sheet(
   entries?.forEach((entry, index) => {
     if (ids.has(entry.id)) invalid(errors, `${base}[${index}].id`, duplicate, "duplicate-id");
     ids.add(entry.id);
-    if (!rangeInSheet(entry.range, sheet)) {
-      invalid(errors, `${base}[${index}].range`, outside, "out-of-bounds");
+
+    if ("range" in entry) {
+      if (!rangeInSheet(entry.range, sheet)) {
+        invalid(errors, `${base}[${index}].range`, outside, "out-of-bounds");
+      }
+      return;
     }
+
+    entry.ranges.forEach((range, area) => {
+      if (!rangeInSheet(range, sheet)) {
+        invalid(errors, `${base}[${index}].ranges[${area}]`, outside, "out-of-bounds");
+      }
+    });
   });
 }
 

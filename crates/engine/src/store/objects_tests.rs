@@ -56,13 +56,14 @@ fn objects_follow_an_edit_and_its_undo() {
     assert!(store.objects_follow_shift(sheet, remove_rows(2, 1)));
     assert_eq!(notes(&store, sheet), "[]");
 
-    let answer = store.take_moved_objects().unwrap();
-    let undo = answer.split_once(r#""undo":"#).unwrap().1;
-    let undo = undo.strip_suffix('}').unwrap();
-    assert_eq!(undo, put_note("s1", 2));
+    // The engine's answer after a move: moving back doesn't bring the note.
+    let undo = put_note("s1", 2);
+    let answer = format!(
+        r#"{{"changed":[{{"type":"note","sheetId":"s1"}}],"undo":{undo},"afterMovingBack":[{{"type":"note","sheetId":"s1","remove":"n1"}}]}}"#
+    );
+    assert_eq!(store.take_moved_objects(), Some(answer));
     assert_eq!(store.take_moved_objects(), None);
 
-    let undo = undo.to_owned();
     assert!(store.objects_follow_shift(sheet, remove_rows(2, 1).reversed()));
     store.change_objects(&undo);
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
@@ -110,7 +111,7 @@ fn a_removed_sheet_takes_its_objects_along_until_it_comes_back() {
     assert_eq!(store.sheet_objects(sheet.raw(), "note"), None);
 
     let answer = store.take_moved_objects().unwrap();
-    assert!(answer.ends_with(&format!(r#""undo":{}}}"#, put_note("s1", 2))));
+    assert!(answer.contains(&format!(r#""undo":{},"#, put_note("s1", 2))));
 }
 
 #[test]

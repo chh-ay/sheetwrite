@@ -1570,14 +1570,14 @@ function required_operation_sheets(operation: DocumentOp, include_primary: boole
   } else if (operation.op === "removeNamedRange" && operation.scope !== undefined) {
     required_sheets.push(operation.scope);
   } else if (operation.op === "setHyperlink") {
-    required_sheets.push(operation.hyperlink.range.sheet);
+    required_sheets.push(...operation.hyperlink.ranges.map((range) => range.sheet));
     if (operation.hyperlink.target.kind === "internal") {
       required_sheets.push(operation.hyperlink.target.range.sheet);
     }
   } else if (operation.op === "setValidationRule") {
     required_sheets.push(operation.rule.range.sheet);
   } else if (operation.op === "setProtectedRange") {
-    required_sheets.push(operation.protectedRange.range.sheet);
+    required_sheets.push(...operation.protectedRange.ranges.map((range) => range.sheet));
   } else if (operation.op === "setSheetMeta") {
     for (const rule of operation.patch.conditionalFormats ?? []) {
       required_sheets.push(rule.range.sheet);

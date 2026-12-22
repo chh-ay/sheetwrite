@@ -1009,11 +1009,13 @@ function plan_range(
   const merges = (items: readonly MergeRange[] | undefined) =>
     (items ?? []).map((merge) => ({ rect: merge_rect(merge), label: "merged cell", merge }));
   const links = (items: readonly CellHyperlink[] | undefined) =>
-    (items ?? []).map((hyperlink) => ({
-      rect: range_rect(hyperlink.range),
-      label: "hyperlink",
-      hyperlink,
-    }));
+    (items ?? []).flatMap((hyperlink) =>
+      hyperlink.ranges.map((linked) => ({
+        rect: range_rect(linked),
+        label: "hyperlink",
+        hyperlink,
+      })),
+    );
 
   const current_merges = merges(live.merges);
   const historical_merges = merges(target.merges);

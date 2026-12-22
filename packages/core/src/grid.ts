@@ -5396,11 +5396,7 @@ export class GridImpl implements Grid {
     const sanitized = sanitizeCellHyperlink(hyperlink);
     const candidate: CellHyperlink = sanitized ?? {
       id: "",
-      range: {
-        sheet: this.active_sheet,
-        start: { row: 0, col: 0 },
-        end: { row: 0, col: 0 },
-      },
+      ranges: [],
       target: { kind: "external", url: "unsafe:" },
     };
     return this.document.commit(

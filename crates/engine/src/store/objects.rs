@@ -189,7 +189,7 @@ impl WorkbookObjects {
             let sheet = self
                 .sheet_ids
                 .iter()
-                .position(|id| id.as_ref().is_some_and(|id| key.is_on(id)))?;
+                .position(|id| id.as_ref().is_some_and(|sheet_id| key.is_on(sheet_id)))?;
             let &(rows, columns) = self.frozen.get(sheet)?;
             let area = merge.area.area();
             let (first, last) = (area.first(), area.last());

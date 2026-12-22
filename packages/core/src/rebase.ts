@@ -555,12 +555,10 @@ function transform_direct_target(
       return null;
 
     case "setHyperlink": {
-      const source = transform_range(operation.hyperlink.range, change);
-      if (!source && operation.hyperlink.range.sheet === change.sheet) {
-        return overlapping_structure(operation.op);
-      }
+      const ranges = transform_ranges(operation.hyperlink.ranges, change);
+      if (!ranges) return overlapping_structure(operation.op);
 
-      if (source) operation.hyperlink.range = source;
+      operation.hyperlink.ranges = ranges;
       if (operation.hyperlink.target.kind === "internal") {
         const target = transform_range(operation.hyperlink.target.range, change);
         if (!target && operation.hyperlink.target.range.sheet === change.sheet) {
@@ -596,12 +594,10 @@ function transform_direct_target(
     }
 
     case "setProtectedRange": {
-      const mapped = transform_range(operation.protectedRange.range, change);
-      if (!mapped && operation.protectedRange.range.sheet === change.sheet) {
-        return overlapping_structure(operation.op);
-      }
+      const ranges = transform_ranges(operation.protectedRange.ranges, change);
+      if (!ranges) return overlapping_structure(operation.op);
 
-      if (mapped) operation.protectedRange.range = mapped;
+      operation.protectedRange.ranges = ranges;
       return null;
     }
 
@@ -968,6 +964,16 @@ function transform_range(
         start: { ...range.start, col: mapped_start },
         end: { ...range.end, col: mapped_end },
       };
+}
+
+/** Null when the change goes through one of the ranges. */
+function transform_ranges(
+  ranges: readonly Range[],
+  change: Exclude<AxisChange, { kind: "move" }>,
+): Range[] | null {
+  const moved = ranges.map((range) => transform_range(range, change));
+
+  return moved.every((range) => range !== null) ? moved : null;
 }
 
 function transform_inclusive_span(

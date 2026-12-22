@@ -456,8 +456,11 @@ export interface DataValidationRule {
 export interface ProtectedRange {
   /** Stable ID, unique on the sheet. */
   id: string;
-  /** Cells the protection covers. */
-  range: Range;
+  /**
+   * Cells the protection covers: 1 to 1,024 ranges that don't overlap. They follow
+   * their cells, so moving a part of them away leaves several.
+   */
+  ranges: Range[];
   /** Name to show users, such as "Totals"; not used for decisions. */
   label?: string;
   /** Your key for the permission your `ProtectionResolver` checks; Sheetwrite only passes it on. */

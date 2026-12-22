@@ -1,4 +1,3 @@
-import { sanitizeCellStyle } from "./cell-style-fields.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import {
@@ -6,6 +5,7 @@ import {
   hasControlCharacters,
   NUL_CHARACTER,
   sanitizeRange,
+  sanitizeRanges,
 } from "./plain-data.js";
 import type { CellHyperlink, HyperlinkTarget } from "./types/cell.js";
 import type { CellAddress } from "./types/coordinates.js";
@@ -22,7 +22,7 @@ export const MAX_HYPERLINK_DISPLAY_LENGTH = 32_767;
 
 const ENCODED_CONTROL_CHARACTERS = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/iu;
 
-const HYPERLINK_KEYS = new Set(["id", "range", "target", "display", "style"]);
+const HYPERLINK_KEYS = new Set(["id", "ranges", "target", "display"]);
 const TARGET_KEYS = new Set(["kind", "url", "range"]);
 
 /**
@@ -98,9 +98,9 @@ function sanitize_target(value: unknown): HyperlinkTarget | null {
 export function sanitizeCellHyperlink(value: unknown): CellHyperlink | null {
   const link = dataProperties(value, HYPERLINK_KEYS);
   if (!link || typeof link.id !== "string" || !isValidHyperlinkId(link.id)) return null;
-  const range = sanitizeRange(link.range);
+  const ranges = sanitizeRanges(link.ranges);
   const target = sanitize_target(link.target);
-  if (!range || !target) return null;
+  if (!ranges || !target) return null;
   if (
     link.display !== undefined &&
     (typeof link.display !== "string" ||
@@ -109,14 +109,11 @@ export function sanitizeCellHyperlink(value: unknown): CellHyperlink | null {
   ) {
     return null;
   }
-  const style = link.style === undefined ? undefined : sanitizeCellStyle(link.style);
-  if (style === null) return null;
   return {
     id: link.id,
-    range,
+    ranges,
     target,
     ...(link.display !== undefined ? { display: link.display } : {}),
-    ...(style !== undefined ? { style } : {}),
   };
 }
 
@@ -148,15 +145,14 @@ export function hyperlinkAt(workbook: Workbook, address: CellAddress): CellHyper
   for (const candidate of sheet.hyperlinks ?? []) {
     const hyperlink = sanitizeCellHyperlink(candidate);
     if (!hyperlink) continue;
-    const range = hyperlink.range;
-    if (
-      address.row >= range.start.row &&
-      address.row <= range.end.row &&
-      address.col >= range.start.col &&
-      address.col <= range.end.col
-    ) {
-      return hyperlink;
-    }
+    const covers = hyperlink.ranges.some(
+      ({ start, end }) =>
+        address.row >= start.row &&
+        address.row <= end.row &&
+        address.col >= start.col &&
+        address.col <= end.col,
+    );
+    if (covers) return hyperlink;
   }
   return null;
 }
