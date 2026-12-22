@@ -10,8 +10,6 @@ interface CellBlock
     styles?: Uint32Array;
     formulaOffsets?: Uint32Array;
     formulaSources?: string[];
-    referenceOffsets?: Uint32Array;
-    referenceTargets?: Uint32Array;
   }
 
 class CellOut
@@ -52,7 +50,6 @@ class CellStore
     blockedSpillRanges: (sheet: number) => Uint32Array;
     calcErrorSubType: (cell: Uint32Array | number[], source: string) => number;
     captureRange: (sheet: number, r0: number, c0: number, rows: number, columns: number) => RangeSnapshot | undefined;
-    captureReferences: (sheet: number, max_entries: number) => SourceSnapshot | undefined;
     captureSources: (sheet: number, r0: number, c0: number, rows: number, columns: number) => SourceSnapshot | undefined;
     captureSourcesForRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => SourceSnapshot | undefined;
     cellSnapshots: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => CellSnapshot | undefined;
@@ -125,8 +122,6 @@ class CellStore
     recalculatedRects: () => Uint32Array;
     recompute: (sheet: number) => void;
     recomputeVolatile: (serial: number) => boolean;
-    referenceTarget: (sheet: number, row: number, column: number) => Uint32Array | undefined;
-    referencesTargeting: (target_sheet: number, max_entries: number) => Uint32Array | undefined;
     relationshipKeyStatus: (from_table: string, from_column: string, to_table: string, to_column: string) => Uint32Array;
     relationshipStatus: (id: string) => Uint32Array;
     remapRangeStyles: (sheet: number, r0: number, c0: number, r1: number, c1: number, old_ids: Uint32Array | number[], new_ids: Uint32Array | number[]) => boolean;
@@ -144,9 +139,9 @@ class CellStore
     rowCount: (sheet: number) => number;
     rowOrderTargets: (order: Uint32Array | number[]) => Uint32Array;
     search: (sheet: number, columns: Uint32Array | number[], query: string, case_insensitive: boolean, whole_cell: boolean, formulas: boolean) => Uint32Array;
-    setBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
+    setBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setBool: (sheet: number, row: number, column: number, value: boolean, style: number) => void;
-    setColumnBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
+    setColumnBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setConditionalRules: (sheet: number, kinds: Uint8Array | number[], bounds: Uint32Array | number[], nums: Float64Array | number[], strs: string[], flags: Uint8Array | number[], thresholds: Float64Array | number[], threshold_formulas: string[], areas: Uint32Array | number[]) => void;
     setError: (sheet: number, row: number, column: number, slot: number, style: number) => boolean;
     setFormula: (sheet: number, row: number, column: number, source: string, style: number) => number;
@@ -161,7 +156,7 @@ class CellStore
     setRowVisibility: (sheet: number, manual: Uint32Array | number[], kept?: Uint32Array | number[] | null) => boolean;
     setSheetName: (sheet: number, id: string, name: string) => boolean;
     setSheetOrder: (order: Uint32Array | number[]) => boolean;
-    setSparseBlock: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, offsets: Uint32Array | number[], kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
+    setSparseBlock: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, offsets: Uint32Array | number[], kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setSpillBlockers: (sheet: number, bounds: Uint32Array | number[]) => boolean;
     setStorageLimits: (dense_cells: number, local_paged_cells: number) => void;
     setStoredArithmeticColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], base: number, magnitude: number) => boolean;
@@ -308,7 +303,6 @@ interface InitOutput
       number];
     readonly cellstore_calcErrorSubType: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_captureRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly cellstore_captureReferences: (a: number, b: number, c: number) => number;
     readonly cellstore_captureSources: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_captureSourcesForRows: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_cellSnapshots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -409,10 +403,6 @@ interface InitOutput
       number];
     readonly cellstore_recompute: (a: number, b: number) => void;
     readonly cellstore_recomputeVolatile: (a: number, b: number) => number;
-    readonly cellstore_referenceTarget: (a: number, b: number, c: number, d: number) => [number,
-      number];
-    readonly cellstore_referencesTargeting: (a: number, b: number, c: number) => [number,
-      number];
     readonly cellstore_relationshipKeyStatus: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
     readonly cellstore_relationshipStatus: (a: number, b: number, c: number) => [number,
@@ -434,9 +424,9 @@ interface InitOutput
       number];
     readonly cellstore_search: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
-    readonly cellstore_setBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number) => number;
+    readonly cellstore_setBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;
     readonly cellstore_setBool: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly cellstore_setColumnBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number) => number;
+    readonly cellstore_setColumnBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;
     readonly cellstore_setConditionalRules: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => void;
     readonly cellstore_setError: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setFormula: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
@@ -451,7 +441,7 @@ interface InitOutput
     readonly cellstore_setRowVisibility: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetName: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetOrder: (a: number, b: number, c: number) => number;
-    readonly cellstore_setSparseBlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number, y: number, z: number) => number;
+    readonly cellstore_setSparseBlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => number;
     readonly cellstore_setSpillBlockers: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_setStorageLimits: (a: number, b: number, c: number) => void;
     readonly cellstore_setStoredArithmeticColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
@@ -529,17 +519,13 @@ interface InitOutput
     readonly pivotoutput_takeTexts: (a: number) => [number,
       number];
     readonly rangesnapshot_byteLength: (a: number) => number;
-    readonly rangesnapshot_exportMemoryState: (a: number, b: number) => [number,
+    readonly rangesnapshot_exportMemoryState: (a: number) => [number,
       number];
     readonly rangesnapshot_formulaOffsets: (a: number) => [number,
       number];
     readonly rangesnapshot_formulaSources: (a: number) => [number,
       number];
     readonly rangesnapshot_kinds: (a: number) => [number,
-      number];
-    readonly rangesnapshot_referenceOffsets: (a: number) => [number,
-      number];
-    readonly rangesnapshot_referenceTargets: (a: number) => [number,
       number];
     readonly rangesnapshot_styleIds: (a: number) => [number,
       number];
@@ -556,10 +542,6 @@ interface InitOutput
     readonly sourcesnapshot_formulaOffsets: (a: number) => [number,
       number];
     readonly sourcesnapshot_formulaSources: (a: number) => [number,
-      number];
-    readonly sourcesnapshot_referenceOffsets: (a: number) => [number,
-      number];
-    readonly sourcesnapshot_referenceTargets: (a: number) => [number,
       number];
     readonly sourcesnapshot_spillDerived: (a: number) => [number,
       number];
@@ -612,13 +594,11 @@ class RangeSnapshot
   class RangeSnapshot {
     [Symbol.dispose]: () => void;
     byteLength: () => number;
-    exportMemoryState: (sheet: number) => Uint8Array;
+    exportMemoryState: () => Uint8Array;
     formulaOffsets: () => Uint32Array;
     formulaSources: () => string[];
     free: () => void;
     kinds: () => Uint8Array;
-    referenceOffsets: () => Uint32Array;
-    referenceTargets: () => Uint32Array;
     styleIds: () => Uint32Array
   }
 
@@ -628,16 +608,13 @@ class SourceSnapshot
     formulaOffsets: () => Uint32Array;
     formulaSources: () => string[];
     free: () => void;
-    referenceOffsets: () => Uint32Array;
-    referenceTargets: () => Uint32Array;
     spillDerived: () => Uint8Array
   }
 
 interface SparseCellBlock
-  export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets" | "referenceOffsets"> {
+  export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets"> {
     offsets: Uint32Array;
     formulaOffsets?: Uint32Array;
-    referenceOffsets?: Uint32Array;
   }
 
 type SyncInitInput

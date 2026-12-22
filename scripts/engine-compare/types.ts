@@ -4,8 +4,7 @@ import type { PivotDefinition } from "../../packages/core/src/types/pivot.js";
 
 /**
  * One cell as an input states it: a literal, `{ f }` a formula, `{ e }` an
- * error constant by its engine slot, `{ r }` a reference cell (sheet, row,
- * column), `{ n }` a number JSON cannot hold.
+ * error constant by its engine slot, `{ n }` a number JSON cannot hold.
  */
 export type CellInput =
   | number
@@ -14,7 +13,6 @@ export type CellInput =
   | null
   | { f: string }
   | { e: number }
-  | { r: [sheet: number, row: number, col: number] }
   | { n: "-0" };
 
 export type Axis = "rows" | "cols";

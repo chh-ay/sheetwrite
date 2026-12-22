@@ -126,8 +126,8 @@ it.each([
     sheet: "s2",
   },
   {
-    label: "cross-sheet ref",
-    value: { kind: "ref", target: { sheet: "s2", row: OFFSCREEN_ROW, col: 1 } } as CellValue,
+    label: "cross-sheet formula",
+    value: { kind: "formula", src: `=Two!B${OFFSCREEN_ROW + 1}` } as CellValue,
     sheet: "s2",
   },
   {

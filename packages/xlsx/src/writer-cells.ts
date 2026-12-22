@@ -1,4 +1,4 @@
-import type { CellScalar, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "@sheetwrite/core";
+import type { CellScalar, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
 import { cellA1, colToA1 } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
@@ -22,13 +22,6 @@ export function quotedSheet(name: string): string {
   return `'${name.replaceAll("'", "''")}'`;
 }
 
-function formula_for_reference(snapshot: WorkbookSnapshot, source: SnapshotCell["value"]): string {
-  if (source.kind !== "ref") throw new TypeError("Sheetwrite: expected reference cell");
-  const target = snapshot.sheets.find((sheet) => sheet.id === source.target.sheet);
-  if (!target) return "#REF!";
-  return `${quotedSheet(target.name)}!${cellA1(source.target.row, source.target.col)}`;
-}
-
 function without_equals(formula: string): string {
   return formula.startsWith("=") ? formula.slice(1) : formula;
 }
@@ -40,16 +33,13 @@ export type SavedFormula =
   | { readonly kind: "refused"; readonly text: string; readonly reason: string };
 
 export function savedFormula(
-  snapshot: WorkbookSnapshot,
   sheet: SheetSnapshot,
-  value: Extract<SnapshotCell["value"], { kind: "formula" | "ref" }>,
+  value: Extract<SnapshotCell["value"], { kind: "formula" }>,
   at: Pick<AbsoluteCell, "row" | "col">,
   context: XlsxCodecContext,
 ): SavedFormula {
-  const typed =
-    value.kind === "ref" ? formula_for_reference(snapshot, value) : without_equals(value.src);
+  const typed = without_equals(value.src);
   if (formulaCallsExternalData(typed)) return { kind: "external", text: typed };
-  if (value.kind === "ref") return { kind: "formula", text: typed, array: false };
   const reason = context.refusedFormulas?.get(value.src);
   if (reason !== undefined) return { kind: "refused", text: typed, reason };
   const table = formulaTable(sheet, value.src, at.row, at.col);
@@ -209,7 +199,6 @@ function cell_reference(row: number, col: number): string {
  * previews and readers that don't calculate show it.
  */
 export function cellXml(
-  snapshot: WorkbookSnapshot,
   sheet: SheetSnapshot,
   cell: AbsoluteCell,
   styles: StylesRegistry,
@@ -222,8 +211,8 @@ export function cellXml(
   const reference = cell_reference(cell.row, cell.col);
   const style_attribute = style_id ? ` s="${style_id}"` : "";
   const value = cell.source.value;
-  if (value.kind === "formula" || value.kind === "ref") {
-    const saved = savedFormula(snapshot, sheet, value, cell, context);
+  if (value.kind === "formula") {
+    const saved = savedFormula(sheet, value, cell, context);
     if (saved.kind === "external") {
       emitWarning(context, {
         code: "external-formula",
@@ -253,7 +242,7 @@ export function cellXml(
     }
     const text = escapeXml(encodeXstring(saved.text));
     const key = spillKey(cell.row, cell.col);
-    const spill = value.kind === "formula" ? arrays.spills.get(key) : undefined;
+    const spill = arrays.spills.get(key);
     const formula_value = arrays.values.get(key);
     const cached = cached_value(
       spill === undefined ? formula_value?.value : spill.values[0],

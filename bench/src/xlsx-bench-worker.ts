@@ -61,9 +61,7 @@ function snapshot_sentinel(snapshot: WorkbookSnapshot): string {
             ? cell.value.value
             : cell.value.kind === "formula"
               ? cell.value.src
-              : cell.value.kind === "error"
-                ? cell.value.error
-                : cell.value.target;
+              : cell.value.error;
         if (first_value === undefined) first_value = value;
         last_value = value;
       }

@@ -281,7 +281,7 @@ Text evaluation is host-locale neutral. Function argument separators stay commas
 - `HYPERLINK(link, [friendly_name])` returns `friendly_name`, or `link` when there is no friendly name. The grid does not open the link; use [`Grid.setHyperlink`](/docs/api/core/grid/#grid-set-hyperlink) for links that open.
 - `CELL(info_type, [reference])` supports the info types `address`, `col`, `contents`, `row` and `type`. Other info types, such as `format` or `width`, return `#VALUE!`, because number formats and column widths live in the host. Without `reference`, `CELL` describes the cell of the formula, as in LibreOffice.
 
-Cells inside a spilled range and host-linked reference cells hold no formula. As in Excel, `FORMULATEXT`, `ISFORMULA` and `CELL` with `address`, `row` or `col` can read the formula's own cell. Given a range, `FORMULATEXT` and `ISFORMULA` return one result for each cell and spill, and given a union they read its first area. `CELL("contents")` or `CELL("type")` of its own cell reads its value, a circular reference, and shows 0, as in Excel.
+Cells inside a spilled range hold no formula. As in Excel, `FORMULATEXT`, `ISFORMULA` and `CELL` with `address`, `row` or `col` can read the formula's own cell. Given a range, `FORMULATEXT` and `ISFORMULA` return one result for each cell and spill, and given a union they read its first area. `CELL("contents")` or `CELL("type")` of its own cell reads its value, a circular reference, and shows 0, as in Excel.
 
 ## Unsupported categories
 
