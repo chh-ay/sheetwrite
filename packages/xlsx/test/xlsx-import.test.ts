@@ -463,4 +463,22 @@ describe("circular references", () => {
     expect(row()).toEqual([0, 0, 5, 0, 50]);
     store.dispose();
   });
+
+  it("keep saved texts and errors too, in every row", async () => {
+    const loop = (row: number, type: string, saved: string) =>
+      `<row r="${row}"><c r="A${row}" t="${type}"><f ca="1">A${row}</f><v>${saved}</v></c></row>`;
+    const rows = [loop(1, "str", ""), loop(2, "e", "#N/A"), loop(5_000, "str", "late")];
+    const snapshot = await fromXlsxWorkbook(
+      rawXlsx({ sheets: [{ xml: worksheet(`<sheetData>${rows.join("")}</sheetData>`) }] }),
+    );
+
+    const cells = sheetAt(snapshot).cells.flatMap((block) =>
+      block.cells.map(({ rowOffset: row, saved }) => [block.startRow + row, saved]),
+    );
+    expect(cells).toEqual([
+      [0, { kind: "literal", value: "" }],
+      [1, { kind: "error", error: "#N/A" }],
+      [4_999, { kind: "literal", value: "late" }],
+    ]);
+  });
 });

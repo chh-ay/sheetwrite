@@ -1,6 +1,7 @@
+import { cellErrorCode } from "./cell-error.js";
 import { CheckedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
-import type { CellBlock, SheetSnapshot, WorkbookSnapshot } from "./types/document.js";
+import type { CellBlock, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "./types/document.js";
 import type { SnapshotCells } from "./xlsx-cells.js";
 
 /**
@@ -40,12 +41,20 @@ function formula_sheet(sheet: SheetSnapshot): SheetSnapshot {
 }
 
 function save_results(store: SheetwriteStore, sheets: readonly SheetSnapshot[]): void {
-  for (const sheet of sheets) {
-    for (const cell of sheet.cells.flatMap((block) => block.cells)) {
-      if (cell.value.kind !== "formula") continue;
-      const at = { sheet: sheet.id, row: cell.rowOffset, col: cell.colOffset };
-      const { resolved } = store.getCell(at);
-      if (typeof resolved === "number") cell.saved = { kind: "literal", value: resolved };
+  for (const { id: sheet, cells: blocks } of sheets) {
+    for (const { startRow: start_row, startCol: start_col, cells } of blocks) {
+      for (const cell of cells) {
+        if (cell.value.kind !== "formula") continue;
+
+        const at = { sheet, row: start_row + cell.rowOffset, col: start_col + cell.colOffset };
+        const { resolved } = store.getCell(at);
+        if (resolved !== null) cell.saved = saved_value(resolved);
+      }
     }
   }
+}
+
+function saved_value(shown: string | number | boolean): NonNullable<SnapshotCell["saved"]> {
+  const error = typeof shown === "string" ? cellErrorCode(shown) : null;
+  return error === null ? { kind: "literal", value: shown } : { kind: "error", error };
 }
