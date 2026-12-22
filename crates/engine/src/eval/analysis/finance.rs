@@ -304,7 +304,8 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
                 0.0
             }
         } else {
-            cost * excel_power_of(1.0 - rate, period - 1.0)
+            // A period below 1 is the first one.
+            cost * excel_power_of(1.0 - rate, (period - 1.0).max(0.0))
         };
         Ok((previous * rate).min(previous - salvage).max(0.0))
     }

@@ -804,7 +804,16 @@ impl CellStore {
             results.pull(id, Value::Error(FormulaError::Num));
             return Vec::new();
         };
+
+        let meets_table = self.spill_meets_table(sheet, range);
         let data = &mut self.sheets[sheet];
+        if meets_table {
+            data.spill.register_attempt(range);
+            data.spill.compact(&mut data.cells);
+            results.pull(id, Value::Error(FormulaError::Spill));
+            return Vec::new();
+        }
+
         if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
             results.pull(id, Value::Error(error));
             return Vec::new();

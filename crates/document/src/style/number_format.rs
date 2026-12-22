@@ -1,0 +1,75 @@
+use crate::record::{whole_number, write_string, Fields, Input, ObjectWriter, Record};
+use crate::text_rules::is_within;
+
+const CODE_UNITS_MAX: usize = 255;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum NumberFormat {
+    /// Kept as a number, because the code of some depends on the user's
+    /// language: 14 is `m/d/yyyy` in one country and `dd.mm.yyyy` in another.
+    BuiltIn(BuiltInFormat),
+    Code(FormatCode),
+}
+
+impl Record for NumberFormat {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let fields = Fields::open(input, &["builtIn", "code"]);
+        let built_in: Option<BuiltInFormat> = fields.field("builtIn");
+        let code: Option<FormatCode> = fields.field("code");
+
+        let format = match (built_in, code) {
+            (Some(number), None) => Some(Self::BuiltIn(number)),
+            (None, Some(text)) => Some(Self::Code(text)),
+            _ => None,
+        };
+
+        input.checked(format, || Self::BuiltIn(BuiltInFormat::GENERAL))
+    }
+
+    fn write(&self, out: &mut String) {
+        let mut object = ObjectWriter::open(out);
+        match self {
+            Self::BuiltIn(format) => object.field("builtIn", format),
+            Self::Code(code) => object.field("code", code),
+        }
+
+        object.close();
+    }
+}
+
+whole_number! {
+    BuiltInFormat(u8), 0..=163
+}
+
+impl BuiltInFormat {
+    pub const GENERAL: Self = Self(0);
+}
+
+/// A format code such as `0.00%`. It isn't parsed here. It can hold a line
+/// break, so it isn't a `ShortText`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FormatCode(Box<str>);
+
+impl FormatCode {
+    #[must_use]
+    pub fn new(code: &str) -> Option<Self> {
+        let is_valid = !code.is_empty() && is_within(code, CODE_UNITS_MAX);
+        is_valid.then(|| Self(Box::from(code)))
+    }
+
+    #[must_use]
+    pub const fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Record for FormatCode {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let code = input.string();
+        input.checked(Self::new(&code), || Self(Box::from("General")))
+    }
+
+    fn write(&self, out: &mut String) {
+        write_string(out, self.as_str());
+    }
+}
