@@ -183,7 +183,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 let row = parse_row(tag, self.next_row).map_err(|fault| self.xml.locate(fault))?;
                 self.read_row(row, formulas)
             }
-            Token::Start(_) => self.xml.skip_element(),
+            Token::Start(tag) => {
+                self.skipped.add_unknown_element("sheet", tag.local_name());
+                self.xml.skip_element()
+            }
             Token::End | Token::Finish => self.finish(),
             Token::Text(_) => Ok(()),
         }
@@ -220,7 +223,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     next_column = cell.at.col.index() + 1;
                     self.read_cell(cell, formulas)?;
                 }
-                Token::Start(_) => self.xml.skip_element()?,
+                Token::Start(tag) => {
+                    self.skipped.add_unknown_element("row", tag.local_name());
+                    self.xml.skip_element()?;
+                }
                 Token::End | Token::Finish => return Ok(()),
                 Token::Text(_) => {}
             }
@@ -245,7 +251,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                         let rich = Rich::read(&mut self.xml, &mut self.value)?;
                         self.report_rich(rich, cell.at);
                     }
-                    _ => self.xml.skip_element()?,
+                    name => {
+                        self.skipped.add_unknown_element("cell", name);
+                        self.xml.skip_element()?;
+                    }
                 },
                 Token::End | Token::Finish => break,
                 Token::Text(_) => {}

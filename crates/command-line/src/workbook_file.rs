@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::fs::File;
 use std::path::Path;
 
+use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{BlockCell, CellOffset, Problem, ProblemCode};
 use sheetwrite_xlsx::{
@@ -11,6 +12,7 @@ use sheetwrite_xlsx::{
 use crate::arguments::FileArguments;
 use crate::cell_content::CellContent;
 use crate::formula_text::TypedFormulas;
+use crate::formula_tokens::WrittenReference;
 use crate::report::{ExitStatus, Failure};
 
 /// Everything the program knows of a workbook, held in memory.
@@ -73,21 +75,46 @@ impl WorkbookFile {
         })
     }
 
-    pub(crate) fn has_formula_with(&self, function: &str) -> bool {
-        let call = format!("{function}(");
-        self.sheets
-            .iter()
-            .flat_map(FileSheet::cells)
-            .any(|(_, cell)| {
-                let BlockCell::Formula(formula) = cell else {
-                    return false;
-                };
-                formula.text().to_uppercase().contains(&call)
-            })
+    pub(crate) fn sheet_indexes(&self) -> SheetIndexes {
+        let names = self.sheets.iter().enumerate();
+        SheetIndexes(
+            names
+                .map(|(index, sheet)| (sheet.name.to_lowercase(), index))
+                .collect(),
+        )
     }
 
     pub(crate) fn formula_count(&self) -> usize {
         self.sheets.iter().map(|sheet| sheet.counts.formulas).sum()
+    }
+}
+
+/// The place of each sheet by its name in lower case.
+#[derive(Debug)]
+pub(crate) struct SheetIndexes(FxHashMap<String, usize>);
+
+impl SheetIndexes {
+    /// The sheet that a formula on the sheet `own_index` means. `None` when there is no such sheet.
+    pub(crate) fn sheet_of(
+        &self,
+        reference: &WrittenReference<'_>,
+        own_index: usize,
+    ) -> Option<usize> {
+        match reference.sheet_name {
+            Some(name) => self.index_of(name),
+            None => Some(own_index),
+        }
+    }
+
+    /// `written` is a name as formulas spell it: `Data`, or `'It''s'` in quotes.
+    fn index_of(&self, written: &str) -> Option<usize> {
+        let quoted = written.strip_prefix('\'');
+        let name = match quoted.and_then(|name| name.strip_suffix('\'')) {
+            Some(inner) => inner.replace("''", "'"),
+            None => written.to_owned(),
+        };
+
+        self.0.get(&name.to_lowercase()).copied()
     }
 }
 
@@ -133,7 +160,10 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
 const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
     let (name, effect) = match problem.kind {
         ProblemKind::RichText => ("formats inside a text", SkippedEffect::NoFormula),
-        ProblemKind::PhoneticText => ("phonetic guides", SkippedEffect::NoFormula),
+        ProblemKind::PhoneticText => (
+            "phonetic guides",
+            SkippedEffect::FormulasWith(&["PHONETIC"]),
+        ),
         ProblemKind::UnknownFormat => (
             "formats this program doesn't know",
             SkippedEffect::NoFormula,
@@ -156,6 +186,17 @@ impl FileSheet {
     /// The cells that hold something, block by block.
     pub(crate) fn cells(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
         self.blocks.iter().flat_map(cells_of)
+    }
+
+    /// The text of each formula with its cell.
+    pub(crate) fn formulas(&self) -> impl Iterator<Item = (CellPos, &str)> {
+        self.cells().filter_map(|(at, cell)| {
+            let BlockCell::Formula(formula) = cell else {
+                return None;
+            };
+
+            Some((at, formula.text()))
+        })
     }
 
     fn measure(&mut self) {

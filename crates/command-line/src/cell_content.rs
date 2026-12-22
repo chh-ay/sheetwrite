@@ -62,10 +62,6 @@ impl CellContent {
         matches!(self, Self::Error(_))
     }
 
-    pub(crate) fn is_unknown_name(&self) -> bool {
-        *self == Self::Error(CellError::Name)
-    }
-
     /// Whether a person would call `calculated` the result that this one of a file is.
     pub(crate) fn is_same_result(&self, calculated: &Self) -> bool {
         match (self, calculated) {

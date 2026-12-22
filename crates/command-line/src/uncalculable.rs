@@ -1,0 +1,184 @@
+//! Why the results of a workbook could be wrong here. It is decided from the file and the text of
+//! its formulas, before anything is calculated: a result that looks fine may still hide a function
+//! we don't know, as `IFERROR(MYMACRO(A1),0)` does.
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_base::Area;
+use sheetwrite_document::{A1Reference, Problem, ProblemCode};
+use sheetwrite_engine::{check_formula_syntax, function_names};
+use sheetwrite_xlsx::{Skipped, SkippedEffect};
+
+use crate::formula_tokens::FormulaTokens;
+use crate::workbook_file::WorkbookFile;
+
+/// The questions to `CELL` and `INFO` that don't ask for a format or for the program.
+const ANSWERED_BY_CELL: [&str; 5] = ["address", "col", "contents", "row", "type"];
+const ANSWERED_BY_INFO: [&str; 2] = ["numfile", "recalc"];
+
+/// One problem for each reason, at the first formula it concerns. Empty when every formula can be
+/// calculated.
+pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> {
+    let mut formulas = FormulaReasons::new();
+    for sheet in &workbook.sheets {
+        for (at, formula) in sheet.formulas() {
+            formulas.check(formula, || {
+                A1Reference::new(Some(&sheet.name), Area::new(at, at))
+            });
+        }
+    }
+
+    let mut problems = unread_content(workbook, &formulas.called_functions);
+    problems.extend(formulas.into_problems());
+    problems
+}
+
+/// What the formulas themselves say.
+struct FormulaReasons {
+    known_functions: FxHashSet<String>,
+    /// In capitals.
+    called_functions: FxHashSet<String>,
+    found: Vec<FoundReason>,
+    /// The place in `found` of each message, so that a reason counts once.
+    places: FxHashMap<String, usize>,
+}
+
+struct FoundReason {
+    problem: Problem,
+    count: u32,
+}
+
+impl FormulaReasons {
+    fn new() -> Self {
+        Self {
+            known_functions: function_names().into_iter().collect(),
+            called_functions: FxHashSet::default(),
+            found: Vec::new(),
+            places: FxHashMap::default(),
+        }
+    }
+
+    fn check(&mut self, formula: &str, location: impl Fn() -> A1Reference) {
+        if let Some(fault) = check_formula_syntax(formula) {
+            let message = format!("{formula} can't be read: {}", fault.message());
+            self.add(ProblemCode::FormulaSyntax, message, location());
+            return;
+        }
+
+        let tokens = FormulaTokens::of(formula);
+        let mut unknown: Vec<&str> = Vec::new();
+        for name in tokens.calls() {
+            let function = name.to_uppercase();
+            let is_known = self.known_functions.contains(&function)
+                || tokens.variables().contains(&name.to_lowercase());
+            if !is_known {
+                unknown.push(name);
+            }
+
+            self.called_functions.insert(function);
+        }
+
+        unknown.extend(tokens.defined_names());
+        for name in unknown {
+            let message = format!("This program doesn't know {name}, which a formula uses.");
+            self.add(ProblemCode::UnknownName, message, location());
+        }
+
+        for (function, answered) in [
+            ("CELL", ANSWERED_BY_CELL.as_slice()),
+            ("INFO", ANSWERED_BY_INFO.as_slice()),
+        ] {
+            let is_answered = |text: &str| answered.contains(&text.to_lowercase().as_str());
+            let asks_more = tokens
+                .texts_given_to(function)
+                .any(|text| !text.is_some_and(is_answered));
+            if asks_more {
+                let message = format!(
+                    "{function} may ask for a format or for the program that runs the workbook, \
+                     which this program can't answer."
+                );
+                self.add(ProblemCode::NotCalculated, message, location());
+            }
+        }
+    }
+
+    fn add(&mut self, code: ProblemCode, message: String, location: A1Reference) {
+        if let Some(&place) = self.places.get(&message) {
+            self.found[place].count = self.found[place].count.saturating_add(1);
+            return;
+        }
+
+        self.places.insert(message.clone(), self.found.len());
+        self.found.push(FoundReason {
+            problem: Problem::new(code, message).at(location),
+            count: 1,
+        });
+    }
+
+    fn into_problems(self) -> impl Iterator<Item = Problem> {
+        let reasons = self.found.into_iter();
+        reasons.map(|reason| reason.problem.in_places(reason.count))
+    }
+}
+
+/// Content that isn't read and that a formula of the workbook depends on.
+struct UnreadContent<'a> {
+    name: &'a str,
+    count: u32,
+    /// Empty for what belongs to the workbook.
+    sheet_names: Vec<&'a str>,
+}
+
+fn unread_content(workbook: &WorkbookFile, called_functions: &FxHashSet<String>) -> Vec<Problem> {
+    let of_workbook = workbook.skipped.iter().map(|content| (content, None));
+    let of_sheets = workbook.sheets.iter().flat_map(|sheet| {
+        let name = Some(sheet.name.as_str());
+        sheet.skipped.iter().map(move |content| (content, name))
+    });
+
+    let mut found: Vec<UnreadContent<'_>> = Vec::new();
+    for (content, sheet_name) in of_workbook.chain(of_sheets) {
+        if !can_change_a_result(content, called_functions) {
+            continue;
+        }
+
+        match found.iter_mut().find(|known| known.name == content.name) {
+            Some(known) => {
+                known.count = known.count.saturating_add(content.count);
+                known.sheet_names.extend(sheet_name);
+            }
+            None => found.push(UnreadContent {
+                name: &content.name,
+                count: content.count,
+                sheet_names: sheet_name.into_iter().collect(),
+            }),
+        }
+    }
+
+    found.iter().map(UnreadContent::to_problem).collect()
+}
+
+fn can_change_a_result(content: &Skipped, called_functions: &FxHashSet<String>) -> bool {
+    match content.effect {
+        SkippedEffect::NoFormula => false,
+        SkippedEffect::FormulasWith(functions) => functions
+            .iter()
+            .any(|function| called_functions.contains(*function)),
+        SkippedEffect::AnyFormula => true,
+    }
+}
+
+impl UnreadContent<'_> {
+    fn to_problem(&self) -> Problem {
+        let place = if self.sheet_names.is_empty() {
+            String::new()
+        } else {
+            format!(" (on {})", self.sheet_names.join(", "))
+        };
+        let message = format!(
+            "The results may depend on {}{place}, which this program can't read yet.",
+            self.name
+        );
+
+        Problem::new(ProblemCode::NotCalculated, message).in_places(self.count)
+    }
+}

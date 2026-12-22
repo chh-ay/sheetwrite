@@ -25,7 +25,8 @@ choice! {
         SheetNotFound = "sheet-not-found",
         TooManyCells = "too-many-cells",
         NotCalculated = "not-calculated",
-        UnknownFunction = "unknown-function",
+        FormulaSyntax = "formula-syntax",
+        UnknownName = "unknown-name",
         CellError = "cell-error",
         CircularReference = "circular-reference",
         SavedResultDiffers = "saved-result-differs",
@@ -48,7 +49,8 @@ impl ProblemCode {
             | Self::SheetNotFound
             | Self::TooManyCells
             | Self::NotCalculated
-            | Self::UnknownFunction
+            | Self::FormulaSyntax
+            | Self::UnknownName
             | Self::CellError => ProblemSeverity::Error,
             Self::CircularReference | Self::SavedResultDiffers => ProblemSeverity::Warning,
             Self::NoSavedResult => ProblemSeverity::Info,
@@ -71,7 +73,10 @@ impl ProblemCode {
             Self::SheetNotFound => "Use the name of a sheet in the workbook.",
             Self::TooManyCells => "Ask for fewer cells.",
             Self::NotCalculated => "Recalculate the workbook in Excel.",
-            Self::UnknownFunction => "Replace the function, or recalculate the workbook in Excel.",
+            Self::FormulaSyntax => "Correct the formula in Excel.",
+            Self::UnknownName => {
+                "Check the spelling. If it is a macro or an add-in, recalculate the workbook in Excel."
+            }
             Self::CellError => "Correct the formula or a cell it reads.",
             Self::CircularReference => {
                 "Change a formula in the circle so that it no longer reads its own result."

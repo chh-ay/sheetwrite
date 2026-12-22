@@ -442,7 +442,9 @@ fn says_what_it_skipped_and_what_that_can_change() {
     );
     let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\"/></cols>\
          <sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\" t=\"e\" vm=\"1\"><v>#VALUE!</v></c>\
-         <c r=\"B1\" t=\"e\" vm=\"1\"><f>X</f><v>#VALUE!</v></c></row><row r=\"2\"/></sheetData>\
+         <c r=\"B1\" t=\"e\" vm=\"1\"><f>X</f><v>#VALUE!</v></c></row><row r=\"2\"/>\
+         <row r=\"3\" ht=\"0\" customHeight=\"1\"><c r=\"A3\"><v>1</v><odd/></c><even/></row>\
+         <row r=\"4\" hidden=\"1\"/><AlternateContent><row r=\"9\"/></AlternateContent></sheetData>\
          <mergeCells><mergeCell ref=\"A1:B1\"/><mergeCell ref=\"A2:B2\"/></mergeCells>\
          <novelty><tableParts/></novelty><tableParts count=\"0\"/>";
     let file = write_workbook(&workbook_xml, "", sheet_xml);
@@ -451,7 +453,7 @@ fn says_what_it_skipped_and_what_that_can_change() {
         let line = |content: &Skipped| {
             let mark = match content.effect {
                 SkippedEffect::NoFormula => "",
-                SkippedEffect::FormulasWith { .. } => "?",
+                SkippedEffect::FormulasWith(_) => "?",
                 SkippedEffect::AnyFormula => "!",
             };
             format!("{}{mark} {}", content.name, content.count)
@@ -479,8 +481,11 @@ fn says_what_it_skipped_and_what_that_can_change() {
         spell(sheet.skipped()),
         [
             "column widths and styles 1",
-            "hidden rows! 1",
+            "hidden rows? 3",
             "pictures and data types in cells! 1",
+            "the unknown cell element <odd>! 1",
+            "the unknown row element <even>! 1",
+            "the unknown sheet element <AlternateContent>! 1",
             "merged cells 2",
             "the unknown sheet element <novelty>! 1",
         ]

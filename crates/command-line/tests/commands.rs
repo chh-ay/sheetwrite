@@ -215,10 +215,10 @@ fn a_cell_past_the_used_part_of_a_sheet_reads_blank() {
 fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
     let names = "<definedNames><definedName name=\"Rate\">Data!$A$1</definedName></definedNames>";
     let formula = "<sheetData><row r=\"1\"><c r=\"A1\"><f>1+1</f><v>2</v></c></row></sheetData>";
-    let hidden =
-        "<sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\"><f>1+1</f></c></row></sheetData>";
-    let unknown =
-        "<sheetData><row r=\"1\"><c r=\"A1\"><f>MYMACRO(1)</f><v>2</v></c></row></sheetData>";
+    let hidden = "<sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\"><v>1</v></c>\
+                  <c r=\"B1\"><f>SUBTOTAL(109,A1)</f><v>0</v></c></row></sheetData>";
+    let unknown = "<sheetData><row r=\"1\"><c r=\"A1\"><f>IFERROR(MYMACRO(1),0)</f><v>2</v></c>\
+                   </row></sheetData>";
 
     for (file_name, after_sheets, content, code, message) in [
         (
@@ -239,9 +239,8 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
             "macro.xlsx",
             "",
             unknown,
-            "unknown-function",
-            "=MYMACRO(1) uses something this program doesn't know, so it and its readers can't be \
-             calculated.",
+            "unknown-name",
+            "This program doesn't know MYMACRO, which a formula uses.",
         ),
     ] {
         let path = write_workbook(&Written {
@@ -256,6 +255,41 @@ fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
         assert_eq!(report["problems"][0]["code"], code, "{file_name}");
         assert_eq!(report["problems"][0]["message"], message, "{file_name}");
     }
+}
+
+#[test]
+fn recalc_calculates_beside_hidden_rows_that_no_formula_asks_about() {
+    let path = one_sheet(
+        "hidden-unasked.xlsx",
+        "<row r=\"1\" hidden=\"1\"><c r=\"A1\"><f>1+1</f><v>2</v></c></row>",
+    );
+
+    let ran = run(&["recalc", &path]);
+
+    assert_eq!(
+        (ran.exit_code, ran.output.as_str()),
+        (0, "0 of 1 results would change.\n")
+    );
+}
+
+#[test]
+fn recalc_refuses_a_chain_of_formulas_that_is_too_long_for_the_engine() {
+    // The first row reads the second and so on, so no formula finds its input finished.
+    let rows: String = (1..300)
+        .map(|row| {
+            let (next, result) = (row + 1, 301 - row);
+            format!("<row r=\"{row}\"><c r=\"A{row}\"><f>A{next}+1</f><v>{result}</v></c></row>")
+        })
+        .collect();
+    let path = one_sheet(
+        "chain.xlsx",
+        &format!("{rows}<row r=\"300\"><c r=\"A300\"><v>1</v></c></row>"),
+    );
+
+    let (exit_code, report) = run_for_json(&["recalc", &path]);
+
+    assert_eq!(exit_code, 4);
+    assert_eq!(report["problems"][0]["code"], "not-calculated");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use crate::date_system::DateSystem;
 use crate::error::Result;
 use crate::input::Input;
-use crate::number::parse_flag;
+use crate::number::{parse_flag, parse_number};
 use crate::package::CONTENT_TYPES_ENTRY;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
@@ -30,7 +30,8 @@ pub struct Skipped {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkippedEffect {
     NoFormula,
-    FormulasWith { function: &'static str },
+    /// Only those with one of these functions.
+    FormulasWith(&'static [&'static str]),
     AnyFormula,
 }
 
@@ -39,9 +40,12 @@ pub(crate) enum Content {
     /// Read elsewhere, or nothing a person would miss.
     Ignored,
     Kept(&'static str),
-    ChangesFunction(&'static str, &'static str),
+    ChangesFunctions(&'static str, &'static [&'static str]),
     ChangesResults(&'static str),
 }
+
+const HIDDEN_ROWS: Content = Content::ChangesFunctions("hidden rows", &["SUBTOTAL", "AGGREGATE"]);
+const PIVOT_TABLES: Content = Content::ChangesFunctions("pivot tables", &["GETPIVOTDATA"]);
 
 /// What is left to pass over after an element's start tag.
 #[must_use]
@@ -86,8 +90,11 @@ impl SkippedList {
     }
 
     pub(crate) fn add_row(&mut self, tag: StartTag<'_>) {
-        if has_flag(tag, b"hidden") {
-            self.add(Content::ChangesResults("hidden rows"));
+        let height = tag.attribute(b"ht");
+        let has_no_height =
+            height.is_some_and(|written| parse_number(written.bytes()) == Some(0.0));
+        if has_flag(tag, b"hidden") || has_no_height {
+            self.add(HIDDEN_ROWS);
         }
     }
 
@@ -134,7 +141,7 @@ impl SkippedList {
             b"extLst" => return Rest::Extensions(&SHEET_EXTENSIONS),
             b"sheetFormatPr" => {
                 if has_flag(tag, b"zeroHeight") {
-                    self.add(Content::ChangesResults("hidden rows"));
+                    self.add(HIDDEN_ROWS);
                 }
 
                 return Rest::Whole;
@@ -195,8 +202,8 @@ impl SkippedList {
         let (name, effect) = match content {
             Content::Ignored => return,
             Content::Kept(name) => (name, SkippedEffect::NoFormula),
-            Content::ChangesFunction(name, function) => {
-                (name, SkippedEffect::FormulasWith { function })
+            Content::ChangesFunctions(name, functions) => {
+                (name, SkippedEffect::FormulasWith(functions))
             }
             Content::ChangesResults(name) => (name, SkippedEffect::AnyFormula),
         };
@@ -204,7 +211,7 @@ impl SkippedList {
         self.count(Cow::Borrowed(name), effect);
     }
 
-    fn add_unknown_element(&mut self, place: &str, name: &[u8]) {
+    pub(crate) fn add_unknown_element(&mut self, place: &str, name: &[u8]) {
         let shown = String::from_utf8_lossy(name);
         self.add_unknown(format!("the unknown {place} element <{shown}>"));
     }
@@ -359,14 +366,8 @@ const PARTS: [(&str, Content); 37] = [
     ("xl/comments", Content::Kept("notes and comments")),
     ("xl/threadedComments/", Content::Kept("notes and comments")),
     ("xl/persons/", Content::Kept("notes and comments")),
-    (
-        "xl/pivotTables/",
-        Content::ChangesFunction("pivot tables", "GETPIVOTDATA"),
-    ),
-    (
-        "xl/pivotCache/",
-        Content::ChangesFunction("pivot tables", "GETPIVOTDATA"),
-    ),
+    ("xl/pivotTables/", PIVOT_TABLES),
+    ("xl/pivotCache/", PIVOT_TABLES),
     ("xl/slicer", Content::Kept("slicers and timelines")),
     ("xl/timeline", Content::Kept("slicers and timelines")),
     ("xl/connections.xml", Content::Kept("data connections")),

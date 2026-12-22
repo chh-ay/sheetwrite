@@ -1,15 +1,16 @@
 use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_engine::CellStore;
-use sheetwrite_xlsx::SkippedEffect;
 
 use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
+use crate::formula_tokens::FormulaTokens;
 use crate::moment::{stop_clock_at, Moment};
 use crate::sheet_size::sizes_of_sheets;
-use crate::workbook_file::{FileSheet, WorkbookFile};
+use crate::uncalculable::reasons_not_to_calculate;
+use crate::workbook_file::{FileSheet, SheetIndexes, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
 /// and forward. Each step also draws new random numbers.
@@ -54,6 +55,10 @@ pub(crate) enum ResultKind {
 }
 
 impl CalculatedFormula<'_> {
+    const fn engine_cell(&self) -> EngineCell {
+        [self.sheet_index, self.at.row.index(), self.at.col.index()]
+    }
+
     pub(crate) fn location(&self) -> A1Reference {
         A1Reference::new(Some(&self.sheet.name), Area::new(self.at, self.at))
     }
@@ -76,9 +81,9 @@ impl<'a> Calculation<'a> {
             return Ok(calculation);
         }
 
-        let missing = missing_content(workbook);
-        if !missing.is_empty() {
-            return Err(missing);
+        let reasons = reasons_not_to_calculate(workbook);
+        if !reasons.is_empty() {
+            return Err(reasons);
         }
 
         let mut store = fill_store(workbook, moment, asked.seed)
@@ -87,72 +92,13 @@ impl<'a> Calculation<'a> {
         let circles = circles_of(&store.circular_references());
         calculation.formulas = compare_results(workbook, &store, &circles);
 
-        let unknown = unknown_functions(&calculation.formulas);
-        if !unknown.is_empty() {
-            return Err(unknown);
+        if let Some(chain) = too_long_chain(&mut store, workbook, &calculation.formulas) {
+            return Err(vec![chain]);
         }
 
         find_changing_results(&mut store, &mut calculation.formulas, moment);
         calculation.circles = name_circles(workbook, &circles);
         Ok(calculation)
-    }
-}
-
-/// Content that can change a result and isn't read, from the whole file.
-struct MissingContent<'a> {
-    name: &'a str,
-    count: u32,
-    /// Empty for what belongs to the workbook.
-    sheet_names: Vec<&'a str>,
-}
-
-fn missing_content(workbook: &WorkbookFile) -> Vec<Problem> {
-    let of_workbook = workbook.skipped.iter().map(|content| (content, None));
-    let of_sheets = workbook.sheets.iter().flat_map(|sheet| {
-        let name = Some(sheet.name.as_str());
-        sheet.skipped.iter().map(move |content| (content, name))
-    });
-
-    let mut found: Vec<MissingContent<'_>> = Vec::new();
-    for (content, sheet_name) in of_workbook.chain(of_sheets) {
-        let can_change_results = match content.effect {
-            SkippedEffect::NoFormula => false,
-            SkippedEffect::FormulasWith { function } => workbook.has_formula_with(function),
-            SkippedEffect::AnyFormula => true,
-        };
-        if !can_change_results {
-            continue;
-        }
-
-        match found.iter_mut().find(|known| known.name == content.name) {
-            Some(known) => {
-                known.count = known.count.saturating_add(content.count);
-                known.sheet_names.extend(sheet_name);
-            }
-            None => found.push(MissingContent {
-                name: &content.name,
-                count: content.count,
-                sheet_names: sheet_name.into_iter().collect(),
-            }),
-        }
-    }
-
-    found.iter().map(MissingContent::to_problem).collect()
-}
-
-impl MissingContent<'_> {
-    fn to_problem(&self) -> Problem {
-        let place = if self.sheet_names.is_empty() {
-            String::new()
-        } else {
-            format!(" (on {})", self.sheet_names.join(", "))
-        };
-        let message = format!(
-            "The results may depend on {}{place}, which this program can't read yet.",
-            self.name
-        );
-
-        Problem::new(ProblemCode::NotCalculated, message).in_places(self.count)
     }
 }
 
@@ -273,26 +219,70 @@ fn compare_results<'a>(
     formulas
 }
 
-/// `#NAME?` where the file has a result means that this engine lacks a function: a macro, an
-/// add-in or a new one of Excel. Whatever reads the cell is wrong then too.
-fn unknown_functions(formulas: &[CalculatedFormula<'_>]) -> Vec<Problem> {
-    let is_unknown = |formula: &&CalculatedFormula<'_>| {
-        formula.kind == ResultKind::Different && formula.calculated.is_unknown_name()
-    };
-    let mut unknown = formulas.iter().filter(is_unknown);
-    let Some(first) = unknown.next() else {
-        return Vec::new();
-    };
+/// The engine gives `#NUM!` to a cell once more than 256 formulas read each other in a row, and
+/// Excel has no such limit. Entered again, the first such cell reads finished results only and is
+/// calculated, so its result changes.
+fn too_long_chain(
+    store: &mut CellStore,
+    workbook: &WorkbookFile,
+    formulas: &[CalculatedFormula<'_>],
+) -> Option<Problem> {
+    let out_of_range: FxHashSet<EngineCell> = formulas
+        .iter()
+        .filter(|formula| formula.calculated == CellContent::Error(CellError::Num))
+        .map(CalculatedFormula::engine_cell)
+        .collect();
+    if out_of_range.is_empty() {
+        return None;
+    }
 
-    let message = format!(
-        "{} uses something this program doesn't know, so it and its readers can't be calculated.",
-        first.text
-    );
-    let count = u32_from_usize(unknown.count() + 1);
-    let problem = Problem::new(ProblemCode::UnknownFunction, message)
-        .at(first.location())
-        .in_places(count);
-    vec![problem]
+    let sheet_indexes = workbook.sheet_indexes();
+    let suspects = formulas
+        .iter()
+        .filter(|formula| out_of_range.contains(&formula.engine_cell()))
+        .filter(|formula| !reads_one_of(formula, &out_of_range, &sheet_indexes));
+    for formula in suspects {
+        let [sheet, row, column] = formula.engine_cell().map(usize_from_u32);
+        store.set_formula(u32_from_usize(sheet), row, column, formula.text, NO_STYLE);
+        store.commit_sources();
+
+        if read_result(store, formula.sheet_index, formula.at) != formula.calculated {
+            let message = "More than 256 formulas read each other in a row up to this cell, which \
+                           this program can't calculate yet.";
+            let problem = Problem::new(ProblemCode::NotCalculated, message);
+            return Some(problem.at(formula.location()));
+        }
+    }
+
+    None
+}
+
+fn reads_one_of(
+    formula: &CalculatedFormula<'_>,
+    cells: &FxHashSet<EngineCell>,
+    sheet_indexes: &SheetIndexes,
+) -> bool {
+    let references = FormulaTokens::of(formula.text).references();
+    references.iter().any(|reference| {
+        let own_index = usize_from_u32(formula.sheet_index);
+        let Some(sheet_index) = sheet_indexes
+            .sheet_of(reference, own_index)
+            .map(u32_from_usize)
+        else {
+            return false;
+        };
+
+        let (first, last) = (reference.area.first(), reference.area.last());
+        if first == last {
+            return cells.contains(&[sheet_index, first.row.index(), first.col.index()]);
+        }
+
+        cells.iter().any(|[sheet, row, column]| {
+            *sheet == sheet_index
+                && (first.row.index()..=last.row.index()).contains(row)
+                && (first.col.index()..=last.col.index()).contains(column)
+        })
+    })
 }
 
 fn find_changing_results(
