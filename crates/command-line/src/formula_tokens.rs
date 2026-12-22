@@ -1,6 +1,5 @@
 //! What a formula says before anyone calculates it: the cells, functions and names in its text.
 
-use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::AreaEnd;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
@@ -14,6 +13,13 @@ pub(crate) struct WrittenReference<'a> {
     /// As the formula spells it, with its quotes. `None` for the formula's own sheet.
     pub(crate) sheet_name: Option<&'a str>,
     pub(crate) area: Area,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct FirstArgument<'a> {
+    /// `None` when it is something else than a text.
+    pub(crate) text: Option<&'a str>,
+    pub(crate) has_another: bool,
 }
 
 #[derive(Debug)]
@@ -71,19 +77,36 @@ impl<'a> FormulaTokens<'a> {
         found
     }
 
-    /// The names of the functions it calls, with a name for each call.
+    /// The names of the functions it calls, with a name for each call. A variable of `LET` may be
+    /// called too, but is no function of its own.
     pub(crate) fn calls(&self) -> impl Iterator<Item = &'a str> + '_ {
+        let variables = self.variables();
         let positions = 0..self.0.len();
         positions
             .filter(|position| self.is_name(*position) && self.at(position + 1) == Some("("))
-            .filter_map(|position| self.at(position))
+            .filter_map(move |position| {
+                let name = self.at(position)?;
+                let is_variable = variables.iter().any(|known| known.is_meant(name, position));
+                (!is_variable).then_some(name)
+            })
     }
 
-    /// The first argument of each call of `function`, if it is a text.
+    /// The linked workbooks it names inside quotes, `[1]` for `'[1]My data'!A1`. Without quotes
+    /// they are names of their own.
+    pub(crate) fn quoted_workbooks(&self) -> impl Iterator<Item = &'a str> + '_ {
+        self.0.iter().filter_map(|token| {
+            let sheet = token.strip_prefix('\'')?;
+            let start = sheet.find('[')?;
+            let end = sheet.find(']')?;
+            sheet.get(start..=end)
+        })
+    }
+
+    /// The first argument of each call of `function`.
     pub(crate) fn texts_given_to<'f>(
         &'f self,
         function: &'f str,
-    ) -> impl Iterator<Item = Option<&'a str>> + 'f {
+    ) -> impl Iterator<Item = FirstArgument<'a>> + 'f {
         let positions = 0..self.0.len();
         positions
             .filter(|position| {
@@ -92,10 +115,14 @@ impl<'a> FormulaTokens<'a> {
                     && self.at(position + 1) == Some("(")
             })
             .map(|position| {
-                let argument = self.at(position + 2)?;
-                let is_whole = matches!(self.at(position + 3), Some("," | ")"));
-                let text = argument.strip_prefix('"')?.strip_suffix('"')?;
-                is_whole.then_some(text)
+                let after = self.at(position + 3);
+                let is_whole = matches!(after, Some("," | ")"));
+                let argument = self.at(position + 2).filter(|_| is_whole);
+                let text = argument.and_then(|written| written.strip_prefix('"'));
+                FirstArgument {
+                    text: text.and_then(|written| written.strip_suffix('"')),
+                    has_another: after == Some(","),
+                }
             })
     }
 
@@ -107,16 +134,16 @@ impl<'a> FormulaTokens<'a> {
             .filter(|position| self.is_name(*position) && !self.is_reference(*position))
             .filter(|position| !matches!(self.at(position + 1), Some("(" | "!")))
             .filter(|position| !self.is_column_of_table(*position))
-            .filter_map(|position| {
-                Some(BareName {
-                    name: self.at(position)?,
+            .filter_map(move |position| {
+                let name = self.at(position)?;
+                let is_variable = variables.iter().any(|known| known.is_meant(name, position));
+                (!is_variable).then(|| BareName {
+                    name,
                     given_to: self.function_around(position),
                 })
             })
-            .filter(move |BareName { name, .. }| {
-                let is_logical =
-                    name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
-                !is_logical && !variables.contains(&name.to_lowercase())
+            .filter(|BareName { name, .. }| {
+                !name.eq_ignore_ascii_case("TRUE") && !name.eq_ignore_ascii_case("FALSE")
             })
     }
 
@@ -137,19 +164,25 @@ impl<'a> FormulaTokens<'a> {
         None
     }
 
-    /// In lower case. A variable called as a function is one too.
-    pub(crate) fn variables(&self) -> FxHashSet<String> {
-        let mut variables = FxHashSet::default();
+    fn variables(&self) -> Vec<Variable<'a>> {
+        let mut variables: Vec<Variable<'a>> = Vec::new();
         let mut open: Vec<OpenBracket> = Vec::new();
 
         for (position, token) in self.0.iter().enumerate() {
             match *token {
                 "(" => {
                     let function = position.checked_sub(1).and_then(|before| self.at(before));
-                    open.push(OpenBracket::of(Declaring::of(function)));
+                    let declaring = Declaring::of(function);
+                    open.push(OpenBracket::of(declaring, variables.len()));
                 }
-                "{" => open.push(OpenBracket::of(Declaring::Nothing)),
-                ")" | "}" => _ = open.pop(),
+                "{" => open.push(OpenBracket::of(Declaring::Nothing, variables.len())),
+                ")" | "}" => {
+                    let closed = open
+                        .pop()
+                        .map_or(variables.len(), |bracket| bracket.first_variable);
+                    let ended = variables.iter_mut().skip(closed);
+                    ended.for_each(|variable| variable.end = variable.end.min(position));
+                }
                 "," => open
                     .iter_mut()
                     .rev()
@@ -158,7 +191,11 @@ impl<'a> FormulaTokens<'a> {
                 name if self.is_whole_argument(position)
                     && open.last().is_some_and(OpenBracket::declares_here) =>
                 {
-                    variables.insert(name.to_lowercase());
+                    variables.push(Variable {
+                        name,
+                        start: position,
+                        end: self.0.len(),
+                    });
                 }
                 _ => {}
             }
@@ -214,17 +251,35 @@ impl<'a> FormulaTokens<'a> {
     }
 }
 
+/// A name that `LET` or `LAMBDA` declares, and the tokens between which it is known.
+#[derive(Debug)]
+struct Variable<'a> {
+    name: &'a str,
+    start: usize,
+    end: usize,
+}
+
+impl Variable<'_> {
+    fn is_meant(&self, name: &str, position: usize) -> bool {
+        (self.start..self.end).contains(&position)
+            && self.name.to_lowercase() == name.to_lowercase()
+    }
+}
+
 #[derive(Debug)]
 struct OpenBracket {
     declaring: Declaring,
     comma_count: u32,
+    /// How many variables there were before it.
+    first_variable: usize,
 }
 
 impl OpenBracket {
-    const fn of(declaring: Declaring) -> Self {
+    const fn of(declaring: Declaring, first_variable: usize) -> Self {
         Self {
             declaring,
             comma_count: 0,
+            first_variable,
         }
     }
 

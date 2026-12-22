@@ -95,9 +95,8 @@ An edit that breaks the loop calculates every one of them again.
 Excel calculates nothing on a loop after it closes: the cells of a loop and
 the formulas that read it keep the values they showed before, and only the
 cell just entered, or a formula entered later, shows 0. Sheetwrite shows 0
-in all of them after an edit. A loop that only `OFFSET` or `INDIRECT` closes
-shows 0, but the formulas that read it in the same recalculation calculate
-from that 0, and `store.circularReferences()` does not list it.
+in all of them after an edit, also when only `OFFSET` or `INDIRECT` closes the
+loop.
 
 ## Turn it on
 

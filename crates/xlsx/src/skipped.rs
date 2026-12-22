@@ -257,7 +257,6 @@ const fn sheet_content(element: &[u8]) -> Option<Content> {
         | b"legacyDrawing" | b"legacyDrawingHF" | b"drawingHF" | b"picture" => Content::Ignored,
         b"sheetPr" => Content::Kept("sheet settings"),
         b"sheetViews" | b"customSheetViews" => Content::Kept("sheet views"),
-        b"cols" => Content::Kept("column widths and styles"),
         b"sheetProtection" => Content::Kept("sheet protection"),
         b"autoFilter" | b"sortState" => FILTER_SETTINGS,
         b"conditionalFormatting" => Content::Kept("conditional formats"),

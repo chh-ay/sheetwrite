@@ -8,9 +8,13 @@ const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/rela
 #[derive(Default)]
 pub(super) struct Extras<'a> {
     pub(super) cell_formats: &'a str,
+    /// What every sheet has before its cells.
+    pub(super) before_cells: &'a str,
     /// What every sheet has after its cells.
     pub(super) after_cells: &'a str,
     pub(super) names: &'a str,
+    /// The attributes of `workbookPr`.
+    pub(super) settings: &'a str,
     /// A table of the first sheet.
     pub(super) table: Option<&'a str>,
     /// The content of a link to `Budget 2024.xlsx`.
@@ -43,8 +47,9 @@ pub(super) fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u
         })
         .collect();
     let workbook = format!(
-        "<sheets>{list}</sheets><externalReferences><externalReference r:id=\"rId2\"/>{}\
+        "<workbookPr {}/><sheets>{list}</sheets><externalReferences><externalReference r:id=\"rId2\"/>{}\
          </externalReferences><definedNames>{}</definedNames>",
+        extras.settings,
         if extras.second_link.is_empty() {
             ""
         } else {
@@ -60,7 +65,8 @@ pub(super) fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u
         let list = table.map_or("", |_| {
             "<tableParts><tablePart r:id=\"rId1\"/></tableParts>"
         });
-        let sheet = format!("<sheetData>{rows}</sheetData>{}{list}", extras.after_cells);
+        let (before, after) = (extras.before_cells, extras.after_cells);
+        let sheet = format!("{before}<sheetData>{rows}</sheetData>{after}{list}");
         let xml = element("worksheet", &sheet);
         package = add_part(package, &format!("sheet{index}"), parts, &xml);
     }

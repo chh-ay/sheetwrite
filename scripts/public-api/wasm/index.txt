@@ -254,7 +254,6 @@ type EngineFamily
     | "pivot"
     | "xlsx"
     | "memory"
-    | "functions"
     | "dax"
     | "forecast"
     | "csv"
@@ -654,6 +653,8 @@ interface InitOutput
       number];
     readonly rangeAfterCellMove: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
+    readonly rangeWithout: (a: number, b: number, c: number, d: number) => [number,
+      number];
     readonly rangesnapshot_byteLength: (a: number) => number;
     readonly rangesnapshot_exportMemoryState: (a: number) => [number,
       number];
@@ -870,6 +871,9 @@ function packTexts
 function rangeAfterCellMove
   (range: Uint32Array | number[], block: Uint32Array | number[], shift: boolean): Uint32Array
     | undefined
+
+function rangeWithout
+  (range: Uint32Array | number[], holes: Uint32Array | number[]): Uint32Array
 
 function removeFormulaSheet
   (source: string, sheet: string): string

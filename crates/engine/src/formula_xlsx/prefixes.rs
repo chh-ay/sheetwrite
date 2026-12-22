@@ -180,9 +180,18 @@ const FUTURE_FUNCTIONS: &[&str] = &[
     "Z.TEST",
 ];
 
+/// The prefix of a LAMBDA parameter that a call can leave out, where it is
+/// declared: Excel shows `_xlop.b` as `[b]`, and its uses are `_xlpm.b`.
+pub(super) const OPTIONAL_PREFIX: &str = "_xlop.";
+
+pub(super) fn strip_optional_prefix(name: &str) -> Option<&str> {
+    let (head, bare) = name.split_at_checked(OPTIONAL_PREFIX.len())?;
+    head.eq_ignore_ascii_case(OPTIONAL_PREFIX).then_some(bare)
+}
+
 pub(super) fn strip_prefix(name: &str) -> &str {
     let mut bare = name;
-    for prefix in ["_xlfn.", "_xlws.", "_xlpm.", "_xleta."] {
+    for prefix in ["_xlfn.", "_xlws.", "_xlpm.", OPTIONAL_PREFIX, "_xleta."] {
         if bare
             .get(..prefix.len())
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))

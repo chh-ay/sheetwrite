@@ -256,7 +256,7 @@ impl ReadSet {
     /// `=OFFSET(B2,-1,0)+A2` in B2.
     fn collect_offset(&mut self, arguments: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
         let read = match arguments.split_first() {
-            Some((start, rest)) if is_written_address(start) => rest,
+            Some((start, rest)) if is_written_address(start, names) => rest,
             _ => arguments,
         };
         self.collect_all(read, names, shift);
@@ -354,9 +354,10 @@ impl ReadSet {
     clippy::wildcard_enum_match_arm,
     reason = "every other node calculates its reference or is none"
 )]
-fn is_written_address(ast: &Ast) -> bool {
+fn is_written_address(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
-        Ast::LetSlot { expression, .. } => is_written_address(expression),
+        Ast::LetSlot { expression, .. } => is_written_address(expression, names),
+        Ast::DefinedName(id, _) => names.range_family(*id).is_some(),
         Ast::Cell(..)
         | Ast::AbsCell(..)
         | Ast::Range(..)
@@ -662,15 +663,15 @@ impl FormulaEntry {
         self.set_flag(Self::VOLATILE, volatile);
     }
 
-    /// Whether the tree has a spill reference (ANCHORARRAY) or a runtime
-    /// reference (OFFSET, INDIRECT). Both kinds share this flag and the
-    /// spill-resolution path, so the entry needs no extra field, and
-    /// formulas without these calls skip that path.
     /// Whether OFFSET or INDIRECT choose cells that it reads.
     pub(crate) const fn reads_at_runtime(&self) -> bool {
         self.volatile() && self.has_spill_refs()
     }
 
+    /// Whether the tree has a spill reference (ANCHORARRAY) or a runtime
+    /// reference (OFFSET, INDIRECT). Both kinds share this flag and the
+    /// spill-resolution path, so the entry needs no extra field, and
+    /// formulas without these calls skip that path.
     pub(crate) const fn has_spill_refs(&self) -> bool {
         self.flags & Self::SPILL_REFS != 0
     }

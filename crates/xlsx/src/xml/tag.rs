@@ -44,6 +44,20 @@ impl<'a> StartTag<'a> {
         &self.tag[1..self.name_end]
     }
 
+    /// From its `<` to its `>`, both included.
+    pub(crate) const fn byte_count(self) -> usize {
+        self.tag.len()
+    }
+
+    /// `x` in `<x:row>`, and nothing in `<row>`.
+    pub(crate) fn prefix(self) -> &'a [u8] {
+        QualifiedName::split(self.name()).prefix
+    }
+
+    pub(crate) fn is_self_closing(self) -> bool {
+        self.tag.ends_with(b"/>")
+    }
+
     #[must_use]
     pub fn local_name(self) -> &'a [u8] {
         QualifiedName::split(self.name()).local
