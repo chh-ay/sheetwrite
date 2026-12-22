@@ -3,7 +3,7 @@
 //! multi-column sort orders by.
 
 use super::*;
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, u32_halves};
 
 /// The value of a sort key cell, as Excel's sort compares it.
 #[derive(Debug, Eq, PartialEq)]
@@ -152,13 +152,11 @@ impl CustomList {
     }
 }
 
-/// The collation key of one distinct string: its span in the arena, and
-/// whether the string holds a hyphen, which decides a tie.
+/// The text key of one distinct string: its span in the arena.
 #[derive(Clone, Copy)]
 struct CollatedText {
     start: u32,
     end: u32,
-    has_hyphen: bool,
 }
 
 /// Marks a pool id whose string is not collated yet.
@@ -228,12 +226,11 @@ impl SortKeyBuilder {
         }
 
         let start = self.arena.len() as u32;
-        let has_hyphen = push_collation_key(text, &mut self.arena);
+        push_text_key(text, &mut self.arena);
         let index = self.texts.len() as u32;
         self.texts.push(CollatedText {
             start,
             end: self.arena.len() as u32,
-            has_hyphen,
         });
         self.text_by_pool_id[slot] = index;
         index
@@ -274,10 +271,20 @@ impl SortKeyBuilder {
         let right_text = self.texts[right as usize];
         let left_key = &self.arena[left_text.start as usize..left_text.end as usize];
         let right_key = &self.arena[right_text.start as usize..right_text.end as usize];
-        left_key
-            .cmp(right_key)
-            .then(left_text.has_hyphen.cmp(&right_text.has_hyphen))
+        left_key.cmp(right_key)
     }
+}
+
+/// The rank of each text in Excel's order, from 0; equal texts share one.
+#[must_use]
+pub fn text_ranks(texts: &[String]) -> Vec<u32> {
+    let mut keys = SortKeyBuilder::with_capacity(texts.len());
+    for (index, text) in texts.iter().enumerate() {
+        let id = u32_from_usize(index);
+        keys.push(ComparableCell::Text { id, text });
+    }
+    let ranks = keys.rank().values.into_iter();
+    ranks.map(|rank| u32_halves(rank).1).collect()
 }
 
 /// Ranked sort keys of one sort call: a class and a value per key. A number

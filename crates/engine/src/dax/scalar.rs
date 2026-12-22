@@ -7,7 +7,7 @@
 use std::cmp::Ordering;
 
 use super::lexer::Operator;
-use crate::eval::{compare_text_case_insensitive, number_from_text, text_from_value};
+use crate::eval::{number_from_text, text_from_value};
 use crate::types::{FormulaError, Value};
 
 /// A number operand: `None` for BLANK.
@@ -70,11 +70,9 @@ pub(crate) fn order(left: &Value, right: &Value) -> Result<Ordering, FormulaErro
     match (left, right) {
         (Value::Error(error), _) | (_, Value::Error(error)) => Err(*error),
         (Value::Blank, Value::Blank) => Ok(Ordering::Equal),
-        (Value::Text(first), Value::Text(second)) => {
-            Ok(compare_text_case_insensitive(first, second))
-        }
-        (Value::Text(text), Value::Blank) => Ok(compare_text_case_insensitive(text, "")),
-        (Value::Blank, Value::Text(text)) => Ok(compare_text_case_insensitive("", text)),
+        (Value::Text(first), Value::Text(second)) => Ok(compare_ignoring_case(first, second)),
+        (Value::Text(text), Value::Blank) => Ok(compare_ignoring_case(text, "")),
+        (Value::Blank, Value::Text(text)) => Ok(compare_ignoring_case("", text)),
         (Value::Text(_), Value::Number(_) | Value::Bool(_))
         | (Value::Number(_) | Value::Bool(_), Value::Text(_)) => Err(FormulaError::Value),
         (
@@ -86,6 +84,12 @@ pub(crate) fn order(left: &Value, right: &Value) -> Result<Ordering, FormulaErro
             Ok(first.partial_cmp(&second).unwrap_or(Ordering::Equal))
         }
     }
+}
+
+/// The Data Model has a text order of its own, which isn't known to be the
+/// sheet's: by the codes of the small letters.
+fn compare_ignoring_case(left: &str, right: &str) -> Ordering {
+    left.to_lowercase().cmp(&right.to_lowercase())
 }
 
 pub(crate) fn compare(operator: Operator, left: &Value, right: &Value) -> Value {

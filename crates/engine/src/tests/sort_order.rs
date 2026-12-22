@@ -90,6 +90,18 @@ fn columns_sort_in_the_documented_order() {
             None,
         ),
         (
+            "an accent decides only between texts with the same letters",
+            &[
+                Text("zebra"),
+                Text("Ärger"),
+                Text("arg"),
+                Text("Arger"),
+                Text("azur"),
+            ],
+            &[2, 3, 1, 4, 0],
+            Some(&[0, 4, 1, 3, 2]),
+        ),
+        (
             "error values are equal",
             &[Formula("=NA()"), Formula("=1/0"), Formula("=SQRT(-1)")],
             &[0, 1, 2],
