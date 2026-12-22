@@ -947,9 +947,10 @@ impl CellStore {
         } else {
             self.recompute_changed();
         }
-        self.edit.end_edit();
 
+        // An edit goes on after a load inside it.
         if ended_load.is_none() {
+            self.edit.end_edit();
             self.maybe_collect_strings();
         }
         self.recalculated_rect_count()
