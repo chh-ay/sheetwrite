@@ -34,6 +34,7 @@ use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
 
+use crate::convert::usize_from_u32;
 use crate::eval::analysis::grouping::{
     compare_group_values, key_part, range_number, same_group_value, KeyPart, TOTAL_LABEL,
 };
@@ -569,23 +570,27 @@ pub(crate) struct ValueFilter {
 
 /// One item of a value-filtered field: its axis group, that group's parent,
 /// and its aggregate when it is a number.
-struct RankedItem<'a> {
+struct RankedItem {
     parent: u32,
     group: u32,
-    label: &'a Value,
     number: Option<f64>,
 }
 
 /// The items of one value-filtered field, and whether the field groups the rows.
-struct RankedField<'a> {
+struct RankedField {
     on_rows: bool,
-    items: Vec<RankedItem<'a>>,
+    items: Vec<RankedItem>,
 }
 
 /// Marks in `hidden` the groups of `items` that `rule` leaves out. A Top 10
 /// rule ranks each item among its siblings under one parent. An item
-/// without a number never stays.
-fn hide_failing(items: &mut [RankedItem<'_>], rule: ValueRule, hidden: &mut [bool]) {
+/// without a number never stays. `groups` are those of the items' axis.
+fn hide_failing(
+    items: &mut [RankedItem],
+    rule: ValueRule,
+    groups: &[AxisGroup],
+    hidden: &mut [bool],
+) {
     let ValueRule::Top { bottom, by, count } = rule else {
         for item in items.iter() {
             hidden[item.group as usize] |= !item.number.is_some_and(|number| rule.compares(number));
@@ -593,8 +598,9 @@ fn hide_failing(items: &mut [RankedItem<'_>], rule: ValueRule, hidden: &mut [boo
         return;
     };
     let splits_ties = matches!(by, TopBy::Percent | TopBy::Sum);
+    let label = |item: &RankedItem| &groups[usize_from_u32(item.group)].label;
 
-    items.sort_by(|first, second| {
+    items.sort_unstable_by(|first, second| {
         first
             .parent
             .cmp(&second.parent)
@@ -607,7 +613,7 @@ fn hide_failing(items: &mut [RankedItem<'_>], rule: ValueRule, hidden: &mut [boo
             // which tied item stays.
             .then_with(|| {
                 if splits_ties {
-                    compare_group_values(first.label, second.label)
+                    compare_group_values(label(first), label(second))
                 } else {
                     std::cmp::Ordering::Equal
                 }
@@ -622,7 +628,7 @@ fn hide_failing(items: &mut [RankedItem<'_>], rule: ValueRule, hidden: &mut [boo
 /// Marks in `hidden` the ranked `siblings` a Top 10 rule leaves out. By
 /// count, every item tied with the last one kept stays; by percent or sum,
 /// Excel stops at the item that reaches the limit and splits a tie.
-fn keep_top(siblings: &[RankedItem<'_>], by: TopBy, count: f64, hidden: &mut [bool]) {
+fn keep_top(siblings: &[RankedItem], by: TopBy, count: f64, hidden: &mut [bool]) {
     let total: f64 = siblings.iter().filter_map(|item| item.number).sum();
     let limit = match by {
         TopBy::Items => count.floor(),
@@ -2457,8 +2463,9 @@ impl PivotCache {
             } else {
                 &mut hidden.columns
             };
+            let groups = &self.axis(ranked.on_rows).groups;
             let mut items = ranked.items;
-            hide_failing(&mut items, filter.rule, on_axis);
+            hide_failing(&mut items, filter.rule, groups, on_axis);
         }
         hidden
     }
@@ -2474,7 +2481,7 @@ impl PivotCache {
     /// The items of `filter`'s field with their aggregate of its value
     /// field over every item of the other axis; `None` for a measure or a
     /// field off both axes.
-    fn ranked_items(&self, filter: &ValueFilter) -> Option<RankedField<'_>> {
+    fn ranked_items(&self, filter: &ValueFilter) -> Option<RankedField> {
         self.outputs
             .get(filter.slot)
             .filter(|value| value.measure.is_none())?;
@@ -2501,7 +2508,6 @@ impl PivotCache {
                 RankedItem {
                     parent: entry.parent,
                     group,
-                    label: &entry.label,
                     number,
                 }
             })
