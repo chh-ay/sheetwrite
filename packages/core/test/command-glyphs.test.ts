@@ -2,11 +2,11 @@
 // context menu, the sheet tab menu and the AutoFilter dropdown shows draws
 // its own glyph from the command icon sheet, so no label jumps left or right.
 
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { AutoFilterMenu } from "../src/autofilter-menu.js";
 import { ContextMenu } from "../src/context-menu.js";
-import { DEFAULT_THEME } from "../src/grid.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { commandGroups } from "../src/ribbon/command-spec.js";
 import { registryTabs } from "../src/ribbon/ribbon-model.js";
 import { SheetTabs } from "../src/sheet-tabs.js";
@@ -20,6 +20,10 @@ const CONTEXT_MENU_ROWS_WITHOUT_GLYPHS = new Set(["pickFromList"]);
 // Excel draws no glyph on the AutoFilter's Number, Text or Date Filters row,
 // the one row of its top menu that opens a submenu, nor on the conditions in it.
 const AUTOFILTER_ROWS_WITHOUT_GLYPHS = '[aria-haspopup="menu"]';
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
 
 afterEach(() => {
   document.body.replaceChildren();

@@ -271,7 +271,7 @@ function replace_wildcards(
  *   verbatim (the original casing of non-matched spans is never altered).
  *
  * Pure and DOM-free: the grid layer coerces the result back into a cell value
- * via `parseCellInput`, so numbers stay numbers.
+ * via `parseCellEntry`, so numbers stay numbers.
  */
 export function replaceInText(
   text: string,
