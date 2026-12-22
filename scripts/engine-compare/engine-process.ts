@@ -76,15 +76,19 @@ export class EngineProcess {
         }
       },
     });
+
     this.child = child;
     const reply = await answer;
+
     if (!("surface" in reply)) {
       const reason = "ended" in reply ? reply.ended : `no answer in ${START_TIMEOUT_MS / 1000} s`;
       throw new Error(`${this.directory} did not start as an engine: ${reason}`);
     }
+
     if (reply.surface.protocol !== PROTOCOL) {
       throw new Error(`${this.directory} has a worker for other cases (${reply.surface.protocol})`);
     }
+
     this.surface = reply.surface;
     return reply.surface;
   }
@@ -96,6 +100,7 @@ export class EngineProcess {
       clearTimeout(timer);
       resolve(reply);
     };
+
     return promise;
   }
 

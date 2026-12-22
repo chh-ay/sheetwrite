@@ -42,6 +42,7 @@ export function columnName(col: number): string {
   for (let left = col + 1; left > 0; left = Math.floor((left - 1) / 26)) {
     name = String.fromCharCode(65 + ((left - 1) % 26)) + name;
   }
+
   return name;
 }
 
@@ -106,6 +107,7 @@ export function readWindow(
     top + rows,
     Uint32Array.from({ length: cols }, (_, offset) => left + offset),
   );
+
   const window = decodePackedWindow(view.takePacked());
   const local = window.localStringCount === 0 ? [] : view.takeStrings();
   view.free();
@@ -116,15 +118,18 @@ export function readWindow(
     const row = top + Math.floor(offset / window.nCols);
     return `${sheet.index}!${cellName(row, left + (offset % window.nCols))}`;
   };
+
   const words = Math.ceil(window.condActive.length / MASK_BITS);
   for (let offset = 0; offset < window.kinds.length; offset++) {
     const holds = [...window.condActive].filter((_, bit) => {
       const word = window.condMatches[offset * words + Math.floor(bit / MASK_BITS)] ?? 0;
       return ((word >>> (bit % MASK_BITS)) & 1) === 1;
     });
+
     if (holds.length > 0) {
       formats[label_at(offset)] = `rules ${holds.join(" ")}`;
     }
+
     const kind = window.kinds[offset] ?? 0;
     if (kind === 0) continue;
     const pool_id = window.stringIds[offset] ?? NO_STRING;
@@ -152,6 +157,7 @@ export function readCells(
   if (snapshot === undefined) throw new Error("cellSnapshots refused its coordinates");
   const { kinds, numbers, strings, textIndex: text_index } = snapshot;
   snapshot.free();
+
   for (const [index, [row, col]] of cells.entries()) {
     const text = strings[text_index[index] ?? -1];
     const fact = cellFact(kinds[index] ?? 0, numbers[index] ?? 0, text);
@@ -169,12 +175,14 @@ export function readSaved(
   const cells: SavedCell[] = [];
   const texts: [cell: SavedCell, id: number][] = [];
   let at = 0;
+
   while (at < packed.length) {
     const [row = 0, col = 0, kind = 0, number = 0, style = 0, text = -1, source = 0, length = 0] =
       packed.subarray(at, at + 8);
     at += 8;
     const cell: SavedCell = { row, col, input: null, style };
     cells.push(cell);
+
     if (source === PERSISTED_SOURCE_FORMULA) {
       const words = Math.ceil(length / 4);
       const bytes = Uint32Array.from(packed.subarray(at, at + words));
@@ -184,6 +192,7 @@ export function readSaved(
       cell.input = {
         r: [sheetIndex(packed[at] ?? 0), packed[at + 1] ?? 0, packed[at + 2] ?? 0],
       };
+
       at += length;
     } else if (kind === KIND_STRING) texts.push([cell, text]);
     else if (kind === KIND_ERROR) cell.input = { e: number };
@@ -216,6 +225,7 @@ export function readRanges(ranges: Uint32Array, sheet: ReadableSheet, facts: Fac
     facts[`${sheet.index}!${cellName(row, col)}`] = rect_name(row, col, bottom, right);
     rects.push({ row, col, rows: bottom - row + 1, cols: right - col + 1 });
   }
+
   return rects;
 }
 
@@ -237,18 +247,22 @@ export function readValues(
   const cols = store.colCount(sheet.handle);
   let bottom = 0;
   let right = 0;
+
   for (const { row, col } of saved) {
     bottom = Math.max(bottom, row + 1);
     right = Math.max(right, col + 1);
   }
+
   for (const rect of filled) {
     bottom = Math.max(bottom, rect.row + rect.rows);
     right = Math.max(right, rect.col + rect.cols);
   }
+
   // A margin past the used area shows a value left where no cell should be.
   bottom = Math.min(rows, bottom + 4);
   right = Math.min(cols, right + 2);
   if (bottom === 0 || right === 0) return;
+
   if (window && bottom * right <= WINDOW_CELL_LIMIT) {
     readWindow(store, sheet, { row: 0, col: 0, rows: bottom, cols: right }, values, formats);
     return;
@@ -260,6 +274,7 @@ export function readValues(
       cells.set(`${row},${col}`, [row, col]);
     }
   };
+
   for (const { row, col } of saved) add(row, col);
   for (const rect of filled) {
     add(rect.row + rect.rows - 1, rect.col + rect.cols - 1);
@@ -267,6 +282,7 @@ export function readValues(
       for (let col = rect.col; col < rect.col + rect.cols; col++) add(row, col);
     }
   }
+
   readCells(store, sheet, [...cells.values()], values);
 }
 
@@ -280,6 +296,7 @@ type Span = readonly [top: number, bottom: number, left: number, right: number];
 function canonical_spans(spans: readonly Span[]): Span[] {
   const edges = [...new Set(spans.flatMap(([top, bottom]) => [top, bottom]))].sort((a, b) => a - b);
   const bands: { top: number; bottom: number; runs: [number, number][] }[] = [];
+
   for (let index = 0; index + 1 < edges.length; index++) {
     const top = edges[index] ?? 0;
     const bottom = edges[index + 1] ?? 0;
@@ -292,11 +309,13 @@ function canonical_spans(spans: readonly Span[]): Span[] {
       if (last && left <= last[1]) last[1] = Math.max(last[1], right);
       else runs.push([left, right]);
     }
+
     if (runs.length === 0) continue;
     const above = bands.at(-1);
     if (above?.bottom === top && String(above.runs) === String(runs)) above.bottom = bottom;
     else bands.push({ top, bottom, runs });
   }
+
   return bands.flatMap(({ top, bottom, runs }) =>
     runs.map(([left, right]): Span => [top, bottom, left, right]),
   );
@@ -316,6 +335,7 @@ export class ChangeReport {
         at,
         at + CHANGED_FIELDS,
       );
+
       const sheet = sheet_index(handle);
       const spans = this.spans.get(sheet) ?? [];
       spans.push([top, bottom, left, right]);
@@ -333,11 +353,13 @@ export class ChangeReport {
   facts(): Facts {
     if (this.overflowed) return { report: "everything" };
     const facts: Facts = {};
+
     for (const [sheet, spans] of this.spans) {
       facts[String(sheet)] = canonical_spans(spans)
         .map(([top, bottom, left, right]) => rect_name(top, left, bottom - 1, right - 1))
         .join(" ");
     }
+
     return facts;
   }
 }

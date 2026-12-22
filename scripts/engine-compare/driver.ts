@@ -167,6 +167,7 @@ export class CaseDriver {
         this.redo_stack = [];
       }
     }
+
     this.commit();
   }
 
@@ -175,6 +176,7 @@ export class CaseDriver {
     this.definitions.refreshFormulas(({ name, scope }) =>
       this.store.namedFormulaSource(name, this.scope(scope)),
     );
+
     const packed = count > 0 ? this.store.recalculatedRects() : new Uint32Array();
     this.report = new ChangeReport(count < 0, packed, this.index_of);
   }
@@ -254,12 +256,14 @@ export class CaseDriver {
             step.kept && Uint32Array.from(step.kept),
           ),
         );
+
         return undefined;
       case "blockers":
         this.rebuildable = false;
         this.note(
           store.setSpillBlockers(this.sheet(step.sheet).handle, Uint32Array.from(step.bounds)),
         );
+
         return undefined;
       case "iterate":
         this.rebuildable = false;
@@ -300,6 +304,7 @@ export class CaseDriver {
     this.note(this.store.setSheetName(handle, sheetId(index), step.name));
     this.order.push(index);
     this.note(this.store.setSheetOrder(this.handles(this.order)));
+
     return () => {
       this.remove_sheet(index);
     };
@@ -319,11 +324,13 @@ export class CaseDriver {
     const cells = step.cells.flatMap((inputs, row) =>
       inputs.map((input, col) => ({ row: step.row + row, col: step.col + col, input, style })),
     );
+
     if (step.how === "cells") for (const cell of cells) this.note(this.write_cell(handle, cell));
     else {
       const how = step.how === "page" ? "sparse" : step.how;
       this.note(this.write_block(how, handle, { row: step.row, col: step.col, rows, cols }, cells));
     }
+
     if (step.how === "page" || before === undefined) return undefined;
     return () => this.note(this.store.restoreRange(handle, step.row, step.col, before));
   }
@@ -351,6 +358,7 @@ export class CaseDriver {
         f: this.engine.translateFormula(formula, rect.row + down - row, rect.col + right - col),
       })),
     );
+
     return this.write({ op: "write", ...step, row: rect.row, col: rect.col, cells });
   }
 
@@ -362,6 +370,7 @@ export class CaseDriver {
         (side < 2 ? Math.min : Math.max)(...each.map((corner) => corner[side] ?? 0)),
       );
     });
+
     this.store.setConditionalRules(
       this.sheet(sheet).handle,
       Uint8Array.from(rules, ({ kind }) => kind),
@@ -388,10 +397,12 @@ export class CaseDriver {
     if (typeof input === "boolean") return store.setBool(handle, row, col, input, style);
     if ("n" in input) return store.setNumber(handle, row, col, -0, style);
     if ("e" in input) return store.setError(handle, row, col, input.e, style);
+
     if ("f" in input) {
       // The result is the cached value before the write, or NaN for a refused one.
       return Number.isNaN(store.setFormula(handle, row, col, input.f, style)) ? REFUSED : "set";
     }
+
     return this.write_block("sparse", handle, { row, col, rows: 1, cols: 1 }, [
       { row, col, input, style },
     ]);
@@ -411,6 +422,7 @@ export class CaseDriver {
     const offsets = new Uint32Array(cells.length);
     const formulas: [offset: number, source: string][] = [];
     const references: [offset: number, target: [number, number, number]][] = [];
+
     for (const [order, cell] of cells.entries()) {
       const row = cell.row - rect.row;
       const col = cell.col - rect.col;
@@ -455,6 +467,7 @@ export class CaseDriver {
       referenceOffsets: Uint32Array.from(references, ([offset]) => offset),
       referenceTargets: Uint32Array.from(references.flatMap(([, target]) => target)),
     };
+
     if (how === "sparse")
       return this.module.setSparseCells(this.store, handle, { ...block, offsets });
     if (how === "block") return this.module.setBlockCells(this.store, handle, block);
@@ -478,6 +491,7 @@ export class CaseDriver {
       step.contents,
       step.style,
     );
+
     this.note(cleared);
     if (!cleared || before === undefined) return undefined;
     return () => this.note(this.store.restoreRange(handle, row, col, before));
@@ -491,11 +505,13 @@ export class CaseDriver {
   ): boolean {
     const { store } = this;
     const count = Math.abs(delta);
+
     if (axis === "rows") {
       return delta > 0
         ? store.addRows(sheet.handle, at, count)
         : store.removeRows(sheet.handle, at, count);
     }
+
     return delta > 0
       ? store.insertCols(sheet.handle, at, count)
       : store.removeCols(sheet.handle, at, count);
@@ -510,6 +526,7 @@ export class CaseDriver {
       this.note("refused: the edit runs past the sheet");
       return undefined;
     }
+
     const delta = step.op === "insert" ? count : -count;
     const id = sheetId(step.sheet);
     const pivots = this.pivot_edit(
@@ -519,6 +536,7 @@ export class CaseDriver {
           ? { op: "addColumns", sheet: id, at, columns: new Array(count).fill(BLANK_COLUMN) }
           : { op: "removeColumns", sheet: id, at, count },
     );
+
     const before = this.image();
     const changed = this.change_axis(sheet, step.axis, step.at, delta);
     this.note(changed);
@@ -527,6 +545,7 @@ export class CaseDriver {
     for (const table of gone) this.note(this.store.removeTable(table));
     for (const table of sent) this.send_table(table);
     pivots();
+
     return () => {
       this.note(this.change_axis(sheet, step.axis, step.at, -delta));
       this.restore(before);
@@ -536,10 +555,12 @@ export class CaseDriver {
   private move_axis(step: Extract<Step, { op: "moveAxis" }>): (() => void) | undefined {
     const { handle } = this.sheet(step.sheet);
     const next = this.definitions.move(step.axis, step.sheet, step.from, step.count, step.to);
+
     if (!next) {
       this.note("refused: the move cuts a table");
       return undefined;
     }
+
     const move = (from: number, to: number): number =>
       step.axis === "rows"
         ? this.store.moveRows(handle, from, step.count, to)
@@ -551,6 +572,7 @@ export class CaseDriver {
       step.count,
       step.to,
     );
+
     const lost = this.capture_triples(losses);
     const before = this.definitions;
     const pivots = this.pivot_edit({
@@ -560,12 +582,14 @@ export class CaseDriver {
       count: step.count,
       to: step.to,
     });
+
     const status = move(step.from, step.to);
     this.note(status);
     if (status !== 0) return undefined;
     this.definitions = next;
     this.send_ranges();
     pivots();
+
     return () => {
       this.note(move(step.to, step.from));
       this.write_captured(lost);
@@ -578,10 +602,12 @@ export class CaseDriver {
     const from = rangeOf(step.sheet, step.rect);
     const to = rangeOf(step.toSheet, { ...step.rect, row: step.toRow, col: step.toCol });
     const next = this.definitions.moveBlock(from, to);
+
     if (!next) {
       this.note("refused: the block meets a table or cuts a name");
       return undefined;
     }
+
     const { row, col, rows, cols } = step.rect;
     const before = this.image();
     const status = this.store.moveCells(
@@ -595,6 +621,7 @@ export class CaseDriver {
       step.toCol,
       step.shift,
     );
+
     this.note(status);
     if (status !== 0) return undefined;
     this.definitions = next;
@@ -605,10 +632,12 @@ export class CaseDriver {
   private sort(step: Extract<Step, { op: "sort" }>): (() => void) | undefined {
     const { handle } = this.sheet(step.sheet);
     const { row, col, rows, cols } = step.rect;
+
     if (this.definitions.refusesSort(rangeOf(step.sheet, step.rect))) {
       this.note("refused: the sort cuts a table");
       return undefined;
     }
+
     const sorted = this.store.sortRowsMulti(
       handle,
       Uint32Array.from(step.keys, (key) => key.col),
@@ -617,6 +646,7 @@ export class CaseDriver {
       new Uint32Array(step.keys.length),
       [],
     );
+
     const order = sorted.map((source) => source - row);
     this.note([...order]);
     const losses = this.store.permuteRowsLosses(handle, row, col, cols, order);
@@ -629,10 +659,12 @@ export class CaseDriver {
         ]),
       ),
     );
+
     const status = this.store.permuteRows(handle, row, col, cols, order);
     this.note(status);
     if (status !== 0) return undefined;
     const back = this.store.rowOrderTargets(order);
+
     return () => {
       this.note(this.store.permuteRows(handle, row, col, cols, back));
       this.write_captured(lost);
@@ -648,6 +680,7 @@ export class CaseDriver {
       cells.add(`${triples[at + 1]},${triples[at + 2]}`);
       wanted.set(handle, cells);
     }
+
     return new Map(
       [...wanted].map(([handle, cells]) => [
         handle,
@@ -663,10 +696,12 @@ export class CaseDriver {
   private write_saved(handle: number, cells: readonly SavedCell[]): void {
     if (cells.length === 0) return;
     const rect = { row: 0, col: 0, rows: 0, cols: 0 };
+
     for (const { row, col } of cells) {
       rect.rows = Math.max(rect.rows, row + 1);
       rect.cols = Math.max(rect.cols, col + 1);
     }
+
     this.note(this.write_block("sparse", handle, rect, cells));
   }
 
@@ -687,6 +722,7 @@ export class CaseDriver {
         ),
       );
     }
+
     return loaded;
   }
 
@@ -706,8 +742,10 @@ export class CaseDriver {
         pivots: this.definitions.pivots.get(index) ?? [],
       } as unknown as Sheet;
     });
+
     const plan = planPivotEdit(operation, sheets);
     const rewrites = plan ? pivotRewrites(sheets, plan) : [];
+
     return () => {
       for (const { owner, before, after } of rewrites) {
         const sheet = sheetIndex(owner);
@@ -717,6 +755,7 @@ export class CaseDriver {
           pivots.map((pivot) => (pivot.id === before.id ? after : pivot)),
         );
       }
+
       for (const owner of new Set(rewrites.map((rewrite) => rewrite.owner))) {
         this.note(this.send_pivots(sheetIndex(owner)));
       }
@@ -744,6 +783,7 @@ export class CaseDriver {
   private restore(image: Image): void {
     this.definitions = image.definitions.clone();
     this.send_definitions();
+
     for (const [index, cells] of image.cells) {
       const { handle, live } = this.sheet(index);
       if (!live) continue;
@@ -790,12 +830,15 @@ export class CaseDriver {
     const { removed } = sheet;
     if (sheet.live || !removed) return undefined;
     const definitions = this.definitions.clone();
+
     for (const [key, entry] of removed.definitions.names) {
       if (!definitions.names.has(key)) definitions.names.set(key, entry);
     }
+
     for (const [id, table] of removed.definitions.tables) {
       if (sheetIndex(table.range.sheet) === index) definitions.tables.set(id, table);
     }
+
     const pivots = removed.definitions.pivots.get(index);
     if (pivots) definitions.pivots.set(index, pivots);
     const cells = removed.cells.get(index) ?? [];
@@ -805,6 +848,7 @@ export class CaseDriver {
       order: [...this.order, index],
       definitions,
     });
+
     return () => {
       this.remove_sheet(index);
     };
@@ -832,6 +876,7 @@ export class CaseDriver {
       this.note(renamed);
       return renamed;
     };
+
     if (!rename(step.name)) return undefined;
     return () => {
       rename(previous);
@@ -847,6 +892,7 @@ export class CaseDriver {
     this.note(ordered);
     if (!ordered) return undefined;
     this.order = live;
+
     return () => {
       this.order = previous;
       this.note(this.store.setSheetOrder(this.handles(previous)));
@@ -863,6 +909,7 @@ export class CaseDriver {
     const before = this.image();
     const { definitions } = this;
     let accepted: boolean;
+
     if (step.op === "name") {
       const target =
         "formula" in step.target
@@ -888,6 +935,7 @@ export class CaseDriver {
         sheet: table?.range.sheet ?? "",
         tableId: step.id,
       });
+
       accepted = this.store.removeTable(step.id);
       definitions.tables.delete(step.id);
       pivots();
@@ -898,8 +946,10 @@ export class CaseDriver {
       definitions.model = step.model;
       accepted = this.send_model();
     }
+
     this.note(accepted);
     if (!accepted) return undefined;
+
     return () => {
       this.remove_added(before.definitions);
       this.restore(before);
@@ -911,12 +961,15 @@ export class CaseDriver {
     for (const [key, { name, scope }] of this.definitions.names) {
       if (!kept.names.has(key)) this.note(this.store.removeNamedRange(name, this.scope(scope)));
     }
+
     for (const id of this.definitions.tables.keys()) {
       if (!kept.tables.has(id)) this.note(this.store.removeTable(id));
     }
+
     for (const sheet of this.definitions.pivots.keys()) {
       if (!kept.pivots.has(sheet)) kept.pivots.set(sheet, []);
     }
+
     if (this.definitions.model && !kept.model) kept.model = { relationships: [] };
   }
 
@@ -928,6 +981,7 @@ export class CaseDriver {
     if ("formula" in target) {
       return this.store.setNamedFormula(name, this.scope(scope), target.formula);
     }
+
     const { sheet, start, end } = target.range;
     return this.store.setNamedRange(
       name,
@@ -944,6 +998,7 @@ export class CaseDriver {
     const table = this.definitions.tables.get(id);
     if (!table) return false;
     const { start, end, sheet } = table.range;
+
     return this.store.setTable(
       id,
       table.name,
@@ -969,6 +1024,7 @@ export class CaseDriver {
       },
       true,
     );
+
     return this.store.setPivots(handle, payload.numbers, payload.strings);
   }
 
@@ -983,6 +1039,7 @@ export class CaseDriver {
     for (const entry of this.definitions.names.values()) {
       if ("range" in entry.target) this.note(this.send_name(entry));
     }
+
     for (const id of this.definitions.tables.keys()) this.note(this.send_table(id));
   }
 
@@ -990,6 +1047,7 @@ export class CaseDriver {
     for (const entry of this.definitions.names.values()) this.note(this.send_name(entry));
     for (const id of this.definitions.tables.keys()) this.note(this.send_table(id));
     if (this.definitions.model) this.note(this.send_model());
+
     for (const sheet of this.definitions.pivots.keys()) {
       if (this.sheet(sheet).live) this.note(this.send_pivots(sheet));
     }
@@ -1003,9 +1061,11 @@ export class CaseDriver {
     this.store.setRecalculationTracking(true);
     // The memory state leaves out the data model and the pivots; the host sends them again.
     if (this.definitions.model) this.note(this.send_model());
+
     for (const [sheet, pivots] of this.definitions.pivots) {
       if (pivots.length > 0) this.note(this.send_pivots(sheet));
     }
+
     this.commit();
     // A range snapshot belongs to the store that made it.
     this.undo_stack = [];
@@ -1019,6 +1079,7 @@ export class CaseDriver {
       formula,
       fields,
     );
+
     return `${[...fields].join(" ")} ${text === undefined ? "" : textFact(text)}`;
   }
 
@@ -1026,6 +1087,7 @@ export class CaseDriver {
     const { store } = this;
     const { handle } = this.sheet(query.sheet);
     const every_col = Uint32Array.from({ length: store.colCount(handle) }, (_, col) => col);
+
     switch (query.kind) {
       case "search":
         return store
@@ -1085,12 +1147,15 @@ export class CaseDriver {
       changed: this.report.facts(),
       returns: {},
     };
+
     for (const [index, value] of this.returns.entries()) observation.returns[index] = value;
     for (const sheet of this.liveSheets()) this.observe_sheet(sheet, observation);
+
     for (const [key, { name, scope }] of this.definitions.names) {
       const source = this.store.namedFormulaSource(name, this.scope(scope));
       if (source !== undefined) observation.names[key] = source;
     }
+
     const loops = this.store.circularReferences();
     for (let at = 0; at < loops.length;) {
       const count = loops[at] ?? 0;
@@ -1098,9 +1163,11 @@ export class CaseDriver {
         const [handle = 0, row = 0, col = 0] = loops.subarray(at + 1 + offset * 3);
         return `${this.index_of(handle)}!${cellName(row, col)}`;
       });
+
       observation.circular[cells[0] ?? ""] = cells.join(" ");
       at += 1 + count * 3;
     }
+
     return observation;
   }
 
@@ -1123,10 +1190,12 @@ export class CaseDriver {
     const { store } = this;
     const { index, handle } = sheet;
     const saved = this.saved(handle);
+
     for (const cell of saved) {
       const style = cell.style === 0 ? "" : ` (style ${cell.style})`;
       observation.saved[`${index}!${cellName(cell.row, cell.col)}`] = inputFact(cell.input) + style;
     }
+
     const loaded = store.isFullyLoaded(handle)
       ? ""
       : `, ${store.pagedStats(handle)[1]} cells loaded`;
@@ -1134,9 +1203,11 @@ export class CaseDriver {
       `${store.rowCount(handle)} rows, ${store.colCount(handle)} columns${loaded}`;
     const filled = readRanges(store.spillRanges(handle), sheet, observation.spills);
     readRanges(store.blockedSpillRanges(handle), sheet, observation.blocked);
+
     if (this.definitions.pivots.has(index)) {
       filled.push(...this.observe_pivots(sheet, observation.pivots));
     }
+
     readValues(store, sheet, saved, filled, this.window, observation.values, observation.formats);
     // A cell of a page that is not loaded shows an error nobody entered; `saved` counts those cells.
     for (const [label, value] of Object.entries(observation.values)) {
@@ -1149,12 +1220,14 @@ export class CaseDriver {
     const status = this.store.pivotStatus(sheet.handle);
     const extents = this.store.pivotExtents(sheet.handle);
     const outputs: Rect[] = [];
+
     for (let at = 0, pivot = 0; at < status.length; at += 8, pivot++) {
       const [error, row = 0, col = 0, rows = 0, cols = 0, ...layout] = status.subarray(at, at + 8);
       facts[`${sheet.index} pivot ${pivot}`] =
         `error ${error}, ${rows}x${cols} at ${cellName(row, col)}, layout ${layout.join(" ")}, end ${extents.subarray(pivot * 2, pivot * 2 + 2).join(" ")}`;
       if (rows > 0 && cols > 0) outputs.push({ row, col, rows, cols });
     }
+
     return outputs;
   }
 
@@ -1166,6 +1239,7 @@ export class CaseDriver {
     const next = new CaseDriver(this.module, this.engine, this.window);
     const image = this.image();
     next.store.beginPageLoad();
+
     for (const sheet of this.sheets) {
       const { index, name } = sheet;
       const size = image.sizes.get(index);
@@ -1175,15 +1249,18 @@ export class CaseDriver {
       next.sheets.push({ index, handle, name, storage: kept, live: size !== undefined });
       if (size) next.store.setSheetName(handle, sheetId(index), name);
     }
+
     next.order = [...this.order];
     next.store.setSheetOrder(next.handles(next.order));
     next.definitions = image.definitions;
     next.send_definitions();
+
     for (const { index, handle, live, storage: kept } of next.sheets) {
       if (!live) continue;
       if (kept === "paged") next.load_blanks(handle, image.sizes.get(index) ?? [0, 0]);
       next.write_saved(handle, image.cells.get(index) ?? []);
     }
+
     next.commit();
     return next;
   }
@@ -1196,6 +1273,7 @@ export class CaseDriver {
       input: null,
       style: 0,
     }));
+
     this.write_block("sparse", handle, { row: 0, col: 0, rows, cols }, cells);
   }
 

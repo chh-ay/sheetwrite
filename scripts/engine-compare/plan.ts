@@ -95,12 +95,14 @@ export async function planRun(seed: number, size: RunSize): Promise<Plan> {
     functions: { canonical: string; signature: string }[];
     signatureProfiles: Record<string, { returns: string }>;
   };
+
   const returns = new Map(
     inventory.functions.map(({ canonical, signature }) => [
       canonical,
       inventory.signatureProfiles[signature]?.returns ?? "scalar",
     ]),
   );
+
   const seeds = seedCalls(corpus.cases);
   const arrays = array_functions(seeds, returns);
   const { workbooks, refused } = await readWorkbooks(ROOT);
@@ -111,41 +113,50 @@ export async function planRun(seed: number, size: RunSize): Promise<Plan> {
   for (const recorded of conformanceCases(corpus.cases)) {
     add("conformance", recorded.id, () => recorded);
   }
+
   for (const [name, calls] of seeds) {
     for (const [index, call] of calls.slice(0, size.callsPerFunction).entries()) {
       for (const made of functionCases(name, call, `function.${name}.${index + 1}`)) {
         add("function", made.id, () => made);
       }
     }
+
     for (let index = 1; index <= size.mixedPerFunction; index++) {
       const id = `function.${name}.mixed.${index}`;
       add("function", id, (random) => mixedCase(name, calls, random, id));
     }
   }
+
   for (let index = 1; index <= size.nested; index++) {
     const id = `nested.${index}`;
     add("nested", id, (random) => nestedCase(seeds, arrays, random, id));
   }
+
   for (let index = 1; index <= size.copied; index++) {
     const id = `copied.${index}`;
     add("copied", id, (random) => copiedCase(random, id));
   }
+
   for (let index = 1; index <= size.numbers; index++) {
     const id = `numbers.${index}`;
     add("numbers", id, (random) => numberTextCase(random, id));
   }
+
   for (let index = 1; index <= size.patterns; index++) {
     const id = `patterns.${index}`;
     add("patterns", id, (random) => textPatternCase(random, id));
   }
+
   for (let index = 1; index <= size.long; index++) {
     const id = `long.${index}`;
     add("long", id, (random) => longCase(random, id));
   }
+
   for (let index = 1; index <= size.edge; index++) {
     const id = `edge.${index}`;
     add("edit", id, (random) => edgeCase(random, id));
   }
+
   for (const workbook of workbooks) {
     for (let variant = 0; variant <= size.editsPerWorkbook; variant++) {
       add("workbook", `workbook.${workbook.name}.${variant}`, () =>
@@ -153,9 +164,11 @@ export async function planRun(seed: number, size: RunSize): Promise<Plan> {
       );
     }
   }
+
   for (let index = 1; index <= size.edit; index++) {
     const id = `edit.${index}`;
     add("edit", id, (random) => editCase(seeds, random, id));
   }
+
   return { makers, functions: inventory.functions.map(({ canonical }) => canonical), refused };
 }

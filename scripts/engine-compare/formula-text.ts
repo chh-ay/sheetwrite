@@ -33,6 +33,7 @@ export function formulaTextFacts(
 ): string[] {
   const exported = module.formulasForXlsxExport(engine, formulas);
   const imported = module.formulasFromXlsx(engine, formulas, true);
+
   return [
     `dynamic arrays: ${exported.arrayIndices.join(" ")}`,
     ...formulas.flatMap((formula, index) => {
@@ -41,6 +42,7 @@ export function formulaTextFacts(
         ? `${error.from}-${error.to} ${error.incomplete ? "incomplete " : ""}${error.message}`
         : "ok";
       error?.free();
+
       return [
         `syntax: ${syntax}`,
         `tokens: ${engine.formulaTokens(formula).join(" ")}`,

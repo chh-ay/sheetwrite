@@ -90,16 +90,19 @@ export class Coverage {
       this.not_read += 1;
       return;
     }
+
     for (const node of formulaNodes(tree)) {
       if (node.name === "") continue;
       const used = this.functions.get(node.name) ?? { calls: 0, shapes: new Set() };
       used.calls += 1;
+
       for (const child of node.children) {
         const shape = argumentShape(formula, child);
         used.shapes.add(shape);
         this.shapes.set(shape, (this.shapes.get(shape) ?? 0) + 1);
         if (child.name !== "") this.pairs.add(`${node.name}(${child.name}`);
       }
+
       this.functions.set(node.name, used);
     }
   }

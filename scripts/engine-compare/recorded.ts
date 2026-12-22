@@ -35,10 +35,12 @@ function excel_result(entry: ConformanceCase, target: [number, number]): ExcelRe
   const observation = entry.observations.find(
     ({ producer, status }) => producer === "excel-desktop" && status === "reviewed",
   );
+
   const result: ConformanceResult | undefined = observation?.result;
   if (!observation || !result || result.type === "workbook" || result.type === "unsupported")
     return;
   let value: string;
+
   if (result.type === "array") {
     const first = result.value[0]?.[0];
     if (typeof first !== "number") return;
@@ -61,6 +63,7 @@ export function conformanceCases(entries: readonly ConformanceCase[]): EngineCas
       { op: "write", sheet: 0, row, col, how: "cells", cells: [[{ f: formula }]] },
       { op: "text", formulas: [formula] },
     ];
+
     if (calculation) {
       steps.splice(1, 0, {
         op: "iterate",
@@ -69,6 +72,7 @@ export function conformanceCases(entries: readonly ConformanceCase[]): EngineCas
         change: calculation.maxChange,
       });
     }
+
     const excel = calculation ? undefined : excel_result(entry, address);
     return [{ id: entry.id, family: "conformance", steps, ...(excel ? { excel } : {}) }];
   });
@@ -118,6 +122,7 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
     cols: columns.length,
     storage: "dense",
   }));
+
   if (workbook.externalLinks?.length) steps.push({ op: "links", links: workbook.externalLinks });
   for (const {
     id,
@@ -138,6 +143,7 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
       columns: columns.map((column) => column.name),
     });
   }
+
   for (const entry of workbook.namedRanges ?? []) {
     const scope = entry.scope === undefined ? null : position(entry.scope);
     const target =
@@ -146,18 +152,22 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
         : { sheet: position(entry.range.sheet), rect: rect_of(entry.range) };
     steps.push({ op: "name", name: entry.name, scope, target });
   }
+
   if (workbook.calculation) {
     const { iterate, maxIterations: max_iterations, maxChange: max_change } = workbook.calculation;
     steps.push({ op: "iterate", enabled: iterate, iterations: max_iterations, change: max_change });
   }
+
   for (const [sheet, { cells: blocks }] of sheets.entries()) {
     for (const block of blocks) {
       const grid = Array.from({ length: block.rowCount }, (): CellInput[] =>
         new Array(block.colCount).fill(null),
       );
+
       for (const { rowOffset: row, colOffset: col, value } of block.cells) {
         (grid[row] as CellInput[])[col] = input(value);
       }
+
       for (let from = 0; from < grid.length; from += WRITE_ROWS) {
         const cells = grid.slice(from, from + WRITE_ROWS);
         const row = block.startRow + from;
@@ -165,10 +175,12 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
       }
     }
   }
+
   if (workbook.dataModel) steps.push({ op: "model", model: workbook.dataModel });
   for (const [sheet, { pivots }] of sheets.entries()) {
     if (pivots?.length) steps.push({ op: "pivots", sheet, pivots: renamed(pivots) });
   }
+
   return steps;
 }
 
@@ -184,6 +196,7 @@ export async function readWorkbooks(
   await initSheetwrite();
   const workbooks: RecordedWorkbook[] = [];
   const refused: string[] = [];
+
   for (const folder of WORKBOOK_FOLDERS) {
     const files = (await readdir(join(root, folder))).filter((file) => /\.xls[xm]$/.test(file));
     for (const file of files.sort()) {
@@ -197,5 +210,6 @@ export async function readWorkbooks(
       }
     }
   }
+
   return { workbooks, refused };
 }

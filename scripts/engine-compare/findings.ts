@@ -87,6 +87,7 @@ function difference_at(step: number, before: Observation, after: Observation): S
     const [where] = labels;
     if (where === undefined) continue;
     const [left, right] = [before[aspect][where], after[aspect][where]];
+
     return {
       kind: "difference",
       what: aspect,
@@ -98,6 +99,7 @@ function difference_at(step: number, before: Observation, after: Observation): S
       after: right ?? "nothing",
     };
   }
+
   return undefined;
 }
 
@@ -129,6 +131,7 @@ function both_sides(symptoms: readonly Symptom[]): Symptom[] {
       known.sides = SIDES.filter((side) => [...known.sides, ...symptom.sides].includes(side));
     else merged.set(key, { ...symptom });
   }
+
   return [...merged.values()];
 }
 
@@ -137,6 +140,7 @@ export function failures(runs: Runs): Symptom[] {
     SIDES.flatMap((side) => {
       const { failure } = runs[side];
       if (!failure) return [];
+
       return [
         {
           kind: "failure" as const,
@@ -162,6 +166,7 @@ export function inconsistencies(runs: Runs): Symptom[] {
         if (seen.has(check)) return [];
         seen.add(check);
         const change = check === "report" ? "not reported" : change_of(expected, actual);
+
         return [
           {
             kind: "inconsistency" as const,
@@ -201,6 +206,7 @@ function case_functions(steps: readonly Step[]): string[] {
     const tree = parseFormula(formula);
     return tree ? calledFunctions(tree) : [];
   });
+
   return [...new Set(names)].sort();
 }
 
@@ -213,6 +219,7 @@ export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
     const sides = symptom.sides.join("+");
     const key = [symptomKey(symptom), sides, functions.join(","), edits.join(",")].join(" | ");
     const group = groups.get(key);
+
     if (!group) {
       groups.set(key, {
         key,
@@ -223,15 +230,19 @@ export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
         cases: [case_id],
         count: 1,
       });
+
       continue;
     }
+
     group.count += 1;
     group.cases.push(case_id);
+
     if (JSON.stringify(steps).length < JSON.stringify(group.example).length) {
       group.example = steps;
       group.symptom = symptom;
     }
   }
+
   return merge_supersets([...groups.values()]);
 }
 
@@ -242,6 +253,7 @@ export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
 function merge_supersets(groups: FindingGroup[]): FindingGroup[] {
   const size = (group: FindingGroup) => group.functions.length + group.edits.length;
   const kept: FindingGroup[] = [];
+
   for (const group of groups.sort((a, b) => size(a) - size(b))) {
     const smaller = kept.find(
       (other) =>
@@ -251,11 +263,13 @@ function merge_supersets(groups: FindingGroup[]): FindingGroup[] {
         other.functions.every((name) => group.functions.includes(name)) &&
         other.edits.every((op) => group.edits.includes(op)),
     );
+
     if (!smaller) kept.push(group);
     else {
       smaller.count += group.count;
       smaller.cases.push(...group.cases);
     }
   }
+
   return kept.sort((a, b) => b.count - a.count);
 }

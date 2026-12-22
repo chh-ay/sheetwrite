@@ -28,6 +28,7 @@ function text_at(value: unknown, path: string): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw new Error(`approved difference ${path} must be a text`);
   }
+
   return value;
 }
 
@@ -39,6 +40,7 @@ function text_at(value: unknown, path: string): string {
 export async function readApprovals(folder: string): Promise<Approval[]> {
   if (!existsSync(folder)) return [];
   const files = (await readdir(folder)).filter((file) => file.endsWith(".json")).sort();
+
   return Promise.all(
     files.map(async (file) => {
       const approval = JSON.parse(await readFile(join(folder, file), "utf8")) as Approval;
@@ -48,9 +50,11 @@ export async function readApprovals(folder: string): Promise<Approval[]> {
       text_at(excel?.result, `${file}: excel.result`);
       text_at(excel?.source, `${file}: excel.source`);
       text_at(match?.aspect, `${file}: match.aspect`);
+
       if (!match.functions?.length && match.formula === undefined) {
         throw new Error(`approved difference ${file}: match needs functions or a formula`);
       }
+
       return { ...approval, id: basename(file, ".json") };
     }),
   );

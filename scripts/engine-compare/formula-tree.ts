@@ -37,6 +37,7 @@ class Reader {
     const start = this.at;
     const operands: FormulaNode[] = [];
     if (",)}".includes(this.char)) return atom(start, start);
+
     for (;;) {
       operands.push(this.operand());
       this.skip_space();
@@ -44,6 +45,7 @@ class Reader {
       if (operator === undefined) break;
       this.at += operator.length;
     }
+
     const [only] = operands;
     if (operands.length === 1 && only) return only;
     return { kind: "chain", name: "", children: operands, start, end: this.at };
@@ -60,16 +62,19 @@ class Reader {
     if (node.start !== start) {
       node = node.kind === "atom" ? atom(start, this.at) : wrap(node, start, this.at);
     }
+
     return node;
   }
 
   private primary(): FormulaNode {
     const start = this.at;
     if (this.char === "(") return this.called(this.arguments(start, "", "group"));
+
     if (this.char === "{") {
       this.skip_until("}");
       return atom(start, this.at);
     }
+
     if (this.char === '"') {
       this.skip_quoted('"');
       return atom(start, this.at);
@@ -83,6 +88,7 @@ class Reader {
         this.at += 1;
       } else break;
     }
+
     if (this.at === start) throw new UnreadableFormula(`no operand at ${start}`);
     if (this.char !== "(") return atom(start, this.at);
     const name = this.text.slice(start, this.at).toUpperCase();
@@ -96,6 +102,7 @@ class Reader {
       const call = this.arguments(node.start, "", "call");
       node = { ...call, children: [node, ...call.children] };
     }
+
     return node;
   }
 
@@ -103,6 +110,7 @@ class Reader {
     this.at += 1;
     const children: FormulaNode[] = [];
     this.skip_space();
+
     if (this.char !== ")") {
       children.push(this.chain());
       while (this.char === ",") {
@@ -110,6 +118,7 @@ class Reader {
         children.push(this.chain());
       }
     }
+
     if (this.char !== ")") throw new UnreadableFormula(`no closing bracket at ${this.at}`);
     this.at += 1;
     return { kind, name, children, start, end: this.at };
@@ -122,6 +131,7 @@ class Reader {
   private skip_quoted(quote: string): void {
     this.at += 1;
     this.skip_until(quote);
+
     while (this.char === quote) {
       this.at += 1;
       this.skip_until(quote);
@@ -157,6 +167,7 @@ function wrap(node: FormulaNode, start: number, end: number): FormulaNode {
 export function parseFormula(formula: string): FormulaNode | undefined {
   const reader = new Reader(formula);
   reader.at = 1;
+
   try {
     const tree = reader.chain();
     return reader.at === formula.length ? tree : undefined;
@@ -259,10 +270,12 @@ export function argumentShape(formula: string, node: FormulaNode): ArgumentShape
   if (/^"[^"]*(?:""[^"]*)*"$/.test(text)) return "text";
   if (text.startsWith("{")) return "array constant";
   if (node.kind === "group") return node.children.length > 1 ? "union" : "expression";
+
   if (node.kind === "call") {
     if (node.name === "LET" || node.name === "LAMBDA") return node.name;
     return RUN_TIME_SIZED.has(node.name) ? "run-time array" : "call";
   }
+
   if (/[^"]#$/.test(text)) return "spill reference";
   const reference = reference_shape(text);
   if (reference) return reference;

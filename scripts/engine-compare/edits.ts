@@ -71,6 +71,7 @@ export class EditSequence {
       const index = sequence.sheets.length;
       sequence.sheets.push({ index, name, rows, cols, data: Math.min(rows, 20) - 1, live: true });
     }
+
     return sequence;
   }
 
@@ -79,6 +80,7 @@ export class EditSequence {
     if (random.chance(0.15)) {
       this.steps.push({ op: "limits", dense: SMALL_DENSE_LIMIT, local: 1_000_000 });
     }
+
     const count = random.between(2, 4);
     for (let index = 0; index < count; index++) this.add_sheet(random.chance(0.35));
     for (const sheet of this.sheets) if (random.chance(0.5)) this.add_table(sheet);
@@ -107,6 +109,7 @@ export class EditSequence {
       data: random.between(6, 16),
       live: true,
     };
+
     this.sheets.push(sheet);
     const { name, rows, cols, data } = sheet;
     this.steps.push({ op: "sheet", name, rows, cols, storage });
@@ -114,15 +117,18 @@ export class EditSequence {
       Array.from({ length: DATA_COLS }, (_, col): CellInput => `Field${col + 1}`),
       ...Array.from({ length: data }, (_, row) => this.data_row(row)),
     ];
+
     if (paged) {
       // Every cell is loaded, or the first pages only.
       const loaded = random.chance(0.8) ? rows : 16;
       const page = Array.from({ length: loaded }, (_, row): CellInput[] =>
         Array.from({ length: cols }, (_unused, col) => cells[row]?.[col] ?? null),
       );
+
       this.steps.push({ op: "write", sheet: index, row: 0, col: 0, how: "page", cells: page });
       return;
     }
+
     const how = random.pick<WriteMethod>(["block", "columns", "sparse"]);
     this.steps.push({ op: "write", sheet: index, row: 0, col: 0, how, cells });
   }
@@ -225,6 +231,7 @@ export class EditSequence {
       () => `SUM(${range()} ${range()})`,
       () => this.library_call(),
     ];
+
     const formula = `=${random.pick(forms)()}`;
     return random.chance(0.12) ? varied(formula, random) : formula;
   }
@@ -255,6 +262,7 @@ export class EditSequence {
     const { random } = this;
     const row = random.between(0, sheet.data + 2);
     const col = random.between(0, sheet.cols - 1);
+
     return {
       row,
       col,
@@ -339,6 +347,7 @@ export class EditSequence {
       ...(random.chance(0.3) ? { rowTotals: false } : {}),
       layout: random.pick(["compact", "outline", "tabular"] as const),
     };
+
     this.steps.push({ op: "pivots", sheet: target.index, pivots: [pivot] });
   }
 
@@ -351,6 +360,7 @@ export class EditSequence {
     const count = random.between(1, 3);
     this.steps.push({ op, axis, sheet: sheet.index, at, count });
     const change = op === "insert" ? count : -count;
+
     if (axis === "rows") {
       sheet.rows += change;
       if (at <= sheet.data) sheet.data = Math.max(2, sheet.data + change);
@@ -395,6 +405,7 @@ export class EditSequence {
       col: random.between(0, DATA_COLS - 1),
       ascending: random.chance(0.6),
     }));
+
     const cols = wide ? sheet.cols : DATA_COLS;
     this.steps.push({
       op: "sort",
@@ -415,6 +426,7 @@ export class EditSequence {
         return this.literal();
       }),
     );
+
     const how = random.pick<WriteMethod>(["cells", "block", "columns", "sparse"]);
     const style = random.chance(0.1) ? { style: random.between(1, 4) } : {};
     this.steps.push({ op: "write", sheet: sheet.index, row, col, how, cells, ...style });
@@ -434,6 +446,7 @@ export class EditSequence {
       col,
       cells: [[random.pick<CellInput>([1, "x", { f: "=1" }])]],
     });
+
     if (random.chance(0.7)) this.steps.push({ ...at, row: row + 1, col, cells: [[null]] });
   }
 
@@ -484,6 +497,7 @@ export class EditSequence {
     const { random } = this;
     const live = this.sheets.filter((sheet) => sheet.live);
     const removed = this.sheets.filter((sheet) => !sheet.live);
+
     if (removed.length > 0 && random.chance(0.7)) {
       const sheet = random.pick(removed);
       sheet.live = true;
@@ -607,6 +621,7 @@ export function edgeCase(random: Random, id: string): EngineCase {
     how: "cells",
     cells: [[input]],
   });
+
   const at = random.between(0, 6);
   return {
     id,

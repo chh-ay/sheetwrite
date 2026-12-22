@@ -136,16 +136,19 @@ class GroupSteps {
     const at = rect_of(group.at);
     let rows = at.row;
     let cols = at.col;
+
     for (const [row, col] of own.keys()) {
       rows = Math.max(rows, row);
       cols = Math.max(cols, col);
     }
+
     for (const { spill } of group.results) {
       if (spill === undefined) continue;
       const area = rect_of(spill);
       rows = Math.max(rows, area.row + area.rows);
       cols = Math.max(cols, area.col + area.cols);
     }
+
     this.add_sheet(group.sheet ?? "Sheet1", rows, cols);
     for (const [name, cells] of Object.entries(group.sheets ?? {})) {
       const places = Object.keys(cells).map(cellAddress);
@@ -155,15 +158,18 @@ class GroupSteps {
         Math.max(0, ...places.map(([, col]) => col)),
       );
     }
+
     for (const [name, refers_to] of Object.entries(group.names ?? {})) {
       this.define(name, null, refers_to);
     }
+
     for (const [[row, col], input] of own) this.write(0, row, col, input);
     for (const [name, cells] of Object.entries(group.sheets ?? {})) {
       for (const [address, input] of Object.entries(cells)) {
         this.write(this.sheet(name), ...cellAddress(address), input);
       }
     }
+
     for (const table of group.tables ?? []) this.add_table(table);
     if (group.hiddenRows) this.hide(0, group.hiddenRows);
   }
@@ -220,6 +226,7 @@ class GroupSteps {
       if (typeof header !== "string") throw new NotReproduced("a table header Excel writes itself");
       return header;
     });
+
     const totals = table.totals === true;
     if (totals && cols === 1) throw new NotReproduced("a totals row over one column");
     const total_row = row + rect.rows;
@@ -240,6 +247,7 @@ class GroupSteps {
     const found = this.steps.findLast(
       (step) => step.op === "write" && step.sheet === sheet && step.row === row && step.col === col,
     );
+
     return found?.op === "write" ? found.cells[0]?.[0] : undefined;
   }
 
@@ -252,6 +260,7 @@ class GroupSteps {
   edit(step: RecordedStep): void {
     const { op } = step;
     const text = (key: string) => String(step[key]);
+
     switch (op) {
       case "set":
         for (const [address, input] of Object.entries(
@@ -259,11 +268,13 @@ class GroupSteps {
         )) {
           const [row, col] = cellAddress(address);
           const sheet = this.sheet(step.sheet);
+
           if (input === null) {
             const cells = [[null]];
             this.steps.push({ op: "write", sheet, row, col, how: "cells", cells });
           } else this.write(sheet, row, col, input);
         }
+
         return;
       case "clear":
         this.steps.push({
@@ -273,6 +284,7 @@ class GroupSteps {
           contents: true,
           style: false,
         });
+
         return;
       case "cut": {
         const sheet = this.sheet(step.sheet);
@@ -286,6 +298,7 @@ class GroupSteps {
           toCol: col,
           shift: false,
         });
+
         return;
       }
       case "insertRows":
@@ -298,6 +311,7 @@ class GroupSteps {
           sheet: this.sheet(step.sheet),
           ...lines_of(text("range")),
         });
+
         return;
       case "renameSheet": {
         const sheet = this.sheet(text("from"));
@@ -322,6 +336,7 @@ class GroupSteps {
           op === "addSheetName" ? this.sheet(step.sheet) : null,
           text("refersTo"),
         );
+
         return;
       case "deleteName":
         this.steps.push({ op: "removeName", name: text("name"), scope: null });
@@ -332,6 +347,7 @@ class GroupSteps {
           range: text("range"),
           ...(step.sheet ? { sheet: step.sheet } : {}),
         });
+
         return;
       case "iterate":
         this.steps.push({
@@ -340,6 +356,7 @@ class GroupSteps {
           iterations: 100,
           change: 0.001,
         });
+
         return;
       case "hideRows":
         this.hide(this.sheet(step.sheet), [text("range")]);
@@ -368,6 +385,7 @@ function formula_cases(
   const height = heights[0] ?? 0;
   const { row, col } = rect_of(group.at);
   const entered: { step: Step; row: RecordedRow }[] = [];
+
   for (const [index, answer] of group.results.entries()) {
     const { spill } = answer;
     const legacy = typeof answer.formula === "object" && answer.formula.legacy !== undefined;
@@ -404,6 +422,7 @@ function formula_cases(
       });
     }
   }
+
   return Array.from({ length: Math.ceil(entered.length / FORMULAS_PER_CASE) }, (_, part) => {
     const some = entered.slice(part * FORMULAS_PER_CASE, (part + 1) * FORMULAS_PER_CASE);
     return {
@@ -425,6 +444,7 @@ function edit_case(
   const setup = [...made.steps];
   const rows: RecordedRow[] = [];
   let reason: string | undefined;
+
   for (const reading of group.after) {
     const step = group.steps[reading.step];
     try {
@@ -434,6 +454,7 @@ function edit_case(
           skip(reason ?? "a range on a sheet that is gone");
           continue;
         }
+
         const { row, col } = rect_of(range);
         rows.push({
           id: `${file}/${group.id}/${reading.step + 1}/${sheet}!${range}`,
@@ -455,6 +476,7 @@ function edit_case(
       for (const _ of reading.watched ?? []) skip(reason);
     }
   }
+
   return [{ setup, steps: made.steps.slice(setup.length), rows, independent: false }];
 }
 
@@ -463,14 +485,17 @@ export async function readRecordings(folder: string): Promise<Recordings> {
   const cases: RecordedCase[] = [];
   const skipped: Record<string, number> = {};
   const files = (await readdir(folder)).filter((name) => name.endsWith(".json")).sort();
+
   for (const name of files) {
     const { groups = [] } = (await Bun.file(join(folder, name)).json()) as {
       groups?: RecordedGroup[];
     };
+
     for (const group of groups) {
       const skip = (why: string, count = 1) => {
         skipped[why] = (skipped[why] ?? 0) + count;
       };
+
       try {
         const file = basename(name, ".json");
         cases.push(...formula_cases(file, group, skip), ...edit_case(file, group, skip));
@@ -483,5 +508,6 @@ export async function readRecordings(folder: string): Promise<Recordings> {
       }
     }
   }
+
   return { cases, skipped };
 }

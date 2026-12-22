@@ -71,6 +71,7 @@ function pattern_of(random: Random, text: string): string {
   const at = random.between(0, letters.length);
   const [head, tail] = [letters.slice(0, at).join(""), letters.slice(at).join("")];
   const escaped = text.replace(/[~*?]/g, "~$&");
+
   return random.pick([
     () => text,
     () => escaped,
@@ -99,6 +100,7 @@ function pattern_of(random: Random, text: string): string {
 function readings(quoted: string): string[] {
   const [words, numbers] = [`A2:A${LAST_ROW}`, `B2:B${LAST_ROW}`];
   const table = `A1:B${LAST_ROW}`;
+
   return [
     `=COUNTIF(${words},C2)`,
     `=COUNTIF(${words},${quoted})`,
@@ -139,10 +141,12 @@ export function textPatternCase(random: Random, id: string): EngineCase {
     { op: "sheet", name: "Words", rows: 60, cols: 8, storage: "dense" },
     { op: "write", sheet: 0, row: 0, col: 0, how: "block", cells: [["word", "n"], ...words] },
   ];
+
   const reads = Array.from({ length: PATTERNS_PER_CASE }, (): Step => {
     const plain = pattern_of(random, random.pick(texts));
     const pattern = random.chance(0.2) ? random.pick(OPERATORS) + plain : plain;
     const formulas = readings(`"${pattern.replaceAll('"', '""')}"`);
+
     return {
       op: "write",
       sheet: 0,
@@ -152,5 +156,6 @@ export function textPatternCase(random: Random, id: string): EngineCase {
       cells: [["word"], [pattern], ...formulas.map((f) => [{ f }])],
     };
   });
+
   return { id, family: "patterns", steps: [...setup, ...reads], setup: setup.length };
 }

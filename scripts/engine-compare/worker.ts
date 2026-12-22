@@ -73,6 +73,7 @@ function note_calls(holder: Record<string, unknown>, prefix: string): void {
         called.add(label);
         newly_called.push(label);
       }
+
       return original.apply(this, args);
     };
   }
@@ -95,6 +96,7 @@ function surface(): Surface {
   store.addSheet(1, 1);
   const window = reads_window(store);
   store.free();
+
   return {
     protocol: PROTOCOL,
     exports: [

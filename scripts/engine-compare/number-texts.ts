@@ -89,9 +89,11 @@ function digits(random: Random, count: number): string {
   // Halfway points and runs of nines are where a reader that rounds twice goes wrong.
   const fill = random.pick(["random", "random", "9", "0", "half"] as const);
   const lead = String(random.between(1, 9));
+
   if (fill === "random") {
     return lead + Array.from({ length: count - 1 }, () => random.between(0, 9)).join("");
   }
+
   if (fill === "half") return `${lead}${"0".repeat(Math.max(0, count - 2))}5`;
   return lead + fill.repeat(count - 1);
 }
@@ -162,13 +164,16 @@ export function numberTextCase(random: Random, id: string): EngineCase {
       : random.next() * 2 ** random.between(-1074, 1023);
     return [text, Object.is(stored, -0) ? { n: "-0" } : stored];
   });
+
   const setup: Step[] = [
     { op: "sheet", name: "Numbers", rows: 60, cols: 8, storage: "dense" },
     { op: "write", sheet: 0, row: 0, col: 0, how: "block", cells: inputs },
   ];
+
   const reads = texts.map((text, row): Step => {
     const formulas = readings(text, `A${row + 1}`);
     const cells = [...formulas, `=B${row + 1}&""`, `=TEXT(B${row + 1},"0.00E+00")`];
+
     return {
       op: "write",
       sheet: 0,
@@ -178,6 +183,7 @@ export function numberTextCase(random: Random, id: string): EngineCase {
       cells: cells.map((f) => [{ f }]),
     };
   });
+
   const formulas = texts.flatMap((text) => (/^[\d.]+[eE\d.+-]*$/.test(text) ? [`=${text}`] : []));
   return {
     id,

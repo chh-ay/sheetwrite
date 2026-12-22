@@ -28,8 +28,10 @@ function step_text(step: Step): string {
           : [`${cellName(step.row + row, step.col + col)} ${inputFact(input) || "empty"}`],
       ),
     );
+
     return `write sheet ${step.sheet} (${step.how}): ${cells.join("; ")}`;
   }
+
   const { op, ...fields } = step;
   return Object.keys(fields).length === 0 ? op : `${op} ${JSON.stringify(fields)}`;
 }
@@ -48,6 +50,7 @@ function group_text(group: FindingGroup, index: number): string {
         ? `${what} in ${sides.join(" and ")}: ${change}`
         : `${what}: ${change}`;
   const [left, right] = kind === "inconsistency" ? ["expected", "shown"] : ["before", "after"];
+
   return [
     `### ${index + 1}. ${title}`,
     "",
@@ -75,6 +78,7 @@ function section(title: string, groups: readonly FindingGroup[]): string {
 function coverage_text({ coverage }: CompareResult): string {
   const { functions } = coverage;
   const missing = Object.entries(functions).filter(([, use]) => use.shapes.length < 8);
+
   return [
     "## Coverage",
     "",

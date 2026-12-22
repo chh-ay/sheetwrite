@@ -56,6 +56,7 @@ const known: ScoreFile = options.known
 function known_scores(fingerprint: string): Map<string, RowScore> {
   const at = known.engines.indexOf(fingerprint);
   const current = new Map(rows.map((row) => [row.id, `${row.text}\n${excel_shown(row)}`]));
+
   return new Map(
     known.rows.flatMap(({ id, text, excel, scores }) => {
       const score = scores[at];
@@ -75,6 +76,7 @@ for (const build of builds) {
     Number(options.jobs),
     Number(options.timeout) * 1_000,
   );
+
   scored.push({ fingerprint, scores: new Map([...taken, ...made]) });
 }
 
@@ -83,6 +85,7 @@ function table(scores: ReadonlyMap<string, RowScore>): string[] {
   for (const { id, subject } of rows) {
     const score = scores.get(id);
     if (!score) throw new Error(`${id} was not scored`);
+
     for (const key of ["All", subject]) {
       const counts = subjects.get(key) ?? OUTCOMES.map(() => 0);
       const at = OUTCOMES.indexOf(score.outcome);
@@ -90,6 +93,7 @@ function table(scores: ReadonlyMap<string, RowScore>): string[] {
       subjects.set(key, counts);
     }
   }
+
   const worst_first = [...subjects].sort(
     ([a, left], [b, right]) =>
       Number(b === "All") - Number(a === "All") ||
@@ -97,6 +101,7 @@ function table(scores: ReadonlyMap<string, RowScore>): string[] {
         left.slice(2).reduce((sum, count) => sum + count, 0) ||
       a.localeCompare(b),
   );
+
   return [
     `| Function or edit | ${OUTCOMES.join(" | ")} |`,
     `| --- |${OUTCOMES.map(() => " ---: |").join("")}`,
@@ -114,6 +119,7 @@ function moved_rows(): Record<"worse" | "better" | "changed", Moved[]> {
   const moved = { worse: [] as Moved[], better: [] as Moved[], changed: [] as Moved[] };
   const [first, second] = scored;
   if (!first || !second) return moved;
+
   for (const row of rows) {
     const before = first.scores.get(row.id);
     const after = second.scores.get(row.id);
@@ -122,6 +128,7 @@ function moved_rows(): Record<"worse" | "better" | "changed", Moved[]> {
     else if (isWorse(before, after)) moved.better.push({ row, before, after });
     else if (before.shown !== after.shown) moved.changed.push({ row, before, after });
   }
+
   return moved;
 }
 
@@ -133,6 +140,7 @@ function shown(score: RowScore): string {
 function excel_shown(row: RecordedRow): string {
   if (row.refused) return "refused";
   const cells = row.values.flat().slice(0, EXCEL_CELLS_SHOWN);
+
   return (
     cells.map((value) => value ?? "blank").join(" ") + (row.spill ? ` spills ${row.spill}` : "")
   );

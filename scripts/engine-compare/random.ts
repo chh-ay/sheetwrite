@@ -5,9 +5,11 @@ export class Random {
   constructor(...seed: (string | number)[]) {
     // FNV-1a over the seed's text.
     let hash = 0x811c9dc5;
+
     for (const char of seed.join("\u0000")) {
       hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193);
     }
+
     this.state = hash >>> 0;
   }
 
@@ -42,6 +44,7 @@ export class Random {
       left -= weight;
       if (left < 0) return item;
     }
+
     return this.pick(choices)[1];
   }
 
@@ -53,6 +56,7 @@ export class Random {
       result[index] = result[other] as Item;
       result[other] = held;
     }
+
     return result;
   }
 }

@@ -68,6 +68,7 @@ export function seedCalls(cases: readonly ConformanceCase[]): SeedCalls {
     const cells = Array.from({ length: SEED_ROWS }, (): CellInput[] =>
       new Array(SEED_COLS).fill(null),
     );
+
     let fits = true;
     for (const { cell, value } of inputs) {
       const [row, col] = cellAddress(cell);
@@ -75,14 +76,17 @@ export function seedCalls(cases: readonly ConformanceCase[]): SeedCalls {
       if (cells_row && col < SEED_COLS) cells_row[col] = value;
       else fits = false;
     }
+
     if (!fits) continue;
     const seed = {
       call: formula.slice(call.start, call.end),
       args: call.children.map(({ start, end }) => formula.slice(start, end).trim()),
       cells,
     };
+
     seeds.set(subject.name, [...(seeds.get(subject.name) ?? []), seed]);
   }
+
   return seeds;
 }
 
@@ -203,11 +207,13 @@ export function functionCases(name: string, seed: Seed, id: string): EngineCase[
   for (let kept = 0; kept < args.length; kept++) formulas.add(call(args.slice(0, kept)));
   formulas.add(call([...args, "1"]));
   formulas.add(call([...args, ""]));
+
   for (let index = 0; index < Math.min(args.length, ARGUMENTS_VARIED); index++) {
     for (const form of ARGUMENT_FORMS) {
       formulas.add(call(args.with(index, form(args[index] ?? ""))));
     }
   }
+
   const list = [...formulas];
   return Array.from({ length: Math.ceil(list.length / FORMULAS_PER_CASE) }, (_, part) =>
     formula_case(
@@ -232,8 +238,10 @@ export function mixedCase(
       const given = qualified(arg, "S0");
       return random.chance(0.4) ? random.pick(ARGUMENT_FORMS)(given) : given;
     });
+
     return `=${name}(${args.join(",")})`;
   });
+
   return formula_case(id, "function", [seed], [...new Set(formulas)]);
 }
 
@@ -258,16 +266,19 @@ export function nestedCase(
         if (depth < NESTING_LIMIT && (index === nested || random.chance(0.15))) {
           return build(random.chance(0.75) ? random.pick(arrays) : random.pick(names), depth + 1);
         }
+
         return random.chance(0.1) ? random.pick(ARGUMENT_FORMS)(arg) : arg;
       })
       .join(",")})`;
   };
+
   const formulas: string[] = [];
   // A few seeds serve all formulas of the case, so it keeps few sheets.
   for (let tries = 0; tries < 12 && used.length < 24; tries++) {
     const array = random.chance(0.6);
     formulas.push(`=${build(array ? random.pick(arrays) : random.pick(names), 1)}`);
   }
+
   return formula_case(id, "nested", used, formulas);
 }
 
@@ -313,6 +324,7 @@ export function longCase(random: Random, id: string): EngineCase {
     `=LEN("${"x".repeat(width)}")`,
     `={${repeated(width, ",", String)}}`,
   ];
+
   return formula_case(id, "long", [], formulas);
 }
 
@@ -328,6 +340,7 @@ export function varied(formula: string, random: Random): string {
   const args = [...formulaNodes(tree)].flatMap(({ kind, children }) =>
     kind === "call" ? children : [],
   );
+
   if (args.length === 0) return formula;
   const { start, end } = random.pick(args);
   return splice(formula, start, end, random.pick(ARGUMENT_FORMS)(formula.slice(start, end)));

@@ -96,6 +96,7 @@ export class CaseRunner {
     inconsistencies: this.inconsistencies,
     called: [],
   };
+
   private readonly repeatable: boolean;
   private current = EMPTY;
   private step = 0;
@@ -119,12 +120,14 @@ export class CaseRunner {
         this.step = index;
         this.apply(step);
       }
+
       this.step = this.steps.length;
       this.check_end_state();
       this.driver.free();
     } catch (error) {
       this.run.failure = failure_of(error, this.step);
     }
+
     return this.run;
   }
 
@@ -179,6 +182,7 @@ export class CaseRunner {
     if (this.inconsistencies.some((found) => found.check === check && found.step !== this.step)) {
       return;
     }
+
     for (const label of differingLabels(expected, actual).slice(0, SHOWN_PER_CHECK)) {
       this.inconsistencies.push({
         step: this.step,
@@ -204,6 +208,7 @@ export class CaseRunner {
         expected: `reported: ${before.values[label] ?? "nothing"} became ${this.current.values[label] ?? "nothing"}`,
         actual: "not reported",
       });
+
       return;
     }
   }
@@ -238,11 +243,13 @@ export class CaseRunner {
     const settled = this.is_settled();
     if (settled && this.checks("storage")) this.check_rebuilt("storage");
     const shown = this.current;
+
     if (this.repeatable && this.checks("transfer")) {
       this.driver.apply({ op: "transfer" });
       this.current = this.driver.observe();
       this.compare("transfer", shown, [...RESTORED, "circular"]);
     }
+
     if (settled && this.checks("recalculate")) {
       // Turning iteration on and off calculates every formula of the workbook.
       for (const enabled of [true, false]) {
@@ -253,6 +260,7 @@ export class CaseRunner {
           change: ITERATION_CHANGE,
         });
       }
+
       this.current = this.driver.observe();
       this.compare("recalculate", shown, CALCULATED);
     }
@@ -284,6 +292,7 @@ export class CaseRunner {
     const rebuilt = this.driver.rebuilt(check === "storage" ? other : undefined);
     const shown = rebuilt.observe();
     rebuilt.free();
+
     for (const aspect of CALCULATED) {
       this.compare_facts(check, shown[aspect], this.current[aspect]);
     }
@@ -299,16 +308,19 @@ export class CaseRunner {
       const batched: Facts = {};
       readCells(store, sheet, cells, batched);
       const single: Facts = {};
+
       for (const [index, [row, col]] of cells.entries()) {
         const cell = store.getCell(sheet.handle, row, col);
         const fact = cellFact(cell.kind, cell.num, cell.string);
         cell.free();
         if (fact !== undefined) single[labels[index] ?? ""] = fact;
       }
+
       this.compare_facts("reads", batched, single);
       const window = Object.fromEntries(
         labels.map((label) => [label, this.current.values[label] ?? ""]),
       );
+
       this.compare_facts("reads", errors_as_text(window), errors_as_text(batched));
     }
   }
@@ -333,19 +345,23 @@ export function readAreas(
   const readings: AreaReading[] = [];
   const run: CaseRun = { hashes: [], details: {}, inconsistencies: [], called: [], readings };
   let current = 0;
+
   try {
     const driver = new CaseDriver(module, engine, true);
     for (const [index, step] of steps.entries()) {
       current = index;
       driver.apply(step);
+
       while (areas[readings.length]?.step === index) {
         readings.push(driver.readArea(areas[readings.length] as ReadArea));
       }
     }
+
     driver.free();
   } catch (error) {
     run.failure = failure_of(error, current);
   }
+
   return run;
 }
 

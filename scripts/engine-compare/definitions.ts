@@ -101,6 +101,7 @@ export class Definitions {
     const remap = delta > 0 ? insertRemap(at, delta) : deleteRemap(at, -delta);
     const core_axis = axis === "rows" ? "row" : "column";
     const id = sheetId(sheet);
+
     for (const [key, entry] of this.range_names()) {
       if (entry.target.range.sheet !== id) continue;
       const range = rebaseRangeSpan(entry.target.range, core_axis, remap);
@@ -110,19 +111,23 @@ export class Definitions {
 
     const sent: string[] = [];
     const gone: string[] = [];
+
     for (const table of [...this.tables.values()]) {
       if (table.range.sheet !== id) continue;
       const range = rebaseRangeSpan(table.range, core_axis, remap);
+
       if (!range) {
         this.tables.delete(table.id);
         gone.push(table.id);
         continue;
       }
+
       const columns =
         axis === "cols" ? this.shifted_columns(table, remap, at, delta) : table.columns;
       this.tables.set(table.id, { ...table, range, columns });
       sent.push(table.id);
     }
+
     return { sent, gone };
   }
 
@@ -138,9 +143,11 @@ export class Definitions {
     const offset = at - start.col;
     const taken = new Set(table.columns);
     const added: string[] = [];
+
     for (let number = 1; added.length < delta; number++) {
       if (!taken.has(`Column${number}`)) added.push(`Column${number}`);
     }
+
     return [...table.columns.slice(0, offset), ...added, ...table.columns.slice(offset)];
   }
 
@@ -152,10 +159,12 @@ export class Definitions {
     const next = this.clone();
     const edit = { sheet: sheetId(sheet), from, count, to };
     const core_axis = axis === "rows" ? "row" : "column";
+
     for (const [key, entry] of next.range_names()) {
       const range = rebaseMovedRange(entry.target.range, core_axis, edit);
       next.names.set(key, { ...entry, target: { range } });
     }
+
     for (const table of next.tables.values()) {
       const { range } = table;
       if (range.sheet !== edit.sheet) continue;
@@ -168,6 +177,7 @@ export class Definitions {
       if (!whole && !apart) return null;
       next.tables.set(table.id, { ...table, range: rebaseMovedRange(range, core_axis, edit) });
     }
+
     return next;
   }
 
@@ -176,6 +186,7 @@ export class Definitions {
     for (const { range } of this.tables.values()) {
       if (rangesIntersect(range, from) || rangesIntersect(range, to)) return null;
     }
+
     const next = this.clone();
     for (const [key, entry] of next.range_names()) {
       const { range } = entry.target;
@@ -194,6 +205,7 @@ export class Definitions {
         });
       } else if (rangesIntersect(range, from) || rangesIntersect(range, to)) return null;
     }
+
     return next;
   }
 
@@ -206,6 +218,7 @@ export class Definitions {
         start: { row: range.start.row + (header ? 1 : 0), col: range.start.col },
         end: { row: range.end.row - (totals ? 1 : 0), col: range.end.col },
       };
+
       return !inside(rect, body);
     });
   }
@@ -218,9 +231,11 @@ export class Definitions {
         this.names.delete(key);
       }
     }
+
     for (const table of [...this.tables.values()]) {
       if (table.range.sheet === id) this.tables.delete(table.id);
     }
+
     this.pivots.delete(sheet);
   }
 }

@@ -45,6 +45,7 @@ function binary_distance(left: number, right: number): number {
     const bits = new BigInt64Array(Float64Array.of(value).buffer)[0] ?? 0n;
     return bits < 0n ? -(bits & 0x7fff_ffff_ffff_ffffn) : bits;
   };
+
   const between = place(left) - place(right);
   return Number(between < 0n ? -between : between);
 }
@@ -60,10 +61,12 @@ function score_cell(excel: string | null, shown: string | null): Omit<RowScore, 
   const different = { outcome: "different" as const, distance: 0 };
   if (excel === null || shown === null) return different;
   const [left, right] = [Number(excel), Number(shown)];
+
   if (Number.isFinite(left) && Number.isFinite(right)) {
     if (!is_rounding(left, right)) return different;
     return { outcome: "rounding", distance: binary_distance(left, right) };
   }
+
   if (!excel.startsWith('"') || !shown.startsWith('"')) return different;
   const expected = excel.match(DECIMAL_NUMBER) ?? [];
   const actual = shown.match(DECIMAL_NUMBER) ?? [];
@@ -71,6 +74,7 @@ function score_cell(excel: string | null, shown: string | null): Omit<RowScore, 
   if (!same_text || expected.length === 0) return different;
   const pairs = expected.map((text, index) => [Number(text), Number(actual[index])] as const);
   if (!pairs.every(([a, b]) => is_rounding(a, b))) return different;
+
   return {
     outcome: "rounding",
     distance: Math.max(...pairs.map(([a, b]) => binary_distance(a, b))),
@@ -103,9 +107,11 @@ function score_row(row: RecordedRow, reading: AreaReading): RowScore {
       ? { outcome: "accepted, refused by Excel", distance: 0, shown }
       : { outcome: "different", distance: 0, shown: "refused", cause: "refused" };
   }
+
   let worst: RowScore = { outcome: "identical", distance: 0, shown: "" };
   let cause: Cause | undefined;
   const cells: string[] = [];
+
   for (const [down, line] of row.values.entries()) {
     for (const [right, excel] of line.entries()) {
       const label = `${row.sheet}!${cellName(row.row + down, row.col + right)}`;
@@ -117,12 +123,14 @@ function score_row(row: RecordedRow, reading: AreaReading): RowScore {
       if (score.outcome === "different" && both_show) cause ??= cause_of(excel, shown);
     }
   }
+
   if (row.comparesSpill && spill_of(reading.spill) !== spill_of(row.spill)) {
     worst = { ...worst, outcome: "different" };
     // One error in place of an array is an error, not another shape.
     if (cause === undefined || cause === "wrong value") cause = "shape";
     cells.push(`spills ${reading.spill ?? "nowhere"}`);
   }
+
   if (worst.outcome === "identical") return worst;
   if (worst.outcome === "different") worst.cause = cause ?? "wrong value";
   return { ...worst, shown: cells.join(" ") };
@@ -143,14 +151,18 @@ async function score_rows(
     sheet,
     rect: { row, col, rows: values.length, cols: values[0]?.length ?? 1 },
   }));
+
   const request = { steps: [...setup, ...own], details: [], checks: [], window: true, areas };
   const { readings = [], failure } = await engine.run(request, timeout_ms);
+
   for (const [index, reading] of readings.entries()) {
     const row = rows[index];
     if (row) scores.set(row.id, score_row(row, reading));
   }
+
   if (!failure) return;
   const left = rows.slice(readings.length);
+
   if (failure.step < 0 && independent && left.length > 1) {
     // The process ended without saying where, so the halves tell.
     const middle = Math.ceil(left.length / 2);
@@ -158,16 +170,20 @@ async function score_rows(
     await score_rows(engine, recorded, left.slice(middle), scores);
     return;
   }
+
   if (failure.kind === "hang" && timeout_ms === undefined) {
     // On a busy machine a slow formula passes the limit in one build and not in the other.
     await score_rows(engine, recorded, left, scores, PATIENT_TIMEOUT_MS);
     return;
   }
+
   const failed = independent ? 1 : left.length;
   const outcome: Outcome = failure.kind === "hang" ? "hang" : "crash";
+
   for (const { id } of left.slice(0, failed)) {
     scores.set(id, { outcome, distance: 0, shown: failure.message });
   }
+
   if (left.length > failed) await score_rows(engine, recorded, left.slice(failed), scores);
 }
 
@@ -186,8 +202,10 @@ export async function scoreBuild(
       for (let made = cases[next++]; made; made = cases[next++]) {
         await score_rows(engine, made, made.rows, scores);
       }
+
       engine.stop();
     }),
   );
+
   return scores;
 }

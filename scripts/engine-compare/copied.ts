@@ -94,9 +94,11 @@ class CopiedFormulas {
         storage: random.chance(0.3) ? "paged" : "dense",
       });
     }
+
     for (const sheet of [0, 1, 2]) {
       this.steps.push({ op: "write", sheet, row: 0, col: 0, how: "page", cells: this.values() });
     }
+
     this.steps.push({
       op: "table",
       id: "t1",
@@ -107,9 +109,11 @@ class CopiedFormulas {
       totals: false,
       columns: FIELDS,
     });
+
     for (const [name, formula] of Object.entries(RELATIVE_NAMES)) {
       this.steps.push({ op: "name", name, scope: null, target: { formula } });
     }
+
     for (let fills = random.between(2, 4); fills > 0; fills--) this.fill();
     this.set_rules();
   }
@@ -154,6 +158,7 @@ class CopiedFormulas {
         [3, () => this.steps.push({ op: "redo" })],
       ])();
     }
+
     this.steps.push({ op: "text", formulas: this.formulas });
   }
 
@@ -179,9 +184,11 @@ class CopiedFormulas {
   private cell(): string {
     const { random } = this;
     const prefix = random.pick(PREFIXES);
+
     if (random.chance(0.04)) {
       return prefix + this.corner(LAST_ROW - random.between(1, 6), LAST_COL - random.between(1, 4));
     }
+
     return prefix + this.corner(random.between(0, DATA_ROWS), random.between(0, DATA_COLS - 1));
   }
 
@@ -244,12 +251,14 @@ class CopiedFormulas {
         rows,
         cols: random.between(2, 6),
       };
+
       const kind = random.weighted([
         [8, CONDITIONAL_FORMULA],
         [1, CONDITIONAL_GREATER_THAN],
         [1, CONDITIONAL_DUPLICATES],
       ] as const);
       const rule_formula = random.chance(0.5) ? `${this.formula()}>1` : this.formula();
+
       return {
         kind,
         number: random.between(0, 6),
@@ -260,6 +269,7 @@ class CopiedFormulas {
           : [area],
       };
     });
+
     this.steps.push({ op: "rules", sheet: random.between(0, 2), rules });
   }
 

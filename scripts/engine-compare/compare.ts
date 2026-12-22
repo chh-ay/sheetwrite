@@ -103,10 +103,12 @@ class BuildPair {
   async run(steps: Step[], wishes: RunWishes = {}): Promise<Runs> {
     const { details = [], checks = ALL_CHECKS, only, timeoutMs: timeout_ms } = wishes;
     const request = { steps, details, checks, window: this.window };
+
     if (only) {
       const run = await this.builds[only].run(request, timeout_ms);
       return { before: run, after: run };
     }
+
     const [before, after] = await Promise.all([
       this.builds.before.run(request, timeout_ms),
       this.builds.after.run(request, timeout_ms),
@@ -131,6 +133,7 @@ class Comparison {
     agree: { before: 0, after: 0 },
     changed: [],
   };
+
   private steps = 0;
 
   constructor(
@@ -144,11 +147,13 @@ class Comparison {
     const started = await Promise.all(this.pairs.map((pair) => pair.start()));
     const [surfaces] = started;
     if (!surfaces) throw new Error("a comparison needs at least one job");
+
     try {
       const { makers } = this.plan;
       const found = await this.each("cases", makers, (pair, maker) =>
         this.scan(pair, maker.make()),
       );
+
       const { groups, not_examined } = await this.examine(found.flat());
       return {
         engines: this.settings.engines,
@@ -189,6 +194,7 @@ class Comparison {
         }
       }),
     );
+
     return results;
   }
 
@@ -212,6 +218,7 @@ class Comparison {
       history: steps.slice(0, symptom.step < 0 ? steps.length : symptom.step + 1),
       symptom,
     }));
+
     return [...findings, ...(await this.scan_after_failure(pair, made, runs))];
   }
 
@@ -242,11 +249,13 @@ class Comparison {
       parts = [lone.slice(0, middle), lone.slice(middle)];
     } else return [];
     const findings: Finding[] = [];
+
     for (const part of parts) {
       if (part.length === 0) continue;
       const rest = { ...made, steps: [...steps.slice(0, setup), ...part] };
       findings.push(...(await this.scan(pair, rest)));
     }
+
     return findings;
   }
 
@@ -278,10 +287,12 @@ class Comparison {
   ): Promise<{ groups: FindingGroup[]; not_examined: Record<string, number> }> {
     const { examined, approvals } = this.settings;
     const waiting = new Map<string, Finding[]>();
+
     for (const finding of findings) {
       const key = coarse_key(finding);
       waiting.set(key, [...(waiting.get(key) ?? []), finding]);
     }
+
     const small = new Map<string, Finding[]>();
     for (let batch = [...waiting]; batch.length > 0;) {
       const items = batch.flatMap(([key, list]) =>
@@ -289,12 +300,15 @@ class Comparison {
           .splice(0, small.has(key) ? list.length : examined)
           .map((finding) => ({ key, finding })),
       );
+
       const shrunk = await this.each("findings", items, (pair, { finding }) =>
         this.shrink(pair, finding),
       );
+
       for (const [index, { key }] of items.entries()) {
         small.set(key, [...(small.get(key) ?? []), shrunk[index] as Finding]);
       }
+
       batch = batch.filter(
         ([key, list]) =>
           list.length > 0 &&
@@ -307,9 +321,11 @@ class Comparison {
       const approval = approvalFor(group, approvals);
       if (approval) group.approval = approval.id;
     }
+
     const not_examined = Object.fromEntries(
       [...waiting].filter(([, list]) => list.length > 0).map(([key, list]) => [key, list.length]),
     );
+
     return { groups, not_examined };
   }
 
@@ -321,21 +337,25 @@ class Comparison {
       ...(kind === "difference" ? {} : { only: sides.at(-1) }),
       ...(what === "hang" ? { timeoutMs: HANG_SHRINK_TIMEOUT_MS } : {}),
     };
+
     const shown = async (steps: Step[], more: RunWishes = {}): Promise<Symptom | undefined> => {
       const details = kind === "difference" ? steps.map((_, step) => step) : [];
       const runs = await pair.run(steps, { ...wishes, details, ...more });
+
       return [
         ...differences(runs, differingSteps(runs)),
         ...failures(runs),
         ...inconsistencies(runs),
       ].find((candidate) => symptomKey(candidate) === wanted);
     };
+
     for (const steps of [finding.steps, finding.history]) {
       if (!(await shown(steps))) continue;
       const small = await shrinkCase(steps, async (smaller) => Boolean(await shown(smaller)));
       const symptom = (await shown(small, { only: undefined })) ?? finding.symptom;
       return { ...finding, steps: small, symptom };
     }
+
     const change = `${finding.symptom.change}, not every time`;
     return { ...finding, symptom: { ...finding.symptom, change } };
   }
