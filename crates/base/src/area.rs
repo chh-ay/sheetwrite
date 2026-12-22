@@ -206,13 +206,13 @@ impl Area {
     /// Up to four areas that together hold the cells outside `hole`.
     #[must_use]
     pub fn without(self, hole: Self) -> Vec<Self> {
-        let Some(hole) = self.intersection(hole) else {
+        let Some(removed) = self.intersection(hole) else {
             return vec![self];
         };
         let mut pieces = Vec::new();
         let mut middle = self;
         for axis in [Axis::Row, Axis::Column] {
-            let (span, inner) = (middle.span(axis), hole.span(axis));
+            let (span, inner) = (middle.span(axis), removed.span(axis));
             let around = [span.before(inner.first), span.from(inner.last + 1)];
             pieces.extend(
                 around
