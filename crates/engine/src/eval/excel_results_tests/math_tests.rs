@@ -4,7 +4,6 @@ use super::*;
 
 /// The examples of the rounding, factorial, combinatorics, sum-of-squares
 /// and series functions, and results beyond the double range.
-#[cfg(feature = "analysis")]
 #[test]
 fn analysis_math_functions() {
     assert_results(&[

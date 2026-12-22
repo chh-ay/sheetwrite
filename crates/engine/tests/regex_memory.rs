@@ -2,7 +2,6 @@
 //! Count only the engine's test thread: libtest allocates on its runner thread
 //! concurrently, even when this binary has only one test. The exact live-byte
 //! comparison must not include that unrelated work.
-#![cfg(feature = "analysis")]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

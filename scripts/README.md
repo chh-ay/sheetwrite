@@ -22,14 +22,14 @@ Two kinds of change need one more command:
 | If you changed | Also run |
 |---|---|
 | Anything rendered in a browser | `bun run test:browser` (first time: `bun run browser:install`) |
-| Rust under `crates/engine` | `cargo test` and `cargo test --features analysis`, from `crates/engine` |
+| Rust under `crates/engine` | `cargo test`, from `crates/engine` |
 
 ## What `verify:ci` covers, and what it does not
 
 It is composed as `VERIFY_CI_NODES` in `scripts/workspace-tooling.ts` and runs, in
 order:
 
-1. Tooling contract tests, JavaScript dependency audit, `cargo test` for the default and `analysis` features, `cargo audit`
+1. Tooling contract tests, JavaScript dependency audit, `cargo test`, `cargo audit`
 2. Package builds. The four release cargo builds (`build:rust`) run at once first, so their
    single-threaded link-time optimization overlaps; each package build then reuses its output
 3. Clean-export check, typechecks, lint, unit tests, example builds, Node ESM resolution
@@ -44,9 +44,8 @@ timing comparisons run deliberately through the local protocol in
 evidence, not a guarantee.
 
 CI starts preflight, the canonical artifact build and the Rust tests
-independently. The Rust job runs the default-feature engine tests, then the
-analysis, history and queries tests once, under coverage. After the artifact
-build, separate jobs run the package suites under coverage
+independently. The Rust job runs the engine, history and queries tests once,
+under coverage. After the artifact build, separate jobs run the package suites under coverage
 (`test:coverage:ts`), the other unit suites (`test:unit:uncovered`), the type,
 public API and generated-docs checks, and the benchmark smoke, so each unit
 suite runs once. Package consumers still verify the same canonical tarballs. Rust build caches are
@@ -63,7 +62,7 @@ the examples load the XLSX backend only through lazy imports
 
 When it fails, it prints `::workspace-node::<id>` before each step. Node ids are
 not always script names — `audit:javascript` is `bun scripts/dependency-audit.ts`,
-`test:rust` is `cargo test` in `crates/engine`, and `test:rust:analysis` adds `--features analysis`. To map an id to the exact command:
+`test:rust` is `cargo test` in `crates/engine`. To map an id to the exact command:
 
 ```sh
 bun scripts/workspace-tooling.ts verify-ci --dry-run

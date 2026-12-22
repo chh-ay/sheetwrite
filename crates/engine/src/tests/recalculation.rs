@@ -229,7 +229,6 @@ mod volatile_recalculation {
         }
     }
 
-    #[cfg(feature = "analysis")]
     #[test]
     fn randarray_redraws_its_spill_at_every_edit_inside_its_bounds() {
         const DRAWS: usize = 100;
