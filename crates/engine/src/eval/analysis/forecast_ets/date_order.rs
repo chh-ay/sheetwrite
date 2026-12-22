@@ -1,27 +1,18 @@
-//! The order Excel reads a timeline's points in. Points already in date
-//! order are read as they stand. Any others go through a quicksort that is
-//! not stable, and where it leaves the points of one date decides the last
-//! digits of their sum. The steps here give the order recorded from Excel
-//! for shuffled timelines of 6 to 40 points.
+//! Sorts a timeline as Excel does. Excel's sort is not stable, and where it
+//! leaves the points of one date decides the last digits of their sum.
 
 use super::super::sorted_positions;
 use super::series::Point;
 use crate::convert::{div_floor, usize_from_u32};
 
-/// A part of at most this many points is sorted by selection.
 const SELECTION_COUNT_MAX: usize = 8;
-/// How often, per halving of the timeline, a point may be visited before the
-/// parts still unsorted take a stable sort. Shuffled, reversed and nearly
-/// sorted timelines of 20 to 200,000 points stay below 1.3. Some orders make
-/// the visits grow with the square of the count, which would stop the grid on
-/// a long timeline.
+/// Bounds the orders that would take quadratic time. Shuffled, reversed and
+/// nearly sorted timelines of 20 to 200,000 points stay below 1.3.
 const VISITS_PER_HALVING: usize = 8;
 
-/// Where a part splits: the points before `below` are earlier than its
-/// pivot, those from `above` on are later, and those between share its date.
 struct Split {
-    below: usize,
-    above: usize,
+    earlier_end: usize,
+    later_start: usize,
 }
 
 pub(super) fn sort_by_date(points: &mut [Point]) {
@@ -37,18 +28,17 @@ pub(super) fn sort_by_date(points: &mut [Point]) {
         } else if let Some(left) = visits_left.checked_sub(part.len()) {
             visits_left = left;
             let split = partition(part);
-            let (rest, above) = part.split_at_mut(split.above);
-            let (below, _on_pivot_date) = rest.split_at_mut(split.below);
-            unsorted.push(below);
-            unsorted.push(above);
+            let (rest, later) = part.split_at_mut(split.later_start);
+            let (earlier, _on_pivot_date) = rest.split_at_mut(split.earlier_end);
+            unsorted.push(earlier);
+            unsorted.push(later);
         } else {
             sort_stably(part);
         }
     }
 }
 
-/// Moves the latest point, the first of those on its date, to the end, then
-/// does the same for the points before it.
+/// Of several points on the latest date, the first one moves to the end.
 fn sort_by_selection(points: &mut [Point]) {
     for end in (1..points.len()).rev() {
         let latest = points
@@ -67,14 +57,13 @@ fn sort_by_selection(points: &mut [Point]) {
     }
 }
 
-/// Splits `points` around the median date of its first, middle and last
-/// point. From both ends inward, a later point on the left changes places
-/// with a point on the right that is not later.
+/// Points on the pivot's date change sides only from the right, which decides
+/// the order they end up in.
 fn partition(points: &mut [Point]) -> Split {
     let count = points.len();
     let middle = div_floor(count, 2);
     let last = count - 1;
-    let pivot = median_to_middle(points, middle, last);
+    let pivot = median_date_to_middle(points, middle, last);
     let mut left = 0;
     let mut right = last;
     loop {
@@ -94,17 +83,18 @@ fn partition(points: &mut [Point]) -> Split {
         }
         points.swap(left, right);
     }
-    let below = points
+    let earlier_end = points
         .iter()
         .take(right + 1)
         .rposition(|point| point.time < pivot)
         .map_or(0, |index| index + 1);
-    Split { below, above: left }
+    Split {
+        earlier_end,
+        later_start: left,
+    }
 }
 
-/// Puts the first, middle and last point in date order and returns the
-/// middle one's date.
-fn median_to_middle(points: &mut [Point], middle: usize, last: usize) -> f64 {
+fn median_date_to_middle(points: &mut [Point], middle: usize, last: usize) -> f64 {
     for (left, right) in [(0, middle), (0, last), (middle, last)] {
         if points[left].time > points[right].time {
             points.swap(left, right);

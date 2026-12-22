@@ -68,16 +68,14 @@ pub(super) struct Series {
     months: Option<i64>,
 }
 
-/// A timeline value and the value beside it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Point {
     pub(super) time: f64,
-    /// The value, or NaN for a text or logical value COUNTA counts.
+    /// NaN for a text or logical value COUNTA counts.
     value: f64,
 }
 
 impl Series {
-    /// Reads `values` against `timeline`, which must be the same size.
     pub(super) fn read(
         values: &[FuncValue],
         timeline: &[FuncValue],
@@ -189,8 +187,6 @@ fn steps_as_number(steps: i64) -> FormulaResult<f64> {
     Ok(f64::from(narrow))
 }
 
-/// The pairs whose timeline value is a number and whose value is a number,
-/// or for COUNTA any value but a blank. The first error in either stops.
 fn kept_points(
     values: &[FuncValue],
     timeline: &[FuncValue],
@@ -218,11 +214,9 @@ fn kept_points(
     Ok(points)
 }
 
-/// Each date once, with the aggregate of its values; `points` is in date
-/// order.
-fn aggregate_dates(points: &[Point], aggregation: Aggregation) -> Vec<Point> {
+fn aggregate_dates(points_by_date: &[Point], aggregation: Aggregation) -> Vec<Point> {
     let mut group = Vec::new();
-    points
+    points_by_date
         .chunk_by(|earlier, later| earlier.time == later.time)
         .filter_map(|date| {
             group.clear();
@@ -235,7 +229,6 @@ fn aggregate_dates(points: &[Point], aggregation: Aggregation) -> Vec<Point> {
         .collect()
 }
 
-/// The aggregate of one date's values, in the order they are read.
 fn aggregate(group: &mut [f64], aggregation: Aggregation) -> f64 {
     let count = f64_from_usize(group.len());
     match aggregation {
@@ -258,8 +251,7 @@ fn aggregate(group: &mut [f64], aggregation: Aggregation) -> f64 {
     }
 }
 
-/// The sum of one date's values. Excel adds them from the last one read to
-/// the first, which decides the last digits.
+/// Excel adds from the last value to the first.
 fn total(values: &[f64]) -> f64 {
     values.iter().rfold(0.0, |sum, value| sum + value)
 }
@@ -355,9 +347,7 @@ fn step_positions(times: &[f64], first: f64, step: f64) -> FormulaResult<Vec<usi
     Ok(positions)
 }
 
-/// The values on a grid of steps, missing steps filled; `#NUM!` when more
-/// than 30% of the steps have no point. `unit` is the timeline length of a
-/// step, which interpolation works in.
+/// `unit` is the timeline length of a step.
 fn filled_grid(
     positions: &[usize],
     dates: &[Point],
