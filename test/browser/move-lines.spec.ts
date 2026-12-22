@@ -89,7 +89,8 @@ test.describe("on a phone", () => {
   test("a selected row shows no dots, and Move Down moves it", async ({ page }) => {
     await open(page);
     const before = await dates(page);
-    const number = await row_number(page, 1);
+    // The freeze bar's touch target covers the first two rows' numbers.
+    const number = await row_number(page, 4);
     await page.touchscreen.tap(number.x, number.y);
     await expect
       .poll(() => page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.getSelection()?.kind))
@@ -97,6 +98,11 @@ test.describe("on a phone", () => {
     await expect(page.locator(".sheetwrite-move-grip")).toBeHidden();
 
     await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.moveRowDown());
-    expect(await dates(page)).toEqual([before[0], before[2], before[1], ...before.slice(3)]);
+    expect(await dates(page)).toEqual([
+      ...before.slice(0, 4),
+      before[5],
+      before[4],
+      ...before.slice(6),
+    ]);
   });
 });
