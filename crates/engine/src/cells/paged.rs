@@ -1823,9 +1823,13 @@ impl PagedStorage {
         coordinates
     }
 
+    /// In no order.
+    pub(super) fn unsaved_places(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.live_slots().map(|slot| self.slot_cell(slot))
+    }
+
     pub(super) fn dirty_coordinates(&self) -> Vec<f64> {
-        let mut keys: Vec<(usize, usize)> =
-            self.live_slots().map(|slot| self.slot_cell(slot)).collect();
+        let mut keys: Vec<(usize, usize)> = self.unsaved_places().collect();
         keys.sort_unstable();
 
         let mut coordinates = Vec::with_capacity(keys.len().saturating_mul(2));

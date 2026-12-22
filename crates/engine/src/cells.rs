@@ -1,5 +1,6 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
+use crate::convert::u32_from_usize;
 use crate::derived::{decode_cell, encode_cell};
 use crate::graph::DirtyRect;
 use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
@@ -916,6 +917,14 @@ impl CellStorage {
     pub(crate) fn unsaved_cells_max(&self) -> Option<usize> {
         let paged = self.paged.as_ref()?;
         (!paged.local).then_some(paged.max_dirty_cells)
+    }
+
+    /// The cells that a data source hasn't saved yet, in no order.
+    pub(crate) fn unsaved_places(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let paged = self.paged.iter();
+        paged
+            .flat_map(|own| own.unsaved_places())
+            .map(|(row, column)| (u32_from_usize(row), u32_from_usize(column)))
     }
 
     pub(crate) fn dirty_coordinates(&self) -> Vec<f64> {

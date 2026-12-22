@@ -77,6 +77,7 @@ pub(crate) mod pivot_output;
 #[cfg(test)]
 mod pivot_tests;
 pub(crate) mod pivots;
+pub(crate) mod planned_unsaved_cells;
 mod precedents;
 #[cfg(test)]
 mod precedents_tests;
