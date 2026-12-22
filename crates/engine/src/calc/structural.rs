@@ -24,12 +24,103 @@ impl Axis {
     }
 }
 
-/// What a row or column edit did to one reference.
-#[derive(PartialEq)]
-enum Moved {
-    Unchanged,
-    Changed,
-    Deleted,
+/// An edit that inserts, removes or moves cells, as one reference sees it.
+pub(crate) trait StructuralEdit {
+    /// Follows the edit in the reference `node`. Returns whether it changed.
+    fn follow(&self, node: &mut Ast) -> bool;
+
+    /// Follows the edit that puts the cells back where they were.
+    fn follow_back(&self, node: &mut Ast) -> bool;
+}
+
+/// The references of one tree that an edit and the edit back do not leave as
+/// they were, such as one to a removed cell. Undo writes their formula again;
+/// every other formula follows the edit back by itself.
+#[derive(Default)]
+pub(crate) struct LostReferences {
+    /// References passed so far, in the order of the tree.
+    passed: usize,
+    /// The place in that order and the reference before the edit.
+    lost: Vec<(usize, Ast)>,
+}
+
+impl LostReferences {
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.lost.is_empty()
+    }
+
+    /// Gives `ast`, the tree after the edit, the references it had before.
+    /// References the edit back restores stay as the edit left them, so
+    /// follow it back first.
+    pub(crate) fn put_back(&self, ast: &mut Ast) {
+        let mut passed = 0;
+        let mut lost = self.lost.iter().peekable();
+        put_back_references(ast, &mut passed, &mut lost);
+    }
+}
+
+fn put_back_references<'a>(
+    ast: &mut Ast,
+    passed: &mut usize,
+    lost: &mut std::iter::Peekable<impl Iterator<Item = &'a (usize, Ast)>>,
+) -> bool {
+    if !is_movable_reference(ast) {
+        return ast.fold_children_mut(&mut |child| put_back_references(child, passed, lost));
+    }
+    let place = *passed;
+    *passed += 1;
+    let Some((_, reference)) = lost.next_if(|(at, _)| *at == place) else {
+        return false;
+    };
+    *ast = reference.clone();
+    true
+}
+
+/// Whether `ast` is a reference that a structural edit can change, or one it
+/// has already made `#REF!`. Both walks count these, so a place means the same
+/// reference before and after an edit.
+const fn is_movable_reference(ast: &Ast) -> bool {
+    matches!(
+        ast,
+        Ast::Cell(..)
+            | Ast::AbsCell(..)
+            | Ast::Range(..)
+            | Ast::AbsRange(..)
+            | Ast::Structured(_)
+            | Ast::InvalidRef
+    )
+}
+
+/// Follows `edit` in every reference of `ast` and adds the ones the edit back
+/// does not restore to `lost`. A reference that `edit` leaves alone can be one
+/// of them: moving the last row of `A1:A3` up one keeps the range, and moving
+/// it back takes the row out. Returns whether any reference changed.
+pub(crate) fn follow_edit(
+    ast: &mut Ast,
+    edit: &impl StructuralEdit,
+    lost: &mut LostReferences,
+) -> bool {
+    if !is_movable_reference(ast) {
+        return ast.fold_children_mut(&mut |child| follow_edit(child, edit, lost));
+    }
+
+    let before = ast.clone();
+    let changed = edit.follow(ast);
+    let mut back = ast.clone();
+    edit.follow_back(&mut back);
+    if back != before {
+        lost.lost.push((lost.passed, before));
+    }
+    lost.passed += 1;
+    changed
+}
+
+/// Follows the edit back in every reference of `ast`.
+pub(crate) fn follow_edit_back(ast: &mut Ast, edit: &impl StructuralEdit) -> bool {
+    if is_movable_reference(ast) {
+        return edit.follow_back(ast);
+    }
+    ast.fold_children_mut(&mut |child| follow_edit_back(child, edit))
 }
 
 /// What a row or column edit does to the indices of its axis.
@@ -42,16 +133,116 @@ pub(crate) enum AxisChange {
     Move { from: u32, count: u32, to: u32 },
 }
 
+impl AxisChange {
+    const fn reversed(self) -> Self {
+        match self {
+            Self::Shift { at, delta } => Self::Shift { at, delta: -delta },
+            Self::Move { from, count, to } => Self::Move {
+                from: to,
+                count,
+                to: from,
+            },
+        }
+    }
+}
+
 /// One axis change on `edited_sheet`, applied to a formula on `formula_sheet`.
+/// A defined name's formula has no sheet: [`SheetHandle::NONE`] leaves the
+/// references that name no sheet alone.
 #[derive(Clone, Copy)]
-struct AxisEdit {
-    axis: Axis,
-    change: AxisChange,
-    formula_sheet: SheetHandle,
+pub(crate) struct AxisEdit {
+    pub(crate) axis: Axis,
+    pub(crate) change: AxisChange,
+    pub(crate) formula_sheet: SheetHandle,
+    pub(crate) edited_sheet: SheetHandle,
+}
+
+impl StructuralEdit for AxisEdit {
+    fn follow(&self, node: &mut Ast) -> bool {
+        let on_edited_sheet = self.formula_sheet == self.edited_sheet;
+        let moved = match node {
+            Ast::Cell(row, column, _) if on_edited_sheet => {
+                self.move_index(self.axis.pick(row, column))
+            }
+            Ast::AbsCell(sheet, row, column, _) if sheet.handle == self.edited_sheet => {
+                self.move_index(self.axis.pick(row, column))
+            }
+            Ast::Range(r0, c0, r1, c1, _) if on_edited_sheet => {
+                self.move_span(self.axis.pick(r0, c0), self.axis.pick(r1, c1))
+            }
+            Ast::AbsRange(sheet, r0, c0, r1, c1, _) if sheet.handle == self.edited_sheet => {
+                self.move_span(self.axis.pick(r0, c0), self.axis.pick(r1, c1))
+            }
+            Ast::Structured(reference) if reference.sheet == self.edited_sheet => match self.axis {
+                Axis::Row => self.move_span(&mut reference.row_start, &mut reference.row_end),
+                Axis::Col => self.move_index(&mut reference.column),
+            },
+            _ => Moved::Unchanged,
+        };
+        if moved == Moved::Deleted {
+            *node = Ast::InvalidRef;
+        }
+        moved != Moved::Unchanged
+    }
+
+    fn follow_back(&self, node: &mut Ast) -> bool {
+        Self {
+            change: self.change.reversed(),
+            ..*self
+        }
+        .follow(node)
+    }
+}
+
+/// Follows `edit` in every reference of `ast`, for a text or a tree that undo
+/// does not restore. Returns whether any reference changed.
+pub(crate) fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
+    follow_edit(ast, &edit, &mut LostReferences::default())
+}
+
+/// Follow `count` rows or columns of `edited_sheet` moved from `from` to
+/// `to`, in a formula on `formula_sheet`.
+pub(crate) fn move_refs(
+    ast: &mut Ast,
     edited_sheet: SheetHandle,
+    formula_sheet: SheetHandle,
+    columns: bool,
+    (from, count, to): (u32, u32, u32),
+) -> bool {
+    rewrite_axis(
+        ast,
+        AxisEdit {
+            axis: if columns { Axis::Col } else { Axis::Row },
+            change: AxisChange::Move { from, count, to },
+            formula_sheet,
+            edited_sheet,
+        },
+    )
+}
+
+/// What a row or column edit did to one reference.
+#[derive(PartialEq)]
+enum Moved {
+    Unchanged,
+    Changed,
+    Deleted,
 }
 
 impl AxisEdit {
+    /// Where the edit puts the cell at `key` of the edited sheet; `None` when
+    /// it removes the cell. A cell pushed past the last row or column keeps
+    /// its index, and the sheet's own size decides whether it still fits.
+    pub(crate) fn moved_cell(&self, (row, column): (u32, u32)) -> Option<(u32, u32)> {
+        let moved = |index: u32| match self.change {
+            AxisChange::Shift { at, delta } => shift_index(index, at, delta),
+            AxisChange::Move { from, count, to } => Some(moved_index(index, from, count, to)),
+        };
+        match self.axis {
+            Axis::Row => Some((moved(row)?, column)),
+            Axis::Col => Some((row, moved(column)?)),
+        }
+    }
+
     /// A cell pushed past the last row or column is deleted, as in Excel.
     fn move_index(self, coord: &mut u32) -> Moved {
         let target = match self.change {
@@ -93,145 +284,6 @@ impl AxisEdit {
             _ => Moved::Deleted,
         }
     }
-}
-
-/// Rewrite row references affected by an edit on `edited_sheet`. Returns
-/// whether any reference changed.
-pub(crate) fn shift_rows(
-    ast: &mut Ast,
-    at: u32,
-    delta: i64,
-    formula_sheet: SheetHandle,
-    edited_sheet: SheetHandle,
-) -> bool {
-    rewrite_axis(
-        ast,
-        AxisEdit {
-            axis: Axis::Row,
-            change: AxisChange::Shift { at, delta },
-            formula_sheet,
-            edited_sheet,
-        },
-    )
-}
-
-/// Rewrite column references affected by an edit on `edited_sheet`. Returns
-/// whether any reference changed.
-pub(crate) fn shift_cols(
-    ast: &mut Ast,
-    at: u32,
-    delta: i64,
-    formula_sheet: SheetHandle,
-    edited_sheet: SheetHandle,
-) -> bool {
-    rewrite_axis(
-        ast,
-        AxisEdit {
-            axis: Axis::Col,
-            change: AxisChange::Shift { at, delta },
-            formula_sheet,
-            edited_sheet,
-        },
-    )
-}
-
-/// Rewrite the references of a formula on the sheet that `change` edits.
-/// The formula's sheet and the edited sheet both count as handle 0, so pass
-/// a tree whose references name no sheet. Returns whether any reference
-/// changed.
-pub(crate) fn rewrite_own_sheet_axis(ast: &mut Ast, axis: Axis, change: AxisChange) -> bool {
-    rewrite_axis(
-        ast,
-        AxisEdit {
-            axis,
-            change,
-            formula_sheet: SheetHandle::from_raw(0),
-            edited_sheet: SheetHandle::from_raw(0),
-        },
-    )
-}
-
-/// Follow `count` rows or columns of `edited_sheet` moved from `from` to
-/// `to`, in a formula on `formula_sheet`: references to moved cells and to
-/// the cells the block passes over follow those cells. A defined name's
-/// formula has no sheet: pass `u32::MAX`, so only the references that name
-/// `edited_sheet` move. Returns whether any reference changed.
-pub(crate) fn move_refs(
-    ast: &mut Ast,
-    edited_sheet: SheetHandle,
-    formula_sheet: SheetHandle,
-    columns: bool,
-    (from, count, to): (u32, u32, u32),
-) -> bool {
-    rewrite_axis(
-        ast,
-        AxisEdit {
-            axis: if columns { Axis::Col } else { Axis::Row },
-            change: AxisChange::Move { from, count, to },
-            formula_sheet,
-            edited_sheet,
-        },
-    )
-}
-
-fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
-    let on_edited_sheet = edit.formula_sheet == edit.edited_sheet;
-    let moved = match ast {
-        Ast::Cell(row, column, _) if on_edited_sheet => {
-            edit.move_index(edit.axis.pick(row, column))
-        }
-        Ast::AbsCell(sheet, row, column, _) if sheet.handle == edit.edited_sheet => {
-            edit.move_index(edit.axis.pick(row, column))
-        }
-        Ast::Range(r0, c0, r1, c1, _) if on_edited_sheet => {
-            edit.move_span(edit.axis.pick(r0, c0), edit.axis.pick(r1, c1))
-        }
-        Ast::AbsRange(sheet, r0, c0, r1, c1, _) if sheet.handle == edit.edited_sheet => {
-            edit.move_span(edit.axis.pick(r0, c0), edit.axis.pick(r1, c1))
-        }
-        Ast::Structured(reference) if reference.sheet == edit.edited_sheet => match edit.axis {
-            Axis::Row => edit.move_span(&mut reference.row_start, &mut reference.row_end),
-            Axis::Col => edit.move_index(&mut reference.column),
-        },
-        Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::Cell(..)
-        | Ast::SheetCell(..)
-        | Ast::AbsCell(..)
-        | Ast::Range(..)
-        | Ast::SheetRange(..)
-        | Ast::AbsRange(..)
-        | Ast::SheetSpan(_)
-        | Ast::InvalidRef
-        | Ast::Func(..)
-        | Ast::UnknownFunc(..)
-        | Ast::Bin(..)
-        | Ast::Cmp(..)
-        | Ast::Neg(..)
-        | Ast::Pos(..)
-        | Ast::Percent(..)
-        | Ast::LetSlot { .. }
-        | Ast::LetName { .. }
-        | Ast::Array { .. } => {
-            return ast.fold_children_mut(&mut |child| rewrite_axis(child, edit))
-        }
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
-            return ast.fold_children_mut(&mut |child| rewrite_axis(child, edit))
-        }
-    };
-
-    if moved == Moved::Deleted {
-        *ast = Ast::InvalidRef;
-    }
-    moved != Moved::Unchanged
 }
 
 /// Shift one coordinate. `None` when the deletion removes it; the caller

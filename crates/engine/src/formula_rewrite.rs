@@ -10,8 +10,8 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, parse_a1, rewrite_own_sheet_axis, sheet_name_key, translate_relative_refs,
-    write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, CellRef, Func,
+    area, lex_token, parse_a1, rewrite_axis, sheet_name_key, translate_relative_refs,
+    write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, AxisEdit, CellRef, Func,
     NodeVisit, Tok, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
@@ -161,10 +161,16 @@ pub fn move_formula_cells(
 /// A structural edit moves cells, so absolute and relative parts both follow
 /// it. A reference qualified by a sheet name is left to that sheet's edit.
 fn rewrite_own_sheet(source: &str, columns: bool, change: AxisChange) -> String {
-    let axis = if columns { Axis::Col } else { Axis::Row };
+    let own_sheet = SheetHandle::from_raw(0);
+    let edit = AxisEdit {
+        axis: if columns { Axis::Col } else { Axis::Row },
+        change,
+        formula_sheet: own_sheet,
+        edited_sheet: own_sheet,
+    };
     rewrite_references(source, |reference, qualified| {
         if !qualified {
-            rewrite_own_sheet_axis(reference, axis, change);
+            rewrite_axis(reference, edit);
         }
     })
 }

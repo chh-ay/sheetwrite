@@ -4,6 +4,8 @@
 //! [`FormulaGraph`] owns the workbook dependency index and keeps it in step
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
+use crate::calc::AxisEdit;
+use crate::change::LostFormulas;
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::{build_dep_index, DepIndex};
 use crate::formula_slots::{FormulaId, FormulaStore};
@@ -676,99 +678,25 @@ impl SheetFormulas {
         self.subtotal_count = subtotal_count;
     }
 
-    /// Moves entries at or below `at` down by `count` rows on this sheet
-    /// (`names.sheet`), rewriting their same-sheet references, and dirties
-    /// the whole sheet. Only a formula that uses a defined name is moved as
-    /// the formula at its new cell, to place a name relative to the cell.
-    pub(crate) fn insert_rows(
+    /// Moves the entries of this sheet (`names.sheet`) with a row or column
+    /// insert or removal, drops the ones in removed lines, follows the edit in
+    /// the references of the rest, and dirties the whole sheet. Only a formula
+    /// that uses a defined name is moved as the formula at its new cell, to
+    /// place a name relative to the cell.
+    pub(crate) fn shift_lines(
         &mut self,
+        edit: &AxisEdit,
         names: NameScope<'_>,
-        at: u32,
-        count: u32,
         slots: &mut FormulaStore,
+        lost: &mut LostFormulas<'_>,
     ) {
         self.move_entries(slots, |(row, column), entry| {
-            let moved_row = if row >= at {
-                row.saturating_add(count)
-            } else {
-                row
-            };
+            let moved = edit.moved_cell((row, column))?;
             let _origin = entry
                 .uses_names()
-                .then(|| FormulaOriginGuard::push((moved_row, column)));
-            entry.shift_rows(at, i64::from(count), names, names.sheet);
-            Some((moved_row, column))
-        });
-    }
-
-    /// Drops entries in rows `at..at + count`, moves later entries up, rewrites
-    /// same-sheet references, and dirties the whole sheet.
-    pub(crate) fn delete_rows(
-        &mut self,
-        names: NameScope<'_>,
-        at: u32,
-        count: u32,
-        slots: &mut FormulaStore,
-    ) {
-        let end = at.saturating_add(count);
-        self.move_entries(slots, |(row, column), entry| {
-            if row >= at && row < end {
-                return None;
-            }
-            let moved_row = if row >= end { row - count } else { row };
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push((moved_row, column)));
-            entry.shift_rows(at, -i64::from(count), names, names.sheet);
-            Some((moved_row, column))
-        });
-    }
-
-    /// Column counterpart of [`Self::insert_rows`].
-    pub(crate) fn insert_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: u32,
-        count: u32,
-        slots: &mut FormulaStore,
-    ) {
-        self.move_entries(slots, |(row, column), entry| {
-            let moved_col = if column >= at {
-                column.saturating_add(count)
-            } else {
-                column
-            };
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push((row, moved_col)));
-            entry.shift_cols(at, i64::from(count), names, names.sheet);
-            Some((row, moved_col))
-        });
-    }
-
-    /// Column counterpart of [`Self::delete_rows`].
-    pub(crate) fn delete_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: u32,
-        count: u32,
-        slots: &mut FormulaStore,
-    ) {
-        let end = at.saturating_add(count);
-        self.move_entries(slots, |(row, column), entry| {
-            if column >= at && column < end {
-                return None;
-            }
-            let moved_col = if column >= end {
-                column - count
-            } else {
-                column
-            };
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push((row, moved_col)));
-            entry.shift_cols(at, -i64::from(count), names, names.sheet);
-            Some((row, moved_col))
+                .then(|| FormulaOriginGuard::push(moved));
+            lost.follow(entry, edit, names, moved);
+            Some(moved)
         });
     }
 

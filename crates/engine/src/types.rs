@@ -2,11 +2,11 @@
 //! read sets, formula entries and the string pool.
 
 use crate::calc::{
-    bind_sheet_refs, has_unresolved_local_sheets, invalidate_sheet_refs, move_refs,
-    refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RangeFlags,
-    RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, TableRefresh,
-    UnresolvedStructuredRef, WrittenNames,
+    bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
+    invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
+    rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
+    RangeFlags, RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit,
+    TableRefresh, UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -1082,27 +1082,29 @@ impl FormulaEntry {
         Some(replacement)
     }
 
-    pub(crate) fn shift_rows(
+    /// Follows a row or column edit; the references that the edit back does
+    /// not restore go to `lost`. Returns whether any reference changed.
+    pub(crate) fn follow_edit(
         &mut self,
-        at: u32,
-        delta: i64,
+        edit: &impl StructuralEdit,
         names: NameScope<'_>,
-        edited_sheet: SheetHandle,
+        lost: &mut LostReferences,
     ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            shift_rows(ast, at, delta, names.sheet, edited_sheet)
-        })
+        self.rewrite_ast(names, |ast| follow_edit(ast, edit, lost))
     }
 
-    pub(crate) fn shift_cols(
-        &mut self,
-        at: u32,
-        delta: i64,
-        names: NameScope<'_>,
-        edited_sheet: SheetHandle,
-    ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            shift_cols(ast, at, delta, names.sheet, edited_sheet)
+    /// The text the entry had before the edit that lost `lost`, whose other
+    /// references `edit` puts back.
+    pub(crate) fn source_before(
+        &self,
+        edit: &impl StructuralEdit,
+        lost: &LostReferences,
+        names: &WrittenNames<'_>,
+    ) -> String {
+        self.source_with(names, |ast| {
+            follow_edit_back(ast, edit);
+            lost.put_back(ast);
+            true
         })
     }
 
@@ -1130,20 +1132,6 @@ impl FormulaEntry {
         self.rewrite_ast(names, |ast| {
             invalidate_sheet_refs(ast, handle)
                 | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
-        })
-    }
-
-    /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,
-    /// columns of `edited_sheet` that moved; see [`move_refs`].
-    pub(crate) fn move_axis(
-        &mut self,
-        edited_sheet: SheetHandle,
-        names: NameScope<'_>,
-        columns: bool,
-        block: (u32, u32, u32),
-    ) -> bool {
-        self.rewrite_ast(names, |ast| {
-            move_refs(ast, edited_sheet, names.sheet, columns, block)
         })
     }
 
