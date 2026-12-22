@@ -92,8 +92,8 @@ function encode_loading_cells(
 export class PaintedCells {
   constructor(
     private readonly sheet: SheetId,
-    private readonly rows: Uint32Array,
-    private readonly cols: Uint32Array,
+    readonly rows: Uint32Array,
+    readonly cols: Uint32Array,
   ) {}
 
   /** Corners are passed separately so a single-cell edit needs no range object. */
