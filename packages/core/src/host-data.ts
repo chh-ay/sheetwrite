@@ -66,7 +66,7 @@ export class HostTexts {
   private readonly typed: boolean;
   private readonly places: number[] = [];
   private readonly texts: string[] = [];
-  /** The texts that are read a second time, without what surrounds them. */
+  /** The texts as given, of those that something surrounds. */
   private readonly originals = new Map<number, string>();
 
   constructor(private readonly type: CellFormat) {
@@ -80,51 +80,38 @@ export class HostTexts {
     const number = plainNumber(text);
     if (!Number.isNaN(number)) return number;
 
+    // The engine leaves out spaces only, not a tab or a line break.
+    const trimmed = text.trim();
+    if (trimmed === "") return null;
+    if (trimmed.length !== text.length) {
+      const inner = plainNumber(trimmed);
+      if (!Number.isNaN(inner)) return inner;
+
+      this.originals.set(place, text);
+    }
+
     this.places.push(place);
-    this.texts.push(text);
+    this.texts.push(trimmed);
     return undefined;
   }
 
   /**
-   * Gives `write` the value of each text that {@link add} kept. One that doesn't
-   * fit the column stays text, also one that starts with `=`: host data runs nothing.
+   * Gives `write` the value of each text that {@link add} kept, in that order.
+   * One that doesn't fit the column stays text as given, also one that starts
+   * with `=`: host data runs nothing.
    */
   read(write: (place: number, value: CellScalar) => void): void {
-    const { places, texts } = this;
+    const { places, texts, originals } = this;
     if (texts.length === 0) return;
 
     const read = readColumnTexts(CellTexts.from(texts), this.type === "date");
-    // The engine leaves out spaces only; a tab or a line break is rare.
-    const trimmed = new HostTexts(this.type);
     for (let index = 0; index < places.length; index++) {
       const kind = read[2 * index];
       const number = read[2 * index + 1]!;
       const place = places[index]!;
       if (kind === ENTRY_NUMBER) write(place, number);
       else if (kind === ENTRY_BOOLEAN) write(place, number === 1);
-      else this.write_text(place, texts[index]!, trimmed, write);
-    }
-
-    const { originals } = this;
-    trimmed.read((place, value) => {
-      write(place, typeof value === "string" ? (originals.get(place) ?? value) : value);
-    });
-  }
-
-  private write_text(
-    place: number,
-    text: string,
-    trimmed: HostTexts,
-    write: (place: number, value: CellScalar) => void,
-  ): void {
-    const inner = text.trim();
-    if (inner === "") {
-      write(place, null);
-    } else if (inner.length === text.length) {
-      write(place, text);
-    } else {
-      this.originals.set(place, text);
-      trimmed.add(place, inner);
+      else write(place, originals.get(place) ?? texts[index]!);
     }
   }
 }

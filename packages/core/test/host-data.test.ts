@@ -6,7 +6,7 @@ import { type HostValue, plainNumber, readHostTexts } from "../src/host-data.js"
 import { ENTRY_NUMBER, readColumnTexts } from "../src/number-texts.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellFormat, Problem, Workbook } from "../src/types.js";
+import type { CellFormat, CellScalar, Problem, Workbook } from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -133,6 +133,41 @@ const PRICE_PROBLEM = {
   places: ["'Order list'!A2", "'Order list'!A3"],
   message: 'Column A holds amounts, but "59,00" isn\'t one and stays text.',
 } as const;
+
+describe("texts with a space, a tab or a line break around them", () => {
+  const cases: readonly (readonly [CellFormat, readonly string[], readonly CellScalar[]])[] = [
+    ["number", ["n/a ", "open", "closed"], ["n/a ", "open", "closed"]],
+    ["number", ["1", "\t5", "3", "\n1,234 ", "x"], [1, 5, 3, 1234, "x"]],
+    ["currency", ["\t12.50", " \t", "$5\n", "late"], [12.5, null, 5, "late"]],
+    ["date", ["soon ", "later", "2026-01-15\n", "never"], ["soon ", "later", 46_037, "never"]],
+  ];
+
+  it.each(cases)("keep their rows in a %s column: %j", (type, texts, expected) => {
+    const columns = [{ key: "a", header: "A", width: 90, type }];
+    const book = () => ({
+      activeSheet: "s",
+      sheets: [{ id: "s", name: "S", rowCount: texts.length, columns: [...columns] }],
+    });
+    const onDataProblem = () => {};
+    const loaded = (store: SheetwriteStore) => {
+      const values = texts.map((_, row) => store.getCell({ sheet: "s", row, col: 0 }).resolved);
+      store.dispose();
+      return values;
+    };
+
+    const data = { rowCount: texts.length, columns: { a: texts } };
+    expect(loaded(new SheetwriteStore(book(), data, { onDataProblem }))).toEqual([...expected]);
+
+    const paged = new SheetwriteStore(book(), undefined, { storage: "paged", onDataProblem });
+    paged.loadPage(
+      "s",
+      0,
+      [{ start: 0, end: 1, keys: ["a"] }],
+      texts.map((a) => ({ a })),
+    );
+    expect(loaded(paged)).toEqual([...expected]);
+  });
+});
 
 describe("a text that doesn't fit its column", () => {
   it("is reported once for the column when columnar data loads", () => {
