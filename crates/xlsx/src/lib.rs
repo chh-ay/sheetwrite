@@ -4,7 +4,6 @@
 //! parts, the relationships between the parts, and the XML inside them.
 
 mod address;
-mod changed_workbook;
 mod convert;
 mod date_system;
 mod date_text;
@@ -36,9 +35,9 @@ mod workbook_tests;
 mod xml;
 mod zip;
 
-pub use changed_workbook::SheetChanges;
 pub use date_system::DateSystem;
 pub use defined_names::DefinedName;
+pub use error::ChangeFault;
 pub use error::Error;
 pub use error::ErrorKind;
 pub use error::Excess;
@@ -75,6 +74,7 @@ pub use tables::TableColumn;
 pub use tables::TotalFunction;
 pub use workbook::PartSheetReader;
 pub use workbook::Sheet;
+pub use workbook::SheetChanges;
 pub use workbook::Visibility;
 pub use workbook::WorkbookReader;
 pub use xml::reader::Token;

@@ -4,14 +4,15 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::CellPos;
 
 use crate::convert::usize_from_u64;
-use crate::error::{PackageFault, Result, SheetFault};
+use crate::error::{ChangeFault, Result};
 use crate::package::relationships::relationships_part_name;
 use crate::package::CONTENT_TYPES_ENTRY;
 use crate::sheet::changed_cells::{change_cells, CellChange, ChangedSheet};
-use crate::workbook::{related_part, WorkbookReader};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::rewriter::PartChange;
+
+use super::{related_part, WorkbookReader};
 
 const SIGNATURE_FOLDER: &str = "_xmlsignatures/";
 
@@ -41,7 +42,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
     ) -> Result<W> {
         let mut is_signature = self.package.part_names();
         if is_signature.any(|name| name.starts_with(SIGNATURE_FOLDER)) {
-            return Err(PackageFault::Signed.into());
+            return Err(ChangeFault::Signed.into());
         }
         drop(is_signature);
 
@@ -51,7 +52,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             let sheet = self.sheets.get(change.sheet);
             let part = sheet
                 .and_then(|listed| listed.part.clone())
-                .ok_or(SheetFault::NoPlaceForCells)?;
+                .ok_or(ChangeFault::NoPlaceForCells)?;
 
             let old = self.package.text(&part)?;
             let ChangedSheet {
