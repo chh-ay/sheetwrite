@@ -119,6 +119,14 @@ describe("the jobs a change needs", () => {
     expect(picked(["crates/wasm/src/lib.rs"])).toEqual(everything);
   });
 
+  it("adds nothing but the unit jobs for the scripts and settings only developers use", () => {
+    const engine = picked(["crates/engine/src/lib.rs"]);
+    const beside = ["scripts/export-calls.ts", "scripts/README.md", ".knip.json", ".typos.toml"];
+
+    expect(picked(["crates/engine/src/lib.rs", ...beside])).toEqual(engine);
+    expect(picked(beside)).toEqual(["unit"]);
+  });
+
   it("adds up the jobs of all paths", () => {
     const both = picked(["crates/engine/src/lib.rs", "docs/src/router.tsx"]);
 
