@@ -304,7 +304,9 @@ export class SheetObjects {
 
         return sheet[name];
       },
-      set: (value) => Object.defineProperty(sheet, name, { ...shared, writable: true, value }),
+      set: (value) => {
+        Object.defineProperty(sheet, name, { ...shared, writable: true, value });
+      },
     });
   }
 
