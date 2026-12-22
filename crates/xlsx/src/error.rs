@@ -79,6 +79,8 @@ pub enum SheetFault {
     Name,
     Table,
     Link,
+    InsideArray,
+    NoPlaceForCells,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,6 +244,10 @@ impl SheetFault {
             Self::Name => "A name has no formula or belongs to a sheet that doesn't exist",
             Self::Table => "A table is incomplete, its columns don't fit, or its name is taken",
             Self::Link => "A link to another workbook is incomplete",
+            Self::InsideArray => {
+                "An array formula fills the cell, so only its first cell can change"
+            }
+            Self::NoPlaceForCells => "The sheet has no place for cells",
         }
     }
 }

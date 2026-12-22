@@ -1,3 +1,4 @@
+pub(crate) mod changed_cells;
 mod filled_columns;
 mod tiles;
 

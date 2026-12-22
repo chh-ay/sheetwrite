@@ -12,6 +12,19 @@ pub(crate) fn decode_escapes(text: &mut String, start: usize) {
     }
 }
 
+/// Appends `text` so that [`decode_escapes`] gives it back, also with characters XML cannot hold.
+pub(crate) fn push_with_escapes(target: &mut String, text: &str) {
+    for (index, character) in text.char_indices() {
+        let is_control = character < ' ' && !matches!(character, '\t' | '\n');
+        let looks_escaped = character == '_' && escaped_unit(&text[index..]).is_some();
+        if is_control || looks_escaped || matches!(character, '\u{fffe}' | '\u{ffff}') {
+            target.push_str(&format!("_x{:04X}_", u32::from(character)));
+        } else {
+            target.push(character);
+        }
+    }
+}
+
 #[cold]
 fn push_decoded(target: &mut String, source: &str) {
     let mut rest = source;
