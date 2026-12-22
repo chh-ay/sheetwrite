@@ -1,0 +1,480 @@
+//! The document's objects as JSON. `record!` lists the fields once and gives the
+//! type, its reader and its writer. A value that has a rule of its own is a type
+//! with a checked constructor, and reads itself with [`Input::checked`].
+//!
+//! The first fault is kept and checked at the end. An early return at each
+//! field made the WebAssembly code of all objects more than twice as large.
+
+mod choice;
+mod numbers;
+mod positions;
+mod shapes;
+
+pub(crate) use choice::choice;
+pub(crate) use numbers::decimal_number;
+pub(crate) use numbers::whole_number;
+pub(crate) use numbers::write_number;
+pub(crate) use shapes::checked_list;
+pub(crate) use shapes::checked_text;
+pub(crate) use shapes::one_of;
+
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::fmt;
+
+use sheetwrite_base::{JsonError, JsonKind, JsonReader};
+
+const UNKNOWN_FIELD_CHARACTERS_MAX: usize = 64;
+
+/// A field is named by its path, such as `areas[3].last.rowIndex`. The path of
+/// the whole text is empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordError {
+    NotJson,
+    MissingField(String),
+    /// The field holds a value it can't have, or occurs twice.
+    InvalidField(String),
+    TooManyEntries {
+        field: String,
+        count_max: usize,
+    },
+    UnknownField(String),
+}
+
+pub trait Record: Sized {
+    /// A field that may be left out reads as `null` then.
+    const CAN_BE_LEFT_OUT: bool = false;
+
+    /// After a fault any value will do: [`from_json`] drops it.
+    fn read(input: &mut Input<'_, '_>) -> Self;
+    fn write(&self, out: &mut String);
+
+    fn is_left_out(&self) -> bool {
+        false
+    }
+}
+
+pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
+    let mut whole = JsonReader::new(text.as_bytes());
+    if whole.skip().and_then(|()| whole.end()).is_err() {
+        return Err(RecordError::NotJson);
+    }
+
+    let fault = Cell::new(None);
+    let value = T::read(&mut Input {
+        json: JsonReader::new(text.as_bytes()),
+        path: Path {
+            parent: None,
+            step: Step::Whole,
+        },
+        fault: &fault,
+    });
+
+    fault.into_inner().map_or(Ok(value), Err)
+}
+
+#[must_use]
+pub fn to_json(record: &impl Record) -> String {
+    let mut out = String::new();
+    record.write(&mut out);
+    out
+}
+
+/// It becomes text only when there is a fault.
+#[derive(Clone, Copy)]
+struct Path<'p> {
+    parent: Option<&'p Self>,
+    step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Step {
+    Whole,
+    Field(&'static str),
+    Entry(usize),
+}
+
+impl fmt::Display for Path<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(parent) = self.parent {
+            parent.fmt(formatter)?;
+        }
+
+        match self.step {
+            Step::Whole => Ok(()),
+            Step::Field(name) if self.is_in_the_whole() => formatter.write_str(name),
+            Step::Field(name) => write!(formatter, ".{name}"),
+            Step::Entry(position) => write!(formatter, "[{position}]"),
+        }
+    }
+}
+
+impl Path<'_> {
+    fn is_in_the_whole(&self) -> bool {
+        self.parent
+            .is_none_or(|parent| matches!(parent.step, Step::Whole))
+    }
+}
+
+/// Where a value of the text starts. The text is known to be JSON, so a read
+/// fails only when the value has another type.
+pub struct Input<'a, 'f> {
+    json: JsonReader<'a>,
+    path: Path<'f>,
+    fault: &'f Cell<Option<RecordError>>,
+}
+
+impl fmt::Debug for Input<'_, '_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Input at \"{}\"", self.path)
+    }
+}
+
+impl<'a> Input<'a, '_> {
+    /// Refuses the text when there is no value. The stand-in is never seen.
+    pub(crate) fn checked<T>(&self, value: Option<T>, stand_in: impl FnOnce() -> T) -> T {
+        value.unwrap_or_else(|| {
+            self.refuse();
+            stand_in()
+        })
+    }
+
+    pub(crate) fn refuse(&self) {
+        keep_first(self.fault, || {
+            RecordError::InvalidField(self.path.to_string())
+        });
+    }
+
+    pub(crate) fn kind(&mut self) -> Option<JsonKind> {
+        self.json.kind().ok()
+    }
+
+    pub(crate) fn is_null(&mut self) -> bool {
+        self.json.kind() == Ok(JsonKind::Null)
+    }
+
+    pub(crate) fn string(&mut self) -> Cow<'a, str> {
+        let read = self.json.string();
+        self.or_refuse(read)
+    }
+
+    /// A list of more than `count_max` entries is refused.
+    pub(crate) fn list<T: Record>(&mut self, count_max: usize) -> Vec<T> {
+        let mut entries = Vec::new();
+        if self.json.enter_array().is_err() {
+            self.refuse();
+            return entries;
+        }
+
+        loop {
+            match self.json.next_element() {
+                Ok(true) => {}
+                Ok(false) => break,
+                // The entry before wasn't read to its end, as it had the wrong type.
+                Err(_) => {
+                    self.refuse();
+                    break;
+                }
+            }
+
+            if entries.len() == count_max {
+                keep_first(self.fault, || RecordError::TooManyEntries {
+                    field: self.path.to_string(),
+                    count_max,
+                });
+                break;
+            }
+
+            let mut entry = Input {
+                json: self.json.clone(),
+                path: Path {
+                    parent: Some(&self.path),
+                    step: Step::Entry(entries.len()),
+                },
+                fault: self.fault,
+            };
+            let is_null = entry.is_null();
+            entries.push(T::read(&mut entry));
+
+            // Reading `null` as "left out" leaves it unread.
+            if is_null {
+                let skipped = self.json.skip();
+                self.or_refuse(skipped);
+            } else {
+                self.json = entry.json;
+            }
+        }
+
+        entries
+    }
+
+    fn or_refuse<T: Default>(&self, read: Result<T, JsonError>) -> T {
+        self.checked(read.ok(), T::default)
+    }
+}
+
+pub(crate) fn write_list<'r, T: Record + 'r>(
+    out: &mut String,
+    entries: impl IntoIterator<Item = &'r T>,
+) {
+    out.push('[');
+    for (position, entry) in entries.into_iter().enumerate() {
+        if position > 0 {
+            out.push(',');
+        }
+
+        entry.write(out);
+    }
+
+    out.push(']');
+}
+
+fn keep_first(fault: &Cell<Option<RecordError>>, error: impl FnOnce() -> RecordError) {
+    let first = fault.take().unwrap_or_else(error);
+    fault.set(Some(first));
+}
+
+/// The members of one object, by the names its record knows.
+pub(crate) struct Fields<'a, 'f> {
+    values: Vec<(&'static str, JsonReader<'a>)>,
+    path: Path<'f>,
+    fault: &'f Cell<Option<RecordError>>,
+}
+
+impl<'a, 'f> Fields<'a, 'f> {
+    pub(crate) fn open(input: &mut Input<'a, 'f>, names: &[&'static str]) -> Self {
+        let mut fields = Self {
+            values: Vec::with_capacity(names.len()),
+            path: input.path,
+            fault: input.fault,
+        };
+
+        if input.json.enter_object().is_err() {
+            input.refuse();
+            return fields;
+        }
+
+        while let Ok(Some(key)) = input.json.next_key() {
+            match names.iter().find(|&&name| name == key) {
+                Some(&name) if fields.has(name) => keep_first(input.fault, || {
+                    RecordError::InvalidField(fields.path_of(name).to_string())
+                }),
+                Some(&name) => fields.values.push((name, input.json.clone())),
+                None => keep_first(input.fault, || {
+                    let shown: String = key.chars().take(UNKNOWN_FIELD_CHARACTERS_MAX).collect();
+                    RecordError::UnknownField(shown)
+                }),
+            }
+
+            if input.json.skip().is_err() {
+                break;
+            }
+        }
+
+        fields
+    }
+
+    pub(crate) fn field<T: Record>(&self, name: &'static str) -> T {
+        let path = self.path_of(name);
+        let json = self.value(name).unwrap_or_else(|| {
+            if !T::CAN_BE_LEFT_OUT {
+                keep_first(self.fault, || RecordError::MissingField(path.to_string()));
+            }
+
+            JsonReader::new(b"null")
+        });
+
+        T::read(&mut Input {
+            json,
+            path,
+            fault: self.fault,
+        })
+    }
+
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.values.iter().any(|(known, _)| *known == name)
+    }
+
+    fn value(&self, name: &str) -> Option<JsonReader<'a>> {
+        let (_, json) = self.values.iter().find(|(known, _)| *known == name)?;
+        Some(json.clone())
+    }
+
+    const fn path_of(&self, name: &'static str) -> Path<'_> {
+        Path {
+            parent: Some(&self.path),
+            step: Step::Field(name),
+        }
+    }
+}
+
+pub(crate) struct ObjectWriter<'o> {
+    out: &'o mut String,
+    is_empty: bool,
+}
+
+impl<'o> ObjectWriter<'o> {
+    pub(crate) fn open(out: &'o mut String) -> Self {
+        out.push('{');
+        Self {
+            out,
+            is_empty: true,
+        }
+    }
+
+    pub(crate) fn field(&mut self, name: &str, value: &impl Record) {
+        if !value.is_left_out() {
+            self.name(name);
+            value.write(self.out);
+        }
+    }
+
+    pub(crate) fn string(&mut self, name: &str, text: &str) {
+        self.name(name);
+        write_string(self.out, text);
+    }
+
+    fn name(&mut self, name: &str) {
+        if !self.is_empty {
+            self.out.push(',');
+        }
+
+        self.is_empty = false;
+        write_string(self.out, name);
+        self.out.push(':');
+    }
+
+    pub(crate) fn close(self) {
+        self.out.push('}');
+    }
+}
+
+pub(crate) fn write_string(out: &mut String, text: &str) {
+    out.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0'..='\u{1f}' => write_control_character(out, character),
+            _ => out.push(character),
+        }
+    }
+
+    out.push('"');
+}
+
+fn write_control_character(out: &mut String, character: char) {
+    let code = u32::from(character);
+    let hex_digit = |value| char::from_digit(value, 16).unwrap_or_default();
+
+    out.push_str("\\u00");
+    out.push(hex_digit(code >> 4));
+    out.push(hex_digit(code & 0xf));
+}
+
+impl Record for String {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        input.string().into_owned()
+    }
+
+    fn write(&self, out: &mut String) {
+        write_string(out, self);
+    }
+}
+
+/// Every flag is named so that `false` is the usual case, which is left out.
+impl Record for bool {
+    const CAN_BE_LEFT_OUT: Self = true;
+
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        if input.is_null() {
+            return false;
+        }
+
+        let read = input.json.bool();
+        input.or_refuse(read)
+    }
+
+    fn write(&self, out: &mut String) {
+        out.push_str(if *self { "true" } else { "false" });
+    }
+
+    fn is_left_out(&self) -> bool {
+        !self
+    }
+}
+
+impl Record for u32 {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let number = input.whole_number();
+        input.checked(number, || 0)
+    }
+
+    fn write(&self, out: &mut String) {
+        out.push_str(&self.to_string());
+    }
+}
+
+impl<T: Record> Record for Option<T> {
+    const CAN_BE_LEFT_OUT: bool = true;
+
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        (!input.is_null()).then(|| T::read(input))
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Some(value) => value.write(out),
+            None => out.push_str("null"),
+        }
+    }
+
+    fn is_left_out(&self) -> bool {
+        self.is_none()
+    }
+}
+
+macro_rules! record {
+    ($(#[$attribute:meta])* $record:ident {
+        $($(#[$field_attribute:meta])* $field:ident: $type:ty = $name:literal),* $(,)?
+    }) => {
+        $(#[$attribute])*
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct $record {
+            $($(#[$field_attribute])* pub $field: $type),*
+        }
+
+        impl $crate::record::Record for $record {
+            /// When every field can be left out, so can the whole record.
+            const CAN_BE_LEFT_OUT: bool =
+                true $(&& <$type as $crate::record::Record>::CAN_BE_LEFT_OUT)*;
+
+            fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
+                if Self::CAN_BE_LEFT_OUT && input.is_null() {
+                    return Self { $($field: $crate::record::Record::read(input)),* };
+                }
+
+                let fields = $crate::record::Fields::open(input, &[$($name),*]);
+                Self { $($field: fields.field($name)),* }
+            }
+
+            fn write(&self, out: &mut String) {
+                let mut object = $crate::record::ObjectWriter::open(out);
+                $(object.field($name, &self.$field);)*
+                object.close();
+            }
+
+            fn is_left_out(&self) -> bool {
+                Self::CAN_BE_LEFT_OUT
+                    $(&& $crate::record::Record::is_left_out(&self.$field))*
+            }
+        }
+    };
+}
+pub(crate) use record;
+
+#[cfg(test)]
+mod tests;

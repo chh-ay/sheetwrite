@@ -4,7 +4,7 @@ mod texts;
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{CellError, CellKind};
 
 use texts::Texts;
@@ -142,10 +142,53 @@ impl Content {
         self.texts.get(formula.text).is_some() && formula.saved.is_none_or(is_value)
     }
 
+    /// Whether [`Self::decode`] accepts every cell, without decoding them.
+    ///
+    /// What a cell holds is valid when it is below a limit that only its kind
+    /// sets, so nothing branches here. With a branch for each cell, a block of
+    /// numbers took half as long again to read.
+    pub(crate) fn can_decode_every_cell(&self) -> bool {
+        /// Without its sign, every finite number is below infinity.
+        const INFINITY_WITHOUT_SIGN: u64 = f64::INFINITY.to_bits() << 1;
+        const NUMBER: BlockKind = BlockKind::Loaded(CellKind::Number);
+        // Every kind's byte is below 32, and the mask spares the bounds check.
+        let index = |kind: BlockKind| usize::from(kind.byte() & 31);
+        let count = |length| u64::from(u32_from_usize(length));
+
+        let mut limits = [0_u64; 32];
+        for (kind, limit) in [
+            (BlockKind::BLANK, 1),
+            (NUMBER, INFINITY_WITHOUT_SIGN),
+            (
+                BlockKind::Loaded(CellKind::String),
+                count(self.texts.ends().len()),
+            ),
+            (BlockKind::Loaded(CellKind::Bool), 2),
+            (BlockKind::Loaded(CellKind::Error), count(CellError::COUNT)),
+            (
+                BlockKind::Loaded(CellKind::Formula),
+                count(self.formulas.len()),
+            ),
+            (BlockKind::NotLoaded, 1),
+        ] {
+            limits[index(kind)] = limit;
+        }
+
+        let cells = self.kinds.iter().zip(&self.payloads);
+        let is_above_a_limit = cells.fold(0, |above, (&kind, payload)| {
+            let without_sign = payload << u32::from(kind == NUMBER);
+            above | u8::from(without_sign >= limits[index(kind)])
+        });
+
+        is_above_a_limit == 0
+    }
+
     /// Everything kept can be decoded. If it couldn't, the cell would count as
     /// not loaded, which never overwrites anything.
     fn kept(&self, stored: Stored) -> BlockCell<'_> {
-        self.decode(stored).unwrap_or(BlockCell::NotLoaded)
+        let cell = self.decode(stored);
+        debug_assert!(cell.is_some(), "a block keeps only what a cell can hold");
+        cell.unwrap_or(BlockCell::NotLoaded)
     }
 }
 
@@ -300,11 +343,9 @@ pub struct BlockFormula<'a> {
 impl<'a> BlockFormula<'a> {
     #[must_use]
     pub fn text(&self) -> &'a str {
-        // The builder and the reader checked the index: the default never shows.
-        self.content
-            .texts
-            .get(self.formula.text)
-            .unwrap_or_default()
+        let text = self.content.texts.get(self.formula.text);
+        debug_assert!(text.is_some(), "a block keeps only formulas with a text");
+        text.unwrap_or_default()
     }
 
     /// Of two overlapping spills the older one holds the cells, which the

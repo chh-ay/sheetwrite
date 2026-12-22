@@ -122,6 +122,7 @@ impl CellBlockBuilder {
             held_spill: new.held_spill,
             saved: new.saved.map(CellSource::stored),
         };
+
         if !content.is_valid_formula(&formula) {
             return Err(BlockError::InvalidContent);
         }

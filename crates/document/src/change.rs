@@ -1,31 +1,34 @@
 use std::num::NonZeroU32;
-use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
-
-/// The id in files and between peers, not the engine's live handle.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct SheetId(Rc<str>);
-
-impl SheetId {
-    #[must_use]
-    pub fn new(id: &str) -> Self {
-        Self(Rc::from(id))
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+use crate::ids::SheetId;
+use crate::record::{Fields, Input, ObjectWriter, Record};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetArea {
-    pub sheet: SheetId,
+    pub sheet_id: SheetId,
     pub area: Area,
+}
+
+impl Record for SheetArea {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let fields = Fields::open(input, &["sheetId", "first", "last"]);
+        Self {
+            sheet_id: fields.field("sheetId"),
+            area: Area::new(fields.field("first"), fields.field("last")),
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        let mut object = ObjectWriter::open(out);
+        object.field("sheetId", &self.sheet_id);
+        object.field("first", &self.area.first());
+        object.field("last", &self.area.last());
+        object.close();
+    }
 }
 
 /// Entry `i` is the old position of the row that ends at position `i`.
