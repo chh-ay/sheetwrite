@@ -1,6 +1,7 @@
 //! Searches of a lookup list, and the index a pass keeps for a shared one.
 
 use super::*;
+use crate::convert::usize_from_u32;
 use crate::sorting::number_key;
 use sheetwrite_base::push_text_key;
 
@@ -284,7 +285,7 @@ fn first_with_same_letters<L: SearchList>(
             .get_or_init(|| ExactIndex::build(list))
             .equal_run(key)
             .iter()
-            .map(|entry| entry.position as usize)
+            .map(|entry| usize_from_u32(entry.position))
             .find(is_same),
         None => (0..list.len()).find(is_same),
     }
@@ -606,7 +607,7 @@ impl ExactIndex {
             Occurrence::First => run.first(),
             Occurrence::Last => run.last(),
         };
-        found.map(|entry| entry.position as usize)
+        found.map(|entry| usize_from_u32(entry.position))
     }
 
     /// The entries equal to `key`, by position.
