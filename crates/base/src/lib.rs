@@ -6,6 +6,7 @@ mod area;
 mod cell_error;
 mod cell_kind;
 mod excel_decimal;
+mod json;
 /// Conversions between number types, and integer division.
 pub mod number_conversion;
 mod shift;
@@ -14,6 +15,8 @@ mod shift;
 mod area_tests;
 #[cfg(test)]
 mod excel_decimal_tests;
+#[cfg(test)]
+mod json_tests;
 #[cfg(test)]
 mod shift_tests;
 
@@ -27,6 +30,10 @@ pub use cell_error::CellError;
 pub use cell_kind::CellKind;
 pub use excel_decimal::excel_decimal;
 pub use excel_decimal::ExcelDecimal;
+pub use json::JsonError;
+pub use json::JsonKind;
+pub use json::JsonReader;
+pub use json::NextKey;
 pub use shift::Carried;
 pub use shift::Cut;
 pub use shift::LineMove;

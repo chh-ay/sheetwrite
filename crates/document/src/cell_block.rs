@@ -145,7 +145,9 @@ impl Content {
     /// Everything kept can be decoded. If it couldn't, the cell would count as
     /// not loaded, which never overwrites anything.
     fn kept(&self, stored: Stored) -> BlockCell<'_> {
-        self.decode(stored).unwrap_or(BlockCell::NotLoaded)
+        let cell = self.decode(stored);
+        debug_assert!(cell.is_some(), "a block keeps only what a cell can hold");
+        cell.unwrap_or(BlockCell::NotLoaded)
     }
 }
 
@@ -300,11 +302,9 @@ pub struct BlockFormula<'a> {
 impl<'a> BlockFormula<'a> {
     #[must_use]
     pub fn text(&self) -> &'a str {
-        // The builder and the reader checked the index: the default never shows.
-        self.content
-            .texts
-            .get(self.formula.text)
-            .unwrap_or_default()
+        let text = self.content.texts.get(self.formula.text);
+        debug_assert!(text.is_some(), "a block keeps only formulas with a text");
+        text.unwrap_or_default()
     }
 
     /// Of two overlapping spills the older one holds the cells, which the

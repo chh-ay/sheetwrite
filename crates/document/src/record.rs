@@ -4,8 +4,11 @@
 //! The first fault is kept and checked at the end. An early return at each
 //! field made the WebAssembly code of all items more than twice as large.
 
+mod positions;
+
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::fmt;
 
 use sheetwrite_base::{JsonError, JsonKind, JsonReader};
 
@@ -56,11 +59,19 @@ pub fn to_json(record: &impl Record) -> String {
 
 /// Where a value of the text starts. The text is known to be JSON, so a read
 /// fails only when the value has another type.
-#[derive(Debug)]
 pub struct Input<'a, 'f> {
     json: JsonReader<'a>,
     field: &'static str,
     fault: &'f Cell<Option<RecordError>>,
+}
+
+impl fmt::Debug for Input<'_, '_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Input")
+            .field("field", &self.field)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> Input<'a, '_> {
@@ -155,17 +166,24 @@ impl<'o> ObjectWriter<'o> {
     }
 
     pub(crate) fn field(&mut self, name: &str, value: &impl Record) {
-        if value.is_left_out() {
-            return;
+        if !value.is_left_out() {
+            self.name(name);
+            value.write(self.out);
         }
+    }
 
+    pub(crate) fn string(&mut self, name: &str, text: &str) {
+        self.name(name);
+        write_string(self.out, text);
+    }
+
+    fn name(&mut self, name: &str) {
         if !self.is_empty {
             self.out.push(',');
         }
         self.is_empty = false;
         write_string(self.out, name);
         self.out.push(':');
-        value.write(self.out);
     }
 
     pub(crate) fn close(self) {

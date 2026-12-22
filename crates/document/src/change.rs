@@ -5,6 +5,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
+use crate::record::record;
 
 /// The id in files and between peers, not the engine's live handle.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -22,10 +23,11 @@ impl SheetId {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SheetArea {
-    pub sheet: SheetId,
-    pub area: Area,
+record! {
+    SheetArea {
+        sheet: SheetId = "sheet",
+        area: Area = "area",
+    }
 }
 
 /// Entry `i` is the old position of the row that ends at position `i`.

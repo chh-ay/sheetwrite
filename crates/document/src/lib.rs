@@ -3,6 +3,12 @@
 
 mod cell_block;
 mod change;
+mod item;
+mod link;
+mod merge;
+mod note;
+mod protection;
+mod record;
 
 pub use cell_block::builder::BlockError;
 pub use cell_block::builder::BlockParts;
@@ -29,3 +35,21 @@ pub use change::SheetId;
 pub use change::Table;
 pub use change::TableColumn;
 pub use change::Undo;
+pub use item::Item;
+pub use item::ItemId;
+pub use item::Items;
+pub use link::Link;
+pub use link::LinkLabel;
+pub use link::LinkTarget;
+pub use link::WebAddress;
+pub use merge::Merge;
+pub use merge::MergeArea;
+pub use note::Note;
+pub use note::NoteText;
+pub use protection::Areas;
+pub use protection::Protection;
+pub use record::from_json;
+pub use record::to_json;
+pub use record::Input;
+pub use record::Record;
+pub use record::RecordError;

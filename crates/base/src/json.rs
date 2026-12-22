@@ -30,6 +30,9 @@ pub enum JsonKind {
     Object,
 }
 
+/// The name of an object's next member, or `None` after the last one.
+pub type NextKey<'a> = Option<Cow<'a, str>>;
+
 /// A clone reads on from the same place on its own.
 #[derive(Clone, Debug)]
 pub struct JsonReader<'a> {
@@ -177,7 +180,7 @@ impl<'a> JsonReader<'a> {
     }
 
     /// The next member's name, whose value the caller reads or skips.
-    pub fn next_key(&mut self) -> Result<Option<Cow<'a, str>>, JsonError> {
+    pub fn next_key(&mut self) -> Result<NextKey<'a>, JsonError> {
         if !self.next_item(b'}')? {
             return Ok(None);
         }
