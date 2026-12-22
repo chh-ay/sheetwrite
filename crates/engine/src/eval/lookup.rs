@@ -439,7 +439,9 @@ impl CellStore {
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Na);
                 }
-                let mode = optional_ast(arguments, 2)
+                // Left empty, as in `MATCH(4,A1:A6,)`, it is 0; left out, 1.
+                let mode = arguments
+                    .get(2)
                     .map(|argument| scalar(argument, pass))
                     .map_or(Ok(1), |value| option_code(&value));
                 let search = match mode? {
@@ -489,7 +491,7 @@ impl CellStore {
                 };
                 let table = self.lookup_arg(&arguments[1], at.deeper(), part, pass)?;
                 let result_index = positive_index(&scalar(&arguments[2], pass))?;
-                let sorted = match optional_ast(arguments, 3) {
+                let sorted = match arguments.get(3) {
                     Some(argument) => bool_from_value(&scalar(argument, pass))?,
                     None => true,
                 };
@@ -512,9 +514,12 @@ impl CellStore {
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
                 let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                if result.len() != found.len {
+                // A list of one cell may have a return range of any size.
+                let is_one_cell_miss = found.len == 1 && found.position.is_none();
+                if result.len() != found.len && !is_one_cell_miss {
                     return Err(FormulaError::Value);
                 }
+
                 Ok(match found.position {
                     Some(index) => result
                         .value(self, index)
