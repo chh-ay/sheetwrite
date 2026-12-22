@@ -22,7 +22,7 @@ use crate::protected_range::ProtectedRange;
 use crate::record::{from_json, to_json};
 use crate::rules;
 use crate::sheet_cell::SheetCell;
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 use crate::sorted_rows::SortedRows;
 
 impl Document {
@@ -77,7 +77,7 @@ fn range(name: &str, label: &str, areas: Vec<Area>) -> DocumentObject {
     DocumentObject::ProtectedRange(ProtectedRange {
         id: id(name),
         areas: Areas::new(areas).unwrap(),
-        label: ShortText::new(label),
+        label: KeptText::new(label),
         permission: None,
     })
 }

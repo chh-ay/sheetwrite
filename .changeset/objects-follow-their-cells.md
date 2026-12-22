@@ -12,7 +12,12 @@ Notes, links, merged cells and protected ranges always follow their cells, and u
 - `CellHyperlink` has no `style`. Format the cells of the link instead; without a format of their own they look like a link, as before.
 - A link to cells that are deleted stays, with `target: { kind: "broken" }`. It used to disappear.
 - Lists of links and protected ranges are in the order of their IDs.
-- Workbooks and version history saved with `range` are refused.
-- A sheet needs a name that Excel takes, also in a workbook that your app builds itself: "Plan/Actual" is refused now. The same goes for ids, labels and permissions of more than 255 characters or with a line break, and for notes of more than 32,767 characters. The error of a snapshot names the field.
 
 A merge that loses all its cells but one goes away, as in Excel.
+
+**Old workbooks always open.** What a file has beyond today's limits is treated like this:
+
+- **Left out, because it shows nothing:** a merge of one cell, and an empty note.
+- **Kept as it is:** a sheet name that Excel wouldn't take, a sheet id of any length, a note of more than 32,767 characters, and a label or `permissionKey` of more than 255 characters or with a line break. Only a new edit with such a text is refused.
+- **Changed:** half of a character, such as a cut-off emoji, becomes `�`. A link or protected range with one `range` gets `ranges`, and a link loses its own `style`: it looks like a link again, unless its cells have a format.
+- **In an XLSX file:** a note that is too long is cut, with a warning. A sheet name that Excel wouldn't take still stops the export, and the error names the sheet.

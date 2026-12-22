@@ -398,6 +398,7 @@ pub use sheet_settings::SheetSettings;
 pub use sheet_view::SheetView;
 pub use sheet_view::ViewLayout;
 pub use sheet_view::ZoomPercent;
+pub use short_text::KeptText;
 pub use short_text::ShortText;
 pub use slicer::ItemsWithoutData;
 pub use slicer::Slicer;

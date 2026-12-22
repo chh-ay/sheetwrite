@@ -193,11 +193,12 @@ impl WorkbookObjects {
     }
 
     /// Gives a sheet its id and name. Returns `false`, changing nothing, for ones
-    /// that no sheet can have or that another sheet has.
+    /// that another sheet has.
     pub(crate) fn name_sheet(&mut self, sheet: SheetHandle, id: &str, name: &str) -> bool {
-        let (Some(sheet_id), Ok(sheet_name)) = (SheetId::new(id), SheetName::new(name)) else {
+        let Some(sheet_id) = SheetId::new(id) else {
             return false;
         };
+        let sheet_name = SheetName::kept(name);
 
         let tabs = self.document.tabs();
         let mut changes = Vec::new();

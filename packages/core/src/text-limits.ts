@@ -1,41 +1,26 @@
-/**
- * The limits that the engine sets for names, ids and texts, each with what is wrong
- * with a text that breaks it; null for one that the engine takes. The checks of
- * `crates/document` are the same: `ids.rs`, `short_text.rs`, `sheet_name.rs` and
- * `note.rs`.
- */
-import { validateSheetName } from "./sheet-name.js";
+import type { DocumentOp } from "./types/document.js";
 
 const NAME_LENGTH_MAX = 255;
+/** As many characters as Excel lets a cell hold. */
 const NOTE_LENGTH_MAX = 32_767;
 
-export type TextFault = (text: string) => string | null;
+const isName = (text: string): boolean => text.length <= NAME_LENGTH_MAX && !/\p{Cc}/u.test(text);
 
-/** A label or a permission. */
-export const shortTextFault: TextFault = (text) =>
-  text.length <= NAME_LENGTH_MAX && !/\p{Cc}/u.test(text)
-    ? null
-    : `Must be one line of at most ${NAME_LENGTH_MAX} characters`;
+/**
+ * Why a person can't make this edit, because of a text in it. A file can hold longer
+ * ones, which open and stay as they are, so only new edits are checked.
+ */
+export function textFault(operation: DocumentOp): string | undefined {
+  if (operation.op === "setNote") {
+    return (operation.text?.length ?? 0) > NOTE_LENGTH_MAX
+      ? "A note has at most 32,767 characters"
+      : undefined;
+  }
 
-export const idFault: TextFault = (text) =>
-  text === text.trim() ? shortTextFault(text) : "Must not start or end with a space";
+  if (operation.op !== "setProtectedRange") return undefined;
 
-export const noteFault: TextFault = (text) => {
-  if (text.length > NOTE_LENGTH_MAX) return "Must have at most 32,767 characters";
+  const { label = "", permissionKey = "" } = operation.protectedRange;
+  if (!isName(label)) return "The label is one line of at most 255 characters";
 
-  return text.isWellFormed() ? null : "Must not hold half of a character";
-};
-
-const NAME_FAULTS: Readonly<Record<string, string>> = {
-  blank: "Must not be blank",
-  "too-long": "Must have at most 31 characters",
-  "edge-apostrophe": "Must not start or end with an apostrophe",
-  "forbidden-character": "Must not contain \\ / ? * : [ ] or a line break",
-};
-
-/** A saved workbook may have the name History, which only Excel's own dialog refuses. */
-export const sheetNameFault: TextFault = (name) => {
-  const checked = validateSheetName(name);
-
-  return checked.ok ? null : (NAME_FAULTS[checked.code] ?? null);
-};
+  return isName(permissionKey) ? undefined : "permissionKey is one line of at most 255 characters";
+}

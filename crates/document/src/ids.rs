@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use crate::record::{write_string, Input, Record};
-use crate::text_rules::{is_id, is_within};
+use crate::text_rules::is_within;
 
+/// Of an id that is made here.
 const ID_UNITS_MAX: usize = 255;
 
 /// The id in files and between peers, not the engine's live handle.
@@ -10,11 +11,10 @@ const ID_UNITS_MAX: usize = 255;
 pub struct SheetId(Rc<str>);
 
 impl SheetId {
-    /// `None` for an id that is empty, longer than 255 UTF-16 units, has white
-    /// space at an end or holds a control character.
+    /// `None` for an empty one. A file can have any other: apps make them.
     #[must_use]
     pub fn new(id: &str) -> Option<Self> {
-        is_id(id, ID_UNITS_MAX).then(|| Self(Rc::from(id)))
+        (!id.is_empty()).then(|| Self(Rc::from(id)))
     }
 
     pub(crate) fn stand_in() -> Self {
@@ -50,11 +50,10 @@ pub enum ObjectScope {
 pub struct ObjectId(Rc<str>);
 
 impl ObjectId {
-    /// `None` for an id that is empty, too long, has white space at an end or
-    /// holds a control character.
+    /// `None` for an empty one. A file can have any other: apps make them.
     #[must_use]
     pub fn new(id: &str) -> Option<Self> {
-        is_id(id, ID_UNITS_MAX).then(|| Self(Rc::from(id)))
+        (!id.is_empty()).then(|| Self(Rc::from(id)))
     }
 
     #[must_use]

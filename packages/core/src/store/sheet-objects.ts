@@ -48,6 +48,9 @@ const LIST_NAMES = {
   protectedRange: "protectedRanges",
 } as const satisfies Record<ObjectType, keyof Sheet>;
 
+/** The lists of a `Sheet` that the engine holds. */
+export const OBJECT_LISTS: readonly (keyof Sheet)[] = Object.values(LIST_NAMES);
+
 /** The lists that an edit changed, and the operations its undo needs besides the edit back. */
 export interface MovedSheetObjects {
   readonly sheetsWithNewBlockers: ReadonlySet<SheetId>;
@@ -251,7 +254,7 @@ export class SheetObjects {
       if (visible) shown.push(position);
     });
 
-    const texts = JSON.stringify(notes.map(({ text }) => text));
+    const texts = JSON.stringify(notes.map(({ text }) => text.toWellFormed()));
     const handle = this.sheets.handleOf(sheet.id);
     const first_id = this.take_ids(notes.length);
     if (!this.wasm().openNotes(handle, first_id, cells, texts, Uint32Array.from(shown))) {

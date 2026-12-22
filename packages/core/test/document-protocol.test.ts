@@ -465,54 +465,6 @@ describe("workbook document protocol", () => {
     }
   });
 
-  it.each([
-    ["label", "x".repeat(256)],
-    ["label", "two\nlines"],
-    ["permissionKey", "x".repeat(256)],
-    ["id", " padded"],
-  ])("names a protected range's %s that the engine can't hold", (field, text) => {
-    const source = rich_snapshot();
-    const range = {
-      sheet: source.sheets[0]!.id,
-      start: { row: 0, col: 0 },
-      end: { row: 0, col: 0 },
-    };
-    source.sheets[0]!.protectedRanges = [{ id: "p", ranges: [range], [field]: text }];
-
-    const result = validateWorkbookSnapshot(source);
-    expect(result.ok ? [] : result.errors.map(({ path }) => path)).toEqual([
-      `sheets[0].protectedRanges[0].${field}`,
-    ]);
-  });
-
-  it.each([
-    ["name", "Plan/Actual"],
-    ["name", "x".repeat(32)],
-    ["name", "'quoted'"],
-    ["name", " "],
-    ["id", "s1 "],
-    ["id", "x".repeat(256)],
-  ])("names a sheet's %s that the engine can't hold: %s", (field, text) => {
-    const source = merge_snapshot([], 4, 4);
-    Object.assign(source.sheets[0]!, { [field]: text });
-
-    const result = validateWorkbookSnapshot(source);
-    const paths = result.ok ? [] : result.errors.map(({ path }) => path);
-    expect(paths).toContain(`sheets[0].${field}`);
-  });
-
-  it("names a note's text that the engine can't hold", () => {
-    for (const text of ["x".repeat(32_768), "half \ud83d"]) {
-      const source = merge_snapshot([], 4, 4);
-      const addr = { sheet: source.sheets[0]!.id, row: 0, col: 0 };
-      source.sheets[0]!.notes = [{ addr, text }];
-
-      const result = validateWorkbookSnapshot(source);
-      const paths = result.ok ? [] : result.errors.map(({ path }) => path);
-      expect(paths).toEqual(["sheets[0].notes[0].text"]);
-    }
-  });
-
   it("returns structured errors for invalid identities, bounds, merges, and schemas", () => {
     const future = { ...rich_snapshot(), schemaVersion: 2 };
     const future_result = validateWorkbookSnapshot(future);

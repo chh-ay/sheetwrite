@@ -16,7 +16,7 @@ use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
 use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 use crate::sorted_rows::SortedRows;
 
 fn cell(name: &str) -> CellPos {
@@ -89,7 +89,7 @@ fn range(at: &str) -> ProtectedRange {
     ProtectedRange {
         id: id(),
         areas: Areas::new(areas(at)).unwrap(),
-        label: ShortText::new("Totals"),
+        label: KeptText::new("Totals"),
         permission: None,
     }
 }

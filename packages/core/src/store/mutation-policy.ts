@@ -1,5 +1,6 @@
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { restoreBlockFacts } from "../restore-block.js";
+import { textFault } from "../text-limits.js";
 import type { CellValue } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type {
@@ -176,19 +177,19 @@ export class StoreMutationPolicy {
         );
       }
       // History replays what was already allowed.
-      const pivot_refusal =
-        patch.op === "setPivot" &&
-        commit_reason !== "undo" &&
-        commit_reason !== "redo" &&
-        commit_reason !== "restore"
+      const is_replayed =
+        commit_reason === "undo" || commit_reason === "redo" || commit_reason === "restore";
+      const refusal = is_replayed
+        ? undefined
+        : patch.op === "setPivot"
           ? this.pivotRefusal(patch.pivot)
-          : undefined;
-      if (pivot_refusal !== undefined) {
+          : textFault(patch);
+      if (refusal !== undefined) {
         patch_issues = patch_issues.concat({
           kind: "invalid-operation",
           severity: "error",
           operationIndex: operation_index,
-          message: pivot_refusal,
+          message: refusal,
         });
       }
 

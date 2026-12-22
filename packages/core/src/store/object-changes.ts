@@ -140,7 +140,12 @@ export const noteObject = (
   addr: CellAddress,
   text: string,
   shown: boolean,
-): NoteObject => ({ id, cell: cellA1(addr.row, addr.col), text, ...(shown ? { shown } : {}) });
+): NoteObject => ({
+  id,
+  cell: cellA1(addr.row, addr.col),
+  text: text.toWellFormed(),
+  ...(shown ? { shown } : {}),
+});
 
 // The document has no empty texts: none and an empty one mean the same.
 
@@ -156,15 +161,15 @@ export function linkObject({ id, ranges, target, display }: CellHyperlink): Link
     id,
     areas: ranges.map(area_of),
     target: stored,
-    ...(display ? { label: display } : {}),
+    ...(display ? { label: display.toWellFormed() } : {}),
   };
 }
 
 export const protectedRangeObject = (range: ProtectedRange): ProtectedRangeObject => ({
   id: range.id,
   areas: range.ranges.map(area_of),
-  ...(range.label ? { label: range.label } : {}),
-  ...(range.permissionKey ? { permission: range.permissionKey } : {}),
+  ...(range.label ? { label: range.label.toWellFormed() } : {}),
+  ...(range.permissionKey ? { permission: range.permissionKey.toWellFormed() } : {}),
 });
 
 /** The operation that puts back an object, once its cells are back. */

@@ -2,7 +2,7 @@ use crate::areas::Areas;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::record;
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 use crate::tabs::Tabs;
 
 record! {
@@ -11,8 +11,8 @@ record! {
     ProtectedRange {
         id: ObjectId = "id",
         areas: Areas = "areas",
-        label: Option<ShortText> = "label",
-        permission: Option<ShortText> = "permission",
+        label: Option<KeptText> = "label",
+        permission: Option<KeptText> = "permission",
     }
 }
 
