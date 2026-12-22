@@ -3,8 +3,8 @@
   "command-line": {},
   "document": {},
   "engine": {
-    "clippy::as_conversions": 1312,
-    "clippy::cast_possible_truncation": 327,
+    "clippy::as_conversions": 1313,
+    "clippy::cast_possible_truncation": 328,
     "clippy::cast_possible_wrap": 32,
     "clippy::cast_precision_loss": 276,
     "clippy::cast_sign_loss": 74,

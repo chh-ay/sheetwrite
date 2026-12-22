@@ -9,7 +9,7 @@
 import { colToA1 } from "../a1.js";
 import { h } from "../dom.js";
 import { iconNode } from "../icons/resolve.js";
-import { formatNumber } from "../number-format.js";
+import { formatNumber } from "../number-texts.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
 import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
 import { storeEngine } from "../store/engine-registry.js";

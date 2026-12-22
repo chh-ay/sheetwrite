@@ -2,7 +2,7 @@
 // No runtime values live here.
 
 import type { CellScalar, CellStyle, Column } from "./cell.js";
-import type { VisibleWindowView } from "./store.js";
+import type { PaintedWindow } from "./store.js";
 
 /**
  * Resolved colors, typography and geometry for painting the canvas and colouring
@@ -171,7 +171,7 @@ export interface FilterHeaderSpan {
 
 /** One frozen-pane paint: a window plus the clip rect and scroll offsets it paints with. */
 export interface PanePaint {
-  view: VisibleWindowView;
+  view: PaintedWindow;
   /** Viewport-space clip rectangle for this pane. */
   clip: { x: number; y: number; w: number; h: number };
   /** Vertical scroll offset this pane paints with (0 for pinned rows). */
@@ -196,7 +196,7 @@ export interface Renderer {
   setLayout(layout: RenderLayout): void;
   setViewport(viewport: Viewport): void;
   /** Paint a window. The renderer never touches the store. */
-  paint(view: VisibleWindowView): void;
+  paint(view: PaintedWindow): void;
   /**
    * Paint one frame as clipped frozen panes (corner/top/left/body). Present on
    * the built-in renderers; the grid falls back to `paint` when absent or when

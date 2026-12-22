@@ -14,6 +14,7 @@ mod javascript;
 pub mod loaded_modules;
 pub mod moving_cells;
 pub mod names_and_tables;
+pub mod number_formats;
 pub mod objects;
 pub mod pivots;
 pub mod range_snapshots;

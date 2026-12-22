@@ -133,6 +133,7 @@ fn locales(fixture: &Json) -> NumberLocales {
                 date_separator: text(&parts[3]).to_owned(),
                 short_date: text(&parts[4]).to_owned(),
                 long_time: text(&parts[5]).to_owned(),
+                long_date: "dddd, d. mmmm yyyy".to_owned(),
                 month_names: names(&parts[6]),
                 month_abbreviations: names(&parts[7]),
                 day_names: names(&parts[8]),

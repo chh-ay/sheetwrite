@@ -17,7 +17,7 @@ import type {
   Theme,
   Viewport,
 } from "./types/render.js";
-import type { VisibleWindowView } from "./types/store.js";
+import type { PaintedWindow } from "./types/store.js";
 
 /**
  * Canvas 2D backend (main thread). Owns Layer 1 (the cell canvas) and paints the
@@ -95,7 +95,7 @@ export class CanvasRenderer implements Renderer {
     }
   }
 
-  paint(view: VisibleWindowView): void {
+  paint(view: PaintedWindow): void {
     if (!this.ctx || !this.canvas || !this.layout || !this.theme) return;
     const round = Math.round;
     this.viewport.scrollTop = round(this.viewport.scrollTop * this.dpr) / this.dpr;
