@@ -648,7 +648,7 @@ fn format_number_shown(
             .ok_or(FormulaError::Value);
     }
     let Some(section) = parse_section(part) else {
-        return super::date::format_date_serial(value, number < 0.0, part, shown);
+        return super::date::format_date_serial(value, number < 0.0, shown.date_code(part), shown);
     };
 
     render(&section, value, shown)?.map_or_else(

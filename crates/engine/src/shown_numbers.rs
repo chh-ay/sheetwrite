@@ -10,9 +10,9 @@ const MONTHS: usize = 12;
 const DAYS: usize = 7;
 /// Strings per locale in the host's packed table: tag, decimal separator,
 /// group separator, date separator, short date, long time, whether the
-/// formula bar shows a whole date's time (`1`, or empty for not), then month
-/// names, month abbreviations, day names and day abbreviations from Sunday.
-pub(crate) const LOCALE_FIELDS: usize = 7 + 2 * MONTHS + 2 * DAYS;
+/// formula bar shows a whole date's time (`1`, or empty for not), long date,
+/// then month names, month abbreviations, day names and day abbreviations from Sunday.
+pub(crate) const LOCALE_FIELDS: usize = 8 + 2 * MONTHS + 2 * DAYS;
 
 /// A number format: a code, empty for General, and a locale's tag, empty for
 /// US English.
@@ -20,6 +20,12 @@ pub(crate) const LOCALE_FIELDS: usize = 7 + 2 * MONTHS + 2 * DAYS;
 pub struct NumberFormat<'a> {
     pub code: &'a str,
     pub locale: &'a str,
+}
+
+impl NumberFormat<'_> {
+    const fn is_general(&self) -> bool {
+        self.code.is_empty() || self.code.eq_ignore_ascii_case("general")
+    }
 }
 
 /// Shows numbers as cells do, in the locales the host has added.
@@ -42,14 +48,22 @@ impl NumberFormatter {
     }
 
     /// The texts of `numbers`, each in the format of `formats` that its index
-    /// names; an index past the end is General.
+    /// names; an index past the end is General. `places` narrows a General
+    /// number to the characters that fit besides a minus sign, 0 for a cell
+    /// wide enough; it may be shorter than `numbers`.
     ///
     /// The block holds where each text ends, as little-endian `u32` counted
     /// in UTF-16 units; then a byte for each number, Excel's color number of
     /// its format section, 1 to 56, or 0; then all texts as UTF-8. A text of
     /// one `#` fills its cell.
     #[must_use]
-    pub fn show(&self, numbers: &[f64], indices: &[u32], formats: &[NumberFormat<'_>]) -> Vec<u8> {
+    pub fn show(
+        &self,
+        numbers: &[f64],
+        indices: &[u32],
+        formats: &[NumberFormat<'_>],
+        places: &[u8],
+    ) -> Vec<u8> {
         const GENERAL: NumberFormat<'_> = NumberFormat {
             code: "",
             locale: "",
@@ -61,7 +75,12 @@ impl NumberFormatter {
         for (at, (&number, &index)) in numbers.iter().zip(indices).enumerate() {
             let format = formats.get(usize_from_u32(index)).unwrap_or(&GENERAL);
             let locale = (!format.locale.is_empty()).then_some(format.locale);
-            let text = self.locales.cell_text(number, Some(format.code), locale);
+            let text = match places.get(at) {
+                Some(&room) if room > 0 && format.is_general() => {
+                    self.locales.general_text(number, usize::from(room), locale)
+                }
+                _ => self.locales.cell_text(number, Some(format.code), locale),
+            };
 
             end += u32_from_usize(text.encode_utf16().count());
             block[at * size_of::<u32>()..][..size_of::<u32>()].copy_from_slice(&end.to_le_bytes());
@@ -75,7 +94,7 @@ impl NumberFormatter {
 
 /// A locale from its packed strings.
 pub(crate) fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
-    const NAMES: usize = 7;
+    const NAMES: usize = 8;
     let name = |at: usize| row[NAMES + at].clone();
     NumberLocale {
         decimal: row[1].clone(),
@@ -83,6 +102,7 @@ pub(crate) fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
         date_separator: row[3].clone(),
         short_date: row[4].clone(),
         long_time: row[5].clone(),
+        long_date: row[7].clone(),
         month_names: std::array::from_fn(name),
         month_abbreviations: std::array::from_fn(|month| name(MONTHS + month)),
         day_names: std::array::from_fn(|day| name(2 * MONTHS + day)),
@@ -137,8 +157,18 @@ mod tests {
 
         let numbers = cases.map(|(number, ..)| number);
         let indices = cases.map(|(_, index, ..)| index);
-        let block = NumberFormatter::default().show(&numbers, &indices, &formats);
+        let block = NumberFormatter::default().show(&numbers, &indices, &formats, &[]);
         let expected = cases.map(|(.., text, color)| (text.to_owned(), color));
         assert_eq!(cut(&block, cases.len()), expected);
+    }
+
+    #[test]
+    fn places_narrow_general_numbers_only() {
+        let formats = ["", "0.00"].map(|code| NumberFormat { code, locale: "" });
+        let numbers = [1234.5678, 1234.5678, 1234.5678, 1234.5678];
+        let block =
+            NumberFormatter::default().show(&numbers, &[0, 0, 0, 1], &formats, &[6, 3, 0, 3]);
+        let expected = ["1234.6", "#", "1234.5678", "1234.57"].map(|text| (text.to_owned(), 0));
+        assert_eq!(cut(&block, numbers.len()), expected);
     }
 }

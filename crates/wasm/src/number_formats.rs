@@ -25,7 +25,8 @@ impl NumberFormatter {
 
     /// The texts of `numbers`. `indices` names each number's format: a code
     /// of `codes`, empty for General, with the locale at the same place in
-    /// `locales`, empty for US English.
+    /// `locales`, empty for US English. `places` gives a General number's
+    /// room in characters besides a minus sign, 0 for enough; it may be shorter.
     ///
     /// Returns where each text ends as little-endian `u32` counted in UTF-16
     /// units, then a byte per number with Excel's color number of its format
@@ -38,12 +39,13 @@ impl NumberFormatter {
         indices: &[u32],
         codes: Vec<String>,
         locales: Vec<String>,
+        places: &[u8],
     ) -> Vec<u8> {
         let formats: Vec<NumberFormat<'_>> = codes
             .iter()
             .zip(&locales)
             .map(|(code, locale)| NumberFormat { code, locale })
             .collect();
-        self.0.show(numbers, indices, &formats)
+        self.0.show(numbers, indices, &formats, places)
     }
 }

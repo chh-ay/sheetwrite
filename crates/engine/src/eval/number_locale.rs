@@ -1,5 +1,5 @@
 //! What a locale changes when a cell shows a number or a date: separators,
-//! the names of months and days, the short date and the long time. The host
+//! the names of months and days, the short and the long date and the long time. The host
 //! reads them once per session, Excel's own data for en-US, en-GB, de-DE and
 //! fr-FR and `Intl`'s for any other tag (`packages/core/src/number-locales.ts`),
 //! and hands them to the engine as a [`NumberLocales`] table; cells then
@@ -8,7 +8,7 @@
 
 use rustc_hash::FxHashMap;
 
-use super::number_format::{cell_number_text, significant};
+use super::number_format::{cell_number_text, general_in_places, significant};
 
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
@@ -24,6 +24,8 @@ pub(crate) struct NumberLocale {
     pub(crate) short_date: String,
     /// The long time as a format code (`h:mm:ss AM/PM`, `hh:mm:ss`).
     pub(crate) long_time: String,
+    /// The long date as a format code (`dddd, mmmm d, yyyy`).
+    pub(crate) long_date: String,
     pub(crate) month_names: [String; MONTHS],
     pub(crate) month_abbreviations: [String; MONTHS],
     /// From Sunday.
@@ -43,6 +45,12 @@ const LCID_TAGS: [(u32, &str); 4] = [
     (0x407, "de-DE"),
     (0x40C, "fr-FR"),
 ];
+/// The locale IDs of a cell in Windows' own long date or long time, which
+/// Excel's Long Date and Time buttons write: the rest of the section is ignored.
+const SYSTEM_LONG_DATE: u32 = 0xF800;
+const SYSTEM_LONG_TIME: u32 = 0xF400;
+const US_LONG_DATE: &str = "dddd, mmmm d, yyyy";
+const US_LONG_TIME: &str = "h:mm:ss AM/PM";
 /// A locale ID's language and region: its low 16 bits; higher digits pick a calendar.
 const LCID_MASK: u32 = 0xFFFF;
 
@@ -72,6 +80,20 @@ impl Shown<'_> {
     pub(super) fn date_separator(&self) -> &str {
         self.locale
             .map_or("/", |locale| locale.date_separator.as_str())
+    }
+
+    /// The code a date section stands for: the locale's long date for
+    /// `[$-F800]`, its long time for `[$-F400]`, else `section` itself.
+    pub(super) fn date_code<'s>(&'s self, section: &'s str) -> &'s str {
+        match locale_id(section) {
+            Some(SYSTEM_LONG_DATE) => self
+                .locale
+                .map_or(US_LONG_DATE, |locale| locale.long_date.as_str()),
+            Some(SYSTEM_LONG_TIME) => self
+                .locale
+                .map_or(US_LONG_TIME, |locale| locale.long_time.as_str()),
+            _ => section,
+        }
     }
 
     /// The locale whose month and day names `section` shows: the one its
@@ -160,6 +182,15 @@ impl NumberLocales {
         cell_number_text(number, shown_code, self.shown(tag))
     }
 
+    /// The text of a General cell of locale `tag` with room for `places`
+    /// characters besides a minus sign: `#`, which fills the cell, when none fits.
+    pub(crate) fn general_text(&self, number: f64, places: usize, tag: Option<&str>) -> String {
+        general_in_places(number, places).map_or_else(
+            || "#".into(),
+            |text| text.replacen('.', self.shown(tag).decimal(), 1),
+        )
+    }
+
     /// The text Excel's formula bar shows for `number` in a cell of locale
     /// `tag` with a date, time or percent `code`, or `None` for any other code,
     /// where it shows the number as stored: a date in the short date, a time
@@ -177,7 +208,7 @@ impl NumberLocales {
         let (short_date, long_time, whole_date_shows_time) =
             shown
                 .locale
-                .map_or(("m/d/yyyy", "h:mm:ss AM/PM", false), |locale| {
+                .map_or(("m/d/yyyy", US_LONG_TIME, false), |locale| {
                     (
                         locale.short_date.as_str(),
                         locale.long_time.as_str(),
