@@ -2,7 +2,43 @@
 //! name change touches, which names a formula reads, and whether a name's
 //! formula is one reference or reads differently from each cell.
 
+use rustc_hash::FxHashSet;
+
 use super::*;
+
+/// Adds to `changed` every name whose formula uses a name in it, directly or
+/// through other names. `positions` lists each formula after the names it
+/// uses, so one pass finds them all unless names use each other.
+pub(super) fn add_users(
+    table: &NameTable,
+    positions: &[FormulaPosition],
+    changed: &mut Vec<String>,
+) {
+    let mut known: FxHashSet<String> = changed.iter().cloned().collect();
+    loop {
+        let before = changed.len();
+        for &(index, place) in positions {
+            let entry = &table.entries()[index];
+            let (_, DefinedName::Formula(formula)) = &entry.definitions[place] else {
+                continue;
+            };
+            let key = workbook_name_key(&entry.spelling);
+            if known.contains(&key) {
+                continue;
+            }
+            let mut uses = NameUses::default();
+            used_names(&formula.ast, &mut uses);
+            let is_changed = |name: &&str| known.contains(&workbook_name_key(name));
+            if uses.names.iter().any(is_changed) {
+                known.insert(key.clone());
+                changed.push(key);
+            }
+        }
+        if changed.len() == before {
+            return;
+        }
+    }
+}
 
 /// How a formula uses the changed names.
 pub(super) enum NameUse {

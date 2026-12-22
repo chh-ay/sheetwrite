@@ -1,6 +1,7 @@
 use sheetwrite_document::{BlockCell, BlockFormula};
 use sheetwrite_xlsx::{Input, PlacedBlock, SheetReader, Table};
 
+use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
@@ -19,6 +20,7 @@ pub(super) struct LoadedSheet {
     formulas: SheetFormulas,
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
+    last_set_column: Option<u32>,
     hidden: HiddenRows,
 }
 
@@ -38,6 +40,7 @@ impl LoadedSheet {
             load: SheetLoad::new(cells_max),
             formulas: SheetFormulas::default(),
             room: SheetSize::ONE_CELL,
+            last_set_column: None,
             hidden: HiddenRows::default(),
         }
     }
@@ -46,19 +49,27 @@ impl LoadedSheet {
         &mut self,
         reader: &mut SheetReader<'_, impl Input>,
         links: &LinkedWorkbooks,
+        dates: &DateShift,
     ) -> Result<(), ImportError> {
         while let Some(placed) =
             reader.next_block(&mut FormulaReader::new(&mut self.formulas, links))?
         {
-            let cells = self.convert(&placed);
+            let cells = self.convert(&placed, dates);
             self.load
                 .place(cells)
                 .map_err(|refusal| ImportError::Sheet(self.name.clone(), refusal))?;
         }
 
+        let set_columns = reader.columns().iter();
+        self.last_set_column = set_columns.map(|run| run.columns.last()).max();
         self.hidden.rows = reader.hidden_rows().to_vec();
         self.hidden.filtered_areas.extend(reader.filtered_area());
         Ok(())
+    }
+
+    /// The last column with a width or format of its own.
+    pub(super) const fn last_set_column(&self) -> Option<u32> {
+        self.last_set_column
     }
 
     pub(super) fn add_table(&mut self, table: &Table) {
@@ -81,7 +92,7 @@ impl LoadedSheet {
         Ok(())
     }
 
-    fn convert(&mut self, placed: &PlacedBlock) -> PlacedCells {
+    fn convert(&mut self, placed: &PlacedBlock, dates: &DateShift) -> PlacedCells {
         let size = placed.block.size();
         let first = (placed.first.row.index(), placed.first.col.index());
         let mut cells = Vec::with_capacity(usize_from_u32(size.rows.get() * size.columns.get()));
@@ -92,7 +103,8 @@ impl LoadedSheet {
         let format_columns = formats.flat_map(|styles| styles.columns());
         for ((column, column_formats), column_index) in columns.zip(format_columns).zip(first.1..) {
             for ((cell, style), row) in column.zip(column_formats).zip(first.0..) {
-                let (kind, payload) = self.value(cell, (row, column_index), *style);
+                let shifted = shift(cell, *style, dates);
+                let (kind, payload) = self.value(shifted, (row, column_index), *style, dates);
                 cells.push(StyledCell {
                     kind,
                     payload,
@@ -109,10 +121,16 @@ impl LoadedSheet {
         }
     }
 
-    fn value(&mut self, cell: BlockCell<'_>, at: CellKey, style: u32) -> (u8, u64) {
+    fn value(
+        &mut self,
+        cell: BlockCell<'_>,
+        at: CellKey,
+        style: u32,
+        dates: &DateShift,
+    ) -> (u8, u64) {
         match cell {
             BlockCell::Formula(formula) => {
-                self.add_formula(formula, at, style);
+                self.add_formula(formula, at, style, dates);
                 (KIND_EMPTY, 0)
             }
             BlockCell::Text(text) => (KIND_STRING, self.load.text(text)),
@@ -124,7 +142,13 @@ impl LoadedSheet {
         }
     }
 
-    fn add_formula(&mut self, formula: BlockFormula<'_>, at: CellKey, style: u32) {
+    fn add_formula(
+        &mut self,
+        formula: BlockFormula<'_>,
+        at: CellKey,
+        style: u32,
+        dates: &DateShift,
+    ) {
         let result = formula
             .saved()
             .filter(|value| !matches!(value, BlockCell::Blank));
@@ -132,7 +156,7 @@ impl LoadedSheet {
             if let BlockCell::Text(text) = value {
                 SavedResult::Text(text.to_owned())
             } else {
-                plain(value).into()
+                plain(shift(value, style, dates)).into()
             }
         });
         self.formulas.save(at, style, saved);
@@ -186,6 +210,14 @@ impl SheetContent {
     pub(super) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
         self.load.attach(store, sheet, styles);
         self.hidden.attach(store, sheet);
+    }
+}
+
+fn shift<'a>(value: BlockCell<'a>, format: u32, dates: &DateShift) -> BlockCell<'a> {
+    if let BlockCell::Number(number) = value {
+        BlockCell::Number(dates.apply(number, format))
+    } else {
+        value
     }
 }
 
