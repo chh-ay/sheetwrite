@@ -10,6 +10,7 @@ use sheetwrite_document::BlockSize;
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
+pub(crate) use self::written_cell::push_number;
 pub(crate) use self::written_cell::write_cell;
 pub(crate) use self::written_cell::write_value;
 pub use self::written_cell::WrittenCell;

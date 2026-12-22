@@ -1,6 +1,7 @@
 //! What is written is read again with the reader of this crate and compared.
 
 mod copies;
+mod formats;
 
 use std::io::Cursor;
 
@@ -18,6 +19,7 @@ const PLAIN_SHEET: NewSheet<'_> = NewSheet {
     name: "Data",
     visibility: Visibility::Visible,
     used_area: None,
+    hidden_rows: &[],
     tables: &[],
 };
 
@@ -112,6 +114,34 @@ fn cells_out_of_order_are_refused() {
     }
 }
 
+/// A hidden row needs its element without cells too, because `SUBTOTAL(109, …)` leaves it out.
+#[test]
+fn hidden_rows_are_marked_with_and_without_cells() {
+    let sheet = NewSheet {
+        hidden_rows: &[[0, 1], [3, 3], [5, 5]],
+        ..PLAIN_SHEET
+    };
+    let one = WrittenValue::Number(1.0);
+
+    let file = write_sheet(&sheet, &[cell("A2", one), cell("A3", one), cell("A5", one)]).unwrap();
+    assert_eq!(
+        inside(&part(&file, "xl/worksheets/sheet1.xml"), "sheetData"),
+        "<sheetData><row r=\"1\" hidden=\"1\"/>\
+         <row r=\"2\" hidden=\"1\"><c r=\"A2\"><v>1</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>1</v></c></row><row r=\"4\" hidden=\"1\"/>\
+         <row r=\"5\"><c r=\"A5\"><v>1</v></c></row><row r=\"6\" hidden=\"1\"/></sheetData>"
+    );
+
+    for hidden_rows in [&[[3, 3], [1, 1]][..], &[[0, 1], [1, 2]], &[[0, 1_048_576]]] {
+        let sheet = NewSheet {
+            hidden_rows,
+            ..PLAIN_SHEET
+        };
+        let fault = write_sheet(&sheet, &[]).unwrap_err();
+        assert_eq!(fault.kind(), ErrorKind::Sheet(SheetFault::RowOrder));
+    }
+}
+
 #[test]
 fn a_workbook_reads_back_with_its_sheets_names_and_links() {
     let name = |name: &str, sheet, formula: &str| DefinedName {
@@ -170,6 +200,7 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
         workbook = workbook.start_sheet(&sheet).unwrap().finish().unwrap();
     }
     let parts = WorkbookParts {
+        cell_formats: &[],
         date_system: DateSystem::From1904,
         names: &names,
         linked_workbooks: &links,

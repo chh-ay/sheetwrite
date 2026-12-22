@@ -1,6 +1,7 @@
 //! Writes a new workbook from front to back. The cells of a sheet go to the output as they come, so
 //! a sheet of any length takes little memory.
 
+mod formats;
 mod linked_workbooks;
 mod shared_strings;
 mod sheet;
@@ -9,15 +10,17 @@ mod tables;
 use std::fmt;
 use std::io::Write;
 
-use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
+use sheetwrite_document::Style;
 
+use self::formats::formats_xml;
 use self::linked_workbooks::write_linked_workbook;
 use self::shared_strings::NewSharedStrings;
 pub use self::sheet::NewSheet;
 pub use self::sheet::SheetWriter;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
-use crate::error::Result;
+use crate::error::{Result, SheetFault};
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::Target;
 use crate::package::{NewPart, PackageWriter};
@@ -57,6 +60,8 @@ struct Contents {
     strings: NewSharedStrings,
     table_count: u32,
     has_spills: bool,
+    /// The highest place of a format that a cell uses.
+    last_style: u32,
 }
 
 struct ListedSheet {
@@ -67,6 +72,8 @@ struct ListedSheet {
 /// What belongs to the workbook as a whole.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WorkbookParts<'a> {
+    /// A cell's `style` is a place in this list. The first is for all cells that name none.
+    pub cell_formats: &'a [Style],
     pub date_system: DateSystem,
     pub names: &'a [DefinedName],
     /// Formulas refer to them by number: `[1]` is the first.
@@ -82,6 +89,11 @@ struct SidePart {
     content_type: &'static str,
 }
 
+const FORMATS: SidePart = SidePart {
+    name: "xl/styles.xml",
+    relationship: "styles",
+    content_type: "styles",
+};
 const SHARED_STRINGS: SidePart = SidePart {
     name: "xl/sharedStrings.xml",
     relationship: "sharedStrings",
@@ -121,7 +133,14 @@ impl<W: Write> WorkbookWriter<W> {
             contents,
         } = self;
 
-        let mut side_parts = Vec::new();
+        // Excel opens no workbook in which a cell names a format that isn't there.
+        if usize_from_u32(contents.last_style) >= parts.cell_formats.len().max(1) {
+            return Err(SheetFault::Style.into());
+        }
+
+        let formats = formats_xml(parts.cell_formats)?;
+        package = write_part(package, FORMATS.name, FORMATS.content_type, &formats)?;
+        let mut side_parts = vec![FORMATS];
         if let Some(xml) = contents.strings.finish() {
             package = write_part(
                 package,

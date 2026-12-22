@@ -1,5 +1,8 @@
 use std::fmt;
 use std::io::Write;
+use std::iter::{Flatten, Peekable};
+use std::ops::RangeInclusive;
+use std::vec;
 
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::{Area, CellPos, Row};
@@ -23,9 +26,13 @@ pub struct NewSheet<'a> {
     pub visibility: Visibility,
     /// The area with all cells, if it is known. Excel finds it itself.
     pub used_area: Option<Area>,
+    /// The first and last row of each run of hidden rows, from the top down.
+    pub hidden_rows: &'a [[u32; 2]],
     /// The tables on this sheet. What a totals row shows is taken from its cells.
     pub tables: &'a [Table],
 }
+
+type HiddenRows = Peekable<Flatten<vec::IntoIter<RangeInclusive<u32>>>>;
 
 /// A sheet that takes its cells by row and then by column. [`Self::finish`] gives the workbook
 /// back.
@@ -35,6 +42,8 @@ pub struct SheetWriter<W> {
     xml: String,
     open_row: Option<Row>,
     last_cell: Option<CellPos>,
+    /// The hidden rows that aren't written yet.
+    hidden_rows: HiddenRows,
     tables: Vec<NewTable>,
     /// The tables with their header or totals in the open row.
     tables_in_row: Vec<(usize, TableRow)>,
@@ -46,6 +55,18 @@ impl<W: Write> SheetWriter<W> {
         contents: Contents,
         sheet: &NewSheet<'_>,
     ) -> Result<Self> {
+        let are_in_order = sheet
+            .hidden_rows
+            .windows(2)
+            .all(|runs| runs[0][1] < runs[1][0]);
+        let last_row = sheet.hidden_rows.last().map_or(0, |run| run[1]);
+        if !are_in_order || Row::new(last_row).is_none() {
+            return Err(SheetFault::RowOrder.into());
+        }
+
+        let runs = sheet.hidden_rows.iter().map(|&[first, last]| first..=last);
+        let hidden_rows: Vec<_> = runs.collect();
+
         let mut xml = root("worksheet");
         if let Some(area) = sheet.used_area {
             xml.push_str("<dimension ref=\"");
@@ -60,6 +81,7 @@ impl<W: Write> SheetWriter<W> {
             xml,
             open_row: None,
             last_cell: None,
+            hidden_rows: hidden_rows.into_iter().flatten().peekable(),
             tables: sheet.tables.iter().map(NewTable::new).collect(),
             tables_in_row: Vec::new(),
         })
@@ -84,6 +106,7 @@ impl<W: Write> SheetWriter<W> {
             self.tables[table].notice(row, cell)?;
         }
 
+        self.contents.last_style = self.contents.last_style.max(cell.style);
         self.contents.has_spills |= matches!(cell.formula, Some(WrittenFormula::Spilling { .. }));
         let value = if let WrittenValue::TypedText(text) = cell.value {
             WrittenValue::SharedText(self.contents.strings.index_of(text))
@@ -96,6 +119,9 @@ impl<W: Write> SheetWriter<W> {
 
     pub fn finish(mut self) -> Result<WorkbookWriter<W>> {
         self.close_row();
+        while let Some(row) = self.hidden_rows.next() {
+            self.write_hidden_row(row)?;
+        }
         self.xml.push_str("</sheetData>");
 
         let mut table_parts = Vec::with_capacity(self.tables.len());
@@ -132,20 +158,38 @@ impl<W: Write> SheetWriter<W> {
 
     fn start_row(&mut self, row: Row) -> Result<()> {
         self.close_row();
-        if self.xml.len() >= BUFFER_BYTES {
-            self.part.write(self.xml.as_bytes())?;
-            self.xml.clear();
+        while let Some(hidden) = self.hidden_rows.next_if(|hidden| *hidden < row.index()) {
+            self.write_hidden_row(hidden)?;
         }
 
-        self.xml.push_str("<row r=\"");
-        self.xml.push_str(&(row.index() + 1).to_string());
-        self.xml.push_str("\">");
+        self.make_room()?;
+        let is_hidden = self.hidden_rows.next_if_eq(&row.index()).is_some();
+        let mark = if is_hidden { " hidden=\"1\"" } else { "" };
+        self.xml
+            .push_str(&format!("<row r=\"{}\"{mark}>", row.index() + 1));
         self.open_row = Some(row);
 
         self.tables_in_row.clear();
         let tables = self.tables.iter().enumerate();
         self.tables_in_row
             .extend(tables.filter_map(|(index, table)| Some((index, table.special_row(row)?))));
+        Ok(())
+    }
+
+    /// A hidden row without cells.
+    fn write_hidden_row(&mut self, row: u32) -> Result<()> {
+        self.make_room()?;
+        self.xml
+            .push_str(&format!("<row r=\"{}\" hidden=\"1\"/>", row + 1));
+        Ok(())
+    }
+
+    fn make_room(&mut self) -> Result<()> {
+        if self.xml.len() >= BUFFER_BYTES {
+            self.part.write(self.xml.as_bytes())?;
+            self.xml.clear();
+        }
+
         Ok(())
     }
 

@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_document::{BlockCell, CellOffset};
+use sheetwrite_document::{BlockCell, CellOffset, Style};
 
 use crate::{
     FileFormula, FormulaKind, FormulaText, Limits, LinkedWorkbook, NewSheet, PlacedBlock, Result,
@@ -38,6 +38,7 @@ enum Value {
 #[derive(Debug, Clone, PartialEq)]
 struct Cell {
     at: CellPos,
+    style: u32,
     /// Its kind and text, and the area it fills.
     formula: Option<(String, Area)>,
     value: Value,
@@ -84,17 +85,23 @@ fn read_sheets(workbook: &mut OpenWorkbook<'_>) -> Result<Vec<Cells>> {
 
 fn cells_of(placed: &PlacedBlock) -> Cells {
     let size = placed.block.size();
-    let content = placed.block.content().unwrap();
     let offsets = (0..size.rows.get())
         .flat_map(|row| (0..size.columns.get()).map(move |column| CellOffset { row, column }));
     let cells = offsets.map(|offset| {
-        let cell = content.cell(offset).unwrap();
         let at = moved(placed.first, offset.row, offset.column);
+        let styles = placed.block.styles();
+        let blank = Cell {
+            at,
+            style: styles.map_or(0, |known| known.style(offset).unwrap()),
+            formula: None,
+            value: Value::Blank,
+        };
+        let content = placed.block.content();
+        let cell = content.map_or(BlockCell::Blank, |known| known.cell(offset).unwrap());
         let BlockCell::Formula(formula) = cell else {
             return Cell {
-                at,
-                formula: None,
                 value: value_of(cell),
+                ..blank
             };
         };
 
@@ -102,13 +109,21 @@ fn cells_of(placed: &PlacedBlock) -> Cells {
             moved(at, area.rows.get() - 1, area.columns.get() - 1)
         });
         Cell {
-            at,
             formula: Some((formula.text().to_owned(), Area::new(at, end))),
             value: formula.saved().map_or(Value::Blank, value_of),
+            ..blank
         }
     });
-    let is_something = |cell: &Cell| cell.formula.is_some() || cell.value != Value::Blank;
+    let is_something =
+        |cell: &Cell| cell.formula.is_some() || cell.value != Value::Blank || cell.style != 0;
     cells.filter(is_something).collect()
+}
+
+/// Every format of the workbook, in its place.
+fn formats(workbook: &OpenWorkbook<'_>) -> Vec<Style> {
+    (0..workbook.cell_format_count())
+        .map(|index| workbook.cell_format(index).unwrap())
+        .collect()
 }
 
 fn written(cell: &Cell) -> WrittenCell<'_> {
@@ -132,7 +147,7 @@ fn written(cell: &Cell) -> WrittenCell<'_> {
 
     WrittenCell {
         at: cell.at,
-        style: 0,
+        style: cell.style,
         other_attributes: "",
         formula,
         value: match &cell.value {
@@ -158,6 +173,7 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[Cells]) -> Result<Vec<u8>> {
             name: &sheet.name,
             visibility: sheet.visibility,
             used_area: None,
+            hidden_rows: &[],
             tables: &tables,
         })?;
         for cell in cells {
@@ -173,6 +189,7 @@ fn copy(workbook: &OpenWorkbook<'_>, sheets: &[Cells]) -> Result<Vec<u8>> {
         .cloned()
         .collect();
     writer.finish(&WorkbookParts {
+        cell_formats: &formats(workbook),
         date_system: workbook.date_system(),
         names: workbook.names(),
         linked_workbooks: &links,
@@ -207,6 +224,7 @@ fn a_copy_of_every_workbook_reads_the_same() {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
 
             assert_eq!(read_sheets(&mut read).unwrap(), sheets, "{name}");
+            assert_eq!(formats(&read), formats(&original), "{name}");
             assert_eq!(read.tables(), original.tables(), "{name}");
             assert_eq!(read.names(), original.names(), "{name}");
             let links = original.linked_workbooks().iter().flatten();
