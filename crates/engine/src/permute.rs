@@ -150,10 +150,8 @@ impl CellStore {
                 formula_sheet,
                 edited_sheet: SheetHandle::from_raw(sheet),
             };
-            rewrite_axis(ast, edit) && {
-                rewrite_axis(ast, edit.reversed());
-                true
-            }
+            rewrite_axis(ast, edit);
+            rewrite_axis(ast, edit.reversed());
         })
     }
 

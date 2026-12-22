@@ -444,10 +444,7 @@ export class UndoManager {
     if (entry) this.push_undo(entry);
   }
 
-  /**
-   * Drop the most recently moved undo entry after a rejection that can never
-   * pass, such as a restore payload above the transaction resource limits.
-   */
+  /** Drop the undo entry moved last, which nothing may apply again. */
   discardUndone(): void {
     const entry = this.redo_stack.pop();
     if (entry) dispose_entry(entry);

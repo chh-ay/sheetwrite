@@ -11,7 +11,7 @@ import {
 } from "../../packages/core/src/store/wire-tags.js";
 import type { DocumentOp, Sheet } from "../../packages/core/src/types/document.js";
 import type * as Engine from "../../packages/wasm/loader.js";
-import type { CellStore, EngineInstance } from "../../packages/wasm/loader.js";
+import type { CellStore, EngineInstance, LostFormulas } from "../../packages/wasm/loader.js";
 import { Definitions, rangeOf, sheetId, sheetIndex } from "./definitions.js";
 import { formulaTextFacts } from "./formula-text.js";
 import {
@@ -509,14 +509,18 @@ export class CaseDriver {
     const count = Math.abs(delta);
 
     if (axis === "rows") {
-      return delta > 0
-        ? store.addRows(sheet.handle, at, count)
-        : store.removeRows(sheet.handle, at, count);
+      return applied(
+        delta > 0
+          ? store.addRows(sheet.handle, at, count)
+          : store.removeRows(sheet.handle, at, count),
+      );
     }
 
-    return delta > 0
-      ? store.insertCols(sheet.handle, at, count)
-      : store.removeCols(sheet.handle, at, count);
+    return applied(
+      delta > 0
+        ? store.insertCols(sheet.handle, at, count)
+        : store.removeCols(sheet.handle, at, count),
+    );
   }
 
   private resize(step: Extract<Step, { op: "insert" | "delete" }>): (() => void) | undefined {
@@ -1290,4 +1294,11 @@ export class CaseDriver {
   free(): void {
     this.store.free();
   }
+}
+
+/** Whether an edit was applied. Builds before 0.9.0 say so; later ones return the formulas it lost. */
+function applied(result: boolean | LostFormulas | undefined): boolean {
+  if (typeof result === "object") result.free();
+
+  return Boolean(result);
 }

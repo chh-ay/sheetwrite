@@ -368,17 +368,8 @@ export class DocumentController {
       throw error;
     }
 
-    if (outcome?.status === "applied") return;
-
-    // The restore payload and the transaction limits never change, so these
-    // rejections repeat on every retry; keeping the entry would block every
-    // older undo behind it. Other rejections, such as a full sync queue, can
-    // pass later, so those entries stay.
-    if (outcome?.status === "rejected" && outcome.issues.some(exceeds_transaction_limit)) {
-      this.history.discardUndone();
-    } else {
-      this.history.restoreUndo();
-    }
+    // The step stays after a refusal, whatever its reason: it holds the only copy of what it restores.
+    if (outcome?.status !== "applied") this.history.restoreUndo();
   }
 
   redo(): void {
@@ -1553,15 +1544,6 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
   return (
     auto_filter !== undefined &&
     (tables ?? []).some(({ range }) => rangesIntersect(range, auto_filter.range))
-  );
-}
-
-function exceeds_transaction_limit(issue: MutationIssue): boolean {
-  return (
-    issue.kind === "resource-limit" &&
-    (issue.resource === "operations" ||
-      issue.resource === "encoded-bytes" ||
-      issue.resource === "batch-versions")
   );
 }
 

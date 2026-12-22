@@ -212,9 +212,9 @@ type RefVisit<'a> = dyn FnMut(&mut Ast) -> bool + 'a;
 /// Whether the formula cell at `[sheet, row, column]` stays out of a losses walk.
 type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
 
-/// A change of a formula's tree on its sheet and its inverse; returns whether
-/// the change touched the tree.
-type RoundTrip<'a> = dyn Fn(&mut Ast, SheetHandle) -> bool + 'a;
+/// A change of a formula's tree on its sheet, then the change back. The way back
+/// can change a tree that the change itself left alone.
+type RoundTrip<'a> = dyn Fn(&mut Ast, SheetHandle) + 'a;
 
 /// Run `visit` on every cell and range reference of `ast`, and return whether
 /// any visit changed one. Every other node kind is walked through its
@@ -445,10 +445,8 @@ impl CellStore {
         self.formula_losses(
             &|sheet, row, column| edit.touches(sheet, row, column),
             &|ast, sheet| {
-                move_cell_refs(ast, sheet, &edit) && {
-                    move_cell_refs(ast, sheet, &back);
-                    true
-                }
+                move_cell_refs(ast, sheet, &edit);
+                move_cell_refs(ast, sheet, &back);
             },
         )
     }
@@ -456,7 +454,7 @@ impl CellStore {
 
 impl CellStore {
     /// `[sheet, row, column]` of every live formula cell, except those `skip`
-    /// names, whose tree `round_trip` changes (it returns `true`) without
+    /// names, whose tree `round_trip` changes without
     /// putting it back: undo restores these cells from a capture. Shared by
     /// row, column and cell moves; it runs once per edit, so it takes trait
     /// objects to keep one copy of the walk.
@@ -482,7 +480,8 @@ impl CellStore {
                 continue;
             }
             let mut moved = ast.clone();
-            if round_trip(&mut moved, sheet) && moved != *ast {
+            round_trip(&mut moved, sheet);
+            if moved != *ast {
                 losses.extend_from_slice(&[sheet.raw(), row, column]);
             }
         }

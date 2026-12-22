@@ -849,10 +849,6 @@ impl FormulaEntry {
 
     /// The cell a plain reference on `formula_sheet` shows; `None` for a
     /// formula, and for a reference whose cell an edit removed.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other formula has no target cell"
-    )]
     pub(crate) fn reference_target(&self, formula_sheet: SheetHandle) -> Option<AbsCellKey> {
         if !self.is_reference() {
             return None;

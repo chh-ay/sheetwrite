@@ -21,6 +21,46 @@ export function xlsxRoundTrip(
   return read;
 }
 
+/** What builds before 0.9.0 export in place of `formulaAfterEdit`. */
+interface EarlierEdits {
+  shiftFormulaAxis(source: string, columns: boolean, at: number, delta: number): string;
+  moveFormulaAxis(
+    source: string,
+    columns: boolean,
+    from: number,
+    count: number,
+    to: number,
+  ): string;
+  moveFormulaCells(
+    source: string,
+    ...block_and_target: [number, number, number, number, number, number, boolean]
+  ): string;
+}
+
+/** Four edits of the formula's own sheet, with the functions that `engine` has. */
+function edited_formulas(engine: EngineInstance) {
+  if ("shiftFormulaAxis" in engine) {
+    const earlier = engine as unknown as EarlierEdits;
+
+    return {
+      row_inserted: (formula: string) => earlier.shiftFormulaAxis(formula, false, 1, 1),
+      column_deleted: (formula: string) => earlier.shiftFormulaAxis(formula, true, 1, -1),
+      row_moved: (formula: string) => earlier.moveFormulaAxis(formula, false, 0, 1, 4),
+      block_cut: (formula: string) => earlier.moveFormulaCells(formula, 0, 0, 2, 2, 3, 3, false),
+    };
+  }
+
+  const after = (edit: number[]) => (formula: string) =>
+    engine.formulaAfterEdit(formula, "", true, Uint32Array.from(edit));
+
+  return {
+    row_inserted: after([0, 1, 1]),
+    column_deleted: after([4, 1, 1]),
+    row_moved: after([2, 0, 1, 4]),
+    block_cut: after([6, 0, 0, 2, 2, 3, 3]),
+  };
+}
+
 /**
  * What the engine's formula text functions give for each formula, one line
  * per formula and function: the syntax check, the tokens the editor colours,
@@ -33,6 +73,7 @@ export function formulaTextFacts(
 ): string[] {
   const exported = module.formulasForXlsxExport(engine, formulas);
   const imported = module.formulasFromXlsx(engine, formulas, true);
+  const edited = edited_formulas(engine);
 
   return [
     `dynamic arrays: ${exported.arrayIndices.join(" ")}`,
@@ -52,10 +93,10 @@ export function formulaTextFacts(
           ([rows, cols]) =>
             `copied ${rows} rows and ${cols} columns on: ${engine.translateFormula(formula, rows, cols)}`,
         ),
-        `row 2 inserted: ${engine.shiftFormulaAxis(formula, false, 1, 1)}`,
-        `column B deleted: ${engine.shiftFormulaAxis(formula, true, 1, -1)}`,
-        `row 1 moved to row 5: ${engine.moveFormulaAxis(formula, false, 0, 1, 4)}`,
-        `A1:B2 cut to D4: ${engine.moveFormulaCells(formula, 0, 0, 2, 2, 3, 3, false)}`,
+        `row 2 inserted: ${edited.row_inserted(formula)}`,
+        `column B deleted: ${edited.column_deleted(formula)}`,
+        `row 1 moved to row 5: ${edited.row_moved(formula)}`,
+        `A1:B2 cut to D4: ${edited.block_cut(formula)}`,
         `column renamed: ${engine.renameStructuredReference(formula, "Sales", "Units", "Pieces")}`,
         `sheet removed: ${engine.removeFormulaSheet(formula, "Data")}`,
       ];
