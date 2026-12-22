@@ -4,7 +4,8 @@ use crate::record::{
     checked_list, checked_text, one_of, record, words, write_string, Input, Record,
 };
 
-const COLUMN_COUNT_MAX: usize = 16_384;
+/// As many as a sheet has.
+pub(super) const COLUMN_COUNT_MAX: usize = 16_384;
 const PATH_LENGTH_MAX: usize = 64;
 
 checked_text! {

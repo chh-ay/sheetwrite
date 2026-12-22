@@ -1,12 +1,19 @@
 use sheetwrite_base::JsonKind;
 
 use crate::column_id::ColumnId;
-use crate::record::{one_of, record, words, FiniteNumber, Input, Record};
+use crate::record::{checked_list, one_of, record, words, FiniteNumber, Input, Record};
 
 /// Each level takes two of the 128 levels that the JSON reader allows, and the
 /// document around a query needs some. A deeper condition could be saved but
 /// never read.
 const DEPTH_MAX: usize = 48;
+const CONDITION_COUNT_MAX: usize = 16_384;
+
+checked_list! {
+    QueryConditions of QueryCondition: |conditions: &[QueryCondition]| {
+        conditions.len() <= CONDITION_COUNT_MAX
+    }
+}
 
 words! {
     QueryOperator {
@@ -75,8 +82,8 @@ one_of! {
         IsTrue(ColumnId) = "isTrue",
         Compare(QueryComparison) = "compare",
         Contains(QueryTextSearch) = "contains",
-        And(Vec<QueryCondition>) = "and",
-        Or(Vec<QueryCondition>) = "or",
+        And(QueryConditions) = "and",
+        Or(QueryConditions) = "or",
         Not(Box<QueryCondition>) = "not",
     }
 }
@@ -93,6 +100,7 @@ impl QueryCondition {
 
         match self {
             Self::And(conditions) | Self::Or(conditions) => conditions
+                .as_slice()
                 .iter()
                 .all(|condition| condition.is_within_depth(inner_depth)),
             Self::Not(condition) => condition.is_within_depth(inner_depth),

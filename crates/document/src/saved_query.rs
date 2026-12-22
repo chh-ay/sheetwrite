@@ -6,15 +6,18 @@ mod locator;
 mod source;
 mod step;
 
-pub use condition::{QueryComparison, QueryCondition, QueryOperator, QueryTextSearch, QueryValue};
+pub use condition::{
+    QueryComparison, QueryCondition, QueryConditions, QueryOperator, QueryTextSearch, QueryValue,
+};
 pub use locator::PublicLocator;
 pub use source::{
     CsvSource, Delimiter, HostSource, JsonSource, QueryColumn, QueryColumnType, QueryColumns,
     QuerySource, RecordPath, SourceId,
 };
 pub use step::{
-    Chosen, NewQueryColumn, QueryAggregate, QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKind,
-    QueryRename, QueryStep, QuerySteps, QuerySummary, QueryTypeChange, QueryUnpivot,
+    Chosen, NewQueryColumn, QueryAggregate, QueryAggregates, QueryColumnIds, QueryGrouping,
+    QueryJoin, QueryJoinKey, QueryJoinKeys, QueryJoinKind, QueryRename, QueryRenames, QueryStep,
+    QuerySteps, QuerySummary, QueryTypeChange, QueryUnpivot,
 };
 
 use sheetwrite_base::CellPos;

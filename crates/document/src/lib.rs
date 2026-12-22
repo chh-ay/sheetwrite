@@ -47,7 +47,7 @@ pub use column_id::{ColumnId, ColumnName};
 pub use data_model::{
     CalculatedColumn, DateTable, DaxFormula, ExcelTableId, Hierarchy, HierarchyLevels, Measure,
     ModelColumn, ModelName, NumberFormatCode, Relationship, StoredColumn, StoredColumnType,
-    StoredColumns, StoredTable,
+    StoredColumns, StoredRowCount, StoredTable,
 };
 pub use document::Document;
 pub use document::MovePlan;
@@ -73,9 +73,10 @@ pub use record::Record;
 pub use record::RecordError;
 pub use saved_query::{
     Chosen, CsvSource, Delimiter, HostSource, JsonSource, NewQueryColumn, PublicLocator,
-    QueryAggregate, QueryColumn, QueryColumnType, QueryColumns, QueryComparison, QueryCondition,
-    QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKind, QueryName, QueryOperator, QueryOutput,
-    QueryRename, QuerySource, QueryStartCell, QueryStep, QuerySteps, QuerySummary, QueryTableName,
+    QueryAggregate, QueryAggregates, QueryColumn, QueryColumnIds, QueryColumnType, QueryColumns,
+    QueryComparison, QueryCondition, QueryConditions, QueryGrouping, QueryJoin, QueryJoinKey,
+    QueryJoinKeys, QueryJoinKind, QueryName, QueryOperator, QueryOutput, QueryRename, QueryRenames,
+    QuerySource, QueryStartCell, QueryStep, QuerySteps, QuerySummary, QueryTableName,
     QueryTextSearch, QueryTypeChange, QueryUnpivot, QueryValue, RecordPath, SavedQuery, SourceId,
 };
 pub use sheet_object::SheetObject;

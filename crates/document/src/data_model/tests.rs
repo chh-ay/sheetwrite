@@ -68,7 +68,8 @@ fn a_refusal_names_the_field() {
         ("Day\",\"name", "Net \",\"name", "columns"),
         ("currency", "money", "type"),
         ("#,##0.00", "", "numberFormat"),
-        (":2", ":-2", "rowCount"),
+        (":2,", ":-2,", "rowCount"),
+        (":2,", ":2147483648,", "rowCount"),
     ] {
         let json = STORED_TABLE.replace(old, new);
         assert_eq!(

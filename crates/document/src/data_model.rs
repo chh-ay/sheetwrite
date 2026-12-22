@@ -13,7 +13,8 @@ pub use hierarchy::{Hierarchy, HierarchyLevels};
 pub use measure::Measure;
 pub use relationship::Relationship;
 pub use stored_table::{
-    ExcelTableId, NumberFormatCode, StoredColumn, StoredColumnType, StoredColumns, StoredTable,
+    ExcelTableId, NumberFormatCode, StoredColumn, StoredColumnType, StoredColumns, StoredRowCount,
+    StoredTable,
 };
 
 use crate::column_id::{is_a_name, ColumnId};

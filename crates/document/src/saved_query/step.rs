@@ -1,10 +1,28 @@
 use super::condition::QueryCondition;
-use super::source::QueryColumnType;
+use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
 use crate::column_id::{ColumnId, ColumnName};
 use crate::record::{checked_list, one_of, record, words, Input, Record};
 use crate::sheet_object_id::SheetObjectId;
 
 const STEP_COUNT_MAX: usize = 256;
+
+checked_list! {
+    QueryColumnIds of ColumnId: |ids: &[ColumnId]| ids.len() <= COLUMN_COUNT_MAX
+}
+
+checked_list! {
+    QueryRenames of QueryRename: |renames: &[QueryRename]| renames.len() <= COLUMN_COUNT_MAX
+}
+
+checked_list! {
+    QueryJoinKeys of QueryJoinKey: |keys: &[QueryJoinKey]| keys.len() <= COLUMN_COUNT_MAX
+}
+
+checked_list! {
+    QueryAggregates of QueryAggregate: |aggregates: &[QueryAggregate]| {
+        aggregates.len() <= COLUMN_COUNT_MAX
+    }
+}
 
 record! {
     QueryRename {
@@ -49,7 +67,7 @@ record! {
     QueryJoin {
         query_id: SheetObjectId = "queryId",
         kind: QueryJoinKind = "kind",
-        keys: Vec<QueryJoinKey> = "keys",
+        keys: QueryJoinKeys = "keys",
     }
 }
 
@@ -94,8 +112,8 @@ record! {
 
 record! {
     QueryGrouping {
-        key_column_ids: Vec<ColumnId> = "keyColumnIds",
-        aggregates: Vec<QueryAggregate> = "aggregates",
+        key_column_ids: QueryColumnIds = "keyColumnIds",
+        aggregates: QueryAggregates = "aggregates",
     }
 }
 
@@ -110,7 +128,7 @@ record! {
     /// Turns columns into rows: one row for each value, with the name of the
     /// column it came from.
     QueryUnpivot {
-        column_ids: Vec<ColumnId> = "columnIds",
+        column_ids: QueryColumnIds = "columnIds",
         name_column: NewQueryColumn = "nameColumn",
         value_column: NewQueryColumn = "valueColumn",
     }
@@ -118,9 +136,9 @@ record! {
 
 one_of! {
     QueryStep {
-        Select(Vec<ColumnId>) = "select",
+        Select(QueryColumnIds) = "select",
         Filter(QueryCondition) = "filter",
-        Rename(Vec<QueryRename>) = "rename",
+        Rename(QueryRenames) = "rename",
         ChangeType(QueryTypeChange) = "changeType",
         Join(QueryJoin) = "join",
         Group(QueryGrouping) = "group",

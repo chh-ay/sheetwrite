@@ -1,4 +1,4 @@
-use super::{PublicLocator, QueryCondition, QuerySource, QuerySteps, SavedQuery};
+use super::{PublicLocator, QueryCondition, QueryConditions, QuerySource, QuerySteps, SavedQuery};
 use crate::column_id::ColumnId;
 use crate::record::{from_json, to_json, RecordError};
 use crate::saved_query::QueryStep;
@@ -114,7 +114,9 @@ fn a_value_no_query_can_have_is_refused() {
 fn a_condition_that_can_be_saved_can_be_read() {
     let nested = |depth: usize| {
         let innermost = QueryCondition::IsTrue(ColumnId::new("a").unwrap());
-        let condition = (1..depth).fold(innermost, |inner, _| QueryCondition::And(vec![inner]));
+        let condition = (1..depth).fold(innermost, |inner, _| {
+            QueryCondition::And(QueryConditions::new(vec![inner]).unwrap())
+        });
         QuerySteps::new(vec![QueryStep::Filter(condition)])
     };
 
