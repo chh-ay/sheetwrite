@@ -302,6 +302,18 @@ pub(crate) fn may_start_entry(text: &str, conventions: &Conventions) -> bool {
 
 /// Spaces may surround a number and not a date, as in a file that Excel opens.
 pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry> {
+    // Most cells of a paste or a file are plain numbers.
+    let is_plain = conventions.has_us_signs()
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'.' | b'-'));
+    if let Some(number) = is_plain.then(|| decimal(text)).flatten() {
+        return Some(Entry {
+            number,
+            format: EntryFormat::General,
+        });
+    }
+
     let trimmed = text.trim_matches(' ');
     let folded = folded_digits(trimmed);
     let marked = conventions.marked_currency(&folded);

@@ -1366,11 +1366,9 @@ export interface ReplacePreview {
 }
 
 /**
- * View-aware editable snapshot of one cell, for apps building their own
- * formula bar or cell inspector. `address` is the translated *data* address —
- * the correct target for `Grid.applyTransaction` even under an active
- * sort/filter view — while the `(row, col)` inputs of
- * {@link Grid.getCellInput} are active-sheet view coordinates.
+ * One cell as an app's own formula bar edits it. {@link Grid.getCellInput}
+ * takes view coordinates; `address` is the cell's place in the data, for
+ * `Grid.applyTransaction`, also under a sort or a filter.
  */
 export interface CellInputSnapshot {
   /** Underlying data address, suitable for a `set` patch. */
@@ -1379,11 +1377,7 @@ export interface CellInputSnapshot {
   readonly text: string;
   /** The column's type, the second argument of `parseCellEntry`. */
   readonly format: CellFormat;
-  /**
-   * The column's locale, in which `text` is written: pass it to
-   * `parseCellEntry` as its last argument, or `1,234` in a German column
-   * becomes 1234. US English when left out.
-   */
+  /** The locale `text` is written in, the last argument of `parseCellEntry`. */
   readonly numberLocale?: string;
 }
 
