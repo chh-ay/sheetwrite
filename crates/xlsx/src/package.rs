@@ -6,7 +6,7 @@ use std::io::{Read, Seek, Write};
 use self::relationships::{
     parse_relationships, relationships_part_name, NewRelationships, Relationship, Target,
 };
-use crate::error::{Error, PackageFault, Result};
+use crate::error::{Error, PackageFault, Result, ZipFault};
 use crate::limits::Limits;
 use crate::part_name::encode_part_name;
 use crate::xml::reader::XmlReader;
@@ -107,7 +107,12 @@ impl<W: Write> PackageWriter<W> {
         self.contents.relationships.add(kind, target);
     }
 
+    /// Excel opens no file with a part name outside ASCII, so such a name is refused.
     pub fn start_part(mut self, name: &str, content_type: &str) -> Result<NewPart<W>> {
+        if !name.is_ascii() {
+            return Err(Error::from(ZipFault::Name).at(name, None));
+        }
+
         self.contents.types.push(PartType {
             part: name.to_owned(),
             content_type: content_type.to_owned(),

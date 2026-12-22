@@ -151,7 +151,7 @@ fn what_is_written_reads_back() {
     .collect();
 
     let targets = [
-        Target::Part("xl/média & co/100%.xml".to_owned()),
+        Target::Part("xl/a b & co/100%.xml".to_owned()),
         Target::Location("#'Sheet \"2\"'!A1".to_owned()),
         Target::External("https://example.com/?a=1&b=2".to_owned()),
     ];
@@ -166,13 +166,13 @@ fn what_is_written_reads_back() {
     let mut empty = part
         .finish()
         .unwrap()
-        .start_part("xl/média & co/100%.xml", "text/plain")
+        .start_part("xl/a b & co/100%.xml", "text/plain")
         .unwrap();
     empty.write(b"").unwrap();
     let file = empty.finish().unwrap().finish().unwrap();
 
     assert_eq!(read_part(&file, "XL/Workbook.xml").unwrap(), large);
-    assert_eq!(read_part(&file, "xl/média & co/100%.xml").unwrap(), b"");
+    assert_eq!(read_part(&file, "xl/a b & co/100%.xml").unwrap(), b"");
 
     let read = open(&file)
         .unwrap()
@@ -186,7 +186,7 @@ fn what_is_written_reads_back() {
     }
 
     // Excel looks for exactly these names.
-    for entry in ["[Content_Types].xml", "xl/m%C3%A9dia%20&%20co/100%25.xml"] {
+    for entry in ["[Content_Types].xml", "xl/a%20b%20&%20co/100%25.xml"] {
         let written = file
             .windows(entry.len())
             .any(|bytes| bytes == entry.as_bytes());
@@ -196,7 +196,7 @@ fn what_is_written_reads_back() {
     let types_part = read_part(&file, "[Content_Types].xml").unwrap();
     let types = tokens(types_part.as_slice()).unwrap();
     assert!(
-        types.contains("PartName=\"/xl/m%C3%A9dia%20&%20co/100%25.xml\""),
+        types.contains("PartName=\"/xl/a%20b%20&%20co/100%25.xml\""),
         "{types}"
     );
 }
@@ -276,7 +276,10 @@ fn refuses_a_file_that_expands_too_far() {
 }
 
 #[test]
-fn a_part_cannot_be_written_twice() {
+fn a_part_name_is_unique_and_ascii() {
+    let accented = PackageWriter::new(Vec::new()).start_part("xl/é.xml", "text/plain");
+    assert_eq!(accented.unwrap_err().kind(), ErrorKind::Zip(ZipFault::Name));
+
     let part = PackageWriter::new(Vec::new())
         .start_part("xl/a.xml", "text/plain")
         .unwrap();
