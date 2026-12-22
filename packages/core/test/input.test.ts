@@ -177,7 +177,7 @@ describe("presses on the headers", () => {
         bubbles: true,
       }),
     );
-    expect(host.querySelector(".sheetwrite-editor:not([hidden])")).toBeNull();
+    expect(host.querySelectorAll(".sheetwrite-editor:not([hidden])").length).toBe(0);
   });
 });
 
