@@ -4,7 +4,7 @@ use sheetwrite_base::{
 
 use super::Document;
 use crate::areas::Areas;
-use crate::change::SheetArea;
+use crate::change::{RowOrder, SheetArea};
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
@@ -17,6 +17,7 @@ use crate::object::{DocumentObject, ObjectType};
 use crate::protected_range::ProtectedRange;
 use crate::rules;
 use crate::short_text::ShortText;
+use crate::sorted_rows::SortedRows;
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {
@@ -62,10 +63,10 @@ fn range(name: &str, label: &str, areas: Vec<Area>) -> DocumentObject {
     })
 }
 
-fn link(name: &str, at: Area, target: LinkTarget) -> DocumentObject {
+fn link(name: &str, areas: Areas, target: LinkTarget) -> DocumentObject {
     DocumentObject::Link(Link {
         id: id(name),
-        areas: Areas::new(vec![at]).unwrap(),
+        areas,
         target,
         label: None,
     })
@@ -395,7 +396,13 @@ impl Random {
                     area: self.area(3),
                 });
 
-                link(&name, self.area(3), target)
+                let (one, other) = (self.area(3), self.area(2));
+                let areas = Areas::new(vec![one, other]);
+                link(
+                    &name,
+                    areas.unwrap_or_else(|| Areas::new(vec![one]).unwrap()),
+                    target,
+                )
             }
             2 => {
                 let (row, column) = (self.below(12), self.below(8));
@@ -429,9 +436,30 @@ impl Random {
         }
     }
 
+    fn sorted_rows(&mut self) -> SortedRows {
+        let area = self.area(8);
+        let mut order: Vec<u32> = (0..area.lines(Axis::Row).count()).collect();
+        for last in (1..order.len()).rev() {
+            let other = self.below(u32::try_from(last + 1).unwrap());
+            order.swap(last, usize::try_from(other).unwrap());
+        }
+
+        SortedRows::new(area, &RowOrder::from_permutation(order).unwrap()).unwrap()
+    }
+
     fn cut(&mut self) -> Cut {
         let source = self.area(4);
         Cut::new(source, cell(self.below(12), self.below(8))).unwrap()
+    }
+}
+
+fn areas_are_valid(object: &DocumentObject) -> bool {
+    match object {
+        DocumentObject::Link(Link { areas, .. })
+        | DocumentObject::ProtectedRange(ProtectedRange { areas, .. }) => {
+            Areas::new(areas.as_slice().to_vec()).is_some()
+        }
+        DocumentObject::Note(_) | DocumentObject::Merge(_) => true,
     }
 }
 
@@ -458,11 +486,14 @@ fn undoing_a_move_restores_every_object() {
 
         let before = all(&document);
 
-        let moved = if random.below(3) == 0 {
-            across_count += 1;
-            MovedCells::cut(&sheet, &other, random.cut())
-        } else {
-            MovedCells::on_sheet(&sheet, random.shift())
+        let sorted_rows = random.sorted_rows();
+        let moved = match random.below(9) {
+            0..3 => {
+                across_count += 1;
+                MovedCells::cut(&sheet, &other, random.cut())
+            }
+            3 => MovedCells::sort(&sheet, &sorted_rows),
+            _ => MovedCells::on_sheet(&sheet, random.shift()),
         };
 
         let Ok(objects) = document.move_cells(&moved) else {
@@ -472,6 +503,10 @@ fn undoing_a_move_restores_every_object() {
         };
 
         assert!(rules::check(document.objects(), &objects.previous).is_ok());
+        assert!(document
+            .objects()
+            .all()
+            .all(|(_, object)| areas_are_valid(object)));
         kept_count += u32::from(!objects.not_restored_by_moving_back.is_empty());
 
         document.move_cells(&moved.reversed()).unwrap();

@@ -2,8 +2,8 @@ use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, PartShift, Shift};
 
 use crate::areas::Areas;
 use crate::change::SheetArea;
-use crate::ids::ObjectScope;
-use crate::ids::SheetId;
+use crate::ids::{ObjectScope, SheetId};
+use crate::sorted_rows::{RowPlaces, SortedRows};
 
 /// What moving cells makes of an object. An object that is on no cells and
 /// points to none stays as it is.
@@ -32,6 +32,10 @@ enum Movement<'a> {
         source_sheet_id: &'a SheetId,
         target_sheet_id: &'a SheetId,
         cut: Cut,
+    },
+    Sort {
+        sheet_id: &'a SheetId,
+        places: RowPlaces<'a>,
     },
 }
 
@@ -94,10 +98,11 @@ impl<T: PartialEq> AfterMove<T> {
     }
 }
 
-enum EffectOnSheet {
+enum EffectOnSheet<'a> {
     Shift(Shift),
     CutAway(Cut),
     PastedOver(Cut),
+    Sorted(RowPlaces<'a>),
 }
 
 impl<'a> MovedCells<'a> {
@@ -120,6 +125,18 @@ impl<'a> MovedCells<'a> {
         }
     }
 
+    #[must_use]
+    pub fn sort(sheet_id: &'a SheetId, rows: &'a SortedRows) -> Self {
+        Self(Movement::Sort {
+            sheet_id,
+            places: rows.there(),
+        })
+    }
+
+    pub(crate) const fn is_sort(&self) -> bool {
+        matches!(self.0, Movement::Sort { .. })
+    }
+
     /// The edit that brings the cells back.
     #[must_use]
     pub const fn reversed(&self) -> Self {
@@ -140,24 +157,32 @@ impl<'a> MovedCells<'a> {
                     Shift::Lines(_) | Shift::Part(_) => cut,
                 },
             },
+            Movement::Sort { sheet_id, places } => Movement::Sort {
+                sheet_id,
+                places: places.reversed(),
+            },
         })
     }
 
     pub(crate) const fn target_sheet_id(&self) -> Option<&SheetId> {
         match self.0 {
-            Movement::OnSheet { .. } => None,
+            Movement::OnSheet { .. } | Movement::Sort { .. } => None,
             Movement::ToOtherSheet {
                 target_sheet_id, ..
             } => Some(target_sheet_id),
         }
     }
 
-    fn effect_on(&self, sheet_id: &SheetId) -> Option<EffectOnSheet> {
+    fn effect_on(&self, sheet_id: &SheetId) -> Option<EffectOnSheet<'a>> {
         match self.0 {
             Movement::OnSheet {
                 sheet_id: edited,
                 shift,
             } => (sheet_id == edited).then_some(EffectOnSheet::Shift(shift)),
+            Movement::Sort {
+                sheet_id: edited,
+                places,
+            } => (sheet_id == edited).then_some(EffectOnSheet::Sorted(places)),
             Movement::ToOtherSheet {
                 source_sheet_id,
                 target_sheet_id,
@@ -172,7 +197,7 @@ impl<'a> MovedCells<'a> {
         }
     }
 
-    fn effect_in(&self, scope: &ObjectScope) -> Option<EffectOnSheet> {
+    fn effect_in(&self, scope: &ObjectScope) -> Option<EffectOnSheet<'a>> {
         match scope {
             ObjectScope::Workbook => None,
             ObjectScope::Sheet(sheet_id) => self.effect_on(sheet_id),
@@ -193,6 +218,7 @@ impl<'a> MovedCells<'a> {
             Some(EffectOnSheet::PastedOver(cut)) => {
                 AfterMove::on_own_sheet(areas.replaced(|area| area.without(cut.target())))
             }
+            Some(EffectOnSheet::Sorted(places)) => areas_after_sort(places, areas),
         };
 
         let has_too_many = matches!(
@@ -238,13 +264,14 @@ impl<'a> MovedCells<'a> {
                 }
             }
             Some(EffectOnSheet::PastedOver(cut)) => pasted_over(cut, area),
+            Some(EffectOnSheet::Sorted(places)) => area_after_sort(places, area),
         };
 
         after.unless_same(&area)
     }
 
     /// Where a reference points afterwards, as in a formula; `None` when its
-    /// cells are gone.
+    /// cells are gone. A sort leaves references alone.
     pub(crate) fn follow_reference(&self, reference: &SheetArea) -> Option<SheetArea> {
         let SheetArea { sheet_id, area } = reference;
         let on = |followed_sheet_id: &SheetId, followed: Area| SheetArea {
@@ -253,7 +280,7 @@ impl<'a> MovedCells<'a> {
         };
 
         match self.effect_on(sheet_id) {
-            None => Some(reference.clone()),
+            None | Some(EffectOnSheet::Sorted(_)) => Some(reference.clone()),
             Some(EffectOnSheet::Shift(shift)) => match shift.carry(*area) {
                 Carried::Same => Some(reference.clone()),
                 Carried::At(followed) => Some(on(sheet_id, followed)),
@@ -306,6 +333,40 @@ fn after_part_shift(part: PartShift, area: Area) -> AfterMove<Area> {
     } else {
         AfterMove::Refused(MoveRefusal::Torn)
     }
+}
+
+/// The areas follow their rows only if each one that the sort touches lies in one
+/// sorted row. If some moved and others stayed, they could overlap.
+fn areas_after_sort(places: RowPlaces<'_>, areas: &Areas) -> AfterMove<Areas> {
+    let sorted = places.area();
+    let stays = areas.as_slice().iter().any(|area| {
+        let is_in_one_sorted_row = sorted.covers(*area) && area.first().row == area.last().row;
+        area.intersects(sorted) && !is_in_one_sorted_row
+    });
+
+    if stays {
+        return AfterMove::Same;
+    }
+
+    let after = areas.replaced(|area| {
+        let moved = sorted.covers(area).then(|| places.place_of(area));
+        moved.unwrap_or(Some(area))
+    });
+
+    AfterMove::on_own_sheet(after)
+}
+
+fn area_after_sort(places: RowPlaces<'_>, area: Area) -> AfterMove<Area> {
+    if !places.area().intersects(area) {
+        return AfterMove::Same;
+    }
+
+    let together = places.area().covers(area).then(|| places.place_of(area));
+    together
+        .flatten()
+        .map_or(AfterMove::Refused(MoveRefusal::Torn), |followed| {
+            AfterMove::on_own_sheet(Some(followed))
+        })
 }
 
 const fn pasted_over(cut: Cut, area: Area) -> AfterMove<Area> {

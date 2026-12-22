@@ -6,7 +6,7 @@ use sheetwrite_base::{
 
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
-use crate::change::SheetArea;
+use crate::change::{RowOrder, SheetArea};
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
@@ -16,6 +16,7 @@ use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
 use crate::short_text::ShortText;
+use crate::sorted_rows::SortedRows;
 
 fn cell(name: &str) -> CellPos {
     let (letter, digits) = name.split_at(1);
@@ -148,9 +149,15 @@ fn after(object: &DocumentObject, edit: Edit) -> Covered {
         FromOther(cut) => MovedCells::cut(&other, &sheet, cut),
     };
 
+    after_edit(object, &moved)
+}
+
+/// The object is on the sheet `s1`.
+fn after_edit(object: &DocumentObject, moved: &MovedCells<'_>) -> Covered {
+    let sheet = SheetId::new("s1").unwrap();
     let cells = |kept: Option<&DocumentObject>| kept.map(cells_of_object).unwrap_or_default();
 
-    match object.after_move(&ObjectScope::Sheet(sheet.clone()), &moved) {
+    match object.after_move(&ObjectScope::Sheet(sheet), moved) {
         AfterMove::Same => Some([cells(Some(object)), BTreeSet::new()]),
         AfterMove::Changed {
             on_own_sheet,
@@ -276,6 +283,65 @@ fn a_note_follows_its_cell() {
         let left = after(&DocumentObject::Note(note("C3")), edit);
         assert_eq!(left, covered(expected), "{edit:?}");
     }
+}
+
+/// Recorded in Excel 16.0 (build 20625): `A2:C6` sorted so that its rows are in
+/// the opposite order. Excel refuses to sort any of these merges. Here, one that
+/// keeps its rows together follows them.
+#[test]
+fn a_sort_takes_along_what_lies_in_one_of_its_rows() {
+    let sheet = SheetId::new("s1").unwrap();
+    let order = RowOrder::from_permutation(vec![4, 3, 2, 1, 0]).unwrap();
+    let rows = SortedRows::new(area("A2:C6"), &order).unwrap();
+    let cases = [
+        (DocumentObject::Note(note("B3")), "B5"),
+        (DocumentObject::Note(note("E3")), "E3"),
+        (DocumentObject::Link(link("B3", LinkTarget::Broken)), "B5"),
+        (
+            DocumentObject::Link(link("B3:C3", LinkTarget::Broken)),
+            "B5:C5",
+        ),
+        (
+            DocumentObject::Link(link("C3:E3", LinkTarget::Broken)),
+            "C3:E3",
+        ),
+        (
+            DocumentObject::Link(link("B3:B4", LinkTarget::Broken)),
+            "B3:B4",
+        ),
+        (
+            DocumentObject::Link(link("B2:B6", LinkTarget::Broken)),
+            "B2:B6",
+        ),
+        // Not recorded.
+        (
+            DocumentObject::Link(link("B3,B5:B6", LinkTarget::Broken)),
+            "B3,B5:B6",
+        ),
+        (
+            DocumentObject::Link(link("B3,E9:E10", LinkTarget::Broken)),
+            "B5,E9:E10",
+        ),
+        (DocumentObject::ProtectedRange(range("B3:C3")), "B3:C3"),
+        (DocumentObject::Merge(merge("B3:C3")), "B5:C5"),
+        (DocumentObject::Merge(merge("B3:B4")), "refused"),
+        (DocumentObject::Merge(merge("C3:D3")), "refused"),
+        (DocumentObject::Merge(merge("D3:D4")), "D3:D4"),
+    ];
+
+    for (object, expected) in cases {
+        let left = after_edit(&object, &MovedCells::sort(&sheet, &rows));
+        assert_eq!(left, covered(expected), "{object:?}");
+    }
+
+    let two_blocks = RowOrder::from_permutation(vec![3, 4, 0, 1, 2]).unwrap();
+    let rows = SortedRows::new(area("A2:C6"), &two_blocks).unwrap();
+    let block = DocumentObject::Merge(merge("B2:B4"));
+    let moved = MovedCells::sort(&sheet, &rows);
+    assert_eq!(after_edit(&block, &moved), covered("B4:B6"));
+    assert_eq!(after_edit(&block, &moved.reversed()), None);
+
+    assert!(SortedRows::new(area("A2:C5"), &two_blocks).is_none());
 }
 
 #[test]

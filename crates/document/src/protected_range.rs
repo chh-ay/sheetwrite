@@ -17,6 +17,11 @@ record! {
 
 impl FollowsCells for ProtectedRange {
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        // It protects a place on the sheet, whichever row a sort puts there.
+        if moved.is_sort() {
+            return AfterMove::Same;
+        }
+
         moved
             .follow_areas(scope, &self.areas)
             .map(|areas| self.with_areas(areas))

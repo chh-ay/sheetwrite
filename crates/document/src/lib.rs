@@ -17,6 +17,7 @@ mod protected_range;
 mod record;
 mod rules;
 mod short_text;
+mod sorted_rows;
 mod text_rules;
 
 pub use areas::Areas;
@@ -75,3 +76,4 @@ pub use record::Input;
 pub use record::Record;
 pub use record::RecordError;
 pub use short_text::ShortText;
+pub use sorted_rows::SortedRows;
