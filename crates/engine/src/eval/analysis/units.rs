@@ -72,322 +72,209 @@ const UK_GALLON: f64 = 0.004_546_09;
 const HORSEPOWER: f64 = 550.0 * FOOT * POUND_FORCE;
 const ATMOSPHERE: f64 = 101_325.0;
 
-/// Unit spellings separated by spaces. Position `i` here is entry `i` of
-/// `UNIT_KINDS` and `UNIT_FACTORS`.
-const UNIT_SYMBOLS: &str = "g sg lbm u ozm grain cwt shweight uk_cwt lcwt hweight stone ton uk_ton LTON brton m mi Nmi in ft yd ang ell ly parsec pc Picapt Pica pica survey_mi yr day d hr mn min sec s Pa p atm at mmHg psi Torr N dyn dy lbf J e c cal eV ev HPh hh Wh wh flb BTU btu HP h PS W w T ga C cel F fah K kel Rank Reau tsp tspm tbs oz cup pt us_pt uk_pt qt uk_qt gal uk_gal l L lt ang3 ang^3 barrel bushel ft3 ft^3 in3 in^3 ly3 ly^3 m3 m^3 mi3 mi^3 yd3 yd^3 Nmi3 Nmi^3 Picapt3 Picapt^3 Pica3 Pica^3 GRT regton MTON uk_acre us_acre ang2 ang^2 ar ft2 ft^2 ha in2 in^2 ly2 ly^2 m2 m^2 Morgen mi2 mi^2 Nmi2 Nmi^2 Picapt2 Picapt^2 Pica2 Pica^2 yd2 yd^2 bit byte admkn kn m/h m/hr m/s m/sec mph";
+/// Declares the units, one per line: the spelling, the group, the prefixes it
+/// accepts, the power of a prefix (2 for square and 3 for cubic metric
+/// units), and the value of the unit in its group's SI unit. Position `i` of
+/// the three constants it builds is the unit on line `i`. The spellings are
+/// one string, because a `&str` for each of them takes more bytes in the
+/// package.
+macro_rules! units {
+    (
+        $first:literal: $first_group:ident, $first_prefixes:ident, $first_power:literal, $first_factor:expr;
+        $($symbol:literal: $group:ident, $prefixes:ident, $power:literal, $factor:expr;)+
+    ) => {
+        /// The spellings, separated by spaces.
+        const UNIT_SYMBOLS: &str = concat!($first, $(" ", $symbol),+);
 
-/// The group, accepted prefixes and prefix power of each unit, packed by `kind`.
-const UNIT_KINDS: [u8; 152] = [
-    kind(Group::Mass, Prefixes::Decimal, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::Decimal, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Mass, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::Decimal, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::Decimal, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::Decimal, 1),
-    kind(Group::Distance, Prefixes::Decimal, 1),
-    kind(Group::Distance, Prefixes::Decimal, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Distance, Prefixes::None, 1),
-    kind(Group::Time, Prefixes::None, 1),
-    kind(Group::Time, Prefixes::None, 1),
-    kind(Group::Time, Prefixes::None, 1),
-    kind(Group::Time, Prefixes::None, 1),
-    kind(Group::Time, Prefixes::None, 1),
-    kind(Group::Time, Prefixes::None, 1),
-    kind(Group::Time, Prefixes::Decimal, 1),
-    kind(Group::Time, Prefixes::Decimal, 1),
-    kind(Group::Pressure, Prefixes::Decimal, 1),
-    kind(Group::Pressure, Prefixes::Decimal, 1),
-    kind(Group::Pressure, Prefixes::Decimal, 1),
-    kind(Group::Pressure, Prefixes::Decimal, 1),
-    kind(Group::Pressure, Prefixes::Decimal, 1),
-    kind(Group::Pressure, Prefixes::None, 1),
-    kind(Group::Pressure, Prefixes::None, 1),
-    kind(Group::Force, Prefixes::Decimal, 1),
-    kind(Group::Force, Prefixes::Decimal, 1),
-    kind(Group::Force, Prefixes::Decimal, 1),
-    kind(Group::Force, Prefixes::None, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::None, 1),
-    kind(Group::Energy, Prefixes::None, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::Decimal, 1),
-    kind(Group::Energy, Prefixes::None, 1),
-    kind(Group::Energy, Prefixes::None, 1),
-    kind(Group::Energy, Prefixes::None, 1),
-    kind(Group::Power, Prefixes::None, 1),
-    kind(Group::Power, Prefixes::None, 1),
-    kind(Group::Power, Prefixes::None, 1),
-    kind(Group::Power, Prefixes::Decimal, 1),
-    kind(Group::Power, Prefixes::Decimal, 1),
-    kind(Group::Magnetism, Prefixes::Decimal, 1),
-    kind(Group::Magnetism, Prefixes::Decimal, 1),
-    kind(Group::Temperature, Prefixes::None, 1),
-    kind(Group::Temperature, Prefixes::None, 1),
-    kind(Group::Temperature, Prefixes::None, 1),
-    kind(Group::Temperature, Prefixes::None, 1),
-    kind(Group::Temperature, Prefixes::Decimal, 1),
-    kind(Group::Temperature, Prefixes::Decimal, 1),
-    kind(Group::Temperature, Prefixes::None, 1),
-    kind(Group::Temperature, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::Decimal, 1),
-    kind(Group::Volume, Prefixes::Decimal, 1),
-    kind(Group::Volume, Prefixes::Decimal, 1),
-    kind(Group::Volume, Prefixes::Decimal, 3),
-    kind(Group::Volume, Prefixes::Decimal, 3),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::Decimal, 3),
-    kind(Group::Volume, Prefixes::Decimal, 3),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Volume, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::Decimal, 2),
-    kind(Group::Area, Prefixes::Decimal, 2),
-    kind(Group::Area, Prefixes::Decimal, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::Decimal, 2),
-    kind(Group::Area, Prefixes::Decimal, 2),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Area, Prefixes::None, 1),
-    kind(Group::Information, Prefixes::DecimalAndBinary, 1),
-    kind(Group::Information, Prefixes::DecimalAndBinary, 1),
-    kind(Group::Speed, Prefixes::None, 1),
-    kind(Group::Speed, Prefixes::None, 1),
-    kind(Group::Speed, Prefixes::Decimal, 1),
-    kind(Group::Speed, Prefixes::Decimal, 1),
-    kind(Group::Speed, Prefixes::Decimal, 1),
-    kind(Group::Speed, Prefixes::Decimal, 1),
-    kind(Group::Speed, Prefixes::None, 1),
-];
+        /// The group, accepted prefixes and prefix power of each unit,
+        /// packed by [`kind`].
+        const UNIT_KINDS: &[u8] = &[
+            kind(Group::$first_group, Prefixes::$first_prefixes, $first_power),
+            $(kind(Group::$group, Prefixes::$prefixes, $power)),+
+        ];
 
-/// The value of each unit in its group's SI unit. Temperatures convert
-/// with offsets instead; their factor is unused.
-const UNIT_FACTORS: [f64; 152] = [
-    1.0,
-    POUND_FORCE / FOOT * 1_000.0,
-    POUND_GRAMS,
-    1.660_539_066_60e-24,
-    POUND_GRAMS / 16.0,
-    POUND_GRAMS / 7_000.0,
-    POUND_GRAMS * 100.0,
-    POUND_GRAMS * 100.0,
-    POUND_GRAMS * 112.0,
-    POUND_GRAMS * 112.0,
-    POUND_GRAMS * 112.0,
-    POUND_GRAMS * 14.0,
-    POUND_GRAMS * 2_000.0,
-    POUND_GRAMS * 2_240.0,
-    POUND_GRAMS * 2_240.0,
-    POUND_GRAMS * 2_240.0,
-    1.0,
-    MILE,
-    NAUTICAL_MILE,
-    INCH,
-    FOOT,
-    3.0 * FOOT,
-    1e-10,
-    45.0 * INCH,
-    LIGHT_YEAR,
-    PARSEC,
-    PARSEC,
-    PICA_POINT,
-    PICA_POINT,
-    INCH / 6.0,
-    5_280.0 * SURVEY_FOOT,
-    31_557_600.0,
-    86_400.0,
-    86_400.0,
-    3_600.0,
-    60.0,
-    60.0,
-    1.0,
-    1.0,
-    1.0,
-    1.0,
-    ATMOSPHERE,
-    ATMOSPHERE,
-    133.322_387_415,
-    POUND_FORCE / (INCH * INCH),
-    ATMOSPHERE / 760.0,
-    1.0,
-    1e-5,
-    1e-5,
-    POUND_FORCE,
-    1.0,
-    1e-7,
-    4.184,
-    4.186_8,
-    1.602_176_634e-19,
-    1.602_176_634e-19,
-    HORSEPOWER * 3_600.0,
-    HORSEPOWER * 3_600.0,
-    3_600.0,
-    3_600.0,
-    FOOT * POUND_FORCE,
-    1_055.055_852_62,
-    1_055.055_852_62,
-    HORSEPOWER,
-    HORSEPOWER,
-    735.498_75,
-    1.0,
-    1.0,
-    1.0,
-    1e-4,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    US_GALLON / 768.0,
-    5e-6,
-    US_GALLON / 256.0,
-    US_GALLON / 128.0,
-    US_GALLON / 16.0,
-    US_GALLON / 8.0,
-    US_GALLON / 8.0,
-    UK_GALLON / 8.0,
-    US_GALLON / 4.0,
-    UK_GALLON / 4.0,
-    US_GALLON,
-    UK_GALLON,
-    1e-3,
-    1e-3,
-    1e-3,
-    1e-30,
-    1e-30,
-    42.0 * US_GALLON,
-    0.035_239_070_166_88,
-    FOOT * FOOT * FOOT,
-    FOOT * FOOT * FOOT,
-    INCH * INCH * INCH,
-    INCH * INCH * INCH,
-    LIGHT_YEAR * LIGHT_YEAR * LIGHT_YEAR,
-    LIGHT_YEAR * LIGHT_YEAR * LIGHT_YEAR,
-    1.0,
-    1.0,
-    MILE * MILE * MILE,
-    MILE * MILE * MILE,
-    27.0 * FOOT * FOOT * FOOT,
-    27.0 * FOOT * FOOT * FOOT,
-    NAUTICAL_MILE * NAUTICAL_MILE * NAUTICAL_MILE,
-    NAUTICAL_MILE * NAUTICAL_MILE * NAUTICAL_MILE,
-    PICA_POINT * PICA_POINT * PICA_POINT,
-    PICA_POINT * PICA_POINT * PICA_POINT,
-    PICA_POINT * PICA_POINT * PICA_POINT,
-    PICA_POINT * PICA_POINT * PICA_POINT,
-    100.0 * FOOT * FOOT * FOOT,
-    100.0 * FOOT * FOOT * FOOT,
-    40.0 * FOOT * FOOT * FOOT,
-    4_840.0 * 9.0 * FOOT * FOOT,
-    43_560.0 * SURVEY_FOOT * SURVEY_FOOT,
-    1e-20,
-    1e-20,
-    100.0,
-    FOOT * FOOT,
-    FOOT * FOOT,
-    10_000.0,
-    INCH * INCH,
-    INCH * INCH,
-    LIGHT_YEAR * LIGHT_YEAR,
-    LIGHT_YEAR * LIGHT_YEAR,
-    1.0,
-    1.0,
-    2_500.0,
-    MILE * MILE,
-    MILE * MILE,
-    NAUTICAL_MILE * NAUTICAL_MILE,
-    NAUTICAL_MILE * NAUTICAL_MILE,
-    PICA_POINT * PICA_POINT,
-    PICA_POINT * PICA_POINT,
-    PICA_POINT * PICA_POINT,
-    PICA_POINT * PICA_POINT,
-    9.0 * FOOT * FOOT,
-    9.0 * FOOT * FOOT,
-    1.0,
-    8.0,
-    6_080.0 * FOOT / 3_600.0,
-    NAUTICAL_MILE / 3_600.0,
-    1.0 / 3_600.0,
-    1.0 / 3_600.0,
-    1.0,
-    1.0,
-    MILE / 3_600.0,
-];
+        /// The value of each unit in its group's SI unit.
+        const UNIT_FACTORS: &[f64] = &[$first_factor, $($factor),+];
+    };
+}
+
+/// The spellings in `symbols`, a list separated by single spaces.
+const fn spelling_count(symbols: &str) -> usize {
+    let bytes = symbols.as_bytes();
+    let mut count = 1;
+    let mut position = 0;
+    while position < bytes.len() {
+        if bytes[position] == b' ' {
+            count += 1;
+        }
+        position += 1;
+    }
+    count
+}
+
+const _: () = assert!(
+    spelling_count(UNIT_SYMBOLS) == UNIT_KINDS.len(),
+    "a spelling with a space in it shifts every unit after it"
+);
+
+/// The factor of a temperature, which converts with an offset instead
+/// ([`to_kelvin`], [`from_kelvin`]).
+const TEMPERATURE: f64 = 0.0;
+
+units! {
+    "g": Mass, Decimal, 1, 1.0;
+    "sg": Mass, None, 1, POUND_FORCE / FOOT * 1_000.0;
+    "lbm": Mass, None, 1, POUND_GRAMS;
+    "u": Mass, Decimal, 1, 1.660_539_066_60e-24;
+    "ozm": Mass, None, 1, POUND_GRAMS / 16.0;
+    "grain": Mass, None, 1, POUND_GRAMS / 7_000.0;
+    "cwt": Mass, None, 1, POUND_GRAMS * 100.0;
+    "shweight": Mass, None, 1, POUND_GRAMS * 100.0;
+    "uk_cwt": Mass, None, 1, POUND_GRAMS * 112.0;
+    "lcwt": Mass, None, 1, POUND_GRAMS * 112.0;
+    "hweight": Mass, None, 1, POUND_GRAMS * 112.0;
+    "stone": Mass, None, 1, POUND_GRAMS * 14.0;
+    "ton": Mass, None, 1, POUND_GRAMS * 2_000.0;
+    "uk_ton": Mass, None, 1, POUND_GRAMS * 2_240.0;
+    "LTON": Mass, None, 1, POUND_GRAMS * 2_240.0;
+    "brton": Mass, None, 1, POUND_GRAMS * 2_240.0;
+    "m": Distance, Decimal, 1, 1.0;
+    "mi": Distance, None, 1, MILE;
+    "Nmi": Distance, None, 1, NAUTICAL_MILE;
+    "in": Distance, None, 1, INCH;
+    "ft": Distance, None, 1, FOOT;
+    "yd": Distance, None, 1, 3.0 * FOOT;
+    "ang": Distance, Decimal, 1, 1e-10;
+    "ell": Distance, None, 1, 45.0 * INCH;
+    "ly": Distance, Decimal, 1, LIGHT_YEAR;
+    "parsec": Distance, Decimal, 1, PARSEC;
+    "pc": Distance, Decimal, 1, PARSEC;
+    "Picapt": Distance, None, 1, PICA_POINT;
+    "Pica": Distance, None, 1, PICA_POINT;
+    "pica": Distance, None, 1, INCH / 6.0;
+    "survey_mi": Distance, None, 1, 5_280.0 * SURVEY_FOOT;
+    "yr": Time, None, 1, 31_557_600.0;
+    "day": Time, None, 1, 86_400.0;
+    "d": Time, None, 1, 86_400.0;
+    "hr": Time, None, 1, 3_600.0;
+    "mn": Time, None, 1, 60.0;
+    "min": Time, None, 1, 60.0;
+    "sec": Time, Decimal, 1, 1.0;
+    "s": Time, Decimal, 1, 1.0;
+    "Pa": Pressure, Decimal, 1, 1.0;
+    "p": Pressure, Decimal, 1, 1.0;
+    "atm": Pressure, Decimal, 1, ATMOSPHERE;
+    "at": Pressure, Decimal, 1, ATMOSPHERE;
+    "mmHg": Pressure, Decimal, 1, 133.322_387_415;
+    "psi": Pressure, None, 1, POUND_FORCE / (INCH * INCH);
+    "Torr": Pressure, None, 1, ATMOSPHERE / 760.0;
+    "N": Force, Decimal, 1, 1.0;
+    "dyn": Force, Decimal, 1, 1e-5;
+    "dy": Force, Decimal, 1, 1e-5;
+    "lbf": Force, None, 1, POUND_FORCE;
+    "J": Energy, Decimal, 1, 1.0;
+    "e": Energy, Decimal, 1, 1e-7;
+    "c": Energy, Decimal, 1, 4.184;
+    "cal": Energy, Decimal, 1, 4.186_8;
+    "eV": Energy, Decimal, 1, 1.602_176_634e-19;
+    "ev": Energy, Decimal, 1, 1.602_176_634e-19;
+    "HPh": Energy, None, 1, HORSEPOWER * 3_600.0;
+    "hh": Energy, None, 1, HORSEPOWER * 3_600.0;
+    "Wh": Energy, Decimal, 1, 3_600.0;
+    "wh": Energy, Decimal, 1, 3_600.0;
+    "flb": Energy, None, 1, FOOT * POUND_FORCE;
+    "BTU": Energy, None, 1, 1_055.055_852_62;
+    "btu": Energy, None, 1, 1_055.055_852_62;
+    "HP": Power, None, 1, HORSEPOWER;
+    "h": Power, None, 1, HORSEPOWER;
+    "PS": Power, None, 1, 735.498_75;
+    "W": Power, Decimal, 1, 1.0;
+    "w": Power, Decimal, 1, 1.0;
+    "T": Magnetism, Decimal, 1, 1.0;
+    "ga": Magnetism, Decimal, 1, 1e-4;
+    "C": Temperature, None, 1, TEMPERATURE;
+    "cel": Temperature, None, 1, TEMPERATURE;
+    "F": Temperature, None, 1, TEMPERATURE;
+    "fah": Temperature, None, 1, TEMPERATURE;
+    "K": Temperature, Decimal, 1, TEMPERATURE;
+    "kel": Temperature, Decimal, 1, TEMPERATURE;
+    "Rank": Temperature, None, 1, TEMPERATURE;
+    "Reau": Temperature, None, 1, TEMPERATURE;
+    "tsp": Volume, None, 1, US_GALLON / 768.0;
+    "tspm": Volume, None, 1, 5e-6;
+    "tbs": Volume, None, 1, US_GALLON / 256.0;
+    "oz": Volume, None, 1, US_GALLON / 128.0;
+    "cup": Volume, None, 1, US_GALLON / 16.0;
+    "pt": Volume, None, 1, US_GALLON / 8.0;
+    "us_pt": Volume, None, 1, US_GALLON / 8.0;
+    "uk_pt": Volume, None, 1, UK_GALLON / 8.0;
+    "qt": Volume, None, 1, US_GALLON / 4.0;
+    "uk_qt": Volume, None, 1, UK_GALLON / 4.0;
+    "gal": Volume, None, 1, US_GALLON;
+    "uk_gal": Volume, None, 1, UK_GALLON;
+    "l": Volume, Decimal, 1, 1e-3;
+    "L": Volume, Decimal, 1, 1e-3;
+    "lt": Volume, Decimal, 1, 1e-3;
+    "ang3": Volume, Decimal, 3, 1e-30;
+    "ang^3": Volume, Decimal, 3, 1e-30;
+    "barrel": Volume, None, 1, 42.0 * US_GALLON;
+    "bushel": Volume, None, 1, 0.035_239_070_166_88;
+    "ft3": Volume, None, 1, FOOT * FOOT * FOOT;
+    "ft^3": Volume, None, 1, FOOT * FOOT * FOOT;
+    "in3": Volume, None, 1, INCH * INCH * INCH;
+    "in^3": Volume, None, 1, INCH * INCH * INCH;
+    "ly3": Volume, None, 1, LIGHT_YEAR * LIGHT_YEAR * LIGHT_YEAR;
+    "ly^3": Volume, None, 1, LIGHT_YEAR * LIGHT_YEAR * LIGHT_YEAR;
+    "m3": Volume, Decimal, 3, 1.0;
+    "m^3": Volume, Decimal, 3, 1.0;
+    "mi3": Volume, None, 1, MILE * MILE * MILE;
+    "mi^3": Volume, None, 1, MILE * MILE * MILE;
+    "yd3": Volume, None, 1, 27.0 * FOOT * FOOT * FOOT;
+    "yd^3": Volume, None, 1, 27.0 * FOOT * FOOT * FOOT;
+    "Nmi3": Volume, None, 1, NAUTICAL_MILE * NAUTICAL_MILE * NAUTICAL_MILE;
+    "Nmi^3": Volume, None, 1, NAUTICAL_MILE * NAUTICAL_MILE * NAUTICAL_MILE;
+    "Picapt3": Volume, None, 1, PICA_POINT * PICA_POINT * PICA_POINT;
+    "Picapt^3": Volume, None, 1, PICA_POINT * PICA_POINT * PICA_POINT;
+    "Pica3": Volume, None, 1, PICA_POINT * PICA_POINT * PICA_POINT;
+    "Pica^3": Volume, None, 1, PICA_POINT * PICA_POINT * PICA_POINT;
+    "GRT": Volume, None, 1, 100.0 * FOOT * FOOT * FOOT;
+    "regton": Volume, None, 1, 100.0 * FOOT * FOOT * FOOT;
+    "MTON": Volume, None, 1, 40.0 * FOOT * FOOT * FOOT;
+    "uk_acre": Area, None, 1, 4_840.0 * 9.0 * FOOT * FOOT;
+    "us_acre": Area, None, 1, 43_560.0 * SURVEY_FOOT * SURVEY_FOOT;
+    "ang2": Area, Decimal, 2, 1e-20;
+    "ang^2": Area, Decimal, 2, 1e-20;
+    "ar": Area, Decimal, 1, 100.0;
+    "ft2": Area, None, 1, FOOT * FOOT;
+    "ft^2": Area, None, 1, FOOT * FOOT;
+    "ha": Area, None, 1, 10_000.0;
+    "in2": Area, None, 1, INCH * INCH;
+    "in^2": Area, None, 1, INCH * INCH;
+    "ly2": Area, None, 1, LIGHT_YEAR * LIGHT_YEAR;
+    "ly^2": Area, None, 1, LIGHT_YEAR * LIGHT_YEAR;
+    "m2": Area, Decimal, 2, 1.0;
+    "m^2": Area, Decimal, 2, 1.0;
+    "Morgen": Area, None, 1, 2_500.0;
+    "mi2": Area, None, 1, MILE * MILE;
+    "mi^2": Area, None, 1, MILE * MILE;
+    "Nmi2": Area, None, 1, NAUTICAL_MILE * NAUTICAL_MILE;
+    "Nmi^2": Area, None, 1, NAUTICAL_MILE * NAUTICAL_MILE;
+    "Picapt2": Area, None, 1, PICA_POINT * PICA_POINT;
+    "Picapt^2": Area, None, 1, PICA_POINT * PICA_POINT;
+    "Pica2": Area, None, 1, PICA_POINT * PICA_POINT;
+    "Pica^2": Area, None, 1, PICA_POINT * PICA_POINT;
+    "yd2": Area, None, 1, 9.0 * FOOT * FOOT;
+    "yd^2": Area, None, 1, 9.0 * FOOT * FOOT;
+    "bit": Information, DecimalAndBinary, 1, 1.0;
+    "byte": Information, DecimalAndBinary, 1, 8.0;
+    "admkn": Speed, None, 1, 6_080.0 * FOOT / 3_600.0;
+    "kn": Speed, None, 1, NAUTICAL_MILE / 3_600.0;
+    "m/h": Speed, Decimal, 1, 1.0 / 3_600.0;
+    "m/hr": Speed, Decimal, 1, 1.0 / 3_600.0;
+    "m/s": Speed, Decimal, 1, 1.0;
+    "m/sec": Speed, Decimal, 1, 1.0;
+    "mph": Speed, None, 1, MILE / 3_600.0;
+}
 
 const DECIMAL_PREFIXES: &[(&str, f64)] = &[
     ("Y", 1e24),
