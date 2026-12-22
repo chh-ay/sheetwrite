@@ -11,6 +11,7 @@ mod steps;
 mod tests;
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::parse::{parse_section, Member};
@@ -29,6 +30,8 @@ const COLUMN_COUNT_MAX: u16 = 16_384;
 const QUERY_COUNT_MAX: usize = 1_024;
 /// Per section. 1,000 queries with 20 steps over 100 columns visit about 10 million.
 const COLUMN_VISIT_COUNT_MAX: usize = 1 << 30;
+
+const FIRST_SUFFIX: u32 = 2;
 
 /// The plan keeps the number but not that M rounds it or reads `50%` as 0.5.
 const NUMBER_TYPE_LOSS: &str = "number-type";
@@ -93,55 +96,53 @@ impl ColumnBudget {
     }
 }
 
-/// An id stays taken after its column is gone, because in M a name can move to another column.
+/// Taken ids, with the next suffix to try. They stay taken: in M a name can change its column.
+#[derive(Default)]
 struct ColumnIds {
-    taken: Vec<String>,
+    taken: BTreeMap<String, u32>,
 }
 
 impl ColumnIds {
     fn apart_from(joined: &[&Batch], budget: &ColumnBudget) -> Outcome<Self> {
-        let mut taken = Vec::new();
+        let mut ids = Self::default();
         for table in joined {
             budget.spend(table.columns().len())?;
-            taken.extend(table.columns().iter().map(|column| column.id().to_owned()));
+            for column in table.columns() {
+                ids.taken.insert(column.id().to_owned(), FIRST_SUFFIX);
+            }
         }
 
-        Ok(Self { taken })
+        Ok(ids)
     }
 
-    fn columns(
-        &mut self,
-        declared: Vec<DeclaredColumn>,
-        budget: &ColumnBudget,
-    ) -> Outcome<Vec<ColumnSpec>> {
+    fn columns(&mut self, declared: Vec<DeclaredColumn>) -> Outcome<Vec<ColumnSpec>> {
         if declared.len() > usize::from(COLUMN_COUNT_MAX) {
             return refuse("limit", "");
         }
 
-        declared
+        Ok(declared
             .into_iter()
-            .map(|(name, column_type)| {
-                Ok(ColumnSpec {
-                    id: self.fresh(&name, budget)?,
-                    name,
-                    column_type,
-                })
+            .map(|(name, column_type)| ColumnSpec {
+                id: self.fresh(&name),
+                name,
+                column_type,
             })
-            .collect()
+            .collect())
     }
 
-    fn fresh(&mut self, name: &str, budget: &ColumnBudget) -> Outcome<String> {
+    fn fresh(&mut self, name: &str) -> String {
         let mut id = name.to_owned();
-        let mut suffix = 2;
-        budget.spend(self.taken.len())?;
-        while self.taken.contains(&id) {
-            budget.spend(self.taken.len())?;
-            id = format!("{name} ({suffix})");
-            suffix += 1;
+        if let Some(first_suffix) = self.taken.get(name).copied() {
+            let mut suffix = first_suffix;
+            while self.taken.contains_key(&id) {
+                id = format!("{name} ({suffix})");
+                suffix += 1;
+            }
+            self.taken.insert(name.to_owned(), suffix);
         }
 
-        self.taken.push(id.clone());
-        Ok(id)
+        self.taken.insert(id.clone(), FIRST_SUFFIX);
+        id
     }
 }
 
@@ -184,7 +185,7 @@ fn import_member(
         loss,
     } = typed_source(bindings)?;
     let mut ids = ColumnIds::apart_from(&inputs.named, budget)?;
-    let columns = ids.columns(declared, budget)?;
+    let columns = ids.columns(declared)?;
 
     let mut builder = Builder {
         locals: body.local_names().collect(),
@@ -257,17 +258,22 @@ fn named_members(member: &Member, position: usize, members: &NameIndex<'_>) -> V
         return Vec::new();
     };
 
-    let locals: Vec<&str> = body.local_names().collect();
-    let local_index = NameIndex::new(&locals);
     let mut named = Vec::new();
     body.for_each_name(&mut |name| {
         if let Some(other) = members.position(name) {
-            if other != position && !local_index.contains(name) {
-                named.push(other);
+            if other != position {
+                named.push((other, name));
             }
         }
     });
-    named
+    if named.is_empty() {
+        return Vec::new();
+    }
+
+    let locals: Vec<&str> = body.local_names().collect();
+    let local_index = NameIndex::new(&locals);
+    named.retain(|entry| !local_index.contains(entry.1));
+    named.into_iter().map(|entry| entry.0).collect()
 }
 
 /// Reads a section document; supported members become queries, the rest are

@@ -3,7 +3,7 @@
 use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut, flat_index, row_index};
 use crate::calendar::{date_from_text, datetime_from_text};
-use crate::column::{formatted, validate_names, Batch, Column, Value};
+use crate::column::{formatted, validate_renamed, Batch, Column, Value};
 use crate::keys::indexes;
 use crate::plan::*;
 use crate::predicate::{compile_predicate, test_predicate};
@@ -107,6 +107,7 @@ fn select(mut batch: Batch, ids: &[String]) -> Result<Batch, Diagnostic> {
 }
 
 fn rename(mut batch: Batch, columns: &[(String, String)]) -> Result<Batch, Diagnostic> {
+    let mut renamed = Vec::with_capacity(columns.len());
     for (index, (id, name)) in columns.iter().enumerate() {
         if columns.iter().take(index).any(|prior| prior.0 == *id) {
             return Err(Diagnostic::new("duplicate-column"));
@@ -117,9 +118,10 @@ fn rename(mut batch: Batch, columns: &[(String, String)]) -> Result<Batch, Diagn
             .spec
             .name
             .clone_from(name);
+        renamed.push(column);
     }
 
-    validate_names(&batch.columns)?;
+    validate_renamed(&batch.columns, &renamed)?;
     Ok(batch)
 }
 
