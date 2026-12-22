@@ -36,6 +36,7 @@ macro_rules! assert_size {
 }
 
 mod calc;
+mod cell_area;
 mod cell_move;
 mod cells;
 mod data_model;
@@ -90,6 +91,7 @@ pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_f
 pub use query::distinct::DistinctColumn;
 pub use stack::set_family_stack;
 pub use store::lost_formulas::LostFormulas;
+pub use store::lost_formulas::MoveLosses;
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
 pub use store::{CellOut, CellSnapshot, CellStore};

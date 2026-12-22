@@ -5,14 +5,11 @@ mod xml;
 mod xpath;
 
 use crate::calc::Ast;
-use crate::formula_slots::{FormulaResults, FormulaWork};
-use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::lift::ValueArgs;
 use super::super::matrix::EvalMatrix;
-use super::super::shape::ArrayShape;
 use super::super::value::{number_from_text, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
@@ -191,42 +188,4 @@ pub(super) fn evaluate_matrix(
         Function::FILTERXML => filter_xml(store, arguments, at, pass),
         Function::ENCODEURL => Err(FormulaError::Value),
     }
-}
-
-/// The shape of the nodes FILTERXML finds, evaluated in a workspace of its
-/// own, as the text family sizes its arrays.
-pub(super) fn shape(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    outer: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    let affected = FormulaWork::default();
-    let mut results = FormulaResults::default();
-    results.swap_scratch(outer.results);
-    let mut pass = EvalPass {
-        affected: &affected,
-        results: &mut results,
-    };
-    let evaluated = evaluate_matrix(store, function, arguments, EvalAt::new(sheet, 0), &mut pass);
-    results.swap_scratch(outer.results);
-
-    // Cells this formula reads may not be recalculated yet, so an error here
-    // is not the result; the evaluation that follows gives it.
-    Ok(evaluated.map_or(ArrayShape::CELL, |matrix| ArrayShape {
-        rows: matrix.rows,
-        columns: matrix.columns,
-        cells: matrix.values.len(),
-    }))
-}
-
-pub(super) fn bound(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }

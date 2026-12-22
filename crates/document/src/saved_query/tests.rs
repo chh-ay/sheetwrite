@@ -56,7 +56,7 @@ fn each_source_and_step_is_written_as_it_was_read() {
         assert_eq!(to_json(&read), text);
     }
 
-    let output = r#","output":{"tableId":"t1","tableName":"Sales","startCell":{"sheetId":"s1","cell":{"rowIndex":3,"columnIndex":2}}}}"#;
+    let output = r#","output":{"tableId":"t1","tableName":"Sales","startCell":{"sheetId":"s1","cell":"C4"}}}"#;
     let with_output = query(&host(), "").replace("[]}", &format!("[]{output}"));
     let read: SavedQuery = from_json(&with_output).unwrap();
     assert_eq!(to_json(&read), with_output);
@@ -185,25 +185,25 @@ fn the_start_cell_follows_its_cell_or_stays() {
     let (start, far) = (cell(3, 2), cell(8, 5));
 
     for (moved, new_place) in [
-        (MovedCells::on_sheet(&own, insert), Some(("s1", 5, 2))),
+        (MovedCells::on_sheet(&own, insert), Some(("s1", "C6"))),
         (MovedCells::on_sheet(&other, insert), None),
         (
             MovedCells::cut(&own, &other, cut(start, far)),
-            Some(("s2", 8, 5)),
+            Some(("s2", "F9")),
         ),
         // Its cell is gone, but the output table can still be there.
         (MovedCells::on_sheet(&own, remove), None),
         (MovedCells::cut(&other, &own, cut(far, start)), None),
     ] {
-        let place = |(sheet, row, column): (&str, u32, u32)| {
+        let place = |(sheet, cell): (&str, &str)| {
             let output = format!(
-                r#","output":{{"tableId":"t1","tableName":"Sales","startCell":{{"sheetId":"{sheet}","cell":{{"rowIndex":{row},"columnIndex":{column}}}}}}}}}"#
+                r#","output":{{"tableId":"t1","tableName":"Sales","startCell":{{"sheetId":"{sheet}","cell":"{cell}"}}}}}}"#
             );
             let json = query(&host(), "").replace("[]}", &format!("[]{output}"));
             from_json::<SavedQuery>(&json).unwrap()
         };
 
-        let after = place(("s1", 3, 2)).after_move(&ObjectScope::Workbook, &moved);
+        let after = place(("s1", "C4")).after_move(&ObjectScope::Workbook, &moved);
         let expected = new_place.map_or(AfterMove::Same, |followed| AfterMove::Changed {
             on_own_sheet: Some(place(followed)),
             on_target_sheet: None,

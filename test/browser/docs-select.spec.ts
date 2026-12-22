@@ -1,6 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { BOX_ROUNDING_PX, siteUrl, waitForHydration } from "./fixtures.js";
+import {
+  BOX_ROUNDING_PX,
+  SHOWCASE_START_TIMEOUT_MS,
+  siteUrl,
+  waitForHydration,
+} from "./fixtures.js";
 
 // The family picker on the functions showcase exercises Select.tsx, the
 // WAI-ARIA select-only combobox. The showcase stage hydrates on load; an input
@@ -46,6 +51,10 @@ test("the category picker follows the select-only combobox pattern: state, keys,
   await expect(field).toMatchAriaSnapshot(`- combobox "Category": ${FIRST_FAMILY}`);
   await expect(field).toHaveAttribute("aria-expanded", "false");
   await expect(field).not.toHaveAttribute("aria-activedescendant");
+
+  // The picker ignores keys until the showcase's engine runs. `focus` and `press` don't wait
+  // for that, as `click` does.
+  await expect(field).toBeEnabled({ timeout: SHOWCASE_START_TIMEOUT_MS });
 
   // The list opens on the current value; moving is not choosing.
   await field.focus();

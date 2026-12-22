@@ -12,21 +12,21 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
-use crate::cell_move::area_at;
+use crate::cell_area::area_at;
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
+use crate::store::lost_formulas::MoveLosses;
 use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
+use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{LineMove, LineShift, Shift};
 
 /// The cells of one moved column, read before any cell is written: their
-/// storage, and the sources of their formula and reference cells keyed by
-/// target cell.
+/// storage, and the sources of their formulas keyed by target cell.
 pub(crate) struct MovedColumn {
     pub(crate) slots: Vec<StyledCell>,
     pub(crate) sources: FxHashMap<CellKey, FormulaEntry>,
@@ -44,12 +44,6 @@ struct PermutedBlock {
     start_col: usize,
     rows: usize,
     columns: usize,
-}
-
-/// The source of one moved cell, read before any cell of its column is written.
-enum MovedSource {
-    Formula(String),
-    Reference(AbsCellKey),
 }
 
 #[wasm_bindgen]
@@ -133,10 +127,10 @@ impl CellStore {
         self.move_block(handle, true, (from, count, to))
     }
 
-    /// Cells, as `[sheet, row, column]` triples at their address before the
-    /// move, whose formula a move back cannot restore: a range that loses a
-    /// moved row or column at its edge does not get it back. Undo restores
-    /// these cells from a capture. Pass `columns` for a column move.
+    /// The formulas, at their cells before the move, and the names that a move
+    /// back does not restore: a range that loses a moved row or column at its
+    /// edge does not get it back. Undo restores them from a capture. Pass
+    /// `columns` for a column move.
     #[wasm_bindgen(js_name = moveLosses)]
     #[expect(
         clippy::too_many_arguments,
@@ -149,22 +143,20 @@ impl CellStore {
         from: u32,
         count: u32,
         to: u32,
-    ) -> Vec<u32> {
+    ) -> MoveLosses {
         let Some(moved) = lines_of(columns, from, count).and_then(|lines| LineMove::new(lines, to))
         else {
-            return Vec::new();
+            return MoveLosses::default();
         };
         let shift = LineShift::Move(moved);
-        self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
+        self.losses_there_and_back(&|_, _, _| false, &|ast, formula_sheet| {
             let edit = AxisEdit {
                 shift,
                 formula_sheet,
                 edited_sheet: SheetHandle::from_raw(sheet),
             };
-            rewrite_axis(ast, edit) && {
-                rewrite_axis(ast, edit.reversed());
-                true
-            }
+            rewrite_axis(ast, edit);
+            rewrite_axis(ast, edit.reversed());
         })
     }
 
@@ -429,9 +421,8 @@ impl CellStore {
     }
 
     /// Read the cell at the first address that moves to the second: its
-    /// storage goes to the column's slots, and the source of a formula or
-    /// reference cell, adjusted for a sort that moves its row by
-    /// `row_delta`, to its sources.
+    /// storage goes to the column's slots, and the source of a formula,
+    /// adjusted for a sort that moves its row by `row_delta`, to its sources.
     fn read_moved_cell(
         &self,
         sheet: SheetHandle,
@@ -459,7 +450,7 @@ impl CellStore {
             return;
         };
         slots.push(StyledCell::formula(style));
-        sources.insert(key, self.source_entry(sheet, key, found));
+        sources.insert(key, self.parse_formula_entry(&found, sheet, key.0, key.1));
     }
 
     fn moved_source(
@@ -468,22 +459,13 @@ impl CellStore {
         row: usize,
         column: usize,
         row_delta: i32,
-    ) -> Option<MovedSource> {
-        if let Some(text) = self.formula_source(sheet.raw(), row, column) {
-            let shifted_text = if row_delta == 0 {
-                text
-            } else {
-                sort_formula(&text, row_delta)
-            };
-            return Some(MovedSource::Formula(shifted_text));
-        }
-
-        let target = self.reference_target(sheet.raw(), row, column)?;
-        Some(MovedSource::Reference(AbsCellKey {
-            sheet: SheetHandle::from_raw(target[0]),
-            row: target[1],
-            column: target[2],
-        }))
+    ) -> Option<String> {
+        let text = self.formula_source(sheet.raw(), row, column)?;
+        Some(if row_delta == 0 {
+            text
+        } else {
+            sort_formula(&text, row_delta)
+        })
     }
 
     /// Move `count` rows or, with `columns`, columns from `from` to `to`:
@@ -564,18 +546,6 @@ impl CellStore {
         } else {
             self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
-        }
-    }
-
-    fn source_entry(
-        &self,
-        sheet: SheetHandle,
-        key: (u32, u32),
-        moved: MovedSource,
-    ) -> FormulaEntry {
-        match moved {
-            MovedSource::Formula(text) => self.parse_formula_entry(&text, sheet, key.0, key.1),
-            MovedSource::Reference(target) => FormulaEntry::reference(target),
         }
     }
 }

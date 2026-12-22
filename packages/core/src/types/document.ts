@@ -456,8 +456,11 @@ export interface DataValidationRule {
 export interface ProtectedRange {
   /** Stable ID, unique on the sheet. */
   id: string;
-  /** Cells the protection covers. */
-  range: Range;
+  /**
+   * Cells the protection covers: 1 to 1,024 ranges that don't overlap. They follow
+   * their cells, so moving a part of them away leaves several.
+   */
+  ranges: Range[];
   /** Name to show users, such as "Totals"; not used for decisions. */
   label?: string;
   /** Your key for the permission your `ProtectionResolver` checks; Sheetwrite only passes it on. */
@@ -578,7 +581,6 @@ export type MutationIssue =
         | "pending-operations"
         | "pending-encoded-bytes"
         | "paged-dirty-cells"
-        | "paged-reference-simulation"
         | "sheet-rows"
         | "sheet-columns"
         | "sheet-cells"
@@ -652,7 +654,7 @@ export interface SnapshotCell {
 /**
  * Dense row-major mutation payload. Primitive arrays keep large paste/fill
  * operations JSON-safe without allocating one operation object per cell.
- * Formula/reference tuples are sparse exceptions keyed by row-major offset.
+ * Formulas and typed errors are sparse exceptions keyed by row-major offset.
  */
 export interface PackedCellBlock {
   /** Rows in the block; `values` holds `rowCount * colCount` entries. */
@@ -663,8 +665,6 @@ export interface PackedCellBlock {
   values: CellScalar[];
   /** Cells that hold a formula, as row-major offset and source text such as `=A1*2`. */
   formulas?: Array<[offset: number, source: string]>;
-  /** Cells that refer to another cell, as row-major offset and the cell they show. */
-  refs?: Array<[offset: number, target: CellAddress]>;
   /**
    * Cells that hold a typed error constant, such as `#N/A`, as row-major
    * offset and the error. Its entry in `values` is the error's text.

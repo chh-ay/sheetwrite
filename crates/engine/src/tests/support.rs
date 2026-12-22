@@ -25,9 +25,7 @@ pub(crate) fn write_number_column(
             &[0],
             &vec![0; values.len()],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         store::BLOCK_OK,
         "numeric fixture column must load",

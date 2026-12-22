@@ -1,4 +1,4 @@
-import type { CellScalar, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "@sheetwrite/core";
+import type { CellScalar, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
 import { cellA1, colToA1 } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
@@ -21,13 +21,6 @@ export function quotedSheet(name: string): string {
   return `'${name.replaceAll("'", "''")}'`;
 }
 
-function formula_for_reference(snapshot: WorkbookSnapshot, source: SnapshotCell["value"]): string {
-  if (source.kind !== "ref") throw new TypeError("Sheetwrite: expected reference cell");
-  const target = snapshot.sheets.find((sheet) => sheet.id === source.target.sheet);
-  if (!target) return "#REF!";
-  return `${quotedSheet(target.name)}!${cellA1(source.target.row, source.target.col)}`;
-}
-
 function without_equals(formula: string): string {
   return formula.startsWith("=") ? formula.slice(1) : formula;
 }
@@ -39,15 +32,12 @@ export type SavedFormula =
   | { readonly kind: "refused"; readonly text: string; readonly reason: string };
 
 export function savedFormula(
-  snapshot: WorkbookSnapshot,
   sheet: SheetSnapshot,
-  value: Extract<SnapshotCell["value"], { kind: "formula" | "ref" }>,
+  value: Extract<SnapshotCell["value"], { kind: "formula" }>,
   context: XlsxCodecContext,
 ): SavedFormula {
-  const typed =
-    value.kind === "ref" ? formula_for_reference(snapshot, value) : without_equals(value.src);
+  const typed = without_equals(value.src);
   if (formulaCallsExternalData(typed)) return { kind: "external", text: typed };
-  if (value.kind === "ref") return { kind: "formula", text: typed, array: false };
   const reason = context.refusedFormulas?.get(value.src);
   if (reason !== undefined) return { kind: "refused", text: typed, reason };
   const converted = context.formulas?.get(value.src);
@@ -208,7 +198,6 @@ function cell_reference(row: number, col: number): string {
  * previews and readers that don't calculate show it.
  */
 export function cellXml(
-  snapshot: WorkbookSnapshot,
   sheet: SheetSnapshot,
   cell: AbsoluteCell,
   styles: StylesRegistry,
@@ -221,8 +210,8 @@ export function cellXml(
   const reference = cell_reference(cell.row, cell.col);
   const style_attribute = style_id ? ` s="${style_id}"` : "";
   const value = cell.source.value;
-  if (value.kind === "formula" || value.kind === "ref") {
-    const saved = savedFormula(snapshot, sheet, value, context);
+  if (value.kind === "formula") {
+    const saved = savedFormula(sheet, value, context);
     if (saved.kind === "external") {
       emitWarning(context, {
         code: "external-formula",
@@ -252,7 +241,7 @@ export function cellXml(
     }
     const text = escapeXml(encodeXstring(saved.text));
     const key = spillKey(cell.row, cell.col);
-    const spill = value.kind === "formula" ? arrays.spills.get(key) : undefined;
+    const spill = arrays.spills.get(key);
     const formula_value = arrays.values.get(key);
     const cached = cached_value(
       spill === undefined ? formula_value?.value : spill.values[0],
@@ -318,41 +307,33 @@ function hyperlink_row_styles(
   sheet: SheetSnapshot,
 ): (row: number, cells: readonly AbsoluteCell[]) => readonly AbsoluteCell[] {
   const pending = (sheet.hyperlinks ?? [])
-    .map((hyperlink, index) => ({
-      hyperlink,
-      index,
-      style: hyperlink.style,
-    }))
-    .sort((left, right) => left.hyperlink.range.start.row - right.hyperlink.range.start.row);
+    .flatMap(({ ranges }) => ranges)
+    .sort((left, right) => left.start.row - right.start.row);
   let next = 0;
   let active: typeof pending = [];
   return (row, cells) => {
-    active = active.filter(({ hyperlink }) => hyperlink.range.end.row >= row);
-    let added = false;
+    active = active.filter((range) => range.end.row >= row);
     while (next < pending.length) {
-      const entry = pending[next];
-      if (!entry || entry.hyperlink.range.start.row > row) break;
+      const range = pending[next];
+      if (!range || range.start.row > row) break;
       next += 1;
-      if (entry.hyperlink.range.end.row < row) continue;
-      active.push(entry);
-      added = true;
+      if (range.end.row >= row) active.push(range);
     }
-    // Preserve the same last-link-wins overlay order as the workbook renderer.
-    if (added) active.sort((left, right) => left.index - right.index);
+
     if (active.length === 0 || cells.length === 0) return cells;
     const overlays = new Map<number, AbsoluteCell>();
-    for (const { hyperlink, style } of active) {
+    for (const { start, end } of active) {
       let low = 0;
       let high = cells.length;
       while (low < high) {
         const middle = Math.floor((low + high) / 2);
         const cell = cells[middle];
-        if (cell && cell.col < hyperlink.range.start.col) low = middle + 1;
+        if (cell && cell.col < start.col) low = middle + 1;
         else high = middle;
       }
       for (let index = low; index < cells.length; index++) {
         const cell = overlays.get(index) ?? cells[index];
-        if (!cell || cell.col > hyperlink.range.end.col) break;
+        if (!cell || cell.col > end.col) break;
         overlays.set(index, {
           ...cell,
           source: {
@@ -362,7 +343,6 @@ function hyperlink_row_styles(
               underline: true,
               ...sheet.columns[cell.col]?.cellStyle,
               ...cell.source.style,
-              ...style,
             },
           },
         });

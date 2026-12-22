@@ -11,8 +11,18 @@ interface EditCase {
   before: DocumentOp[];
   /** The user's undo steps, in order. */
   steps: DocumentOp[][];
+  /** Peers' edits for this case alone. */
+  morePeers?: Record<string, DocumentOp>;
   /** Peers' edits that need something the steps removed. */
   impossibleAfter?: string[];
+  /**
+   * The same peers' edits in the document without the steps, where that is another place: a
+   * deleted row is the same row wherever the steps moved it, and new rows stay beside the row
+   * that they were inserted above.
+   */
+  peerWithout?: Record<string, DocumentOp>;
+  /** Peers' edits that this undo gets wrong; the undo of the Rust document must get them right. */
+  failsInTypeScript?: string[];
 }
 
 // JSON widens each `op` to a string.
@@ -73,35 +83,38 @@ function open_document(before: readonly DocumentOp[]) {
   };
 }
 
+function compare({ before, steps }: EditCase, peer: DocumentOp, peer_without: DocumentOp): void {
+  const without = open_document(before);
+  without.peer_edits(peer_without);
+  const undone = without.saved();
+  without.close();
+
+  const { controller, peer_edits, saved, close } = open_document(before);
+  for (const step of steps) expect(controller.commit(step, "api").status).toBe("applied");
+  peer_edits(peer);
+  const redone = saved();
+
+  for (const [turn, state] of [undone, redone, undone].entries()) {
+    for (const _ of steps) controller[turn === 1 ? "redo" : "undo"]();
+    expect(saved()).toEqual(state);
+  }
+
+  close();
+}
+
 describe("undo and redo after a peer's edit", () => {
   beforeAll(async () => {
     await initSheetwrite();
   });
 
-  describe.each(Object.entries(peers))("that %s", (peer_name, peer) => {
-    const possible = edits.filter((edit) => !edit.impossibleAfter?.includes(peer_name));
+  describe.each(edits.map((edit): [string, EditCase] => [edit.name, edit]))("%s", (_name, edit) => {
+    for (const [peer_name, peer] of Object.entries({ ...peers, ...edit.morePeers })) {
+      if (edit.impossibleAfter?.includes(peer_name)) continue;
 
-    test.each(possible.map((edit): [string, EditCase] => [edit.name, edit]))(
-      "%s",
-      (_name, { before, steps }) => {
-        const without = open_document(before);
-        without.peer_edits(peer);
-        const undone = without.saved();
-        without.close();
-
-        const { controller, peer_edits, saved, close } = open_document(before);
-        for (const step of steps) expect(controller.commit(step, "api").status).toBe("applied");
-        peer_edits(peer);
-        const redone = saved();
-
-        const states = [undone, redone, undone];
-        for (const [turn, state] of states.entries()) {
-          for (const _ of steps) controller[turn === 1 ? "redo" : "undo"]();
-          expect(saved()).toEqual(state);
-        }
-
-        close();
-      },
-    );
+      const run = edit.failsInTypeScript?.includes(peer_name) ? test.failing : test;
+      run(`a peer ${peer_name}`, () => {
+        compare(edit, peer, edit.peerWithout?.[peer_name] ?? peer);
+      });
+    }
   });
 });

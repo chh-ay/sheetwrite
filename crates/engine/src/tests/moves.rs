@@ -125,7 +125,10 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
     store.set_formula(summary, 1, 0, "=Data!A4", 0);
     store.set_formula(summary, 2, 0, "=SUM(Data!A1:A10)", 0);
 
-    assert_eq!(store.move_losses(data, false, 3, 1, 5), [summary, 0, 0]);
+    assert_eq!(
+        store.move_losses(data, false, 3, 1, 5).cells(),
+        [summary, 0, 0]
+    );
 }
 
 #[test]

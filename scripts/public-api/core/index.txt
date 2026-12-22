@@ -245,10 +245,9 @@ interface CellGradientStop
 interface CellHyperlink
   export interface CellHyperlink {
     id: string;
-    range: Range;
+    ranges: Range[];
     target: HyperlinkTarget;
     display?: string;
-    style?: CellStyle;
   }
 
 interface CellInputSnapshot
@@ -369,10 +368,6 @@ type CellValue
     | {
     kind: "error";
     error: CellErrorCode
-  }
-    | {
-    kind: "ref";
-    target: CellAddress
   }
     | {
     kind: "formula";
@@ -730,7 +725,6 @@ interface ClipboardWindowView
     readonly styles: readonly CellStyle[];
     readonly spillDerived: Uint8Array;
     readonly formulas: readonly ClipboardFormulaEntry[];
-    readonly refs: readonly ClipboardRefEntry[];
     readonly errors?: readonly {
       readonly offset: number;
       readonly error: CellErrorCode
@@ -836,8 +830,6 @@ interface CompactRangeHistory
     readonly range: Range;
     readonly resource: RangeSnapshot;
     readonly byteLength: number;
-    readonly refs: ReadonlyArray<[offset: number,
-      target: CellAddress]>;
     toDocumentOp( range: Range, preparation?: TransactionPreparation, ): Extract<DocumentOp, {
       op: "setBlock"
     }>;
@@ -2409,6 +2401,9 @@ type HyperlinkTarget
     | {
     kind: "internal";
     range: Range
+  }
+    | {
+    kind: "broken"
   };
 
 variable ICON_NAMES
@@ -2655,7 +2650,8 @@ variable ICON_NAMES
     "selectPivotLabels",
     "selectPivotEntire",
     "sheetRightToLeft",
-    "split"]
+    "split",
+    "enterFormula"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];
@@ -2883,7 +2879,6 @@ type MutationIssue
       | "pending-operations"
       | "pending-encoded-bytes"
       | "paged-dirty-cells"
-      | "paged-reference-simulation"
       | "sheet-rows"
       | "sheet-columns"
       | "sheet-cells"
@@ -2942,8 +2937,6 @@ interface PackedCellBlock
     values: CellScalar[];
     formulas?: Array<[offset: number,
       source: string]>;
-    refs?: Array<[offset: number,
-      target: CellAddress]>;
     errors?: Array<[offset: number,
       error: CellErrorCode]>;
     styleTable?: CellStyle[];
@@ -3454,7 +3447,7 @@ interface PresenceOverlay
 interface ProtectedRange
   export interface ProtectedRange {
     id: string;
-    range: Range;
+    ranges: Range[];
     label?: string;
     permissionKey?: string;
   }
@@ -3637,8 +3630,6 @@ interface RangeMutationAllocationStats
     readonly historyMaterializations: number;
     readonly historyDisposals: number;
     readonly styleDictionaryEntries: number;
-    readonly admissionReferenceEntriesScanned: number;
-    readonly admissionReferenceMapsMaterialized: number;
   }
 
 type ReadonlyChartDefinition
@@ -4701,7 +4692,6 @@ class SheetwriteStore
     getPivotResult: (sheet: SheetId, id: string) => PivotResultView | null;
     getPivots: (sheet?: SheetId) => PivotDefinition[];
     getRangeMutationAllocationStats: () => RangeMutationAllocationStats;
-    getRefTarget: (addr: CellAddress) => CellAddress | null;
     getRelationshipStatus: (id: string) => RelationshipStatus;
     getRelationships: () => TableRelationship[];
     getRuntimeResourceSnapshot: (operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation) => Promise<RuntimeResourceSnapshot>;
@@ -4782,7 +4772,6 @@ interface SheetwriteStoreOptions
     dirtyCellLimit?: number;
     mutationPolicy?: MutationPolicyMode;
     protectionResolver?: ProtectionResolver;
-    referenceSimulationLimit?: number;
     storage?: "dense"
       | "paged";
   }
@@ -4888,7 +4877,6 @@ interface Store
     getCell(addr: CellAddress): ResolvedCell;
     getFormula(addr: CellAddress): string | null;
     getSpillAnchor(addr: CellAddress): CellAddress | null;
-    getRefTarget(addr: CellAddress): CellAddress | null;
     circularReferences(): readonly (readonly CellAddress[])[];
     recalculateVolatile(now?: Date): void;
     getVisibleWindow( sheet: SheetId, rows: {

@@ -340,7 +340,11 @@ export class StoreMutationPolicy {
           kind: "protection",
           severity: "error",
           protectedRangeId: protected_range.id,
-          range: normalizedRange(protected_range.range),
+          range: normalizedRange(
+            protected_range.ranges.find((range) =>
+              affected.some((edited) => rangesIntersect(edited, range)),
+            ) ?? protected_range.ranges[0]!,
+          ),
           operationIndex: operation_index,
           message: protected_range.label
             ? `Protected range "${protected_range.label}" denied this mutation`
@@ -380,13 +384,13 @@ export class StoreMutationPolicy {
         ];
 
       case "setHyperlink":
-        return [normalizedRange(patch.hyperlink.range)];
+        return patch.hyperlink.ranges.map(normalizedRange);
 
       case "removeHyperlink": {
         const hyperlink = this.sheet(patch.sheet)?.hyperlinks?.find(
           (candidate) => candidate.id === patch.id,
         );
-        return hyperlink ? [normalizedRange(hyperlink.range)] : [];
+        return hyperlink?.ranges.map(normalizedRange) ?? [];
       }
 
       case "setValidationRule":
@@ -607,9 +611,7 @@ export class StoreMutationPolicy {
     // Only literals are validated, as for `set` and `setRange`: formulas,
     // references and typed errors are not.
     const source_offsets = new Set(
-      [...(block.formulas ?? []), ...(block.refs ?? []), ...(block.errors ?? [])].map(
-        ([offset]) => offset,
-      ),
+      [...(block.formulas ?? []), ...(block.errors ?? [])].map(([offset]) => offset),
     );
     for (const rule of rules) {
       if (rule.policy === "allow" || rule.range.sheet !== range.sheet) continue;

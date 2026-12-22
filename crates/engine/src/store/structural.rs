@@ -308,7 +308,6 @@ impl CellStore {
                 .formulas
                 .rewrite_entries(slots, |cell, entry| lost.follow(entry, &edit, names, cell));
         }
-        self.drop_invalid_references();
 
         // A table's references followed the change in each formula tree, so
         // moving or removing the table here leaves no formula naming a removed
@@ -339,24 +338,6 @@ impl CellStore {
         self.move_named_cells(edit, &mut changed);
         self.rebind_name_users(changed);
     }
-
-    /// Remove reference cells whose target an edit deleted.
-    pub(crate) fn drop_invalid_references(&mut self) {
-        for (handle, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            let invalid: Vec<_> = sheet
-                .formulas
-                .iter(&self.formula_slots)
-                .filter_map(|(key, entry)| {
-                    (entry.is_reference() && entry.reference_target(handle).is_none())
-                        .then_some(key)
-                })
-                .collect();
-            for key in invalid {
-                sheet.formulas.remove(key, &mut self.formula_slots);
-                clear_keeping_style(sheet, (key.0 as usize, key.1 as usize));
-            }
-        }
-    }
 }
 
 /// Follows a change of the rows or columns of the table's sheet; `false` when
@@ -379,17 +360,21 @@ fn move_table(table: &mut Table, shift: LineShift) -> bool {
             true
         })
     });
-    // Core refuses a move that splits a table, so its columns only change
-    // places among themselves.
-    table.columns.sort_unstable_by_key(|column| column.column);
+    swap_moved_columns(&mut table.columns);
+
     !table.columns.is_empty()
 }
 
-/// Empties the cell at `(row, column)` when the sheet has it, keeping its
-/// style.
-fn clear_keeping_style(sheet: &mut SheetData, (row, column): (usize, usize)) {
-    if sheet.cells.contains_cell(row, column) {
-        let style = sheet.cells.style_at(sheet.cells.index(row, column));
-        let _ = sheet.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, style), None);
-    }
+/// Puts the columns of a table in order after a move. Core refuses a move that
+/// splits a table, so a move inside it only swaps two blocks next to each other.
+fn swap_moved_columns(columns: &mut [TableColumn]) {
+    let Some(second) = (1..columns.len()).find(|&at| columns[at].column < columns[at - 1].column)
+    else {
+        return;
+    };
+
+    let (lowest, highest) = (columns[second].column, columns[second - 1].column);
+    let start = columns[..second].partition_point(|column| column.column < lowest);
+    let end = second + columns[second..].partition_point(|column| column.column < highest);
+    columns[start..end].rotate_left(second - start);
 }

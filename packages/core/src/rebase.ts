@@ -9,12 +9,11 @@ import { mapPredicateFormulas, ruleAreas, ruleWithAreas } from "./conditional-fo
 import { boxesOverlap } from "./dashboard.js";
 import { editedCells, isAxisEdit, movedCellBounds } from "./operation-facts.js";
 import { cloneJsonValue } from "./plain-data.js";
-import { decodeRestoreBlock, encodeRestoreBlock } from "./restore-block.js";
+import { decodeRestoreBlock } from "./restore-block.js";
 import { rangesIntersect } from "./store/ranges.js";
-import type { CellValue } from "./types/cell.js";
 import type { ChartDefinition, ChartRange, ChartSource } from "./types/chart.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
-import type { DocumentOp, PackedCellBlock, SheetSnapshot, SnapshotCell } from "./types/document.js";
+import type { DocumentOp, PackedCellBlock, SheetSnapshot } from "./types/document.js";
 import type { PivotDefinition } from "./types/pivot.js";
 import { mapValidationFormulas } from "./validation-rule.js";
 
@@ -88,11 +87,8 @@ export function rebaseDocumentOperations(
   remoteOperations: readonly DocumentOp[],
 ): DocumentRebaseResult {
   const operations: DocumentOp[] = [...localOperations];
-  // Private copies of the local operations that a structural remote rewrites.
-  // Only these are transformed in place or have their restore payload re-encoded.
+  // Private copies of the local operations that a structural remote rewrites in place.
   const owned = new Set<DocumentOp>();
-  // Decoded restore payloads, for reads of any operation and transforms of owned
-  // ones; no state is retained across rebases.
   const restore_blocks = new Map<RestoreOperation, PackedCellBlock>();
   const restore_block: RestoreBlockReader = (operation) => {
     let block = restore_blocks.get(operation);
@@ -103,8 +99,6 @@ export function rebaseDocumentOperations(
 
     return block;
   };
-
-  let has_structural_transforms = false;
 
   for (let remote_index = 0; remote_index < remoteOperations.length; remote_index++) {
     const remote = remoteOperations[remote_index]!;
@@ -120,8 +114,6 @@ export function rebaseDocumentOperations(
       const local_change = changesStructure(local) ? structural_change(local) : null;
       if (axis_change) {
         if (axis_change.kind !== "move") {
-          has_structural_transforms = true;
-          // Copy before any payload read, so a decoded restore block belongs to the copy.
           if (!owned.has(local)) {
             local = owned_local_copy(local);
             owned.add(local);
@@ -130,7 +122,7 @@ export function rebaseDocumentOperations(
         }
         if (
           axis_change.kind === "move" &&
-          axis_change.sheets.some((sheet) => operation_touches_sheet(local, sheet, restore_block))
+          axis_change.sheets.some((sheet) => operation_touches_sheet(local, sheet))
         ) {
           return conflict(
             "unsupported-structural",
@@ -150,7 +142,7 @@ export function rebaseDocumentOperations(
           );
         }
 
-        const transformed = transform_for_axis(local, axis_change, restore_block);
+        const transformed = transform_for_axis(local, axis_change);
         if ("code" in transformed) {
           return conflict(transformed.code, local_index, remote_index, transformed.message);
         }
@@ -178,7 +170,6 @@ export function rebaseDocumentOperations(
       const next = carry_past_local(
         carried_is_owned ? carried : remote_footprint(carried),
         local_change,
-        restore_block,
       );
       if (next && "code" in next) {
         return conflict(next.code, local_index + 1, remote_index, next.message);
@@ -187,13 +178,6 @@ export function rebaseDocumentOperations(
       carried = next ? next.operation : null;
       carried_is_owned = true;
       if (carried) axis_change = structural_change(carried);
-    }
-  }
-
-  if (has_structural_transforms) {
-    for (const [operation, block] of restore_blocks) {
-      if (!owned.has(operation)) continue;
-      Object.assign(operation, encodeRestoreBlock(operation.range, block));
     }
   }
 
@@ -321,21 +305,6 @@ function remote_footprint(operation: DocumentOp): DocumentOp {
  */
 function owned_local_copy(operation: DocumentOp): DocumentOp {
   switch (operation.op) {
-    case "setRange":
-      return operation.cells.some((cell) => cell.value.kind === "ref")
-        ? { ...operation, cells: operation.cells.map((cell) => ({ ...cell })) }
-        : { ...operation };
-    case "setBlock": {
-      const refs = operation.block.refs;
-      if (refs === undefined) return { ...operation };
-      return {
-        ...operation,
-        block: {
-          ...operation.block,
-          refs: refs.map(([offset, target]): [number, CellAddress] => [offset, target]),
-        },
-      };
-    }
     case "addSheet":
     case "setHyperlink":
     case "setValidationRule":
@@ -365,11 +334,10 @@ function owned_local_copy(operation: DocumentOp): DocumentOp {
 function carry_past_local(
   remote: DocumentOp,
   local: AxisChange | null,
-  restore_block: RestoreBlockReader,
 ): { operation: DocumentOp } | TransformFailure | null {
   if (!local) return { operation: remote };
   if (local.kind === "move") {
-    if (!local.sheets.some((sheet) => operation_touches_sheet(remote, sheet, restore_block))) {
+    if (!local.sheets.some((sheet) => operation_touches_sheet(remote, sheet))) {
       return { operation: remote };
     }
     return {
@@ -424,13 +392,12 @@ function carry_past_local(
 function transform_for_axis(
   input: DocumentOp,
   change: AxisChange,
-  restore_block: RestoreBlockReader,
 ): { operation: DocumentOp } | TransformFailure {
   if (change.kind === "move") return { operation: input };
-  const direct = transform_direct_target(input, change);
-  if (direct) return direct;
-  const embedded = transform_embedded_references(input, change, restore_block);
-  return embedded ? embedded : { operation: input };
+  const failure =
+    transform_direct_target(input, change) ??
+    (input.op === "addSheet" ? transform_sheet_snapshot(input.sheet, change) : null);
+  return failure ?? { operation: input };
 }
 
 function transform_direct_target(
@@ -555,12 +522,10 @@ function transform_direct_target(
       return null;
 
     case "setHyperlink": {
-      const source = transform_range(operation.hyperlink.range, change);
-      if (!source && operation.hyperlink.range.sheet === change.sheet) {
-        return overlapping_structure(operation.op);
-      }
+      const ranges = transform_ranges(operation.hyperlink.ranges, change);
+      if (!ranges) return overlapping_structure(operation.op);
 
-      if (source) operation.hyperlink.range = source;
+      operation.hyperlink.ranges = ranges;
       if (operation.hyperlink.target.kind === "internal") {
         const target = transform_range(operation.hyperlink.target.range, change);
         if (!target && operation.hyperlink.target.range.sheet === change.sheet) {
@@ -596,12 +561,10 @@ function transform_direct_target(
     }
 
     case "setProtectedRange": {
-      const mapped = transform_range(operation.protectedRange.range, change);
-      if (!mapped && operation.protectedRange.range.sheet === change.sheet) {
-        return overlapping_structure(operation.op);
-      }
+      const ranges = transform_ranges(operation.protectedRange.ranges, change);
+      if (!ranges) return overlapping_structure(operation.op);
 
-      if (mapped) operation.protectedRange.range = mapped;
+      operation.protectedRange.ranges = ranges;
       return null;
     }
 
@@ -838,65 +801,10 @@ function pivot_reads_sheet(pivot: PivotDefinition, sheet: string): boolean {
   return !pivot.source.invalid && "range" in pivot.source && pivot.source.range.sheet === sheet;
 }
 
-function transform_embedded_references(
-  operation: DocumentOp,
-  change: Exclude<AxisChange, { kind: "move" }>,
-  restore_block: RestoreBlockReader,
-): TransformFailure | null {
-  switch (operation.op) {
-    case "set": {
-      const value = transform_cell_value(operation.value, change);
-      if (!value) return deleted_reference();
-      operation.value = value;
-      return null;
-    }
-    case "setRange":
-      return transform_snapshot_cells(operation.cells, change);
-    case "setBlock":
-      return transform_packed_block(operation.block, change);
-    case "restoreBlock":
-      return transform_packed_block(restore_block(operation), change);
-    case "addSheet":
-      return transform_sheet_snapshot(operation.sheet, change);
-    default:
-      return null;
-  }
-}
-
-function transform_snapshot_cells(
-  cells: SnapshotCell[],
-  change: Exclude<AxisChange, { kind: "move" }>,
-): TransformFailure | null {
-  for (const cell of cells) {
-    const value = transform_cell_value(cell.value, change);
-    if (!value) return deleted_reference();
-    // Only a moved reference is written; other cells may be shared with the caller.
-    if (value !== cell.value) cell.value = value;
-  }
-  return null;
-}
-
-function transform_packed_block(
-  block: PackedCellBlock,
-  change: Exclude<AxisChange, { kind: "move" }>,
-): TransformFailure | null {
-  if (!block.refs) return null;
-  for (const tuple of block.refs) {
-    const address = transform_address(tuple[1], change);
-    if (!address) return deleted_reference();
-    tuple[1] = address;
-  }
-  return null;
-}
-
 function transform_sheet_snapshot(
   sheet: SheetSnapshot,
   change: Exclude<AxisChange, { kind: "move" }>,
 ): TransformFailure | null {
-  for (const block of sheet.cells) {
-    const failure = transform_snapshot_cells(block.cells, change);
-    if (failure) return failure;
-  }
   for (const table of sheet.tables ?? []) {
     const mapped = transform_range(table.range, change);
     if (!mapped && table.range.sheet === change.sheet) return overlapping_structure("addTable");
@@ -921,15 +829,6 @@ function transform_sheet_snapshot(
     if (failure) return failure;
   }
   return null;
-}
-
-function transform_cell_value(
-  value: CellValue,
-  change: Exclude<AxisChange, { kind: "move" }>,
-): CellValue | null {
-  if (value.kind !== "ref") return value;
-  const target = transform_address(value.target, change);
-  return target ? { kind: "ref", target } : null;
 }
 
 function transform_address(
@@ -968,6 +867,16 @@ function transform_range(
         start: { ...range.start, col: mapped_start },
         end: { ...range.end, col: mapped_end },
       };
+}
+
+/** Null when the change goes through one of the ranges. */
+function transform_ranges(
+  ranges: readonly Range[],
+  change: Exclude<AxisChange, { kind: "move" }>,
+): Range[] | null {
+  const moved = ranges.map((range) => transform_range(range, change));
+
+  return moved.every((range) => range !== null) ? moved : null;
 }
 
 function transform_inclusive_span(
@@ -1064,7 +973,7 @@ function lifecycle_conflict(
 ): TransformFailure | null {
   if (remote.op === "removeSheet") {
     if (
-      operation_touches_sheet(local, remote.sheet, restore_block) ||
+      operation_touches_sheet(local, remote.sheet) ||
       operation_contains_formula(local, restore_block) ||
       // The removed sheet may hold a table that the relationship names.
       local.op === "setRelationship"
@@ -1162,41 +1071,15 @@ function renames_table(operation: DocumentOp): boolean {
   );
 }
 
-function operation_touches_sheet(
-  operation: DocumentOp,
-  sheet: string,
-  restore_block: RestoreBlockReader,
-): boolean {
+function operation_touches_sheet(operation: DocumentOp, sheet: string): boolean {
   switch (operation.op) {
     case "set":
-      return (
-        operation.addr.sheet === sheet ||
-        (operation.value.kind === "ref" && operation.value.target.sheet === sheet)
-      );
-
     case "setNote":
       return operation.addr.sheet === sheet;
 
     case "setRange":
-      return (
-        operation.range.sheet === sheet ||
-        operation.cells.some(
-          (cell) => cell.value.kind === "ref" && cell.value.target.sheet === sheet,
-        )
-      );
-
     case "setBlock":
-      return (
-        operation.range.sheet === sheet ||
-        (operation.block.refs?.some((tuple) => tuple[1].sheet === sheet) ?? false)
-      );
-
     case "restoreBlock":
-      return (
-        operation.range.sheet === sheet ||
-        (restore_block(operation).refs?.some((tuple) => tuple[1].sheet === sheet) ?? false)
-      );
-
     case "setRangeStyle":
     case "clearRange":
     case "permuteRows":
@@ -1218,11 +1101,6 @@ function operation_touches_sheet(
       const snapshot = operation.sheet;
       return (
         snapshot.id === sheet ||
-        snapshot.cells.some((block) =>
-          block.cells.some(
-            (cell) => cell.value.kind === "ref" && cell.value.target.sheet === sheet,
-          ),
-        ) ||
         // A chart or pivot in the new sheet can read any other sheet.
         (snapshot.charts?.some((chart) => chartTouchesSheet(chart, snapshot.id, sheet)) ?? false) ||
         (snapshot.pivots?.some((pivot) => pivot_reads_sheet(pivot, sheet)) ?? false)
@@ -1271,13 +1149,13 @@ function mutation_ranges(operation: DocumentOp): Range[] {
       ];
 
     case "setHyperlink":
-      return [operation.hyperlink.range];
+      return operation.hyperlink.ranges;
 
     case "setValidationRule":
       return [operation.rule.range];
 
     case "setProtectedRange":
-      return [operation.protectedRange.range];
+      return operation.protectedRange.ranges;
 
     case "setNamedRange":
       return operation.namedRange.range ? [operation.namedRange.range] : [];
@@ -1397,13 +1275,6 @@ function deleted_target(operation: string): TransformFailure {
   return {
     code: "structural-overlap",
     message: `${operation} targets a row or column deleted by the server-ordered operation`,
-  };
-}
-
-function deleted_reference(): TransformFailure {
-  return {
-    code: "structural-overlap",
-    message: "Pending reference targets a row or column deleted by the server-ordered operation",
   };
 }
 

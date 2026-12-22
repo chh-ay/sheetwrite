@@ -4,7 +4,7 @@
 // a paste moves it or something ends it. `GridImpl` creates it; replacing the
 // document cancels the pending cut.
 
-import { cellA1, shiftA1Refs } from "./a1.js";
+import { shiftA1Refs } from "./a1.js";
 import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
@@ -46,7 +46,7 @@ import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-reference.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { cellRange, rangesIntersect } from "./store/ranges.js";
+import { cellRange, rangeCovers, rangesIntersect } from "./store/ranges.js";
 import { UnloadedCells } from "./store/unloaded-cells.js";
 import type {
   CellAlign,
@@ -415,7 +415,7 @@ function pasted_column_type(sheet: Sheet, col: number): Sheet["columns"][number]
 
 /**
  * The write of one cell pasted from another workbook or application. Its
- * formula, reference or text is re-read as typed input for the target column,
+ * formula or text is re-read as typed input for the target column,
  * so an external formula lands as inert text; other values keep their kind.
  */
 function external_cell_write(cell: CellWrite, type: Sheet["columns"][number]["type"]): CellWrite {
@@ -424,9 +424,7 @@ function external_cell_write(cell: CellWrite, type: Sheet["columns"][number]["ty
   const value = cell.value;
   let source: string;
   if (value.kind === "formula") source = value.src;
-  else if (value.kind === "ref") {
-    source = `=${value.target.sheet}!${cellA1(value.target.row, value.target.col)}`;
-  } else if (value.kind === "literal" && typeof value.value === "string") {
+  else if (value.kind === "literal" && typeof value.value === "string") {
     source = value.value;
   } else {
     return { value, style: cell.style };
@@ -623,20 +621,6 @@ function parse_clipboard_value(value: unknown): CellValue | null {
       : null;
   }
 
-  if (candidate.kind === "ref") {
-    const target = candidate.target;
-    return target &&
-      typeof target.sheet === "string" &&
-      target.sheet.length > 0 &&
-      Number.isSafeInteger(target.row) &&
-      Number.isSafeInteger(target.col)
-      ? {
-          kind: "ref",
-          target: { sheet: target.sheet, row: target.row as number, col: target.col as number },
-        }
-      : null;
-  }
-
   return null;
 }
 
@@ -822,6 +806,15 @@ function moves_cells_of(patch: DocumentOp, sheet: SheetId): boolean {
   return patch.op === "moveCells" && (patch.range.sheet === sheet || patch.to.sheet === sheet);
 }
 
+/** Copies of the links with the ranges that lie whole inside `area`. */
+function links_inside(sheet: Sheet, area: Range): CellHyperlink[] {
+  return (sheet.hyperlinks ?? []).flatMap((hyperlink) => {
+    const ranges = hyperlink.ranges.filter((range) => rangeCovers(area, range));
+
+    return ranges.length > 0 ? [cloneCellHyperlink({ ...hyperlink, ranges })] : [];
+  });
+}
+
 /**
  * Whether `patch` changes cells in `range`: their values, styles, notes,
  * links or merges, or their order, as a sort does.
@@ -831,7 +824,7 @@ function changes_cells_in(patch: DocumentOp, range: Range): boolean {
   if (cells) return rangesIntersect(range, cells);
   switch (patch.op) {
     case "setHyperlink":
-      return rangesIntersect(range, patch.hyperlink.range);
+      return patch.hyperlink.ranges.some((linked) => rangesIntersect(range, linked));
     case "addMerge":
     case "removeMerge": {
       const { r0, c0, r1, c1 } = patch.merge;
@@ -1510,7 +1503,11 @@ export class ClipboardController {
       hyperlink: {
         ...cloneCellHyperlink(source),
         id: createHyperlinkId(),
-        range: { sheet, start: moved(source.range.start), end: moved(source.range.end) },
+        ranges: source.ranges.map(({ start, end }) => ({
+          sheet,
+          start: moved(start),
+          end: moved(end),
+        })),
       },
     }));
   }
@@ -1594,14 +1591,11 @@ export class ClipboardController {
     const addr = { sheet: this.deps.activeSheet(), row: this.deps.toDataRow(view_row), col };
     const resolved = this.deps.store.getCell(addr);
     const formula = this.deps.store.getFormula(addr);
-    const ref = formula === null ? this.deps.store.getRefTarget(addr) : null;
     return {
       value:
         formula !== null
           ? { kind: "formula", src: formula }
-          : ref !== null
-            ? { kind: "ref", target: ref }
-            : { kind: "literal", value: resolved.resolved },
+          : { kind: "literal", value: resolved.resolved },
       resolved: resolved.resolved,
       style: resolved.style,
     };
@@ -1978,7 +1972,6 @@ export class ClipboardController {
     if (rectangular) {
       const values: CellScalar[] = new Array(available_rows * width);
       const formulas: Array<[number, string]> = [];
-      const refs: Array<[number, { sheet: SheetId; row: number; col: number }]> = [];
       const errors: Array<[number, CellErrorCode]> = [];
       const style_table: CellStyle[] = [];
       const style_lookup = new Map<string, number>();
@@ -2007,9 +2000,6 @@ export class ClipboardController {
           if (write.value.kind === "formula") {
             values[offset] = null;
             formulas.push([offset, write.value.src]);
-          } else if (write.value.kind === "ref") {
-            values[offset] = null;
-            refs.push([offset, { ...write.value.target }]);
           } else if (write.value.kind === "error") {
             values[offset] = write.value.error;
             errors.push([offset, write.value.error]);
@@ -2044,7 +2034,6 @@ export class ClipboardController {
           colCount: width,
           values,
           formulas: formulas.length > 0 ? formulas : undefined,
-          refs: refs.length > 0 ? refs : undefined,
           errors: errors.length > 0 ? errors : undefined,
           styleTable: style_table,
           styleIds: style_ids,
@@ -2208,30 +2197,18 @@ export class ClipboardController {
 
     const cell = store.getCell(addr);
     const formula = store.getFormula(addr);
-    const ref = store.getRefTarget(addr);
     const value: CellValue =
       formula !== null
         ? { kind: "formula", src: formula }
         : child
           ? { kind: "literal", value: null }
-          : ref !== null
-            ? { kind: "ref", target: ref }
-            : cell.error !== undefined
-              ? { kind: "error", error: cell.error }
-              : { kind: "literal", value: cell.resolved };
+          : cell.error !== undefined
+            ? { kind: "error", error: cell.error }
+            : { kind: "literal", value: cell.resolved };
     const at = { row: addr.row, col: addr.col };
     const source: Range = { sheet: addr.sheet, start: at, end: at };
     const sheet = this.deps.sheet();
-    const hyperlinks = (sheet.hyperlinks ?? [])
-      .filter(
-        ({ range }) =>
-          range.sheet === addr.sheet &&
-          range.start.row === addr.row &&
-          range.end.row === addr.row &&
-          range.start.col === addr.col &&
-          range.end.col === addr.col,
-      )
-      .map(cloneCellHyperlink);
+    const hyperlinks = links_inside(sheet, source);
     return {
       anchor: at,
       cells: [[{ value, resolved: cell.resolved, style: cell.style }]],
@@ -2325,9 +2302,6 @@ export class ClipboardController {
     const bulk_formulas = bulk
       ? new Map(bulk.formulas.map((entry) => [entry.offset, entry.source] as const))
       : null;
-    const bulk_refs = bulk
-      ? new Map(bulk.refs.map((entry) => [entry.offset, entry.target] as const))
-      : null;
     const bulk_errors = new Map(bulk?.errors?.map((entry) => [entry.offset, entry.error] as const));
     const cells: ClipboardCell[][] = [];
     const values: CellScalar[][] = [];
@@ -2367,21 +2341,11 @@ export class ClipboardController {
 
     const hyperlinks =
       contiguous && !merged
-        ? (this.deps.sheet().hyperlinks ?? [])
-            .filter((hyperlink) => {
-              const r0 = Math.min(hyperlink.range.start.row, hyperlink.range.end.row);
-              const r1 = Math.max(hyperlink.range.start.row, hyperlink.range.end.row);
-              const c0 = Math.min(hyperlink.range.start.col, hyperlink.range.end.col);
-              const c1 = Math.max(hyperlink.range.start.col, hyperlink.range.end.col);
-              return (
-                hyperlink.range.sheet === active_sheet &&
-                r0 >= first_data_row &&
-                r1 <= first_data_row + row_count - 1 &&
-                c0 >= rect.c0 &&
-                c1 <= rect.c1
-              );
-            })
-            .map(cloneCellHyperlink)
+        ? links_inside(this.deps.sheet(), {
+            sheet: active_sheet,
+            start: { row: first_data_row, col: rect.c0 },
+            end: { row: first_data_row + row_count - 1, col: rect.c1 },
+          })
         : [];
 
     for (let row_index = 0; row_index < row_count; row_index++) {
@@ -2413,21 +2377,15 @@ export class ClipboardController {
           bulk === undefined
             ? this.deps.store.getFormula(addr)
             : (bulk_formulas?.get(offset) ?? null);
-        const ref =
-          bulk === undefined
-            ? this.deps.store.getRefTarget(addr)
-            : (bulk_refs?.get(offset) ?? null);
         const error = cell.error;
         const value: CellValue =
           formula !== null
             ? { kind: "formula", src: formula }
             : bulk?.spillDerived?.[offset] === 1
               ? { kind: "literal", value: null }
-              : ref !== null
-                ? { kind: "ref", target: ref }
-                : error !== undefined
-                  ? { kind: "error", error }
-                  : { kind: "literal", value: cell.resolved };
+              : error !== undefined
+                ? { kind: "error", error }
+                : { kind: "literal", value: cell.resolved };
         cell_line.push({ value, resolved: cell.resolved, style: cell.style });
         value_line.push(cell.resolved);
       }

@@ -14,7 +14,8 @@ use crate::calc::{
     write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
     NodeVisit, Tok, WrittenNames,
 };
-use crate::cell_move::{area_at, area_between, shifted_cells, BlockAt, CellMove, Fate};
+use crate::cell_area::{area_at, area_between};
+use crate::cell_move::{shifted_cells, BlockAt, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
@@ -113,7 +114,7 @@ pub fn range_after_cell_move(
     }
 }
 
-/// Follow an edit of one sheet in every reference to that sheet, as the
+/// Follow edits of one sheet in every reference to that sheet, as the
 /// formulas in cells do. For a formula text that is kept outside the cells: in
 /// an undo step, a rule or a name. References to other sheets stay.
 #[wasm_bindgen(
@@ -130,11 +131,11 @@ pub fn formula_after_edit(
     #[wasm_bindgen(param_description = "`true` when the formula is on the edited sheet.")]
     on_edited_sheet: bool,
     #[wasm_bindgen(
-        param_description = "The edit, zero-based. Rows: `[0, first, count]` inserted, `[1, first, count]` deleted, `[2, first, count, to]` moved, where `to` is the first of them afterwards. Columns: the same with 3, 4 and 5. Cells: `[6, row, column, rows, columns, toRow, toColumn]` cut and pasted, and with 7 for Insert or Delete with Shift cells."
+        param_description = "The edits in order, one after the other in one array, zero-based. Rows: `0, first, count` inserted, `1, first, count` deleted, `2, first, count, to` moved, where `to` is the first of them afterwards. Columns: the same with 3, 4 and 5. Cells: `6, row, column, rows, columns, toRow, toColumn` cut and pasted, and with 7 for Insert or Delete with Shift cells."
     )]
-    edit: &[u32],
+    edits: &[u32],
 ) -> String {
-    let Some(shift) = shift_from(edit) else {
+    let Some(shifts) = shifts_from(edits) else {
         return source.to_owned();
     };
 
@@ -148,14 +149,34 @@ pub fn formula_after_edit(
         };
 
         if follows {
-            follow_shift(reference, shift);
+            for &shift in &shifts {
+                follow_shift(reference, shift);
+            }
         }
     })
 }
 
-/// The edit that [`formula_after_edit`] gets as numbers; `None` for lines or
-/// cells that can't exist.
-fn shift_from(edit: &[u32]) -> Option<Shift> {
+/// The edits that [`formula_after_edit`] gets as numbers; `None` when one of
+/// them can't exist.
+fn shifts_from(mut numbers: &[u32]) -> Option<Vec<Shift>> {
+    let mut shifts = Vec::new();
+
+    while let Some(kind) = numbers.first() {
+        let length = match kind {
+            0 | 1 | 3 | 4 => 3,
+            2 | 5 => 4,
+            _ => 7,
+        };
+        let (edit, rest) = numbers.split_at_checked(length)?;
+        shifts.push(shift_from(edit)?);
+        numbers = rest;
+    }
+
+    Some(shifts)
+}
+
+/// One edit of [`shifts_from`]; `None` for lines or cells that can't exist.
+pub(crate) fn shift_from(edit: &[u32]) -> Option<Shift> {
     match *edit {
         [kind @ 0..=5, first, count, ref landing @ ..] => {
             let axis = if kind < 3 { Axis::Row } else { Axis::Column };
@@ -307,19 +328,26 @@ pub fn rename_formula_sheet(
 
     for reference in references(&lexemes) {
         let first = lexemes.partition_point(|lexeme| lexeme.start < reference.start);
-        let Some(bang) = lexemes[first..]
+        let Some(length) = lexemes[first..]
             .iter()
             .take_while(|lexeme| lexeme.end <= reference.end)
-            .find(|lexeme| matches!(lexeme.tok, Tok::Bang))
+            .position(|lexeme| matches!(lexeme.tok, Tok::Bang))
         else {
             continue;
         };
+        let bang = &lexemes[first + length];
 
-        let written = &source[reference.start..bang.start];
-        let sheets = written
-            .strip_prefix('\'')
-            .and_then(|inner| inner.strip_suffix('\''))
-            .map_or_else(|| written.to_owned(), |inner| inner.replace("''", "'"));
+        // Quotes stand around both ends of a span or around one of them.
+        let sheets: String = lexemes[first..first + length]
+            .iter()
+            .map(|lexeme| {
+                if let Tok::Ident(name, _) = &lexeme.tok {
+                    name.as_ref()
+                } else {
+                    &source[lexeme.start..lexeme.end]
+                }
+            })
+            .collect();
         if sheets.contains('[')
             || !sheets
                 .split(':')

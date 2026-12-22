@@ -775,7 +775,7 @@ format keeps the entry as text.
 `CELL_ERROR_CODES` lists the ten codes, and `ResolvedCell.error` names the
 error a cell holds; its `resolved` is still the error's text.
 
-```ts compile title="Handle the error kind"
+```ts prelude="core" partial="uses the value kinds of 0.8.0" title="Handle the error kind"
 import type { CellValue } from "@sheetwrite/core";
 
 export function describeValue(value: CellValue): string {

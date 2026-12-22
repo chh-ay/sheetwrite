@@ -4,15 +4,14 @@ use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
 
-const RANGE_TAG: u32 = 0x32484d53;
+const RANGE_TAG: u32 = 0x3348_4d53;
 
 #[wasm_bindgen]
 impl RangeSnapshot {
     /// Transfer packed scalars and the local dictionary, never JS cell patches.
     #[wasm_bindgen(js_name = exportMemoryState)]
     #[must_use]
-    pub fn export_memory_state(&self, sheet: u32) -> Vec<u8> {
-        let handle = SheetHandle::from_raw(sheet);
+    pub fn export_memory_state(&self) -> Vec<u8> {
         let mut out = Writer::new(RANGE_TAG);
 
         out.usize(self.rows);
@@ -27,7 +26,7 @@ impl RangeSnapshot {
             out.u32(*row);
             out.u32(*column);
             // Captured entries hold written text, so no names are needed.
-            transfer::write_formula(&mut out, entry, handle, &WrittenNames::NONE);
+            transfer::write_formula(&mut out, entry, &WrittenNames::NONE);
         }
 
         out.0
@@ -136,15 +135,12 @@ impl CellStore {
     }
 }
 
-/// The saved formulas, references and spill anchors of one range, in a compact
-/// form you can serialize. Offsets are row-major and sorted; reference targets
-/// are packed `[sheet_handle, row, column]` triples.
+/// The saved formulas and spill anchors of one range, in a compact form you
+/// can serialize. Offsets are row-major and sorted.
 #[wasm_bindgen]
 pub struct SourceSnapshot {
     formula_offsets: Vec<u32>,
     formula_sources: Vec<String>,
-    reference_offsets: Vec<u32>,
-    reference_targets: Vec<u32>,
     spill_derived: Vec<u8>,
 }
 
@@ -154,7 +150,6 @@ impl std::fmt::Debug for SourceSnapshot {
         formatter
             .debug_struct("SourceSnapshot")
             .field("formulas", &self.formula_offsets.len())
-            .field("references", &self.reference_offsets.len())
             .field("spill_derived", &self.spill_derived.len())
             .finish_non_exhaustive()
     }
@@ -175,22 +170,6 @@ impl SourceSnapshot {
     #[must_use]
     pub fn formula_sources(&self) -> Vec<String> {
         self.formula_sources.clone()
-    }
-
-    /// Row-major offset of each cell that refers to one other cell by
-    /// position instead of by formula text, ascending.
-    #[wasm_bindgen(js_name = referenceOffsets)]
-    #[must_use]
-    pub fn reference_offsets(&self) -> Vec<u32> {
-        self.reference_offsets.clone()
-    }
-
-    /// The cell each of [`Self::reference_offsets`] refers to, as packed
-    /// `[sheet_handle, row, column]` triples in the same order.
-    #[wasm_bindgen(js_name = referenceTargets)]
-    #[must_use]
-    pub fn reference_targets(&self) -> Vec<u32> {
-        self.reference_targets.clone()
     }
 
     /// One byte per captured cell, row-major: 1 where another cell's spill
@@ -246,51 +225,10 @@ impl RangeSnapshot {
     #[wasm_bindgen(js_name = formulaOffsets)]
     #[must_use]
     pub fn formula_offsets(&self) -> Vec<u32> {
-        let mut offsets = Vec::new();
-
-        for SnapshotFormula { row, column, entry } in &self.formulas {
-            if entry.is_formula() {
-                offsets.push(*row);
-                offsets.push(*column);
-            }
-        }
-
-        offsets
-    }
-
-    /// Packed `[row, column]` pairs, relative to the range's first cell, of the
-    /// cells that refer to one other cell by position instead of by formula text.
-    #[wasm_bindgen(js_name = referenceOffsets)]
-    #[must_use]
-    pub fn reference_offsets(&self) -> Vec<u32> {
-        let mut offsets = Vec::new();
-
-        for SnapshotFormula { row, column, entry } in &self.formulas {
-            if entry.is_reference() {
-                offsets.push(*row);
-                offsets.push(*column);
-            }
-        }
-
-        offsets
-    }
-
-    /// The cell each of [`Self::reference_offsets`] refers to, as packed
-    /// `[sheet_handle, row, column]` triples in the same order.
-    #[wasm_bindgen(js_name = referenceTargets)]
-    #[must_use]
-    pub fn reference_targets(&self) -> Vec<u32> {
-        let mut targets = Vec::new();
-
-        for SnapshotFormula { entry, .. } in &self.formulas {
-            if let Some(target) = entry.reference_target(SheetHandle::from_raw(0)) {
-                targets.push(target.sheet.raw());
-                targets.push(target.row);
-                targets.push(target.column);
-            }
-        }
-
-        targets
+        self.formulas
+            .iter()
+            .flat_map(|formula| [formula.row, formula.column])
+            .collect()
     }
 
     /// The kind of each cell's stored value (`KIND_*`), one byte per cell,
@@ -322,12 +260,7 @@ impl RangeSnapshot {
                 .formulas
                 .iter()
                 .map(|SnapshotFormula { entry, .. }| {
-                    size_of::<(u32, u32)>()
-                        + if entry.is_formula() {
-                            entry.captured_source().len()
-                        } else {
-                            size_of::<AbsCellKey>()
-                        }
+                    size_of::<(u32, u32)>() + entry.captured_source().len()
                 })
                 .sum::<usize>()
     }
@@ -338,7 +271,6 @@ impl RangeSnapshot {
     pub fn formula_sources(&self) -> Vec<String> {
         self.formulas
             .iter()
-            .filter(|formula| formula.entry.is_formula())
             .map(|formula| formula.entry.captured_source().to_owned())
             .collect()
     }
@@ -346,8 +278,8 @@ impl RangeSnapshot {
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Capture only persisted formula/reference sources in a rectangle. The
-    /// returned opaque object is compact in source cardinality, not cell count.
+    /// Capture only the formulas of a rectangle. The returned opaque object is
+    /// compact in formula count, not cell count.
     #[wasm_bindgen(js_name = captureSources)]
     #[expect(
         clippy::too_many_arguments,
@@ -378,7 +310,6 @@ impl CellStore {
         }
 
         let mut formulas = Vec::new();
-        let mut references = Vec::new();
         for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
             let sheet_row = row as usize;
             let sheet_col = column as usize;
@@ -390,41 +321,21 @@ impl CellStore {
                 continue;
             }
             let offset = ((sheet_row - r0) * columns + sheet_col - c0) as u32;
-            if entry.is_formula() {
-                formulas.push((offset, entry.source(&self.written_names()).into_owned()));
-            } else if let Some(target) = entry.reference_target(handle) {
-                references.push((offset, target));
-            } else {
-                // A literal cell has no source to keep.
-            }
+            formulas.push((offset, entry.source(&self.written_names()).into_owned()));
         }
         sort_by_key96(&mut formulas, |(offset, _)| u128::from(*offset));
-        sort_by_key96(&mut references, |(offset, _)| u128::from(*offset));
 
-        let mut formula_offsets = Vec::with_capacity(formulas.len());
-        let mut formula_sources = Vec::with_capacity(formulas.len());
-        for (offset, source) in formulas {
-            formula_offsets.push(offset);
-            formula_sources.push(source);
-        }
-        let mut reference_offsets = Vec::with_capacity(references.len());
-        let mut reference_targets = Vec::with_capacity(references.len() * 3);
-        for (offset, target) in references {
-            reference_offsets.push(offset);
-            reference_targets.extend_from_slice(&[target.sheet.raw(), target.row, target.column]);
-        }
+        let (formula_offsets, formula_sources) = formulas.into_iter().unzip();
         Some(SourceSnapshot {
             formula_offsets,
             formula_sources,
-            reference_offsets,
-            reference_targets,
             spill_derived: Vec::new(),
         })
     }
 
-    /// Capture persisted formula/reference sources and derived-spill identity
-    /// for arbitrary row/column coordinates in one boundary crossing. Offsets
-    /// follow the caller's row-major coordinate order.
+    /// Capture formulas and derived-spill identity for arbitrary row/column
+    /// coordinates in one boundary crossing. Offsets follow the caller's
+    /// row-major coordinate order.
     #[wasm_bindgen(js_name = captureSourcesForRows)]
     pub fn capture_sources_for_rows(
         &self,
@@ -450,8 +361,6 @@ impl CellStore {
 
         let mut formula_offsets = Vec::new();
         let mut formula_sources = Vec::new();
-        let mut reference_offsets = Vec::new();
-        let mut reference_targets = Vec::new();
         let mut spill_derived = Vec::new();
         // Row-major, so the position in this sequence is the caller's offset.
         let cells = rows
@@ -466,76 +375,25 @@ impl CellStore {
             let Some(entry) = data.formulas.get(cell, &self.formula_slots) else {
                 continue;
             };
-            if entry.is_formula() {
-                formula_offsets.push(offset as u32);
-                formula_sources.push(entry.source(&self.written_names()).into_owned());
-                continue;
-            }
-            // A literal cell has no source to keep.
-            let Some(target) = entry.reference_target(handle) else {
-                continue;
-            };
-            reference_offsets.push(offset as u32);
-            reference_targets.extend_from_slice(&[target.sheet.raw(), target.row, target.column]);
+            formula_offsets.push(offset as u32);
+            formula_sources.push(entry.source(&self.written_names()).into_owned());
         }
-        if formula_offsets.is_empty() && reference_offsets.is_empty() && spill_derived.is_empty() {
+        if formula_offsets.is_empty() && spill_derived.is_empty() {
             return None;
         }
 
         Some(SourceSnapshot {
             formula_offsets,
             formula_sources,
-            reference_offsets,
-            reference_targets,
             spill_derived,
         })
     }
 
-    /// Capture only persisted references for one sheet. The explicit entry cap
-    /// bounds allocation for host-side structural admission simulation.
-    #[wasm_bindgen(js_name = captureReferences)]
-    pub fn capture_references(&self, sheet: u32, max_entries: usize) -> Option<SourceSnapshot> {
-        let handle = SheetHandle::from_raw(sheet);
-        let data = self.sheets.get(handle.index())?;
-        let cell_count = data.cells.row_count().checked_mul(data.cells.n_cols())?;
-        if cell_count > u32::MAX as usize {
-            return None;
-        }
-        let mut references = Vec::new();
-        for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-            let Some(target) = entry.reference_target(handle) else {
-                continue;
-            };
-            if references.len() >= max_entries {
-                return None;
-            }
-            let offset = (row as usize)
-                .checked_mul(data.cells.n_cols())?
-                .checked_add(column as usize)?;
-            references.push((offset as u32, target));
-        }
-        sort_by_key96(&mut references, |(offset, _)| u128::from(*offset));
-        let mut reference_offsets = Vec::with_capacity(references.len());
-        let mut reference_targets = Vec::with_capacity(references.len().saturating_mul(3));
-        for (offset, target) in references {
-            reference_offsets.push(offset);
-            reference_targets.extend_from_slice(&[target.sheet.raw(), target.row, target.column]);
-        }
-        Some(SourceSnapshot {
-            formula_offsets: Vec::new(),
-            formula_sources: Vec::new(),
-            reference_offsets,
-            reference_targets,
-            spill_derived: Vec::new(),
-        })
-    }
-
     /// Sparse persisted-cell records. Each record starts with
-    /// `[row, column, kind, number, style, string_id, source_kind, source_length]`;
-    /// a typed error's number is its error slot.
-    /// Formula UTF-8 is packed into little-endian u32 words; references append
-    /// one `[sheet, row, column]` triple. The allocation scales with serialized
-    /// cells and source bytes, never the logical sheet rectangle.
+    /// `[row, column, kind, number, style, string_id, source_length]`, where a
+    /// typed error's number is its error slot and `source_length` is the UTF-8
+    /// length of the cell's formula, 0 without one. The formula follows, packed
+    /// into little-endian u32 words.
     #[wasm_bindgen(js_name = persistedCellData)]
     pub fn persisted_cell_data(&self, sheet: u32) -> Vec<f64> {
         let handle = SheetHandle::from_raw(sheet);
@@ -543,7 +401,7 @@ impl CellStore {
             return Vec::new();
         };
         let persisted = data.persisted_coordinates();
-        let mut cells = Vec::with_capacity(persisted.len().saturating_mul(8));
+        let mut cells = Vec::with_capacity(persisted.len().saturating_mul(7));
         for &(row, column) in &persisted {
             let key = (row, column);
             let index = data.cells.index(row as usize, column as usize);
@@ -555,27 +413,10 @@ impl CellStore {
             } else {
                 f64::from(source_string)
             };
-            let source = data.formulas.get(key, &self.formula_slots);
-            let text = source
-                .filter(|entry| entry.is_formula())
+            let text = data
+                .formulas
+                .get(key, &self.formula_slots)
                 .map(|entry| entry.source(&self.written_names()));
-            let reference_target = source
-                .filter(|entry| entry.is_reference())
-                .and_then(|entry| entry.reference_target(handle));
-            let source_kind = if text.is_some() {
-                1
-            } else if reference_target.is_some() {
-                2
-            } else {
-                0
-            };
-            let source_length = if source_kind == 1 {
-                text.as_ref().map_or(0, |formula_text| formula_text.len())
-            } else if source_kind == 2 {
-                3
-            } else {
-                0
-            };
             cells.extend_from_slice(&[
                 f64::from(row),
                 f64::from(column),
@@ -587,19 +428,10 @@ impl CellStore {
                 },
                 f64::from(data.cells.style_at(index)),
                 string_id,
-                f64::from(source_kind),
-                source_length as f64,
+                text.as_ref().map_or(0, |formula| formula.len()) as f64,
             ]);
-            if let Some(formula_text) = &text {
-                push_text_words(&mut cells, formula_text);
-            } else if let Some(target) = reference_target {
-                cells.extend_from_slice(&[
-                    f64::from(target.sheet.raw()),
-                    f64::from(target.row),
-                    f64::from(target.column),
-                ]);
-            } else {
-                // A literal cell has no source to keep.
+            if let Some(formula) = &text {
+                push_text_words(&mut cells, formula);
             }
         }
         cells
@@ -749,10 +581,9 @@ impl CellStore {
         )
     }
 
-    /// The entries the formula and reference cells of `snapshot` get when it
-    /// is restored on `sheet` from the cell `(r0, c0)`: formulas parsed again
-    /// there, and references kept. `None` when a cell falls outside the grid
-    /// or a reference names a deleted sheet or a cell past its edge.
+    /// The entries the formulas of `snapshot` get when it is restored on
+    /// `sheet` from the cell `(r0, c0)`, where they are parsed again. `None`
+    /// when a cell falls outside the grid.
     fn restored_sources(
         &self,
         snapshot: &RangeSnapshot,
@@ -764,12 +595,10 @@ impl CellStore {
             FxHashMap::with_capacity_and_hasher(snapshot.formulas.len(), FxBuildHasher);
         for SnapshotFormula { row, column, entry } in &snapshot.formulas {
             let key = cell_key(r0 + *row as usize, c0 + *column as usize)?;
-            let source = if entry.is_formula() {
-                self.parse_formula_entry(entry.captured_source(), sheet, key.0, key.1)
-            } else {
-                self.reference_entry(entry.reference_target(sheet)?)?
-            };
-            sources.insert(key, source);
+            sources.insert(
+                key,
+                self.parse_formula_entry(entry.captured_source(), sheet, key.0, key.1),
+            );
         }
         Some(sources)
     }
@@ -954,7 +783,7 @@ mod tests {
         store.add_sheet(2, 2);
         store.set_formula(0, 0, 0, "=1+1", 0);
         let snapshot = store.capture_range(0, 0, 0, 1, 1).expect("captured range");
-        let mut bytes = snapshot.export_memory_state(0);
+        let mut bytes = snapshot.export_memory_state();
         assert!(store
             .read_range_memory(&bytes, SheetHandle::from_raw(0), 0, 0)
             .is_ok());

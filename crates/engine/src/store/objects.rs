@@ -2,11 +2,12 @@
 //! holds them; the engine tells it when cells move, before it moves them.
 
 use super::*;
+use crate::formula_rewrite::shift_from;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
-    change_answer, document_as_changes, objects_answer, refusal_answer, ChangeError, Document,
-    DocumentObject, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope,
-    ObjectType, RowOrder, SheetId, SortedRows, WarningRule,
+    change_answer, document_as_changes, from_json, move_answer, objects_answer, refusal_answer,
+    to_json, ChangeError, Document, DocumentObject, MovedCells, MovedObjects, ObjectChanges,
+    ObjectKey, ObjectRefusal, ObjectScope, ObjectType, RowOrder, SheetId, SortedRows, WarningRule,
 };
 
 #[derive(Debug, Default)]
@@ -39,7 +40,7 @@ impl CellStore {
         match self.objects.document.change_from_json(changes) {
             Ok(undo) => {
                 self.list_written_cells();
-                change_answer(&undo, &undo)
+                change_answer(&undo)
             }
             Err(error) => refusal_answer(&error),
         }
@@ -67,19 +68,34 @@ impl CellStore {
         frozen[index] = (rows, columns);
     }
 
-    /// The answer, as from `changeObjects`, of the last edit that moved cells or
-    /// that `commitSources` ended; `undefined` when it touched no object.
+    /// What the last edit that moved cells, or that `commitSources` ended, did, as
+    /// `changeObjects` answers, with `afterMovingBack`; `undefined` when it touched
+    /// no object.
     #[wasm_bindgen(js_name = takeMovedObjects)]
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
-            LastMove::Moved(moved) => Some(change_answer(
-                &moved.previous,
-                &moved.not_restored_by_moving_back,
-            )),
+            LastMove::Moved(moved) => Some(move_answer(&moved)),
             LastMove::Refused(error) => Some(refusal_answer(&error)),
         }
     }
+}
+
+/// Changes that an undo step holds, after a later edit of one sheet; `undefined`
+/// when one of them can't be read or the edit can't exist. `edit` is what
+/// `formulaAfterEdit` takes.
+#[wasm_bindgen(js_name = objectChangesAfterEdit)]
+#[expect(
+    unreachable_pub,
+    reason = "wasm_bindgen exports need `pub`, as in `formula_rewrite.rs`"
+)]
+pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
+    let saved: ObjectChanges = from_json(changes).ok()?;
+    let edited_sheet = SheetId::new(sheet_id)?;
+
+    Some(to_json(
+        &saved.after_shift(&edited_sheet, shift_from(edit)?),
+    ))
 }
 
 /// The status of an edit that an object refuses, such as a cut through a merge.
@@ -216,6 +232,7 @@ impl WorkbookObjects {
             Ok(previous) => LastMove::Moved(MovedObjects {
                 not_restored_by_moving_back: previous.clone(),
                 previous,
+                after_moving_back: ObjectChanges::default(),
             }),
             Err(refusal) => LastMove::Refused(refusal.into()),
         };
@@ -229,7 +246,7 @@ impl WorkbookObjects {
             let sheet = self
                 .sheet_ids
                 .iter()
-                .position(|id| id.as_ref().is_some_and(|id| key.is_on(id)))?;
+                .position(|id| id.as_ref().is_some_and(|sheet_id| key.is_on(sheet_id)))?;
             let &(rows, columns) = self.frozen.get(sheet)?;
             let area = merge.area.area();
             let (first, last) = (area.first(), area.last());
@@ -251,7 +268,7 @@ impl WorkbookObjects {
             LastMove::Moved(moved) => moved,
             LastMove::Untouched | LastMove::Refused(_) => MovedObjects::default(),
         };
-        objects.add_unmoved(undo);
+        objects.add_unmoved(undo, self.document.objects());
         self.last_move = LastMove::Moved(objects);
     }
 

@@ -427,7 +427,7 @@ function* write_sheet_rows(
     for (const cell of cells) {
       processed += 1;
       if ((processed & 4_095) === 0) checkAbort(context);
-      xml.append(cellXml(snapshot, sheet, cell, styles, context, arrays));
+      xml.append(cellXml(sheet, cell, styles, context, arrays));
       const chunk = xml.drain();
       if (chunk) yield* chunk;
     }
@@ -555,8 +555,11 @@ function append_sheet_relationships(
     vml = comments_vml(sheet, context);
   }
   const hyperlink_elements: string[] = [];
-  for (const hyperlink of sheet.hyperlinks ?? []) {
-    const source = rangeA1(hyperlink.range.start, hyperlink.range.end);
+  const linked_ranges = (sheet.hyperlinks ?? []).flatMap((hyperlink) =>
+    hyperlink.ranges.map((range) => ({ hyperlink, range })),
+  );
+  for (const { hyperlink, range } of linked_ranges) {
+    const source = rangeA1(range.start, range.end);
     const display =
       hyperlink.display === undefined
         ? ""
@@ -570,6 +573,10 @@ function append_sheet_relationships(
         external: true,
       });
       hyperlink_elements.push(`<hyperlink ref="${source}" r:id="${relationship_id}"${display}/>`);
+      continue;
+    }
+    if (hyperlink.target.kind === "broken") {
+      hyperlink_elements.push(`<hyperlink ref="${source}" location="#REF!"${display}/>`);
       continue;
     }
     const internal_target = hyperlink.target;
@@ -650,7 +657,6 @@ function append_sheet_relationships(
     return {
       part: `xl/tables/table${native_id}.xml`,
       xml: tableXml(
-        snapshot,
         table,
         native_id,
         sheet,

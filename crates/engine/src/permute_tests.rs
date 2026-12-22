@@ -48,39 +48,6 @@ fn values_and_styles_move_with_their_row_and_other_columns_stay() {
 }
 
 #[test]
-fn references_keep_their_target() {
-    let (mut store, sheet) = sheet();
-    store.set_number(sheet, 5, 3, 42.0, 0);
-    store.set_formula(sheet, 0, 0, "=1", 0);
-    assert_eq!(
-        store.set_block_packed(
-            sheet,
-            1,
-            0,
-            1,
-            1,
-            &[0],
-            &[0.0],
-            &[],
-            &[0],
-            &[0],
-            &[],
-            Vec::new(),
-            &[0],
-            &[sheet, 5, 3]
-        ),
-        BLOCK_OK
-    );
-    store.recompute(sheet);
-
-    assert_eq!(store.permute_rows(sheet, 0, 0, 1, &[1, 0]), BLOCK_OK);
-    store.recompute(sheet);
-
-    assert_eq!(store.reference_target(sheet, 0, 0), Some(vec![sheet, 5, 3]));
-    assert_eq!(shown(&store, sheet, 0, 0), "42");
-}
-
-#[test]
 fn an_order_that_is_not_a_permutation_changes_nothing() {
     let (mut store, sheet) = sheet();
     store.set_number(sheet, 0, 0, 2.0, 0);

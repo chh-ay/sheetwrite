@@ -166,7 +166,9 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
 
     // A1 lands on C5; A1:A10 keeps its address, and A1 follows back.
     assert_eq!(
-        store.move_cells_losses(data, 0, 0, 1, 1, data, 4, 2, false),
+        store
+            .move_cells_losses(data, 0, 0, 1, 1, data, 4, 2, false)
+            .cells(),
         [summary, 0, 0]
     );
 }

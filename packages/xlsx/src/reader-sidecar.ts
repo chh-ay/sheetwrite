@@ -7,11 +7,16 @@ import type {
   SnapshotCell,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, sheetNameKey } from "@sheetwrite/core/codec";
+import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
 import type { ParsedSheet } from "./reader-types.js";
-import { emitWarning, validateCodecSnapshot, type XlsxCodecContext } from "./resources.js";
+import {
+  boundedErrorText,
+  emitWarning,
+  validateCodecSnapshot,
+  type XlsxCodecContext,
+} from "./resources.js";
 
 export function uniqueSheetId(name: string, order: number, used: Set<string>): string {
   const stem =
@@ -87,9 +92,12 @@ export function metadataFromSheet(
     if (cell.value.kind === "literal" && typeof cell.value.value === "string")
       json += cell.value.value;
   }
+  let reason = "";
   try {
     const checked = validateCodecSnapshot(JSON.parse(json), context);
     if (checked.ok) return checked.value;
+    const [first] = checked.errors;
+    if (first) reason = `: ${first.path}: ${first.message}`;
   } catch (error) {
     // Malformed or too deeply nested JSON gets the same warning as an invalid
     // snapshot; any other error is a bug and fails the import.
@@ -97,7 +105,7 @@ export function metadataFromSheet(
   }
   emitWarning(context, {
     code: "invalid-metadata",
-    message: "Ignored unreadable or invalid Sheetwrite metadata",
+    message: boundedErrorText(`Ignored unreadable or invalid Sheetwrite metadata${reason}`),
     sheet: sheet.name,
   });
   return null;
@@ -164,15 +172,6 @@ export function restoreSidecarFields(
     for (const existing of sheet.cells[0]?.cells ?? []) {
       const offset = existing.rowOffset * sheet.columns.length + existing.colOffset;
       for (const sidecar of sidecar_cells.get(offset) ?? []) {
-        if (sidecar.value.kind === "ref" && existing.value.kind === "formula") {
-          const reference = sidecar.value;
-          const target = snapshot.sheets.find(
-            (candidate) => candidate.id === reference.target.sheet,
-          );
-          if (!target) continue;
-          const expected = `='${target.name.replaceAll("'", "''")}'!${cellA1(reference.target.row, reference.target.col)}`;
-          if (existing.value.src === expected) existing.value = structuredClone(reference);
-        }
         const sidecar_border = sidecar.style?.border;
         const has_exact_width = Object.values(sidecar_border ?? {}).some(
           (border) => border.width !== undefined && border.width !== 1 && border.width !== 2,
@@ -280,25 +279,33 @@ function reconcile_conditional_formats(
   });
 }
 
+/**
+ * The file has an element for each range of a link. Links in Sheetwrite's own
+ * metadata that the file still holds whole keep their id and ranges.
+ */
 export function reconcileHyperlinks(
   nativeLinks: readonly CellHyperlink[],
   sidecarLinks: readonly CellHyperlink[] | undefined,
 ): CellHyperlink[] {
-  const remaining = new Set(sidecarLinks?.map((_, index) => index) ?? []);
-  return nativeLinks.map((native) => {
-    const match = sidecarLinks?.findIndex(
-      (sidecar, index) =>
-        remaining.has(index) &&
-        sidecar.range.start.row === native.range.start.row &&
-        sidecar.range.start.col === native.range.start.col &&
-        sidecar.range.end.row === native.range.end.row &&
-        sidecar.range.end.col === native.range.end.col &&
-        sidecar.display === native.display &&
-        JSON.stringify(sidecar.target) === JSON.stringify(native.target),
-    );
-    const sidecar = match === undefined ? undefined : sidecarLinks?.[match];
-    if (match === undefined || !sidecar) return structuredClone(native);
-    remaining.delete(match);
-    return structuredClone(sidecar);
-  });
+  const keys = ({ ranges, display, target }: CellHyperlink) =>
+    ranges.map(({ start, end }) => JSON.stringify([start, end, display, target]));
+
+  const places = new Map<string, number>();
+  for (const [place, native] of nativeLinks.entries()) {
+    for (const key of keys(native)) if (!places.has(key)) places.set(key, place);
+  }
+
+  const links: (CellHyperlink | null)[] = nativeLinks.map((native) => structuredClone(native));
+  for (const sidecar of sidecarLinks ?? []) {
+    const sidecar_keys = keys(sidecar);
+    const found = sidecar_keys.flatMap((key) => places.get(key) ?? []);
+    const [first] = found;
+    if (first === undefined || found.length < sidecar_keys.length) continue;
+
+    for (const key of sidecar_keys) places.delete(key);
+    for (const place of found) links[place] = null;
+    links[first] = structuredClone(sidecar);
+  }
+
+  return links.filter((link) => link !== null);
 }

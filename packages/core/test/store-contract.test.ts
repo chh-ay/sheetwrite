@@ -15,7 +15,7 @@ function run_facade_contract(restore_block: boolean): void {
   workbook.sheets[0]!.protectedRanges = [
     {
       id: "locked-tail",
-      range: { sheet: "s1", start: { row: 3, col: 0 }, end: { row: 3, col: 2 } },
+      ranges: [{ sheet: "s1", start: { row: 3, col: 0 }, end: { row: 3, col: 2 } }],
     },
   ];
   const store = new SheetwriteStore(workbook, undefined, {
@@ -38,8 +38,10 @@ function run_facade_contract(restore_block: boolean): void {
     rowCount: 1,
     colCount: 3,
     values: [4, null, null],
-    formulas: [[1, "=A3*2"]],
-    refs: [[2, { sheet: "s1", row: 2, col: 1 }]],
+    formulas: [
+      [1, "=A3*2"],
+      [2, "=B3"],
+    ],
     styleTable: [{ bold: true }],
     styleIds: [0, 0, 0],
   };
@@ -97,11 +99,7 @@ function run_facade_contract(restore_block: boolean): void {
   expect(store.getCell({ sheet: "s1", row: 2, col: 1 }).resolved).toBe(8);
   expect(store.getCell({ sheet: "s1", row: 2, col: 2 }).resolved).toBe(8);
   expect(store.getFormula({ sheet: "s1", row: 2, col: 1 })).toBe("=A3*2");
-  expect(store.getRefTarget({ sheet: "s1", row: 2, col: 2 })).toEqual({
-    sheet: "s1",
-    row: 2,
-    col: 1,
-  });
+  expect(store.getFormula({ sheet: "s1", row: 2, col: 2 })).toBe("=B3");
   expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style).toMatchObject({
     bold: true,
     italic: true,

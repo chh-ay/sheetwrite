@@ -777,7 +777,7 @@ describe("pointer input: drag lifecycle", () => {
         if (termination === "protection") {
           grid.setProtectedRange({
             id: "deny-resize",
-            range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 9, col: 2 } },
+            ranges: [{ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 9, col: 2 } }],
           });
           grid.setProtectionResolver(() => "deny");
         }

@@ -70,7 +70,7 @@ pub(super) struct FuncAccumulator {
     values: Vec<FuncValue>,
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
-    counts_errors: bool,
+    keeps_errors: bool,
 }
 
 impl Default for FuncAccumulator {
@@ -80,12 +80,12 @@ impl Default for FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    const fn new(counts_errors: bool, values: Vec<FuncValue>) -> Self {
+    const fn new(keeps_errors: bool, values: Vec<FuncValue>) -> Self {
         Self {
             values,
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
-            counts_errors,
+            keeps_errors,
         }
     }
 }
@@ -108,14 +108,13 @@ impl FuncAccumulator {
 impl FuncAccumulator {
     /// The accumulator for a call of `func`, filling a kept argument list
     /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT, COUNTA
-    /// and COUNTBLANK keep error values as values to skip or count, as their
-    /// Microsoft Support pages say; every other function's call stops at the
-    /// first error.
+    /// and COUNTBLANK keep error values to skip or count, and some analysis
+    /// functions to choose among; every other call stops at the first error.
     pub(super) fn for_func(func: Func) -> Self {
-        Self::new(
-            matches!(func, Func::Count | Func::CountA | Func::CountBlank),
-            take_argument_list(),
-        )
+        let keeps_errors = matches!(func, Func::Count | Func::CountA | Func::CountBlank)
+            || matches!(func, Func::Analysis(id) if super::analysis::keeps_errors(id));
+
+        Self::new(keeps_errors, take_argument_list())
     }
 
     /// Ends the call: its emptied list is kept for the next call. By
@@ -124,9 +123,9 @@ impl FuncAccumulator {
         keep_argument_list(std::mem::take(&mut self.values));
     }
 
-    /// Whether an error argument or cell is a value to count, not the result.
-    pub(super) const fn counts_errors(&self) -> bool {
-        self.counts_errors
+    /// Whether an error argument or cell is kept as a value, not the result.
+    pub(super) const fn keeps_errors(&self) -> bool {
+        self.keeps_errors
     }
 
     pub(super) fn reserve(&mut self, additional: usize) -> Result<(), FormulaError> {

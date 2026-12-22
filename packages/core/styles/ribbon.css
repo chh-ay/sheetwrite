@@ -138,7 +138,9 @@
   overflow: hidden;
 }
 
-/* Controls keep their size: what does not fit moves into the More popup. */
+/* Controls keep their size: what does not fit moves into the More popup. So
+   does the More button: the row's room is read once, while it overflows. */
+.sheetwrite-command-toolbar-more,
 .sheetwrite-command-toolbar-row > *,
 .sheetwrite-command-toolbar-overflow > *,
 .sheetwrite-ribbon-row > * {

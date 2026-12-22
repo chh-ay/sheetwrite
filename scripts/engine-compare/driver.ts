@@ -11,7 +11,12 @@ import {
 } from "../../packages/core/src/store/wire-tags.js";
 import type { DocumentOp, Sheet } from "../../packages/core/src/types/document.js";
 import type * as Engine from "../../packages/wasm/loader.js";
-import type { CellStore, EngineInstance } from "../../packages/wasm/loader.js";
+import type {
+  CellStore,
+  EngineInstance,
+  LostFormulas,
+  MoveLosses,
+} from "../../packages/wasm/loader.js";
 import { Definitions, rangeOf, sheetId, sheetIndex } from "./definitions.js";
 import { formulaTextFacts } from "./formula-text.js";
 import {
@@ -400,14 +405,8 @@ export class CaseDriver {
     if ("n" in input) return store.setNumber(handle, row, col, -0, style);
     if ("e" in input) return store.setError(handle, row, col, input.e, style);
 
-    if ("f" in input) {
-      // The result is the cached value before the write, or NaN for a refused one.
-      return Number.isNaN(store.setFormula(handle, row, col, input.f, style)) ? REFUSED : "set";
-    }
-
-    return this.write_block("sparse", handle, { row, col, rows: 1, cols: 1 }, [
-      { row, col, input, style },
-    ]);
+    // The result is the cached value before the write, or NaN for a refused one.
+    return Number.isNaN(store.setFormula(handle, row, col, input.f, style)) ? REFUSED : "set";
   }
 
   /** One block call for `cells`, which all lie in `rect`. */
@@ -423,7 +422,6 @@ export class CaseDriver {
     const styles = new Uint32Array(cells.length);
     const offsets = new Uint32Array(cells.length);
     const formulas: [offset: number, source: string][] = [];
-    const references: [offset: number, target: [number, number, number]][] = [];
 
     for (const [order, cell] of cells.entries()) {
       const row = cell.row - rect.row;
@@ -449,15 +447,10 @@ export class CaseDriver {
       } else if ("e" in input) {
         kinds[at] = KIND_ERROR;
         numbers[at] = input.e;
-      } else if ("f" in input) formulas.push([offset, input.f]);
-      else {
-        const [sheet, target_row, target_col] = input.r;
-        references.push([offset, [this.sheet(sheet).handle, target_row, target_col]]);
-      }
+      } else formulas.push([offset, input.f]);
     }
 
     formulas.sort((a, b) => a[0] - b[0]);
-    references.sort((a, b) => a[0] - b[0]);
     const block = {
       ...rect,
       kinds,
@@ -466,8 +459,6 @@ export class CaseDriver {
       styles,
       formulaOffsets: Uint32Array.from(formulas, ([offset]) => offset),
       formulaSources: formulas.map(([, source]) => source),
-      referenceOffsets: Uint32Array.from(references, ([offset]) => offset),
-      referenceTargets: Uint32Array.from(references.flatMap(([, target]) => target)),
     };
 
     if (how === "sparse")
@@ -509,14 +500,18 @@ export class CaseDriver {
     const count = Math.abs(delta);
 
     if (axis === "rows") {
-      return delta > 0
-        ? store.addRows(sheet.handle, at, count)
-        : store.removeRows(sheet.handle, at, count);
+      return applied(
+        delta > 0
+          ? store.addRows(sheet.handle, at, count)
+          : store.removeRows(sheet.handle, at, count),
+      );
     }
 
-    return delta > 0
-      ? store.insertCols(sheet.handle, at, count)
-      : store.removeCols(sheet.handle, at, count);
+    return applied(
+      delta > 0
+        ? store.insertCols(sheet.handle, at, count)
+        : store.removeCols(sheet.handle, at, count),
+    );
   }
 
   private resize(step: Extract<Step, { op: "insert" | "delete" }>): (() => void) | undefined {
@@ -575,7 +570,7 @@ export class CaseDriver {
       step.to,
     );
 
-    const lost = this.capture_triples(losses);
+    const lost = this.capture_triples(lost_cells(losses));
     const before = this.definitions;
     const pivots = this.pivot_edit({
       op: step.axis === "rows" ? "moveRows" : "moveColumns",
@@ -708,7 +703,7 @@ export class CaseDriver {
   }
 
   private saved(handle: number): SavedCell[] {
-    return readSaved(this.store, handle, this.index_of);
+    return readSaved(this.store, handle);
   }
 
   /** The spans of loaded rows in each column of the paged sheets, for an undo to load again. */
@@ -1290,4 +1285,21 @@ export class CaseDriver {
   free(): void {
     this.store.free();
   }
+}
+
+/** Whether an edit was applied. Builds before 0.9.0 say so; later ones return the formulas it lost. */
+function applied(result: boolean | LostFormulas | undefined): boolean {
+  if (typeof result === "object") result.free();
+
+  return Boolean(result);
+}
+
+/** The formula cells that a move back doesn't restore. Builds before 0.9.0 return them directly. */
+function lost_cells(losses: Uint32Array | MoveLosses): Uint32Array {
+  if (losses instanceof Uint32Array) return losses;
+
+  const cells = losses.cells();
+  losses.free();
+
+  return cells;
 }

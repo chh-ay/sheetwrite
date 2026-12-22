@@ -38,7 +38,7 @@ fn put_note(sheet_id: &str, row: u32) -> String {
 }
 
 fn note(row: u32) -> String {
-    format!(r#"{{"id":"n1","cell":{{"rowIndex":{row},"columnIndex":0}},"text":"a"}}"#)
+    format!(r#"{{"id":"n1","cell":"A{}","text":"a"}}"#, row + 1)
 }
 
 fn notes(store: &CellStore, sheet: SheetHandle) -> String {
@@ -57,13 +57,14 @@ fn objects_follow_an_edit_and_its_undo() {
     assert!(store.objects_follow_shift(sheet, remove_rows(2, 1)));
     assert_eq!(notes(&store, sheet), "[]");
 
-    let answer = store.take_moved_objects().unwrap();
-    let undo = answer.split_once(r#""undo":"#).unwrap().1;
-    let undo = undo.strip_suffix('}').unwrap();
-    assert_eq!(undo, put_note("s1", 2));
+    // The engine's answer after a move: moving back doesn't bring the note.
+    let undo = put_note("s1", 2);
+    let answer = format!(
+        r#"{{"changed":[{{"type":"note","sheetId":"s1"}}],"undo":{undo},"afterMovingBack":[{{"type":"note","sheetId":"s1","remove":"n1"}}]}}"#
+    );
+    assert_eq!(store.take_moved_objects(), Some(answer));
     assert_eq!(store.take_moved_objects(), None);
 
-    let undo = undo.to_owned();
     assert!(store.objects_follow_shift(sheet, remove_rows(2, 1).reversed()));
     store.change_objects(&undo);
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
@@ -72,7 +73,7 @@ fn objects_follow_an_edit_and_its_undo() {
 #[test]
 fn a_refused_edit_says_why_and_changes_nothing() {
     let (mut store, [sheet, _]) = store_with_a_note();
-    let merge = r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#;
+    let merge = r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#;
     store.change_objects(merge);
 
     let cut = Cut::new(Area::new(cell(5, 0), cell(5, 0)), cell(9, 0)).unwrap();
@@ -111,7 +112,7 @@ fn a_removed_sheet_takes_its_objects_along_until_it_comes_back() {
     assert_eq!(store.sheet_objects(sheet.raw(), "note"), None);
 
     let answer = store.take_moved_objects().unwrap();
-    assert!(answer.ends_with(&format!(r#""undo":{}}}"#, put_note("s1", 2))));
+    assert!(answer.contains(&format!(r#""undo":{},"#, put_note("s1", 2))));
 }
 
 #[test]
@@ -129,7 +130,7 @@ fn objects_move_to_another_instance_of_the_engine() {
 fn cells_and_objects_move_together_or_not_at_all() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let raw = sheet.raw();
-    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#);
+    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#);
     store.set_number(raw, 2, 0, 7.0, 0);
     store.set_number(raw, 5, 0, 8.0, 0);
 
@@ -154,7 +155,7 @@ fn cells_and_objects_move_together_or_not_at_all() {
 fn a_merge_never_moves_across_the_frozen_rows() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let raw = sheet.raw();
-    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#);
+    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#);
     store.set_frozen_lines(raw, 2, 0);
 
     assert_eq!(store.move_rows(raw, 4, 2, 1), REFUSED_BY_OBJECT);
@@ -177,7 +178,7 @@ fn store_with_ignored_warnings() -> CellStore {
     }
 
     store.commit_sources();
-    store.change_objects(r#"[{"type":"ignoredWarnings","sheetId":"s1","put":{"id":"numberAsText","areas":[{"first":{"rowIndex":1,"columnIndex":0},"last":{"rowIndex":4,"columnIndex":0}}]}}]"#);
+    store.change_objects(r#"[{"type":"ignoredWarnings","sheetId":"s1","put":{"id":"numberAsText","areas":["A2:A5"]}}]"#);
     assert_eq!(marks(&store), "3....3");
     store
 }
@@ -232,8 +233,6 @@ fn a_warning_is_ignored_until_its_cell_gets_content() {
             &[0, 0],
             &[],
             Vec::new(),
-            &[],
-            &[],
         );
         assert_eq!(status, 0);
     });
@@ -249,17 +248,13 @@ fn new_content_and_moved_cells_have_one_undo() {
     assert_eq!(marks(&store), ".3.3..");
 
     let answer = store.take_moved_objects().unwrap();
-    let undo = answer
-        .split_once(r#""undo":"#)
-        .unwrap()
-        .1
-        .strip_suffix('}')
-        .unwrap()
-        .to_owned();
+    let (_, undo_and_rest) = answer.split_once(r#""undo":"#).unwrap();
+    let (undo, after_moving_back) = undo_and_rest.split_once(r#","afterMovingBack":"#).unwrap();
+    assert!(after_moving_back.contains(r#""id":"numberAsText""#));
     assert!(store.remove_rows(0, 0, 1).is_some());
     store.set_string(0, 2, 0, "5", 0);
     store.commit_sources();
-    store.change_objects(&undo);
+    store.change_objects(undo);
     assert_eq!(marks(&store), "3....3");
 }
 

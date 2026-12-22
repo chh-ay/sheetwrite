@@ -103,8 +103,13 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=COUNTIF(1,\">0\")", "#VALUE!"),
             // A value where a reference must be, which Excel refuses at entry.
             ("=COUNTBLANK(0)", "#VALUE!"),
-            ("=COUNTIF(A1:A2,1/0)", "#DIV/0!"),
+            ("=COUNTIF(D1:D4,1/0)", "1"),
             ("=COUNTIFS()", "#VALUE!"),
+            // One key per item fits the limits; 16,000 keys do not.
+            (
+                "=ROWS(SORT(SEQUENCE(60000),SEQUENCE(1,16000,1,0)))",
+                "#NUM!",
+            ),
             ("=COUNTIFS(A1:A2,\">0\",B1:B3,\">0\")", "#VALUE!"),
             ("=SUMIF(A1:A2)", "#VALUE!"),
             ("=SUMIF(1,\">0\")", "#VALUE!"),
@@ -246,9 +251,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
             &[0],
             &[0, 0],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         store::BLOCK_OK,
     );
@@ -259,10 +262,10 @@ fn typed_error_constants_are_errors_to_every_reader() {
     let local = usize::try_from(window.string_index[0]).expect("the error's local string");
     assert_eq!(window.strings[local], "#N/A");
     // A saved workbook keeps the error: its persisted record has the error
-    // kind, with the slot as its number. Literal records are eight numbers.
+    // kind, with the slot as its number. Literal records are seven numbers.
     let persisted = store.persisted_cell_data(sheet);
     let record = persisted
-        .chunks(8)
+        .chunks(7)
         .find(|record| record[..2] == [1.0, 0.0])
         .expect("A2 is persisted");
     assert_eq!(record[2..4], [f64::from(KIND_ERROR), f64::from(na)]);

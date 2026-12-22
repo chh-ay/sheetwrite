@@ -1,6 +1,7 @@
 //! What a workbook contains, and the changes made to it. Formulas are text
 //! here: the engine parses them, rewrites them and applies the changes.
 
+mod address;
 mod areas;
 mod cell_block;
 mod change;
@@ -28,6 +29,8 @@ mod sorted_rows;
 mod style;
 mod text_rules;
 
+pub use address::A1Reference;
+pub use address::AddressError;
 pub use areas::Areas;
 pub use cell_block::builder::BlockError;
 pub use cell_block::builder::BlockParts;
@@ -80,6 +83,7 @@ pub use ignored_warnings::IgnoredWarnings;
 pub use ignored_warnings::WarningRule;
 pub use json_answers::change_answer;
 pub use json_answers::document_as_changes;
+pub use json_answers::move_answer;
 pub use json_answers::objects_answer;
 pub use json_answers::refusal_answer;
 pub use json_answers::ChangeError;

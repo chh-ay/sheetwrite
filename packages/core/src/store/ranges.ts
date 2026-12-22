@@ -261,22 +261,25 @@ export function validValidationRules(sheet: Sheet, rules: readonly DataValidatio
   return true;
 }
 
-export function validProtectedRanges(sheet: Sheet, ranges: readonly ProtectedRange[]): boolean {
+export function validProtectedRanges(
+  sheet: Sheet,
+  protected_ranges: readonly ProtectedRange[],
+): boolean {
   const ids = new Set<string>();
-  for (const protected_range of ranges) {
-    const range = normalizedRange(protected_range.range);
-    if (
-      !protected_range.id ||
-      ids.has(protected_range.id) ||
-      range.sheet !== sheet.id ||
-      !integerAt(range.start.row) ||
-      !integerAt(range.start.col) ||
-      range.end.row >= sheet.rowCount ||
-      range.end.col >= sheet.columns.length
-    ) {
-      return false;
-    }
-    ids.add(protected_range.id);
+  for (const { id, ranges } of protected_ranges) {
+    const are_inside = ranges
+      .map(normalizedRange)
+      .every(
+        (range) =>
+          range.sheet === sheet.id &&
+          integerAt(range.start.row) &&
+          integerAt(range.start.col) &&
+          range.end.row < sheet.rowCount &&
+          range.end.col < sheet.columns.length,
+      );
+    if (!id || ids.has(id) || ranges.length === 0 || !are_inside) return false;
+
+    ids.add(id);
   }
   return true;
 }
@@ -390,7 +393,7 @@ export function fullSheetRange(sheet: Sheet): Range {
   };
 }
 
-const bounds_by_list = new WeakMap<readonly { range: Range }[], Uint32Array>();
+const bounds_by_list = new WeakMap<object, Uint32Array>();
 
 /**
  * The corners of each item's range, normalized, four numbers per item, as
@@ -399,13 +402,16 @@ const bounds_by_list = new WeakMap<readonly { range: Range }[], Uint32Array>();
  * bounds are packed once: setting 600 protected ranges one call at a time
  * otherwise packs 180,000 of them.
  */
-export function rangeBounds(items: readonly { range: Range }[]): Uint32Array {
+export function rangeBounds(
+  items: readonly ({ range: Range } | { ranges: readonly Range[] })[],
+): Uint32Array {
   const cached = bounds_by_list.get(items);
   if (cached) return cached;
 
-  const bounds = new Uint32Array(items.length * 4);
-  for (let index = 0; index < items.length; index++) {
-    const { start, end } = items[index]!.range;
+  const ranges = items.flatMap((item) => ("ranges" in item ? item.ranges : [item.range]));
+  const bounds = new Uint32Array(ranges.length * 4);
+  for (let index = 0; index < ranges.length; index++) {
+    const { start, end } = ranges[index]!;
     bounds[index * 4] = Math.min(start.row, end.row);
     bounds[index * 4 + 1] = Math.min(start.col, end.col);
     bounds[index * 4 + 2] = Math.max(start.row, end.row);
@@ -427,6 +433,13 @@ export function rangesIntersect(left: Range, right: Range): boolean {
     Math.min(a0.col, a1.col) <= Math.max(b0.col, b1.col) &&
     Math.min(b0.col, b1.col) <= Math.max(a0.col, a1.col)
   );
+}
+
+/** Whether `inner` lies whole inside `outer`. */
+export function rangeCovers(outer: Range, inner: Range): boolean {
+  const { sheet, start, end } = inner;
+
+  return rangeContains(outer, { sheet, ...start }) && rangeContains(outer, { sheet, ...end });
 }
 
 export function rangeContains(range: Range, addr: CellAddress): boolean {

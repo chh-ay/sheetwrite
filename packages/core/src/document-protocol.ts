@@ -70,7 +70,13 @@ import {
 } from "./picture.js";
 import { validateSnapshotPivots } from "./pivot-references.js";
 import { clonePivot, validatePivotShape } from "./pivot.js";
-import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
+import {
+  compareCodeUnits,
+  isPlainRecord,
+  MAX_ITEM_RANGES,
+  ownValue,
+  type PlainRecord,
+} from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
 import { MAX_SLICERS_PER_SHEET, sanitizeSlicer, slicerAdmitted } from "./slicers.js";
@@ -1330,6 +1336,9 @@ function is_restore_block_shape(
   );
 }
 
+export const REFERENCE_VALUE_REFUSED =
+  'A cell can\'t hold a "ref" value. Write a formula that names the cell, such as { kind: "formula", src: "=Data!A1" }';
+
 function validate_cell_value_shape(
   value: unknown,
   path: string,
@@ -1348,7 +1357,7 @@ function validate_cell_value_shape(
     return;
   }
   if (kind === "ref") {
-    validate_address(ownValue(cell_value, "target"), `${path}.target`, errors);
+    invalid(errors, `${path}.kind`, REFERENCE_VALUE_REFUSED);
     return;
   }
   if (kind === "error") {
@@ -1358,7 +1367,7 @@ function validate_cell_value_shape(
     }
     return;
   }
-  invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, formula, or ref");
+  invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, or formula");
 }
 
 /** A column, or with `patch`, the fields a `setColumn` changes, each optional. */
@@ -1461,6 +1470,18 @@ function validate_chart_shape(
   }
 }
 
+function validate_ranges_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ITEM_RANGES) {
+    return invalid(errors, path, `Must be a list of 1 to ${MAX_ITEM_RANGES} ranges`);
+  }
+
+  value.forEach((range, index) => validate_range_shape(range, `${path}[${index}]`, errors));
+}
+
 function validate_hyperlink_shape(
   value: unknown,
   path: string,
@@ -1479,7 +1500,7 @@ function validate_hyperlink_shape(
   }
 
   checkValue(id, path, errors, "id", "id");
-  validate_range_shape(ownValue(hyperlink, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(hyperlink, "ranges"), `${path}.ranges`, errors);
   const display = ownValue(hyperlink, "display");
   if (
     display !== undefined &&
@@ -1493,8 +1514,6 @@ function validate_hyperlink_shape(
     );
   }
 
-  const style = ownValue(hyperlink, "style");
-  if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
   const target_path = `${path}.target`;
   const target = recordAt(ownValue(hyperlink, "target"), target_path, errors);
   if (!target) return;
@@ -1511,7 +1530,7 @@ function validate_hyperlink_shape(
     }
   } else if (kind === "internal") {
     validate_range_shape(ownValue(target, "range"), `${target_path}.range`, errors);
-  } else {
+  } else if (kind !== "broken") {
     invalid(errors, `${target_path}.kind`, "Hyperlink target kind is invalid");
   }
 
@@ -2309,7 +2328,7 @@ function validate_protected_range_shape(
   const protected_range = recordAt(entry, path, errors);
   if (!protected_range) return;
   checkField(protected_range, path, errors, "id", "id");
-  validate_range_shape(ownValue(protected_range, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(protected_range, "ranges"), `${path}.ranges`, errors);
   checkFields(protected_range, path, errors, PROTECTED_RANGE_FIELDS);
 }
 
@@ -2609,7 +2628,6 @@ const OPERATION_SCHEMA_BY_KIND: ReadonlyMap<string, OperationSchema> = new Map(
 /** What a packed block's tuples hold, and the name of their offset, as messages say them. */
 const BLOCK_TUPLE_NAMES = {
   formulas: ["source", "Formula"],
-  refs: ["address", "Reference"],
   errors: ["error", "Error"],
 } as const;
 
@@ -2619,7 +2637,7 @@ const BLOCK_TUPLE_NAMES = {
  */
 function validate_block_tuples(
   block: PlainRecord,
-  key: "formulas" | "refs" | "errors",
+  key: "formulas" | "errors",
   path: string,
   errors: DocumentValidationError[],
   cell_count: number | undefined,
@@ -2648,8 +2666,7 @@ function validate_block_tuples(
       offsets.add(entry[0]);
     }
 
-    if (key === "refs") validate_address(entry[1], `${entry_path}[1]`, errors);
-    else if (key === "formulas" && typeof entry[1] !== "string") {
+    if (key === "formulas" && typeof entry[1] !== "string") {
       invalid(errors, `${entry_path}[1]`, "Formula source must be a string");
     } else if (
       key === "errors" &&
@@ -2691,8 +2708,12 @@ function validate_block_shape(
     invalid(errors, `${path}.values`, "Block values must match its dimensions");
   }
 
+  if (ownValue(block, "refs") !== undefined) {
+    invalid(errors, `${path}.refs`, REFERENCE_VALUE_REFUSED);
+  }
+
   const offsets = new Set<number>();
-  for (const key of ["formulas", "refs", "errors"] as const) {
+  for (const key of ["formulas", "errors"] as const) {
     validate_block_tuples(block, key, path, errors, cell_count, offsets);
   }
 
@@ -3117,7 +3138,7 @@ function check_unique_inside<T, K>(
 
 /** Report each entry whose ID an earlier one has, and each whose range is outside `sheet`. */
 function check_ids_in_sheet(
-  entries: readonly { id: string; range: Range }[] | undefined,
+  entries: readonly ({ id: string } & ({ range: Range } | { ranges: Range[] }))[] | undefined,
   sheet: SheetSnapshot,
   base: string,
   errors: DocumentValidationError[],
@@ -3127,9 +3148,12 @@ function check_ids_in_sheet(
   entries?.forEach((entry, index) => {
     if (ids.has(entry.id)) invalid(errors, `${base}[${index}].id`, duplicate, "duplicate-id");
     ids.add(entry.id);
-    if (!rangeInSheet(entry.range, sheet)) {
-      invalid(errors, `${base}[${index}].range`, outside, "out-of-bounds");
-    }
+
+    const has_one = "range" in entry;
+    (has_one ? [entry.range] : entry.ranges).forEach((range, area) => {
+      const place = `${base}[${index}].${has_one ? "range" : `ranges[${area}]`}`;
+      if (!rangeInSheet(range, sheet)) invalid(errors, place, outside, "out-of-bounds");
+    });
   });
 }
 
@@ -3495,30 +3519,6 @@ function validate_block_cells(block: SheetSnapshot["cells"][number], scope: Bloc
     }
 
     occupied.add(key);
-  }
-}
-
-/** Report each reference cell of `block`, at `path`, whose target is not in an existing sheet. */
-function validate_block_references(
-  block: SheetSnapshot["cells"][number],
-  path: string,
-  sheet_by_id: ReadonlyMap<string, SheetSnapshot>,
-  errors: DocumentValidationError[],
-): void {
-  for (let cell_index = 0; cell_index < block.cells.length; cell_index++) {
-    const cell = block.cells[cell_index];
-    // The shape checks reject holes; this only narrows the type.
-    if (cell === undefined || cell.value.kind !== "ref") continue;
-    const target_sheet = sheet_by_id.get(cell.value.target.sheet);
-    const target_path = `${path}.cells[${cell_index}].value.target`;
-    if (!target_sheet) {
-      invalid(errors, target_path, "Cell reference sheet must exist", "missing-reference");
-    } else if (
-      cell.value.target.row >= target_sheet.rowCount ||
-      cell.value.target.col >= target_sheet.columns.length
-    ) {
-      invalid(errors, target_path, "Cell reference target lies outside the sheet", "out-of-bounds");
-    }
   }
 }
 
@@ -3892,15 +3892,6 @@ function validate_json_safe_snapshot(
   const sheet_by_id = new Map(validated.sheets.map((sheet) => [sheet.id, sheet]));
   for (let sheet_index = 0; sheet_index < validated.sheets.length; sheet_index++) {
     const sheet = validated.sheets[sheet_index]!;
-    for (const [block_index, block] of sheet.cells.entries()) {
-      validate_block_references(
-        block,
-        `sheets[${sheet_index}].cells[${block_index}]`,
-        sheet_by_id,
-        errors,
-      );
-    }
-
     for (const [link_index, hyperlink] of (sheet.hyperlinks ?? []).entries()) {
       if (hyperlink.target.kind !== "internal") continue;
       const target = hyperlink.target.range;

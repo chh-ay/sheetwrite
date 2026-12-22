@@ -1,0 +1,174 @@
+//! Which section of a format code shows a number.
+
+use super::{has_text_placeholder, sections, MAX_SECTIONS};
+
+/// How a code shows one number.
+pub(super) enum Choice<'a> {
+    /// A section and the value it shows.
+    Section(&'a str, f64),
+    /// As General would: the Text format, `@` alone, and a number that misses the
+    /// condition of the only section.
+    General,
+    /// Two sections have a condition, the number meets neither, and there is no third.
+    Nothing,
+}
+
+pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
+    let (all_parts, mut count) = sections(code);
+    // A last section that holds `@` is the text section, which numbers skip.
+    // `contains` is a fast byte search; most codes have no `@`.
+    if count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]) {
+        if count == 1 {
+            return Choice::General;
+        }
+        count -= 1;
+    }
+    let parts = &all_parts[..count];
+    // `contains` is a fast byte search; most codes have no brackets.
+    let conditional = if code.contains('[') {
+        conditional_section(parts, number)
+    } else {
+        None
+    };
+
+    conditional.unwrap_or_else(|| match (parts.len(), number) {
+        (1, _) => Choice::Section(parts[0], number),
+        (_, value) if value < 0.0 => Choice::Section(parts[1], number.abs()),
+        (2.., value) if value == 0.0 && parts.len() >= 3 => Choice::Section(parts[2], number),
+        _ => Choice::Section(parts[0], number),
+    })
+}
+
+/// What a code with a condition, such as `[>=100]`, chooses for `number`;
+/// `None` when no section has a condition. Of the first two sections, the
+/// first whose condition `number` meets wins. Otherwise the third wins when
+/// both have conditions, the second when only the first has one, and the
+/// first when it has none. A section that only negative numbers meet shows the
+/// magnitude, as the negative section does; the others keep the sign. The
+/// first section does this only when more sections follow.
+fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>> {
+    if !parts.iter().any(|part| section_condition(part).is_some()) {
+        return None;
+    }
+    let first_part = *parts.first()?;
+    let first = section_condition(first_part);
+    let second_part = parts.get(1).copied();
+    let second = second_part.and_then(section_condition);
+    if let Some(condition) = first.filter(|condition| condition.meets(number)) {
+        let negative = parts.len() > 1 && condition.only_negative();
+        return Some(Choice::Section(
+            first_part,
+            if negative { -number } else { number },
+        ));
+    }
+    if let (Some(part), Some(condition)) = (second_part, second) {
+        if condition.meets(number) {
+            return Some(Choice::Section(
+                part,
+                if condition.only_negative() {
+                    -number
+                } else {
+                    number
+                },
+            ));
+        }
+    }
+
+    let (other_part, otherwise) = match (first, second) {
+        (Some(_), Some(_)) => (parts.get(2).copied(), Choice::Nothing),
+        (Some(_), None) => (second_part, Choice::General),
+        (None, _) => (Some(first_part), Choice::General),
+    };
+    Some(other_part.map_or(otherwise, |part| Choice::Section(part, number)))
+}
+
+/// A comparison in a section's brackets, such as `[<=100]`.
+#[derive(Clone, Copy)]
+struct Condition {
+    operator: Comparison,
+    operand: f64,
+}
+
+#[derive(Clone, Copy)]
+enum Comparison {
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+    Equal,
+    NotEqual,
+}
+
+impl Condition {
+    /// Reads the text inside the brackets: an operator, optional spaces and
+    /// a decimal number, such as `>=100` or `<-2.5`.
+    fn parse(content: &str) -> Option<Self> {
+        const OPERATORS: [(&str, Comparison); 6] = [
+            ("<=", Comparison::LessOrEqual),
+            (">=", Comparison::GreaterOrEqual),
+            ("<>", Comparison::NotEqual),
+            ("<", Comparison::Less),
+            (">", Comparison::Greater),
+            ("=", Comparison::Equal),
+        ];
+        let (operator, rest) = OPERATORS.iter().find_map(|&(text, operator)| {
+            content.strip_prefix(text).map(|rest| (operator, rest))
+        })?;
+        let number = rest.trim_start();
+        let is_decimal = !number.starts_with('+')
+            && number.bytes().all(|byte| {
+                byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e' | b'E')
+            });
+        let operand = number.parse().ok().filter(|_| is_decimal)?;
+        Some(Self { operator, operand })
+    }
+
+    fn meets(self, value: f64) -> bool {
+        match self.operator {
+            Comparison::Less => value < self.operand,
+            Comparison::LessOrEqual => value <= self.operand,
+            Comparison::Greater => value > self.operand,
+            Comparison::GreaterOrEqual => value >= self.operand,
+            Comparison::Equal => value == self.operand,
+            Comparison::NotEqual => value != self.operand,
+        }
+    }
+
+    fn only_negative(self) -> bool {
+        match self.operator {
+            Comparison::Less => self.operand <= 0.0,
+            Comparison::LessOrEqual | Comparison::Equal => self.operand < 0.0,
+            Comparison::Greater | Comparison::GreaterOrEqual | Comparison::NotEqual => false,
+        }
+    }
+}
+
+/// The first condition among the brackets of `section`; colors and other
+/// brackets are skipped.
+fn section_condition(section: &str) -> Option<Condition> {
+    let mut rest = section;
+    loop {
+        let inside = &rest[bracket_start(rest)? + 1..];
+        let close = inside.find(']')?;
+        if let Some(condition) = Condition::parse(&inside[..close]) {
+            return Some(condition);
+        }
+        rest = &inside[close + 1..];
+    }
+}
+
+/// Where the first `[` outside quotes and escapes is.
+fn bracket_start(section: &str) -> Option<usize> {
+    let mut quoted = false;
+    let mut escaped = false;
+    section.char_indices().find_map(|(index, ch)| {
+        let open = !quoted && !escaped && ch == '[';
+        match ch {
+            _ if escaped => escaped = false,
+            '\\' if !quoted => escaped = true,
+            '"' => quoted = !quoted,
+            _ => {}
+        }
+        open.then_some(index)
+    })
+}

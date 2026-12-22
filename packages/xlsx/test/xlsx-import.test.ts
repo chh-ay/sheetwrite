@@ -18,8 +18,10 @@ import {
   block,
   book,
   collectWarnings,
+  editParts,
   fixture,
   formula,
+  partNames,
   partText,
   range,
   sheet,
@@ -94,7 +96,7 @@ function round_trip_workbook(): WorkbookSnapshot {
               helpText: "Enter an amount from 0 to 10",
             },
           ],
-          protectedRanges: [{ id: "locked-date", range: range("inputs", 0, 0, 1, 0) }],
+          protectedRanges: [{ id: "locked-date", ranges: [range("inputs", 0, 0, 1, 0)] }],
           notes: [
             { addr: { sheet: "inputs", row: 1, col: 0 }, text: "Imported source date" },
             // Shown with Show/Hide Note: Excel's `<x:Visible/>` carries it.
@@ -104,19 +106,11 @@ function round_trip_workbook(): WorkbookSnapshot {
           filters: [[1, { kind: "compare", op: "gte", value: 1 }]],
           cells: [inputs],
         }),
-        sheet(
-          "calc",
-          "Calc",
-          [
-            [formula("=SUM(Inputs!B1:B2)")],
-            [{ kind: "ref", target: { sheet: "inputs", row: 0, col: 1 } }],
+        sheet("calc", "Calc", [[formula("=SUM(Inputs!B1:B2)")], [formula("=Inputs!B1")]], {
+          columns: [
+            { key: "result", header: "Result", width: 100, type: "number", numberFormat: "0.00" },
           ],
-          {
-            columns: [
-              { key: "result", header: "Result", width: 100, type: "number", numberFormat: "0.00" },
-            ],
-          },
-        ),
+        }),
       ],
       { activeSheet: "calc", namedRanges: [{ name: "InputAmounts", range: amounts }] },
     ),
@@ -124,6 +118,37 @@ function round_trip_workbook(): WorkbookSnapshot {
     version: 7,
   };
 }
+
+it("keeps the formula of a cell that an earlier version's metadata links to another cell", async () => {
+  const linked = block([[formula("=Inputs!A1")]]);
+  const cell = linked.cells[0];
+  if (cell) cell.style = { border: { all: { color: "#334455", width: 3 } } };
+  const written = await toXlsxWorkbook(
+    book([
+      sheet("inputs", "Inputs", [["7"]]),
+      sheet("calc", "Calc", [[null]], { cells: [linked] }),
+    ]),
+  );
+  let links = 0;
+  const link = (xml: string): string =>
+    xml.replace(/\{(&quot;|")kind\1:\1literal\1,\1value\1:null\}/gu, (_, quote: string) => {
+      links++;
+      return '{"kind":"ref","target":{"sheet":"inputs","row":0,"col":0}}'.replaceAll('"', quote);
+    });
+  const texts = partNames(written).filter((name) => /worksheets\/sheet|sharedStrings/u.test(name));
+  const earlier = editParts(written, Object.fromEntries(texts.map((name) => [name, link])));
+  expect(links).toBe(1);
+
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const imported = await fromXlsxWorkbook(earlier, { onWarning: on_warning });
+  expect(valuesOf(imported, 1)).toEqual([formula("=Inputs!A1")]);
+  expect(warnings).toContainEqual(
+    expect.objectContaining({
+      code: "invalid-metadata",
+      message: expect.stringContaining('A cell can\'t hold a "ref" value'),
+    }),
+  );
+});
 
 describe("independent XLSX corpus", () => {
   it("imports LibreOffice-native formulas, styles, validations, comments, merges, and views", async () => {
