@@ -27,8 +27,11 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::array::ArrayResult;
-use super::matrix::{range_from_ast, EvalMatrix};
+use super::matrix::range_from_ast;
+use super::operators::Operand;
+use super::past_end::PastEnd;
 use super::reference::ast_contains_runtime_ref;
+use super::shape::Extent;
 use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalPass};
 
 /// Rewrites, in place, the uses of the bindings of every LET in `ast` that
@@ -335,6 +338,7 @@ pub(crate) struct SharedArray {
     pub(crate) rows: usize,
     pub(crate) columns: usize,
     pub(crate) values: Rc<[Value]>,
+    past_end: Option<Rc<PastEnd>>,
 }
 
 /// Which resolved slots a LET opened: its own, above those of the formula
@@ -607,7 +611,13 @@ impl CellStore {
             return self.eval_array(name.expression, sheet, pass, depth);
         }
         let shared = self.shared_let_array(name, sheet, pass, depth)?;
-        Some(shared.and_then(|array| T::shared(array.rows, array.columns, &array.values)))
+        Some(shared.and_then(|array| {
+            let extent = Extent {
+                rows: array.rows,
+                columns: array.columns,
+            };
+            T::shared(extent, &array.values, array.past_end.as_ref())
+        }))
     }
 
     /// Whether evaluating `expression` again costs no more than sharing it.
@@ -637,11 +647,15 @@ impl CellStore {
             return Some(array);
         }
         let array = self
-            .eval_array::<EvalMatrix>(name.expression, sheet, pass, depth)?
-            .map(|mut matrix| SharedArray {
-                rows: matrix.rows,
-                columns: matrix.columns,
-                values: std::mem::take(&mut matrix.values).into(),
+            .eval_array::<Operand>(name.expression, sheet, pass, depth)?
+            .map(|operand| {
+                let mut matrix = operand.into_matrix();
+                SharedArray {
+                    rows: matrix.rows,
+                    columns: matrix.columns,
+                    values: std::mem::take(&mut matrix.values).into(),
+                    past_end: matrix.past_end.take(),
+                }
             });
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
             kept.array = Some(array.clone());

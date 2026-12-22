@@ -63,10 +63,10 @@ fn a_reference_to_one_row_or_column_gives_one_number() {
     ]);
 }
 
-/// `Data` has 12 rows and 6 columns, so the values of these ranges end sooner
-/// than the ranges do.
+/// `Data` has 12 rows and 6 columns, so these ranges reach past its end, where
+/// Excel has empty cells.
 #[test]
-fn a_list_is_as_long_as_its_reference_or_the_values_beside_it() {
+fn a_list_has_every_row_and_pairs_with_empty_cells_past_the_sheet() {
     assert_results(&[
         ("=SUM(ROW(A:A))", "549756338176"),
         ("=ROWS(ROW(A:A))", "1048576"),
@@ -76,6 +76,34 @@ fn a_list_is_as_long_as_its_reference_or_the_values_beside_it() {
         ("=SUMPRODUCT((Data!A1:A1000=2)*ROW(Data!A1:A1000))", "2"),
         ("=SUMPRODUCT((Data!B1:B1000=20)*ROW(1:1000))", "2"),
         ("=MAX((Data!A:A<>\"\")*ROW(Data!A:A))", "3"),
+        ("=MAX(IF(Data!A:A<>\"\",ROW(Data!A:A)))", "3"),
+        ("=MAX((Data!A1:A1000=\"\")*ROW(Data!A1:A1000))", "1000"),
+        ("=MIN(IF(Data!A1:A1000=\"\",ROW(Data!A1:A1000)))", "4"),
+        // A read of the same rows elsewhere in the formula changes no list.
+        ("=SUM(ROW(Data!A1:A1000))+SUM(Data!A1:A1000)", "500506"),
+        (
+            "=SUMPRODUCT(--ISNA(MATCH(ROW(Data!A1:A20),Data!A1:A20,0)))",
+            "17",
+        ),
+        (
+            "=SUMPRODUCT(--(COUNTIF(Data!A1:A20,ROW(Data!A1:A20))=0))",
+            "17",
+        ),
+        // Rows that don't start together, and values that come from elsewhere.
+        ("=SUMPRODUCT((Data!A2:A1001=3)*ROW(Data!A1:A1000))", "2"),
+        (
+            "=SUMPRODUCT((OFFSET(Data!A1,0,0,1000)=3)*ROW(Data!A1:A1000))",
+            "3",
+        ),
+        (
+            "=SUMPRODUCT((INDIRECT(\"Data!A1:A1000\")=3)*ROW(INDIRECT(\"1:1000\")))",
+            "3",
+        ),
+        ("=LAMBDA(r,SUMPRODUCT((r=3)*ROW(r)))(Data!A1:A1000)", "3"),
+        (
+            "=LET(is,Data!A1:A1000=3,SUMPRODUCT(is*ROW(Data!A1:A1000)))",
+            "3",
+        ),
         ("=LET(x,Data!A1:A1000,SUMPRODUCT((x=3)*ROW(x)))", "3"),
     ]);
 }

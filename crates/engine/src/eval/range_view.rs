@@ -19,6 +19,7 @@ use crate::types::{
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
 use super::paired_sums::{PairTotals, PairedSums};
+use super::past_end::{PastEnd, Rest};
 use super::preview_limits::{self, RangeRead};
 use super::shape::Extent;
 use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
@@ -37,6 +38,8 @@ pub(super) struct RangeView<'a> {
     pub(super) col_start: usize,
     rows: usize,
     columns: usize,
+    /// The extent of the range as it is written.
+    written: Extent,
     pub(super) depth: usize,
 }
 
@@ -108,6 +111,10 @@ impl<'a> RangeView<'a> {
             col_start,
             rows: row_end - row_start + 1,
             columns: col_end - col_start + 1,
+            written: Extent {
+                rows: range.row_end as usize - row_start + 1,
+                columns: range.col_end as usize - col_start + 1,
+            },
             depth,
         })
     }
@@ -486,7 +493,17 @@ impl<'a> RangeView<'a> {
                 values.push(self.loaded_value(literals, row, column, pass));
             }
         }
-        Ok(EvalMatrix::new(self.rows, self.columns, values))
+
+        let matrix = EvalMatrix::new(self.rows, self.columns, values);
+        if self.written == matrix.held_extent() {
+            return Ok(matrix);
+        }
+
+        Ok(matrix.with_past_end(Some(Rc::new(PastEnd {
+            extent: self.written,
+            rest: Rest::Same(Value::Blank),
+            is_listed: false,
+        }))))
     }
 
     /// Charges one whole read of the view against a result preview's limits.

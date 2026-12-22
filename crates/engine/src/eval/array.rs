@@ -23,6 +23,8 @@ use super::lookup::{integer_arg, position_arg};
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
+use super::operators::Operand;
+use super::past_end::PastEnd;
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::Extent;
@@ -293,10 +295,15 @@ impl CellStore {
                     rows,
                     columns,
                     values,
+                    past_end,
                     ..
                 }) = frame.and_then(|call_frame| call_frame.slot(*depth, *index))
                 {
-                    return Some(T::shared(*rows, *columns, values));
+                    let extent = Extent {
+                        rows: *rows,
+                        columns: *columns,
+                    };
+                    return Some(T::shared(extent, values, past_end.as_ref()));
                 }
                 Ok(super::analysis::lambda::parameter_matrix(
                     frame, *depth, *index,
@@ -345,7 +352,7 @@ impl CellStore {
                 let (rows, columns) = (array.rows(), array.columns());
                 return Some(
                     EvalMatrix::validate_shape(rows, columns, 1, 0)
-                        .and_then(|_| T::shared(rows, columns, &array.values)),
+                        .and_then(|_| T::shared(Extent { rows, columns }, &array.values, None)),
                 );
             }
             Ast::LetSlot {
@@ -983,12 +990,40 @@ pub(super) trait ArrayResult: Sized {
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
     fn rows(rows: ValueRows) -> Result<Self, FormulaError>;
-    /// `values` of an array constant or a LAMBDA array argument, `columns` per row.
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
+    /// `values` of an array constant, a LET name or a LAMBDA array argument,
+    /// `columns` per row.
+    fn shared(
+        extent: Extent,
+        values: &Rc<[Value]>,
+        past_end: Option<&Rc<PastEnd>>,
+    ) -> Result<Self, FormulaError>;
+}
+
+/// An operand of an operator or a branch function, which knows how to go on
+/// past the end of its array.
+impl ArrayResult for Operand {
+    fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError> {
+        matrix.validate_copies(1)?;
+        Ok(Self::Array(matrix))
+    }
+
+    fn rows(rows: ValueRows) -> Result<Self, FormulaError> {
+        Self::computed(rows.into_matrix())
+    }
+
+    fn shared(
+        extent: Extent,
+        values: &Rc<[Value]>,
+        past_end: Option<&Rc<PastEnd>>,
+    ) -> Result<Self, FormulaError> {
+        let matrix = EvalMatrix::new(extent.rows, extent.columns, values.to_vec());
+        Self::computed(matrix.with_past_end(past_end.cloned()))
+    }
 }
 
 impl ArrayResult for EvalMatrix {
     fn computed(matrix: Self) -> Result<Self, FormulaError> {
+        let matrix = matrix.settled()?;
         matrix.validate_copies(1)?;
         Ok(matrix)
     }
@@ -997,13 +1032,19 @@ impl ArrayResult for EvalMatrix {
         Self::computed(rows.into_matrix())
     }
 
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
-        Self::computed(Self::new(rows, columns, values.to_vec()))
+    fn shared(
+        extent: Extent,
+        values: &Rc<[Value]>,
+        past_end: Option<&Rc<PastEnd>>,
+    ) -> Result<Self, FormulaError> {
+        let matrix = Self::new(extent.rows, extent.columns, values.to_vec());
+        Self::computed(matrix.with_past_end(past_end.cloned()))
     }
 }
 
 impl ArrayResult for ValueRows {
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError> {
+        let matrix = matrix.settled()?;
         matrix.validate_copies(1)?;
         Ok(Self::matrix(matrix))
     }
@@ -1013,9 +1054,17 @@ impl ArrayResult for ValueRows {
         Ok(rows)
     }
 
-    /// Shared with the formula tree or the call frame, so nothing is copied or counted.
-    fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError> {
-        Ok(Self::shared(rows, columns, Rc::clone(values)))
+    /// Shared with the formula tree or the call frame, so nothing is copied or
+    /// counted, unless a ROW list has to be written out.
+    fn shared(
+        extent: Extent,
+        values: &Rc<[Value]>,
+        past_end: Option<&Rc<PastEnd>>,
+    ) -> Result<Self, FormulaError> {
+        if past_end.is_some_and(|past_end| past_end.is_listed) {
+            return <EvalMatrix as ArrayResult>::shared(extent, values, past_end).map(Self::matrix);
+        }
+        Ok(Self::shared(extent.rows, extent.columns, Rc::clone(values)))
     }
 }
 

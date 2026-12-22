@@ -11,6 +11,7 @@
 //! argument with more than one but fewer rows or columns than that gives
 //! #N/A outside itself, and the scalar rule picks each element.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 
 use crate::calc::{Ast, Func};
@@ -22,6 +23,7 @@ use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
 use super::matrix::{add_text_bytes, EvalMatrix};
 use super::operators::Operand;
+use super::past_end::rest_of_result;
 use super::shape::SizeBound;
 use super::value::{bool_from_value, compare_values};
 use super::{EvalAt, EvalPass};
@@ -153,6 +155,28 @@ impl Branching {
                 Err(error) => Pick::Value(Value::Error(error)),
             },
         }
+    }
+}
+
+impl Branching {
+    /// [`Self::pick`] for the elements past the end of the arrays. `None` when
+    /// it needs one that differs from row to row.
+    fn pick_rest(self, arguments: &[Ast], rest: &[Option<&Value>]) -> Option<Value> {
+        let is_known = Cell::new(true);
+        let element = |index: usize| match rest.get(index) {
+            Some(Some(value)) => (*value).clone(),
+            Some(None) => {
+                is_known.set(false);
+                Value::Blank
+            }
+            None => Value::Error(FormulaError::Na),
+        };
+
+        let value = match self.pick(arguments, element) {
+            Pick::Argument(index) => element(index),
+            Pick::Value(value) => value,
+        };
+        is_known.get().then_some(value)
     }
 }
 
@@ -380,8 +404,8 @@ impl CellStore {
         if matches!(argument, Ast::Missing) {
             return Operand::Scalar(Value::Blank);
         }
-        match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
-            Some(Ok(matrix)) => Operand::Array(matrix),
+        match self.eval_array(argument, sheet, pass, depth + 1) {
+            Some(Ok(operand)) => operand,
             Some(Err(error)) => Operand::Scalar(Value::Error(error)),
             None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
         }
@@ -401,7 +425,6 @@ impl CellStore {
             depth,
         } = call;
         let mut operands = Vec::with_capacity(arguments.len());
-        let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for argument in arguments {
             // Only a single result stays empty: `=IF({TRUE},)&"x"` is `0x`.
             let operand = if matches!(argument, Ast::Missing) {
@@ -409,13 +432,18 @@ impl CellStore {
             } else {
                 self.branch_operand(argument, sheet, pass, depth)
             };
+            operands.push(operand);
+        }
+        let past_end = rest_of_result(&mut operands, |rest| kind.pick_rest(arguments, rest))?;
+
+        let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
+        for operand in &operands {
             let (operand_rows, operand_cols) = operand.shape();
             rows = rows.max(operand_rows);
             columns = columns.max(operand_cols);
             operand_bytes = operand_bytes
                 .checked_add(operand.bytes())
                 .ok_or(FormulaError::Num)?;
-            operands.push(operand);
         }
 
         let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
@@ -439,7 +467,7 @@ impl CellStore {
                 values.push(value);
             }
         }
-        Ok(EvalMatrix::new(rows, columns, values))
+        Ok(EvalMatrix::new(rows, columns, values).with_past_end(past_end))
     }
 }
 

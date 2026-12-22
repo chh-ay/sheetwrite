@@ -39,6 +39,7 @@ mod operators;
 mod paired_sums;
 #[cfg(test)]
 mod pass_rule_tests;
+mod past_end;
 pub(crate) mod place;
 mod preview;
 mod preview_limits;

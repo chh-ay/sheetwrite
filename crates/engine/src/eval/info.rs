@@ -486,7 +486,7 @@ fn covers(own: AbsCellKey, sheet: SheetHandle, start: (u32, u32), end: (u32, u32
     clippy::wildcard_enum_match_arm,
     reason = "only the functions that read a reference's position are listed; every other function reads its arguments' values"
 )]
-pub(super) fn position_argument(func: Func, arguments: &[Ast]) -> Option<usize> {
+fn position_argument(func: Func, arguments: &[Ast]) -> Option<usize> {
     match func {
         Func::FormulaText
         | Func::IsFormula

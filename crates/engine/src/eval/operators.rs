@@ -5,10 +5,11 @@ use std::cmp::Ordering;
 use crate::calc::{Ast, BinaryOperator, ChainStep, CmpOp, Op, OperatorChain};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
+use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
+use super::past_end::rest_of_result;
 use super::value::{compare_operands, number_from_value, text_from_value};
 use super::EvalPass;
 
@@ -97,15 +98,29 @@ pub(super) enum Operand {
 
 impl Operand {
     /// `op` applied to every element.
-    fn with_unary(self, op: UnaryOp) -> Self {
-        match self {
+    fn with_unary(self, op: UnaryOp) -> FormulaResult<Self> {
+        let mut operands = [self];
+        let past_end = rest_of_result(&mut operands, |rest| match rest {
+            [Some(value)] => Some(unary(op, value)),
+            _ => None,
+        })?;
+
+        let [operand] = operands;
+        Ok(match operand {
             Self::Scalar(value) => Self::Scalar(unary(op, &value)),
             Self::Array(mut matrix) => {
                 for value in &mut matrix.values {
                     *value = unary(op, value);
                 }
-                Self::Array(matrix)
+                Self::Array(matrix.with_past_end(past_end))
             }
+        })
+    }
+
+    pub(super) fn into_matrix(self) -> EvalMatrix {
+        match self {
+            Self::Scalar(value) => EvalMatrix::new(1, 1, vec![value]),
+            Self::Array(matrix) => matrix,
         }
     }
 
@@ -148,10 +163,13 @@ impl Operand {
     pub(super) fn at(&self, row: usize, column: usize) -> Option<&Value> {
         match self {
             Self::Scalar(value) => Some(value),
-            Self::Array(matrix) => matrix.get(
-                if matrix.rows == 1 { 0 } else { row },
-                if matrix.columns == 1 { 0 } else { column },
-            ),
+            Self::Array(matrix) => match &matrix.past_end {
+                None => matrix.get(
+                    if matrix.rows == 1 { 0 } else { row },
+                    if matrix.columns == 1 { 0 } else { column },
+                ),
+                Some(past_end) => past_end.element(matrix, row, column),
+            },
         }
     }
 }
@@ -164,10 +182,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Operand, FormulaError> {
-        match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
-            Some(matrix) => matrix.map(Operand::Array),
-            None => Ok(Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1))),
-        }
+        self.eval_array(ast, sheet, pass, depth + 1)
+            .unwrap_or_else(|| Ok(Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1))))
     }
 
     /// An operator node with an array operand, element by element.
@@ -191,25 +207,22 @@ impl CellStore {
             Ast::Bin(op, left, right, _) => {
                 self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Arithmetic(*op);
-                combined(operator, &operand(left)?, &operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)?
             }
             Ast::Cmp(op, left, right, _) => {
                 self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Comparison(*op);
-                combined(operator, &operand(left)?, &operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)?
             }
             // Excel's unary plus returns its operand unchanged: text stays text.
             Ast::Pos(inner, _) => operand(inner)?,
-            Ast::Neg(inner, _) => operand(inner)?.with_unary(UnaryOp::Neg),
-            Ast::Percent(inner, _) => operand(inner)?.with_unary(UnaryOp::Percent),
+            Ast::Neg(inner, _) => operand(inner)?.with_unary(UnaryOp::Neg)?,
+            Ast::Percent(inner, _) => operand(inner)?.with_unary(UnaryOp::Percent)?,
             Ast::Chain(chain, _) => self.eval_chain_operand(chain, sheet, pass, depth)?,
             _ => return Err(FormulaError::Value),
         };
 
-        Ok(match result {
-            Operand::Array(matrix) => matrix,
-            Operand::Scalar(value) => EvalMatrix::new(1, 1, vec![value]),
-        })
+        Ok(result.into_matrix())
     }
 
     /// The steps of a chain with an array operand, one after another.
@@ -227,11 +240,11 @@ impl CellStore {
             result = match step {
                 ChainStep::Binary(operator, operand) => {
                     let right = self.operator_operand(operand, sheet, pass, depth + 1)?;
-                    combined(*operator, &result, &right)?
+                    combined(*operator, result, right)?
                 }
-                ChainStep::Neg => result.with_unary(UnaryOp::Neg),
+                ChainStep::Neg => result.with_unary(UnaryOp::Neg)?,
                 ChainStep::Pos => result,
-                ChainStep::Percent => result.with_unary(UnaryOp::Percent),
+                ChainStep::Percent => result.with_unary(UnaryOp::Percent)?,
             };
         }
 
@@ -273,16 +286,29 @@ impl CellStore {
 /// repeats to the other operand's shape; a cell outside an operand is `#N/A`.
 fn combined(
     operator: BinaryOperator,
-    left: &Operand,
-    right: &Operand,
+    left: Operand,
+    right: Operand,
 ) -> Result<Operand, FormulaError> {
     let apply = |left_value: &Value, right_value: &Value| match operator {
         BinaryOperator::Arithmetic(op) => binary(op, left_value, || right_value),
         BinaryOperator::Comparison(op) => comparison(op, left_value, right_value),
     };
-    if let (Operand::Scalar(left_value), Operand::Scalar(right_value)) = (left, right) {
+    if let (Operand::Scalar(left_value), Operand::Scalar(right_value)) = (&left, &right) {
         return Ok(Operand::Scalar(apply(left_value, right_value)));
     }
+
+    let mut operands = [left, right];
+    let past_end = rest_of_result(&mut operands, |rest| match rest {
+        [Some(left_value), Some(right_value)] => Some(apply(left_value, right_value)),
+        [Some(value), None] if ignores_number(operator, value) => {
+            Some(apply(value, &Value::Number(1.0)))
+        }
+        [None, Some(value)] if ignores_number(operator, value) => {
+            Some(apply(&Value::Number(1.0), value))
+        }
+        _ => None,
+    })?;
+    let [left, right] = operands;
 
     let (left_rows, left_cols) = left.shape();
     let (right_rows, right_cols) = right.shape();
@@ -307,5 +333,14 @@ fn combined(
         }
     }
 
-    Ok(Operand::Array(EvalMatrix::new(rows, columns, values)))
+    Ok(Operand::Array(
+        EvalMatrix::new(rows, columns, values).with_past_end(past_end),
+    ))
+}
+
+/// Whether `operator` gives the same result for `value` and any row number.
+fn ignores_number(operator: BinaryOperator, value: &Value) -> bool {
+    matches!(value, Value::Error(_))
+        || (matches!(operator, BinaryOperator::Arithmetic(Op::Mul))
+            && number_from_value(value) == Ok(0.0))
 }

@@ -592,6 +592,7 @@ impl Aggregator {
                 rows: column_values.len(),
                 columns: 1,
                 values: column_values,
+                past_end: None,
                 source: None,
             }
         };

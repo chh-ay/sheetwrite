@@ -1,21 +1,22 @@
 //! ROW and COLUMN: the number of a cell's row or column, or the list of them
 //! for a reference to several cells.
 
+use std::rc::Rc;
+
 use crate::calc::Ast;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
 
-use super::info::position_argument;
 use super::matrix::{range_from_ast, EvalMatrix};
+use super::past_end::{PastEnd, Rest};
 use super::place::{current_formula_origin, placed_cell};
 use super::shape::{Extent, SizeBound};
 use super::{EvalAt, EvalPass};
 
 /// The rows, or the columns, that one call lists.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 struct Span {
     is_row: bool,
     first: u32,
@@ -68,8 +69,10 @@ impl CellStore {
     }
 
     /// ROW or COLUMN of a reference to several cells: a column with the number
-    /// of each row, or a row with the number of each column. Out of line, so
-    /// the evaluator it is called from needs no more stack.
+    /// of each row, or a row with the number of each column. It holds the
+    /// numbers inside the sheet, as the values of the same range do, and counts
+    /// on past its end. Out of line, so the evaluator it is called from needs
+    /// no more stack.
     #[inline(never)]
     pub(super) fn coordinate_matrix(
         &self,
@@ -83,12 +86,34 @@ impl CellStore {
         };
 
         let range = self.position_range(argument, at, pass)?;
-        let span = self.paired_span(Span::of(is_row, range), at.sheet);
-        let Extent { rows, columns } = span.extent();
-        EvalMatrix::validate_shape(rows, columns, 1, 0)?;
+        let written = Span::of(is_row, range);
+        let cells = &self
+            .sheets
+            .get(range.sheet.index())
+            .ok_or(FormulaError::Ref)?
+            .cells;
+        let count = if is_row {
+            cells.row_count()
+        } else {
+            cells.n_cols()
+        };
+        let sheet_end = u32_from_usize(count.saturating_sub(1));
+        let held = Span {
+            last: written.last.min(sheet_end).max(written.first),
+            ..written
+        };
 
-        let numbers = (span.first..=span.last).map(|index| Value::number(f64::from(index) + 1.0));
-        Ok(EvalMatrix::new(rows, columns, numbers.collect()))
+        let Extent { rows, columns } = held.extent();
+        let numbers = (held.first..=held.last).map(|index| Value::number(f64::from(index) + 1.0));
+        Ok(
+            EvalMatrix::new(rows, columns, numbers.collect()).with_past_end(Some(Rc::new(
+                PastEnd {
+                    extent: written.extent(),
+                    rest: Rest::Counting,
+                    is_listed: true,
+                },
+            ))),
+        )
     }
 
     /// The extent of [`Self::coordinate_matrix`] when the reference is written.
@@ -100,7 +125,7 @@ impl CellStore {
     ) -> SizeBound {
         range_from_ast(reference, self.name_scope(sheet)).map_or(SizeBound::UNKNOWN, |range| {
             let Extent { rows, columns } = Span::of(is_row, range).extent();
-            SizeBound::exactly(rows, columns).or_smaller()
+            SizeBound::exactly(rows, columns)
         })
     }
 
@@ -140,55 +165,4 @@ impl CellStore {
             _ => Err(FormulaError::Ref),
         }
     }
-
-    /// `span`, ended where the values of the same rows or columns end when the
-    /// formula reads those too. Reading `A1:A1000` stops at the sheet's last
-    /// row, and `(A1:A1000=4)*ROW(A1:A1000)` pairs the two lists. Alone, ROW
-    /// lists every row: `SUM(ROW(1:365))` counts to 365 on any sheet.
-    fn paired_span(&self, span: Span, sheet: SheetHandle) -> Span {
-        let values_end = current_formula_origin()
-            .and_then(|(row, column)| {
-                let key = crate::types::cell_key(usize_from_u32(row), usize_from_u32(column))?;
-                let entry = self.sheets[sheet].formulas.get(key, &self.formula_slots)?;
-                sheet_read_over(entry.ast.as_ref()?, span, self.name_scope(sheet))
-            })
-            .map(|read| {
-                let cells = &self.sheets[read].cells;
-                if span.is_row {
-                    cells.row_count()
-                } else {
-                    cells.n_cols()
-                }
-            })
-            .and_then(|count| u32::try_from(count).ok()?.checked_sub(1));
-
-        Span {
-            last: values_end.map_or(span.last, |end| span.last.min(end).max(span.first)),
-            ..span
-        }
-    }
-}
-
-/// The sheet on which `ast` reads the values of exactly the rows or columns of
-/// `span`. An argument that a function reads only as a position doesn't count.
-fn sheet_read_over(ast: &Ast, span: Span, names: NameScope<'_>) -> Option<SheetHandle> {
-    if let Some(range) = range_from_ast(ast, names) {
-        return (Span::of(span.is_row, range) == span).then_some(range.sheet);
-    }
-
-    if let Ast::Func(func, arguments, _) = ast {
-        let position = position_argument(*func, arguments);
-        return arguments
-            .iter()
-            .enumerate()
-            .filter(|&(index, _)| Some(index) != position)
-            .find_map(|(_, argument)| sheet_read_over(argument, span, names));
-    }
-
-    let mut found = None;
-    ast.any_child(&mut |child| {
-        found = sheet_read_over(child, span, names);
-        found.is_some()
-    });
-    found
 }

@@ -8,11 +8,13 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
+use super::past_end::PastEnd;
 use super::place::{placed_cell, placed_range};
 use super::{range_view, EvalPass};
 
 use super::preview_limits;
 use std::cell::Cell;
+use std::rc::Rc;
 
 thread_local! {
     /// `[current matrix bytes, peak matrix bytes, matrix allocations]`.
@@ -50,6 +52,8 @@ pub(super) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
     pub(super) values: Vec<Value>,
+    /// What the array goes on with when it holds only the cells inside a sheet.
+    pub(super) past_end: Option<Rc<PastEnd>>,
     accounted_bytes: u64,
 }
 
@@ -70,6 +74,7 @@ impl EvalMatrix {
             rows,
             columns,
             values,
+            past_end: None,
             accounted_bytes: bytes,
         }
     }

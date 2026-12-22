@@ -21,6 +21,7 @@ use std::rc::Rc;
 use super::super::argument::{Argument, Reference};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::past_end::PastEnd;
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
@@ -106,6 +107,7 @@ pub(crate) enum Slot {
         rows: usize,
         columns: usize,
         values: Rc<[Value]>,
+        past_end: Option<Rc<PastEnd>>,
         source: Source,
     },
     /// A LAMBDA and the call record it was created in. The definition is
@@ -135,6 +137,7 @@ impl Slot {
             rows: matrix.rows,
             columns: matrix.columns,
             values: std::mem::take(&mut matrix.values).into(),
+            past_end: matrix.past_end.take(),
             source,
         }
     }
@@ -1308,6 +1311,7 @@ fn by_line(
             rows: if by_row { 1 } else { array.rows },
             columns: if by_row { array.columns } else { 1 },
             values: line,
+            past_end: None,
             source: range.map(|cells| line_of(cells, index, by_row)),
         });
         values.push(context.invoke(&callee, &mut slots)?);
