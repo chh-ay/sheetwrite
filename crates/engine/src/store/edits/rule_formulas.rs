@@ -16,12 +16,8 @@ use crate::window::{same_across_row, CoveredCell, FormulaRule};
 const ANY_SHEET: SheetHandle = SheetHandle::from_raw(0);
 
 impl CellStore {
-    pub(crate) fn id_of_sheet(&self, handle: SheetHandle) -> Option<SheetId> {
-        self.objects.sheet_id(handle).cloned()
-    }
-
     pub(crate) fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
-        self.sheet_ids.get(sheet_id.as_str()).copied()
+        self.tabs.with_id(sheet_id)
     }
 
     /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].
