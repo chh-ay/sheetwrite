@@ -319,6 +319,48 @@ function cut_cells(random: (limit: number) => number, from: Sheet, to: Sheet): D
 
 const RUNS = Number(process.env.LINE_UNDO_RUNS ?? 60);
 
+test("a note, merge, link and protected range set right after a row insert are there once", () => {
+  const store = new SheetwriteStore(
+    {
+      activeSheet: "a",
+      sheets: [{ id: "a", name: "One", rowCount: 20, columns: [column("x"), column("y")] }],
+    },
+    undefined,
+    { protectionResolver: () => "allow" },
+  );
+  const put_at = (row: number): DocumentOp[] => [
+    { op: "setNote", addr: at("a", row, 0), text: `note ${row}` },
+    { op: "addMerge", sheet: "a", merge: { r0: row, c0: 0, r1: row, c1: 1 } },
+    {
+      op: "setHyperlink",
+      sheet: "a",
+      hyperlink: {
+        id: `link ${row}`,
+        ranges: [area("a", row, 1, row, 1)],
+        target: { kind: "external", url: "https://example.com/" },
+      },
+    },
+    {
+      op: "setProtectedRange",
+      sheet: "a",
+      protectedRange: { id: `range ${row}`, ranges: [area("a", row, 1, row, 1)] },
+    },
+  ];
+  const insert: DocumentOp = { op: "addRows", sheet: "a", at: 0, count: 1 };
+
+  const patches = [...put_at(2), insert, insert, ...put_at(9)];
+  expect(store.applyTransaction({ patches }).status).toBe("applied");
+
+  const [sheet] = store.getWorkbook().sheets;
+  expect(sheet!.notes!.map(({ addr, text }) => [addr.row, text])).toEqual([
+    [4, "note 2"],
+    [9, "note 9"],
+  ]);
+  expect(sheet!.merges!.map(({ r0 }) => r0)).toEqual([4, 9]);
+  expect(sheet!.hyperlinks!.map(({ ranges }) => ranges[0]!.start.row)).toEqual([4, 9]);
+  expect(sheet!.protectedRanges!.map(({ ranges }) => ranges[0]!.start.row)).toEqual([4, 9]);
+});
+
 test("random edits: undo gives the document before, redo the one after", () => {
   for (let run = 1; run <= RUNS; run++) {
     const random = random_from(run);

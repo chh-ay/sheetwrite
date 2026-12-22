@@ -72,19 +72,25 @@ function area_text({ start, end }: Corners): AreaText {
   return rangeA1(start, end);
 }
 
-function corners_of(area: AreaText): Corners {
-  const [first = "", last = first] = area.split(":");
-  const corner = (text: string, whole_line: { row: number; col: number }) => {
-    const digits = text.search(/\d/);
-    const column = digits < 0 ? text : text.slice(0, digits);
+const SHEET_FIRST = { row: 0, col: 0 };
 
-    return {
-      row: digits < 0 ? whole_line.row : Number(text.slice(digits)) - 1,
-      col: column === "" ? whole_line.col : labelToCol(column),
-    };
+/** The cell of `B2`. A whole column or row, `B` or `2`, takes its other part from `whole_line`. */
+function corner_of(text: string, whole_line: { row: number; col: number }) {
+  let end = 0;
+  while (end < text.length && text.charCodeAt(end) >= 65) end += 1;
+
+  return {
+    row: end === text.length ? whole_line.row : Number(text.slice(end)) - 1,
+    col: end === 0 ? whole_line.col : labelToCol(text.slice(0, end)),
   };
+}
 
-  return { start: corner(first, { row: 0, col: 0 }), end: corner(last, SHEET_LAST) };
+function corners_of(area: AreaText): Corners {
+  const colon = area.indexOf(":");
+  const first = colon < 0 ? area : area.slice(0, colon);
+  const last = colon < 0 ? area : area.slice(colon + 1);
+
+  return { start: corner_of(first, SHEET_FIRST), end: corner_of(last, SHEET_LAST) };
 }
 
 const area_of = (range: Range): AreaText => area_text(normalizedRange(range));
@@ -101,7 +107,7 @@ export function mergeOf({ area }: MergeObject): MergeRange {
 }
 
 export const noteOf = (sheet: SheetId, note: NoteObject): CellNote => ({
-  addr: { sheet, ...corners_of(note.cell).start },
+  addr: { sheet, ...corner_of(note.cell, SHEET_FIRST) },
   text: note.text,
   ...(note.shown ? { visible: true } : {}),
 });
