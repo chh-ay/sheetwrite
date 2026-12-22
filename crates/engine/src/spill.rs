@@ -31,11 +31,6 @@ const _: () = assert!(
     "the spill cell limit keeps owned cells within their byte budget"
 );
 
-/// Whether the spills of a sheet may own `owner_cells` cells in all.
-pub(crate) const fn spill_ownership_within_budget(owner_cells: usize) -> bool {
-    owner_cells <= MAX_SPILL_OWNER_CELLS
-}
-
 /// What [`SpillState::vacate`] removed: the range a spill held and the value
 /// each cell it owned held. The recalculation pass keeps one and reuses its
 /// buffer for every anchor.

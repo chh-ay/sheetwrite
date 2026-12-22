@@ -119,4 +119,12 @@ export {
   workbookTableNameKey,
 } from "./workbook-table.js";
 export { withXlsxFormulaEngine } from "./xlsx-formulas.js";
+export {
+  addSnapshotCells,
+  type SnapshotCells,
+  type XlsxCellProblem,
+  XlsxCells,
+  type XlsxRowRun,
+  type XlsxValue,
+} from "./xlsx-cells.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

@@ -1,8 +1,152 @@
 //! Circular references: iterative calculation, and the loops a workbook
 //! shows while iteration is off.
 
+use super::transfer::sheet_handle;
 use super::CellStore;
 use crate::eval::IterationLimits;
+use crate::formula_slots::{FormulaBits, FormulaId};
+use crate::transfer::{Reader, TransferResult, Writer};
+use crate::types::AbsCellKey;
+
+#[derive(Default)]
+pub(crate) struct Circular {
+    /// `None` while iteration is off, as in a new Excel workbook, so circular
+    /// references show 0. Boxed so workbooks that never turn iteration on pay
+    /// one pointer.
+    limits: Option<Box<IterationLimits>>,
+    /// The formulas that show a circular reference while iteration is off:
+    /// the members of each loop and every formula that reads one. A pass
+    /// that does not recalculate one still reads it as circular, so a
+    /// formula entered later that reads a loop shows 0 too, as in Excel.
+    formulas: FormulaBits,
+    /// Counts the changes of `formulas`, so the host reads the loops again
+    /// only after one.
+    revision: u32,
+    keeps_values: bool,
+}
+
+impl Circular {
+    pub(crate) const fn is_iterating(&self) -> bool {
+        self.limits.is_some()
+    }
+
+    pub(crate) fn limits(&self) -> Option<IterationLimits> {
+        self.limits.as_deref().copied()
+    }
+
+    /// Returns whether the limits changed.
+    fn set_limits(&mut self, limits: Option<IterationLimits>) -> bool {
+        if self.limits() == limits {
+            return false;
+        }
+
+        self.limits = limits.map(Box::new);
+        true
+    }
+
+    pub(crate) const fn formulas(&self) -> &FormulaBits {
+        &self.formulas
+    }
+
+    pub(crate) fn insert(&mut self, id: FormulaId) {
+        if self.formulas.insert(id) {
+            self.count_change();
+        }
+    }
+
+    pub(crate) fn remove(&mut self, id: FormulaId) {
+        if self.formulas.remove(id) {
+            self.count_change();
+        }
+    }
+
+    /// Removes `ids`, which are all in the set, as one change.
+    pub(crate) fn remove_all(&mut self, ids: &[FormulaId]) {
+        if ids.is_empty() {
+            return;
+        }
+
+        for &id in ids {
+            self.formulas.remove(id);
+        }
+        self.count_change();
+    }
+
+    pub(crate) fn clear(&mut self) {
+        if self.formulas.is_empty() {
+            return;
+        }
+
+        self.formulas = FormulaBits::default();
+        self.count_change();
+    }
+
+    /// Whether the running pass keeps the value each circular formula holds
+    /// instead of showing 0: a load, which keeps the values the file saved,
+    /// and a recalculation that no edit started, as in Excel.
+    pub(crate) const fn keeps_values(&self) -> bool {
+        self.keeps_values
+    }
+
+    /// Returns what it was before.
+    pub(crate) const fn set_keeps_values(&mut self, keeps_values: bool) -> bool {
+        std::mem::replace(&mut self.keeps_values, keeps_values)
+    }
+
+    /// `formula_at` finds the id that a cell's formula has in the new store.
+    pub(super) fn read_transfer(
+        input: &mut Reader<'_>,
+        sheets: usize,
+        formula_at: impl Fn(AbsCellKey) -> Option<FormulaId>,
+    ) -> TransferResult<Self> {
+        let mut circular = Self::default();
+        if input.bool()? {
+            let max_iterations = input.u32()?;
+            let max_change = f64::from_bits(input.u64()?);
+            let limits = IterationLimits::new(max_iterations, max_change)
+                .ok_or("invalid transferred iteration limits")?;
+            circular.limits = Some(Box::new(limits));
+        }
+
+        for _ in 0..input.count()? {
+            let cell = AbsCellKey {
+                sheet: sheet_handle(input, sheets)?,
+                row: input.u32()?,
+                column: input.u32()?,
+            };
+            let formula = formula_at(cell).ok_or("invalid transferred circular reference")?;
+            circular.formulas.insert(formula);
+        }
+        circular.revision = input.u32()?;
+
+        Ok(circular)
+    }
+
+    pub(super) fn write_transfer(
+        &self,
+        out: &mut Writer,
+        location: impl Fn(FormulaId) -> Option<AbsCellKey>,
+    ) {
+        out.bool(self.is_iterating());
+        if let Some(limits) = &self.limits {
+            out.u32(limits.max_iterations());
+            out.u64(limits.max_change().to_bits());
+        }
+
+        let cells: Vec<_> = self.formulas.ids().filter_map(location).collect();
+        out.usize(cells.len());
+        for cell in cells {
+            out.u32(cell.sheet.raw());
+            out.u32(cell.row);
+            out.u32(cell.column);
+        }
+        out.u32(self.revision);
+    }
+
+    const fn count_change(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+}
 
 impl CellStore {
     pub fn set_iterative_calculation(
@@ -15,14 +159,12 @@ impl CellStore {
             return false;
         };
 
-        let next = enabled.then(|| Box::new(limits));
-        if self.iteration == next {
+        if !self.circular.set_limits(enabled.then_some(limits)) {
             return true;
         }
 
         // Which formulas sit on a circular reference is known only to a
         // pass, so every formula recalculates, as in Excel.
-        self.iteration = next;
         for sheet in &mut self.sheets {
             sheet.formulas.mark_all_dirty();
         }
@@ -35,6 +177,6 @@ impl CellStore {
     }
 
     pub const fn circular_revision(&self) -> u32 {
-        self.circular_revision
+        self.circular.revision
     }
 }

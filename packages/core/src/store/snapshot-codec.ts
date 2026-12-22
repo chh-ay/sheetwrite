@@ -18,11 +18,14 @@ import type {
   XlsxSourceSnapshot,
 } from "../types/document.js";
 import type { WorkbookMedia } from "../types/picture.js";
+import type { SnapshotCells } from "../xlsx-cells.js";
 import type { StoreWindowReader } from "./window-reader.js";
 
 export interface DecodedWorkbookSnapshot {
   readonly snapshot: WorkbookSnapshot;
   readonly workbook: Workbook;
+  /** The cells of a snapshot that has none. */
+  readonly cells: SnapshotCells | undefined;
 }
 
 /**
@@ -56,7 +59,10 @@ export function decodeWorkbookSnapshot(
   const checked = proof
     ? recheckSnapshotResources(proof, options)
     : validateWorkbookSnapshot(input, options);
-  if (!checked.ok) throw new SnapshotValidationError(checked.errors);
+  if (!checked.ok) {
+    proof?.cells?.cells.dispose();
+    throw new SnapshotValidationError(checked.errors);
+  }
   for (const { path, message } of checked.repairs ?? []) {
     console.warn(`Sheetwrite repaired the opened workbook at ${path}: ${message}.`);
   }
@@ -134,7 +140,7 @@ export function decodeWorkbookSnapshot(
     }),
   };
 
-  return { snapshot, workbook };
+  return { snapshot, workbook, cells: proof?.cells };
 }
 
 /** Whether `style` sets any field, without listing its keys for each cell. */

@@ -41,7 +41,7 @@ pub fn column_styles(store: &CellStore, sheet: u32) -> FxHashSet<ColumnStyle> {
 
     for column in 0..data.cells.n_cols() {
         let mut last_style = None;
-        for (_, cell) in data.cells.used_cells(column, 0) {
+        for (_, cell) in data.cells.used_cells(column, 0..usize::MAX) {
             if last_style != Some(cell.style) {
                 found.insert((u32_from_usize(column), cell.style));
                 last_style = Some(cell.style);
@@ -206,7 +206,7 @@ impl SheetExport {
             .columns
             .iter()
             .map(|&column| {
-                let cells = data.cells.used_cells(column, self.next_row);
+                let cells = data.cells.used_cells(column, self.next_row..usize::MAX);
                 (column, cells.peekable())
             })
             .collect();

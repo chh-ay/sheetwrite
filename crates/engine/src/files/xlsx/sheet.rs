@@ -4,7 +4,7 @@ use sheetwrite_document::{BlockCell, BlockFormula};
 use sheetwrite_xlsx::{Input, PlacedBlock, Problem, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
-use super::formulas::{FormulaReader, SheetFormulas};
+use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::SheetSize;
@@ -28,21 +28,28 @@ pub(super) struct LoadedSheet {
     markup: Vec<u8>,
     problems: Vec<Problem>,
     column_formats: ColumnFormats,
+    /// Array formulas entered with Ctrl+Shift+Enter that fill several cells.
+    old_arrays: Vec<CellKey>,
 }
 
 /// Each column with each cell format that its cells have.
 #[derive(Default)]
 struct ColumnFormats {
     found: FxHashSet<(u32, u32)>,
+    cell_count: usize,
     /// Cells below each other mostly share their format, which saves the look-up.
     last: Option<(u32, u32)>,
 }
 
 impl ColumnFormats {
     fn add(&mut self, column: u32, format: u32, cell: &BlockCell<'_>) {
-        let is_nothing = format == 0 && matches!(cell, BlockCell::Blank | BlockCell::NotLoaded);
+        if format == 0 && matches!(cell, BlockCell::Blank | BlockCell::NotLoaded) {
+            return;
+        }
+
+        self.cell_count += 1;
         let added = Some((column, format));
-        if !is_nothing && self.last != added {
+        if self.last != added {
             self.last = added;
             self.found.extend(added);
         }
@@ -71,6 +78,7 @@ impl LoadedSheet {
             markup: Vec::new(),
             problems: Vec::new(),
             column_formats: ColumnFormats::default(),
+            old_arrays: Vec::new(),
         }
     }
 
@@ -80,11 +88,18 @@ impl LoadedSheet {
         &mut self,
         reader: &mut SheetReader<'_, impl Input>,
         links: &LinkedWorkbooks,
+        tables: &[SheetTable],
         dates: &DateShift,
     ) -> Result<(), ImportError> {
-        while let Some(placed) =
-            reader.next_block(&mut FormulaReader::new(&mut self.formulas, links))?
-        {
+        loop {
+            let mut formula_reader = FormulaReader {
+                formulas: &mut self.formulas,
+                links,
+                tables,
+            };
+            let Some(placed) = reader.next_block(&mut formula_reader)? else {
+                break;
+            };
             let cells = self.convert(&placed, dates);
             self.load
                 .place(cells)
@@ -106,6 +121,15 @@ impl LoadedSheet {
 
     pub(super) fn problems(&self) -> &[Problem] {
         &self.problems
+    }
+
+    pub(super) fn old_arrays(&self) -> &[CellKey] {
+        &self.old_arrays
+    }
+
+    /// How many cells have a value, a formula or a format of their own.
+    pub(super) const fn cell_count(&self) -> usize {
+        self.column_formats.cell_count
     }
 
     pub(super) fn column_formats(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
@@ -136,11 +160,6 @@ impl LoadedSheet {
                 },
             })
             .collect()
-    }
-
-    pub(super) fn clear(&mut self, area: Area) {
-        self.load.clear(area);
-        self.formulas.clear(area);
     }
 
     pub(super) fn take_markup(&mut self) -> Vec<u8> {
@@ -248,6 +267,11 @@ impl LoadedSheet {
 
         self.room.reach(at.0, at.1);
         if let Some(filled) = formula.held_spill() {
+            let is_one_cell = filled.rows.get() == 1 && filled.columns.get() == 1;
+            if !is_one_cell && self.formulas.is_old_array(at) {
+                self.old_arrays.push(at);
+            }
+
             let last_row = at.0 + filled.rows.get() - 1;
             self.room.reach(last_row, at.1 + filled.columns.get() - 1);
         }

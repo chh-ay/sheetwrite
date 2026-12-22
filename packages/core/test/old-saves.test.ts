@@ -1,5 +1,6 @@
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 
+import overlapping from "../../../test/fixtures/overlapping-merges-by-0.8.1.json" with { type: "json" };
 import saved from "../../../test/fixtures/saved-by-0.8.1.json" with { type: "json" };
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import {
@@ -123,4 +124,24 @@ test("edits that waited for a server in 0.8.1 can still be applied", () => {
   expect(sheets.map(objects_of)).toEqual(
     (in_todays_form() as WorkbookSnapshot).sheets.map(objects_of),
   );
+});
+
+/**
+ * In 0.8.1, F10:G10 and B10:B13 were merged and column G was moved to B. It saved
+ * the merges B10:G10 and C10:C13 and couldn't open the file again.
+ */
+test("a workbook that 0.8.1 saved with overlapping merges opens with the first one", () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+
+  const again = SheetwriteStore.fromSnapshot(structuredClone(overlapping)).exportSnapshot();
+  const warnings = warn.mock.calls.map(([text]) => text);
+  warn.mockRestore();
+
+  const [before] = overlapping.sheets;
+  expect(again.sheets[0]!.merges).toEqual([before!.merges[0]!]);
+  expect(again.sheets[0]!.cells).toEqual(before!.cells as SheetSnapshot["cells"]);
+  expect(warnings).toEqual([
+    "Sheetwrite repaired the opened workbook at sheets[0].merges[1]: The merge C10:C13 overlaps an earlier one and is left out.",
+  ]);
+  expect(validateWorkbookSnapshot(again)).not.toHaveProperty("repairs");
 });

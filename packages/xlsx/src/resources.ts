@@ -16,10 +16,11 @@ import {
   validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
   XlsxResourceError,
+  type SnapshotCells,
 } from "@sheetwrite/core/codec";
 
 import type { FormulaSpellings } from "./formula.js";
-import type { RichErrorCode, RichErrorValues } from "./rich-errors.js";
+import type { RichErrorValues } from "./rich-errors.js";
 import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
@@ -36,10 +37,6 @@ export interface XlsxCodecContext {
   refusedFormulas?: ReadonlyMap<string, string>;
   /** On import, the book name of each `[n]` link index of file formulas. */
   externalBooks?: readonly (string | undefined)[];
-  /** On import, the cell `cm` values that mark a formula as a dynamic array. */
-  dynamicArrayMetadata?: ReadonlySet<string>;
-  /** On import, the rich error each cell `vm` value names, by `vm` less 1. */
-  richErrorCodes?: readonly (RichErrorCode | undefined)[];
   /** On export, the file spelling of a formula that names linked workbooks (`[1]` for `[Budget.xlsx]`). */
   externalFormula?: (formula: string) => string;
   /** On export, a cell formula on the named sheet with its GETPIVOTDATA calls over model pivots in Excel's model names. */
@@ -279,8 +276,29 @@ export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCo
 export function checkReadSnapshot(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
+  cells?: SnapshotCells,
 ): BuiltSnapshotCheck {
-  return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
+  return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context), cells);
+}
+
+/**
+ * Warn about each part of `snapshot` that its validation corrected or left out,
+ * so that nothing goes missing silently.
+ */
+export function warnRepairs(
+  repairs: readonly { readonly path: string; readonly message: string }[] | undefined,
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): void {
+  for (const { path, message } of repairs ?? []) {
+    const index = /^sheets\[(\d+)\]/.exec(path)?.[1];
+    const sheet = index === undefined ? undefined : snapshot.sheets[Number(index)];
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message,
+      ...(sheet ? { sheet: sheet.name } : {}),
+    });
+  }
 }
 
 /** Report a fidelity warning. Warnings after the first `MAX_WARNINGS` are not reported. */

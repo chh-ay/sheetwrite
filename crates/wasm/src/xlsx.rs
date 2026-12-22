@@ -5,7 +5,8 @@ use std::io::Cursor;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_engine::files::xlsx::{
-    FoundValue, ImportError, ImportOptions, Limits, LoadProblem, LoadedWorkbook, ProblemKind,
+    FoundValue, ImportError, ImportOptions, Limits, LoadProblem, LoadRefusal, LoadedWorkbook,
+    ProblemKind,
 };
 use wasm_bindgen::prelude::*;
 
@@ -15,7 +16,13 @@ use crate::javascript::javascript_error;
 fn failure(error: ImportError) -> JsError {
     javascript_error(match error {
         ImportError::File(fault) => format!("file {fault}"),
-        ImportError::Sheet(name, refusal) => format!("sheet {refusal:?} {name}"),
+        ImportError::Sheet(name, refusal) => {
+            let reason = match refusal {
+                LoadRefusal::TooManyCells { .. } => "TooManyCells",
+                LoadRefusal::OutOfMemory => "OutOfMemory",
+            };
+            format!("sheet {reason} {name}")
+        }
         ImportError::Store(reason) => format!("store {reason}"),
     })
 }
@@ -39,16 +46,23 @@ const fn problem_code(kind: ProblemKind) -> u32 {
     }
 }
 
-fn spell_problem(problem: LoadProblem) -> [String; 2] {
+fn spell_problem(problem: LoadProblem) -> [String; 3] {
+    let mut text = String::new();
     let (kind, detail) = match problem {
         LoadProblem::Name(name) => ("name", name),
         LoadProblem::Table(name) => ("table", name),
         LoadProblem::LinkedWorkbook(address) => ("linkedWorkbook", address),
         LoadProblem::LinkedValues(sheet) => ("linkedValues", sheet),
         LoadProblem::FarReference(sheet) => ("farReference", sheet),
-        LoadProblem::Formula(cell) => ("formula", cell),
+        LoadProblem::Formula {
+            cell,
+            text: formula,
+        } => {
+            text = formula;
+            ("formula", cell)
+        }
     };
-    [kind.to_owned(), detail]
+    [kind.to_owned(), detail, text]
 }
 
 /// First row, first column, last row, last column.
@@ -184,13 +198,6 @@ impl XlsxImport {
         Ok(values)
     }
 
-    /// Leaves an area blank, for what draws its cells itself, such as a pivot table.
-    #[wasm_bindgen(js_name = clear)]
-    pub fn clear(&mut self, sheet: usize, area: &[u32]) -> Result<(), JsError> {
-        self.workbook.clear(sheet, parse_area(area)?);
-        Ok(())
-    }
-
     /// The part of a sheet without its rows, for what the engine doesn't read. Empty the second
     /// time.
     #[wasm_bindgen(js_name = takeMarkup)]
@@ -230,6 +237,22 @@ impl XlsxImport {
             .collect()
     }
 
+    /// How many cells of each sheet have a value, a formula or a format of their own.
+    #[wasm_bindgen(js_name = cellCounts)]
+    #[must_use]
+    pub fn cell_counts(&self) -> Vec<u32> {
+        self.workbook.cell_counts().map(u32_from_usize).collect()
+    }
+
+    /// The row and column of each array formula entered with Ctrl+Shift+Enter that fills several
+    /// cells of a sheet, in turn.
+    #[wasm_bindgen(js_name = oldArrays)]
+    #[must_use]
+    pub fn old_arrays(&self, sheet: usize) -> Vec<u32> {
+        let places = self.workbook.old_arrays(sheet).iter();
+        places.flat_map(|place| <[u32; 2]>::from(*place)).collect()
+    }
+
     /// Each column of a sheet with each cell format that its cells have, in turn.
     #[wasm_bindgen(js_name = columnFormats)]
     #[must_use]
@@ -240,7 +263,8 @@ impl XlsxImport {
 
     /// Gives the cells to `sheets` of `store`, which hold nothing yet; the largest number leaves
     /// a sheet of the file out. `styles` has the store's style of each cell format of the file.
-    /// Returns what the store couldn't take: in turn what it is, and its name or cell.
+    /// Returns what the store couldn't take: in turn what it is, its name or cell, and the
+    /// text of a formula.
     #[wasm_bindgen(js_name = fill)]
     #[expect(
         clippy::needless_pass_by_value,

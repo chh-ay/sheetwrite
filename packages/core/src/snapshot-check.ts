@@ -9,6 +9,7 @@ import {
   type SnapshotValidationOptions,
 } from "./document-protocol.js";
 import type { WorkbookSnapshot } from "./types/document.js";
+import type { SnapshotCells } from "./xlsx-cells.js";
 
 /**
  * A snapshot that snapshot validation accepted, with its JSON size as
@@ -20,6 +21,8 @@ export class CheckedSnapshot {
   constructor(
     readonly snapshot: WorkbookSnapshot,
     readonly serializedBytes: number,
+    /** The cells of `snapshot`, when the engine has them and the snapshot has none. */
+    readonly cells?: SnapshotCells,
   ) {}
 }
 
@@ -28,7 +31,7 @@ const opened_snapshots = new WeakMap<object, CheckedSnapshot>();
 
 /** What `checkBuiltWorkbookSnapshot` returns: the check of the accepted snapshot, or the errors. */
 export type BuiltSnapshotCheck =
-  | { ok: true; checked: CheckedSnapshot }
+  | { ok: true; checked: CheckedSnapshot; repairs?: DocumentValidationError[] }
   | { ok: false; errors: DocumentValidationError[] };
 
 /**
@@ -46,13 +49,19 @@ export type BuiltSnapshotCheck =
 export function checkBuiltWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
+  cells?: SnapshotCells,
 ): BuiltSnapshotCheck {
   const { result, serializedBytes: serialized_bytes } = measureBuiltWorkbookSnapshot(
     input,
     options,
   );
   if (!result.ok) return result;
-  return { ok: true, checked: new CheckedSnapshot(result.value, serialized_bytes) };
+
+  return {
+    ok: true,
+    checked: new CheckedSnapshot(result.value, serialized_bytes, cells),
+    ...(result.repairs ? { repairs: result.repairs } : {}),
+  };
 }
 
 /**
@@ -77,6 +86,11 @@ export function claimOpenedSnapshot(input: unknown): CheckedSnapshot | undefined
   const checked = opened_snapshots.get(input);
   opened_snapshots.delete(input);
   return checked;
+}
+
+/** Frees the cells that File > Open admitted with `input`, when no store claimed them. */
+export function discardOpenedSnapshot(input: unknown): void {
+  claimOpenedSnapshot(input)?.cells?.cells.dispose();
 }
 
 /** Snapshots core built from a store for an export, until a backend claims them. */

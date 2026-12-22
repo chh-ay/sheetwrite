@@ -260,6 +260,7 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
+import type { SnapshotCells } from "../xlsx-cells.js";
 import type { EditOrigin } from "./applied-rows.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
@@ -5912,7 +5913,7 @@ export class StoreDataEngine {
     if (!accepted) throw new Error("datasource page contains invalid persisted sources");
   }
 
-  hydrateSnapshot(snapshot: WorkbookSnapshot): void {
+  hydrateSnapshot(snapshot: WorkbookSnapshot, cells?: SnapshotCells): void {
     let accepted = true;
     this.wasm.beginPageLoad();
     try {
@@ -5948,6 +5949,7 @@ export class StoreDataEngine {
     }
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
+    if (cells) this.take_cells(cells);
     this.snapshot_authoritative = true;
     for (const sheet of snapshot.sheets) {
       this.loads.snapshotLoaded(sheet.id);
@@ -5955,6 +5957,20 @@ export class StoreDataEngine {
     }
 
     if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
+  }
+
+  /** Lets the engine give the cells of a file to the sheets, which hold nothing yet. */
+  private take_cells({ cells, sheets, styles, onProblem: on_problem }: SnapshotCells): void {
+    const handles = sheets.map((sheet) =>
+      sheet === undefined ? undefined : this.sheets.handleOf(sheet),
+    );
+    const style_ids = Uint32Array.from(styles, (style) =>
+      style === undefined ? 0 : this.styles.intern(style),
+    );
+
+    const problems = cells.fill(this.wasm, handles, style_ids);
+    this.commit_engine_sources();
+    for (const problem of problems) on_problem(problem);
   }
 
   /** Gives the cells of a CSV file to `sheet`, which holds nothing and has at least its size. */

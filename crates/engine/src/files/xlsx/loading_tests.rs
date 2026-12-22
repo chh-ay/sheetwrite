@@ -1,8 +1,9 @@
 use std::io::Cursor;
 
 use sheetwrite_base::{Area, CellPos, Col, Row};
-use sheetwrite_xlsx::Limits;
+use sheetwrite_xlsx::{Limits, LinkedWorkbook};
 
+use super::linked_workbooks::LinkedWorkbooks;
 use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
 use super::{
     AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
@@ -21,6 +22,13 @@ fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> 
         keeps_markup: true,
     };
     LoadedWorkbook::read(Cursor::new(file), &options)
+}
+
+fn unreadable(cell: &str, text: &str) -> LoadProblem {
+    LoadProblem::Formula {
+        cell: cell.to_owned(),
+        text: text.to_owned(),
+    }
 }
 
 pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
@@ -155,7 +163,7 @@ fn keeps_the_value_of_a_shared_formula_whose_first_cell_is_missing() {
 
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "8");
     assert_eq!(formula(&store, attached.sheets[0], 0, 0), None);
-    let problem = LoadProblem::Formula("Sheet1!A1".to_owned());
+    let problem = unreadable("Sheet1!A1", "");
     assert_eq!(attached.problems, [problem]);
 }
 
@@ -171,8 +179,11 @@ fn keeps_the_value_of_a_formula_it_cannot_read() {
     assert_eq!(formula(&store, sheet, 0, 0), None);
     assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=SUM("));
     assert_eq!(shown(&store, sheet, 1, 2), "16");
-    let unreadable = ["Sheet1!A1", "Sheet1!B2"].map(|at| LoadProblem::Formula(at.to_owned()));
-    assert_eq!(attached.problems, unreadable);
+    let problems = [
+        unreadable("Sheet1!A1", "=1+"),
+        unreadable("Sheet1!B2", "=SUM("),
+    ];
+    assert_eq!(attached.problems, problems);
 }
 
 #[test]
@@ -427,10 +438,7 @@ fn formulas_read_a_table() {
     let sheet = attached.sheets[0];
     assert_eq!(shown(&store, sheet, 0, 3), "7");
     assert_eq!(shown(&store, sheet, 1, 1), "6");
-    assert_eq!(
-        formula(&store, sheet, 1, 1).as_deref(),
-        Some("=Sales[@Price]*2")
-    );
+    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=[@Price]*2"));
 }
 
 /// Both would be `[Budget 2024.xlsx]` in formulas.
@@ -462,7 +470,7 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
     assert_eq!(row, ["11", "21", "1"]);
     let problems = [
         LoadProblem::LinkedWorkbook("file:///C:\\Old\\Budget%202024.xlsx".to_owned()),
-        LoadProblem::Formula("Sheet1!B1".to_owned()),
+        unreadable("Sheet1!B1", "=[2]Annual!A1+1"),
     ];
     assert_eq!(attached.problems, problems);
 }
@@ -609,7 +617,7 @@ fn formulas_read_what_a_linked_workbook_had_last() {
 
 /// Once with a sheet small enough to stay in blocks, once with one that goes to pages.
 #[test]
-fn gives_and_clears_an_area_before_the_store_has_it() {
+fn gives_an_area_before_the_store_has_it() {
     for last_row in ["", "<row r=\"900000\"><c r=\"T900000\"><v>9</v></c></row>"] {
         let rows = format!(
             "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Region</v></c><c r=\"B1\"><v>2.5</v></c></row>\
@@ -617,12 +625,15 @@ fn gives_and_clears_an_area_before_the_store_has_it() {
              <c r=\"B2\"><f t=\"shared\" ref=\"B2:C2\" si=\"0\">B1*2</f><v>5</v></c>\
              <c r=\"C2\"><f t=\"shared\" si=\"0\"/><v>0</v></c></row>{last_row}"
         );
-        let mut workbook = read(write_workbook(&[&rows]), 20_000_000).unwrap();
+        let workbook = read(write_workbook(&[&rows]), 20_000_000).unwrap();
         let cell = |row, column| CellPos {
             row: Row::new(row).unwrap(),
             col: Col::new(column).unwrap(),
         };
         let area = Area::new(cell(0, 0), cell(1, 1));
+
+        let expected_count = if last_row.is_empty() { 5 } else { 6 };
+        assert_eq!(workbook.cell_counts().collect::<Vec<_>>(), [expected_count]);
 
         let mut cells = workbook.values_in(0, area);
         cells.sort_by_key(|cell| cell.at);
@@ -638,14 +649,6 @@ fn gives_and_clears_an_area_before_the_store_has_it() {
                 ((1, 0), FoundValue::Bool(true)),
             ]
         );
-
-        workbook.clear(0, area);
-        assert_eq!(workbook.values_in(0, area), []);
-        let mut store = CellStore::new();
-        let sheet = workbook.attach(&mut store, &[]).unwrap().sheets[0];
-        assert_eq!(formula(&store, sheet, 1, 1), None);
-        assert_eq!(formula(&store, sheet, 1, 2).as_deref(), Some("=C1*2"));
-        assert_eq!(shown(&store, sheet, 0, 0), "");
     }
 }
 
@@ -673,4 +676,39 @@ fn fills_sheets_that_are_there_already() {
         formula(&store, sheets[0], 1, 2).as_deref(),
         Some("=Sheet2!A1*2")
     );
+}
+
+#[test]
+fn a_copy_of_a_shared_formula_takes_the_text_of_the_first_cell() {
+    let (store, sheets) = load_sheets(&[
+        "<row r=\"1\"><c r=\"A1\"><v>3</v></c><c r=\"B1\"><f t=\"shared\" ref=\"B1:B2\" si=\"0\">A1*2</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>4</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\">WRONG</f></c></row>",
+    ]);
+
+    assert_eq!(formula(&store, sheets[0], 1, 1).as_deref(), Some("=A2*2"));
+    assert_eq!(shown(&store, sheets[0], 1, 1), "8");
+}
+
+#[test]
+fn the_euro_add_in_is_a_function_and_its_name_in_quotes_stays() {
+    let links = LinkedWorkbooks::new(&[Some(LinkedWorkbook {
+        address: "file:///C:\\Library\\EUROTOOL.XLAM".to_owned(),
+        sheets: Vec::new(),
+        names: Vec::new(),
+    })]);
+    let spelled = links.spell("\"EUROTOOL.XLAM!EUROCONVERT(\"&[1]!EUROCONVERT(1,\"DEM\",\"EUR\")");
+    assert_eq!(
+        spelled.text,
+        "\"EUROTOOL.XLAM!EUROCONVERT(\"&EUROCONVERT(1,\"DEM\",\"EUR\")"
+    );
+    assert!(!spelled.has_unread_link);
+}
+
+#[test]
+fn tells_old_array_formulas_that_fill_several_cells() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">C1:C2</f><v>1</v></c>\
+         <c r=\"B1\"><f t=\"array\" ref=\"B1\">SUM(C1:C2)</f><v>1</v></c>\
+         <c r=\"D1\" cm=\"1\"><f t=\"array\" ref=\"D1:D2\">C1:C2</f><v>1</v></c></row>";
+    let workbook = read(write_workbook(&[rows]), 1000).unwrap();
+    assert_eq!(workbook.old_arrays(0), [(0, 0)]);
 }

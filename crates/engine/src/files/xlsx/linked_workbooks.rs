@@ -14,6 +14,8 @@ use crate::store::CellStore;
 
 /// Rows times columns. A linked sheet has few cells, but they can lie far apart.
 const SHEET_SIZE_MAX: usize = 5_000_000;
+/// Excel's Euro Currency Tools.
+const EURO_TOOLS: &str = "EUROTOOL.XLAM";
 
 /// The other workbooks that formulas read.
 #[derive(Debug, Default)]
@@ -79,10 +81,30 @@ impl LinkedWorkbooks {
             name
         });
 
+        let text = changed.map(|named| self.without_euro_tools(named));
         Spelled {
-            text: changed.map_or(Cow::Borrowed(formula), Cow::Owned),
+            text: text.map_or(Cow::Borrowed(formula), Cow::Owned),
             has_unread_link,
         }
+    }
+
+    /// Excel calls EUROCONVERT through a link to its add-in; here it is a function like any other.
+    fn without_euro_tools(&self, formula: String) -> String {
+        let mut links = self.links.iter().flatten();
+        let Some(tools) = links.find(|linked| linked.name.eq_ignore_ascii_case(EURO_TOOLS)) else {
+            return formula;
+        };
+
+        let call = format!("{}!EUROCONVERT(", tools.name);
+        let parts = formula.split('"').enumerate().map(|(index, part)| {
+            // Every second part is a text in quotes.
+            if index % 2 == 0 {
+                Cow::Owned(part.replace(&call, "EUROCONVERT("))
+            } else {
+                Cow::Borrowed(part)
+            }
+        });
+        parts.collect::<Vec<_>>().join("\"")
     }
 
     /// Adds the saved cells and inserts the names, and returns the keys to bind them by.
