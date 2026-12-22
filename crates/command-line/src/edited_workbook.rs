@@ -13,21 +13,19 @@ use crate::formula_text::moved_formula;
 use crate::workbook_file::{moved, offsets_of, FileSheet, WorkbookFile};
 
 /// The file has no ids that last, so a sheet's place in the list serves as one.
-pub(crate) fn sheet_id(index: usize) -> Option<SheetId> {
-    SheetId::new(&format!("sheet-{index}"))
+const ID_START: &str = "sheet-";
+
+fn index_of_id(id: &SheetId) -> Option<usize> {
+    id.as_str().strip_prefix(ID_START)?.parse().ok()
 }
 
 impl WorkbookFile {
     fn sheet_with_id(&self, id: &SheetId) -> Option<&FileSheet> {
-        let mut sheets = self.sheets.iter().enumerate();
-        let found = sheets.find(|(index, _)| sheet_id(*index).as_ref() == Some(id));
-        found.map(|(_, sheet)| sheet)
+        self.sheets.get(index_of_id(id)?)
     }
 
     fn sheet_with_id_mut(&mut self, id: &SheetId) -> Option<&mut FileSheet> {
-        let mut sheets = self.sheets.iter_mut().enumerate();
-        let found = sheets.find(|(index, _)| sheet_id(*index).as_ref() == Some(id));
-        found.map(|(_, sheet)| sheet)
+        self.sheets.get_mut(index_of_id(id)?)
     }
 }
 
@@ -39,7 +37,7 @@ impl EditedWorkbook for WorkbookFile {
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
         let index = self.sheet_indexes().index_of_name(typed_name)?;
         Some(EditedSheet {
-            sheet_id: sheet_id(index)?,
+            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
             name: self.sheets.get(index)?.name.clone(),
             size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
         })

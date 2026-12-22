@@ -56,6 +56,11 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
         return Err(Failure::new(ExitStatus::Refused, problems));
     }
 
+    let headers = changed_headers(&workbook);
+    if !headers.is_empty() {
+        return Err(Failure::new(ExitStatus::Refused, headers));
+    }
+
     let protected = protected_sheets(&workbook);
     if !protected.is_empty() && !asked.ignore_protection {
         return Err(Failure::new(ExitStatus::Refused, protected));
@@ -110,6 +115,24 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
     })?;
     edits_from_json(&list)
         .map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems.as_slice().to_vec()))
+}
+
+/// A table keeps the names of its columns outside the cells too. Excel repairs a workbook in which
+/// the two differ.
+fn changed_headers(workbook: &WorkbookFile) -> Vec<Problem> {
+    let of_sheets = workbook.sheets.iter().filter_map(|sheet| {
+        let mut headers = sheet.table_headers.iter();
+        let mut changed = sheet.changed_cells().map(|(at, _)| at);
+        let found = changed.find(|at| headers.any(|header| header.contains(*at)));
+        found.map(|at| sheet.location_of(at))
+    });
+    of_sheets
+        .map(|location| {
+            let message = "The cell names a column of a table, which can't be changed here yet.";
+            let problem = Problem::new(ProblemCode::EditNotSupported, message).at(location);
+            problem.with_hint("Rename the column in Excel.")
+        })
+        .collect()
 }
 
 fn protected_sheets(workbook: &WorkbookFile) -> Vec<Problem> {

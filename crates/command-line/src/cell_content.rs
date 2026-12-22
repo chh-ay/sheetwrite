@@ -144,7 +144,11 @@ impl fmt::Display for CellContent {
             Self::Number(number) => number.fmt(formatter),
             Self::Logical(true) => formatter.write_str("TRUE"),
             Self::Logical(false) => formatter.write_str("FALSE"),
-            Self::Text(text) | Self::FormulaLikeText(text) => formatter.write_str(text),
+            // A line end or a tab in a cell would look like the next cell.
+            Self::Text(text) | Self::FormulaLikeText(text) => {
+                let shown = text.replace('\n', "\\n").replace('\t', "\\t");
+                formatter.write_str(&shown)
+            }
             Self::Error(error) => formatter.write_str(error.shown_text()),
         }
     }

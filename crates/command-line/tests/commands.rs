@@ -142,6 +142,18 @@ fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
 }
 
 #[test]
+fn text_output_shows_control_characters_instead_of_sending_them() {
+    let path = one_sheet(
+        "controls.xlsx",
+        "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>a_x001B_[31m&#9;b&#10;c</v></c></row>",
+    );
+
+    let shown = run(&["inspect", &path, "A1"]);
+
+    assert_eq!(shown.output, "Data!A1\na\\u{1b}[31m\\tb\\nc\n");
+}
+
+#[test]
 fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
     let path = one_sheet(
         "changes.xlsx",
@@ -347,6 +359,8 @@ fn recalc_refuses_a_formula_with_a_name_of_excels_own() {
         ("SUM(Data!_xlnm.Print_Area)", 4),
         ("IFERROR(SUM(_xlnm.Print_Area),0)", 4),
         ("SUM(INDIRECT(\"Print_Area\"))", 4),
+        ("IFERROR('[1]Other'!A1,0)", 4),
+        ("CELL(\"row\")", 4),
         ("SUM(A1)", 0),
     ] {
         let path = write_workbook(&Written {

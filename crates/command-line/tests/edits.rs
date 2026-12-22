@@ -207,6 +207,31 @@ fn a_protected_sheet_is_changed_only_when_asked() {
     assert_eq!(run(&asked).exit_code, 0);
 }
 
+#[test]
+fn the_column_names_of_a_table_stay() {
+    let book = write_workbook(&Written {
+        file_name: "table-header.xlsx",
+        after_sheets: "",
+        sheets: &[(
+            "Data",
+            "<sheetData><row r=\"1\"><c r=\"B1\" t=\"str\"><v>Price</v></c></row></sheetData>",
+        )],
+        table: Some(
+            "ref=\"B1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/>\
+             </tableColumns>",
+        ),
+    });
+
+    for (target, exit_code) in [("Data!B1", 4), ("Data!B2", 0), ("Data!C1", 0)] {
+        let edits = write_edits(
+            "table-header.json",
+            &json!([{"action": "writeCells", "target": target, "values": "New"}]),
+        );
+        let ran = run(&["edit", book.to_str().unwrap(), "--edits", &edits]);
+        assert_eq!(ran.exit_code, exit_code, "{target}: {}", ran.messages);
+    }
+}
+
 /// Excel shows only the part of the result that fits the area.
 #[test]
 fn recalc_refuses_an_old_array_formula_whose_result_has_another_size() {

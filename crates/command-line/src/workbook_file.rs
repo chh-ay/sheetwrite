@@ -41,6 +41,8 @@ pub(crate) struct FileSheet {
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
     pub(crate) counts: CellCounts,
+    /// The rows with the column names of its tables.
+    pub(crate) table_headers: Vec<Area>,
     /// The areas that a formula of the sheet fills, by the file.
     pub(crate) filled_areas: Vec<FilledArea>,
     blocks: Vec<PlacedBlock>,
@@ -208,6 +210,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             skipped: Vec::new(),
             used_area: None,
             counts: CellCounts::default(),
+            table_headers: table_headers_on(&workbook, index),
             filled_areas: Vec::new(),
             blocks: Vec::new(),
             changed: BTreeMap::new(),
@@ -247,6 +250,21 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
 /// Excel keeps print areas, print titles and filters under names of its own.
 fn is_excels_own(defined: &DefinedName) -> bool {
     defined.name.to_ascii_lowercase().starts_with("_xlnm.")
+}
+
+fn table_headers_on<F: Read + Seek>(workbook: &WorkbookReader<F>, sheet_index: usize) -> Vec<Area> {
+    let tables = workbook.tables().iter();
+    tables
+        .filter(|table| table.sheet == sheet_index && table.has_header_row)
+        .map(|table| {
+            let (first, last) = (table.area.first(), table.area.last());
+            let end = CellPos {
+                row: first.row,
+                col: last.col,
+            };
+            Area::new(first, end)
+        })
+        .collect()
 }
 
 fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<String> {

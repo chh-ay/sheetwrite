@@ -81,11 +81,27 @@ fn write_outcome(
     if is_json {
         outcome.report.write_json(output)?;
     } else {
-        outcome.report.write_text(output)?;
+        let mut text = Vec::new();
+        outcome.report.write_text(&mut text)?;
+        output.write_all(without_controls(&text).as_bytes())?;
     }
 
     output.flush()?;
     Ok(outcome.status)
+}
+
+/// A workbook may hold characters that a terminal takes for commands. They are shown as `\u{1b}`.
+fn without_controls(text: &[u8]) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for character in String::from_utf8_lossy(text).chars() {
+        if character.is_control() && !matches!(character, '\n' | '\t') {
+            shown.extend(character.escape_unicode());
+        } else {
+            shown.push(character);
+        }
+    }
+
+    shown
 }
 
 fn write_failure(
@@ -98,7 +114,9 @@ fn write_failure(
         failure.write_json(output)?;
         output.flush()?;
     } else {
-        failure.write_text(messages)?;
+        let mut text = Vec::new();
+        failure.write_text(&mut text)?;
+        messages.write_all(without_controls(&text).as_bytes())?;
     }
 
     Ok(failure.status)

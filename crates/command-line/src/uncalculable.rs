@@ -8,7 +8,7 @@ use sheetwrite_document::{A1Reference, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names};
 use sheetwrite_xlsx::{Skipped, SkippedEffect};
 
-use crate::formula_tokens::FormulaTokens;
+use crate::formula_tokens::{FirstArgument, FormulaTokens};
 use crate::workbook_file::WorkbookFile;
 
 /// The questions to `CELL` and `INFO` that don't ask for a format or for the program.
@@ -72,7 +72,6 @@ impl<'a> FormulaReasons<'a> {
         }
 
         let tokens = FormulaTokens::of(formula);
-        let variables = tokens.variables();
         for bare in tokens.bare_names() {
             let is_function = self.known_functions.contains(&bare.name.to_uppercase());
             let is_taken = bare.given_to.is_some_and(|function| {
@@ -89,13 +88,14 @@ impl<'a> FormulaReasons<'a> {
         }
 
         let bare_names = tokens.bare_names().map(|bare| bare.name);
-        for name in tokens.calls().chain(bare_names) {
+        let names = tokens.calls().chain(bare_names);
+        for name in names.chain(tokens.quoted_workbooks()) {
             let function = name.to_uppercase();
             let is_function = self.known_functions.contains(&function);
             self.called_functions.insert(function);
 
             let own_name = name.to_lowercase();
-            if is_function || variables.contains(&own_name) || self.own_names.contains(&own_name) {
+            if is_function || self.own_names.contains(&own_name) {
                 continue;
             }
 
@@ -107,14 +107,18 @@ impl<'a> FormulaReasons<'a> {
             ("CELL", ANSWERED_BY_CELL.as_slice()),
             ("INFO", ANSWERED_BY_INFO.as_slice()),
         ] {
-            let is_answered = |text: &str| answered.contains(&text.to_lowercase().as_str());
-            let asks_more = tokens
-                .texts_given_to(function)
-                .any(|text| !text.is_some_and(is_answered));
+            let is_answered = |question: FirstArgument<'_>| {
+                let text = question.text.map(str::to_lowercase);
+                let is_known = text.is_some_and(|asked| answered.contains(&asked.as_str()));
+                // `CELL` without a cell asks for the one that is selected.
+                is_known && (question.has_another || function != "CELL")
+            };
+            let mut questions = tokens.texts_given_to(function);
+            let asks_more = !questions.all(is_answered);
             if asks_more {
                 let message = format!(
-                    "{function} may ask for a format or for the program that runs the workbook, \
-                     which this program can't answer."
+                    "{function} may ask for a format, for the selected cell or for the program that \
+                     runs the workbook, which this program can't answer."
                 );
                 self.add(ProblemCode::NotCalculated, message, location());
             }
