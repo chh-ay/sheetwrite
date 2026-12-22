@@ -43,8 +43,8 @@ use crate::calc::{
     bind_defined_names, carry_bounds, for_each_table_ref, invalidate_sheet_refs, is_external_sheet,
     parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs, rewrite_axis,
     sheet_name_key, sheet_name_needs_quotes, translate_name_refs, write_sheet_name, ArrayLiteral,
-    Ast, AxisEdit, NameId, NamedRangeRef, NodeVisit, RefFlags, WrittenNames, SHEET_COLS,
-    SHEET_ROWS,
+    Ast, AxisEdit, NameId, NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames,
+    SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{area_between, move_cell_refs, CellMove, Fate};
 use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
@@ -248,6 +248,23 @@ pub(super) enum DefinedName {
 }
 
 impl DefinedName {
+    /// What the name stands for, as the tree of a formula.
+    pub(super) fn tree(&self) -> Cow<'_, Ast> {
+        match self {
+            Self::Formula(formula) => Cow::Borrowed(&formula.ast),
+            Self::Range(range) => Cow::Owned(Ast::AbsRange(
+                SheetRef {
+                    handle: range.sheet,
+                },
+                range.row_start,
+                range.col_start,
+                range.row_end,
+                range.col_end,
+                RangeFlags::ABSOLUTE,
+            )),
+        }
+    }
+
     /// A name whose cells are gone. It stays and reads `#REF!`, as in Excel.
     fn lost(name: String) -> Self {
         let source = format!("={}", FormulaError::Ref.shown_text());

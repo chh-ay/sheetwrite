@@ -16,6 +16,7 @@ import {
   linesChange,
   withFollowedFormulas,
 } from "./history-formulas.js";
+import { type StepItem, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
 import { editedCells } from "./operation-facts.js";
 import { pivotAxisPlan, rebasePivot } from "./pivot.js";
 import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
@@ -303,6 +304,39 @@ export class UndoManager {
     for (const entry of this.undo_stack) this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
   }
 
+  /** Leaves out of every step what it would write over the `items` that a peer just wrote. */
+  keepPeerItems(items: readonly StepItem[]): void {
+    this.joinable = null;
+
+    for (const entries of [this.undo_stack, this.redo_stack]) {
+      let written = items;
+      for (const entry of [...entries].reverse()) {
+        const redo = { kind: "patches" as const, patches: entry.redo };
+        const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
+        const is_undo_first = entries === this.undo_stack;
+        let after_first = written;
+
+        for (const part of parts) {
+          if (part.kind !== "patches") continue;
+
+          const rest = withoutItemsOfPeer(part.patches, written);
+          if (rest.kept.length < part.patches.length) entry.shortened = true;
+          part.patches = rest.kept;
+          written = rest.written;
+          // The first half leads to the coordinates of the step before this one.
+          if (is_undo_first ? part !== redo : part === redo) after_first = written;
+        }
+
+        entry.undo = entry.undo.filter(
+          (part) => part.kind !== "patches" || part.patches.length > 0,
+        );
+        entry.redo = redo.patches;
+        this.empty_if_one_sided(entry);
+        written = after_first;
+      }
+    }
+  }
+
   /** Writes the name a peer gave `sheet` into the saved formulas. */
   renameSheet(sheet: SheetId, from: string, to: string): void {
     const change: FormulaChange = { kind: "renamed", from, to };
@@ -332,12 +366,17 @@ export class UndoManager {
       const size = entry_size(entry);
       change = rebase(entry, change);
       if (entry_size(entry) < size) entry.shortened = true;
-      if (entry.undo.length > 0 && entry.redo.length > 0) continue;
-      // The empty step stays, so that undoing it does not undo the step before it instead.
-      dispose_entry(entry);
-      entry.undo = [];
-      entry.redo = [];
+      this.empty_if_one_sided(entry);
     }
+  }
+
+  /** A step that lost its undo or its redo does nothing; it stays, so that undoing it does not undo the step before it instead. */
+  private empty_if_one_sided(entry: UndoEntry): void {
+    if (entry.undo.length > 0 && entry.redo.length > 0) return;
+
+    dispose_entry(entry);
+    entry.undo = [];
+    entry.redo = [];
   }
 
   private rebase_action(
@@ -740,8 +779,10 @@ function rebase_patches(
         out.push({ ...patch, pivot: map_pivot(patch.pivot, patch.sheet) });
         break;
 
-      default:
-        out.push(patch);
+      default: {
+        const kept = withoutMovedItems(patch, edit);
+        if (kept) out.push(kept);
+      }
     }
   }
 

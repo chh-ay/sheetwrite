@@ -18,6 +18,7 @@ use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
+use crate::store::lost_formulas::MoveLosses;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{LineMove, LineShift};
@@ -122,10 +123,10 @@ impl CellStore {
         self.move_block(handle, true, (from, count, to))
     }
 
-    /// Cells, as `[sheet, row, column]` triples at their address before the
-    /// move, whose formula a move back cannot restore: a range that loses a
-    /// moved row or column at its edge does not get it back. Undo restores
-    /// these cells from a capture. Pass `columns` for a column move.
+    /// The formulas, at their cells before the move, and the names that a move
+    /// back does not restore: a range that loses a moved row or column at its
+    /// edge does not get it back. Undo restores them from a capture. Pass
+    /// `columns` for a column move.
     #[wasm_bindgen(js_name = moveLosses)]
     #[expect(
         clippy::too_many_arguments,
@@ -138,13 +139,13 @@ impl CellStore {
         from: u32,
         count: u32,
         to: u32,
-    ) -> Vec<u32> {
+    ) -> MoveLosses {
         let Some(moved) = lines_of(columns, from, count).and_then(|lines| LineMove::new(lines, to))
         else {
-            return Vec::new();
+            return MoveLosses::default();
         };
         let shift = LineShift::Move(moved);
-        self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
+        self.losses_there_and_back(&|_, _, _| false, &|ast, formula_sheet| {
             let edit = AxisEdit {
                 shift,
                 formula_sheet,

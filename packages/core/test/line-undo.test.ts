@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { DocumentController } from "../src/document-controller.js";
 import { initSheetwrite, SheetwriteStore } from "../src/index.js";
 import type { CellAddress, Range } from "../src/types/coordinates.js";
-import type { DocumentOp } from "../src/types/document.js";
+import type { DocumentOp, Sheet } from "../src/types/document.js";
 
 const ROWS = 14;
 const COLUMNS = 6;
@@ -102,7 +102,11 @@ const AROUND_THE_CELLS: readonly DocumentOp[] = [
   },
 ];
 
-function open_document() {
+function open_document(max_operations?: number) {
+  const refusals: string[] = [];
+  const limits = max_operations
+    ? { transactionResourceLimits: { maxOperations: max_operations, maxEncodedBytes: 1_000_000 } }
+    : {};
   const store = new SheetwriteStore(
     {
       activeSheet: "a",
@@ -119,7 +123,10 @@ function open_document() {
     },
     undefined,
     // The user may change the protected cells, so that they can be deleted too.
-    { protectionResolver: () => "allow" },
+    {
+      protectionResolver: () => "allow",
+      ...limits,
+    },
   );
 
   const controller = new DocumentController({
@@ -127,15 +134,16 @@ function open_document() {
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,
-    onMutationRejected: () => {},
+    onMutationRejected: (issues) => refusals.push(...issues.map((issue) => issue.message)),
     onHistoryApplied: () => {},
+    ...limits,
   });
 
   const edit = (...operations: DocumentOp[]) => controller.commit(operations, "api").status;
 
   const text = (addr: CellAddress) => store.getFormula(addr);
 
-  return { store, controller, edit, text };
+  return { store, controller, edit, text, refusals };
 }
 
 /** Everything the document saves, and the value of every cell. */
@@ -253,6 +261,30 @@ describe("undo of deleted rows and columns restores what they took", () => {
   });
 });
 
+test("an undo above the transaction limits is refused with a message and keeps its step", () => {
+  const { store, controller, edit, text, refusals } = open_document(3);
+  const readers = Array.from({ length: ROWS * COLUMNS }, (_, index) => ({
+    rowOffset: Math.floor(index / COLUMNS),
+    colOffset: index % COLUMNS,
+    value: { kind: "formula" as const, src: "=One!B1" },
+  }));
+  edit({ op: "setRange", range: area("b", 0, 0, ROWS - 1, COLUMNS - 1), cells: readers });
+  edit(delete_rows("a", 0));
+  expect(refusals).toEqual([]);
+  const after = state(store);
+
+  for (const refused of [1, 2]) {
+    controller.undo();
+    expect(refusals).toHaveLength(refused);
+    expect(state(store)).toEqual(after);
+  }
+  expect(text(at("b", 0, 0))).toBe("=#REF!");
+  expect(controller.canUndo).toBe(true);
+
+  controller.destroy();
+  store.dispose();
+});
+
 /** Random numbers that a failing run's number brings back. */
 function random_from(run: number) {
   let seed = Math.imul(run, 2_654_435_761) | 1;
@@ -263,6 +295,22 @@ function random_from(run: number) {
     seed ^= seed << 5;
 
     return ((seed >>> 0) >>> 5) % limit;
+  };
+}
+
+/** A block of up to 3 by 2 cells of `from` cut to a place on `to`. */
+function cut_cells(random: (limit: number) => number, from: Sheet, to: Sheet): DocumentOp {
+  const [height, width] = [1 + random(3), 1 + random(2)];
+  const start = (sheet: Sheet) => ({
+    row: random(Math.max(1, sheet.rowCount - height + 1)),
+    col: random(Math.max(1, sheet.columns.length - width + 1)),
+  });
+  const { row, col } = start(from);
+
+  return {
+    op: "moveCells",
+    range: area(from.id, row, col, row + height - 1, col + width - 1),
+    to: { sheet: to.id, ...start(to) },
   };
 }
 
@@ -312,6 +360,7 @@ test("random edits: undo gives the document before, redo the one after", () => {
         delete_columns(sheet.id, col, 1 + random(Math.min(2, columns - col))),
         { op: "addRows", sheet: sheet.id, at: row, count: 1 + random(3) },
         { op: "addColumns", sheet: sheet.id, at: col, columns: [column(`n${run}_${step}`)] },
+        cut_cells(random, sheet, other),
       ];
       const operation = operations[random(operations.length)]!;
 

@@ -20,7 +20,14 @@ import { getEngine } from "../engine.js";
 import { movedBlock } from "../operation-facts.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
-import type { CellNote, DataValidationRule, DocumentOp, Sheet } from "../types/document.js";
+import type {
+  CellNote,
+  DataValidationRule,
+  DocumentOp,
+  NamedRangeSnapshot,
+  Sheet,
+} from "../types/document.js";
+import { nameWithoutCells } from "./line-items.js";
 import { cellRange, normalizedRange, SHEET_LAST } from "./ranges.js";
 
 export type MoveCellsOperation = Extract<DocumentOp, { op: "moveCells" }>;
@@ -351,6 +358,16 @@ function merge_range(sheet: SheetId, merge: MergeRange): Range {
     start: { row: merge.r0, col: merge.c0 },
     end: { row: merge.r1, col: merge.c1 },
   };
+}
+
+/** A name's range follows as a formula's range does. */
+export function movedName(name: NamedRangeSnapshot, move: CellBlockMove): NamedRangeSnapshot {
+  if (!name.range) return name;
+
+  const range = moveCellRange(name.range, move);
+  if (!range) return nameWithoutCells(name);
+
+  return range === name.range ? name : { ...name, range };
 }
 
 /**

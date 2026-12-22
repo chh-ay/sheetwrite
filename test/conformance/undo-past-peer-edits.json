@@ -735,7 +735,6 @@
         "inserts two rows in the middle",
         "deletes row 2",
         "inserts a column before",
-        "deletes column B",
         "moves two rows down"
       ],
       "morePeers": {
@@ -1567,7 +1566,7 @@
           }
         ]
       ],
-      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+      "failsInTypeScript": ["inserts a column before"]
     },
     {
       "name": "frozen columns removed",

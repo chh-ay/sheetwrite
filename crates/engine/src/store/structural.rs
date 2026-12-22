@@ -371,10 +371,23 @@ fn move_table(table: &mut Table, shift: LineShift) -> bool {
             true
         })
     });
-    // Core refuses a move that splits a table, so its columns only change
-    // places among themselves.
-    table.columns.sort_unstable_by_key(|column| column.column);
+    swap_moved_columns(&mut table.columns);
+
     !table.columns.is_empty()
+}
+
+/// Puts the columns of a table in order after a move. Core refuses a move that
+/// splits a table, so a move inside it only swaps two blocks next to each other.
+fn swap_moved_columns(columns: &mut [TableColumn]) {
+    let Some(second) = (1..columns.len()).find(|&at| columns[at].column < columns[at - 1].column)
+    else {
+        return;
+    };
+
+    let (lowest, highest) = (columns[second].column, columns[second - 1].column);
+    let start = columns[..second].partition_point(|column| column.column < lowest);
+    let end = second + columns[second..].partition_point(|column| column.column < highest);
+    columns[start..end].rotate_left(second - start);
 }
 
 /// Empties the cell at `(row, column)` when the sheet has it, keeping its

@@ -7,9 +7,17 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::names::NameScope;
-use crate::calc::{LostReferences, StructuralEdit, WrittenNames};
+use super::CellStore;
+use crate::calc::{Ast, LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry, SourceBefore};
+
+/// Whether the formula cell at `[sheet, row, column]` stays out of a losses walk.
+type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
+
+/// A change of a formula's tree on its sheet, then the change back. The way back
+/// can change a tree that the change itself left alone.
+type RoundTrip<'a> = dyn Fn(&mut Ast, SheetHandle) + 'a;
 
 /// A cell outside the edited cells whose source the edit changed. `at` is its
 /// place before the edit, which it has again after the edit back.
@@ -119,5 +127,75 @@ impl<'a> LostSources<'a> {
 
         self.cells
             .extend(before.map(|source| CellBefore { at, source }));
+    }
+}
+
+/// What undoing a move has to write again, because the move back does not
+/// restore it.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct MoveLosses {
+    cells: Vec<u32>,
+    names: Vec<String>,
+}
+
+#[wasm_bindgen]
+impl MoveLosses {
+    /// Three numbers for each formula cell: its sheet, row and column.
+    #[wasm_bindgen(js_name = cells)]
+    #[must_use]
+    pub fn cells(&self) -> Vec<u32> {
+        self.cells.clone()
+    }
+
+    /// Each defined name after its sheet and a line break; the sheet is empty
+    /// for a name of the workbook.
+    #[wasm_bindgen(js_name = names)]
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.names.clone()
+    }
+}
+
+impl CellStore {
+    /// The formulas and names, except the formulas of the cells that `skip`
+    /// names, that `there_and_back` does not leave as they were. A name's formula
+    /// has no sheet of its own.
+    pub(crate) fn losses_there_and_back(
+        &self,
+        skip: &CellFilter<'_>,
+        there_and_back: &RoundTrip<'_>,
+    ) -> MoveLosses {
+        let changes = |ast: &Ast, sheet| {
+            let mut moved = ast.clone();
+            there_and_back(&mut moved, sheet);
+
+            moved != *ast
+        };
+        let mut cells = Vec::new();
+        let live_sheets = SheetHandle::enumerate(self.sheets.iter())
+            .filter(|&(sheet, _)| self.sheet_alive[sheet]);
+
+        for (sheet, data) in live_sheets {
+            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
+                let formula = entry.ast.as_ref().filter(|_| entry.is_formula());
+                if formula.is_some_and(|ast| !skip(sheet, row, column) && changes(ast, sheet)) {
+                    cells.extend_from_slice(&[sheet.raw(), row, column]);
+                }
+            }
+        }
+
+        let names = self
+            .bindings
+            .names
+            .definitions()
+            .filter(|(_, _, definition)| changes(&definition.tree(), SheetHandle::NONE))
+            .map(|(scope, name, _)| {
+                let sheet = scope.map_or_else(String::new, |sheet| sheet.raw().to_string());
+                format!("{sheet}\n{name}")
+            })
+            .collect();
+
+        MoveLosses { cells, names }
     }
 }

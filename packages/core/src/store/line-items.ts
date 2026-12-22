@@ -199,7 +199,14 @@ export function rebaseValidationRules(
   );
 }
 
-/** A name whose cells the edit deleted stays and reads `#REF!`, as in Excel. */
+/** A name whose cells an edit took stays and reads `#REF!`, as in Excel. */
+export function nameWithoutCells({
+  range: _taken,
+  ...name
+}: NamedRangeSnapshot): NamedRangeSnapshot {
+  return { ...name, formula: "=#REF!" };
+}
+
 function name_after(
   name: NamedRangeSnapshot,
   sheet_name: string,
@@ -211,12 +218,7 @@ function name_after(
     return formula === name.formula ? name : { ...name, formula };
   }
 
-  const moved = rebaseRangeAxis(name, edit.sheet, edit.axis, edit.remap);
-  if (moved) return moved;
-
-  const { range: _deleted, ...rest } = name;
-
-  return { ...rest, formula: "=#REF!" };
+  return rebaseRangeAxis(name, edit.sheet, edit.axis, edit.remap) ?? nameWithoutCells(name);
 }
 
 /** Moves everything but cells and tables in `workbook` with the edited lines. */

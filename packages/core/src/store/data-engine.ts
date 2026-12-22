@@ -12,6 +12,7 @@ import {
   type EngineInstance,
   FAMILY_BITS,
   type LostFormulas,
+  type MoveLosses,
   packTexts,
   type PivotOutput,
   type RangeSnapshot,
@@ -279,6 +280,7 @@ import {
   movedConditionalFormats,
   movedHyperlinks,
   movedMerges,
+  movedName,
   movedNotes,
   type MovedSheetItems,
   movedValidationRules,
@@ -3034,43 +3036,54 @@ export class StoreDataEngine {
   }
 
   /**
-   * Cells, at their address before the move, whose formula a move back
-   * cannot restore: a range that lost a moved row or column at its edge.
-   * History captures them before the move applies.
+   * What the inverse of `patch` cannot restore: formulas outside the moved cells, and names, that lost
+   * a reference or a row or column at the edge of a range. History reads it before the move applies.
    */
-  moveLosses(patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>): CellAddress[] {
-    const handle = this.sheets.handles.get(patch.sheet);
-    if (handle === undefined) return [];
+  moveLosses(patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>): {
+    cells: CellAddress[];
+    names: NamedRangeSnapshot[];
+  } {
+    const lost =
+      patch.op === "moveCells"
+        ? this.lost_by_cut(patch)
+        : this.wasm.moveLosses(
+            this.sheets.handleOf(patch.sheet),
+            patch.op === "moveColumns",
+            patch.from,
+            patch.count,
+            patch.to,
+          );
+    if (!lost) return { cells: [], names: [] };
 
-    const records = this.wasm.moveLosses(
-      handle,
-      patch.op === "moveColumns",
-      patch.from,
-      patch.count,
-      patch.to,
-    );
-    const losses: CellAddress[] = [];
-    for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
-      const row = records[index + 1];
-      const col = records[index + 2];
-      if (sheet !== undefined && row !== undefined && col !== undefined) {
-        losses.push({ sheet, row, col });
-      }
+    const records = lost.cells();
+    const lost_names = new Set(lost.names());
+    lost.free();
+
+    const cells: CellAddress[] = [];
+    for (let index = 0; index < records.length; index += 3) {
+      const [handle, row, col] = records.subarray(index, index + 3);
+      const sheet = this.sheets.idsByHandle[handle!];
+      if (sheet !== undefined) cells.push({ sheet, row: row!, col: col! });
     }
-    return losses;
+
+    const names = (this.workbook.namedRanges ?? []).filter(({ name, scope }) => {
+      const sheet = scope === undefined ? "" : this.sheets.handleOf(scope);
+      return lost_names.has(`${sheet}\n${name}`);
+    });
+
+    return { cells, names };
   }
 
-  /** Cells outside both blocks, at their address before the move, whose formula a move back cannot restore. */
-  moveCellsLosses(patch: MoveCellsOperation): CellAddress[] {
+  private lost_by_cut(patch: MoveCellsOperation): MoveLosses | null {
     const move = cellBlockMove(patch);
     const { from, to } = move;
     const handle = this.sheets.handles.get(from.sheet);
     const to_handle = this.sheets.handles.get(to.sheet);
-    if (handle === undefined || to_handle === undefined) return [];
+    if (handle === undefined || to_handle === undefined) return null;
+
     this.load_made_blanks(patch);
 
-    const records = this.wasm.moveCellsLosses(
+    return this.wasm.moveCellsLosses(
       handle,
       from.start.row,
       from.start.col,
@@ -3081,16 +3094,6 @@ export class StoreDataEngine {
       to.start.col,
       move.shift,
     );
-    const losses: CellAddress[] = [];
-    for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
-      const row = records[index + 1];
-      const col = records[index + 2];
-      if (sheet !== undefined && row !== undefined && col !== undefined) {
-        losses.push({ sheet, row, col });
-      }
-    }
-    return losses;
   }
 
   /** The operation that moves every row of `patch` back, or `null` for an invalid order. */
@@ -5429,13 +5432,8 @@ export class StoreDataEngine {
     this.rewrite_charts((chart) =>
       mapChartSources(chart, (range) => moveCellRange(range, move) ?? "#REF!"),
     );
-    // A named range follows as a formula's range does; the engine moved its own copy.
-    for (const named_range of [...(this.workbook.namedRanges ?? [])]) {
-      if (!named_range.range) continue;
-      const range = moveCellRange(named_range.range, move);
-      if (range && range !== named_range.range)
-        this.upsert_moved_named_range({ ...named_range, range });
-    }
+    // The engine moved its own copy by the same rule.
+    this.workbook.namedRanges = this.workbook.namedRanges?.map((name) => movedName(name, move));
     this.refresh_named_formulas();
   }
 

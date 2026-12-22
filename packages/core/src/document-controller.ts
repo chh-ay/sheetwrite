@@ -33,6 +33,7 @@ import {
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
 import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
+import { itemsOf } from "./history-items.js";
 import {
   type HistoryAction,
   type HistoryResourceStats,
@@ -1104,11 +1105,16 @@ export class DocumentController {
 
   /** A range that lost a moved row or column at its edge does not get it back from the move back. */
   private move_losses(
-    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
+    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>,
     cells: HistoryCells,
-  ): DocumentOp[] {
-    const losses = storeEngine(this.options.store)?.moveLosses(patch) ?? [];
-    return losses.flatMap((addr) => cells.cells(addr.sheet, [addr]));
+  ): InversePart[] {
+    const lost = storeEngine(this.options.store)?.moveLosses(patch);
+    if (!lost) return [];
+
+    return [
+      ...lost.names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
+      ...lost.cells.flatMap((addr) => cells.cells(addr.sheet, [addr])),
+    ];
   }
 
   /** The move back, then what it cannot restore: what the block landed on, and formulas that lost a reference. */
@@ -1118,7 +1124,6 @@ export class DocumentController {
     const blocks = move.shift ? movedCellBounds(patch) : [to, from];
     const landed = blocks[0]!;
     const deleted = move.shift ? shiftDeletedCells(move) : to;
-    const engine = storeEngine(this.options.store);
     const sheet = this.sheet_by_id(to.sheet);
     const meets_target = (range: Range) => rangesIntersect(range, landed);
     // A conditional format has no ID, so each sheet gets its whole list back.
@@ -1170,7 +1175,7 @@ export class DocumentController {
           return deleted !== null && rangesIntersect(deleted, cells) && !went_along;
         })
         .map((merge): DocumentOp => ({ op: "addMerge", sheet: to.sheet, merge: { ...merge } })),
-      ...(engine?.moveCellsLosses(patch) ?? []).flatMap((addr) => cells.cells(addr.sheet, [addr])),
+      ...this.move_losses(patch, cells),
     ];
   }
 
@@ -1372,6 +1377,12 @@ export class DocumentController {
         const before = names.get(sheet) ?? name;
         names.set(sheet, name);
         moves.push(() => this.history.renameSheet(sheet, before, name));
+        continue;
+      }
+
+      const items = itemsOf(patch);
+      if (items.length > 0) {
+        moves.push(() => this.history.keepPeerItems(items));
         continue;
       }
 
