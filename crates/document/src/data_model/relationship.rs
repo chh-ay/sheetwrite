@@ -1,7 +1,8 @@
 use super::ModelColumn;
 use crate::ids::ObjectId;
-use crate::moved_cells::FollowsCells;
+use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
+use crate::tabs::Tabs;
 
 record! {
     /// Many rows with the same foreign key belong to the one row that has it
@@ -16,4 +17,8 @@ record! {
     }
 }
 
-impl FollowsCells for Relationship {}
+impl FollowsCells for Relationship {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+}

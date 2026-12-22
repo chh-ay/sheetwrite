@@ -30,11 +30,12 @@ interface CrateRule {
  */
 const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
   base: { dependsOn: [], usesJavaScript: false },
+  delimited: { dependsOn: [], usesJavaScript: false },
   document: { dependsOn: ["base"], usesJavaScript: false },
-  engine: { dependsOn: ["base"], usesJavaScript: false },
+  engine: { dependsOn: ["base", "delimited"], usesJavaScript: false },
   history: { dependsOn: ["base"], usesJavaScript: true },
-  queries: { dependsOn: ["base"], usesJavaScript: true },
-  wasm: { dependsOn: ["base", "engine"], usesJavaScript: true },
+  queries: { dependsOn: ["base", "delimited"], usesJavaScript: true },
+  wasm: { dependsOn: ["base", "delimited", "engine"], usesJavaScript: true },
   xlsx: { dependsOn: ["base", "document"], usesJavaScript: false },
 };
 

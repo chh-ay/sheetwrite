@@ -24,12 +24,22 @@ export interface EditDraftChannel {
   subscribe(listener: EditDraftSink): () => void;
   /**
    * Show `text`, typed in the bar, in the cell editor with the bar's caret,
-   * opening it without focus when no edit is open. False when the cell
-   * cannot be edited as text.
+   * opening it without focus when no edit is open. `beforeReference` goes in
+   * front of a cell reference picked next, and nowhere else. False when the
+   * cell cannot be edited as text.
    */
-  setText(text: string, selectionStart: number, selectionEnd: number): boolean;
-  /** The caret in the open cell editor's text; null when no text is edited in the cell. */
-  caret(): number | null;
+  setText(
+    text: string,
+    selectionStart: number,
+    selectionEnd: number,
+    beforeReference?: string,
+  ): boolean;
+  /** The open cell editor's text and caret; null when no text is edited in the cell. */
+  read(): { readonly text: string; readonly caret: number } | null;
+  /** Run a shortcut that also works during an edit; false when `event` is none. */
+  key(event: KeyboardEvent): boolean;
+  /** Give the open cell editor the keys. */
+  focus(): void;
   /**
    * Commit the open cell edit and move as the key does; without `navigate`, as
    * Excel's Enter button does. False when the edit stays open because its

@@ -462,9 +462,9 @@ export function runScan(): void {
   if (mounted_grid && engine) setScan(engine.attemptColumnScan(mounted_grid, 3, "sum"));
 }
 
-export function runExport(): void {
+export async function runExport(): Promise<void> {
   if (mounted_grid && engine)
-    setExportAttempt(engine.attemptFullCsvExport(mounted_grid, FEED_SHEET));
+    setExportAttempt(await engine.attemptFullCsvExport(mounted_grid, FEED_SHEET));
 }
 
 /** Measures one bulk transaction; the resource reports wait for the engine's memory family. */

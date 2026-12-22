@@ -151,7 +151,7 @@ interface Grid {
     id: string,
     selection: readonly CellScalar[] | { start: number; end: number } | null,
   ): ApplyTransactionResult;
-  exportCsv(filename: string): void;
+  downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
   exportXlsx(filename: string): Promise<void>;
   confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
   importWorkbook(
@@ -277,7 +277,7 @@ interface Grid {
 | [`setValidationRule(rule)`](/docs/api/core/grid/#grid-set-validation-rule) / `removeValidationRule(id)` | Add, replace, or remove a serializable range validation rule. List and checkbox rules get accessible editors. |
 | [`setProtectedRange(range)`](/docs/api/core/grid/#grid-set-protected-range) / `removeProtectedRange(id)` / `setProtectionResolver(resolver, mode?)` | Define protected ranges and your own rule for which local edits they allow; pass `undefined` as the resolver to remove it. This is not server authorization. |
 | [`setNote(addr, text)`](/docs/api/core/grid/#grid-set-note) / `getNote(addr)` | Set, clear (`null`), or read a serializable plain-text cell note. |
-| [`exportCsv(filename)`](/docs/api/core/grid/#grid-export-csv) / `exportXlsx(filename)` | Download the active data; `exportXlsx` returns a promise. See [XLSX export → Errors and built-in actions](/docs/import-export/xlsx-export/#errors-and-built-in-actions). |
+| [`downloadCsv(filename)`](/docs/api/core/grid/#grid-download-csv) / `exportXlsx(filename)` | Download the active data; both return a promise, `downloadCsv` with what it wrote. See [XLSX export → Errors and built-in actions](/docs/import-export/xlsx-export/#errors-and-built-in-actions). |
 | `confirmXlsxExport(warnings)` | Before your app writes a workbook file, ask the user when `toXlsxWorkbook` reported a loss of what the opened file held; resolves `false` for Cancel. See [Export to XLSX](/docs/import-export/xlsx-export/). |
 
 ## Selection, editing and search

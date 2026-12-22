@@ -29,7 +29,19 @@ impl FormulaText for Spelled {
     }
 }
 
+/// Six formats that are all the same.
+const STYLES: &str = "<cellXfs><xf/><xf/><xf/><xf/><xf/><xf/></cellXfs>";
+
 fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
+    write_styled_workbook(workbook, strings, STYLES, sheet)
+}
+
+pub(crate) fn write_styled_workbook(
+    workbook: &str,
+    strings: &str,
+    styles: &str,
+    sheet: &str,
+) -> Vec<u8> {
     let mut package = PackageWriter::new(Vec::new());
     let main = Target::Part("xl/workbook.xml".to_owned());
     package
@@ -42,6 +54,7 @@ fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
         ("sharedStrings", "xl/strings.xml"),
         ("chartsheet", "xl/chart.xml"),
         ("worksheet", "xl/SHEET.xml"),
+        ("styles", "xl/styles.xml"),
     ] {
         let target = Target::Part(name.to_owned());
         part.relate(&format!("{OFFICE}/{kind}"), target).unwrap();
@@ -49,7 +62,8 @@ fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
 
     for (name, root, content) in [
         ("xl/strings.xml", "workbook", workbook),
-        ("xl/sheet.xml", "sst", strings),
+        ("xl/styles.xml", "sst", strings),
+        ("xl/sheet.xml", "styleSheet", styles),
         ("", "worksheet", sheet),
     ] {
         let xml = format!("<{root} xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
@@ -65,7 +79,8 @@ fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
     unreachable!("the last part ends the file")
 }
 
-const ONE_SHEET: &str = "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
+pub(crate) const ONE_SHEET: &str =
+    "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
 
 type ReadCells = (Vec<String>, Vec<ProblemKind>);
 
@@ -314,6 +329,7 @@ fn refuses_cells_that_make_no_sense() {
         ("<row r=\"1\"><c r=\"A2\"/></row>", SheetFault::Address),
         ("<row r=\"1\"><c r=\"XFE1\"/></row>", SheetFault::Address),
         ("<row><c s=\"x\"/></row>", SheetFault::Style),
+        ("<row><c s=\"6\"/></row>", SheetFault::Style),
         ("<row><c><v>1,5</v></c></row>", SheetFault::Value),
         ("<row><c><v>inf</v></c></row>", SheetFault::Value),
         (
@@ -351,20 +367,58 @@ fn decodes_escaped_characters() {
     }
 }
 
-#[test]
-fn gives_the_blocks_of_a_band_from_left_to_right() {
-    let sheet = "<sheetData><row><c r=\"AZ1\"><v>1</v></c><c r=\"A1\"><v>1</v></c></row>\
-                 <row r=\"2000\"><c r=\"A2000\"><v>1</v></c></row></sheetData>";
-    let file = write_workbook(ONE_SHEET, "", sheet);
-    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+/// The first row, the first column and the number of rows.
+type BlockPlace = (u32, u32, u32);
+
+fn read_block_places(rows: &str) -> Vec<BlockPlace> {
+    let sheet = format!("<sheetData>{rows}</sheetData>");
+    let file = write_workbook(ONE_SHEET, "", &sheet);
+    let limits = Limits {
+        // One test repeats a row 2,100 times.
+        compression_ratio_max: 1000,
+        ..Limits::default()
+    };
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &limits).unwrap();
     let mut reader = workbook.sheet(0).unwrap().unwrap();
 
-    let mut corners = Vec::new();
+    let mut places = Vec::new();
     while let Some(placed) = reader.next_block(&mut Spelled).unwrap() {
-        corners.push((placed.first.row.index(), placed.first.col.index()));
+        let row_count = placed.block.size().rows.get();
+        places.push((
+            placed.first.row.index(),
+            placed.first.col.index(),
+            row_count,
+        ));
     }
 
-    assert_eq!(corners, [(0, 0), (0, 48), (1024, 0)]);
+    places
+}
+
+/// With large blocks from the start, a file of 7 KB could take hundreds of megabytes.
+#[test]
+fn blocks_are_large_only_where_the_sheet_is_full() {
+    let filled = "<row><c><v>1</v></c></row>".repeat(2100);
+    assert_eq!(
+        read_block_places(&filled),
+        [
+            (0, 0, 16),
+            (16, 0, 32),
+            (48, 0, 64),
+            (112, 0, 128),
+            (240, 0, 256),
+            (496, 0, 512),
+            (1008, 0, 1024),
+            (2032, 0, 1024),
+        ]
+    );
+
+    let far_apart = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"AZ1\"><v>1</v></c></row>\
+                     <row r=\"17\"><c r=\"A17\"><v>1</v></c></row>\
+                     <row r=\"1048570\"><c r=\"A1048570\"><v>1</v></c></row>";
+    assert_eq!(
+        read_block_places(far_apart),
+        [(0, 0, 16), (16, 0, 16), (1_048_569, 0, 7), (0, 48, 16)]
+    );
 }
 
 #[test]

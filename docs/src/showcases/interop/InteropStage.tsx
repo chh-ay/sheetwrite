@@ -233,7 +233,7 @@ function ExchangeActions() {
       />
       <ShowcaseAction
         result={
-          <Show fallback="Or drop an .xlsx or .csv on the workbook" when={fileReport()}>
+          <Show fallback="Or drop an .xlsx, .csv or .tsv on the workbook" when={fileReport()}>
             {(file) =>
               `${file().name}: ${file().cells.toLocaleString("en")} cells · ${file().ms.toFixed(0)} ms`
             }
@@ -243,9 +243,9 @@ function ExchangeActions() {
       >
         <label class="sheetwrite-button sw-si-file">
           <Icon name="upload" />
-          {actionPending() ? "Importing file…" : "Choose .xlsx or .csv"}
+          {actionPending() ? "Importing file…" : "Choose .xlsx, .csv or .tsv"}
           <input
-            accept=".xlsx,.csv"
+            accept=".xlsx,.csv,.tsv"
             aria-busy={actionPending() || undefined}
             data-testid="interop-file-input"
             disabled={actionPending()}
@@ -277,7 +277,7 @@ function ExchangeActions() {
             {(bulk) => (
               <span data-testid="interop-bulk-report">
                 {bulk().rows.toLocaleString("en")} rows × {bulk().columns} columns ·{" "}
-                {bulk().ms.toFixed(0)} ms CSV parse
+                {bulk().ms.toFixed(0)} ms to open
               </span>
             )}
           </Show>

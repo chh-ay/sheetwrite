@@ -22,6 +22,8 @@ import type {
 /** One argument as the page lists it, under Excel's name for it. */
 interface FunctionPageArgument {
   readonly name: string;
+  /** What it means; a pair's two texts one after the other. */
+  readonly description: string;
   readonly required: boolean;
   readonly accepts: readonly string[];
   readonly repeat: string;
@@ -119,18 +121,22 @@ const REPEAT_WORDS: Readonly<Record<string, string>> = {
   paired: " Repeats in pairs.",
 };
 
+/** Plain text as Markdown, so `*` and `[0-9]` stay as they are. */
+function plain(text: string): string {
+  return text.replaceAll(/[*[\]<]/gu, String.raw`\$&`);
+}
+
 function argument_row(argument: FunctionPageArgument): string {
   const kinds = argument.accepts.map((kind) => ACCEPTS_WORDS[kind] ?? kind);
   const listed =
     kinds.length < 2 ? (kinds[0] ?? "") : `${kinds.slice(0, -1).join(", ")} or ${kinds.at(-1)}`;
-  const takes = `${listed.charAt(0).toUpperCase()}${listed.slice(1)}`;
   const refuses =
     argument.refusesValues === undefined
       ? ""
       : argument.refusesValues === "first"
         ? " The first of each pair must be a reference."
         : " It must be a reference; a typed value is refused.";
-  return `| ${code(argument.name)} | ${argument.required ? "Yes" : "No"} | ${cell(`${takes}.${REPEAT_WORDS[argument.repeat] ?? ""}${refuses}`)} |`;
+  return `| ${code(argument.name)} | ${argument.required ? "Yes" : "No"} | ${cell(`${plain(argument.description)} Takes ${listed}.${REPEAT_WORDS[argument.repeat] ?? ""}${refuses}`)} |`;
 }
 
 /** A cell reference or range in a formula: `A1`, `$B$2`, `A1:A3`. */
@@ -354,7 +360,7 @@ export function renderFunctionPage(input: FunctionPageInput): string {
   );
   if (input.arguments.length > 0) {
     lines.push(
-      "| Argument | Required | Takes |",
+      "| Argument | Required | Meaning |",
       "| --- | --- | --- |",
       ...input.arguments.map(argument_row),
       "",

@@ -30,6 +30,7 @@ const CRATES = {
   engine: "crates/engine",
   history: "crates/history",
   queries: "crates/queries",
+  delimited: "crates/delimited",
   wasm: "crates/wasm",
   xlsx: "crates/xlsx",
 } as const;
@@ -49,6 +50,8 @@ const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },
   { crate: "queries", args: WASM_TARGET },
+  { crate: "delimited", args: ["--all-targets"] },
+  { crate: "delimited", args: WASM_TARGET },
   { crate: "wasm", args: WASM_TARGET },
   { crate: "xlsx", args: ["--all-targets"] },
   { crate: "xlsx", args: WASM_TARGET },

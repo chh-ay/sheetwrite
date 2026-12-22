@@ -31,7 +31,7 @@ const GRID_CONFIG: GridConfig = {
     { action: "copy", label: "Copy account value" },
     { action: "paste" },
     { action: "separator" },
-    { action: "exportCsv", label: "Export host accounts" },
+    { action: "downloadCsv", label: "Export host accounts" },
   ],
 };
 const ROW_HEIGHT = 36;

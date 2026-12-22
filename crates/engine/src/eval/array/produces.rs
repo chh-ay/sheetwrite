@@ -2,7 +2,7 @@
 //! decides, before anything is evaluated: the checks every argument and
 //! every spill decision start from.
 
-use crate::calc::{Ast, Func, Shape};
+use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
 use crate::convert::usize_from_u32;
 
 use crate::eval::index::index_selects_whole_axis;
@@ -45,6 +45,7 @@ pub(crate) fn produces_array_with<'a>(ast: &Ast, shapes: impl FnOnce() -> Shapes
         | Ast::Neg(_, shape)
         | Ast::Pos(_, shape)
         | Ast::Percent(_, shape)
+        | Ast::Chain(_, shape)
             if shape.get() != Shape::Dynamic =>
         {
             shape.get() == Shape::Array
@@ -65,6 +66,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         | Ast::Neg(_, shape)
         | Ast::Pos(_, shape)
         | Ast::Percent(_, shape)
+        | Ast::Chain(_, shape)
             if shape.get() != Shape::Dynamic =>
         {
             shape.get() == Shape::Array
@@ -97,7 +99,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             analysis_produces_array_family(ast, _shapes)
         }
         Ast::DefinedName(_, produces_array) => *produces_array,
-        Ast::Structured(reference) => reference.row_start != reference.row_end,
+        Ast::Structured(reference) => reference.covers_many(),
         Ast::LetSlot { expression, .. } => ast_produces_array(expression, _shapes),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             ast_produces_array(left, _shapes) || ast_produces_array(right, _shapes)
@@ -105,10 +107,13 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
             ast_produces_array(inner, _shapes)
         }
+        Ast::Chain(chain, _) => chain
+            .operands()
+            .any(|operand| ast_produces_array(operand, _shapes)),
         Ast::Func(Func::Let, arguments, _) => arguments
             .iter()
             .any(|argument| ast_produces_array(argument, _shapes)),
-        Ast::Func(Func::Index, arguments, _) => index_selects_whole_axis(arguments),
+        Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => true,
         Ast::Func(func @ Func::XLookup, arguments, _) => {
             xlookup_returns_array(arguments, _shapes)
                 || crate::eval::lift::lifts(*func, arguments, _shapes)
@@ -141,7 +146,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
 fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
     match ast {
         Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
-        Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
+        Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
             crate::eval::analysis::lambda::produces_array(
                 crate::eval::analysis::lambda::Invocation::Call,
                 &call.args,
@@ -169,7 +174,8 @@ pub(crate) fn node_shape(ast: &Ast) -> Shape {
         | Ast::Cmp(_, _, _, shape)
         | Ast::Neg(_, shape)
         | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape) => shape.get(),
+        | Ast::Percent(_, shape)
+        | Ast::Chain(_, shape) => shape.get(),
         Ast::LetSlot { expression, .. } => node_shape(expression),
         Ast::Name(_)
         | Ast::DefinedName(..)
@@ -212,6 +218,15 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
         }
         Ast::Neg(inner, _) => static_integer(Some(inner)).and_then(i64::checked_neg),
         Ast::Pos(inner, _) => static_integer(Some(inner)),
+        Ast::Chain(chain, _) => {
+            let negated = chain.negates()?;
+            let number = static_integer(Some(&chain.first))?;
+            if negated {
+                number.checked_neg()
+            } else {
+                Some(number)
+            }
+        }
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -278,7 +293,6 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Switch
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
-        Func::Index => Shape::Scalar,
         // An edit can shrink its list to one cell, which returns more cells.
         Func::XLookup => Shape::any([value_args_shape(func, arguments), Shape::Dynamic]),
         // One result for each cell of the reference, or of a union's first

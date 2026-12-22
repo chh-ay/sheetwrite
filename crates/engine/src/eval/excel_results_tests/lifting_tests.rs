@@ -409,6 +409,29 @@ fn a_name_defined_after_the_formula_still_lifts_the_call() {
     assert_eq!(shown_cells, ["1", "0", "1"]);
 }
 
+/// LARGE takes every place from the same random numbers, so its results fall.
+/// Building the list again for each place mixed different lists, and made a
+/// lookup in a computed list take a thousand times as long.
+#[test]
+fn a_computed_list_is_the_same_for_every_element() {
+    assert_results(&[
+        (
+            "=LET(x,LARGE(RANDARRAY(50),SEQUENCE(50)),AND(DROP(x,-1)>=DROP(x,1)))",
+            "TRUE",
+        ),
+        (
+            "=SUM(MATCH(SEQUENCE(2000),SORT(SEQUENCE(2000),1,-1),0))",
+            "2001000",
+        ),
+    ]);
+}
+
+/// Each element would build a million cells to show one of them.
+#[test]
+fn a_call_that_builds_too_much_for_its_elements_is_an_error() {
+    assert_results(&[("=SUM(SEQUENCE(1000000+SEQUENCE(1000)))", "#NUM!")]);
+}
+
 /// The SEQUENCE in the untaken branch builds no array. The second formula
 /// takes that branch and shows that the count sees it.
 #[test]
@@ -429,5 +452,93 @@ fn a_scalar_condition_evaluates_only_the_branch_it_takes() {
     assert_eq!(
         result_and_arrays_built("=IF(Data!A1<0,1,SUM(SEQUENCE(1000)))"),
         ("500500".to_owned(), 1)
+    );
+}
+
+/// A list as a count of TAKE, DROP and TRIMRANGE or as a position of INDEX runs
+/// the call once for each element, which keeps the first value of its result.
+/// A part of a range is a reference, which no element can hold: `#VALUE!`, after
+/// any error of the call. Verified in Excel 16.0.20625.
+#[test]
+fn a_list_of_counts_or_positions_runs_the_call_for_each_element() {
+    let data: &[&[&str]] = &[
+        &["4", "7", "p"],
+        &["6", "9", "q"],
+        &["4", "11", "r"],
+        &["8", "13", "s"],
+        &["5", "10"],
+        &["7", "12"],
+    ];
+    let cases: Vec<(String, &str)> = [
+        ("DROP({4,7;6,9;4,11},{1;2})", "{6;4}"),
+        ("TAKE({4,7;6,9;4,11},{1;2})", "{4;4}"),
+        ("TAKE(A1:B4*1,{1;2})", "{4;4}"),
+        ("TAKE({1,2,3;4,5,6},-1,{1,-1})", "{4,6}"),
+        ("DROP(A1:B6,{0},1)", "{#VALUE!}"),
+        ("DROP(A1:B6,1,{1})", "{#VALUE!}"),
+        ("DROP(A1:B6,{1234},1)", "{#CALC!}"),
+        ("TAKE(A1:B6,{0},1)", "{#CALC!}"),
+        ("TAKE(A1:B6,{1},1)", "{#VALUE!}"),
+        (
+            "DROP(A1:B6,{1;2},{1,-1})",
+            "{#VALUE!,#VALUE!;#VALUE!,#VALUE!}",
+        ),
+        ("TAKE(A1:B6,{1;#N/A},1)", "{#VALUE!;#N/A}"),
+        ("TRIMRANGE(A1:B9,{0;1})", "{#VALUE!;#VALUE!}"),
+        ("TRIMRANGE(A1:B9,0,{0;#N/A})", "{#VALUE!;#N/A}"),
+        ("TRIMRANGE(+A1:B9,{1;2})", "{4;4}"),
+        ("INDEX(A1:B4,{1;2},0)", "{4;6}"),
+        ("INDEX(A1:B4,{1;3},)", "{4;4}"),
+        ("INDEX(A1:B4,{0;1},2)", "{7;7}"),
+        ("INDEX(A1:B4,{1;3},2)", "{7;11}"),
+        ("INDEX(A1:B4,{1;3},{1,2})", "{4,7;4,11}"),
+        ("INDEX(A1:C4,{1;2;3},{1;2})", "{4;9;#N/A}"),
+        ("INDEX(A1:A4,{1;9;-1;2})", "{4;#REF!;#VALUE!;6}"),
+        ("INDEX(A1:A4,{1;#N/A;2})", "{4;#N/A;6}"),
+        ("INDEX(SORT(A1:B4,2,-1),SEQUENCE(2),{1,2})", "{8,13;4,11}"),
+        ("INDEX((A1:A4,B1:B4),{1;2},1,{1,2})", "{4,7;6,9}"),
+        ("INDEX(,0,1)", "#VALUE!"),
+        ("INDEX(A1:B4,{1;3})", "{#REF!;#REF!}"),
+        ("INDEX(A1:B6,{1},1)", "{4}"),
+        ("MAP(INDEX(A1:B4,{1;2},0),LAMBDA(v,SUM(v)))", "{4;6}"),
+        ("SORT(TRIMRANGE(A1:B9,{0;1}))", "{#VALUE!;#VALUE!}"),
+    ]
+    .into_iter()
+    .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
+    .collect();
+    assert_results_on(data, &cases);
+}
+
+/// The source is calculated once and each element reads one value of it: with a
+/// copy or a scan for each element, these would read 400 million values each.
+/// 40,000 positions would also pass the step limit of a lifted call if each
+/// element were charged for the whole source.
+#[test]
+fn every_element_of_a_list_reads_one_shared_source() {
+    assert_results_on(
+        &[],
+        &[
+            (
+                "=SUM(INDEX(SORT(SEQUENCE(40000),,-1),SEQUENCE(40000)))",
+                "800020000",
+            ),
+            ("=SUM(TAKE(SEQUENCE(20000),-SEQUENCE(20000)))", "200010000"),
+            (
+                "=SUM(DROP(SEQUENCE(20000),SEQUENCE(20000,,0)))",
+                "200010000",
+            ),
+            (
+                "=SUM(DROP(SEQUENCE(20000,2),SEQUENCE(20000,,0),1))",
+                "400020000",
+            ),
+            (
+                "=SUM(TRIMRANGE(SEQUENCE(20000),MOD(SEQUENCE(20000),4)))",
+                "20000",
+            ),
+            (
+                "=ROWS(TRIMRANGE(F1:F20000,MOD(SEQUENCE(20000),4)))",
+                "20000",
+            ),
+        ],
     );
 }

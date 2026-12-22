@@ -6,7 +6,7 @@ use crate::calc::{
     invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
     rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
     RangeFlags, RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit, TableRefresh,
-    UnresolvedStructuredRef, WrittenNames,
+    WrittenNames, WrittenTableRef,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -193,13 +193,13 @@ impl ReadSet {
             Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
                 self.push_range(placed_range(sheet.handle, (*r0, *c0), (*r1, *c1), *flags));
             }
-            Ast::Structured(reference) => self.push_range(CellRange::new(
-                reference.sheet,
-                reference.row_start,
-                reference.column,
-                reference.row_end,
-                reference.column,
-            )),
+            // A reference to rows its table lacks is an error until an edit
+            // of the table refreshes it.
+            Ast::Structured(reference) => {
+                if let Ok(range) = reference.cells() {
+                    self.push_range(range);
+                }
+            }
             Ast::SheetSpan(span) => self.push_span(span, shift),
             // AREAS reads the shape of its reference, never its cells, so a
             // dependency on them would only invent cycles and wasted work.
@@ -241,6 +241,9 @@ impl ReadSet {
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.collect(inner, names, shift);
             }
+            Ast::Chain(chain, _) => chain
+                .operands()
+                .for_each(|operand| self.collect(operand, names, shift)),
             Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
         }
     }
@@ -360,6 +363,7 @@ fn ast_is_plain(ast: &Ast) -> bool {
             ast_is_plain(left) && ast_is_plain(right)
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => ast_is_plain(inner),
+        Ast::Chain(chain, _) => chain.operands().all(ast_is_plain),
         _ => false,
     }
 }
@@ -842,10 +846,9 @@ impl FormulaEntry {
     pub(crate) fn bind_tables(&mut self, at: AbsCellKey, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.as_mut()?;
         let tables = names.tables();
-        let bind =
-            |reference: &UnresolvedStructuredRef, sheet: SheetHandle, row: u32, column: u32| {
-                tables.bind(reference.written(), AbsCellKey { sheet, row, column })
-            };
+        let bind = |written: &WrittenTableRef<'_>, sheet: SheetHandle, row: u32, column: u32| {
+            tables.bind(written, AbsCellKey { sheet, row, column })
+        };
         if !resolve_structured_refs(ast, at.sheet, at.row, at.column, &bind) {
             return None;
         }

@@ -74,7 +74,11 @@ pub enum SheetFault {
     Value,
     SharedString,
     Style,
+    TooManyStyles,
     Formula,
+    Name,
+    Table,
+    Link,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,8 +215,12 @@ impl SheetFault {
             Self::RowOrder => "the rows are not in order",
             Self::Value => "a cell's number can't be read",
             Self::SharedString => "a cell refers to a text that doesn't exist",
-            Self::Style => "a cell's style can't be read",
+            Self::Style => "a cell has a format that doesn't exist or can't be read",
+            Self::TooManyStyles => "the workbook has more formats than Excel allows",
             Self::Formula => "a formula is incomplete or fills an area that starts elsewhere",
+            Self::Name => "a name has no formula or belongs to a sheet that doesn't exist",
+            Self::Table => "a table is incomplete, its columns don't fit, or its name is taken",
+            Self::Link => "a link to another workbook is incomplete",
         }
     }
 }

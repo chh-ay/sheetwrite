@@ -173,7 +173,7 @@ it("renders the same commands as the toolbar for the same command flags", async 
   const toolbar_host = document.createElement("div");
   document.body.appendChild(toolbar_host);
   const toolbar = createToolbar(toolbar_host, grid, { flags });
-  // Commands the grid cannot run now (Insert Function without host functions) are hidden in both.
+  // Commands the grid cannot run now are hidden in both.
   const toolbar_commands = [...toolbar.element.querySelectorAll<HTMLElement>("[data-command]")]
     .filter((element) => !element.hidden)
     .map((element) => element.dataset.command ?? "");
