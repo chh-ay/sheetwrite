@@ -850,6 +850,11 @@ impl FormulaEntry {
         }
 
         self.reads = rewritten_reads(ast, names);
+        // A shorter lookup list can make XLOOKUP return several cells. A formula
+        // that was an array keeps its flag, which lets its old spill go.
+        if crate::eval::ast_produces_array(ast, crate::eval::Shapes::top(names)) {
+            self.set_produces_array(true);
+        }
         self.set_flag(Self::STALE_REFERENCES, true);
         true
     }

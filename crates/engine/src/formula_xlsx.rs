@@ -165,15 +165,20 @@ struct TokenView<'t, 's> {
     /// For each `(` and `{`, the index of the token that closes it;
     /// `usize::MAX` for every other token and for a bracket left open.
     closes: Vec<usize>,
+    /// The most `(` open at one token.
+    nesting: usize,
 }
 
 impl<'t, 's> TokenView<'t, 's> {
     fn new(tokens: &'t [Spanned<'s>]) -> Self {
         let mut closes = vec![usize::MAX; tokens.len()];
         let mut open = Vec::new();
+        let mut nesting = 0;
         for (index, token) in tokens.iter().enumerate() {
-            if matches!(token.tok, Ok(Tok::LParen | Tok::LBrace)) {
+            let opens_group = matches!(token.tok, Ok(Tok::LParen));
+            if opens_group || matches!(token.tok, Ok(Tok::LBrace)) {
                 open.push(index);
+                nesting = nesting.max(open.len() * usize::from(opens_group));
                 continue;
             }
             // Any other token than a close leaves the nesting unchanged.
@@ -184,7 +189,11 @@ impl<'t, 's> TokenView<'t, 's> {
                 *slot = index;
             }
         }
-        Self { tokens, closes }
+        Self {
+            tokens,
+            closes,
+            nesting,
+        }
     }
 
     fn tok(&self, index: usize) -> Option<&Tok<'s>> {

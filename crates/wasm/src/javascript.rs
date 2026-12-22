@@ -5,7 +5,17 @@ use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_engine::{ChosenClock, Clock, TransferSource};
 use wasm_bindgen::JsError;
 
-static JAVASCRIPT_CLOCK: Clock = Clock::new(js_sys::Date::now);
+const MILLISECONDS_PER_MINUTE: f64 = 60_000.0;
+
+static JAVASCRIPT_CLOCK: Clock = Clock::new(local_milliseconds);
+
+/// Time and offset come from one `Date`: read apart, they could lie on either
+/// side of a change to daylight saving time.
+fn local_milliseconds() -> f64 {
+    let now = js_sys::Date::new_0();
+
+    now.get_time() - now.get_timezone_offset() * MILLISECONDS_PER_MINUTE
+}
 
 const MATH_RANDOM_BITS: u32 = 53;
 

@@ -54,6 +54,37 @@ function tab_in_view(page: Page, name: string): Promise<boolean> {
   }, name);
 }
 
+for (const width of [390, 1_440]) {
+  test(`on a right-to-left page ${width} px wide the status and the active tab's options keep their place @portability`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        document.documentElement.dir = "rtl";
+      });
+    });
+    await open(page, width, []);
+    const boxes = await page.evaluate(() => {
+      const box = (selector: string) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error(`The page must have ${selector}`);
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right };
+      };
+      return {
+        row: box(".sheetwrite-shell-bottom-row"),
+        status: box(".sheetwrite-shell-status"),
+        tab: box(".sheetwrite-tab-active"),
+        options: box(".sheetwrite-tabstrip > .sheetwrite-tab-options"),
+      };
+    });
+
+    expect(boxes.status.left).toBeGreaterThanOrEqual(boxes.row.left);
+    expect(boxes.status.right).toBeLessThanOrEqual(boxes.tab.left + 1);
+    expect(Math.abs(boxes.options.left - boxes.tab.left)).toBeLessThanOrEqual(1);
+  });
+}
+
 test("overflowing tabs show labelled scroll arrows that scroll by a sheet @portability", async ({
   page,
 }) => {
