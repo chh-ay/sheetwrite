@@ -105,26 +105,61 @@ export function indexAfterChange(change: AxisChange): (index: number) => number 
 type ResizeSequence = readonly AxisResize[];
 export type ChangeSequence = readonly AxisChange[];
 
+export type LineOperation = ResizeOperation | AxisMoveOperation;
+
+/** Whether `operation` inserts, deletes or moves rows or columns; a move to its own place does nothing. */
+export function isLineOperation(operation: DocumentOp): operation is LineOperation {
+  return axisChange(operation) !== null;
+}
+
 /** One row or column operation of ours moved past the edits of a peer. */
-export interface ResizeCrossing {
-  readonly own: AxisResize;
+export interface LineCrossing {
+  readonly own: AxisChange;
   /** Both apply to the sheet before our operation. */
   readonly theirs: ChangeSequence;
-  readonly ours_after: ResizeSequence;
+  readonly ours_after: ChangeSequence;
   readonly theirs_after: ChangeSequence;
 }
 
-export function crossResize(operation: ResizeOperation, theirs: ChangeSequence): ResizeCrossing {
-  const own = axisResize(operation);
-  const [ours_after, theirs_after] = edits_past_each_other([own], theirs);
-  return { own, theirs, ours_after, theirs_after };
+/** Null when both moved the same lines, so that neither move has an exact place after the other. */
+export function crossLines(operation: LineOperation, theirs: ChangeSequence): LineCrossing | null {
+  const own = axisChange(operation);
+  if (!own) return null;
+
+  const passed = edits_past_each_other([own], theirs);
+  return passed && { own, theirs, ours_after: passed.ours, theirs_after: passed.theirs };
+}
+
+function move_operation(op: AxisMoveOperation["op"], swap: AxisSwap): AxisMoveOperation {
+  const { sheet, at, first, second } = swap;
+
+  return swap.moved === "first"
+    ? { op, sheet, from: at, count: first, to: at + second }
+    : { op, sheet, from: at + first, count: second, to: at };
+}
+
+/** `operation` with the lines of `change`; both insert, both delete, or both move. */
+function placed_operation(operation: LineOperation, change: AxisChange): LineOperation {
+  if (isSwap(change)) {
+    return move_operation(change.axis === "row" ? "moveRows" : "moveColumns", change);
+  }
+
+  return isResizeOperation(operation) ? resized_operation(operation, change) : operation;
 }
 
 export function movedOperations(
-  operation: ResizeOperation,
-  { ours_after }: ResizeCrossing,
-): ResizeOperation[] {
-  return ours_after.map((resize) => resized_operation(operation, resize));
+  operation: LineOperation,
+  { ours_after }: LineCrossing,
+): LineOperation[] {
+  return ours_after.map((change) => placed_operation(operation, change));
+}
+
+/** The edit that takes `change` back. */
+function opposite_of(change: AxisChange): AxisChange {
+  if (!isSwap(change)) return { ...change, delta: -change.delta };
+
+  const { first, second, moved } = change;
+  return { ...change, first: second, second: first, moved: moved === "first" ? "second" : "first" };
 }
 
 /**
@@ -134,25 +169,26 @@ export function movedOperations(
  * them.
  */
 export function movedReverse(
-  reverse: ResizeOperation,
-  { own, theirs, ours_after }: ResizeCrossing,
-): ResizeOperation[] {
-  const opposite = ours_after.map((resize) => ({ ...resize, delta: -resize.delta })).reverse();
+  reverse: LineOperation,
+  { own, theirs, ours_after }: LineCrossing,
+): LineOperation[] {
+  const opposite = ours_after.map(opposite_of).reverse();
   if (reverse.op !== "addColumns") {
-    return opposite.map((resize) => resized_operation(reverse, resize));
+    return opposite.map((change) => placed_operation(reverse, change));
   }
 
   const kept = reverse.columns.filter((_column, offset) => survives(own, offset, theirs));
   let end = kept.length;
-  return opposite.map((resize) => {
-    const columns = kept.slice(end - resize.delta, end);
-    end -= resize.delta;
-    return { ...reverse, at: resize.at, columns };
+  return opposite.flatMap((change) => {
+    if (isSwap(change)) return [];
+    const columns = kept.slice(end - change.delta, end);
+    end -= change.delta;
+    return [{ ...reverse, at: change.at, columns }];
   });
 }
 
 /** Whether line `offset` of `own` is still there after `edits`. */
-function survives(own: AxisResize, offset: number, edits: ChangeSequence): boolean {
+function survives(own: AxisChange, offset: number, edits: ChangeSequence): boolean {
   let index: number | null = own.at + offset;
   for (const edit of edits) {
     if (index === null) return false;
@@ -163,46 +199,73 @@ function survives(own: AxisResize, offset: number, edits: ChangeSequence): boole
   return index !== null;
 }
 
+interface Passed {
+  readonly ours: ChangeSequence;
+  readonly theirs: ChangeSequence;
+}
+
 /**
  * `ours` and `theirs` were made on the same sheet state. Returns `ours` as it
  * applies after `theirs`, and `theirs` as it applies after `ours`; both orders
  * end in the same sheet. Lines of ours that were inserted at the same place as
  * theirs come first. A delete never takes a line the other side inserted, so
- * it splits around one.
+ * it splits around one. Null when both sides moved the same lines.
  */
-function edits_past_each_other(
-  ours: ResizeSequence,
-  theirs: ChangeSequence,
-): [ours: ResizeSequence, theirs: ChangeSequence] {
+function edits_past_each_other(ours: ChangeSequence, theirs: ChangeSequence): Passed | null {
   const [our_first, ...our_rest] = ours;
   const [their_first, ...their_rest] = theirs;
-  if (!our_first || !their_first) return [ours, theirs];
+  if (!our_first || !their_first) return { ours, theirs };
 
   if (our_rest.length > 0) {
-    const [first, theirs_between] = edits_past_each_other([our_first], theirs);
-    const [rest, theirs_after] = edits_past_each_other(our_rest, theirs_between);
-    return [[...first, ...rest], theirs_after];
+    const first = edits_past_each_other([our_first], theirs);
+    const rest = first && edits_past_each_other(our_rest, first.theirs);
+    return rest && { ours: [...first.ours, ...rest.ours], theirs: rest.theirs };
   }
   if (their_rest.length > 0) {
-    const [ours_between, first] = edits_past_each_other(ours, [their_first]);
-    const [ours_after, rest] = edits_past_each_other(ours_between, their_rest);
-    return [ours_after, [...first, ...rest]];
+    const first = edits_past_each_other(ours, [their_first]);
+    const rest = first && edits_past_each_other(first.ours, their_rest);
+    return rest && { ours: rest.ours, theirs: [...first.theirs, ...rest.theirs] };
   }
-  if (isSwap(their_first)) return resize_past_swap(our_first, their_first);
 
-  return [resize_after(our_first, their_first, true), resize_after(their_first, our_first, false)];
+  if (isSwap(our_first)) {
+    if (isSwap(their_first)) return swaps_past_each_other(our_first, their_first);
+
+    const [resize, swap] = resize_past_swap(their_first, our_first);
+    return { ours: swap, theirs: resize };
+  }
+  if (isSwap(their_first)) {
+    const [resize, swap] = resize_past_swap(our_first, their_first);
+    return { ours: resize, theirs: swap };
+  }
+
+  return {
+    ours: resize_after(our_first, their_first, true),
+    theirs: resize_after(their_first, our_first, false),
+  };
+}
+
+/** Two moves in different parts of a sheet leave each other alone. */
+function swaps_past_each_other(ours: AxisSwap, theirs: AxisSwap): Passed | null {
+  const end = ({ at, first, second }: AxisSwap) => at + first + second;
+  const is_apart =
+    ours.sheet !== theirs.sheet ||
+    ours.axis !== theirs.axis ||
+    end(ours) <= theirs.at ||
+    end(theirs) <= ours.at;
+
+  return is_apart ? { ours: [ours], theirs: [theirs] } : null;
 }
 
 /**
- * An insert or delete of ours and a peer's swap, each as it applies after the
- * other. Lines that come or go change the length of a block and never its place
+ * An insert or delete of one side and a swap of the other, each as it applies
+ * after the other. Lines that come or go change the length of a block and never its place
  * beside the other one, so the swap stays a swap. Lines inserted between the
  * blocks belong to the first.
  */
 function resize_past_swap(
   edit: AxisResize,
   swap: AxisSwap,
-): [ours: ResizeSequence, theirs: ChangeSequence] {
+): [resize: ResizeSequence, swap: ChangeSequence] {
   if (edit.sheet !== swap.sheet || edit.axis !== swap.axis) return [[edit], [swap]];
 
   const { at, delta } = edit;

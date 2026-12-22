@@ -356,6 +356,7 @@ export class DocumentController {
   undo(): void {
     const step = this.history.undo();
     if (!step) return;
+    if (step.givenUp) return this.report_given_up(step, "undo");
     if (step.action.length === 0) return this.report_empty_step(step, "undo");
 
     let outcome: ApplyTransactionResult | null;
@@ -389,6 +390,7 @@ export class DocumentController {
   redo(): void {
     const step = this.history.redo();
     if (!step) return;
+    if (step.givenUp) return this.report_given_up(step, "redo");
     if (step.action.length === 0) return this.report_empty_step(step, "redo");
 
     try {
@@ -398,6 +400,17 @@ export class DocumentController {
       this.history.restoreRedo();
       throw error;
     }
+  }
+
+  private report_given_up({ name }: HistoryStep, direction: "undo" | "redo"): void {
+    const [done, others] = direction === "undo" ? ["undone", "before"] : ["redone", "after"];
+    const message =
+      `"${name}" can't be ${done}, because someone else moved the same cells. ` +
+      `The changes ${others} it can't be ${done} either.`;
+
+    this.options.onMutationRejected([
+      { kind: "invalid-operation", severity: "error", operationIndex: 0, message },
+    ]);
   }
 
   private report_empty_step({ name, shortened }: HistoryStep, direction: "undo" | "redo"): void {
