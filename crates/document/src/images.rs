@@ -1,7 +1,11 @@
 //! The bytes of a workbook's images. They never change and are in no undo, so
 //! that neither an undo nor a list of objects carries them.
 
+mod header;
+
 use std::rc::Rc;
+
+use header::stated_size;
 
 use crate::record::{choice, write_string, Input, Record};
 use crate::sha256::sha256;
@@ -106,47 +110,50 @@ impl Image {
         self.bytes.len() + self.png_for_excel.as_ref().map_or(0, |png| png.len())
     }
 
+    /// The size that was passed along can differ from the one in the file: a
+    /// photo taken upright is stored lying down.
     fn check(&self) -> Result<(), ImageRefusal> {
-        let sides = [self.width_in_pixels, self.height_in_pixels];
-        let pixel_count: u64 = sides.map(u64::from).iter().product();
-        let is_sized = pixel_count > 0
-            && pixel_count <= Self::PIXELS_MAX
-            && sides.iter().all(|&side| side <= Self::SIDE_MAX)
-            && self.bytes.len() <= Self::BYTES_MAX
-            && self
-                .png_for_excel
-                .as_ref()
-                .is_none_or(|png| png.len() <= Self::BYTES_MAX);
-
-        if !is_sized {
-            return Err(ImageRefusal::WrongSize);
-        }
+        let shown = [self.width_in_pixels, self.height_in_pixels];
+        let stated = if self.format == ImageFormat::Svg {
+            is_svg(&self.bytes).then_some(shown)
+        } else {
+            stated_size(self.format, &self.bytes)
+        };
 
         let takes_png = matches!(self.format, ImageFormat::Svg | ImageFormat::WebP);
-        let is_png_right = self
-            .png_for_excel
-            .as_ref()
-            .is_none_or(|png| takes_png && starts_as(ImageFormat::Png, png));
+        let png = self.png_for_excel.as_deref().unwrap_or_default();
+        let png_size = if self.png_for_excel.is_none() {
+            Some(shown)
+        } else if takes_png {
+            stated_size(ImageFormat::Png, png)
+        } else {
+            None
+        };
 
-        if starts_as(self.format, &self.bytes) && is_png_right {
+        let sizes = [Some(shown), stated, png_size];
+        if sizes.contains(&None) {
+            return Err(ImageRefusal::WrongFormat);
+        }
+
+        let can_be_drawn = sizes.into_iter().flatten().all(can_be_drawn);
+        if can_be_drawn && self.bytes.len().max(png.len()) <= Self::BYTES_MAX {
             Ok(())
         } else {
-            Err(ImageRefusal::WrongFormat)
+            Err(ImageRefusal::WrongSize)
         }
     }
 }
 
-fn starts_as(format: ImageFormat, bytes: &[u8]) -> bool {
-    match format {
-        ImageFormat::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        ImageFormat::Jpeg => bytes.starts_with(b"\xff\xd8\xff"),
-        ImageFormat::Gif => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
-        ImageFormat::WebP => {
-            bytes.starts_with(b"RIFF") && bytes.get(8..12).is_some_and(|name| name == b"WEBP")
-        }
-        // An SVG can start with a byte order mark, a comment or white space.
-        ImageFormat::Svg => std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg")),
-    }
+fn can_be_drawn(sides: [u32; 2]) -> bool {
+    let pixel_count: u64 = sides.map(u64::from).iter().product();
+
+    (1..=Image::PIXELS_MAX).contains(&pixel_count)
+        && sides.iter().all(|&side| side <= Image::SIDE_MAX)
+}
+
+/// An SVG can start with a byte order mark, a comment or white space.
+fn is_svg(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg"))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
