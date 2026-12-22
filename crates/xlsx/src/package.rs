@@ -8,7 +8,7 @@ use self::relationships::{
 };
 use crate::error::{Error, PackageFault, Result, ZipFault};
 use crate::limits::Limits;
-use crate::part_name::encode_part_name;
+use crate::part_name::{check_part_name, encode_part_name};
 use crate::xml::reader::XmlReader;
 use crate::xml::text::push_escaped;
 use crate::xml::XML_DECLARATION;
@@ -103,12 +103,14 @@ impl<W: Write> PackageWriter<W> {
     }
 
     /// Relates the package itself to `target`, as it is to its workbook. `kind` is a URI.
-    pub fn relate(&mut self, kind: &str, target: Target) {
-        self.contents.relationships.add(kind, target);
+    pub fn relate(&mut self, kind: &str, target: Target) -> Result<()> {
+        self.contents.relationships.add(kind, target)?;
+        Ok(())
     }
 
     /// Excel opens no file with a part name outside ASCII, so such a name is refused.
     pub fn start_part(mut self, name: &str, content_type: &str) -> Result<NewPart<W>> {
+        check_part_name(name).map_err(|error| error.at(name, None))?;
         if !name.is_ascii() {
             return Err(Error::from(ZipFault::Name).at(name, None));
         }
@@ -141,7 +143,7 @@ impl<W: Write> NewPart<W> {
 
     /// Relates this part to `target` and gives the id by which its XML refers to it. `kind` is a
     /// URI.
-    pub fn relate(&mut self, kind: &str, target: Target) -> String {
+    pub fn relate(&mut self, kind: &str, target: Target) -> Result<String> {
         self.relationships.add(kind, target)
     }
 

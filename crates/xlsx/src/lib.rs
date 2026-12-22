@@ -1,16 +1,26 @@
 //! Reads and writes Excel workbooks (`.xlsx`).
 //!
-//! So far this is the container: a ZIP archive of parts, the relationships between the parts, and
-//! the XML inside them. What the parts say about sheets and cells is not read yet.
+//! [`WorkbookReader`] reads the sheets and their cells. Below it is the container: a ZIP archive of
+//! parts, the relationships between the parts, and the XML inside them.
 
+mod address;
 mod convert;
 mod error;
+mod escaped_text;
 mod input;
 mod limits;
+mod number;
 mod package;
 mod part_name;
+mod problem;
+mod shared_strings;
+mod sheet;
+mod spreadsheet;
 #[cfg(test)]
 mod tests;
+mod workbook;
+#[cfg(test)]
+mod workbook_tests;
 mod xml;
 mod zip;
 
@@ -20,6 +30,7 @@ pub use error::Excess;
 pub use error::Limit;
 pub use error::PackageFault;
 pub use error::Result;
+pub use error::SheetFault;
 pub use error::XmlFault;
 pub use error::ZipFault;
 pub use input::Input;
@@ -29,6 +40,18 @@ pub use package::relationships::Target;
 pub use package::NewPart;
 pub use package::PackageReader;
 pub use package::PackageWriter;
+pub use problem::Problem;
+pub use problem::ProblemKind;
+pub use sheet::FileFormula;
+pub use sheet::FormulaKind;
+pub use sheet::FormulaText;
+pub use sheet::PlacedBlock;
+pub use sheet::SheetReader;
+pub use workbook::DateSystem;
+pub use workbook::PartSheetReader;
+pub use workbook::Sheet;
+pub use workbook::Visibility;
+pub use workbook::WorkbookReader;
 pub use xml::reader::Token;
 pub use xml::reader::XmlReader;
 pub use xml::tag::Attribute;

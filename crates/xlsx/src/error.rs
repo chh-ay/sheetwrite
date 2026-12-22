@@ -1,5 +1,7 @@
 use std::fmt;
 
+use sheetwrite_document::BlockError;
+
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 // One pointer wide, so a `Result` costs the success path nothing.
@@ -24,6 +26,7 @@ pub enum ErrorKind {
     Zip(ZipFault),
     Xml(XmlFault),
     Package(PackageFault),
+    Sheet(SheetFault),
     TooLarge(Excess),
 }
 
@@ -60,6 +63,18 @@ pub enum PackageFault {
     MissingPart,
     Root,
     Relationship,
+    TooManyRelationships,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetFault {
+    Listing,
+    Address,
+    RowOrder,
+    Value,
+    SharedString,
+    Style,
+    Formula,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +128,10 @@ impl ErrorKind {
     /// What was wrong, and what to do about it.
     const fn description(self) -> (&'static str, &'static str) {
         match self {
+            Self::Io(std::io::ErrorKind::FileTooLarge) => (
+                "the workbook is too large for an .xlsx file",
+                "save fewer sheets or rows",
+            ),
             Self::Io(_) => (
                 "the file could not be read or written",
                 "check that it exists and try again",
@@ -120,6 +139,7 @@ impl ErrorKind {
             Self::Zip(fault) => fault.description(),
             Self::Xml(fault) => (fault.description(), SAVE_AGAIN),
             Self::Package(fault) => (fault.description(), SAVE_AGAIN),
+            Self::Sheet(fault) => (fault.description(), SAVE_AGAIN),
             Self::TooLarge(excess) => match excess.limit {
                 Limit::InflatedBytes => ("the file is too large once it is unpacked", RAISE_LIMIT),
                 Limit::CompressionRatio => (
@@ -175,7 +195,22 @@ impl PackageFault {
         match self {
             Self::MissingPart => "a part the workbook needs is missing",
             Self::Root => "a part has an unexpected root element",
-            Self::Relationship => "a relationship is incomplete or leaves the file",
+            Self::Relationship => "a relationship is incomplete, repeated or leaves the file",
+            Self::TooManyRelationships => "a part refers to too many others",
+        }
+    }
+}
+
+impl SheetFault {
+    const fn description(self) -> &'static str {
+        match self {
+            Self::Listing => "a sheet in the list has no name or no part",
+            Self::Address => "a row or cell has an impossible address",
+            Self::RowOrder => "the rows are not in order",
+            Self::Value => "a cell's number can't be read",
+            Self::SharedString => "a cell refers to a text that doesn't exist",
+            Self::Style => "a cell's style can't be read",
+            Self::Formula => "a formula is incomplete",
         }
     }
 }
@@ -190,7 +225,8 @@ impl fmt::Display for Error {
             ErrorKind::TooLarge(Excess { max, actual, .. }) => {
                 write!(formatter, " ({actual}, with a limit of {max})")?;
             }
-            ErrorKind::Zip(_) | ErrorKind::Xml(_) | ErrorKind::Package(_) => {}
+            ErrorKind::Zip(_) | ErrorKind::Xml(_) | ErrorKind::Package(_) | ErrorKind::Sheet(_) => {
+            }
         }
 
         if let Some(place) = &self.0.place {
@@ -234,6 +270,19 @@ impl From<XmlFault> for Error {
 impl From<PackageFault> for Error {
     fn from(fault: PackageFault) -> Self {
         ErrorKind::Package(fault).into()
+    }
+}
+
+impl From<SheetFault> for Error {
+    fn from(fault: SheetFault) -> Self {
+        ErrorKind::Sheet(fault).into()
+    }
+}
+
+/// The blocks have a fixed size and hold only what they accept, so only memory can run out.
+impl From<BlockError> for Error {
+    fn from(_: BlockError) -> Self {
+        ErrorKind::Io(std::io::ErrorKind::OutOfMemory).into()
     }
 }
 

@@ -2,13 +2,15 @@ use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 
+use sheetwrite_base::number_conversion::usize_from_u32;
+
 use super::checksum::{Checksum, ChecksumTables};
 use super::inflater::Inflater;
 use super::{
     read_exact, DIRECTORY_SIGNATURE, END_SIGNATURE, FLAG_DESCRIPTOR, FLAG_ENCRYPTED,
     LOCAL_SIGNATURE, METHOD_DEFLATED, METHOD_STORED,
 };
-use crate::convert::{u64_from_usize, usize_from_u32, usize_from_u64};
+use crate::convert::{u64_from_usize, usize_from_u64};
 use crate::error::{Error, Excess, Limit, Result, ZipFault};
 use crate::input::Input;
 use crate::limits::Limits;

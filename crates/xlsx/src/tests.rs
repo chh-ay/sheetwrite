@@ -1,9 +1,11 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
+use sheetwrite_base::CellPos;
+
 use crate::{
-    Error, ErrorKind, Input, Limit, Limits, PackageFault, PackageReader, PackageWriter, Result,
-    Target, Token, XmlFault, XmlReader, ZipFault,
+    Error, ErrorKind, FileFormula, FormulaText, Input, Limit, Limits, PackageFault, PackageReader,
+    PackageWriter, Result, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
 };
 
 const HYPERLINK: &str =
@@ -73,6 +75,29 @@ fn read_everything(file: &[u8]) -> Result<usize> {
     Ok(token_count)
 }
 
+/// Reads the cells of every sheet and gives how many blocks they fill.
+fn read_cells(file: &[u8]) -> Result<usize> {
+    struct Dropped;
+
+    impl FormulaText for Dropped {
+        fn convert(&mut self, _at: CellPos, _formula: FileFormula<'_>, _text: &mut String) {}
+    }
+
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    let mut block_count = 0;
+    for index in 0..workbook.sheets().len() {
+        let Some(mut sheet) = workbook.sheet(index)? else {
+            continue;
+        };
+
+        while sheet.next_block(&mut Dropped)?.is_some() {
+            block_count += 1;
+        }
+    }
+
+    Ok(block_count)
+}
+
 fn write_package(parts: &[Part<'_>]) -> Vec<u8> {
     let mut package = PackageWriter::new(Vec::new());
     for (name, bytes) in parts {
@@ -124,6 +149,9 @@ fn reads_every_workbook_in_the_repository() {
             let token_count =
                 read_everything(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(token_count > 50, "{name}: {token_count} tokens");
+
+            let block_count = read_cells(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(block_count > 0, "{name} has cells");
             read_count += 1;
         }
     }
@@ -152,16 +180,20 @@ fn what_is_written_reads_back() {
 
     let targets = [
         Target::Part("xl/a b & co/100%.xml".to_owned()),
-        Target::Location("#'Sheet \"2\"'!A1".to_owned()),
+        Target::Location("'Sheet \"2\"'!A1".to_owned()),
         Target::External("https://example.com/?a=1&b=2".to_owned()),
     ];
 
     let mut package = PackageWriter::new(Vec::new());
-    package.relate("urn:workbook", Target::Part("xl/workbook.xml".to_owned()));
+    package
+        .relate("urn:workbook", Target::Part("xl/workbook.xml".to_owned()))
+        .unwrap();
 
     let mut part = package.start_part("xl/workbook.xml", "text/plain").unwrap();
     part.write(&large).unwrap();
-    let ids = targets.clone().map(|target| part.relate(HYPERLINK, target));
+    let ids = targets
+        .clone()
+        .map(|target| part.relate(HYPERLINK, target).unwrap());
 
     let mut empty = part
         .finish()
@@ -220,7 +252,7 @@ fn damaged_files_never_panic() {
                 .wrapping_add(1);
             let index = usize::try_from(state >> 32).unwrap() % file.len();
             damaged[index] = state.to_be_bytes()[4];
-            let _outcome = read_everything(&damaged);
+            let _outcome = (read_everything(&damaged), read_cells(&damaged));
             damaged[index] = file[index];
         }
     }
@@ -276,9 +308,26 @@ fn refuses_a_file_that_expands_too_far() {
 }
 
 #[test]
-fn a_part_name_is_unique_and_ascii() {
-    let accented = PackageWriter::new(Vec::new()).start_part("xl/é.xml", "text/plain");
-    assert_eq!(accented.unwrap_err().kind(), ErrorKind::Zip(ZipFault::Name));
+fn writes_only_part_names_that_open_again() {
+    for name in [
+        "xl/é.xml",
+        "../a.xml",
+        "",
+        "C:/a.xml",
+        "xl/a?b.xml",
+        "/xl/a.xml",
+        "xl/a.xml/",
+    ] {
+        let mut package = PackageWriter::new(Vec::new());
+        let target = Target::Part(name.to_owned());
+        assert!(
+            name.contains('é') || package.relate("urn:a", target).is_err(),
+            "{name}"
+        );
+
+        let refused = package.start_part(name, "text/plain").unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Zip(ZipFault::Name), "{name}");
+    }
 
     let part = PackageWriter::new(Vec::new())
         .start_part("xl/a.xml", "text/plain")
@@ -317,11 +366,46 @@ fn a_target_cannot_leave_the_package() {
         "",
     ] {
         assert_eq!(
-            parse(target).unwrap_err().kind(),
-            ErrorKind::Package(PackageFault::Relationship),
+            parse(target).unwrap(),
+            Target::Unusable(target.to_owned()),
             "{target}"
         );
     }
+}
+
+#[test]
+fn refuses_repeated_and_countless_relationships() {
+    let read = |entries: String| {
+        let xml = format!(
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
+             {entries}</Relationships>"
+        );
+
+        let file = write_package(&[("_rels/.rels", xml.as_bytes())]);
+        let limits = Limits {
+            compression_ratio_max: 10_000,
+            ..Limits::default()
+        };
+
+        let mut package = PackageReader::open(Cursor::new(file), &limits).unwrap();
+        package.relationships("").map(|found| found.len())
+    };
+
+    let entry = |id: usize| format!("<Relationship Id=\"r{id}\" Type=\"\" Target=\"a\"/>");
+
+    let repeated = read(entry(1) + &entry(1)).unwrap_err();
+    assert_eq!(
+        repeated.kind(),
+        ErrorKind::Package(PackageFault::Relationship)
+    );
+
+    // As many links as Excel allows on a sheet are fine.
+    assert_eq!(read((0..65_530).map(entry).collect()).unwrap(), 65_530);
+    let countless = read((0..131_073).map(entry).collect()).unwrap_err();
+    assert_eq!(
+        countless.kind(),
+        ErrorKind::Package(PackageFault::TooManyRelationships)
+    );
 }
 
 /// Gives one byte per read, so every token is cut at every place.

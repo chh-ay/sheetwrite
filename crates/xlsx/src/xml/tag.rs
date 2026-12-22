@@ -7,6 +7,8 @@ use crate::error::XmlFault;
 
 /// Excel writes at most a few dozen.
 const ATTRIBUTES_MAX: usize = 128;
+/// The names of all open elements are kept, and the format's own have a few dozen letters.
+const NAME_BYTES_MAX: usize = 1024;
 
 /// A start tag. Names keep their prefix, as in `x:row`.
 #[derive(Clone, Copy)]
@@ -131,6 +133,10 @@ pub(super) fn scan_start_tag(
     let name_end = find_name_end(bytes, 1);
     if name_end == 1 {
         return Err(XmlFault::Syntax);
+    }
+
+    if name_end > NAME_BYTES_MAX {
+        return Err(XmlFault::Length);
     }
 
     let mut index = name_end;

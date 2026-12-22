@@ -1,0 +1,441 @@
+mod tiles;
+
+use std::fmt;
+
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
+use sheetwrite_document::BlockSize;
+
+pub use self::tiles::PlacedBlock;
+use self::tiles::{Formula, Tiles, Value};
+use crate::address::{parse_area, parse_cell};
+use crate::error::{Result, SheetFault};
+use crate::escaped_text::decode_escapes;
+use crate::input::Input;
+use crate::number::{parse_flag, parse_index, parse_number};
+use crate::problem::{Problem, ProblemKind, Problems};
+use crate::shared_strings::SharedStrings;
+use crate::spreadsheet::{check_root, read_text, Rich};
+use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::StartTag;
+
+/// Turns the formulas of a file into the text a document keeps. The engine does this, because it
+/// alone can move a formula to another cell and knows how Excel spells functions in files.
+pub trait FormulaText {
+    fn convert(&mut self, at: CellPos, formula: FileFormula<'_>, text: &mut String);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileFormula<'a> {
+    /// As the file spells it, without `=`. Empty in a cell that only uses a shared formula.
+    pub text: &'a str,
+    pub kind: FormulaKind,
+    /// Whether the cell carries the mark (`cm`) by which Excel tells a formula that spills from an
+    /// array formula entered with Ctrl+Shift+Enter.
+    pub is_marked: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormulaKind {
+    Normal,
+    /// One text for several cells. The first cell with a number has the text; the others use it as
+    /// if it had been copied from there.
+    Shared(u32),
+    /// Fills an area with its results.
+    Array,
+}
+
+/// Reads a worksheet from top to bottom.
+pub struct SheetReader<'a, I> {
+    xml: XmlReader<I>,
+    strings: &'a SharedStrings,
+    phase: Phase,
+    next_row: u32,
+    tiles: Tiles,
+    /// The areas that formulas above or left of the current cell fill.
+    filled: Vec<Area>,
+    value: String,
+    formula: String,
+    kept_formula: String,
+    problems: Problems,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    BeforeCells,
+    InCells,
+    Finished,
+}
+
+/// What a `<c>` says about its cell.
+#[derive(Clone, Copy)]
+struct CellTag {
+    at: CellPos,
+    style: u32,
+    kind: CellType,
+    is_marked: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CellType {
+    Number,
+    Bool,
+    Error,
+    Shared,
+    /// Text in `<v>`: a formula's result.
+    Text,
+    Date,
+    Inline,
+}
+
+/// What an `<f>` says about its formula.
+#[derive(Clone, Copy)]
+struct FormulaTag {
+    /// `None` for a data table, which has values but no formula.
+    kind: Option<FormulaKind>,
+    area: Option<Area>,
+}
+
+impl<'a, I: Input> SheetReader<'a, I> {
+    pub(crate) fn new(mut xml: XmlReader<I>, strings: &'a SharedStrings) -> Result<Self> {
+        check_root(&mut xml, b"worksheet")?;
+
+        Ok(Self {
+            xml,
+            strings,
+            phase: Phase::BeforeCells,
+            next_row: 0,
+            tiles: Tiles::default(),
+            filled: Vec::new(),
+            value: String::new(),
+            formula: String::new(),
+            kept_formula: String::new(),
+            problems: Problems::default(),
+        })
+    }
+
+    /// The next cells of the sheet, or `None` once the whole part was read. No two blocks overlap.
+    pub fn next_block(&mut self, formulas: &mut impl FormulaText) -> Result<Option<PlacedBlock>> {
+        loop {
+            if let Some(block) = self.tiles.take_finished() {
+                return Ok(Some(block));
+            }
+
+            match self.phase {
+                Phase::BeforeCells => self.find_cells()?,
+                Phase::InCells => self.read_next_row(formulas)?,
+                Phase::Finished => return Ok(None),
+            }
+        }
+    }
+
+    /// What was read but not kept as the file has it, so far.
+    pub fn problems(&self) -> &[Problem] {
+        self.problems.as_slice()
+    }
+
+    fn find_cells(&mut self) -> Result<()> {
+        loop {
+            match self.xml.next_token()? {
+                Token::Start(tag) if tag.local_name() == b"sheetData" => {
+                    self.phase = Phase::InCells;
+                    return Ok(());
+                }
+                Token::Start(_) => self.xml.skip_element()?,
+                Token::Finish => {
+                    self.phase = Phase::Finished;
+                    return Ok(());
+                }
+                Token::End | Token::Text(_) => {}
+            }
+        }
+    }
+
+    fn read_next_row(&mut self, formulas: &mut impl FormulaText) -> Result<()> {
+        match self.xml.next_token()? {
+            Token::Start(tag) if tag.local_name() == b"row" => {
+                let row = parse_row(tag, self.next_row).map_err(|fault| self.xml.locate(fault))?;
+                self.read_row(row, formulas)
+            }
+            Token::Start(_) => self.xml.skip_element(),
+            Token::End | Token::Finish => self.finish(),
+            Token::Text(_) => Ok(()),
+        }
+    }
+
+    /// Reads what follows the cells, because the part's checksum comes at its end.
+    fn finish(&mut self) -> Result<()> {
+        while !matches!(self.xml.next_token()?, Token::Finish) {}
+
+        self.tiles.finish_band();
+        self.phase = Phase::Finished;
+        Ok(())
+    }
+
+    fn read_row(&mut self, row: Row, formulas: &mut impl FormulaText) -> Result<()> {
+        self.next_row = row.index() + 1;
+        self.tiles.start_row(row);
+        self.filled.retain(|area| area.last().row >= row);
+
+        let mut next_column = 0;
+        loop {
+            match self.xml.next_token()? {
+                Token::Start(tag) if tag.local_name() == b"c" => {
+                    let cell = CellTag::parse(tag, row, next_column)
+                        .map_err(|fault| self.xml.locate(fault))?;
+                    next_column = cell.at.col.index() + 1;
+                    self.read_cell(cell, formulas)?;
+                }
+                Token::Start(_) => self.xml.skip_element()?,
+                Token::End | Token::Finish => return Ok(()),
+                Token::Text(_) => {}
+            }
+        }
+    }
+
+    fn read_cell(&mut self, cell: CellTag, formulas: &mut impl FormulaText) -> Result<()> {
+        self.value.clear();
+        self.formula.clear();
+        let mut formula = None;
+
+        loop {
+            match self.xml.next_token()? {
+                Token::Start(tag) => match tag.local_name() {
+                    b"v" => read_value(&mut self.xml, &mut self.value)?,
+                    b"f" => {
+                        let parsed = FormulaTag::parse(tag, cell.at);
+                        formula = Some(parsed.map_err(|fault| self.xml.locate(fault))?);
+                        read_text(&mut self.xml, &mut self.formula)?;
+                    }
+                    b"is" => {
+                        let rich = Rich::read(&mut self.xml, &mut self.value)?;
+                        self.report_rich(rich, cell.at);
+                    }
+                    _ => self.xml.skip_element()?,
+                },
+                Token::End | Token::Finish => break,
+                Token::Text(_) => {}
+            }
+        }
+
+        self.keep_cell(cell, formula, formulas)
+    }
+
+    fn report_rich(&mut self, rich: Rich, at: CellPos) {
+        if rich.has_runs {
+            self.problems.report(ProblemKind::RichText, Some(at));
+        }
+
+        if rich.has_phonetic {
+            self.problems.report(ProblemKind::PhoneticText, Some(at));
+        }
+    }
+
+    fn keep_cell(
+        &mut self,
+        cell: CellTag,
+        tag: Option<FormulaTag>,
+        formulas: &mut impl FormulaText,
+    ) -> Result<()> {
+        let formula = tag.and_then(|parsed| parsed.kind);
+        if tag.is_some() && formula.is_none() {
+            self.problems.report(ProblemKind::DataTable, Some(cell.at));
+        }
+
+        // The file has a value here too, but it belongs to the formula that fills the area.
+        let is_filled = formula.is_none() && self.filled.iter().any(|area| area.contains(cell.at));
+        if is_filled {
+            return self.tiles.set(cell.at, cell.style, Value::Blank, None);
+        }
+
+        if matches!(cell.kind, CellType::Text | CellType::Error | CellType::Date) {
+            decode_escapes(&mut self.value, 0);
+        }
+
+        let value = parse_value(cell, &self.value, self.strings, &mut self.problems)
+            .map_err(|fault| self.xml.locate(fault))?;
+        let Some(kind) = formula else {
+            let is_plain_blank = cell.style == 0 && matches!(value, Value::Blank);
+            return if is_plain_blank {
+                Ok(())
+            } else {
+                self.tiles.set(cell.at, cell.style, value, None)
+            };
+        };
+
+        let area = tag.and_then(|parsed| parsed.area);
+        self.filled.extend(area);
+
+        let from_file = FileFormula {
+            text: &self.formula,
+            kind,
+            is_marked: cell.is_marked,
+        };
+
+        self.kept_formula.clear();
+        formulas.convert(cell.at, from_file, &mut self.kept_formula);
+
+        let kept = Formula {
+            text: &self.kept_formula,
+            held_spill: area.and_then(size_of),
+        };
+
+        self.tiles.set(cell.at, cell.style, value, Some(kept))
+    }
+}
+
+fn parse_value<'a>(
+    cell: CellTag,
+    text: &'a str,
+    strings: &'a SharedStrings,
+    problems: &mut Problems,
+) -> Result<Value<'a>, SheetFault> {
+    let is_text = matches!(cell.kind, CellType::Text | CellType::Inline);
+    if text.is_empty() && !is_text {
+        return Ok(Value::Blank);
+    }
+
+    match cell.kind {
+        CellType::Number => parse_number(text.as_bytes())
+            .map(Value::Number)
+            .ok_or(SheetFault::Value),
+        CellType::Bool => Ok(Value::Bool(parse_flag(text.as_bytes()))),
+        CellType::Shared => parse_index(text.as_bytes())
+            .and_then(|index| Some(Value::Shared(index, strings.get(index)?)))
+            .ok_or(SheetFault::SharedString),
+        CellType::Error => Ok(Value::Error(parse_error(text).unwrap_or_else(|| {
+            problems.report(ProblemKind::UnknownError, Some(cell.at));
+            CellError::Value
+        }))),
+        CellType::Date => {
+            problems.report(ProblemKind::DateText, Some(cell.at));
+            Ok(Value::Text(text))
+        }
+        CellType::Text | CellType::Inline => Ok(Value::Text(text)),
+    }
+}
+
+impl CellTag {
+    fn parse(tag: StartTag<'_>, row: Row, next_column: u32) -> Result<Self, SheetFault> {
+        let mut written_at = None;
+        let mut cell_type = CellType::Number;
+        let mut style = 0;
+        let mut is_marked = false;
+
+        for attribute in tag.attributes() {
+            let value = attribute.value.bytes();
+            match attribute.name {
+                b"r" => written_at = Some(parse_cell(value).ok_or(SheetFault::Address)?),
+                b"s" => style = parse_index(value).ok_or(SheetFault::Style)?,
+                b"t" => cell_type = CellType::parse(value),
+                b"cm" => is_marked = parse_index(value).is_some_and(|index| index > 0),
+                _ => {}
+            }
+        }
+
+        let at = match written_at {
+            Some(written) if written.row == row => written,
+            Some(_) => return Err(SheetFault::Address),
+            None => CellPos {
+                row,
+                col: Col::new(next_column).ok_or(SheetFault::Address)?,
+            },
+        };
+
+        Ok(Self {
+            at,
+            style,
+            kind: cell_type,
+            is_marked,
+        })
+    }
+}
+
+impl CellType {
+    const fn parse(value: &[u8]) -> Self {
+        match value {
+            b"b" => Self::Bool,
+            b"e" => Self::Error,
+            b"s" => Self::Shared,
+            b"str" => Self::Text,
+            b"d" => Self::Date,
+            b"inlineStr" => Self::Inline,
+            _ => Self::Number,
+        }
+    }
+}
+
+impl FormulaTag {
+    fn parse(tag: StartTag<'_>, at: CellPos) -> Result<Self, SheetFault> {
+        let attribute = |name: &[u8]| tag.attribute(name).map(|value| value.bytes());
+        let mut area = None;
+        let kind = match attribute(b"t") {
+            Some(b"shared") => {
+                let index = attribute(b"si").and_then(parse_index);
+                Some(FormulaKind::Shared(index.ok_or(SheetFault::Formula)?))
+            }
+            Some(b"array") => {
+                area = Some(match attribute(b"ref") {
+                    Some(written) => parse_area(written).ok_or(SheetFault::Formula)?,
+                    None => Area::new(at, at),
+                });
+                Some(FormulaKind::Array)
+            }
+            Some(b"dataTable") => None,
+            Some(_) | None => Some(FormulaKind::Normal),
+        };
+
+        Ok(Self { kind, area })
+    }
+}
+
+/// The row a `<row>` starts; without `r` it follows the one before. Rows must ascend, as every
+/// program writes them: otherwise a small file could make the reader start block after block.
+fn parse_row(tag: StartTag<'_>, next_row: u32) -> Result<Row, SheetFault> {
+    let index = match tag.attribute(b"r") {
+        Some(value) => parse_index(value.bytes())
+            .and_then(|number| number.checked_sub(1))
+            .ok_or(SheetFault::Address)?,
+        None => next_row,
+    };
+
+    if index < next_row {
+        return Err(SheetFault::RowOrder);
+    }
+
+    Row::new(index).ok_or(SheetFault::Address)
+}
+
+/// Appends a `<v>` as it is written. Numbers have no escapes, and most cells are numbers.
+fn read_value(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()> {
+    loop {
+        match xml.next_token()? {
+            Token::Text(text) => target.push_str(&text.decode()),
+            Token::Start(_) => xml.skip_element()?,
+            Token::End | Token::Finish => return Ok(()),
+        }
+    }
+}
+
+fn parse_error(text: &str) -> Option<CellError> {
+    (0..)
+        .map_while(CellError::from_stored)
+        .filter(|error| *error != CellError::Busy)
+        .find(|error| error.shown_text() == text)
+}
+
+const fn size_of(area: Area) -> Option<BlockSize> {
+    BlockSize::new(
+        area.lines(Axis::Row).count(),
+        area.lines(Axis::Column).count(),
+    )
+}
+
+impl<I> fmt::Debug for SheetReader<'_, I> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SheetReader")
+            .field("phase", &self.phase)
+            .field("next_row", &self.next_row)
+            .finish_non_exhaustive()
+    }
+}

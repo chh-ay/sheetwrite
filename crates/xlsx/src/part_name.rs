@@ -9,7 +9,9 @@ use crate::error::{Result, ZipFault};
 /// The part an archive entry or a relationship target names. Refuses what could leave the package
 /// or mean different parts to different readers.
 pub(crate) fn decode_part_name(encoded: &[u8]) -> Result<String> {
-    check_part_name(percent_decoded(encoded)?)
+    let name = percent_decoded(encoded)?;
+    check_part_name(&name)?;
+    Ok(name)
 }
 
 pub(crate) fn resolve_part_name(source: &str, target: &str) -> Result<String> {
@@ -33,19 +35,21 @@ pub(crate) fn resolve_part_name(source: &str, target: &str) -> Result<String> {
         }
     }
 
-    check_part_name(segments.join("/"))
+    let name = segments.join("/");
+    check_part_name(&name)?;
+    Ok(name)
 }
 
-fn check_part_name(name: String) -> Result<String> {
+pub(crate) fn check_part_name(name: &str) -> Result<()> {
     let has_unsafe_character = name.contains(['\\', '\0', '?', '#']);
     let has_unsafe_segment = name
         .split('/')
         .any(|segment| matches!(segment, "" | "." | ".."));
-    if has_unsafe_character || has_unsafe_segment || has_scheme(&name) {
+    if has_unsafe_character || has_unsafe_segment || has_scheme(name) {
         return Err(ZipFault::Name.into());
     }
 
-    Ok(name)
+    Ok(())
 }
 
 pub(crate) fn encode_part_name(name: &str) -> String {

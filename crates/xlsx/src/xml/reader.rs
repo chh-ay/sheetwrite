@@ -121,6 +121,16 @@ impl<I: Input> XmlReader<I> {
         })
     }
 
+    /// Passes over the element whose start tag was given last, up to its end tag.
+    pub fn skip_element(&mut self) -> Result<()> {
+        let depth = self.open_name_ends.len();
+        while self.open_name_ends.len() >= depth {
+            self.next_token()?;
+        }
+
+        Ok(())
+    }
+
     fn find_token(&mut self) -> Result<Found> {
         if self.phase == Phase::SelfClosed {
             self.close_element();

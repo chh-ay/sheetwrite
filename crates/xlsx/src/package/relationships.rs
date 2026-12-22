@@ -1,12 +1,16 @@
+use rustc_hash::FxHashSet;
+
 use crate::error::{PackageFault, Result, XmlFault};
 use crate::input::Input;
-use crate::part_name::{encode_part_name, resolve_part_name};
+use crate::part_name::{check_part_name, encode_part_name, resolve_part_name};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::xml::text::push_escaped;
 use crate::xml::XML_DECLARATION;
 
 const NAMESPACE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+/// Excel allows 65,530 links on a sheet, and each link to the web is a relationship.
+const RELATIONSHIPS_MAX: usize = 131_072;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relationship {
@@ -20,10 +24,12 @@ pub struct Relationship {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Part(String),
-    /// A place in the same workbook, such as `#Sheet2!A1`: a link on a shape.
+    /// A place in the same workbook, such as `Sheet2!A1`: a link on a shape.
     Location(String),
     /// Something outside the file, as written.
     External(String),
+    /// A target that names no part a package can have, as written. It can't be written again.
+    Unusable(String),
 }
 
 /// `xl/_rels/workbook.xml.rels` for `xl/workbook.xml`, and `_rels/.rels` for the package.
@@ -51,12 +57,22 @@ pub(super) fn parse_relationships(
     }
 
     let mut relationships = Vec::new();
+    let mut ids = FxHashSet::default();
 
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"Relationship" => {
-                let parsed = parse_relationship(tag, source);
-                relationships.push(parsed.map_err(|fault| xml.locate(fault))?);
+                let relationship =
+                    parse_relationship(tag, source).map_err(|fault| xml.locate(fault))?;
+                if !ids.insert(relationship.id.clone()) {
+                    return Err(xml.locate(PackageFault::Relationship));
+                }
+
+                if relationships.len() == RELATIONSHIPS_MAX {
+                    return Err(xml.locate(PackageFault::TooManyRelationships));
+                }
+
+                relationships.push(relationship);
             }
             Token::Finish => return Ok(relationships),
             Token::Start(_) | Token::End | Token::Text(_) => {}
@@ -78,11 +94,10 @@ fn parse_relationship(tag: StartTag<'_>, source: &str) -> Result<Relationship, P
 
     let target = if external {
         Target::External(written)
-    } else if written.starts_with('#') {
-        Target::Location(written)
+    } else if let Some(location) = written.strip_prefix('#') {
+        Target::Location(location.to_owned())
     } else {
-        let part = resolve_part_name(source, &written);
-        Target::Part(part.map_err(|_error| PackageFault::Relationship)?)
+        resolve_part_name(source, &written).map_or(Target::Unusable(written), Target::Part)
     };
 
     Ok(Relationship {
@@ -92,12 +107,17 @@ fn parse_relationship(tag: StartTag<'_>, source: &str) -> Result<Relationship, P
     })
 }
 
-/// The relationships of a part being written, with the ids `rId1`, `rId2` and so on.
 #[derive(Debug, Default)]
 pub(super) struct NewRelationships(Vec<Relationship>);
 
 impl NewRelationships {
-    pub(super) fn add(&mut self, kind: &str, target: Target) -> String {
+    pub(super) fn add(&mut self, kind: &str, target: Target) -> Result<String> {
+        match &target {
+            Target::Part(name) => check_part_name(name)?,
+            Target::Unusable(_) => return Err(PackageFault::Relationship.into()),
+            Target::Location(_) | Target::External(_) => {}
+        }
+
         let id = format!("rId{}", self.0.len() + 1);
         self.0.push(Relationship {
             id: id.clone(),
@@ -105,7 +125,7 @@ impl NewRelationships {
             target,
         });
 
-        id
+        Ok(id)
     }
 
     pub(super) fn xml(&self) -> Option<String> {
@@ -127,7 +147,11 @@ impl NewRelationships {
                     xml.push('/');
                     push_escaped(&mut xml, &encode_part_name(name));
                 }
-                Target::Location(location) => push_escaped(&mut xml, location),
+                Target::Location(location) => {
+                    xml.push('#');
+                    push_escaped(&mut xml, location);
+                }
+                Target::Unusable(written) => push_escaped(&mut xml, written),
                 Target::External(address) => {
                     push_escaped(&mut xml, address);
                     xml.push_str("\" TargetMode=\"External");
