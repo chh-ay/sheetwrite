@@ -232,7 +232,7 @@ const SECONDS_PER_MINUTE: u64 = 60;
 
 /// Bytes that start a date or time code, quoted text, an escape or a
 /// bracket. A run of other bytes is literal text.
-const CODE_BYTES: &[u8] = b"ymdhsa.[\"\\_*/";
+const CODE_BYTES: &[u8] = b"eymdhsa.[\"\\_*/";
 
 /// Whether the next date or time code in `rest` is a second, which makes
 /// an `m` before it minutes.
@@ -246,7 +246,7 @@ fn second_follows(rest: &[u8]) -> bool {
             _ if quoted => {}
             b'\\' => escaped = true,
             b's' => return true,
-            b'y' | b'm' | b'd' | b'h' => return false,
+            b'e' | b'y' | b'm' | b'd' | b'h' => return false,
             _ => {}
         }
     }
@@ -482,12 +482,12 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
         let byte = code[index];
         let run = run_len(code, index);
         let mut used = run;
-        let mut is_code = b"ymdhs".contains(&byte);
+        let mut is_code = b"eymdhs".contains(&byte);
         let mut is_time = matches!(byte, b'h' | b's');
         let mut text: &[u8] = b"";
         let number = match byte {
             b'y' if run <= 2 => Some((year as u64 % 100, 2)),
-            b'y' => Some((year as u64, 4)),
+            b'y' | b'e' => Some((year as u64, 4)),
             b'm' if run <= 2 && (after_time || second_follows(&code[index + run..])) => {
                 Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run))
             }

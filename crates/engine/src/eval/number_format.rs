@@ -474,9 +474,9 @@ fn sections(code: &str) -> ([&str; MAX_SECTIONS], usize) {
 }
 
 /// Letters that make a code a date or time format, which
-/// [`super::date::format_date_serial`] reads.
+/// [`super::date::format_date_serial`] reads. `e` is the year.
 const fn is_date_letter(ch: char) -> bool {
-    matches!(ch.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's')
+    matches!(ch.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's') || ch == 'e'
 }
 
 fn char_at(code: &str, index: usize, ch: char) -> &str {
@@ -639,7 +639,10 @@ fn format_number_shown(
         Choice::Nothing => return Err(FormulaError::Value),
     };
     if let Some(fraction) = Fraction::parse(part) {
-        return Ok(Some(fraction.render(value, shown.group())));
+        return fraction
+            .render(value, shown.group())
+            .map(Some)
+            .ok_or(FormulaError::Value);
     }
     let Some(section) = parse_section(part) else {
         return super::date::format_date_serial(number, part, shown);
@@ -702,7 +705,9 @@ pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> Str
         Choice::Nothing => return "#".into(),
     };
     if let Some(fraction) = Fraction::parse(part) {
-        return fraction.render(value, shown.group());
+        return fraction
+            .render(value, shown.group())
+            .unwrap_or_else(|| "#".into());
     }
     let Some(section) = parse_section(part) else {
         return match super::date::format_date_serial(number, part, shown) {
@@ -713,33 +718,24 @@ pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> Str
     render(&section, value, shown).unwrap_or_default()
 }
 
-/// TEXT shows General as a standard-width cell does, small numbers apart.
 fn shown_general(number: f64, shown: Shown<'_>) -> String {
-    let small = if shown.is_for_cell() {
-        None
-    } else {
-        exact_small_text(number)
-    };
-    let text = small
-        .or_else(|| cell_general_text(number, GENERAL_WIDTH))
-        .unwrap_or_default();
+    let text = general_in_places(number, GENERAL_WIDTH).unwrap_or_default();
 
     text.replacen('.', shown.decimal(), 1)
 }
 
-/// A number below 0.0001 in full, when all its digits fit the standard width:
-/// TEXT writes `0.000015`, where a cell shows `1.5E-05`.
-fn exact_small_text(number: f64) -> Option<String> {
+/// A number below 0.0001 in full, when all its digits fit: `0.000015`, but
+/// `1.23457E-05`.
+fn exact_small_text(decimal: &Decimal, places: usize) -> Option<String> {
     const LARGEST_POINT: i32 = -4;
-    let decimal = Decimal::of(number);
     let is_small = (-(GENERAL_WIDTH as i32)..=LARGEST_POINT).contains(&decimal.point);
-    if decimal.is_zero() || !is_small {
+    if !is_small {
         return None;
     }
 
     let mut text = String::new();
-    push_plain(&decimal, &mut text);
-    let fits = text.len() <= GENERAL_WIDTH;
+    push_plain(decimal, &mut text);
+    let fits = text.len() <= places;
     if decimal.negative {
         text.insert(0, '-');
     }
@@ -747,26 +743,41 @@ fn exact_small_text(number: f64) -> Option<String> {
     fits.then_some(text)
 }
 
-/// A number as Excel's General format shows it in a cell `width` characters
-/// wide, the minus sign not counted, as the grid's `formatGeneral` writes it:
-/// rounded to the digits that fit, in scientific notation when the whole
-/// part does not fit or the number is below 0.0001; `None` when no form fits.
-fn cell_general_text(number: f64, width: usize) -> Option<String> {
+/// A number as `General` shows it where `places` characters fit, the minus
+/// sign not counted: rounded to the digits that fit, in scientific notation
+/// when the whole part does not fit or the number is below 0.0001; `None`
+/// when no form fits, where Excel shows `####`. Excel counts characters and
+/// does not measure the text: a decimal point takes a digit's place.
+pub(super) fn general_in_places(number: f64, places: usize) -> Option<String> {
+    /// The shortest scientific number, `1E+06`. In less room Excel rounds
+    /// every number below 1 to a whole one.
+    const SCIENTIFIC_PLACES: usize = 5;
+
     let decimal = Decimal::of(number);
     if decimal.is_zero() {
         return Some("0".into());
     }
+
+    if let Some(text) = exact_small_text(&decimal, places) {
+        return Some(text);
+    }
+
+    let can_be_scientific = places >= SCIENTIFIC_PLACES;
     let exponent = decimal.point - 1;
-    let columns = i32::try_from(width).unwrap_or(i32::MAX);
-    let plain = (-4..columns).contains(&exponent).then(|| {
-        let places = (columns - exponent.max(0) - 2).max(0);
+    let columns = i32::try_from(places).unwrap_or(i32::MAX);
+    let is_plain = exponent < columns && (exponent >= -4 || !can_be_scientific);
+    let plain = is_plain.then(|| {
+        let decimals = (columns - exponent.max(0) - 2).max(0);
         let mut text = String::new();
-        push_plain(&decimal.clone().round(places, Rounding::Nearest), &mut text);
+        push_plain(
+            &decimal.clone().round(decimals, Rounding::Nearest),
+            &mut text,
+        );
         text
     });
     let text = plain
-        .filter(|text| text.len() <= width && text != "0")
-        .or_else(|| general_scientific(&decimal, width))?;
+        .filter(|text| text.len() <= places && (text != "0" || !can_be_scientific))
+        .or_else(|| general_scientific(&decimal, places))?;
     Some(if decimal.negative {
         format!("-{text}")
     } else {
@@ -1233,12 +1244,14 @@ impl Fraction {
     /// and the denominator, and one that rounds to a whole carries into the
     /// whole number. A negative keeps its sign when a whole number is shown,
     /// even one that rounds to `-0`; without one, a fraction that rounds to
-    /// zero has no sign.
-    fn render(&self, value: f64, group: &str) -> String {
-        let magnitude = significant(value.abs());
+    /// zero has no sign. `None` past Excel's largest numerator.
+    fn render(&self, value: f64, group: &str) -> Option<String> {
+        const NUMERATOR_LIMIT: f64 = i32::MAX as f64;
+        // Excel works with every bit: 0.3 is 2/7, but 1.3 is 1 1/3.
+        let magnitude = value.abs();
         let (mut whole, part) = if self.integer.is_some() {
             let whole = magnitude.trunc();
-            (whole, significant(magnitude - whole))
+            (whole, magnitude - whole)
         } else {
             (0.0, magnitude)
         };
@@ -1254,6 +1267,9 @@ impl Fraction {
         if self.integer.is_some() && numerator >= denominator {
             whole += 1.0;
             numerator = 0.0;
+        }
+        if numerator >= NUMERATOR_LIMIT {
+            return None;
         }
 
         let mut text = String::new();
@@ -1281,7 +1297,7 @@ impl Fraction {
                 };
                 push_spaces(&mut text, self.numerator.len() + 1 + denominator_width);
                 text.push_str(&self.suffix);
-                return text;
+                return Some(text);
             }
         }
         // Zero has no integer digits; an improper fraction of zero is `0/1`.
@@ -1305,7 +1321,7 @@ impl Fraction {
             }
         }
         text.push_str(&self.suffix);
-        text
+        Some(text)
     }
 }
 

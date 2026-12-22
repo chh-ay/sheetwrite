@@ -41,21 +41,30 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
 
 /// What a code with a condition, such as `[>=100]`, chooses for `number`;
 /// `None` when no section has a condition. Of the first two sections, the
-/// first whose condition `number` meets wins. Otherwise the third wins when
-/// both have conditions, the second when only the first has one, and the
-/// first when it has none. A section that only negative numbers meet shows the
-/// magnitude, as the negative section does; the others keep the sign.
+/// first whose condition `number` meets wins; a first section without one
+/// takes the numbers above zero. Otherwise the second wins when it has no
+/// condition, and the third when both have. A section that only negative
+/// numbers meet shows the magnitude, as the negative section does; the others
+/// keep the sign.
 fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>> {
     if !parts.iter().any(|part| section_condition(part).is_some()) {
         return None;
     }
     let first_part = *parts.first()?;
-    let first = section_condition(first_part);
     let second_part = parts.get(1).copied();
+    let first = section_condition(first_part);
     let second = second_part.and_then(section_condition);
-    if let Some(condition) = first.filter(|condition| condition.meets(number)) {
-        return Some(Choice::Section(first_part, condition.shown(number)));
+
+    match first {
+        Some(condition) if condition.meets(number) => {
+            return Some(Choice::Section(first_part, condition.shown(number)));
+        }
+        None if second.is_some() && number > 0.0 => {
+            return Some(Choice::Section(first_part, number));
+        }
+        _ => {}
     }
+
     if let (Some(part), Some(condition)) = (second_part, second) {
         if condition.meets(number) {
             return Some(Choice::Section(part, condition.shown(number)));
@@ -63,9 +72,9 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
     }
 
     let (other_part, otherwise) = match (first, second) {
-        (Some(_), Some(_)) => (parts.get(2).copied(), Choice::Nothing),
+        (_, Some(_)) => (parts.get(2).copied(), Choice::Nothing),
         (Some(_), None) => (second_part, Choice::General),
-        (None, _) => (Some(first_part), Choice::General),
+        (None, None) => (Some(first_part), Choice::General),
     };
     Some(other_part.map_or(otherwise, |part| Choice::Section(part, number)))
 }
