@@ -18,5 +18,16 @@
     "packages/core/src/types/grid.ts": 2320,
     "packages/xlsx/src/pivot.ts": 2986
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7300,
+      "reason": "checks datePicker.weekNumbers when the grid is created"
+    },
+    {
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2968,
+      "reason": "a finger's tap beside a header's edge selects, a drag resizes"
+    }
+  ]
 }

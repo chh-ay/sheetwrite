@@ -142,6 +142,8 @@ Excel's desktop app has no date picker: you type a date, and typing still works 
 - `"iso"` follows ISO 8601: weeks start on Monday, whatever the locale, and week 1 is the week with the year's first Thursday. A year has 52 or 53 weeks.
 - `"locale"` follows the column's locale: weeks start on its first day, and week 1 is the first one with four days in the new year, as in most of Europe, or the one with January 1, as in the United States.
 
+Any other text throws a `SheetwriteError` with code `invalid-argument` when the grid is created.
+
 A week can count for the neighboring year: by ISO, January 1, 2027 is in week 53 of 2026. The numbers are labels. They can't be chosen, and the arrow keys and the date written to the cell stay the same.
 
 `datePicker: false` turns the picker off. A [custom editor](/docs/features/grid/custom-editors/) passed as `datePicker` edits date and time cells in its place. A column's own `editor`, a formula and a list or checkbox rule keep their own edit.
