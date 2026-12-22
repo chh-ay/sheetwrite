@@ -7,6 +7,8 @@ fn web_addresses_that_open_a_page_or_a_mail_are_accepted() {
         "HTTP://example.com:8080/a?b=c#d",
         "https://example.com/a@b",
         "https://example.com/100%25",
+        "https://example.com/?q=50%+discount",
+        "https://example.com/?q=100%+cotton",
         // Browsers end the host at the backslash, so this opens example.com.
         "https://example.com\\@evil.example",
         "https://[::1]/",

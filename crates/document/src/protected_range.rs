@@ -1,25 +1,40 @@
 use crate::areas::Areas;
-use crate::change::SheetId;
-use crate::moved_cells::{AfterMove, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::object_id::{ObjectId, ObjectScope};
 use crate::record::record;
-use crate::sheet_object_id::SheetObjectId;
+use crate::short_text::ShortText;
 
 record! {
     /// Cells that only some people may edit. The host decides who, by the
     /// permission. It is not Excel's sheet protection.
     ProtectedRange {
-        id: SheetObjectId = "id",
+        id: ObjectId = "id",
         areas: Areas = "areas",
-        label: Option<String> = "label",
-        permission: Option<String> = "permission",
+        label: Option<ShortText> = "label",
+        permission: Option<ShortText> = "permission",
+    }
+}
+
+impl FollowsCells for ProtectedRange {
+    fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        moved
+            .follow_areas(scope, &self.areas)
+            .map(|areas| self.with_areas(areas))
+    }
+
+    fn joined_with(&self, part: &Self) -> Option<Self> {
+        let is_same = self.with_areas(part.areas.clone()) == *part;
+        let areas = self.areas.joined_with(&part.areas)?;
+
+        is_same.then(|| self.with_areas(areas))
     }
 }
 
 impl ProtectedRange {
-    pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
-        moved.follow_areas(sheet_id, &self.areas).map(|areas| Self {
+    fn with_areas(&self, areas: Areas) -> Self {
+        Self {
             areas,
             ..self.clone()
-        })
+        }
     }
 }

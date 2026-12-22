@@ -1,18 +1,22 @@
 use sheetwrite_base::{Area, CellPos};
 
-use crate::change::SheetId;
-use crate::moved_cells::{AfterMove, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::object_id::{ObjectId, ObjectScope};
 use crate::record::{record, write_string, Input, Record};
-use crate::sheet_object_id::SheetObjectId;
+use crate::text_rules::is_within;
 
-/// At least one character: a cell whose note is empty has no note.
+/// At least one character, because a cell whose note is empty has no note, and
+/// at most as many as Excel lets a cell hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoteText(Box<str>);
 
 impl NoteText {
+    pub const UNITS_MAX: usize = 32_767;
+
     #[must_use]
     pub fn new(text: &str) -> Option<Self> {
-        (!text.is_empty()).then(|| Self(Box::from(text)))
+        let is_valid = !text.is_empty() && is_within(text, Self::UNITS_MAX);
+        is_valid.then(|| Self(Box::from(text)))
     }
 
     #[must_use]
@@ -23,10 +27,8 @@ impl NoteText {
 
 impl Record for NoteText {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        Self::new(&input.string()).unwrap_or_else(|| {
-            input.refuse();
-            Self(Box::from("refused"))
-        })
+        let text = input.string();
+        input.checked(Self::new(&text), || Self(Box::default()))
     }
 
     fn write(&self, out: &mut String) {
@@ -37,7 +39,7 @@ impl Record for NoteText {
 record! {
     /// A cell has at most one.
     Note {
-        id: SheetObjectId = "id",
+        id: ObjectId = "id",
         cell: CellPos = "cell",
         text: NoteText = "text",
         /// Shown all the time, not only under the pointer.
@@ -45,10 +47,10 @@ record! {
     }
 }
 
-impl Note {
-    pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
+impl FollowsCells for Note {
+    fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         moved
-            .follow_whole(sheet_id, Area::new(self.cell, self.cell))
+            .follow_whole(scope, Area::new(self.cell, self.cell))
             .map(|area| Self {
                 cell: area.first(),
                 ..self.clone()

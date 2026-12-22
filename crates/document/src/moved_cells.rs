@@ -2,6 +2,20 @@ use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, Shift};
 
 use crate::areas::Areas;
 use crate::change::{SheetArea, SheetId};
+use crate::object_id::ObjectScope;
+
+/// What moving cells makes of an object. An object that is on no cells and
+/// points to none stays as it is.
+pub(crate) trait FollowsCells: Clone {
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
+    /// Whole again, if these are two parts of one object on two sheets.
+    fn joined_with(&self, _part: &Self) -> Option<Self> {
+        None
+    }
+}
 
 /// An edit that moves cells, with the sheets it touches.
 #[derive(Clone, Copy, Debug)]
@@ -129,9 +143,16 @@ impl MovedCells<'_> {
         }
     }
 
+    fn effect_in(&self, scope: &ObjectScope) -> Option<EffectOnSheet> {
+        match scope {
+            ObjectScope::Workbook => None,
+            ObjectScope::Sheet(sheet_id) => self.effect_on(sheet_id),
+        }
+    }
+
     /// The areas follow their cells piece by piece.
-    pub(crate) fn follow_areas(&self, sheet_id: &SheetId, areas: &Areas) -> AfterMove<Areas> {
-        let after = match self.effect_on(sheet_id) {
+    pub(crate) fn follow_areas(&self, scope: &ObjectScope, areas: &Areas) -> AfterMove<Areas> {
+        let after = match self.effect_in(scope) {
             None => return AfterMove::Same,
             Some(EffectOnSheet::Shift(shift)) => {
                 AfterMove::on_own_sheet(areas.replaced(|area| shift.pieces(area)))
@@ -149,8 +170,8 @@ impl MovedCells<'_> {
     }
 
     /// The cells of `area` stay together, or the edit is refused.
-    pub(crate) fn follow_whole(&self, sheet_id: &SheetId, area: Area) -> AfterMove<Area> {
-        let after = match self.effect_on(sheet_id) {
+    pub(crate) fn follow_whole(&self, scope: &ObjectScope, area: Area) -> AfterMove<Area> {
+        let after = match self.effect_in(scope) {
             None => return AfterMove::Same,
             Some(EffectOnSheet::Shift(Shift::Lines(LineShift::Move(moved)))) => {
                 let (from, lines) = (moved.from(), area.lines(moved.from().axis()));

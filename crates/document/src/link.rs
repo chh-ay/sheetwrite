@@ -1,11 +1,13 @@
 use crate::areas::Areas;
-use crate::change::{SheetArea, SheetId};
-use crate::moved_cells::{AfterMove, MovedCells};
+use crate::change::SheetArea;
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::object_id::{ObjectId, ObjectScope};
 use crate::record::{record, write_string, Fields, Input, ObjectWriter, Record};
-use crate::sheet_object_id::{is_within, SheetObjectId};
+use crate::short_text::ShortText;
+use crate::text_rules::is_within;
 
 const ADDRESS_UNITS_MAX: usize = 2_048;
-const DISPLAY_UNITS_MAX: usize = 32_767;
+const LABEL_UNITS_MAX: usize = 32_767;
 
 /// An `http:`, `https:` or `mailto:` address that names no user or password and
 /// hides no control character. The browser checks it again before it opens it.
@@ -61,9 +63,13 @@ fn is_mail(address: &str) -> bool {
 
 fn holds_encoded_control_character(address: &str) -> bool {
     address.split('%').skip(1).any(|after| {
-        let code = after
-            .get(..2)
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        // Parsed as a number, `+d` would be 13 as well.
+        let digits = after.get(..2).filter(|code| {
+            let mut characters = code.chars();
+            characters.all(|character| character.is_ascii_hexdigit())
+        });
+        let code = digits.and_then(|hex| u8::from_str_radix(hex, 16).ok());
+
         code.is_some_and(|byte| byte.is_ascii_control())
     })
 }
@@ -74,7 +80,7 @@ pub enum LinkTarget {
     /// Unlike Excel's, it follows its cells.
     Cells(SheetArea),
     /// A defined name, as it was typed.
-    Name(String),
+    Name(ShortText),
     /// Its cells were deleted. The link stays, and is reported as a problem.
     Broken,
 }
@@ -88,21 +94,18 @@ impl Record for LinkTarget {
         let fields = Fields::open(input, &Self::KINDS);
         let web: Option<String> = fields.field("web");
         let cells: Option<SheetArea> = fields.field("cells");
-        let name: Option<String> = fields.field("name");
+        let name: Option<ShortText> = fields.field("name");
         let is_broken: bool = fields.field("broken");
 
         let target = match (web, cells, name, is_broken) {
             (Some(address), None, None, false) => WebAddress::new(&address).map(Self::Web),
             (None, Some(area), None, false) => Some(Self::Cells(area)),
-            (None, None, Some(typed), false) => (!typed.is_empty()).then_some(Self::Name(typed)),
+            (None, None, Some(typed), false) => Some(Self::Name(typed)),
             (None, None, None, true) => Some(Self::Broken),
             _ => None,
         };
 
-        target.unwrap_or_else(|| {
-            input.refuse();
-            Self::Broken
-        })
+        input.checked(target, || Self::Broken)
     }
 
     fn write(&self, out: &mut String) {
@@ -110,7 +113,7 @@ impl Record for LinkTarget {
         match self {
             Self::Web(address) => object.string("web", address.as_str()),
             Self::Cells(area) => object.field("cells", area),
-            Self::Name(name) => object.string("name", name),
+            Self::Name(name) => object.field("name", name),
             Self::Broken => object.field("broken", &true),
         }
 
@@ -126,7 +129,7 @@ pub struct LinkLabel(Box<str>);
 impl LinkLabel {
     #[must_use]
     pub fn new(label: &str) -> Option<Self> {
-        let is_valid = is_within(label, DISPLAY_UNITS_MAX) && !label.contains('\0');
+        let is_valid = is_within(label, LABEL_UNITS_MAX) && !label.contains('\0');
         is_valid.then(|| Self(Box::from(label)))
     }
 
@@ -138,10 +141,8 @@ impl LinkLabel {
 
 impl Record for LinkLabel {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        Self::new(&input.string()).unwrap_or_else(|| {
-            input.refuse();
-            Self(Box::from(""))
-        })
+        let label = input.string();
+        input.checked(Self::new(&label), || Self(Box::default()))
     }
 
     fn write(&self, out: &mut String) {
@@ -151,7 +152,7 @@ impl Record for LinkLabel {
 
 record! {
     Link {
-        id: SheetObjectId = "id",
+        id: ObjectId = "id",
         areas: Areas = "areas",
         target: LinkTarget = "target",
         label: Option<LinkLabel> = "label",
@@ -159,7 +160,23 @@ record! {
 }
 
 impl Link {
-    pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
+    fn with_areas(&self, areas: Areas) -> Self {
+        Self {
+            areas,
+            ..self.clone()
+        }
+    }
+}
+
+impl FollowsCells for Link {
+    fn joined_with(&self, part: &Self) -> Option<Self> {
+        let is_same = self.with_areas(part.areas.clone()) == *part;
+        let areas = self.areas.joined_with(&part.areas)?;
+
+        is_same.then(|| self.with_areas(areas))
+    }
+
+    fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         let target = match &self.target {
             LinkTarget::Cells(cells) => moved
                 .follow_reference(cells)
@@ -169,12 +186,11 @@ impl Link {
 
         let is_same_target = target == self.target;
         let with_areas = |areas| Self {
-            areas,
             target: target.clone(),
-            ..self.clone()
+            ..self.with_areas(areas)
         };
 
-        match moved.follow_areas(sheet_id, &self.areas) {
+        match moved.follow_areas(scope, &self.areas) {
             AfterMove::Same if is_same_target => AfterMove::Same,
             AfterMove::Same => AfterMove::Changed {
                 on_own_sheet: Some(with_areas(self.areas.clone())),

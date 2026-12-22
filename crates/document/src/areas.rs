@@ -1,17 +1,18 @@
 use sheetwrite_base::{Area, Axis};
 
-use crate::record::{Input, Record};
+use crate::record::{write_list, Input, Record};
 
-/// At least one area, none of them overlapping: the cells of a link or of a
-/// protected range.
+/// The cells of a link or of a protected range: 1 to 1,024 areas, none of them
+/// overlapping.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Areas(Vec<Area>);
 
 impl Areas {
-    /// `None` when there is no area or two of them overlap.
+    pub const COUNT_MAX: usize = 1_024;
+
     #[must_use]
     pub fn new(areas: Vec<Area>) -> Option<Self> {
-        let is_valid = !areas.is_empty() && !has_overlap(&areas);
+        let is_valid = (1..=Self::COUNT_MAX).contains(&areas.len()) && !has_overlap(&areas);
         is_valid.then_some(Self(areas))
     }
 
@@ -92,15 +93,11 @@ fn union(one: Area, other: Area) -> Option<Area> {
 
 impl Record for Areas {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let areas: Vec<Area> = Vec::read(input);
-        if areas.is_empty() || has_overlap(&areas) {
-            input.refuse();
-        }
-
-        Self(areas)
+        let areas = input.list(Self::COUNT_MAX);
+        input.checked(Self::new(areas), || Self(Vec::new()))
     }
 
     fn write(&self, out: &mut String) {
-        self.0.write(out);
+        write_list(out, &self.0);
     }
 }

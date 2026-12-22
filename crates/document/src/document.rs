@@ -2,59 +2,29 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::change::SheetId;
+use crate::merge::Merge;
 use crate::moved_cells::{AfterMove, MovedCells};
-use crate::sheet_object::{SheetObject, SheetObjectType};
-use crate::sheet_object_id::SheetObjectId;
+use crate::note::Note;
+use crate::object::{DocumentObject, ObjectType};
+use crate::object_change::{ObjectChange, ObjectChanges, ObjectKey};
+use crate::object_id::{ObjectId, ObjectScope};
 
 /// What a workbook contains besides the content of its cells. Its objects are
 /// in the order of their ids, so that every peer has them in the same order.
 #[derive(Clone, Debug, Default)]
 pub struct Document {
-    objects: BTreeMap<SheetAndType, ObjectsById>,
+    objects: BTreeMap<ScopeAndType, ObjectsById>,
 }
 
-type SheetAndType = (SheetId, SheetObjectType);
-type ObjectsById = BTreeMap<SheetObjectId, SheetObject>;
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SheetObjectKey {
-    pub sheet_id: SheetId,
-    pub object_type: SheetObjectType,
-    pub id: SheetObjectId,
-}
-
-impl SheetObjectKey {
-    fn of(object: &SheetObject, sheet_id: &SheetId) -> Self {
-        Self {
-            sheet_id: sheet_id.clone(),
-            object_type: object.object_type(),
-            id: object.id().clone(),
-        }
-    }
-}
-
-/// Objects as they are afterwards; `None` for one that goes. They change
-/// together, so two notes can trade places.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ObjectChanges(BTreeMap<SheetObjectKey, Option<SheetObject>>);
-
-impl ObjectChanges {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&SheetObjectKey, Option<&SheetObject>)> {
-        self.0.iter().map(|(key, object)| (key, object.as_ref()))
-    }
-}
+type ScopeAndType = (ObjectScope, ObjectType);
+type ObjectsById = BTreeMap<ObjectId, DocumentObject>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectRefusal {
-    NotFound(SheetObjectKey),
-    OverlapsMerge(SheetObjectKey),
+    NotFound(ObjectKey),
+    OverlapsMerge(ObjectKey),
     /// The edit would move only a part of the merge.
-    TearsMerge(SheetObjectKey),
+    TearsMerge(ObjectKey),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,68 +37,93 @@ pub struct MovePlan {
 impl Document {
     pub fn objects(
         &self,
-        sheet_id: &SheetId,
-        object_type: SheetObjectType,
-    ) -> impl Iterator<Item = &SheetObject> {
-        let by_id = self.objects.get(&(sheet_id.clone(), object_type));
+        scope: &ObjectScope,
+        object_type: ObjectType,
+    ) -> impl Iterator<Item = &DocumentObject> {
+        let by_id = self.objects.get(&(scope.clone(), object_type));
         by_id.into_iter().flat_map(BTreeMap::values)
     }
 
     #[must_use]
-    pub fn object(&self, key: &SheetObjectKey) -> Option<&SheetObject> {
-        let by_id = self.objects.get(&(key.sheet_id.clone(), key.object_type))?;
+    pub fn object(&self, key: &ObjectKey) -> Option<&DocumentObject> {
+        let by_id = self.objects.get(&(key.scope.clone(), key.object_type))?;
         by_id.get(&key.id)
     }
 
-    /// Puts `object` on the sheet, in place of the one with its id. A note also
-    /// replaces the one on its cell.
-    pub fn plan_put(
+    /// What the changes, made one after the other, do together. It is worked out
+    /// before anything changes, so a refusal leaves no trace.
+    pub fn plan_changes(&self, changes: Vec<ObjectChange>) -> Result<ObjectChanges, ObjectRefusal> {
+        let mut planned = ObjectChanges::default();
+        let mut trial = Cow::Borrowed(self);
+        let mut remaining = changes.into_iter().peekable();
+        while let Some(change) = remaining.next() {
+            let step = trial.plan_change(change)?;
+            if remaining.peek().is_some() {
+                trial.to_mut().apply(step.clone());
+            }
+
+            planned.0.extend(step.0);
+        }
+
+        planned
+            .0
+            .retain(|key, object| self.object(key) != object.as_ref());
+        Ok(planned)
+    }
+
+    fn plan_change(&self, change: ObjectChange) -> Result<ObjectChanges, ObjectRefusal> {
+        match change {
+            ObjectChange::Remove(key) if self.object(&key).is_none() => {
+                Err(ObjectRefusal::NotFound(key))
+            }
+            ObjectChange::Remove(key) => Ok(ObjectChanges(BTreeMap::from([(key, None)]))),
+            ObjectChange::Put { scope, object } => {
+                let mut changes = match &object {
+                    DocumentObject::Note(note) => self.without_note_on_the_same_cell(&scope, note),
+                    DocumentObject::Merge(merge) => self.check_overlap(&scope, merge)?,
+                    DocumentObject::Link(_) | DocumentObject::ProtectedRange(_) => {
+                        ObjectChanges::default()
+                    }
+                };
+                changes
+                    .0
+                    .insert(ObjectKey::of(&object, &scope), Some(object));
+
+                Ok(changes)
+            }
+        }
+    }
+
+    fn without_note_on_the_same_cell(&self, scope: &ObjectScope, note: &Note) -> ObjectChanges {
+        let replaced = self.objects(scope, ObjectType::Note).filter(|other| {
+            matches!(other, DocumentObject::Note(on) if on.cell == note.cell && on.id != note.id)
+        });
+
+        ObjectChanges(
+            replaced
+                .map(|other| (ObjectKey::of(other, scope), None))
+                .collect(),
+        )
+    }
+
+    fn check_overlap(
         &self,
-        sheet_id: &SheetId,
-        object: SheetObject,
+        scope: &ObjectScope,
+        merge: &Merge,
     ) -> Result<ObjectChanges, ObjectRefusal> {
-        let key = SheetObjectKey::of(&object, sheet_id);
-        let mut changes = ObjectChanges::default();
-        if self.object(&key) == Some(&object) {
-            return Ok(changes);
-        }
+        let area = merge.area.area();
+        let overlapped = self.objects(scope, ObjectType::Merge).find(|other| {
+            matches!(other, DocumentObject::Merge(on)
+                if on.id != merge.id && on.area.area().intersects(area))
+        });
 
-        let mut others = self
-            .objects(sheet_id, key.object_type)
-            .filter(|other| *other.id() != key.id);
-        match &object {
-            SheetObject::Note(note) => {
-                let on_its_cell = others
-                    .filter(|other| matches!(other, SheetObject::Note(on) if on.cell == note.cell));
-                let removed = on_its_cell.map(|other| (SheetObjectKey::of(other, sheet_id), None));
-                changes.0.extend(removed);
-            }
-            SheetObject::Merge(merge) => {
-                let area = merge.area.area();
-                let overlapped = others.find(
-                |other| matches!(other, SheetObject::Merge(on) if on.area.area().intersects(area)),
-            );
-                if let Some(other) = overlapped {
-                    let other_key = SheetObjectKey::of(other, sheet_id);
-                    return Err(ObjectRefusal::OverlapsMerge(other_key));
-                }
-            }
-            SheetObject::Link(_) | SheetObject::ProtectedRange(_) => {}
-        }
-
-        changes.0.insert(key, Some(object));
-        Ok(changes)
+        overlapped.map_or_else(
+            || Ok(ObjectChanges::default()),
+            |other| Err(ObjectRefusal::OverlapsMerge(ObjectKey::of(other, scope))),
+        )
     }
 
-    pub fn plan_remove(&self, key: SheetObjectKey) -> Result<ObjectChanges, ObjectRefusal> {
-        if self.object(&key).is_none() {
-            return Err(ObjectRefusal::NotFound(key));
-        }
-
-        Ok(ObjectChanges(BTreeMap::from([(key, None)])))
-    }
-
-    /// What moving cells does to every object, worked out before anything
+    /// What moving cells does to every object, also worked out before anything
     /// changes.
     pub fn plan_moved_cells(&self, moved: &MovedCells<'_>) -> Result<MovePlan, ObjectRefusal> {
         let changes = self.changes_of_move(moved)?;
@@ -163,7 +158,7 @@ impl Document {
         let undo = changes.0.into_iter().map(|(key, object)| {
             let by_id = self
                 .objects
-                .entry((key.sheet_id.clone(), key.object_type))
+                .entry((key.scope.clone(), key.object_type))
                 .or_default();
             let original = match object {
                 Some(new) => by_id.insert(key.id.clone(), new),
@@ -179,24 +174,23 @@ impl Document {
     fn changes_of_move(&self, moved: &MovedCells<'_>) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         let mut arrivals = Vec::new();
-        let objects = self.objects.iter().flat_map(|((sheet_id, _), by_id)| {
-            by_id.values().map(move |object| (sheet_id, object))
-        });
+        let objects = self
+            .objects
+            .iter()
+            .flat_map(|((scope, _), by_id)| by_id.values().map(move |object| (scope, object)));
 
-        for (sheet_id, object) in objects {
-            match object.after_move(sheet_id, moved) {
+        for (scope, object) in objects {
+            match object.after_move(scope, moved) {
                 AfterMove::Same => {}
                 AfterMove::Changed {
                     on_own_sheet,
                     on_target_sheet,
                 } => {
-                    let key = SheetObjectKey::of(object, sheet_id);
-                    changes.0.insert(key, on_own_sheet);
+                    changes.0.insert(ObjectKey::of(object, scope), on_own_sheet);
                     arrivals.extend(on_target_sheet);
                 }
                 AfterMove::Refused => {
-                    let key = SheetObjectKey::of(object, sheet_id);
-                    return Err(ObjectRefusal::TearsMerge(key));
+                    return Err(ObjectRefusal::TearsMerge(ObjectKey::of(object, scope)));
                 }
             }
         }
@@ -212,9 +206,14 @@ impl Document {
 
     /// An object keeps its id on the sheet it was cut to, unless another one
     /// has it there. Two parts of one object become one again.
-    fn add_arrival(&self, changes: &mut ObjectChanges, sheet_id: &SheetId, arrived: SheetObject) {
+    fn add_arrival(
+        &self,
+        changes: &mut ObjectChanges,
+        sheet_id: &SheetId,
+        arrived: DocumentObject,
+    ) {
         let mut object = arrived;
-        let mut key = SheetObjectKey::of(&object, sheet_id);
+        let mut key = ObjectKey::of(&object, &ObjectScope::Sheet(sheet_id.clone()));
         let own_id = key.id.clone();
 
         for number in 2.. {
