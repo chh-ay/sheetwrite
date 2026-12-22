@@ -40,10 +40,17 @@ impl SheetName {
             return Err(SheetNameFault::ForbiddenCharacter);
         }
 
-        Ok(Self {
+        Ok(Self::kept(name))
+    }
+
+    /// A name as the file has it, even one that Excel wouldn't take. Only an edit has
+    /// to keep to [`Self::new`], so that no old file is refused.
+    #[must_use]
+    pub fn kept(name: &str) -> Self {
+        Self {
             text: Box::from(name),
             key: sheet_name_key(name).into_boxed_str(),
-        })
+        }
     }
 
     #[must_use]

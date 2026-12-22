@@ -101,8 +101,8 @@ function item_of(operation: Exclude<DocumentOp, SheetMetaOperation>): StepItem |
       return { kind: "name", id: name_id(operation.name, operation.scope), places: [] };
 
     case "setHyperlink": {
-      const { id, range, target } = operation.hyperlink;
-      const places = target.kind === "internal" ? [range, target.range] : [range];
+      const { id, ranges, target } = operation.hyperlink;
+      const places = target.kind === "internal" ? [...ranges, target.range] : ranges;
       return { kind: "link", id, places: places.map(place) };
     }
     case "removeHyperlink":
@@ -114,8 +114,8 @@ function item_of(operation: Exclude<DocumentOp, SheetMetaOperation>): StepItem |
       return { kind: "rule", id: operation.id, places: [] };
 
     case "setProtectedRange": {
-      const { id, range } = operation.protectedRange;
-      return { kind: "protected range", id, places: [place(range)] };
+      const { id, ranges } = operation.protectedRange;
+      return { kind: "protected range", id, places: ranges.map(place) };
     }
     case "removeProtectedRange":
       return { kind: "protected range", id: operation.id, places: [] };

@@ -1,13 +1,13 @@
 /**
- * What rows and columns carry besides their cells: row heights, merges, notes,
- * hyperlinks, rules, protected ranges and defined names. They follow inserted,
- * deleted and moved rows and columns here; `undo-record.ts` gives undo what the
- * edit took.
+ * What rows and columns carry besides their cells: row heights, rules and
+ * defined names. They follow inserted, deleted and moved rows and columns here;
+ * `undo-record.ts` gives undo what the edit took. Notes, hyperlinks, merges and
+ * protected ranges follow in the engine, see `sheet-objects.ts`.
  */
 import { type FormulaAxisEdit, formulaAfterLines, remapFormulaA1Refs } from "../a1.js";
 import { ruleThroughEdit } from "../conditional-format.js";
-import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
-import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
+import type { ConditionalFormatRule } from "../types/cell.js";
+import type { Range, SheetId } from "../types/coordinates.js";
 import type {
   DataValidationRule,
   DocumentOp,
@@ -66,33 +66,6 @@ export function rangeAfterLines(
     : rebaseRangeSpan(range, axis, remap);
 }
 
-function rebase_hyperlink_axis(
-  hyperlink: CellHyperlink,
-  edited_sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): CellHyperlink | null {
-  const rebase_range = (range: Range): Range | null =>
-    range.sheet === edited_sheet ? rebaseRangeSpan(range, axis, remap) : range;
-
-  const range = rebase_range(hyperlink.range);
-  if (!range) return null;
-  if (hyperlink.target.kind === "external") {
-    return range === hyperlink.range ? hyperlink : { ...hyperlink, range };
-  }
-
-  const target_range = rebase_range(hyperlink.target.range);
-  if (!target_range) return null;
-  return {
-    ...hyperlink,
-    range,
-    target:
-      target_range === hyperlink.target.range
-        ? hyperlink.target
-        : { kind: "internal", range: target_range },
-  };
-}
-
 /** Row heights, hidden rows and row groups after a row insert or delete. */
 function rebase_row_meta(meta: Sheet, remap: (row: number) => number | null): void {
   if (meta.rowHeights) {
@@ -123,55 +96,10 @@ function rebase_row_meta(meta: Sheet, remap: (row: number) => number | null): vo
     .filter((group): group is RowGroup => group !== null);
 }
 
-/** `merge` after the edit; null when none of its cells, or only one, is left. */
-export function rebaseMerge(merge: MergeRange, axis: SheetAxis, remap: Remap): MergeRange | null {
-  const rows = axis === "row" ? remapSpan(merge.r0, merge.r1, remap) : [merge.r0, merge.r1];
-  const columns = axis === "column" ? remapSpan(merge.c0, merge.c1, remap) : [merge.c0, merge.c1];
-  if (!rows || !columns) return null;
-
-  const [r0, r1] = [rows[0]!, rows[1]!];
-  const [c0, c1] = [columns[0]!, columns[1]!];
-
-  return r0 === r1 && c0 === c1 ? null : { ...merge, r0, c0, r1, c1 };
-}
-
 /** Frozen rows or columns after an axis edit: up to the last frozen index that survives. */
 function frozen_count_after(count: number, remap: (index: number) => number | null): number {
   const boundary = remapSpan(0, count - 1, remap);
   return boundary ? boundary[1] + 1 : 0;
-}
-
-/** Notes on `sheet` moved along `axis`; a note whose cell is removed is dropped. */
-function rebase_notes(
-  notes: NonNullable<Sheet["notes"]>,
-  sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): NonNullable<Sheet["notes"]> {
-  const key = axis === "row" ? "row" : "col";
-  const rebased: NonNullable<Sheet["notes"]> = [];
-  for (const note of notes) {
-    if (note.addr.sheet !== sheet) {
-      rebased.push(note);
-      continue;
-    }
-
-    const index = remap(note.addr[key]);
-    if (index !== null) rebased.push({ ...note, addr: { ...note.addr, [key]: index } });
-  }
-  return rebased;
-}
-
-/** Hyperlinks rebased with `rebase_hyperlink_axis`, dropping the removed ones. */
-function rebase_hyperlinks(
-  hyperlinks: readonly CellHyperlink[],
-  sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): CellHyperlink[] {
-  return hyperlinks
-    .map((hyperlink) => rebase_hyperlink_axis(hyperlink, sheet, axis, remap))
-    .filter((hyperlink): hyperlink is CellHyperlink => hyperlink !== null);
 }
 
 /**
@@ -353,10 +281,6 @@ export function tableAfterRows(table: WorkbookTable, remap: Remap): WorkbookTabl
   };
 }
 
-function same_size(left: MergeRange, right: MergeRange): boolean {
-  return left.r1 - left.r0 === right.r1 - right.r0 && left.c1 - left.c0 === right.c1 - right.c0;
-}
-
 /** Whether a block of lines holds some of the lines from `start` to `end`, but not all. */
 function meets_part(
   { start, end }: { readonly start: number; readonly end: number },
@@ -364,16 +288,6 @@ function meets_part(
 ): boolean {
   const after = from + count;
   return start < after && from <= end && !(from <= start && end < after);
-}
-
-/** Whether a move takes some lines of the merge along but not all, which Excel refuses. */
-export function movesPartOfMerge(
-  merge: MergeRange,
-  axis: SheetAxis,
-  move: { readonly from: number; readonly count: number },
-): boolean {
-  const [start, end] = axis === "row" ? [merge.r0, merge.r1] : [merge.c0, merge.c1];
-  return meets_part({ start, end }, move);
 }
 
 /**
@@ -403,15 +317,6 @@ export function followLines(workbook: Workbook, edit: LineEdit): void {
 
   if (axis === "row") rebase_row_meta(sheet, remap);
 
-  sheet.merges = sheet.merges
-    ?.map((merge) => {
-      const moved = rebaseMerge(merge, axis, remap);
-      // A line that lands inside a merged cell takes it apart, as in Excel.
-      const is_apart = formulas.kind === "move" && moved && !same_size(moved, merge);
-      return is_apart ? null : moved;
-    })
-    .filter((merge): merge is MergeRange => merge !== null);
-
   sheet.conditionalFormats =
     sheet.conditionalFormats &&
     rebase_conditional_formats(sheet.conditionalFormats, id, axis, remap, formulas);
@@ -420,16 +325,7 @@ export function followLines(workbook: Workbook, edit: LineEdit): void {
     sheet.validationRules &&
     rebase_validation_rules(sheet.validationRules, id, axis, remap, formulas);
 
-  sheet.protectedRanges =
-    sheet.protectedRanges && rebaseRangeItems(sheet.protectedRanges, id, axis, remap);
-
-  sheet.notes = sheet.notes && rebase_notes(sheet.notes, id, axis, remap);
-
   follow_sheet_settings(sheet, edit);
-
-  for (const owner of workbook.sheets) {
-    owner.hyperlinks = owner.hyperlinks && rebase_hyperlinks(owner.hyperlinks, id, axis, remap);
-  }
 
   workbook.namedRanges = workbook.namedRanges?.map((name) => name_after(name, sheet.name, edit));
 }

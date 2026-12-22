@@ -19,12 +19,17 @@ const MAX_BUCKETS = 16;
  */
 export class ProtectionIndex {
   private readonly buckets = new Map<number, number[]>();
-  /** Ranges over more than `MAX_BUCKETS` buckets, by position in the list. */
+  /** Areas over more than `MAX_BUCKETS` buckets, by position in `areas`. */
   private readonly wide: number[] = [];
 
-  constructor(private readonly ranges: readonly ProtectedRange[]) {
-    for (let index = 0; index < ranges.length; index++) {
-      const { start, end } = ranges[index]!.range;
+  private readonly areas: { readonly range: Range; readonly owner: ProtectedRange }[];
+
+  constructor(protected_ranges: readonly ProtectedRange[]) {
+    this.areas = protected_ranges.flatMap((owner) =>
+      owner.ranges.map((range) => ({ range, owner })),
+    );
+    for (let index = 0; index < this.areas.length; index++) {
+      const { start, end } = this.areas[index]!.range;
       const first = Math.floor(Math.min(start.row, end.row) / ROWS_PER_BUCKET);
       const last = Math.floor(Math.max(start.row, end.row) / ROWS_PER_BUCKET);
       if (last - first >= MAX_BUCKETS) {
@@ -45,7 +50,7 @@ export class ProtectionIndex {
     const first = Math.floor(Math.min(range.start.row, range.end.row) / ROWS_PER_BUCKET);
     const last = Math.floor(Math.max(range.start.row, range.end.row) / ROWS_PER_BUCKET);
     if (last - first >= MAX_BUCKETS) {
-      return this.ranges.filter((candidate) => rangesIntersect(range, candidate.range));
+      return this.owners(this.areas.filter((area) => rangesIntersect(range, area.range)));
     }
 
     // Each list holds positions in ascending order; one list needs no merge.
@@ -59,11 +64,14 @@ export class ProtectionIndex {
         ? lists[0]!
         : [...new Set(lists.flat())].sort((left, right) => left - right);
 
-    const found: ProtectedRange[] = [];
-    for (const position of positions) {
-      const candidate = this.ranges[position]!;
-      if (rangesIntersect(range, candidate.range)) found.push(candidate);
-    }
-    return found;
+    const found = positions
+      .map((position) => this.areas[position]!)
+      .filter((area) => rangesIntersect(range, area.range));
+
+    return this.owners(found);
+  }
+
+  private owners(areas: readonly { readonly owner: ProtectedRange }[]): ProtectedRange[] {
+    return [...new Set(areas.map((area) => area.owner))];
   }
 }

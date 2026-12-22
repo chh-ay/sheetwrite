@@ -77,6 +77,9 @@ export interface SheetWriteResult {
  */
 export type SheetChartWriter = (keptParts: ReadonlySet<string>) => SheetCharts | undefined;
 
+/** As many characters as Excel lets a cell hold. */
+const NOTE_LENGTH_MAX = 32_767;
+
 const COMMENTS_REL = `${RELATIONSHIPS_NS}/comments`;
 const VML_REL = `${RELATIONSHIPS_NS}/vmlDrawing`;
 const TABLE_REL = `${RELATIONSHIPS_NS}/table`;
@@ -92,7 +95,15 @@ function comments_xml(sheet: SheetSnapshot, context: XlsxCodecContext): Uint8Arr
     xml.append(
       `<comment ref="${cellA1(note.addr.row, note.addr.col)}" authorId="0"><text><r><t xml:space="preserve">`,
     );
-    xml.appendText(note.text);
+    const { row, col } = note.addr;
+    if (note.text.length > NOTE_LENGTH_MAX) {
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `The note on ${cellA1(row, col)} was cut to the ${NOTE_LENGTH_MAX} characters that Excel allows`,
+        sheet: sheet.name,
+      });
+    }
+    xml.appendText(note.text.slice(0, NOTE_LENGTH_MAX));
     xml.append("</t></r></text></comment>");
   }
   xml.append("</commentList></comments>");
@@ -555,8 +566,11 @@ function append_sheet_relationships(
     vml = comments_vml(sheet, context);
   }
   const hyperlink_elements: string[] = [];
-  for (const hyperlink of sheet.hyperlinks ?? []) {
-    const source = rangeA1(hyperlink.range.start, hyperlink.range.end);
+  const linked_ranges = (sheet.hyperlinks ?? []).flatMap((hyperlink) =>
+    hyperlink.ranges.map((range) => ({ hyperlink, range })),
+  );
+  for (const { hyperlink, range } of linked_ranges) {
+    const source = rangeA1(range.start, range.end);
     const display =
       hyperlink.display === undefined
         ? ""
@@ -570,6 +584,10 @@ function append_sheet_relationships(
         external: true,
       });
       hyperlink_elements.push(`<hyperlink ref="${source}" r:id="${relationship_id}"${display}/>`);
+      continue;
+    }
+    if (hyperlink.target.kind === "broken") {
+      hyperlink_elements.push(`<hyperlink ref="${source}" location="#REF!"${display}/>`);
       continue;
     }
     const internal_target = hyperlink.target;

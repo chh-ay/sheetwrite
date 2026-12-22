@@ -91,7 +91,7 @@ export type FormulaAxisEdit =
   /** `count` rows or columns moved from `from`; `to` is their first index after the move. */
   | { readonly kind: "move"; readonly from: number; readonly count: number; readonly to: number };
 
-/** `edit` as the engine's `formulaAfterEdit` takes it; several may follow each other. */
+/** `edit` as the engine's `formulaAfterEdit` and `objectChangesAfterEdit` take it; several may follow each other. */
 export function lineEditNumbers(axis: "row" | "column", edit: FormulaAxisEdit): number[] {
   const kinds =
     axis === "row" ? { insert: 0, remove: 1, move: 2 } : { insert: 3, remove: 4, move: 5 };

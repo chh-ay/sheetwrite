@@ -88,7 +88,7 @@ function protected_ranges(rows: readonly ColdStartRow[]): ProtectedRange[] {
     if (!isCompletedRow(row)) return;
     ranges.push({
       id: `completed-${index}`,
-      range: { sheet: SHEET, start: { row: index, col: 0 }, end: { row: index, col: last_col } },
+      ranges: [{ sheet: SHEET, start: { row: index, col: 0 }, end: { row: index, col: last_col } }],
       label: "Completed task",
     });
   });

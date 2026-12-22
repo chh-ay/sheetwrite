@@ -15,7 +15,7 @@ grid.setValidationRule({
 });
 grid.setProtectedRange({
   id: "header",
-  range: { sheet: "sheet1", start: { row: 0, col: 0 }, end: { row: 0, col: 9 } },
+  ranges: [{ sheet: "sheet1", start: { row: 0, col: 0 }, end: { row: 0, col: 9 } }],
   label: "Header row",
 });
 grid.setProtectionResolver(() => "deny", "atomic");
@@ -111,6 +111,8 @@ This goes beyond Excel: a dropdown list keeps working after a paste, and the use
 
 A `ProtectedRange` is saved with the workbook and enforced in the browser. Local edits to it are refused by default; your own `ProtectionResolver` can allow them. Atomic mode rejects the whole transaction. Partial mode applies the allowed operations and reports the rest.
 
+Protected ranges, links and notes always follow their cells, also when only a part of the cells moves. That is why a `ProtectedRange` and a `CellHyperlink` have a list of `ranges`: a cut that takes three cells out of the middle leaves one protected range with several areas, not several copies.
+
 ## Many rules at once
 
 Give a sheet its rules with the sheet: `validationRules` and `protectedRanges` on the `Sheet` you pass to `createGrid` load with it. Each `setValidationRule` or `setProtectedRange` call is a transaction of its own, with its own undo step and `change` event. When the rules arrive after the grid exists, put them in one `applyTransaction`:
@@ -118,7 +120,7 @@ Give a sheet its rules with the sheet: `validationRules` and `protectedRanges` o
 ```ts prelude="core" partial="requires an initialized grid with the rows shown above" title="Lock several rows in one transaction"
 const locked = [4, 9, 15].map((row) => ({
   id: `locked-${row}`,
-  range: { sheet: "sheet1", start: { row, col: 0 }, end: { row, col: 9 } },
+  ranges: [{ sheet: "sheet1", start: { row, col: 0 }, end: { row, col: 9 } }],
   label: "Completed",
 }));
 grid.applyTransaction({

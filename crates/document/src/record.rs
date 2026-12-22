@@ -15,6 +15,7 @@ pub(crate) use choice::Choice;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
+pub(crate) use numbers::write_whole_number;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
 pub(crate) use shapes::one_of;
@@ -55,6 +56,39 @@ pub enum RecordError {
         field: String,
         known: Vec<&'static str>,
     },
+    /// The code for an object isn't there yet. The same text can be read
+    /// once it is.
+    NotLoaded,
+}
+
+impl RecordError {
+    /// The stable name of the reason, for programs.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NotJson => "not-json",
+            Self::MissingField(_) => "missing-field",
+            Self::InvalidField(_) | Self::Explained { .. } => "invalid-field",
+            Self::InvalidAddress { .. } => "invalid-address",
+            Self::TooManyEntries { .. } => "too-many-entries",
+            Self::UnknownField { .. } => "unknown-field",
+            Self::NotLoaded => "not-loaded",
+        }
+    }
+
+    /// The path of the field.
+    #[must_use]
+    pub fn field(&self) -> Option<&str> {
+        match self {
+            Self::NotJson | Self::NotLoaded => None,
+            Self::MissingField(field)
+            | Self::InvalidField(field)
+            | Self::InvalidAddress { field, .. }
+            | Self::Explained { field, .. }
+            | Self::TooManyEntries { field, .. }
+            | Self::UnknownField { field, .. } => Some(field),
+        }
+    }
 }
 
 pub trait Record: Sized {
@@ -70,13 +104,28 @@ pub trait Record: Sized {
     }
 }
 
+/// Whether the code of `on_demand_object.rs` is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnDemandCode {
+    Loaded,
+    NotLoaded,
+}
+
 pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
+    from_json_with(text, OnDemandCode::Loaded)
+}
+
+/// [`from_json`] in a browser, where the code for some objects can be missing.
+pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, RecordError> {
     let mut whole = JsonReader::new(text.as_bytes());
     if whole.skip().and_then(|()| whole.end()).is_err() {
         return Err(RecordError::NotJson);
     }
 
-    let fault = Cell::new(None);
+    let fault = Fault {
+        first: Cell::new(None),
+        code,
+    };
     let value = T::read(&mut Input {
         json: JsonReader::new(text.as_bytes()),
         path: Path {
@@ -86,14 +135,17 @@ pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
         fault: &fault,
     });
 
-    fault.into_inner().map_or(Ok(value), Err)
+    fault.first.into_inner().map_or(Ok(value), Err)
+}
+
+/// What all parts of a text share while it is read.
+struct Fault {
+    first: Cell<Option<RecordError>>,
+    code: OnDemandCode,
 }
 
 /// Each entry of a list, or the first fault in it.
 pub(crate) type ReadEntries<T> = Vec<Result<T, RecordError>>;
-
-/// Reads or skips one entry of a list.
-type EntryReader<'r, 'a> = dyn FnMut(&mut Input<'a, '_>) + 'r;
 
 /// The entries of a list, each with its own first fault. The path of a field
 /// starts at its entry.
@@ -121,7 +173,10 @@ pub(crate) fn entries_from_json<T>(
             });
         }
 
-        let fault = Cell::new(None);
+        let fault = Fault {
+            first: Cell::new(None),
+            code: OnDemandCode::Loaded,
+        };
         let value = read(&mut Input {
             json: list.clone(),
             path: Path {
@@ -130,7 +185,7 @@ pub(crate) fn entries_from_json<T>(
             },
             fault: &fault,
         });
-        entries.push(fault.into_inner().map_or(Ok(value), Err));
+        entries.push(fault.first.into_inner().map_or(Ok(value), Err));
 
         if list.skip().is_err() {
             break;
@@ -188,7 +243,7 @@ impl Path<'_> {
 pub struct Input<'a, 'f> {
     json: JsonReader<'a>,
     path: Path<'f>,
-    fault: &'f Cell<Option<RecordError>>,
+    fault: &'f Fault,
 }
 
 impl fmt::Debug for Input<'_, '_> {
@@ -227,9 +282,9 @@ impl<'a> Input<'a, '_> {
     }
 
     pub(crate) fn has_fault(&self) -> bool {
-        let fault = self.fault.take();
+        let fault = self.fault.first.take();
         let has_fault = fault.is_some();
-        self.fault.set(fault);
+        self.fault.first.set(fault);
         has_fault
     }
 
@@ -288,37 +343,25 @@ impl<'a> Input<'a, '_> {
     /// A list of more than `count_max` entries is refused.
     pub(crate) fn list<T: Record>(&mut self, count_max: usize) -> Vec<T> {
         let mut entries = Vec::new();
-        self.each_entry(count_max, &mut |entry| entries.push(T::read(entry)));
+        self.each_entry(count_max, |entry| entries.push(T::read(entry)));
 
         entries
     }
 
-    pub(crate) fn each_entry(&mut self, count_max: usize, read: &mut EntryReader<'_, 'a>) {
+    /// `read` is no `dyn`: the engine's modules are split by direct calls, so a
+    /// reader behind a pointer would put its whole type in the first module.
+    pub(crate) fn each_entry(
+        &mut self,
+        count_max: usize,
+        mut read: impl FnMut(&mut Input<'a, '_>),
+    ) {
         if self.json.enter_array().is_err() {
             self.refuse();
             return;
         }
 
         let mut count = 0;
-        loop {
-            match self.json.next_element() {
-                Ok(true) => {}
-                Ok(false) => break,
-                // The entry before wasn't read to its end, as it had the wrong type.
-                Err(_) => {
-                    self.refuse();
-                    break;
-                }
-            }
-
-            if count == count_max {
-                keep_first(self.fault, || RecordError::TooManyEntries {
-                    field: self.path.to_string(),
-                    count_max,
-                });
-                break;
-            }
-
+        while self.has_entry(count, count_max) {
             let mut entry = Input {
                 json: self.json.clone(),
                 path: Path {
@@ -337,6 +380,28 @@ impl<'a> Input<'a, '_> {
                 self.or_refuse(skipped);
             } else {
                 self.json = entry.json;
+            }
+        }
+    }
+
+    /// Whether another entry follows the `count` before it. Exists once, not
+    /// again for each type of entry.
+    #[inline(never)]
+    fn has_entry(&mut self, count: usize, count_max: usize) -> bool {
+        match self.json.next_element() {
+            Ok(true) if count < count_max => true,
+            Ok(true) => {
+                keep_first(self.fault, || RecordError::TooManyEntries {
+                    field: self.path.to_string(),
+                    count_max,
+                });
+                false
+            }
+            Ok(false) => false,
+            // The entry before wasn't read to its end, as it had the wrong type.
+            Err(_) => {
+                self.refuse();
+                false
             }
         }
     }
@@ -362,16 +427,16 @@ pub(crate) fn write_list<'r, T: Record + 'r>(
     out.push(']');
 }
 
-fn keep_first(fault: &Cell<Option<RecordError>>, error: impl FnOnce() -> RecordError) {
-    let first = fault.take().unwrap_or_else(error);
-    fault.set(Some(first));
+fn keep_first(fault: &Fault, error: impl FnOnce() -> RecordError) {
+    let first = fault.first.take().unwrap_or_else(error);
+    fault.first.set(Some(first));
 }
 
 /// The members of one object, by the names its record knows.
 pub(crate) struct Fields<'a, 'f> {
     values: Vec<(&'static str, JsonReader<'a>)>,
     path: Path<'f>,
-    fault: &'f Cell<Option<RecordError>>,
+    fault: &'f Fault,
 }
 
 impl<'a, 'f> Fields<'a, 'f> {
@@ -448,6 +513,22 @@ impl<'a, 'f> Fields<'a, 'f> {
             path,
             fault: self.fault,
         }
+    }
+
+    pub(crate) fn refuse(&self, name: &'static str) {
+        keep_first(self.fault, || {
+            RecordError::InvalidField(self.path_of(name).to_string())
+        });
+    }
+
+    /// Refuses the text when the code isn't there.
+    pub(crate) fn has_on_demand_code(&self) -> bool {
+        let is_loaded = self.fault.code == OnDemandCode::Loaded;
+        if !is_loaded {
+            keep_first(self.fault, || RecordError::NotLoaded);
+        }
+
+        is_loaded
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {
@@ -568,17 +649,6 @@ impl Record for bool {
 
     fn is_left_out(&self) -> bool {
         !self
-    }
-}
-
-impl Record for u32 {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let number = input.whole_number();
-        input.checked(number, || 0)
-    }
-
-    fn write(&self, out: &mut String) {
-        out.push_str(&self.to_string());
     }
 }
 
