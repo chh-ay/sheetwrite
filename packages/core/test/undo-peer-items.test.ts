@@ -43,6 +43,11 @@ function open_document() {
     notes: () => (sheet().notes ?? []).map(({ addr, text }) => [addr.row, text]),
     merges: () => (sheet().merges ?? []).map(({ r0, r1 }) => [r0, r1]),
     heights: () => [...(sheet().rowHeights ?? [])],
+    hidden: () => [...(sheet().hiddenRows ?? [])],
+    filtered: () => {
+      const { start, end } = sheet().autoFilter!.range;
+      return [start.row, end.row];
+    },
     formula: (row: number) => store.getFormula({ sheet: SHEET, row, col: 0 }),
     total: () => store.getWorkbook().namedRanges?.[0]?.range?.start.row,
     close: () => {
@@ -131,8 +136,13 @@ describe.each(items)("undo of a deleted row with %s", (_name, mine, theirs, read
     expect(read(document)).toEqual(before);
     document.close();
   });
+});
 
-  test("leaves it out after a peer added rows above, and keeps the peer's", () => {
+const left_out = items.filter(([name]) => name !== "a row height");
+
+test.each(left_out)(
+  "undo leaves %s out once a peer moved its row and wrote their own",
+  (_name, mine, theirs, read) => {
     const document = open_document();
     document.commit(mine(5));
     document.commit(remove_rows(5));
@@ -143,7 +153,22 @@ describe.each(items)("undo of a deleted row with %s", (_name, mine, theirs, read
     document.undo();
     expect(read(document)).toEqual(peers);
     document.close();
-  });
+  },
+);
+
+test("undo brings a row height back where its row is by now, and keeps a peer's", () => {
+  const document = open_document();
+  document.commit(height(5, 40));
+  document.commit(remove_rows(5));
+  document.peer(add_rows(0, 2));
+  document.peer(height(5, 60));
+
+  document.undo();
+  expect(document.heights().sort()).toEqual([
+    [5, 60],
+    [7, 40],
+  ]);
+  document.close();
 });
 
 test("undo follows my cell to the row a peer moved it to, and leaves the peer's cell and note", () => {
@@ -201,5 +226,30 @@ test("undo keeps a name that a peer defined again", () => {
 
   document.undo();
   expect(document.total()).toBe(2);
+  document.close();
+});
+
+test("undo shows a row that I hid, also after a peer deleted a row above", () => {
+  const document = open_document();
+  document.commit({ op: "setRowMeta", sheet: SHEET, row: 4, meta: { hidden: true } });
+  document.peer(remove_rows(0));
+  expect(document.hidden()).toEqual([3]);
+
+  document.undo();
+  expect(document.hidden()).toEqual([]);
+  document.redo();
+  expect(document.hidden()).toEqual([3]);
+  document.close();
+});
+
+test("undo of a moved last row gives the filter its range back, with a peer's row in it", () => {
+  const document = open_document();
+  const range = { sheet: SHEET, start: { row: 0, col: 0 }, end: { row: 7, col: 3 } };
+  document.commit({ op: "setSheetMeta", sheet: SHEET, patch: { autoFilter: { range } } });
+  document.commit({ op: "moveRows", sheet: SHEET, from: 7, count: 1, to: 3 });
+  document.peer(add_rows(5, 1));
+
+  document.undo();
+  expect(document.filtered()).toEqual([0, 8]);
   document.close();
 });

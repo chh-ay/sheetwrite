@@ -858,14 +858,6 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves two rows down"
-      ],
       "morePeers": {
         "moves two rows down": {
           "op": "moveRows",
@@ -890,13 +882,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1140,17 +1125,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1188,18 +1162,6 @@
             "id": "rule"
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front",
-        "moves two rows down"
       ],
       "morePeers": {
         "moves two rows down": {
@@ -1314,17 +1276,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1355,17 +1306,6 @@
             "name": "Area"
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1403,17 +1343,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1459,17 +1388,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1497,17 +1415,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1543,17 +1450,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1577,13 +1473,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1607,13 +1496,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1637,8 +1519,7 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": ["inserts a column before", "moves column C to the front"]
+      ]
     },
     {
       "name": "frozen columns removed",
@@ -1661,11 +1542,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B",
-        "moves column C to the front"
       ]
     },
     {
@@ -1687,14 +1563,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1724,14 +1592,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
       ]
     },
     {
