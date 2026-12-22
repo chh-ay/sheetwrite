@@ -278,14 +278,13 @@ export class SelectionModel {
   get activeRect(): SelRect | null {
     const active = this.anchor;
     if (active === null) return null;
-    const region = this.regions.findLast(
-      ({ rect }) =>
-        rect.r0 <= active.row &&
-        active.row <= rect.r1 &&
-        rect.c0 <= active.col &&
-        active.col <= rect.c1,
-    );
-    return region?.rect ?? null;
+    for (let index = this.regions.length - 1; index >= 0; index--) {
+      const rect = this.regions[index]?.rect;
+      if (rect === undefined) continue;
+      if (active.row < rect.r0 || active.row > rect.r1) continue;
+      if (active.col >= rect.c0 && active.col <= rect.c1) return rect;
+    }
+    return null;
   }
 
   forEachRect(cb: (rect: SelRect) => void): void {
