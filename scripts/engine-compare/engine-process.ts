@@ -9,7 +9,7 @@ const WORKER = "scripts/engine-compare/worker.ts";
 const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
 /** Cases one process runs before a new one takes over, which bounds what it can leak. */
 const CASES_PER_PROCESS = 2_000;
-const START_TIMEOUT_MS = 60_000;
+const START_TIMEOUT_MS = 300_000;
 
 type Reply = WorkerReply | { ended: string } | { late: true };
 
@@ -67,7 +67,10 @@ export class EngineProcess {
     });
     this.child = child;
     const reply = await answer;
-    if (!("surface" in reply)) throw new Error(`${this.directory} did not start as an engine`);
+    if (!("surface" in reply)) {
+      const reason = "ended" in reply ? reply.ended : `no answer in ${START_TIMEOUT_MS / 1000} s`;
+      throw new Error(`${this.directory} did not start as an engine: ${reason}`);
+    }
     if (reply.surface.protocol !== PROTOCOL) {
       throw new Error(`${this.directory} has a worker for other cases (${reply.surface.protocol})`);
     }

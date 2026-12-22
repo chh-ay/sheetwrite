@@ -89,6 +89,12 @@ function cause_of(excel: string | null, shown: string | null): Cause {
   return expected ? "value for an error" : "wrong value";
 }
 
+/** Excel doesn't tell a result of one cell from an array of one, so neither side's counts. */
+function spill_of(range: string | undefined): string | undefined {
+  const [first, last = first] = range?.split(":") ?? [];
+  return first === last ? undefined : range;
+}
+
 function score_row(row: RecordedRow, reading: AreaReading): RowScore {
   if (row.refused || reading.refused) {
     if (row.refused === reading.refused) return { outcome: "identical", distance: 0, shown: "" };
@@ -107,17 +113,19 @@ function score_row(row: RecordedRow, reading: AreaReading): RowScore {
       const score = { ...score_cell(excel, shown), shown: "" };
       if (cells.length < CELLS_SHOWN) cells.push(shown ?? "blank");
       if (isWorse(score, worst)) worst = score;
-      if (score.outcome === "different") cause ??= cause_of(excel, shown);
+      const both_show = excel !== null && shown !== null;
+      if (score.outcome === "different" && both_show) cause ??= cause_of(excel, shown);
     }
   }
-  if (row.comparesSpill && reading.spill !== row.spill) {
+  if (row.comparesSpill && spill_of(reading.spill) !== spill_of(row.spill)) {
     worst = { ...worst, outcome: "different" };
     // One error in place of an array is an error, not another shape.
     if (cause === undefined || cause === "wrong value") cause = "shape";
     cells.push(`spills ${reading.spill ?? "nowhere"}`);
   }
   if (worst.outcome === "identical") return worst;
-  return { ...worst, shown: cells.join(" "), ...(cause ? { cause } : {}) };
+  if (worst.outcome === "different") worst.cause = cause ?? "wrong value";
+  return { ...worst, shown: cells.join(" ") };
 }
 
 /** Scores `rows` of one case; after a crash or a hang, the rows that stand alone go on. */
