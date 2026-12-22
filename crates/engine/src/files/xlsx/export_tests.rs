@@ -4,7 +4,10 @@ use std::io::Cursor;
 
 use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
 
-use super::export::{column_styles, ExportWarning, HostSpelling, SheetExport, SheetOptions};
+use super::export::{
+    column_styles, ExportWarning, HostSpelling, ReplacedCell, ReplacedValue, SheetExport,
+    SheetOptions,
+};
 use super::loading_tests::{formula, load, shown};
 use super::test_workbook::write_workbook;
 use crate::sheet_handle::SheetHandle;
@@ -176,4 +179,39 @@ fn formulas_that_excel_refuses_or_that_start_something_are_not_written() {
         "{:?}",
         exported.warnings
     );
+}
+
+/// A pivot table's output reaches past the store's cells, and a link has a format of its own.
+#[test]
+fn replaced_cells_take_the_place_of_the_stores() {
+    let (mut store, sheet) = loaded();
+    let cell = |at, format, value| ReplacedCell { at, format, value };
+    let text = |text: &str| Some(ReplacedValue::Text(text.to_owned()));
+    let options = || SheetOptions {
+        replaced: vec![
+            cell((0, 0), 1, None),
+            cell((0, 2), 2, text("over")),
+            cell((0, 5), 0, text("beside")),
+            cell((1, 1), 0, Some(ReplacedValue::Number(5.0))),
+            cell((2, 0), 1, None),
+            cell((20, 0), 2, Some(ReplacedValue::Blank)),
+        ],
+        ..SheetOptions::default()
+    };
+
+    let whole = export(&mut store, sheet, options(), 1000).file;
+    for slice in [1, 2, 3] {
+        assert_eq!(export(&mut store, sheet, options(), slice).file, whole);
+    }
+
+    let xml = sheet_xml(&whole);
+    for expected in [
+        "<c r=\"A1\" s=\"1\"><v>1.5</v></c><c r=\"B1\" t=\"s\">",
+        "</c><c r=\"C1\" s=\"2\" t=\"s\"><v>1</v></c><c r=\"D1\" t=\"e\">",
+        "</c><c r=\"F1\" t=\"s\"><v>2</v></c></row><row r=\"2\"><c r=\"B2\"><v>5</v></c></row>",
+        "<c r=\"A3\" s=\"1\"><f>A1*2</f>",
+        "<row r=\"21\"><c r=\"A21\" s=\"2\"/></row></sheetData>",
+    ] {
+        assert!(xml.contains(expected), "{expected} in {xml}");
+    }
 }

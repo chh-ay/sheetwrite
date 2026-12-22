@@ -8,10 +8,10 @@ use js_sys::Function;
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
 use sheetwrite_engine::files::xlsx::export::{
-    column_styles, CellFormats, DateSystem, Error, ExportWarning, ExtraPart, HostSpelling,
-    NewRelationship, NewSheet, NewWorkbook, Relationship, RowHeight, RowSettings, SheetExport,
-    SheetOptions, SheetPieces, SheetWriter, Target, Visibility, WorkbookPieces, WorkbookWriter,
-    WrittenCell, WrittenValue,
+    column_styles, written_value, CellFormats, DateSystem, Error, ExportWarning, ExtraPart,
+    HostSpelling, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell,
+    ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter,
+    Target, Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 use wasm_bindgen::prelude::*;
 
@@ -35,10 +35,17 @@ impl Write for Output {
 }
 
 #[derive(Debug)]
+struct OpenSheet {
+    writer: SheetWriter<Output>,
+    /// `None` for a sheet whose cells no store has.
+    export: Option<SheetExport>,
+}
+
+#[derive(Debug)]
 enum Stage {
     Description(NewWorkbook),
-    BetweenSheets(WorkbookWriter<Output>),
-    InSheet(SheetWriter<Output>, Option<SheetExport>),
+    BetweenSheets(Box<WorkbookWriter<Output>>),
+    InSheet(Box<OpenSheet>),
     /// After an error, or at the end.
     Over,
 }
@@ -127,6 +134,40 @@ fn piece(texts: &mut [String], place: usize) -> String {
     texts.get_mut(place).map(std::mem::take).unwrap_or_default()
 }
 
+/// `places` has four numbers for each cell, by row and column: its row, its column, its format in the
+/// file, and its kind: 0 for a number, 1 for TRUE or FALSE, 2 for a text, 3 for an error, 4 for a
+/// blank cell, 5 for what the store has there. `texts` has one for each text and error.
+fn replaced_cells(
+    places: &[u32],
+    numbers: &[f64],
+    texts: &[String],
+) -> Result<Vec<ReplacedCell>, JsValue> {
+    let (listed, _) = places.as_chunks::<4>();
+    let mut left_texts = texts.iter();
+    let mut text = || {
+        let next = left_texts.next();
+        next.ok_or_else(|| misuse("a text for the cell"))
+    };
+    let replaced = |(&[row, column, format, kind], &number): (&[u32; 4], &f64)| {
+        let value = match kind {
+            0 => ReplacedValue::Number(number),
+            1 => ReplacedValue::Bool(number != 0.0),
+            2 => ReplacedValue::Text(text()?.clone()),
+            3 => {
+                let error = CellError::from_shown_text(text()?);
+                ReplacedValue::Error(error.ok_or_else(|| misuse("an error"))?)
+            }
+            _ => ReplacedValue::Blank,
+        };
+        Ok(ReplacedCell {
+            at: (row, column),
+            format,
+            value: (kind != 5).then_some(value),
+        })
+    };
+    listed.iter().zip(numbers).map(replaced).collect()
+}
+
 /// An `.xlsx` file on its way out. First the workbook is described, then each sheet written in
 /// order, with other parts between them. After an error it is of no more use.
 #[wasm_bindgen]
@@ -142,7 +183,7 @@ impl XlsxExport {
     /// `formats` is the whole of `xl/styles.xml`.
     #[wasm_bindgen(constructor)]
     #[must_use]
-    pub fn new(formats: String, is_from_1904: bool, recalculates_on_open: bool) -> Self {
+    pub fn new(formats: String, is_from_1904: bool) -> Self {
         let workbook = NewWorkbook {
             cell_formats: CellFormats::Part(formats),
             date_system: if is_from_1904 {
@@ -150,7 +191,6 @@ impl XlsxExport {
             } else {
                 DateSystem::default()
             },
-            recalculates_on_open,
             ..NewWorkbook::default()
         };
         Self {
@@ -239,14 +279,23 @@ impl XlsxExport {
 
     /// Starts the next sheet with the cells of `sheet` in `store`. `formats` has three numbers for
     /// each pair that `xlsxColumnStyles` gives: the pair and its place in the file's formats.
-    /// `merged` has four numbers for each merged area.
+    /// `merged` has four numbers for each merged area. The other three name cells that the file shows
+    /// in another way than the store, as `cells` has them; kind 5 changes only the format.
     #[wasm_bindgen(js_name = startSheet)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes plain arguments, and a list of texts comes as a `Vec`"
+    )]
     pub fn start_sheet(
         &mut self,
         store: &mut CellStore,
         sheet: u32,
         formats: &[u32],
         merged: &[u32],
+        places: &[u32],
+        numbers: &[f64],
+        texts: Vec<String>,
     ) -> Result<(), JsValue> {
         let (areas, _) = merged.as_chunks::<4>();
         let (pairs, _) = formats.as_chunks::<3>();
@@ -259,6 +308,7 @@ impl XlsxExport {
                 .iter()
                 .map(|area| parse_area(area))
                 .collect::<Result<_, JsError>>()?,
+            replaced: replaced_cells(places, numbers, &texts)?,
         };
         let export = SheetExport::new(&mut store.0, sheet, options);
         self.open_sheet(Some(export))
@@ -279,7 +329,14 @@ impl XlsxExport {
         count: usize,
         spell: Option<Function>,
     ) -> Result<bool, JsValue> {
-        let Stage::InSheet(writer, Some(export)) = &mut self.stage else {
+        let Stage::InSheet(sheet) = &mut self.stage else {
+            return Err(misuse("an open sheet"));
+        };
+        let OpenSheet {
+            writer,
+            export: Some(export),
+        } = &mut **sheet
+        else {
             return Err(misuse("a sheet of a store"));
         };
 
@@ -300,17 +357,15 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = isCurrent)]
     #[must_use]
     pub fn is_current(&self) -> bool {
-        match &self.stage {
-            Stage::InSheet(_, Some(export)) => export.is_current(),
-            Stage::Description(_) | Stage::BetweenSheets(_) | Stage::InSheet(..) | Stage::Over => {
-                true
-            }
-        }
+        let Stage::InSheet(sheet) = &self.stage else {
+            return true;
+        };
+        sheet.export.as_ref().is_none_or(SheetExport::is_current)
     }
 
-    /// Writes cells of a plain sheet, by row and column. `places` has four numbers for each: its
-    /// row, its column, its format in the file, and its kind, as `XlsxValues.places` has them, or 4
-    /// for a blank cell. `texts` has one for each text and error.
+    /// Writes cells of a plain sheet. `places` has four numbers for each, by row and column: its row,
+    /// its column, its format in the file, and its kind: 0 for a number, 1 for TRUE or FALSE, 2 for a
+    /// text, 3 for an error, 4 for a blank cell. `texts` has one for each text and error.
     #[wasm_bindgen(js_name = cells)]
     #[expect(
         clippy::needless_pass_by_value,
@@ -322,32 +377,25 @@ impl XlsxExport {
         numbers: &[f64],
         texts: Vec<String>,
     ) -> Result<(), JsValue> {
-        let Stage::InSheet(writer, None) = &mut self.stage else {
-            return Err(misuse("a plain sheet"));
+        let Stage::InSheet(sheet) = &mut self.stage else {
+            return Err(misuse("an open sheet"));
         };
 
-        let (listed, _) = places.as_chunks::<4>();
-        let mut left_texts = texts.iter();
-        for (&[row, column, style, kind], &number) in listed.iter().zip(numbers) {
-            let at = Row::new(row).zip(Col::new(column));
-            let (row, col) = at.ok_or_else(|| misuse("a cell of a sheet"))?;
-            let mut text = || {
-                let next = left_texts.next();
-                next.ok_or_else(|| misuse("a text for the cell"))
+        for cell in replaced_cells(places, numbers, &texts)? {
+            let (row, column) = cell.at;
+            let known = Row::new(row).zip(Col::new(column));
+            let place = known.ok_or_else(|| misuse("a cell of a sheet"))?;
+            let at = CellPos {
+                row: place.0,
+                col: place.1,
             };
-            let value = match kind {
-                0 => WrittenValue::Number(number),
-                1 => WrittenValue::Bool(number != 0.0),
-                2 => WrittenValue::TypedText(text()?),
-                3 => {
-                    let error = CellError::from_shown_text(text()?);
-                    WrittenValue::Error(error.ok_or_else(|| misuse("an error"))?)
-                }
-                _ => WrittenValue::Blank,
-            };
-            let mut cell = WrittenCell::new(CellPos { row, col }, value);
-            cell.style = style;
-            writer.write_cell(&cell).map_err(failure)?;
+            let value = cell
+                .value
+                .as_ref()
+                .map_or(WrittenValue::Blank, written_value);
+            let mut written = WrittenCell::new(at, value);
+            written.style = cell.format;
+            sheet.writer.write_cell(&written).map_err(failure)?;
         }
 
         Ok(())
@@ -356,16 +404,17 @@ impl XlsxExport {
     /// Ends the open sheet.
     #[wasm_bindgen(js_name = finishSheet)]
     pub fn finish_sheet(&mut self) -> Result<(), JsValue> {
-        let Stage::InSheet(writer, export) = self.take_stage() else {
+        let Stage::InSheet(sheet) = self.take_stage() else {
             return Err(misuse("an open sheet"));
         };
+        let OpenSheet { writer, export } = *sheet;
 
         if let Some(mut finished) = export {
             for warning in finished.take_warnings() {
                 self.warnings.extend(warning_fields(warning));
             }
         }
-        self.stage = Stage::BetweenSheets(writer.finish().map_err(failure)?);
+        self.stage = Stage::BetweenSheets(Box::new(writer.finish().map_err(failure)?));
         Ok(())
     }
 
@@ -375,6 +424,7 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = addPart)]
     #[expect(
         clippy::needless_pass_by_value,
+        clippy::too_many_arguments,
         reason = "a WebAssembly export: a list of texts comes as a `Vec`"
     )]
     pub fn add_part(
@@ -404,7 +454,8 @@ impl XlsxExport {
             relationships: relationships(&relationship_fields)?,
             kept_relationships,
         };
-        self.stage = Stage::BetweenSheets(workbook.add_part(part, bytes).map_err(failure)?);
+        self.stage =
+            Stage::BetweenSheets(Box::new(workbook.add_part(part, bytes).map_err(failure)?));
         Ok(())
     }
 
@@ -435,7 +486,7 @@ impl XlsxExport {
 }
 
 impl XlsxExport {
-    fn take_stage(&mut self) -> Stage {
+    const fn take_stage(&mut self) -> Stage {
         std::mem::replace(&mut self.stage, Stage::Over)
     }
 
@@ -444,9 +495,9 @@ impl XlsxExport {
         self.stage = match self.take_stage() {
             Stage::Description(workbook) => {
                 let output = self.output.clone();
-                Stage::BetweenSheets(workbook.write_to(output).map_err(failure)?)
+                Stage::BetweenSheets(Box::new(workbook.write_to(output).map_err(failure)?))
             }
-            later => later,
+            later @ (Stage::BetweenSheets(_) | Stage::InSheet(_) | Stage::Over) => later,
         };
         Ok(())
     }
@@ -456,7 +507,8 @@ impl XlsxExport {
         let Stage::BetweenSheets(workbook) = self.take_stage() else {
             return Err(misuse("no open sheet"));
         };
-        self.stage = Stage::InSheet(workbook.start_sheet().map_err(failure)?, export);
+        let writer = workbook.start_sheet().map_err(failure)?;
+        self.stage = Stage::InSheet(Box::new(OpenSheet { writer, export }));
         Ok(())
     }
 }
@@ -488,6 +540,6 @@ fn warning_fields(warning: ExportWarning) -> [String; 4] {
 pub fn xlsx_column_styles(store: &CellStore, sheet: u32) -> Vec<u32> {
     column_styles(&store.0, sheet)
         .into_iter()
-        .flat_map(|(column, style)| [column, style])
+        .flat_map(<[u32; 2]>::from)
         .collect()
 }

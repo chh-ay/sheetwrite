@@ -5,7 +5,7 @@ use std::io::Write;
 use std::iter::Peekable;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use sheetwrite_xlsx::{
@@ -58,6 +58,28 @@ pub struct SheetOptions {
     /// The place in the file's list of formats for each of [`column_styles`].
     pub formats: FxHashMap<ColumnStyle, u32>,
     pub merged: Vec<Area>,
+    /// By row and column.
+    pub replaced: Vec<ReplacedCell>,
+}
+
+/// A cell that the file shows in another way than the store does, such as the output of a pivot
+/// table or a link in its own colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReplacedCell {
+    pub at: CellKey,
+    /// Its place in the file's list of formats.
+    pub format: u32,
+    /// `None` keeps what the store has there.
+    pub value: Option<ReplacedValue>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReplacedValue {
+    Blank,
+    Number(f64),
+    Bool(bool),
+    Error(CellError),
+    Text(String),
 }
 
 /// What a formula's file text needs from outside the store: the number of a linked workbook, or the
@@ -83,6 +105,8 @@ pub struct SheetExport {
     sheet: SheetHandle,
     options: SheetOptions,
     next_row: usize,
+    /// How many of the replaced cells are written.
+    replaced_count: usize,
     /// The columns with cells from [`Self::next_row`] on.
     columns: Vec<usize>,
     spelling: FileSpelling,
@@ -107,6 +131,13 @@ struct Place<'a> {
     data: &'a SheetData,
     at: CellKey,
     cell: StyledCell,
+}
+
+/// A formula and where the file has it.
+struct CellFormula<'a> {
+    position: CellPos,
+    style: u32,
+    source: &'a str,
 }
 
 /// A formula of a cell as the file gets it.
@@ -137,6 +168,7 @@ impl SheetExport {
             sheet: handle,
             options,
             next_row: 0,
+            replaced_count: 0,
             columns: (0..column_count).collect(),
             spelling: FileSpelling::new(&table_names),
             always_calculated: on_sheet.map(|cell| (cell[1], cell[2])).collect(),
@@ -180,7 +212,10 @@ impl SheetExport {
             .collect();
         for _ in 0..row_count {
             let next_rows = columns.iter_mut().filter_map(|(_, cells)| cells.peek());
-            let Some(row) = next_rows.map(|&(row, _)| row).min() else {
+            let in_store = next_rows.map(|&(row, _)| row).min();
+            let replaced = self.options.replaced.get(self.replaced_count);
+            let in_list = replaced.map(|cell| usize_from_u32(cell.at.0));
+            let Some(row) = in_store.into_iter().chain(in_list).min() else {
                 self.columns.clear();
                 return Ok(false);
             };
@@ -190,6 +225,7 @@ impl SheetExport {
                 Some(((u32_from_usize(row), u32_from_usize(*column)), cell))
             });
             for (at, cell) in in_row {
+                self.write_replaced(writer, |next| next < at)?;
                 let place = Place {
                     store,
                     data,
@@ -198,12 +234,37 @@ impl SheetExport {
                 };
                 self.write_cell(&place, writer, host)?;
             }
+            self.write_replaced(writer, |next| usize_from_u32(next.0) == row)?;
             self.next_row = row + 1;
         }
 
         columns.retain_mut(|(_, cells)| cells.peek().is_some());
         self.columns = columns.into_iter().map(|(column, _)| column).collect();
-        Ok(!self.columns.is_empty())
+        Ok(!self.columns.is_empty() || self.replaced_count < self.options.replaced.len())
+    }
+
+    /// Writes the next replaced cells, those that the store has nothing for, while `is_due`.
+    fn write_replaced<W: Write>(
+        &mut self,
+        writer: &mut SheetWriter<W>,
+        is_due: impl Fn(CellKey) -> bool,
+    ) -> sheetwrite_xlsx::Result<()> {
+        while let Some(cell) = self.options.replaced.get(self.replaced_count) {
+            if !is_due(cell.at) {
+                break;
+            }
+
+            self.replaced_count += 1;
+            if let Some(position) = position(cell.at) {
+                let value = cell
+                    .value
+                    .as_ref()
+                    .map_or(WrittenValue::Blank, written_value);
+                write_value(writer, (position, cell.format), value)?;
+            }
+        }
+
+        Ok(())
     }
 
     fn write_cell<W: Write>(
@@ -223,13 +284,17 @@ impl SheetExport {
         };
 
         let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
-        let format = self.options.formats.get(&(at.1, cell.style));
-        let style = format.copied().unwrap_or(0);
-        let mut write_value = |value| {
-            let mut written = WrittenCell::new(position, value);
-            written.style = style;
-            writer.write_cell(&written)
-        };
+        let next_replaced = self.options.replaced.get(self.replaced_count);
+        let replaced = next_replaced.filter(|next| next.at == at);
+        let format = self.options.formats.get(&(at.1, cell.style)).copied();
+        let style = replaced.map(|next| next.format).or(format).unwrap_or(0);
+
+        if let Some(next) = replaced {
+            self.replaced_count += 1;
+            if let Some(value) = &next.value {
+                return write_value(writer, (position, style), written_value(value));
+            }
+        }
 
         let source_kind = data.cells.source_kind_at(data.cells.index(row, column));
         let source = if source_kind == KIND_FORMULA {
@@ -238,20 +303,65 @@ impl SheetExport {
             None
         };
         let Some(formula) = source else {
+            // A pivot table without room for its output says so in its first cell. Excel has no
+            // such pivot table, and the cell itself is blank.
+            let is_blocked = source_kind == KIND_EMPTY
+                && error_of(cell) == Some(FormulaError::Spill)
+                && data.spill.owner(at).is_none()
+                && data.spill.attempt(at).is_some();
+            if is_blocked {
+                return write_value(writer, (position, style), WrittenValue::Blank);
+            }
+
             let is_filled = source_kind == KIND_EMPTY && cell.kind != KIND_EMPTY;
-            return write_value(typed_value(store, cell, is_filled));
+            return write_value(
+                writer,
+                (position, style),
+                typed_value(store, cell, is_filled),
+            );
         };
 
+        let written = CellFormula {
+            position,
+            style,
+            source: &formula,
+        };
+        self.write_formula(place, writer, host, &written)
+    }
+
+    fn write_formula<W: Write>(
+        &mut self,
+        place: &Place<'_>,
+        writer: &mut SheetWriter<W>,
+        host: &mut impl HostSpelling,
+        formula: &CellFormula<'_>,
+    ) -> sheetwrite_xlsx::Result<()> {
+        let Place {
+            store,
+            data,
+            at,
+            cell,
+        } = *place;
+        let CellFormula {
+            position,
+            style,
+            source,
+        } = *formula;
+        let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
         let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
         let shown = StyledCell {
             kind,
             payload,
             style: cell.style,
         };
-        let (text, is_dynamic) = match self.spell(store, host, at, &formula) {
+        let (text, is_dynamic) = match self.spell(store, host, at, source) {
             Spelled::Formula { text, is_dynamic } => (text, is_dynamic),
-            Spelled::Value => return write_value(typed_value(store, shown, true)),
-            Spelled::Text(text) => return write_value(WrittenValue::TypedText(&text)),
+            Spelled::Value => {
+                return write_value(writer, (position, style), typed_value(store, shown, true))
+            }
+            Spelled::Text(text) => {
+                return write_value(writer, (position, style), WrittenValue::TypedText(&text))
+            }
         };
 
         let installed = data.spill.installed(at);
@@ -271,7 +381,7 @@ impl SheetExport {
             Some(FormulaError::Spill) => blocked.map(|range| self.obstacle(store, data, range)),
             Some(FormulaError::Calc) => {
                 let cell = [self.sheet.raw(), at.0, at.1];
-                let reason = store.calc_error_sub_type(&cell, &formula);
+                let reason = store.calc_error_sub_type(&cell, source);
                 (reason > 0).then(|| ErrorReason::Calculation(u32::from(reason)))
             }
             _ => None,
@@ -339,6 +449,28 @@ impl SheetExport {
             rows: range.row_end - range.anchor.0 + 1,
             columns: range.col_end - range.anchor.1 + 1,
         }
+    }
+}
+
+/// Writes a cell without a formula.
+fn write_value<W: Write>(
+    writer: &mut SheetWriter<W>,
+    (position, format): (CellPos, u32),
+    value: WrittenValue<'_>,
+) -> sheetwrite_xlsx::Result<()> {
+    let mut written = WrittenCell::new(position, value);
+    written.style = format;
+    writer.write_cell(&written)
+}
+
+#[must_use]
+pub fn written_value(value: &ReplacedValue) -> WrittenValue<'_> {
+    match value {
+        ReplacedValue::Blank => WrittenValue::Blank,
+        ReplacedValue::Number(number) => WrittenValue::Number(*number),
+        ReplacedValue::Bool(is_true) => WrittenValue::Bool(*is_true),
+        ReplacedValue::Error(error) => WrittenValue::Error(*error),
+        ReplacedValue::Text(text) => WrittenValue::TypedText(text),
     }
 }
 
