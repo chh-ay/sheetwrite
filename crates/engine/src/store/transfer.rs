@@ -2,14 +2,14 @@
 
 use super::*;
 #[cfg(any(target_arch = "wasm32", test))]
-use crate::calc::{is_external_sheet, NamedRangeRef, RefFlags, SheetRef};
+use crate::calc::{is_external_sheet, NamedRangeRef};
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::types::{CellRange, ReadSet};
 
-const STORE_TAG: u32 = 0x32524d53;
+const STORE_TAG: u32 = 0x3352_4d53;
 
 fn write_names(out: &mut Writer, names: &FxHashMap<String, SheetHandle>) {
     out.usize(names.len());
@@ -44,23 +44,8 @@ fn read_names(
         .collect()
 }
 
-pub(super) fn write_formula(
-    out: &mut Writer,
-    entry: &FormulaEntry,
-    sheet: SheetHandle,
-    names: &WrittenNames<'_>,
-) {
+pub(super) fn write_formula(out: &mut Writer, entry: &FormulaEntry, names: &WrittenNames<'_>) {
     out.text(&entry.source(names));
-    // A reference formula always has its target cell.
-    let reference = entry.reference_target(sheet);
-    out.bool(reference.is_some());
-
-    if let Some(target) = reference {
-        out.u32(target.sheet.raw());
-        out.u32(target.row);
-        out.u32(target.column);
-    }
-
     out.bool(entry.ast.is_some());
     out.error(entry.source_error());
     out.bool(entry.volatile());
@@ -97,36 +82,12 @@ impl CellStore {
         let source = input.text()?;
         let sheets = self.sheet_names.len();
 
-        let is_reference = input.bool()?;
-        let reference_ast = if is_reference {
-            let target = AbsCellKey {
-                sheet: sheet_handle(input, sheets)?,
-                row: input.u32()?,
-                column: input.u32()?,
-            };
-
-            Some(Ast::AbsCell(
-                SheetRef {
-                    handle: target.sheet,
-                },
-                target.row,
-                target.column,
-                RefFlags::default(),
-            ))
-        } else {
-            None
-        };
-
         let (ast, features) = if input.bool()? {
-            if is_reference {
-                (reference_ast, ParseFeatures::default())
-            } else {
-                #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
-                let (tree, features) = self
-                    .resolve_formula_ast(&source, sheet, row, column)
-                    .map_err(|_| "invalid transferred formula".to_owned())?;
-                (Some(tree), features)
-            }
+            #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
+            let (tree, features) = self
+                .resolve_formula_ast(&source, sheet, row, column)
+                .map_err(|_| "invalid transferred formula".to_owned())?;
+            (Some(tree), features)
         } else {
             (None, ParseFeatures::default())
         };
@@ -167,7 +128,6 @@ impl CellStore {
             )
         });
         entry.set_source_error(source_error);
-        entry.set_reference(is_reference);
         entry.set_volatile(volatile);
         entry.set_has_spill_refs(has_spill_refs);
         entry.set_produces_array(produces_array);
@@ -504,13 +464,13 @@ impl CellStore {
 
     fn write_sheets(&self, out: &mut Writer) {
         out.usize(self.sheets.len());
-        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
+        for data in &self.sheets {
             data.write_transfer(out);
             out.usize(data.formulas.len());
             for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
                 out.u32(row);
                 out.u32(column);
-                write_formula(out, entry, sheet, &self.written_names());
+                write_formula(out, entry, &self.written_names());
             }
         }
     }
@@ -612,48 +572,6 @@ mod tests {
         replacement.recompute_changed();
         assert_eq!(replacement.get_cell(0, 0, 1).num(), 100.0);
         assert_eq!(original.get_cell(0, 0, 1).num(), 42.0);
-    }
-
-    #[test]
-    fn memory_transfers_after_the_sheet_a_cell_reference_targets_is_removed() {
-        use crate::tests::support::shown;
-        use crate::types::KIND_EMPTY;
-
-        let mut original = CellStore::new();
-        let home = original.add_sheet(1, 1);
-        let other = original.add_sheet(1, 1);
-        original.set_number(other, 0, 0, 7.0, 0);
-        // A1 refers to the other sheet's A1, and keeps style 3.
-        let reference = [other, 0, 0];
-        assert_eq!(
-            original.set_block_packed(
-                home,
-                0,
-                0,
-                1,
-                1,
-                &[KIND_EMPTY],
-                &[0.0],
-                b"",
-                &[0],
-                &[3],
-                &[],
-                Vec::new(),
-                &[0],
-                &reference,
-            ),
-            0
-        );
-        original.recompute_changed();
-        assert_eq!(shown(&original, home, 0, 0), "7");
-
-        assert!(original.remove_sheet(other));
-        assert_eq!(shown(&original, home, 0, 0), "");
-        assert_eq!(original.get_cell(home, 0, 0).style(), 3);
-
-        let replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).expect("it transfers");
-        assert_eq!(shown(&replacement, home, 0, 0), "");
     }
 
     #[test]

@@ -7,11 +7,16 @@ import type {
   SnapshotCell,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, sheetNameKey } from "@sheetwrite/core/codec";
+import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
 import type { ParsedSheet } from "./reader-types.js";
-import { emitWarning, validateCodecSnapshot, type XlsxCodecContext } from "./resources.js";
+import {
+  boundedErrorText,
+  emitWarning,
+  validateCodecSnapshot,
+  type XlsxCodecContext,
+} from "./resources.js";
 
 export function uniqueSheetId(name: string, order: number, used: Set<string>): string {
   const stem =
@@ -87,9 +92,12 @@ export function metadataFromSheet(
     if (cell.value.kind === "literal" && typeof cell.value.value === "string")
       json += cell.value.value;
   }
+  let reason = "";
   try {
     const checked = validateCodecSnapshot(JSON.parse(json), context);
     if (checked.ok) return checked.value;
+    const [first] = checked.errors;
+    if (first) reason = `: ${first.path}: ${first.message}`;
   } catch (error) {
     // Malformed or too deeply nested JSON gets the same warning as an invalid
     // snapshot; any other error is a bug and fails the import.
@@ -97,7 +105,7 @@ export function metadataFromSheet(
   }
   emitWarning(context, {
     code: "invalid-metadata",
-    message: "Ignored unreadable or invalid Sheetwrite metadata",
+    message: boundedErrorText(`Ignored unreadable or invalid Sheetwrite metadata${reason}`),
     sheet: sheet.name,
   });
   return null;
@@ -164,15 +172,6 @@ export function restoreSidecarFields(
     for (const existing of sheet.cells[0]?.cells ?? []) {
       const offset = existing.rowOffset * sheet.columns.length + existing.colOffset;
       for (const sidecar of sidecar_cells.get(offset) ?? []) {
-        if (sidecar.value.kind === "ref" && existing.value.kind === "formula") {
-          const reference = sidecar.value;
-          const target = snapshot.sheets.find(
-            (candidate) => candidate.id === reference.target.sheet,
-          );
-          if (!target) continue;
-          const expected = `='${target.name.replaceAll("'", "''")}'!${cellA1(reference.target.row, reference.target.col)}`;
-          if (existing.value.src === expected) existing.value = structuredClone(reference);
-        }
         const sidecar_border = sidecar.style?.border;
         const has_exact_width = Object.values(sidecar_border ?? {}).some(
           (border) => border.width !== undefined && border.width !== 1 && border.width !== 2,

@@ -418,9 +418,9 @@ function blocked_spills(
 }
 
 /**
- * Each worksheet's formula and reference values, which Excel files cache in
- * the formula cells, with why a formula shows `#SPILL!` or `#CALC!`, which
- * they keep beside the error, and which formulas Excel calculates always.
+ * Each worksheet's formula values, which Excel files cache in the formula
+ * cells, with why a formula shows `#SPILL!` or `#CALC!`, which they keep
+ * beside the error, and which formulas Excel calculates always.
  */
 function sheet_formula_values(
   engine: StoreDataEngine,
@@ -430,14 +430,14 @@ function sheet_formula_values(
   const worksheets = sheets.filter((sheet) => !isDashboard(sheet));
   const always = engine.alwaysCalculatedCells(worksheets.map((sheet) => sheet.id));
   for (const sheet of worksheets) {
-    const cells: { row: number; col: number; formula: string | undefined }[] = [];
+    const cells: { row: number; col: number; formula: string }[] = [];
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
-        if (cell.value.kind !== "formula" && cell.value.kind !== "ref") continue;
+        if (cell.value.kind !== "formula") continue;
         cells.push({
           row: block.startRow + cell.rowOffset,
           col: block.startCol + cell.colOffset,
-          formula: cell.value.kind === "formula" ? cell.value.src : undefined,
+          formula: cell.value.src,
         });
       }
     }

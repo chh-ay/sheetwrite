@@ -164,23 +164,21 @@ describe("replaceAll", () => {
       set(A(1, 0), "match", { bold: true }),
       set(A(8, 2), "match", { italic: true }),
       { op: "set", addr: A(4, 1), value: { kind: "formula", src: "=10+2" } },
-      { op: "set", addr: A(9, 0), value: { kind: "ref", target: A(4, 1) } },
-      // A reference cell whose value matches stays linked, and is not counted.
-      { op: "set", addr: A(2, 2), value: { kind: "ref", target: A(1, 0) } },
+      // A formula whose value matches stays a formula, and is not counted.
+      { op: "set", addr: A(2, 2), value: { kind: "formula", src: "=A2" } },
     ]);
     grid.search("match");
 
     expect(grid.replaceAll("changed").replaced).toBe(2);
     expect(store.getCell(A(1, 0))).toMatchObject({ resolved: "changed", style: { bold: true } });
     expect(store.getCell(A(8, 2))).toMatchObject({ resolved: "changed", style: { italic: true } });
-    expect(store.getRefTarget(A(2, 2))).toEqual(A(1, 0));
+    expect(store.getFormula(A(2, 2))).toBe("=A2");
     expect(store.getCell(A(2, 2)).resolved).toBe("changed");
     grid.actions.undo();
     expect(store.getCell(A(8, 2)).resolved).toBe("match");
     expect(store.getFormula(A(4, 1))).toBe("=10+2");
     grid.actions.redo();
     expect(store.getCell(A(8, 2)).resolved).toBe("changed");
-    expect(store.getRefTarget(A(9, 0))).toEqual(A(4, 1));
   });
 });
 

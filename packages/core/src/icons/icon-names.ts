@@ -246,6 +246,7 @@ export const ICON_NAMES = [
   "selectPivotEntire",
   "sheetRightToLeft",
   "split",
+  "enterFormula",
 ] as const;
 
 /** The name of one glyph on the command icon sheet; the key of `IconOverrides`. */
