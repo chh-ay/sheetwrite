@@ -976,6 +976,52 @@ function assert_whole(rect: Rect, objects: ReadonlyArray<{ rect: Rect; label: st
  * sheet. Sheet dimensions, rules, tables, charts, pivots and workbook names
  * stay current.
  */
+/**
+ * The links that change when `rect` gets back the links of a version. Outside of
+ * it each link keeps the cells it has now. No area crosses the edge of `rect`.
+ */
+function links_in_range(
+  rect: Rect,
+  current: readonly CellHyperlink[],
+  historical: readonly CellHyperlink[],
+): { removed: string[]; set: CellHyperlink[] } {
+  const is_inside = (area: Range) => contains(rect, range_rect(area));
+  const restored = new Map(
+    historical
+      .map((link) => ({ ...link, ranges: link.ranges.filter(is_inside) }))
+      .filter(({ ranges }) => ranges.length > 0)
+      .map((link) => [link.id, link]),
+  );
+  const taken = new Set([...current, ...historical].map(({ id }) => id));
+  const removed: string[] = [];
+  const set: CellHyperlink[] = [];
+
+  for (const link of current) {
+    const back = restored.get(link.id);
+    const outside = link.ranges.filter((area) => !is_inside(area));
+    if (!back && outside.length === link.ranges.length) continue;
+
+    if (outside.length === 0) {
+      removed.push(link.id);
+      continue;
+    }
+
+    const is_same_link = back && same({ ...link, ranges: [] }, { ...back, ranges: [] });
+    set.push({ ...link, ranges: is_same_link ? [...outside, ...back.ranges] : outside });
+    if (!back) continue;
+
+    // Two different links can't share an id.
+    restored.delete(link.id);
+    if (is_same_link) continue;
+
+    let number = 2;
+    while (taken.has(`${link.id}-${number}`)) number += 1;
+    set.push({ ...back, id: `${link.id}-${number}` });
+  }
+
+  return { removed, set: [...set, ...restored.values()] };
+}
+
 function plan_range(
   current: Workbook,
   historical: WorkbookSnapshot,
@@ -1037,10 +1083,9 @@ function plan_range(
     }
   }
 
-  for (const { rect: area, hyperlink } of current_links) {
-    if (contains(rect, area)) {
-      plan.removals.push({ op: "removeHyperlink", sheet: id, id: hyperlink.id });
-    }
+  const links_after = links_in_range(rect, live.hyperlinks ?? [], target.hyperlinks ?? []);
+  for (const link_id of links_after.removed) {
+    plan.removals.push({ op: "removeHyperlink", sheet: id, id: link_id });
   }
 
   const notes = note_operations(id, live.notes ?? [], target.notes ?? [], rect);
@@ -1054,10 +1099,8 @@ function plan_range(
     }
   }
 
-  for (const { rect: area, hyperlink } of historical_links) {
-    if (contains(rect, area)) {
-      plan.additions.push({ op: "setHyperlink", sheet: id, hyperlink });
-    }
+  for (const hyperlink of links_after.set) {
+    plan.additions.push({ op: "setHyperlink", sheet: id, hyperlink });
   }
 
   return plan;

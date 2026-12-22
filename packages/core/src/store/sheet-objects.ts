@@ -216,8 +216,11 @@ export class SheetObjects {
       const sheet_id = sheet.id;
       this.frozenLinesChanged(sheet);
 
-      if (sheet.notes?.length && !this.open_notes(sheet, sheet.notes)) return false;
-      if (sheet.merges?.length && !this.open_merges(sheet, sheet.merges)) return false;
+      // A file can have them, and they show nothing.
+      const notes = sheet.notes?.filter(({ text }) => text.length > 0);
+      const merges = sheet.merges?.filter(({ r0, c0, r1, c1 }) => r0 !== r1 || c0 !== c1);
+      if (notes && !this.open_notes(sheet, notes)) return false;
+      if (merges && !this.open_merges(sheet, merges)) return false;
 
       if (sheet.hyperlinks?.length) {
         const links = sheet.hyperlinks.map(linkObject).sort(by_id);

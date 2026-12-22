@@ -172,6 +172,32 @@ describe("snapshot persistence boundary", () => {
     restored.dispose();
   });
 
+  it("opens a file with a merge of one cell and an empty note, and leaves them out", () => {
+    const store = new SheetwriteStore({
+      activeSheet: "s",
+      sheets: [
+        {
+          id: "s",
+          name: "Data",
+          rowCount: 4,
+          columns: [{ key: "a", header: "A", width: 80, type: "general" }],
+          merges: [
+            { r0: 0, c0: 0, r1: 0, c1: 0 },
+            { r0: 1, c0: 0, r1: 2, c1: 0 },
+          ],
+          notes: [
+            { addr: { sheet: "s", row: 0, col: 0 }, text: "" },
+            { addr: { sheet: "s", row: 1, col: 0 }, text: "kept" },
+          ],
+        },
+      ],
+    });
+
+    const [sheet] = store.getWorkbook().sheets;
+    expect(sheet!.merges).toEqual([{ r0: 1, c0: 0, r1: 2, c1: 0 }]);
+    expect(sheet!.notes!.map(({ text }) => text)).toEqual(["kept"]);
+  });
+
   it("mounts without a user change or undo entry and rejects invalid input cleanly", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);

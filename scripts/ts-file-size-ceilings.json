@@ -21,8 +21,8 @@
   "raises": [
     {
       "file": "packages/core/src/document-protocol.ts",
-      "lines": 4192,
-      "reason": "The check that a saved link or protected range has a list of 1 to 1,024 ranges"
+      "lines": 4218,
+      "reason": "The checks of range lists, and of the names, ids and texts that the engine refuses"
     }
   ]
 }

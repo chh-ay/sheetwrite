@@ -82,6 +82,13 @@ import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-quer
 import { MAX_SLICERS_PER_SHEET, sanitizeSlicer, slicerAdmitted } from "./slicers.js";
 import { DYNAMIC_DATE_FILTERS, validFilterCondition } from "./store/autofilter.js";
 import { MAX_VALIDATION_RULES, normalizeMerge, rangeInSheet } from "./store/ranges.js";
+import {
+  idFault,
+  noteFault,
+  sheetNameFault,
+  shortTextFault,
+  type TextFault,
+} from "./text-limits.js";
 import { preparedRestore } from "./transaction-preparation.js";
 import type { CellFormat } from "./types/cell.js";
 import type { MergeRange, Range } from "./types/coordinates.js";
@@ -1961,6 +1968,19 @@ function validate_filter_tuple(
   validate_filter_shape(entry[1], `${path}[1]`, errors);
 }
 
+/** Names the field of a text that the engine would refuse. Its type is checked elsewhere. */
+function checkText(
+  record: PlainRecord,
+  field: string,
+  path: string,
+  errors: DocumentValidationError[],
+  fault: TextFault,
+): void {
+  const text = ownValue(record, field);
+  const message = typeof text === "string" ? fault(text) : null;
+  if (message) invalid(errors, `${path}.${field}`, message, "resource-limit");
+}
+
 function validate_note_shape(
   entry: unknown,
   path: string,
@@ -1970,6 +1990,7 @@ function validate_note_shape(
   if (!note) return;
   validate_address(ownValue(note, "addr"), `${path}.addr`, errors);
   checkFields(note, path, errors, NOTE_FIELDS);
+  checkText(note, "text", path, errors, noteFault);
 }
 
 /**
@@ -1986,6 +2007,8 @@ function validate_sheet_shape(
   const sheet = recordAt(value, path, errors);
   if (!sheet) return;
   checkFields(sheet, path, errors, SHEET_FIELDS);
+  checkText(sheet, "id", path, errors, idFault);
+  checkText(sheet, "name", path, errors, sheetNameFault);
   const visibility = ownValue(sheet, "visibility");
   if (visibility !== undefined && !sheet_visibility(visibility)) {
     invalid(errors, `${path}.visibility`, "Sheet visibility is invalid");
@@ -2330,6 +2353,9 @@ function validate_protected_range_shape(
   checkField(protected_range, path, errors, "id", "id");
   validate_ranges_shape(ownValue(protected_range, "ranges"), `${path}.ranges`, errors);
   checkFields(protected_range, path, errors, PROTECTED_RANGE_FIELDS);
+  checkText(protected_range, "id", path, errors, idFault);
+  checkText(protected_range, "label", path, errors, shortTextFault);
+  checkText(protected_range, "permissionKey", path, errors, shortTextFault);
 }
 
 function validate_calculation_shape(

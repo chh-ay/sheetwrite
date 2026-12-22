@@ -766,7 +766,10 @@ export class StoreDataEngine {
         if (!this.wasm.setSheetName(handle, sheet.id, sheet.name)) {
           throw store_failure(
             "invalid-snapshot",
-            errorMessage("store-sheet-name-invalid", `invalid sheet name: ${sheet.name}`),
+            errorMessage(
+              "store-sheet-name-invalid",
+              `invalid sheet name or ID: ${sheet.name} (${sheet.id})`,
+            ),
             {
               sheet: sheet.id,
             },

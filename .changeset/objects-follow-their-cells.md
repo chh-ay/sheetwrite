@@ -13,5 +13,6 @@ Notes, links, merged cells and protected ranges always follow their cells, and u
 - A link to cells that are deleted stays, with `target: { kind: "broken" }`. It used to disappear.
 - Lists of links and protected ranges are in the order of their IDs.
 - Workbooks and version history saved with `range` are refused.
+- A sheet needs a name that Excel takes, also in a workbook that your app builds itself: "Plan/Actual" is refused now. The same goes for ids, labels and permissions of more than 255 characters or with a line break, and for notes of more than 32,767 characters. The error of a snapshot names the field.
 
 A merge that loses all its cells but one goes away, as in Excel.
