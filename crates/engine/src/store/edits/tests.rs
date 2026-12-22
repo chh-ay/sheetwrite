@@ -9,7 +9,7 @@ use sheetwrite_document::{
 };
 
 use super::workbook_view::WorkbookView;
-use crate::store::pivot_tests::{fixture, install, SUM};
+use crate::store::pivot_tests::{fixture, PivotPayload, SUM};
 use crate::store::CellStore;
 use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
 
@@ -283,7 +283,7 @@ fn shown_after_write(mut store: CellStore, formula: &str, value: &CellInput<'_>)
 /// Rules written for B2 and asked in B4, and whether a sheet with a data source
 /// can tell. `Own` is that cell, `Whole` a range over it, and `Beside` lies in
 /// another column.
-const RULES_FOR_B2: [(&str, bool); 23] = [
+const RULES_FOR_B2: [(&str, bool); 24] = [
     ("=B2>A2", true),
     ("=LEN(B2)", true),
     ("=B2", true),
@@ -303,6 +303,7 @@ const RULES_FOR_B2: [(&str, bool); 23] = [
     ("=SUBTOTAL(9,B2)>5", false),
     ("=ISREF(B2)", false),
     ("=SUM(B2,A2)", false),
+    ("=XOR(B2,FALSE)", false),
     ("=Own>5", false),
     ("=INDIRECT(\"B4\")>5", false),
     ("=COUNTIF(Whole,B2)=1", false),
@@ -458,11 +459,58 @@ fn a_list_follows_the_cell_and_compares_texts() {
 }
 
 #[test]
+fn a_list_with_a_relative_column_differs_by_column() {
+    let mut store = store();
+    store.set_string(0, 1, 5, "Yes", 0);
+    store.set_string(0, 0, 6, "Choices", 0);
+    let document = document(&[]);
+    let permissions = Permissions::new(Vec::new()).unwrap();
+    let view = WorkbookView::new(&mut store, &document, &permissions, 0);
+
+    let sheet_id = SheetId::new("s1").unwrap();
+    let source = Formula::new("=F$1:F$3").unwrap();
+    let tried = [
+        (0, 0, "yes"),
+        (1, 0, "choices"),
+        (0, 1, "yes"),
+        (1, 1, "choices"),
+    ]
+    .map(|(row, column, text)| TriedCell {
+        at: CellPos {
+            row: Row::new(row).unwrap(),
+            col: Col::new(column).unwrap(),
+        },
+        value: CellInput::Text(text.into()),
+    });
+    assert_eq!(
+        view.list_answers(&sheet_id, &source, CellPos::A1, &tried),
+        [
+            RuleAnswer::Passes,
+            RuleAnswer::Fails,
+            RuleAnswer::Fails,
+            RuleAnswer::Passes
+        ]
+    );
+}
+
+#[test]
 fn nothing_is_written_into_a_pivot() {
     let (mut store, source, output) = fixture(12);
     store.set_sheet_name(source, "s1", "Data");
     store.set_sheet_name(output, "s2", "Report");
-    install(&mut store, source, output, 12, &[SUM]);
+    let pivot = PivotPayload {
+        source,
+        last_row: 12,
+        last_col: 2,
+        rows: &[0],
+        columns: &[1],
+        value_field: 2,
+        aggregations: &[SUM],
+        ..PivotPayload::default()
+    };
+    assert!(store.set_pivots(output, &pivot.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+
     let status = store.pivot_status(output);
     let [row, column, rows, columns] = [status[1], status[2], status[3], status[4]];
     assert!(rows > 2 && columns > 2);

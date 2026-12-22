@@ -115,13 +115,7 @@ pub(super) fn fixture(rows: usize) -> (CellStore, u32, u32) {
 }
 
 /// Installs the fixture pivot at A1 of `output` and requires its output.
-pub(super) fn install(
-    store: &mut CellStore,
-    source: u32,
-    output: u32,
-    rows: usize,
-    aggregations: &[u32],
-) {
+fn install(store: &mut CellStore, source: u32, output: u32, rows: usize, aggregations: &[u32]) {
     let payload = fixture_pivot(source, rows, aggregations).numbers();
     assert!(
         store.set_pivots(output, &payload, vec!["pivot".into()]),

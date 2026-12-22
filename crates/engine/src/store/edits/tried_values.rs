@@ -106,27 +106,35 @@ impl CellStore {
         written_at: (u32, u32),
         cells: &[TriedCell<'_>],
     ) -> Vec<RuleAnswer> {
-        let is_same_for_all = translate_formula(source.as_str(), 1, 1) == source.as_str()
-            && self.names_same_cells_everywhere(source, sheet);
-        if is_same_for_all {
-            let list = self.list_named_by(sheet, source.as_str(), written_at);
-            return cells
-                .iter()
-                .map(|tried| list.answer(&tried.value))
-                .collect();
-        }
+        // A list can be long, so it is read again only where it can be another one.
+        let is_fixed = self.names_same_cells_everywhere(source, sheet);
+        let is_same_after = |rows, columns| {
+            is_fixed && translate_formula(source.as_str(), rows, columns) == source.as_str()
+        };
+        let (is_same_down, is_same_across) = (is_same_after(1, 0), is_same_after(0, 1));
+        let mut last_read: Option<(ListPlace, List)> = None;
 
         cells
             .iter()
             .map(|tried| {
                 let at = (tried.at.row.index(), tried.at.col.index());
-                let distance = |from: u32, to: u32| to.wrapping_sub(from).cast_signed();
-                let seen = translate_formula(
-                    source.as_str(),
-                    distance(written_at.0, at.0),
-                    distance(written_at.1, at.1),
+                let differs_by = (
+                    (!is_same_down).then_some(at.0),
+                    (!is_same_across).then_some(at.1),
                 );
-                self.list_named_by(sheet, &seen, at).answer(&tried.value)
+                let (_, list) = match last_read.take() {
+                    Some(read) if read.0 == differs_by => last_read.insert(read),
+                    _ => {
+                        let distance = |from: u32, to: u32| to.wrapping_sub(from).cast_signed();
+                        let seen = translate_formula(
+                            source.as_str(),
+                            distance(written_at.0, at.0),
+                            distance(written_at.1, at.1),
+                        );
+                        last_read.insert((differs_by, self.list_named_by(sheet, &seen, at)))
+                    }
+                };
+                list.answer(&tried.value)
             })
             .collect()
     }
@@ -197,6 +205,9 @@ impl CellStore {
         List::Entries(entries)
     }
 }
+
+/// The row and the column of a cell, where they decide which list it has.
+type ListPlace = (Option<u32>, Option<u32>);
 
 /// The entries of a list as Excel compares them: as texts, without regard to
 /// case.
@@ -305,6 +316,7 @@ impl OwnCell<'_> {
             {
                 let called = *function;
                 let mut place = 0;
+
                 node.fold_children_mut(&mut |child| {
                     let argument = argument_takes_value(called, place);
                     place += 1;
