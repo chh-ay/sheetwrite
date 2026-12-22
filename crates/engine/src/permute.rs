@@ -9,8 +9,6 @@
 
 use rustc_hash::FxHashMap;
 
-use wasm_bindgen::prelude::*;
-
 use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -44,18 +42,10 @@ struct PermutedBlock {
     columns: usize,
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Move the rows of a rectangle: target row offset `i` gets the cells of
-    /// source row offset `order[i]`, for the `columns` columns from `start_col`.
-    /// `order` must be a permutation of `0..order.len()`. Status: `0`
-    /// success, `1` invalid shape, bounds or order, `3` resource limit (dirty
-    /// capacity, or a cell write that failed), `4` a spill range that the
-    /// rectangle moves only in part.
-    #[wasm_bindgen(js_name = permuteRows)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn permute_rows(
         &mut self,
@@ -97,33 +87,19 @@ impl CellStore {
         }
     }
 
-    /// Move `count` whole rows from row `from`, so that the first of them is
-    /// row `to` after the move, as Excel's Cut and Insert Cut Cells moves
-    /// rows. Each cell keeps its value, style and formula, and every
-    /// reference in the workbook follows the cells it names. Status: `0`
-    /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
-    /// cell write that failed).
-    #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         self.move_block(handle, false, (from, count, to))
     }
 
-    /// Column counterpart of [`CellStore::move_rows`].
-    #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         self.move_block(handle, true, (from, count, to))
     }
 
-    /// The formulas, at their cells before the move, and the names that a move
-    /// back does not restore: a range that loses a moved row or column at its
-    /// edge does not get it back. Undo restores them from a capture. Pass
-    /// `columns` for a column move.
-    #[wasm_bindgen(js_name = moveLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn move_losses(
         &self,
@@ -149,15 +125,9 @@ impl CellStore {
         })
     }
 
-    /// Offsets, row-major in the rectangle before the move, of the formula
-    /// cells whose adjusted text the inverse order cannot restore: a
-    /// reference that leaves the sheet becomes `#REF!`. Undo restores these
-    /// cells from a capture, so their order does not matter. An invalid
-    /// shape or order gives no offsets.
-    #[wasm_bindgen(js_name = permuteRowsLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn permute_rows_losses(
         &self,
@@ -207,19 +177,10 @@ impl CellStore {
         sort_formula(&moved, -row_delta) != text
     }
 
-    /// Where each row of `order` goes: entry `i` is the new row offset of
-    /// source row offset `i`, which is also the order that moves every row
-    /// back. Empty when `order` is not a permutation of `0..order.len()`.
-    #[wasm_bindgen(js_name = rowOrderTargets)]
     pub fn row_order_targets(&self, order: &[u32]) -> Vec<u32> {
         order_targets(order).unwrap_or_default()
     }
 
-    /// Excel's current region around a cell, as `[top, left, bottom, right]`:
-    /// the smallest rectangle that holds the cell and is bounded by empty rows
-    /// and columns (cells that touch it at a corner count). The quick sort
-    /// sorts this region. Empty for a cell outside the sheet.
-    #[wasm_bindgen(js_name = currentRegion)]
     pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {

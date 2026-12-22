@@ -6,7 +6,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::ptr::null_mut;
 
-use sheetwrite_wasm::CellStore;
+use sheetwrite_engine::{CellStore, ChosenClock, SYSTEM_CLOCK};
 
 /// Below the 131,068 bytes that the four-byte tokens of a 32,767-character
 /// pattern need, above every other allocation the test makes.
@@ -43,8 +43,9 @@ static ALLOCATOR: CappedAllocator = CappedAllocator;
 
 #[test]
 fn unallocatable_wildcard_patterns_give_num_errors() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 1);
+    let clock = ChosenClock::choose(&SYSTEM_CLOCK).expect("the test chooses one clock");
+    let mut store = CellStore::for_host(clock, 0);
+    let sheet = store.new_sheet(4, 1).expect("the sheet is small");
     store.set_string(sheet, 0, 0, &"a".repeat(TEXT_CHARS), 0);
     store.set_string(sheet, 0, 1, "b", 0);
     store.set_formula(sheet, 0, 2, "=XMATCH(\"*\"&A1,B1,2)", 0);

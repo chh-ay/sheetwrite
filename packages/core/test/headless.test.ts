@@ -207,4 +207,10 @@ describe("grid.dataEdge (Ctrl+Arrow jump target for headless keymaps)", () => {
 
     grid.destroy();
   });
+
+  it.each([0, Number.NaN, 0.5])("ends at the cell's column for the direction %p", (none) => {
+    const grid = new GridImpl(mountHost(), { workbook: makeWorkbook(6) });
+    expect(grid.dataEdge(3, 1, none, none)).toBe(1);
+    grid.destroy();
+  });
 });

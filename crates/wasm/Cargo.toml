@@ -1,0 +1,34 @@
+[package]
+name = "sheetwrite-wasm"
+version = "0.8.1"
+edition = "2021"
+license = "MIT"
+description = "The JavaScript exports of the Sheetwrite engine."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "sheetwrite_wasm"
+
+[dependencies]
+sheetwrite-base = { path = "../base" }
+sheetwrite-engine = { path = "../engine" }
+js-sys = "=0.3.107"
+wasm-bindgen = "0.2"
+
+# wasm-opt inlines every function that has one caller, after LLVM and its
+# `#[inline(never)]` are done. The evaluator's `*_family` handlers must stay
+# out of line so `CellStore::eval_ast` stays far below 100,000 bytes, the size
+# above which JavaScriptCore never compiles a function with its optimizing
+# tier (see `eval_func_family` in src/eval/mod.rs). `--no-inline` must come before
+# `-O3`: wasm-opt runs passes in order. It takes one pattern, matched against
+# the demangled names wasm-bindgen writes.
+# `--converge` repeats the passes until the module stops shrinking: on the
+# engine after 0.6.1 it took 1,646 Brotli bytes off.
+[package.metadata.wasm-pack.profile.release]
+# Keep names for the function-size guard in wasm-factory; it removes the name
+# section before the engine is packaged.
+wasm-opt = ["--no-inline=*_family", "-O3", "--converge", "-g"]
+
+[lints]
+workspace = true
