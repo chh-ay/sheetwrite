@@ -242,3 +242,80 @@ fn filterxml_reads_an_operator_chain_of_any_length() {
 fn usdollar_passes_an_error_cell_on() {
     assert_results_with(&[("A1", "=1/0")], &[], &[("=USDOLLAR(A1)", "#DIV/0!")]);
 }
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn xlookup_returns_the_whole_row_or_column() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "4"),
+        ("B1", "7"),
+        ("C1", "'a"),
+        ("A2", "6"),
+        ("B2", "9"),
+        ("C2", "'b"),
+        ("A3", "4"),
+        ("B3", "11"),
+        ("C3", "'c"),
+        ("A4", "8"),
+        ("B4", "13"),
+        ("C4", "'d"),
+        ("A5", "5"),
+        ("B5", "10"),
+        ("C5", "'e"),
+        ("A6", "7"),
+        ("B6", "12"),
+        ("C6", "'f"),
+        ("A8", "1"),
+        ("B8", "2"),
+        ("C8", "3"),
+        ("A9", "10"),
+        ("B9", "20"),
+        ("C9", "30"),
+        ("A10", "11"),
+        ("B10", "21"),
+        ("C10", "31"),
+    ];
+    assert_spills_with(
+        CELLS,
+        &[],
+        &[
+            ("=XLOOKUP(6,A1:A6,B1:C6)", 3, &["9", "b", ""]),
+            ("=XLOOKUP(2,A8:C8,A9:C10)", 2, &["20", "", "21", ""]),
+            ("=XLOOKUP(99,A1:A6,B1:C6,A9:C9)", 3, &["10", "20", "30"]),
+            ("=XLOOKUP({6;8},A1:A6,B1:C6)", 2, &["9", "", "13", ""]),
+            ("=XLOOKUP(6,A2,B2:C2)", 3, &["9", "b", ""]),
+            ("=XLOOKUP(6,{4,6,8},{1,2,3;4,5,6})", 2, &["2", "", "5", ""]),
+            (
+                "=XLOOKUP(6,A1:A6,B1:C6):XLOOKUP(8,A1:A6,B1:C6)",
+                3,
+                &["9", "b", "", "11", "c", "", "13", "d", ""],
+            ),
+            (
+                "=SORT(XLOOKUP(6,A1:A6,B1:C6),1,-1,TRUE)",
+                3,
+                &["b", "9", ""],
+            ),
+            (
+                "=MAP({6;8},LAMBDA(k,INDEX(XLOOKUP(k,A1:A6,B1:C6),2)))",
+                2,
+                &["b", "", "d", ""],
+            ),
+        ],
+    );
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=INDEX(XLOOKUP(6,A1:A6,B1:C6),2)", "b"),
+            ("=SUM(XLOOKUP(6,A1:A6,B1:C6):XLOOKUP(8,A1:A6,B1:C6))", "33"),
+            ("=COLUMNS(XLOOKUP(6,A1:A6,B1:C6))", "2"),
+            ("=XLOOKUP(99,A1:A6,B1:C6)", "#N/A"),
+            ("=XLOOKUP(99,A1:A6,B1:C6,\"none\")", "none"),
+            ("=XLOOKUP(99,A1:A6,B1:C5,\"none\")", "#VALUE!"),
+            ("=XLOOKUP(6,A1:A6,A9:C10)", "#VALUE!"),
+            ("=XLOOKUP(2,A8:C8,B1:C3)", "#VALUE!"),
+            ("=XLOOKUP({6},A1:A6,B1:C6)", "9"),
+            ("=XLOOKUP(6,A2,B1:C6)", "#VALUE!"),
+        ],
+    );
+}

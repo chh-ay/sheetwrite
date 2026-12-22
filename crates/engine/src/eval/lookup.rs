@@ -17,6 +17,7 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
+use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
 use super::value::{compare_text_case_insensitive, number_from_value};
@@ -66,12 +67,55 @@ pub(super) enum ListPart {
 }
 
 /// Where XLOOKUP found its key: the position in its lookup array, none when
-/// the key is missing, the array's length, and whether the array is a
+/// the key is missing, the array's written length, and whether the array is a
 /// column, so a return range gives the row at that position.
 pub(super) struct XlookupFound {
-    pub(super) position: Option<usize>,
-    pub(super) len: usize,
-    pub(super) down: bool,
+    position: Option<usize>,
+    len: usize,
+    down: bool,
+}
+
+/// The rows and columns of its return range that XLOOKUP gives.
+pub(super) struct XlookupBlock {
+    pub(super) rows: Range<usize>,
+    pub(super) columns: Range<usize>,
+}
+
+impl XlookupFound {
+    /// The block of a return range of `rows` by `columns` that belongs to the
+    /// key, or `None` for a missing key. A return range that doesn't fit the
+    /// lookup array is `#VALUE!` either way.
+    pub(super) fn block(
+        &self,
+        rows: usize,
+        columns: usize,
+    ) -> Result<Option<XlookupBlock>, FormulaError> {
+        // One cell fits any row or column, and returns all of it.
+        let is_one_cell = self.len == 1 && (rows == 1 || columns == 1);
+        let length = if self.down { rows } else { columns };
+        if !is_one_cell && (self.len == 1 || length != self.len) {
+            return Err(FormulaError::Value);
+        }
+
+        Ok(self.position.map(|position| {
+            if is_one_cell {
+                XlookupBlock {
+                    rows: 0..rows,
+                    columns: 0..columns,
+                }
+            } else if self.down {
+                XlookupBlock {
+                    rows: position..position + 1,
+                    columns: 0..columns,
+                }
+            } else {
+                XlookupBlock {
+                    rows: 0..rows,
+                    columns: position..position + 1,
+                }
+            }
+        }))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -387,7 +431,8 @@ impl WrittenShape {
         match part {
             ListPart::FirstColumn => self.rows,
             ListPart::FirstRow => self.columns,
-            ListPart::Whole => self.rows * self.columns,
+            // `A:XFD` has more cells than a 32-bit `usize` counts.
+            ListPart::Whole => self.rows.saturating_mul(self.columns),
         }
     }
 }
@@ -400,10 +445,10 @@ impl LookupArg {
         }
     }
 
-    /// The number of cells, for `XLOOKUP`'s length check.
-    const fn len(&self) -> usize {
-        let (rows, columns) = self.shape();
-        rows * columns
+    const fn written(&self) -> WrittenShape {
+        match self {
+            Self::Storage { written, .. } | Self::Values { written, .. } => *written,
+        }
     }
 
     /// The value at row-major `row` and `column`, with `EvalMatrix::get`'s bounds.
@@ -552,17 +597,11 @@ impl CellStore {
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
                 let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                // A list of one cell fits a return range of one row or one column.
-                let (rows, columns) = result.shape();
-                let fits_one_cell = found.len == 1 && (rows == 1 || columns == 1);
-                let is_missed_in_one_cell = fits_one_cell && found.position.is_none();
-                if result.len() != found.len && !is_missed_in_one_cell {
-                    return Err(FormulaError::Value);
-                }
+                let WrittenShape { rows, columns } = result.written();
 
-                Ok(match found.position {
-                    Some(index) => result
-                        .value(self, index)
+                Ok(match found.block(rows, columns)? {
+                    Some(block) => result
+                        .cell(self, block.rows.start, block.columns.start)
                         .unwrap_or(Value::Error(FormulaError::Ref)),
                     None => optional_ast(arguments, 3)
                         .map_or(Value::Error(FormulaError::Na), |argument| {
@@ -575,7 +614,7 @@ impl CellStore {
     }
 
     /// Where XLOOKUP finds its key in its lookup array, a row or a column,
-    /// with the array's length, which its return array must have.
+    /// with the array's length, which its return range must have.
     pub(super) fn xlookup_position(
         &self,
         arguments: &[Ast],
@@ -592,10 +631,11 @@ impl CellStore {
             return Err(error);
         }
         let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
-        let (lookup_rows, lookup_cols) = lookup.shape();
-        if lookup_rows != 1 && lookup_cols != 1 {
+        let written = lookup.written();
+        if written.rows != 1 && written.columns != 1 {
             return Err(FormulaError::Value);
         }
+
         let search = Search::of_modes(
             optional_ast(arguments, 4).map(|argument| scalar(argument, pass)),
             optional_ast(arguments, 5).map(|argument| scalar(argument, pass)),
@@ -608,9 +648,68 @@ impl CellStore {
         )?;
         Ok(XlookupFound {
             position,
-            len: lookup.len(),
-            down: lookup_cols == 1,
+            len: written.len(ListPart::Whole),
+            down: written.columns == 1,
         })
+    }
+
+    /// XLOOKUP as an array: the row or column of its return range that belongs
+    /// to the key, or its fourth argument when the key is missing.
+    #[inline(never)]
+    pub(super) fn eval_xlookup_array(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let returned = arguments.get(2).ok_or(FormulaError::Value)?;
+        let computed = match self.eval_argument(returned, at.deeper(), pass) {
+            Argument::Reference(Reference::Range(range)) => {
+                let cells = self.xlookup_reference(arguments, range, at, pass);
+                return self.argument_matrix(cells, at, pass);
+            }
+            computed => computed,
+        };
+
+        // An error in the key or the lookup array comes before the return
+        // range's.
+        let found = self.xlookup_position(arguments, at, pass)?;
+        let source = self.argument_matrix(computed, at, pass)?;
+        let Some(block) = found.block(source.rows, source.columns)? else {
+            let fallback = optional_ast(arguments, 3).ok_or(FormulaError::Na)?;
+            let cells = self.eval_argument(fallback, at.deeper(), pass);
+            return self.argument_matrix(cells, at, pass);
+        };
+
+        let values = block
+            .rows
+            .clone()
+            .flat_map(|row| block.columns.clone().map(move |column| (row, column)))
+            .filter_map(|(row, column)| source.get(row, column).cloned())
+            .collect();
+        Ok(EvalMatrix::new(
+            block.rows.len(),
+            block.columns.len(),
+            values,
+        ))
+    }
+
+    /// The values of an evaluated argument. One value is a 1 × 1 array.
+    fn argument_matrix(
+        &self,
+        argument: Argument,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalMatrix, FormulaError> {
+        match argument {
+            Argument::Reference(Reference::Range(range)) => {
+                self.eval_range_matrix(range, pass, at.depth + 1)
+            }
+            Argument::Reference(Reference::Union(_)) => Err(FormulaError::Value),
+            Argument::Array(matrix) => Ok(matrix),
+            Argument::Value(Value::Error(error)) => Err(error),
+            Argument::Value(value) => Ok(EvalMatrix::new(1, 1, vec![value])),
+        }
     }
 
     /// Searches the `part` list of `arg`: in place for a stored range, with

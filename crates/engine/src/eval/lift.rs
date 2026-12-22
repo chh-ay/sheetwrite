@@ -11,7 +11,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
-use super::array::{ast_produces_array, call_shape, Shapes};
+use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::branches_are_lifted;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
@@ -380,6 +380,9 @@ impl CellStore {
         if func == Func::Sequence {
             return self.eval_sequence(element, at.sheet, pass, at.depth + 1);
         }
+        if func == Func::XLookup {
+            return self.eval_xlookup_array(element, at.deeper(), pass);
+        }
         // No other core function returns an array and takes one value.
         let Func::Analysis(id) = func else {
             return Err(FormulaError::Value);
@@ -470,6 +473,14 @@ impl CellStore {
                 .is_some_and(|picked| self.gives_reference(picked, at.deeper(), pass));
         }
 
+        if let Ast::Func(Func::XLookup, arguments, _) = ast {
+            let shapes = pass.shapes(self.name_scope(at.sheet));
+            return !lifts(Func::XLookup, arguments, shapes)
+                && arguments
+                    .get(2)
+                    .is_some_and(|returned| self.gives_reference(returned, at.deeper(), pass));
+        }
+
         let mut inner = |argument: &Ast| self.gives_reference(argument, at.deeper(), pass);
 
         match ast {
@@ -497,6 +508,9 @@ impl CellStore {
 fn returns_array(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     if let Func::Analysis(id) = func {
         return super::analysis::array_hooks(id, arguments, shapes).is_some();
+    }
+    if func == Func::XLookup {
+        return xlookup_returns_array(arguments, shapes);
     }
     call_shape(func, &[]) == Shape::Array
 }

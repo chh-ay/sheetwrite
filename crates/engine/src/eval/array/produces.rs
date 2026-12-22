@@ -5,6 +5,7 @@
 use crate::calc::{Ast, Func, Shape};
 
 use crate::eval::index::index_selects_whole_axis;
+use crate::eval::matrix::range_from_ast;
 
 pub(crate) use crate::eval::analysis::lambda::Shapes;
 
@@ -106,6 +107,10 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             .iter()
             .any(|argument| ast_produces_array(argument, _shapes)),
         Ast::Func(Func::Index, arguments, _) => index_selects_whole_axis(arguments),
+        Ast::Func(func @ Func::XLookup, arguments, _) => {
+            xlookup_returns_array(arguments, _shapes)
+                || crate::eval::lift::lifts(*func, arguments, _shapes)
+        }
         Ast::Func(Func::FormulaText | Func::IsFormula, arguments, _) => arguments
             .first()
             .is_some_and(|reference| ast_produces_array(first_area(reference), _shapes)),
@@ -241,6 +246,7 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
 /// OFFSET, INDIRECT, `A1#` and a family with array hooks are decided when
 /// asked, the array functions are arrays, LET and the branch functions are
 /// arrays when an argument is, INDEX when it selects a whole row or column,
+/// XLOOKUP when it can return several cells or its fourth argument is an array,
 /// and every other function when an argument that takes one value is.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -272,20 +278,116 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
         Func::Index => Shape::Scalar,
+        Func::XLookup => Shape::any([value_args_shape(func, arguments), xlookup_shape(arguments)]),
         // One result for each cell of the reference, or of a union's first
         // area.
         Func::FormulaText | Func::IsFormula => arguments
             .first()
             .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
-        _ => {
-            let value_args = crate::calc::value_args(func);
-            Shape::any(
-                arguments
-                    .iter()
-                    .enumerate()
-                    .filter(|&(index, _)| value_args.takes(index))
-                    .map(|(_, argument)| node_shape(argument)),
-            )
+        _ => value_args_shape(func, arguments),
+    }
+}
+
+/// An array when an argument of `func` that takes one value is.
+fn value_args_shape(func: Func, arguments: &[Ast]) -> Shape {
+    let value_args = crate::calc::value_args(func);
+    Shape::any(
+        arguments
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| value_args.takes(index))
+            .map(|(_, argument)| node_shape(argument)),
+    )
+}
+
+#[derive(Clone, Copy)]
+struct Size {
+    rows: usize,
+    columns: usize,
+}
+
+impl Size {
+    /// The size of `ast` when the tree tells it.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "any other node that isn't one value has a size only after binding or evaluation"
+    )]
+    fn written(ast: &Ast) -> Option<Self> {
+        match ast {
+            Ast::Range(row_start, column_start, row_end, column_end, _)
+            | Ast::AbsRange(_, row_start, column_start, row_end, column_end, _) => Some(Self {
+                rows: row_start.abs_diff(*row_end) as usize + 1,
+                columns: column_start.abs_diff(*column_end) as usize + 1,
+            }),
+            Ast::Array(literal) => Some(Self {
+                rows: literal
+                    .values
+                    .len()
+                    .div_ceil(literal.columns.max(1) as usize),
+                columns: literal.columns as usize,
+            }),
+            _ => (node_shape(ast) == Shape::Scalar).then_some(Self {
+                rows: 1,
+                columns: 1,
+            }),
         }
     }
+}
+
+/// Whether XLOOKUP gives one cell of `returned` for a key in `list`: a column
+/// beside a column, or a row under a row. A list of one cell returns all of
+/// `returned`.
+const fn gives_one_cell(list: Size, returned: Size) -> bool {
+    let is_beside = list.rows > 1 && list.columns == 1 && returned.columns == 1;
+    let is_under = list.columns > 1 && list.rows == 1 && returned.rows == 1;
+    is_beside || is_under || (returned.rows == 1 && returned.columns == 1)
+}
+
+/// The [`Shape`] of an XLOOKUP call apart from its key: an array when its
+/// return range can give several cells, or its fourth argument is an array.
+fn xlookup_shape(arguments: &[Ast]) -> Shape {
+    let [_, list, returned, optional @ ..] = arguments else {
+        return Shape::Scalar;
+    };
+
+    let returned_shape = match (Size::written(list), Size::written(returned)) {
+        (Some(list_size), Some(returned_size)) if gives_one_cell(list_size, returned_size) => {
+            Shape::Scalar
+        }
+        (Some(_), Some(_)) => Shape::Array,
+        _ if [list, returned]
+            .iter()
+            .any(|argument| node_shape(argument) == Shape::Dynamic) =>
+        {
+            Shape::Dynamic
+        }
+        _ => Shape::Array,
+    };
+    let fallback_shape = optional.first().map_or(Shape::Scalar, node_shape);
+
+    Shape::any([returned_shape, fallback_shape])
+}
+
+/// [`xlookup_shape`] once names and table columns are known.
+pub(in crate::eval) fn xlookup_returns_array(arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    let [_, list, returned, optional @ ..] = arguments else {
+        return false;
+    };
+
+    let size = |argument| {
+        Size::written(argument).or_else(|| {
+            range_from_ast(argument, shapes.names()).map(|range| Size {
+                rows: (range.row_end - range.row_start) as usize + 1,
+                columns: (range.col_end - range.col_start) as usize + 1,
+            })
+        })
+    };
+    let is_one_cell = size(list)
+        .zip(size(returned))
+        .is_some_and(|(list_size, returned_size)| gives_one_cell(list_size, returned_size));
+
+    !is_one_cell
+        || optional
+            .first()
+            .is_some_and(|fallback| ast_produces_array(fallback, shapes))
 }

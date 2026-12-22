@@ -15,6 +15,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
+use super::argument::{Argument, Reference};
 use super::calc_reason::CalcReason;
 use super::index::index_selects_whole_axis;
 use super::lookup::{integer_arg, option_code};
@@ -40,6 +41,7 @@ use produces::first_area;
 pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
+pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
 
 fn sequence_shape(arguments: &[Ast]) -> FormulaResult<ArrayShape> {
@@ -385,6 +387,14 @@ impl CellStore {
             {
                 Some(self.lifted_bound(ast, formula_sheet, pass))
             }
+            Ast::Func(Func::XLookup, arguments, _)
+                if xlookup_returns_array(
+                    arguments,
+                    pass.shapes(self.name_scope(formula_sheet)),
+                ) =>
+            {
+                Some(Ok(UNKNOWN_SIZE_PRECHARGE))
+            }
             _ => None,
         }
     }
@@ -624,6 +634,19 @@ impl CellStore {
             Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => {
                 self.eval_index_array(arguments, sheet, pass, depth + 1)
             }
+            Ast::Func(Func::XLookup, arguments, _) => {
+                match self.eval_lifted_family(ast, sheet, pass, depth + 1) {
+                    Some(lifted) => lifted,
+                    None if xlookup_returns_array(
+                        arguments,
+                        pass.shapes(self.name_scope(sheet)),
+                    ) =>
+                    {
+                        self.eval_xlookup_array(arguments, EvalAt::new(sheet, depth + 1), pass)
+                    }
+                    None => return None,
+                }
+            }
             Ast::Func(func @ (Func::FormulaText | Func::IsFormula), arguments, _)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
@@ -684,6 +707,27 @@ impl CellStore {
                 Ok(ArrayShape::CELL)
             }
             shape => shape,
+        }
+    }
+
+    /// The shape of an XLOOKUP call. Only the search tells it: a missing key
+    /// gives the fourth argument or an error.
+    #[inline(never)]
+    fn xlookup_result_shape(
+        &self,
+        call: &Ast,
+        formula_sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<ArrayShape> {
+        match self.eval_argument(call, EvalAt::new(formula_sheet, 0), pass) {
+            Argument::Reference(Reference::Range(range)) => ArrayShape::of(
+                (range.row_end - range.row_start) as usize + 1,
+                (range.col_end - range.col_start) as usize + 1,
+            ),
+            Argument::Reference(Reference::Union(_)) => Err(FormulaError::Value),
+            Argument::Array(matrix) => ArrayShape::of(matrix.rows, matrix.columns),
+            Argument::Value(Value::Error(error)) => Err(error),
+            Argument::Value(_) => Ok(ArrayShape::CELL),
         }
     }
 
@@ -872,6 +916,9 @@ impl CellStore {
             Ast::Func(func, arguments, _) => {
                 if let Some(shape) = self.lifted_shape(*func, arguments, formula_sheet, pass) {
                     return shape;
+                }
+                if *func == Func::XLookup {
+                    return self.xlookup_result_shape(ast, formula_sheet, pass);
                 }
             }
             _ => {}
