@@ -10,6 +10,9 @@ const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
 /** Cases one process runs before a new one takes over, which bounds what it can leak. */
 const CASES_PER_PROCESS = 2_000;
 const START_TIMEOUT_MS = 300_000;
+/** Hangs after which a build has shown its problem, and waiting long for each more one tells nothing. */
+const HANGS_WAITED_FOR = 5;
+const OFTEN_HUNG_TIMEOUT_MS = 2_000;
 
 type Reply = WorkerReply | { ended: string } | { late: true };
 
@@ -28,6 +31,7 @@ function worker_for(directory: string): string {
 export class EngineProcess {
   private child: ReturnType<typeof Bun.spawn> | undefined;
   private cases = 0;
+  private hangs = 0;
   private receive: (reply: Reply) => void = () => {};
   surface: Surface | undefined;
 
@@ -36,7 +40,13 @@ export class EngineProcess {
     private readonly timeout_ms: number,
   ) {}
 
-  async run(request: CaseRequest, timeout_ms = this.timeout_ms): Promise<CaseRun> {
+  get hangsOften(): boolean {
+    return this.hangs >= HANGS_WAITED_FOR;
+  }
+
+  async run(request: CaseRequest, wanted_timeout_ms?: number): Promise<CaseRun> {
+    const timeout_ms =
+      wanted_timeout_ms ?? (this.hangsOften ? OFTEN_HUNG_TIMEOUT_MS : this.timeout_ms);
     if (this.cases >= CASES_PER_PROCESS) this.stop();
     if (!this.child) await this.start();
     this.cases += 1;
@@ -45,6 +55,7 @@ export class EngineProcess {
     const reply = await answer;
     if ("run" in reply) return reply.run;
     this.stop();
+    if ("late" in reply && wanted_timeout_ms === undefined) this.hangs += 1;
     const failure =
       "late" in reply
         ? { kind: "hang" as const, step: -1, message: `no result in ${timeout_ms / 1000} s` }

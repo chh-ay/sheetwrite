@@ -114,6 +114,10 @@ class BuildPair {
     return { before, after };
   }
 
+  get hangsOften(): boolean {
+    return SIDES.some((side) => this.builds[side].hangsOften);
+  }
+
   stop(): void {
     for (const side of SIDES) this.builds[side].stop();
   }
@@ -228,7 +232,7 @@ class Comparison {
   ): Promise<Finding[]> {
     const { setup, steps } = made;
     const failed = SIDES.flatMap((side) => runs[side].failure ?? []);
-    if (setup === undefined || failed.length === 0) return [];
+    if (setup === undefined || failed.length === 0 || pair.hangsOften) return [];
     const lone = steps.slice(setup);
     const known = Math.min(...failed.map(({ step }) => step));
     let parts: Step[][];
