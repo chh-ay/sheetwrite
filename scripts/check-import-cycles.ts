@@ -331,7 +331,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   chart: {
     source: "packages/core/src/types/chart.ts",
-    dependencies: ["coordinates"],
+    dependencies: ["cell", "coordinates"],
     exports: [
       "ChartAnchor",
       "ChartAxis",
@@ -353,9 +353,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ChartLiteral",
       "ChartMarker",
       "ChartMarkerSymbol",
+      "ChartPivotSeries",
       "ChartRange",
       "ChartRef",
       "ChartSeries",
+      "ChartSeriesFormat",
       "ChartSeriesView",
       "ChartShape",
       "ChartSource",

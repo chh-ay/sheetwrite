@@ -459,8 +459,12 @@ function chart_xml(
   pivot_chart?: PivotChartData,
   cell_view?: ChartView,
 ): Uint8Array {
-  // The view of a chart over a pivot holds the formats of the series it shows.
-  const chart = pivot_chart ? { ...definition, series: pivot_chart.view.chart.series } : definition;
+  // The view of a chart over a pivot holds the formats of the series it shows;
+  // their values are written from the view's own series.
+  const formats = pivot_chart?.view.chart.series.map(
+    ({ values: _values, categories: _categories, ...format }) => ({ ...format, values: [] }),
+  );
+  const chart = formats === undefined ? definition : { ...definition, series: formats };
   const circular = chart.kind === "pie" || chart.kind === "doughnut";
   const link = pivot_link(pivot_chart, sheet.id);
   const xml = new XmlBuffer(context);
