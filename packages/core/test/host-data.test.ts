@@ -148,7 +148,7 @@ describe("texts with a space, a tab or a line break around them", () => {
       activeSheet: "s",
       sheets: [{ id: "s", name: "S", rowCount: texts.length, columns: [...columns] }],
     });
-    const onDataProblem = () => {};
+    const quiet = { onDataProblem: () => {} };
     const loaded = (store: SheetwriteStore) => {
       const values = texts.map((_, row) => store.getCell({ sheet: "s", row, col: 0 }).resolved);
       store.dispose();
@@ -156,9 +156,9 @@ describe("texts with a space, a tab or a line break around them", () => {
     };
 
     const data = { rowCount: texts.length, columns: { a: texts } };
-    expect(loaded(new SheetwriteStore(book(), data, { onDataProblem }))).toEqual([...expected]);
+    expect(loaded(new SheetwriteStore(book(), data, quiet))).toEqual([...expected]);
 
-    const paged = new SheetwriteStore(book(), undefined, { storage: "paged", onDataProblem });
+    const paged = new SheetwriteStore(book(), undefined, { storage: "paged", ...quiet });
     paged.loadPage(
       "s",
       0,
