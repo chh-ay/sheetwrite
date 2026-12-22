@@ -30,6 +30,7 @@ interface CrateRule {
  */
 const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
   base: { dependsOn: [], usesJavaScript: false },
+  document: { dependsOn: ["base"], usesJavaScript: false },
   engine: { dependsOn: ["base"], usesJavaScript: true },
   history: { dependsOn: ["base"], usesJavaScript: true },
   queries: { dependsOn: [], usesJavaScript: true },
