@@ -1,6 +1,3 @@
-//! Reads the first bindings of a query: where its rows come from, up to the binding that
-//! declares the column types.
-
 use super::forms::{conversions, identifier, name_or_names, names, text, Conversion};
 use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
 use crate::m::expr::{Expr, Kind};
@@ -10,29 +7,23 @@ use crate::plan::ColumnType;
 
 const DEFAULT_DELIMITER: u8 = b',';
 
-/// The name and type of a source column.
 pub(super) type DeclaredColumn = (String, ColumnType);
 
-/// A source with its declared columns.
 pub(super) struct TypedSource {
     pub kind: MSourceKind,
     pub source_id: String,
     pub locator: Option<String>,
     pub columns: Vec<DeclaredColumn>,
-    /// How many bindings the source takes.
     pub binding_count: usize,
     pub loss: Option<&'static str>,
 }
 
-/// The table a source gives so far.
 enum Table<'a> {
     Csv(CsvTable<'a>),
-    /// A JSON document, or the value at `path` in it.
     Json {
         locator: &'a str,
         path: Vec<&'a str>,
     },
-    /// The records at `path` as a table of the named columns.
     Records {
         locator: &'a str,
         path: Vec<&'a str>,
@@ -47,27 +38,21 @@ enum Table<'a> {
 struct CsvTable<'a> {
     locator: &'a str,
     delimiter: u8,
-    /// The `Columns` option: how many columns the document has.
     width: Option<usize>,
     header: Header<'a>,
-    /// The columns whose empty texts become null.
     blanks: Option<Vec<&'a str>>,
 }
 
 /// How the columns of a CSV table got their names. The names decide which field a column reads,
 /// so a function applies only in the states where the plan can say what it does.
 enum Header<'a> {
-    /// `Column1`, `Column2` and so on, as `Csv.Document` returns them.
     Numbered,
-    /// Names given by position.
     Named(Vec<String>),
     /// The fields of the first record, which the M does not list.
     Promoted,
-    /// Some of the promoted columns.
     Selected(Vec<&'a str>),
 }
 
-/// The bindings up to the one that declares the column types.
 pub(super) fn typed_source(bindings: &[(String, Expr)]) -> Outcome<TypedSource> {
     let Some(((first_name, first), following)) = bindings.split_first() else {
         return refuse("source", "let");
@@ -89,7 +74,6 @@ pub(super) fn typed_source(bindings: &[(String, Expr)]) -> Outcome<TypedSource> 
     refuse("schema", "Table.TransformColumnTypes")
 }
 
-/// The arguments after the table, which must be the previous binding.
 fn input_and_rest<'a>(expression: &'a Expr, previous: &str) -> Outcome<&'a [Expr]> {
     let function = expression.function_name();
     let Some((input, rest)) = expression
@@ -159,7 +143,6 @@ fn web_locator(expression: &Expr) -> Outcome<&str> {
         .map_or_else(|| refuse("source", "Web.Contents"), Ok)
 }
 
-/// The one field of a record, which must be `name`.
 fn only_field<'a>(record: &'a Expr, name: &str) -> Option<&'a Expr> {
     let Kind::Record(fields) = record.read() else {
         return None;
@@ -171,8 +154,6 @@ fn only_field<'a>(record: &'a Expr, name: &str) -> Option<&'a Expr> {
     (field == name).then_some(value)
 }
 
-/// `Excel.CurrentWorkbook(){[Name = "Table"]}`, the row whose `Content` is a workbook table that
-/// the host supplies.
 fn workbook_table(row: &Expr) -> Option<&str> {
     let Kind::Item(workbook, selector) = row.read() else {
         return None;
@@ -183,7 +164,6 @@ fn workbook_table(row: &Expr) -> Option<&str> {
     only_field(selector, "Name").and_then(text)
 }
 
-/// The error that export writes for a source the host supplies; its record names the source.
 fn host_source_marker(record: &Expr) -> Option<&str> {
     let [reason, message, detail] = record.call_of("Error.Record")? else {
         return None;
@@ -195,7 +175,6 @@ fn host_source_marker(record: &Expr) -> Option<&str> {
     only_field(detail, "SourceId").and_then(text)
 }
 
-/// `Csv.Document(Web.Contents(url), [options])`.
 fn csv_document(arguments: &[Expr]) -> Outcome<CsvTable<'_>> {
     let [contents, options @ ..] = arguments else {
         return refuse("source", "Csv.Document");
@@ -224,7 +203,6 @@ fn csv_document(arguments: &[Expr]) -> Outcome<CsvTable<'_>> {
 }
 
 impl<'a> CsvTable<'a> {
-    /// Whether the engine reads the document as this option says.
     fn set_option(&mut self, name: &str, value: &Expr) -> bool {
         match name {
             "Delimiter" => {
@@ -292,7 +270,6 @@ impl<'a> CsvTable<'a> {
         Ok(self)
     }
 
-    /// The columns of the document in the order the plan reads them, given the `listed` ones.
     fn column_names(&self, listed: &[&str]) -> Outcome<Vec<String>> {
         let width = self.width.unwrap_or(listed.len());
         let (columns, is_whole_document) = match &self.header {
@@ -358,7 +335,6 @@ fn check_promotion(record: &Expr) -> Outcome<()> {
     }
 }
 
-/// The names of a document's columns after some of `Column1`, `Column2` and so on are renamed.
 /// Without a known width, the renamed columns must be all of them, from the first.
 fn numbered_names(width: Option<usize>, renames: &Expr) -> Outcome<Vec<String>> {
     const FUNCTION: &str = "Table.RenameColumns";
@@ -386,7 +362,6 @@ fn numbered_names(width: Option<usize>, renames: &Expr) -> Outcome<Vec<String>> 
         .collect())
 }
 
-/// The field names of a chain of accesses such as `Source[data][items]`, and what it starts from.
 fn field_path(expression: &Expr) -> (Vec<&str>, &Expr) {
     let mut fields = Vec::new();
     let mut current = expression;
@@ -400,7 +375,6 @@ fn field_path(expression: &Expr) -> (Vec<&str>, &Expr) {
 }
 
 impl<'a> Table<'a> {
-    /// The table after one more binding.
     fn apply(self, expression: &'a Expr, previous: &str) -> Outcome<Self> {
         let function = expression.function_name();
         match self {
@@ -423,8 +397,7 @@ impl<'a> Table<'a> {
         }
     }
 
-    /// The typed columns: each listed type applies to its column, and other known columns stay
-    /// mixed. A source that does not say its columns has the listed ones.
+    /// A source that does not say its columns has the listed ones.
     fn typed(self, conversions: Vec<Conversion<'_>>, binding_count: usize) -> Outcome<TypedSource> {
         let listed: Vec<&str> = conversions.iter().map(|entry| entry.0).collect();
         let loss = conversions

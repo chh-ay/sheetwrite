@@ -22,9 +22,7 @@ pub(crate) fn compare_upper(left: &str, right: &str) -> Ordering {
         .cmp(right.chars().flat_map(char::to_uppercase))
 }
 
-/// The positions `0..count` in the order that `compare` gives them. It takes the comparison as a
-/// trait object so that every caller shares one copy of the sort, which is about 8 KB of
-/// WebAssembly.
+/// A trait object, so that all callers share one copy of the sort: about 8 KB of WebAssembly.
 pub(crate) fn sorted_positions(
     count: usize,
     compare: &dyn Fn(usize, usize) -> Ordering,
@@ -34,7 +32,6 @@ pub(crate) fn sorted_positions(
     positions
 }
 
-/// Finds names in a list without comparing each with every other.
 pub(crate) struct NameIndex<'a> {
     names: &'a [&'a str],
     order: Vec<usize>,
@@ -85,14 +82,12 @@ mod host {
 
     #[wasm_bindgen]
     extern "C" {
-        /// A JavaScript string, for its `normalize` method.
         type JsText;
 
         #[wasm_bindgen(method, js_name = normalize)]
         fn normalize(this: &JsText, form: &str) -> String;
     }
 
-    /// `name` in NFC, from the host.
     #[cold]
     #[inline(never)]
     pub(super) fn normalized(name: &str) -> String {
@@ -108,7 +103,6 @@ mod host {
 mod host {
     use unicode_normalization::UnicodeNormalization;
 
-    /// `name` in NFC.
     pub(super) fn normalized(name: &str) -> String {
         name.nfc().collect()
     }

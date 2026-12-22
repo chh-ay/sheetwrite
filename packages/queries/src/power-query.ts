@@ -10,12 +10,10 @@ import type {
 import type * as WasmBindings from "../pkg/sheetwrite_queries.js";
 import { unpackStrings } from "./encoding.js";
 import { QueryError } from "./errors.js";
-import { NO_COLUMN } from "./plan-wire.js";
 import { decodeQueries, encodeQueries } from "./query-wire.js";
 
 type WasmModule = typeof WasmBindings;
 
-const LOSS_WIDTH = 3;
 const UNSUPPORTED_WIDTH = 3;
 const SPAN_WIDTH = 2;
 const encoder = new TextEncoder();
@@ -37,28 +35,16 @@ function failure<T>(wasm: WasmModule, operation: () => T): T {
   }
 }
 
-/** The loss lanes that both the section and the import hand over. */
-interface LossLanes {
-  takeLosses(): Uint32Array;
-  takeLossText(): Uint8Array;
-  takeLossOffsets(): Uint32Array;
-}
-
-function take_losses(lanes: LossLanes, queries: readonly SavedQuery[]): PowerQueryLoss[] {
-  const triples = lanes.takeLosses();
-  const codes = unpackStrings(lanes.takeLossText(), lanes.takeLossOffsets());
-  const losses: PowerQueryLoss[] = [];
-
-  for (let offset = 0; offset + LOSS_WIDTH <= triples.length; offset += LOSS_WIDTH) {
-    const query = queries[triples[offset] ?? 0];
-    const step = triples[offset + 1] ?? NO_COLUMN;
-    const code = codes[triples[offset + 2] ?? 0];
-    if (query === undefined || code === undefined) continue;
-
-    losses.push({ query: query.id, step: step === NO_COLUMN ? null : step, code });
-  }
-
-  return losses;
+function named_losses(
+  found: readonly WasmBindings.QueryLoss[],
+  queries: readonly SavedQuery[],
+): PowerQueryLoss[] {
+  return found.flatMap((loss) => {
+    const { query: index, step, code } = loss;
+    loss.free();
+    const query = queries[index];
+    return query === undefined ? [] : [{ query: query.id, step: step ?? null, code }];
+  });
 }
 
 function encode(wasm: WasmModule, queries: readonly SavedQuery[]): PowerQueryExport {
@@ -71,7 +57,7 @@ function encode(wasm: WasmModule, queries: readonly SavedQuery[]): PowerQueryExp
     const text = section.takeText();
     const members = unpackStrings(section.takeMemberText(), section.takeMemberOffsets());
 
-    return { section: text, members, losses: take_losses(section, queries) };
+    return { section: text, members, losses: named_losses(section.takeLosses(), queries) };
   } finally {
     section.free();
   }
@@ -87,7 +73,7 @@ function decode(wasm: WasmModule, section: string): PowerQueryImport {
       text: imported.takeText(),
       offsets: imported.takeOffsets(),
     });
-    const losses = take_losses(imported, queries);
+    const losses = named_losses(imported.takeLosses(), queries);
     const spans = imported.takeSpans();
     const strings = unpackStrings(
       imported.takeUnsupportedText(),

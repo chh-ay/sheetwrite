@@ -13,10 +13,8 @@ use super::expr::{Expr, Junction, Kind};
 use crate::convert::f64_from_u64;
 use crate::plan::{CompareOp, MAX_PREDICATE_DEPTH};
 
-/// A tree deeper than this is rejected, so hostile text cannot exhaust the stack: every
-/// recursion over the tree, dropping it included, goes at most this deep. Each level of an
-/// exported condition takes two (its parentheses, and `not` or the parentheses of a junction),
-/// and the rest is room for the `let`, the call and `each` around it.
+/// Keeps hostile text from exhausting the stack. An exported condition takes two levels per
+/// nesting; the rest is for the `let`, the call and `each` around it.
 const MAX_DEPTH: usize = 2 * MAX_PREDICATE_DEPTH + 16;
 /// Bounds the work for one section document.
 const MAX_TOKENS: usize = 1 << 20;
@@ -24,7 +22,6 @@ const HEX_RADIX: u32 = 16;
 const SHORT_ESCAPE_DIGITS: usize = 4;
 const LONG_ESCAPE_DIGITS: usize = 8;
 
-/// Reserved words, which are names only when quoted as `#"..."` or inside field brackets.
 const KEYWORDS: [&str; 32] = [
     "and",
     "as",
@@ -83,7 +80,6 @@ type Spanned = (Token, Range<usize>);
 #[derive(Debug)]
 pub(crate) struct Member {
     pub name: String,
-    /// Whether the member carries literal attributes, such as the description Excel keeps.
     pub has_attributes: bool,
     pub body: Result<Expr, &'static str>,
     pub span: Range<usize>,
@@ -106,7 +102,6 @@ const fn is_identifier_part(character: char) -> bool {
     is_identifier_start(character) || character.is_ascii_digit()
 }
 
-/// The characters that end a line, and with it a `//` comment.
 const fn is_line_end(character: char) -> bool {
     matches!(
         character,
@@ -150,15 +145,12 @@ impl Lexer<'_> {
         }
     }
 
-    /// Moves to the end of a `//` comment's line, leaving the line end.
     fn skip_line_comment(&mut self) {
         while self.peek().is_some_and(|character| !is_line_end(character)) {
             self.advance();
         }
     }
 
-    /// Moves past the rest of an identifier: its parts and the dots between
-    /// parts, as in `Table.SelectRows`.
     fn identifier_rest(&mut self) {
         loop {
             match (self.peek(), self.peek_at(1)) {
@@ -173,7 +165,6 @@ impl Lexer<'_> {
         }
     }
 
-    /// Text after the opening quote, up to the closing quote, with escapes decoded.
     fn text_literal(&mut self) -> Result<String, &'static str> {
         let mut value = String::new();
 
@@ -347,7 +338,6 @@ fn tokenize(text: &str) -> Result<Vec<Spanned>, &'static str> {
     Ok(tokens)
 }
 
-/// How tightly an operator binds; a higher level binds tighter.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
     Or,
@@ -410,8 +400,6 @@ impl<'a> Parser<'a> {
         matches!(self.peek(), Some(Token::Keyword(found)) if *found == keyword)
     }
 
-    /// Moves past the tokens of a member that does not parse, to its
-    /// terminating `;` at bracket depth zero.
     fn skip_to_member_end(&mut self) {
         let mut nesting = 0usize;
         while let Some(token) = self.peek() {
@@ -548,7 +536,6 @@ impl<'a> Parser<'a> {
         Ok(Expr::new(Kind::Let(bindings, Box::new(body))))
     }
 
-    /// The operator at this position and its level, by the M specification's precedence table.
     fn operator(&self) -> Option<(Level, Operator)> {
         let token = self.peek()?;
         let operator = Operator::of(token)?;
@@ -565,8 +552,7 @@ impl<'a> Parser<'a> {
         Some((level, operator))
     }
 
-    /// Operands joined by operators of `lowest` or a tighter level. The recursion for a right
-    /// operand always asks for a tighter level, so it goes no deeper than there are levels.
+    /// A right operand always asks for a tighter level, so this recurses once per level at most.
     fn binary(&mut self, lowest: Level) -> Result<Expr, &'static str> {
         let depth = self.depth;
         let mut left = self.unary()?;
@@ -602,7 +588,6 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    /// The rest of a chain of `junction` after its first operand, which is no deeper than one.
     fn junction(
         &mut self,
         first: Expr,
@@ -642,7 +627,6 @@ impl<'a> Parser<'a> {
         let mut expression = self.primary()?;
 
         while let Some(Token::Symbol(symbol @ ("(" | "{" | "["))) = self.peek() {
-            // Each access nests the chain so far one level deeper.
             self.enter()?;
             self.position += 1;
             let target = Box::new(expression);
@@ -734,7 +718,6 @@ impl<'a> Parser<'a> {
             }
             Token::Symbol("{") => Kind::List(self.sequence("}")?),
             Token::Symbol("[") => return self.bracket(),
-            // Other keywords and symbols start no form of the subset.
             Token::Keyword(_) | Token::Symbol(_) => return Err("syntax"),
         }))
     }
@@ -749,7 +732,6 @@ impl<'a> Parser<'a> {
         Ok(Kind::Type(name))
     }
 
-    /// Literal attributes, `[Description = "..."]`, which may stand before a member or section.
     fn attributes(&mut self) -> Result<bool, &'static str> {
         if !self.is_symbol("[") {
             return Ok(false);
@@ -774,7 +756,6 @@ pub(crate) fn parse_section(text: &str) -> Result<Vec<Member>, &'static str> {
         depth: 0,
     };
 
-    // The attributes of the section itself say nothing about its queries.
     parser.attributes()?;
     parser.keyword("section")?;
     if parser.identifier()? != "Section1" {
@@ -793,7 +774,6 @@ pub(crate) fn parse_section(text: &str) -> Result<Vec<Member>, &'static str> {
         let name = parser.identifier()?;
         parser.expect("=")?;
 
-        // A member that does not parse is skipped to its terminating `;` at depth zero.
         let body_start = parser.position;
         let body = parser.expression().and_then(|body| {
             if parser.is_symbol(";") {

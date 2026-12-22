@@ -59,11 +59,9 @@ fn name_list(out: &mut String, names: &[&str]) {
     out.push('}');
 }
 
-/// A written query's member name and output columns, for joins in later queries.
 struct MemberSchema {
     member: String,
     columns: Vec<Column>,
-    /// The query's stable id, which join steps name.
     query: String,
 }
 
@@ -73,7 +71,6 @@ struct JoinStep<'s> {
     join: JoinKind,
 }
 
-/// `Table.TransformColumnTypes` of one column, in the fixed culture.
 fn type_conversion(input: &str, name: &str, column_type: ColumnType) -> String {
     let mut conversion = String::from("Table.TransformColumnTypes(");
     conversion.push_str(input);
@@ -87,7 +84,6 @@ fn type_conversion(input: &str, name: &str, column_type: ColumnType) -> String {
     conversion
 }
 
-/// The bindings of one `let` expression, as names and M expressions.
 struct Bindings<'a> {
     /// Names of the section's members. Inside a `let`, its bindings hide members of the same
     /// name, so a binding takes another name and a join still reaches the member.
@@ -107,7 +103,6 @@ impl Bindings<'_> {
         self.list.push((name, expression));
     }
 
-    /// The identifier of the last binding, which the next step reads and the `in` clause returns.
     fn last(&self) -> String {
         let mut last = String::new();
         if let Some((name, _)) = self.list.last() {
@@ -192,8 +187,6 @@ impl Writer<'_> {
         }
     }
 
-    /// `predicates` joined by `and` when `is_and`, else by `or`, each in
-    /// parentheses.
     fn junction(&self, out: &mut String, predicates: &[Predicate], is_and: bool) {
         // An empty conjunction is true and an empty disjunction is false, as in the engine.
         if predicates.is_empty() {
@@ -231,7 +224,6 @@ impl Writer<'_> {
         out.push_str("})");
     }
 
-    /// Writes one step as an expression over `input` and updates the tracked schema.
     fn step(&mut self, out: &mut String, input: &str, step: &Step, index: usize) {
         match step {
             Step::Filter { predicate } => {
@@ -253,8 +245,6 @@ impl Writer<'_> {
                 let conversion = type_conversion(input, &name, *column_type);
 
                 if *on_error == ErrorPolicy::Null {
-                    // Table.ReplaceErrorValues also replaces errors that existed before this step.
-                    self.loss(Some(index), "error-policy-scope");
                     out.push_str("Table.ReplaceErrorValues(");
                     out.push_str(&conversion);
                     out.push_str(", {{");
@@ -441,7 +431,6 @@ impl Writer<'_> {
                 [LEFT_ROW].as_slice(),
             ),
         };
-        // Key order, then the row positions of the tables whose rows it keeps, as in the engine.
         let order: Vec<&str> = keys_kept.iter().chain(helpers).copied().collect();
 
         if matches!(join, JoinKind::Right | JoinKind::Full) {
@@ -470,11 +459,8 @@ impl Writer<'_> {
     }
 }
 
-/// One table of a join: its identifier and the names of its key columns.
 type JoinSide<'a> = (&'a str, &'a [&'a str]);
 
-/// The table with an added row-index column, so the result can be sorted back to the engine's
-/// row order, then its keys.
 fn indexed_side(out: &mut String, side: JoinSide<'_>, helper: &str) {
     out.push_str("Table.AddIndexColumn(");
     out.push_str(side.0);
@@ -484,7 +470,6 @@ fn indexed_side(out: &mut String, side: JoinSide<'_>, helper: &str) {
     name_list(out, side.1);
 }
 
-/// `Table.Join` of both sides, which returns the columns of both.
 fn indexed_join(left: JoinSide<'_>, right: JoinSide<'_>, kind: &str) -> String {
     let mut joined = String::from("Table.Join(");
     indexed_side(&mut joined, left, LEFT_ROW);
@@ -496,7 +481,6 @@ fn indexed_join(left: JoinSide<'_>, right: JoinSide<'_>, kind: &str) -> String {
     joined
 }
 
-/// `Table.NestedJoin`, which keeps or drops the rows of `kept` by whether `other` matches them.
 fn filtering_join(kept: JoinSide<'_>, other: JoinSide<'_>, kind: &str) -> String {
     let mut joined = String::from("Table.NestedJoin(");
     indexed_side(&mut joined, kept, LEFT_ROW);
@@ -597,7 +581,6 @@ fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings
     typed_binding(writer, query, bindings);
 }
 
-/// An M error that names a host-supplied source, which no M connector can read.
 fn host_source_error(source_id: &str) -> String {
     let mut expression = String::from("error Error.Record(");
     text(&mut expression, HOST_SOURCE_REASON);
@@ -609,7 +592,6 @@ fn host_source_error(source_id: &str) -> String {
     expression
 }
 
-/// Renames the `Column1`, `Column2`, ... columns of a CSV document without headers.
 fn numbered_renames(input: &str, names: &[&str]) -> String {
     let mut named = format!("Table.RenameColumns({input}, {{");
     for (position, name) in names.iter().enumerate() {
@@ -627,7 +609,6 @@ fn numbered_renames(input: &str, names: &[&str]) -> String {
     named
 }
 
-/// Reads the records at `path` of a fetched JSON document as a table of the declared columns.
 fn json_steps(fetched: &str, path: &[String], names: &[&str], bindings: &mut Bindings<'_>) {
     bindings.push("Source", format!("Json.Document({fetched})"));
     let mut records = bindings.last();
@@ -644,8 +625,6 @@ fn json_steps(fetched: &str, path: &[String], names: &[&str], bindings: &mut Bin
     bindings.push("Selected", table);
 }
 
-/// The explicit typed schema. Every conversion uses one fixed culture, which is reported as
-/// a `conversion-culture` difference.
 fn typed_binding(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings<'_>) {
     let source = &query.source;
     let mut typed = format!("Table.TransformColumnTypes({}, {{", bindings.last());
@@ -667,7 +646,6 @@ fn typed_binding(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Binding
     writer.loss(None, "conversion-culture");
 }
 
-/// The positions of the queries that `query` joins. An id outside the list has none.
 fn joined_queries(query: &MQuery, queries: &[MQuery]) -> Vec<usize> {
     query
         .steps
@@ -715,7 +693,6 @@ fn member_names(queries: &[MQuery], losses: &mut Vec<Loss>) -> Vec<String> {
     members
 }
 
-/// A `let` expression with one line per binding that returns the last binding.
 fn let_body(bindings: &Bindings<'_>) -> String {
     let mut body = String::from("let\n");
     for (position, (name, expression)) in bindings.list.iter().enumerate() {

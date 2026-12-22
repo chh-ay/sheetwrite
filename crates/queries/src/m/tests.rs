@@ -215,7 +215,6 @@ fn exported_sections_import_to_the_same_plans() {
     // Differences the export cannot carry name their query and step.
     let reported = |query, step, code| section.losses.contains(&Loss { query, step, code });
     assert!(reported(0, None, "member-name"));
-    assert!(reported(0, Some(1), "error-policy-scope"));
     assert!(reported(2, None, "host-source"));
     assert_eq!(section.members[0], "Sales_report");
 

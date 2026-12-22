@@ -189,7 +189,6 @@ pub enum Predicate {
     },
     /// The value of a logical column itself; unlike `= true`, null stays null.
     IsTrue {
-        /// Stable id of a logical or mixed column.
         column: String,
     },
     /// True when a text column contains the given text.
@@ -210,13 +209,11 @@ pub enum Predicate {
     },
 }
 
-/// What a type change does with errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorPolicy {
     /// A value that cannot be converted becomes a `conversion` error; earlier errors stay.
     Error,
-    /// A value that cannot be converted becomes null, and so does an earlier error, as with
-    /// `Table.ReplaceErrorValues`.
+    /// Such a value and every earlier error become null, as with `Table.ReplaceErrorValues`.
     Null,
 }
 
@@ -242,13 +239,11 @@ pub enum JoinKind {
 }
 
 impl JoinKind {
-    /// Whether the result has the left columns.
     #[must_use]
     pub const fn keeps_left(self) -> bool {
         !matches!(self, Self::RightSemi | Self::RightAnti)
     }
 
-    /// Whether the result has the right columns.
     #[must_use]
     pub const fn keeps_right(self) -> bool {
         !matches!(self, Self::LeftSemi | Self::LeftAnti)

@@ -1,16 +1,11 @@
-//! An imported step gives the rows Excel gives, and a part the plan cannot hold is reported.
-
 use super::super::{import_section, Loss, SectionImport};
 use crate::column::{Batch, Column, Value};
 use crate::execute::execute;
 use crate::plan::{ColumnSpec, Limits};
 
-/// Member, reason and detail of one unsupported member.
 type ReasonRow<'a> = (&'a str, &'a str, &'a str);
 
-/// A section whose member `Q` applies `step` to the table `T` with the columns Key (text),
-/// B (logical) and N (number). Key was renamed from A, which the other queries have too. Their
-/// names need quotes, except `Named`, which a binding of `Q` hides.
+/// Key was renamed from A, which the other queries have too. A binding of `Q` hides `Named`.
 fn section_with(step: &str) -> String {
     let rates = r#"let
     Source = Excel.CurrentWorkbook(){[Name = "Rates"]}[Content],
@@ -37,7 +32,6 @@ shared Named = {rates};
     )
 }
 
-/// The table a query's source supplies, with the ids that the import gave its columns.
 fn source_batch(section: &SectionImport, name: &str, rows: &[&[Value<'_>]]) -> Batch {
     let query = section
         .queries
@@ -54,7 +48,6 @@ fn source_batch(section: &SectionImport, name: &str, rows: &[&[Value<'_>]]) -> B
     Batch::new(columns, rows.len(), &Limits::default()).unwrap()
 }
 
-/// The header line and the rows of `batch`, with `|` between cells.
 fn lines(batch: &Batch) -> Vec<String> {
     let header: Vec<&str> = batch.columns().iter().map(Column::name).collect();
     let mut lines = vec![header.join("|")];
@@ -191,7 +184,6 @@ fn a_part_of_a_step_that_the_plan_cannot_hold_is_reported() {
             "step",
             "Table.Join",
         ),
-        // The result also has the other table's columns, all null.
         (
             r#"Table.Join(Named, {"Key"}, #"type", {"A"}, JoinKind.LeftSemi)"#,
             "step",
@@ -235,7 +227,6 @@ in
     ] {
         let section = import(&bindings, input);
         assert_eq!(reasons(&section), vec![], "{bindings}");
-        // The description has no place in a saved query, which the import says.
         assert_eq!(
             section.losses,
             vec![Loss {

@@ -22,44 +22,32 @@ const SOURCE_CSV: u32 = 1;
 const SOURCE_JSON: u32 = 2;
 const SOURCE_HOST: u32 = 3;
 
-// What export writes and import must recognize.
-
 /// Culture of every exported type conversion, so a refresh does not depend on the user's locale.
 const CULTURE: &str = "en-US";
 /// The `Encoding` option of `Csv.Document` takes a Windows code page; 65001 is UTF-8, the
 /// encoding the engine reads.
 const UTF8_CODE_PAGE: u32 = 65_001;
-/// Row-index columns that an exported join adds, to sort its result into the engine's order.
 const LEFT_ROW: &str = "Sheetwrite.LeftRow";
 const RIGHT_ROW: &str = "Sheetwrite.RightRow";
-/// Column of nested tables that an exported semi or anti join adds and removes again.
 const MATCHES: &str = "Sheetwrite.Matches";
-/// Reason of the M error that stands for a source the host supplies.
 const HOST_SOURCE_REASON: &str = "Sheetwrite.HostSource";
 const HOST_SOURCE_MESSAGE: &str = "The host application supplies this source.";
 
-/// A place where the engine and Excel run a query differently, reported by export and import.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loss {
-    /// Position of the query in the list given to [`emit_section`] or read by
-    /// [`import_section`].
+    /// Index in the list that was exported or imported.
     pub query: usize,
-    /// Zero-based index of the step, or `None` when the difference is in the source or the
-    /// query as a whole.
+    /// `None` when the difference is in the source or the query as a whole.
     pub step: Option<usize>,
     /// Stable code that names the difference, such as `member-name`.
     pub code: &'static str,
 }
 
-/// How M writes a plan's join. M joins with columns of both sides through `Table.Join`. There a
-/// semi or anti join also returns the other side's columns, all null, and refuses names that
-/// both sides have. `Table.NestedJoin` returns its first table's columns and one more, so a
-/// join that keeps one side is written with that side first.
+/// `Table.Join` returns both sides' columns even for a semi or anti join, so a join that keeps
+/// one side is a `Table.NestedJoin` with that side first.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum JoinForm<'a> {
-    /// `Table.Join` with this kind.
     Both(&'a str),
-    /// `Table.NestedJoin` with this kind; the kept table comes first.
     KeepsLeft(&'a str),
     KeepsRight(&'a str),
 }

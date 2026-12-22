@@ -1,23 +1,16 @@
-//! The syntax tree of an M expression, whose nodes record whether the importer used them.
-//!
-//! Rust cannot require a function to use a value it is given, so a pattern such as
-//! `[input, columns, ..]` would drop an argument without a message. A node's content is
-//! therefore private to this module: [`Expr::read`] is the only way to it and marks the node.
-//! The importer refuses a member that still has an unread node, so an argument, option or
-//! record field that no code handles is reported.
+//! The syntax tree of an M expression. [`Expr::read`] is the only way to a node's content and
+//! marks it; the importer refuses a member with an unread node, so no argument is dropped.
 
 use std::cell::Cell;
 
 use crate::plan::CompareOp;
 
-/// Which logical operator joins a chain of conditions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Junction {
     And,
     Or,
 }
 
-/// What an expression is, with its parts as further nodes.
 #[derive(Debug)]
 pub(crate) enum Kind {
     Null,
@@ -27,9 +20,8 @@ pub(crate) enum Kind {
     Identifier(String),
     List(Vec<Expr>),
     Record(Vec<(String, Expr)>),
-    /// `target[name]`; an implicit `[name]` inside `each` has no target.
+    /// The target is missing in `[name]` inside `each`.
     Field(Option<Box<Expr>>, String),
-    /// `target{selector}`
     Item(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
     Each(Box<Expr>),
@@ -39,7 +31,6 @@ pub(crate) enum Kind {
     Compare(CompareOp, Box<Expr>, Box<Expr>),
     /// A chain of one logical operator, flat however long it is.
     Junction(Junction, Vec<Expr>),
-    /// `+`, `-`, `&`, `*` or `/`, which no supported form uses.
     Arithmetic(Box<Expr>, Box<Expr>),
     /// A primitive type such as `type text`. Every column holds null, so a `nullable` prefix
     /// adds nothing and is not kept.
@@ -47,7 +38,6 @@ pub(crate) enum Kind {
     Error(Box<Expr>),
 }
 
-/// The name of a called function and its arguments.
 type CallParts<'a> = (&'a str, &'a [Expr]);
 
 #[derive(Debug)]
@@ -71,7 +61,6 @@ impl Expr {
         &self.kind
     }
 
-    /// Reads a call of a named function: the name and the arguments, which stay unread.
     pub(crate) fn call(&self) -> Option<CallParts<'_>> {
         let Kind::Call(function, arguments) = &self.kind else {
             return None;
@@ -85,7 +74,6 @@ impl Expr {
         Some((name, arguments))
     }
 
-    /// The arguments of a call of `name`, or `None` for any other expression, which stays unread.
     pub(crate) fn call_of(&self, name: &str) -> Option<&[Self]> {
         if self.function_name() != name {
             return None;
@@ -127,7 +115,6 @@ impl Expr {
     }
 
     /// The function around the first node that was never read, or `None` when every node was.
-    /// `enclosing` names the function around this expression.
     pub(crate) fn unread<'a>(&'a self, enclosing: &'a str) -> Option<&'a str> {
         if !self.is_read.get() {
             return Some(enclosing);
@@ -147,7 +134,6 @@ impl Expr {
         found
     }
 
-    /// Calls `visit` with every name this expression refers to, whether or not it was read.
     pub(crate) fn for_each_name<'a>(&'a self, visit: &mut dyn FnMut(&'a str)) {
         if let Kind::Identifier(name) = &self.kind {
             visit(name);
@@ -156,7 +142,6 @@ impl Expr {
         self.for_each_part(&mut |part| part.for_each_name(visit));
     }
 
-    /// The names bound by this `let`; other expressions bind none.
     pub(crate) fn local_names(&self) -> impl Iterator<Item = &str> {
         let bindings: &[(String, Self)] = if let Kind::Let(bindings, _) = &self.kind {
             bindings

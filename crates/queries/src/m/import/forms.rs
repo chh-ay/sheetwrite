@@ -1,5 +1,3 @@
-//! Readers of the small M forms that several functions take: names, pairs and conversions.
-
 use super::{refuse, Outcome};
 use crate::m::expr::{Expr, Kind};
 use crate::m::CULTURE;
@@ -7,9 +5,7 @@ use crate::name_key::NameIndex;
 use crate::plan::ColumnType;
 
 type ExprPair<'a> = (&'a Expr, &'a Expr);
-/// A column name and what a function gives it.
 type ColumnPair<'a> = (&'a str, &'a Expr);
-/// A column name and its new type.
 pub(super) type Conversion<'a> = (&'a str, TypeMapping);
 
 pub(super) fn text(expression: &Expr) -> Option<&str> {
@@ -32,7 +28,6 @@ pub(super) fn is_number(expression: &Expr, expected: f64) -> bool {
     matches!(expression.read(), Kind::Number(value) if *value == expected)
 }
 
-/// A list of texts.
 pub(super) fn names(expression: &Expr) -> Option<Vec<&str>> {
     let Kind::List(items) = expression.read() else {
         return None;
@@ -46,7 +41,6 @@ pub(super) fn name_or_names(expression: &Expr) -> Option<Vec<&str>> {
     text(expression).map_or_else(|| names(expression), |name| Some(vec![name]))
 }
 
-/// A list of two-item lists.
 pub(super) fn pairs(expression: &Expr) -> Option<Vec<ExprPair<'_>>> {
     let Kind::List(items) = expression.read() else {
         return None;
@@ -81,7 +75,6 @@ pub(super) fn column_pairs(expression: &Expr) -> Option<Vec<ColumnPair<'_>>> {
         .collect()
 }
 
-/// A plan type for an M type.
 pub(super) struct TypeMapping {
     pub column_type: ColumnType,
     /// Whether M converts to this type as the engine does. Whole-number and currency types also
@@ -89,7 +82,6 @@ pub(super) struct TypeMapping {
     pub is_exact: bool,
 }
 
-/// The primitive types the engine stores, written as `type number` or `Number.Type`.
 pub(super) fn type_mapping(expression: &Expr) -> Outcome<TypeMapping> {
     let (column_type, is_exact) = match expression.read() {
         Kind::Type(name) => match name.as_str() {
@@ -137,8 +129,6 @@ pub(super) fn type_mapping(expression: &Expr) -> Outcome<TypeMapping> {
     })
 }
 
-/// The type changes of `Table.TransformColumnTypes`, from its arguments after the table: the
-/// `{column name, type}` list, then maybe the culture. M allows one type for a column.
 pub(super) fn conversions(arguments: &[Expr]) -> Outcome<Vec<Conversion<'_>>> {
     const FUNCTION: &str = "Table.TransformColumnTypes";
 

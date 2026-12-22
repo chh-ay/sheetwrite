@@ -312,9 +312,6 @@ impl Batch {
 /// and names must be unique as table headers require: compared in NFC with letter case ignored
 /// in every alphabet, as core's `workbookTableNameKey` compares them. This holds even when the
 /// batch has no rows.
-///
-/// Sorting brings equal ones together, so a table of 16,384 columns takes thousands of
-/// comparisons per column fewer than comparing every pair.
 pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
     let ids: Vec<&str> = columns.iter().map(Column::id).collect();
     let names: Vec<Cow<'_, str>> = columns.iter().map(|column| nfc(column.name())).collect();
@@ -335,9 +332,7 @@ pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
     Ok(())
 }
 
-/// A total key order keeps joins and groups deterministic across source batches. Values of
-/// different types order by type, as `List.Sort` orders them in Excel; text compares by UTF-16
-/// code units.
+/// Values of different types order as Excel's `List.Sort` orders them; text by UTF-16 units.
 pub(crate) fn compare(left: Value<'_>, right: Value<'_>) -> Ordering {
     match (left, right) {
         (Value::Null, Value::Null) => Ordering::Equal,

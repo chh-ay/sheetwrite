@@ -6,8 +6,7 @@ use crate::column::{Batch, Column, Value};
 use crate::execute::push_converted;
 use crate::plan::{ColumnSpec, Diagnostic, ErrorPolicy, Limits, SourceSpec};
 
-/// The byte order mark that may start a UTF-8 document, as in Excel's "CSV UTF-8" files. It is
-/// not part of the text, so it must not reach a header, a cell or the JSON grammar.
+/// Excel's "CSV UTF-8" files start with it.
 const UTF8_BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
 /// Parses host-supplied UTF-8 bytes; it never fetches a locator or infers column types.

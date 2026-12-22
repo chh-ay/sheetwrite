@@ -141,7 +141,6 @@ fn grouping_keeps_null_keys_and_empty_aggregates() {
     assert_eq!(output.value(6, 1).unwrap(), Value::Number(4.0));
 }
 
-/// Excel's Power Query gives 3 for `List.Min({false, 3, "a"})` and "a" for `List.Max`.
 #[test]
 fn min_and_max_order_mixed_values_as_excel_does() {
     let source = json_batch(
@@ -162,8 +161,6 @@ fn min_and_max_order_mixed_values_as_excel_does() {
     assert_eq!(output.value(1, 0).unwrap(), Value::Text("a"));
 }
 
-/// Export writes the null policy as `Table.ReplaceErrorValues`, which also clears errors that an
-/// earlier step made.
 #[test]
 fn the_null_policy_clears_earlier_errors() {
     for kind in [ColumnType::Number, ColumnType::Text, ColumnType::Mixed] {

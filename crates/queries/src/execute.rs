@@ -37,8 +37,7 @@ pub fn execute(
     batch.materialize(limits)
 }
 
-/// Runs one step. On a batch without rows it gives the step's output columns, which depend on
-/// the input columns alone for every step a plan can hold.
+/// The output columns depend on the input columns alone, so a batch without rows gives them too.
 pub(crate) fn apply_step(
     batch: Batch,
     step: &Step,
@@ -153,7 +152,6 @@ fn change_type(
     Ok(materialized)
 }
 
-/// The policy decides about errors the value already has and about new failures.
 pub(crate) fn push_converted(
     column: &mut Column,
     value: Value<'_>,

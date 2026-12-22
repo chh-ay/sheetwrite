@@ -3,9 +3,6 @@
 //! evaluated. The supported forms are the ones the emitter writes plus the
 //! common shapes of the same M functions (function reference:
 //! <https://learn.microsoft.com/powerquery-m/power-query-m-function-reference>).
-//!
-//! Nothing in a member is dropped without a message: after its forms map, a
-//! member with a part that no code read is refused (see `expr.rs`).
 
 mod forms;
 mod source;
@@ -30,8 +27,7 @@ use steps::Builder;
 const COLUMN_COUNT_MAX: u16 = 16_384;
 /// Most queries of one section; a workbook saves no more.
 const QUERY_COUNT_MAX: usize = 1_024;
-/// Bounds the work for one section: how many columns all its steps and name lookups may visit.
-/// A section of 1,000 queries with 20 steps over 100 columns visits about 10 million.
+/// Per section. 1,000 queries with 20 steps over 100 columns visit about 10 million.
 const COLUMN_VISIT_COUNT_MAX: usize = 1 << 30;
 
 /// The plan keeps the number but not that M rounds it or reads `50%` as 0.5.
@@ -39,7 +35,6 @@ const NUMBER_TYPE_LOSS: &str = "number-type";
 /// The plan has no place for a member's attributes, such as the description of a query.
 const ATTRIBUTES_LOSS: &str = "attributes";
 
-/// A member that is kept as text, with the reason and the M function involved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsupported {
     /// The member name as written in the section.
@@ -52,18 +47,14 @@ pub struct Unsupported {
     pub span: Range<usize>,
 }
 
-/// The queries of a section and what could not be kept of it.
 #[derive(Debug, Default)]
 pub struct SectionImport {
     /// Every query comes after the queries it joins.
     pub queries: Vec<MQuery>,
-    /// Where the engine runs an imported query differently from Excel.
     pub losses: Vec<Loss>,
-    /// Members that stay as text, in document order.
     pub unsupported: Vec<Unsupported>,
 }
 
-/// Why a member stays as text.
 #[derive(Debug)]
 struct Refusal {
     reason: &'static str,
@@ -86,7 +77,6 @@ fn refusal(reason: &'static str, detail: &str) -> Refusal {
     }
 }
 
-/// Column visits left for the section.
 struct ColumnBudget {
     left: Cell<usize>,
 }
@@ -103,15 +93,12 @@ impl ColumnBudget {
     }
 }
 
-/// Makes the column ids of one query. M has only names, and a name can move to another column,
-/// so an id is taken once and never again, even after its column is gone. The ids of the
-/// queries this one joins are taken from the start, because a join brings those columns in.
+/// An id stays taken after its column is gone, because in M a name can move to another column.
 struct ColumnIds {
     taken: Vec<String>,
 }
 
 impl ColumnIds {
-    /// Ids that are different from those of every table in `joined`.
     fn apart_from(joined: &[&Batch], budget: &ColumnBudget) -> Outcome<Self> {
         let mut taken = Vec::new();
         for table in joined {
@@ -142,7 +129,6 @@ impl ColumnIds {
             })
             .collect()
     }
-    /// A new id that starts with `name`, to keep a plan readable.
     fn fresh(&mut self, name: &str, budget: &ColumnBudget) -> Outcome<String> {
         let mut id = name.to_owned();
         let mut suffix = 2;
@@ -158,7 +144,6 @@ impl ColumnIds {
     }
 }
 
-/// A query with its output columns, as a table without rows, for the queries that join it.
 struct ImportedMember {
     query: MQuery,
     output: Batch,
@@ -168,11 +153,8 @@ struct ImportedMember {
 /// The step of a loss, or `None` for the source or the whole query, and its code.
 type MemberLoss = (Option<usize>, &'static str);
 
-/// The other queries of the section that a member may join.
 struct Inputs<'a> {
-    /// Every query imported so far, by id.
     outputs: &'a [(String, Batch)],
-    /// The ones among them that this member names.
     named: Vec<&'a Batch>,
 }
 
@@ -254,7 +236,6 @@ fn import_member(
     })
 }
 
-/// The source columns as a table without rows, which checks their names as the engine does.
 fn source_table(columns: &[ColumnSpec]) -> Outcome<Batch> {
     const FUNCTION: &str = "Table.TransformColumnTypes";
 
@@ -269,8 +250,7 @@ fn source_table(columns: &[ColumnSpec]) -> Outcome<Batch> {
     })
 }
 
-/// The positions of the other members that `member` names, once per mention. It may join these,
-/// so they are imported first.
+/// Members that `member` may join, which are imported first.
 fn named_members(member: &Member, position: usize, members: &NameIndex<'_>) -> Vec<usize> {
     let Ok(body) = &member.body else {
         return Vec::new();

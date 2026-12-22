@@ -52,8 +52,7 @@ const LITERAL_TEXT: u32 = 4;
 /// in a query list.
 pub(crate) const NO_COLUMN: u32 = u32::MAX;
 
-/// Gives an enum its lane codes, both ways from one table. A variant without a code does not
-/// compile, so the reader and the writer cannot disagree.
+/// Codes both ways from one table; a variant without a code does not compile.
 macro_rules! lane_codes {
     ($name:ident { $($variant:ident = $code:literal),+ $(,)? }) => {
         impl $name {

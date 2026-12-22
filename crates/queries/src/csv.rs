@@ -15,8 +15,7 @@ fn syntax() -> Diagnostic {
     Diagnostic::new("csv")
 }
 
-/// Whether fields can be separated by `byte`: ASCII, so it splits no UTF-8 sequence, and
-/// without a meaning of its own.
+/// ASCII only, so that a delimiter never splits a UTF-8 sequence.
 pub(crate) const fn is_delimiter(byte: u8) -> bool {
     byte.is_ascii() && !matches!(byte, QUOTE | LINE_FEED | CARRIAGE_RETURN | 0)
 }

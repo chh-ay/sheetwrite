@@ -1,11 +1,6 @@
-//! Maps the bindings after the typed source to plan steps.
-//!
-//! The engine itself runs each mapped step on a table without rows. Its output columns are what
-//! the next binding refers to, and a step the engine refuses is refused here, so an imported
-//! plan is one the engine accepts. This works because the output columns of every plan step
-//! depend on its input columns alone. M functions whose columns depend on the rows, such as
-//! `Table.Pivot`, have no plan step and are refused; before the source declares its types, the
-//! columns may be unknown, which `Header::Promoted` in `source.rs` says.
+//! Maps the bindings after the typed source to plan steps. The engine runs each step on a table
+//! without rows, so an imported plan is one it accepts. The columns of a plan step never depend
+//! on the rows.
 
 use super::forms::{
     column_pairs, conversions, identifier, is_number, name_or_names, names, pairs, text,
@@ -35,17 +30,14 @@ const JOIN_KINDS: [JoinKind; 8] = [
     JoinKind::RightAnti,
 ];
 
-/// A join of the previous binding with another query, as read from M.
 struct Joined<'a> {
     left_names: Vec<&'a str>,
-    /// The name of the other query.
     input: &'a str,
     right_names: Vec<&'a str>,
     join: JoinKind,
 }
 
 impl<'a> Joined<'a> {
-    /// Reads `Table.Join(left, left_keys, right, right_keys, kind)` after its left table.
     fn both(
         left_keys: &'a Expr,
         right: &'a Expr,
@@ -74,7 +66,6 @@ impl<'a> Joined<'a> {
         })
     }
 
-    /// Reads the exported `Table.NestedJoin(kept, kept_keys, other, other_keys, matches, kind)`.
     /// The previous binding is the table it keeps or the other one.
     fn filtering(arguments: &'a [Expr], previous: &str) -> Outcome<Self> {
         const FUNCTION: &str = "Table.NestedJoin";
@@ -116,35 +107,28 @@ impl<'a> Joined<'a> {
     }
 }
 
-/// The join that export writes in this form.
 fn join_of(form: JoinForm<'_>) -> Option<JoinKind> {
     JOIN_KINDS.into_iter().find(|join| join_form(*join) == form)
 }
 
-/// One entry of `Table.Group`, with the type M labels its column with, if it has one.
 struct LabelledAggregate {
     aggregate: Aggregate,
     label: Option<ColumnType>,
 }
 
-/// What the plan makes of one query's steps so far.
 pub(super) struct Builder<'a> {
     /// The query's own bindings, which hide other queries of the same name.
     pub locals: Vec<&'a str>,
-    /// The output columns of the queries imported so far, by query id, as tables without rows.
     pub inputs: &'a [(String, Batch)],
     pub limits: Limits,
     pub budget: &'a ColumnBudget,
     pub ids: ColumnIds,
-    /// The columns before the next step, as a table without rows.
     pub table: Batch,
     pub steps: Plan,
-    /// The steps that Excel runs differently, by their index, with the loss code.
     pub losses: Vec<(usize, &'static str)>,
 }
 
 impl Builder<'_> {
-    /// One binding after the typed source; each maps to one or more plan steps.
     pub(super) fn binding(&mut self, expression: &Expr, previous: &str) -> Outcome<()> {
         let Some((function, [input, rest @ ..])) = expression.call() else {
             return refuse("step", expression.function_name());
@@ -204,7 +188,6 @@ impl Builder<'_> {
         }
     }
 
-    /// Adds a step after the engine has accepted it, and keeps the columns it gives.
     fn push(&mut self, step: Step, function: &str) -> Outcome<()> {
         if self.steps.len() >= self.limits.max_steps {
             return refuse("limit", function);
@@ -234,7 +217,6 @@ impl Builder<'_> {
         self.column(name).map(|column| column.id().to_owned())
     }
 
-    /// The ids of the listed columns, in the order of the list.
     fn columns(&self, listed: Option<Vec<&str>>, function: &str) -> Outcome<Vec<String>> {
         let Some(list) = listed else {
             return refuse("step", function);
@@ -243,7 +225,6 @@ impl Builder<'_> {
         list.into_iter().map(|name| self.column_id(name)).collect()
     }
 
-    /// The ids of the columns that are not listed, in table order.
     fn other_columns(&self, listed: Option<Vec<&str>>, function: &str) -> Outcome<Vec<String>> {
         let excluded = self.columns(listed, function)?;
         let excluded_ids: Vec<&str> = excluded.iter().map(String::as_str).collect();
@@ -275,8 +256,6 @@ impl Builder<'_> {
         self.push(Step::Rename { columns }, function)
     }
 
-    /// `Table.TransformColumnTypes`: one step per column. A value that cannot be converted
-    /// becomes null in the columns `null_on_error` and an error in others.
     fn change_types(
         &mut self,
         conversions: Vec<Conversion<'_>>,
@@ -302,8 +281,7 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// `Table.ReplaceErrorValues` around a type conversion. The plan can only turn errors of
-    /// the converted columns to null.
+    /// The plan can only turn errors of the converted columns to null.
     fn replaced_errors(&mut self, input: &Expr, rest: &[Expr], previous: &str) -> Outcome<()> {
         const FUNCTION: &str = "Table.ReplaceErrorValues";
 
@@ -366,8 +344,7 @@ impl Builder<'_> {
         self.push(step, function)
     }
 
-    /// An exported join: the tables get a row index, the result is sorted by the keys and the
-    /// indexes, and the helper columns go again. That order is the engine's.
+    /// A join as export writes it, sorted into the engine's order with helper columns.
     fn sorted_join(&mut self, sorted: &Expr, removed: &[Expr], previous: &str) -> Outcome<()> {
         let Some([table, order, ..]) = sorted.call_of("Table.Sort") else {
             return refuse("step", "Table.Sort");
@@ -435,7 +412,6 @@ impl Builder<'_> {
         }
     }
 
-    /// `Table.Group` after its table. Returns the names of the key columns.
     fn group<'e>(&mut self, keys: &'e Expr, aggregates: &Expr) -> Outcome<Vec<&'e str>> {
         const FUNCTION: &str = "Table.Group";
 
@@ -471,7 +447,6 @@ impl Builder<'_> {
         }
     }
 
-    /// One `{name, each fold(...), type}` entry of `Table.Group`; the type may be missing.
     fn aggregate(&mut self, item: &Expr) -> Outcome<LabelledAggregate> {
         const FUNCTION: &str = "Table.Group";
 
@@ -497,7 +472,6 @@ impl Builder<'_> {
             _ => return refuse("aggregate", fold),
         };
         let column = match (op, argument.read()) {
-            // `_` is the group's rows as a table.
             (AggregateOp::CountRows, Kind::Identifier(rows)) if rows == "_" => None,
             (
                 AggregateOp::Count
@@ -522,7 +496,6 @@ impl Builder<'_> {
         })
     }
 
-    /// The step of `Table.Unpivot`, whose last two arguments name the columns it makes.
     fn unpivot(&mut self, columns: Vec<String>, made: [&Expr; 2], function: &str) -> Outcome<()> {
         let [Some(attribute), Some(value)] = made.map(text) else {
             return refuse("step", function);
@@ -542,8 +515,7 @@ impl Builder<'_> {
         })
     }
 
-    /// The condition of `Table.SelectRows`: `each condition`, or `each (condition) = true` as
-    /// releases before 0.9 export it. Only true selects a row, so that comparison adds nothing.
+    /// Sheetwrite 0.8 exports `each (condition) = true`; only true selects a row either way.
     fn condition(&self, each: &Expr) -> Outcome<Predicate> {
         let Kind::Each(body) = each.read() else {
             return refuse("expression", "Table.SelectRows");
@@ -594,7 +566,6 @@ impl Builder<'_> {
         })
     }
 
-    /// A chain of one operator. A chain of the same operator inside it, in parentheses, joins it.
     fn junction(&self, junction: Junction, operands: &[Expr]) -> Outcome<Predicate> {
         let mut predicates = Vec::with_capacity(operands.len());
         for operand in operands {
@@ -631,7 +602,6 @@ impl Builder<'_> {
         })
     }
 
-    /// A comparison between one field of the row and a literal, in either order.
     fn comparison(&self, written: CompareOp, left: &Expr, right: &Expr) -> Outcome<Predicate> {
         let (name, operand, op) = match (left.read(), right.read()) {
             (Kind::Field(None, name), _) => (name, right, written),
@@ -665,7 +635,6 @@ fn find_column<'a>(table: &'a Batch, name: &str) -> Outcome<&'a Column> {
         .map_or_else(|| refuse("column", name), Ok)
 }
 
-/// The table inside `Table.AddIndexColumn(table, helper, 0, 1)`.
 fn indexed_table<'a>(expression: &'a Expr, helper: &str) -> Outcome<&'a Expr> {
     const FUNCTION: &str = "Table.AddIndexColumn";
 
@@ -679,7 +648,6 @@ fn indexed_table<'a>(expression: &'a Expr, helper: &str) -> Outcome<&'a Expr> {
     Ok(table)
 }
 
-/// Whether sort `criteria` are exactly the columns `expected`, each in ascending order.
 fn is_ascending(criteria: &Expr, expected: &[&str]) -> bool {
     pairs(criteria).is_some_and(|items| {
         items.len() == expected.len()
@@ -693,7 +661,6 @@ fn is_repeated(names: &[&str]) -> bool {
     NameIndex::new(names).has_repeated()
 }
 
-/// The operator that keeps a comparison true when its operands swap sides.
 const fn mirrored(op: CompareOp) -> CompareOp {
     match op {
         CompareOp::Lt => CompareOp::Gt,
