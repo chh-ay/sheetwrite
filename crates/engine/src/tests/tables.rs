@@ -71,12 +71,8 @@ fn stable_table_and_column_identities_rewrite_formula_source_on_rename_and_remov
     ));
     store.set_formula(sheet, 0, 2, "=SUM(Sales[Amount])", 0);
     store.set_formula(sheet, 1, 1, "=[@Amount]*2", 0);
-    assert!(store.set_named_formula("Total", -1, "=SUM(Sales)+LET(sales,1,sales)"));
-    assert!(store.set_named_formula("Amounts", -1, "=Sales[[#All],[amount]]"));
     store.set_formula(sheet, 0, 3, "=SUM(Sales)", 0);
-    store.set_formula(sheet, 1, 3, "=Total+SUM(Amounts)", 0);
     store.recompute(sheet);
-    assert_close(number(&store, sheet, 1, 3), 29.0);
 
     assert!(set_header_table(
         &mut store,
@@ -115,16 +111,6 @@ fn stable_table_and_column_identities_rewrite_formula_source_on_rename_and_remov
     );
     assert_close(number(&store, sheet, 0, 2), 7.0);
     assert_close(number(&store, sheet, 1, 1), 14.0);
-    for (name, source) in [
-        ("Total", "=SUM(Revenue)+LET(sales,1,sales)"),
-        ("Amounts", "=Revenue[[#All],[Value]]"),
-    ] {
-        assert_eq!(
-            store.named_formula_source(name, -1).as_deref(),
-            Some(source)
-        );
-    }
-    assert_close(number(&store, sheet, 1, 3), 29.0);
 
     assert!(store.remove_table("table-id"));
     assert_eq!(
@@ -136,6 +122,46 @@ fn stable_table_and_column_identities_rewrite_formula_source_on_rename_and_remov
         Some("=SUM(#REF!)")
     );
     assert_eq!(string(&store, sheet, 0, 2).as_deref(), Some("#REF!"));
+}
+
+#[test]
+fn defined_names_follow_a_renamed_table_and_its_columns() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 4);
+    store.set_number(sheet, 1, 0, 7.0, 0);
+    store.set_number(sheet, 1, 1, 14.0, 0);
+    let sales = [0, 0, 2, 1];
+    let columns = |amount| [("amount-id", amount), ("calc-id", "Calc")];
+    assert!(set_header_table(
+        &mut store,
+        ("table-id", "Sales"),
+        sheet,
+        sales,
+        &columns("Amount")
+    ));
+    assert!(store.set_named_formula("Total", -1, "=SUM(Sales)+LET(sales,1,sales)"));
+    assert!(store.set_named_formula("Amounts", -1, "=Sales[[#All],[amount]]"));
+    store.set_formula(sheet, 1, 3, "=Total+SUM(Amounts)", 0);
+    store.recompute(sheet);
+    assert_close(number(&store, sheet, 1, 3), 29.0);
+
+    assert!(set_header_table(
+        &mut store,
+        ("table-id", "Revenue"),
+        sheet,
+        sales,
+        &columns("Value")
+    ));
+    for (name, source) in [
+        ("Total", "=SUM(Revenue)+LET(sales,1,sales)"),
+        ("Amounts", "=Revenue[[#All],[Value]]"),
+    ] {
+        assert_eq!(
+            store.named_formula_source(name, -1).as_deref(),
+            Some(source)
+        );
+    }
+    assert_close(number(&store, sheet, 1, 3), 29.0);
 }
 
 #[test]

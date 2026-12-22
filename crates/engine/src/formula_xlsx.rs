@@ -1601,7 +1601,24 @@ mod tests {
                 let from = changed_formula_from_xlsx(xlsx, &tables);
                 assert_eq!(from.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
             }
-            // Excel takes these too, and writes them as the others.
+            for (xlsx, shown) in [
+                ("=SUM(Sales[])", "=SUM(Sales)"),
+                ("=Sales[]", "=@Sales"),
+                ("=Sales[[h]:[q]]", "=@Sales[[h]:[q]]"),
+                ("=Sales[[#Totals],[h]]", "=Sales[[#Totals],[h]]"),
+            ] {
+                let read =
+                    changed_formula_from_legacy_xlsx(xlsx, &FormulaTables::default(), shapes);
+                assert_eq!(read.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
+            }
+        });
+    }
+
+    /// Excel 16.0.20625 takes these spellings and writes them in their usual
+    /// form, or refuses them.
+    #[test]
+    fn typed_table_references_get_their_usual_form_or_are_refused() {
+        without_workbook(|shapes| {
             for (typed, xlsx) in [
                 ("=SUM(Sales[@h:q])", "=SUM(Sales[[#This Row],[h]:[q]])"),
                 ("=SUM(Sales[[#All],h])", "=SUM(Sales[[#All],[h]])"),
@@ -1629,16 +1646,6 @@ mod tests {
                     read_brackets(refused, TableSpelling::Typed).is_err(),
                     "{refused}"
                 );
-            }
-            for (xlsx, shown) in [
-                ("=SUM(Sales[])", "=SUM(Sales)"),
-                ("=Sales[]", "=@Sales"),
-                ("=Sales[[h]:[q]]", "=@Sales[[h]:[q]]"),
-                ("=Sales[[#Totals],[h]]", "=Sales[[#Totals],[h]]"),
-            ] {
-                let read =
-                    changed_formula_from_legacy_xlsx(xlsx, &FormulaTables::default(), shapes);
-                assert_eq!(read.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
             }
         });
     }
