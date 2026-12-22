@@ -1,14 +1,12 @@
 //! LET expansion: a LET call written out as one expression tree whose
 //! binding uses carry the slot their value is kept in.
 
-use crate::calc::{ArrayLiteral, Ast, Func};
-use crate::convert::u32_from_usize;
+use crate::calc::{Ast, Func};
 use crate::store::CellStore;
-use crate::types::{FormulaError, FormulaResult, Value};
+use crate::types::{FormulaError, FormulaResult};
 
 use super::analysis;
-use super::lift::literal;
-use super::matrix::EvalMatrix;
+use super::matrix::range_from_ast;
 use super::{EvalAt, EvalPass, LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
 
 /// One LET binding in scope during an expansion.
@@ -35,7 +33,6 @@ pub(super) struct ExpandedLet {
     /// The tree, where every binding use carries the slot its value is kept in.
     pub(super) ast: Ast,
     slots: u32,
-    nodes: usize,
 }
 
 pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
@@ -44,7 +41,6 @@ pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
     Ok(ExpandedLet {
         ast,
         slots: expansion.next_slot,
-        nodes: expansion.nodes,
     })
 }
 
@@ -67,8 +63,8 @@ impl CellStore {
 
     /// The LET with `arguments` written out as one tree. Each use of a name
     /// copies its expression, so names that use earlier names twice grow the
-    /// tree without limit; a LET too large for that has its large bindings
-    /// calculated first, and their values written instead.
+    /// tree without limit; a LET too large for that has its names calculated
+    /// first, and their values written instead.
     fn expand_let(
         &self,
         arguments: &[Ast],
@@ -76,60 +72,195 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ExpandedLet> {
         match expand_let_ast(arguments) {
-            Err(FormulaError::Num) => {
-                expand_let_ast(&self.calculate_large_bindings(arguments, at, pass)?)
-            }
+            Err(FormulaError::Num) => Ok(ExpandedLet {
+                ast: self.write_calculated_names(arguments, at, pass)?,
+                slots: 0,
+            }),
             expanded => expanded,
         }
     }
 
-    fn calculate_large_bindings(
+    /// Calculates each name once, in order, so all its uses see one value even
+    /// when it is random.
+    fn write_calculated_names(
         &self,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<Vec<Ast>> {
+    ) -> FormulaResult<Ast> {
         let (result, bindings) = arguments.split_last().ok_or(FormulaError::Value)?;
-        let mut calculated = Vec::with_capacity(arguments.len());
+        let mut writer = ValueWriter::default();
+
         for [name, expression] in bindings.as_chunks::<2>().0 {
-            let value = self.large_binding_value(&calculated, expression, at, pass)?;
-            calculated.push(name.clone());
-            calculated.push(value.unwrap_or_else(|| expression.clone()));
+            let name = used_let_name(name).ok_or(FormulaError::Value)?;
+            let written = writer.write_into(expression.clone())?;
+            let value = self.calculated_name(written, at, pass);
+            writer.names.push(WrittenName::new(name, Some(value)));
         }
-        calculated.push(result.clone());
-        Ok(calculated)
+
+        writer.write_into(result.clone())
     }
 
-    /// The value of a binding after the bindings `earlier`; `None` when it can
-    /// stay an expression: a small one, which may be a reference, or a LAMBDA.
-    fn large_binding_value(
-        &self,
-        earlier: &[Ast],
-        expression: &Ast,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<Option<Ast>> {
-        const LARGE_BINDING_NODES: usize = LET_EXPANDED_NODE_LIMIT.div_euclid(LET_BINDING_LIMIT);
-        if earlier.is_empty() {
-            return Ok(None);
+    /// The value, array or reference `expression` gives. A LAMBDA is no value,
+    /// and the other nodes that stay give the same result at every use.
+    fn calculated_name(&self, expression: Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> Ast {
+        let names = self.name_scope(at.sheet);
+        let stays = matches!(expression, Ast::Missing | Ast::Parameter { .. })
+            || matches!(names.bound_value(&expression), Ast::Lambda(_))
+            || range_from_ast(&expression, names).is_some();
+        if stays {
+            return expression;
         }
-        let mut arguments = earlier.to_vec();
-        arguments.push(expression.clone());
-        let expanded = expand_let_ast(&arguments)?;
-        if expanded.nodes <= LARGE_BINDING_NODES || matches!(expanded.ast, Ast::Lambda(_)) {
-            return Ok(None);
+
+        self.eval_argument(&expression, at.deeper(), pass)
+            .into_node()
+    }
+}
+
+struct WrittenName {
+    name: Box<str>,
+    /// `None` for a name of an inner LET, which stays a name.
+    value: Option<Ast>,
+    nodes: usize,
+}
+
+impl WrittenName {
+    fn new(name: &str, value: Option<Ast>) -> Self {
+        Self {
+            name: name.into(),
+            nodes: value.as_ref().map_or(0, node_count),
+            value,
         }
-        let call = Ast::call(Func::Let, arguments.into());
-        Ok(Some(
-            match self.eval_array::<EvalMatrix>(&call, at.sheet, pass, at.depth) {
-                Some(Ok(mut matrix)) => Ast::Array(Box::new(ArrayLiteral {
-                    columns: u32_from_usize(matrix.columns),
-                    values: std::mem::take(&mut matrix.values).into(),
-                })),
-                Some(Err(error)) => literal(&Value::Error(error)),
-                None => literal(&self.eval_ast(&call, at.sheet, pass, at.depth)),
-            },
-        ))
+    }
+}
+
+fn node_count(ast: &Ast) -> usize {
+    let mut count = 1;
+    ast.any_child(&mut |child| {
+        count += node_count(child);
+        false
+    });
+
+    count
+}
+
+/// Writes the values of the names in scope into an expression. An inner LET
+/// stays a call, which is written out on its own when it is calculated.
+#[derive(Default)]
+struct ValueWriter {
+    names: Vec<WrittenName>,
+    /// Nodes written so far: LAMBDAs that use earlier LAMBDAs twice still grow
+    /// without limit.
+    nodes: usize,
+}
+
+impl ValueWriter {
+    fn write_into(&mut self, mut expression: Ast) -> FormulaResult<Ast> {
+        self.write(&mut expression, 0)?;
+        Ok(expression)
+    }
+
+    /// The innermost name in scope that `name` means, ignoring case.
+    fn name_in_scope(&self, name: &str) -> Option<&WrittenName> {
+        self.names
+            .iter()
+            .rev()
+            .find(|written| written.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The value of `name` for a place under `lambdas` LAMBDAs; `None` when it
+    /// isn't in scope or stays a name.
+    fn value_of(&mut self, name: &str, lambdas: u16) -> FormulaResult<Option<Ast>> {
+        let Some(WrittenName {
+            value: Some(value),
+            nodes,
+            ..
+        }) = self.name_in_scope(name)
+        else {
+            return Ok(None);
+        };
+
+        let total = self.nodes + nodes;
+        if total > LET_EXPANDED_NODE_LIMIT {
+            return Err(FormulaError::Num);
+        }
+
+        let mut copy = value.clone();
+        shift_parameters(&mut copy, lambdas);
+        self.nodes = total;
+        Ok(Some(copy))
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node only has its children written"
+    )]
+    fn write(&mut self, ast: &mut Ast, lambdas: u16) -> FormulaResult<()> {
+        if let Some(name) = used_let_name(ast) {
+            // A resolved name of an inner LET goes back to a plain one, because
+            // that LET is written out again.
+            *ast = match self.value_of(name, lambdas)? {
+                Some(value) => value,
+                None => Ast::Name(name.into()),
+            };
+            return Ok(());
+        }
+
+        match ast {
+            Ast::Func(Func::Let, arguments, _) => {
+                let mut written = std::mem::take(arguments);
+                self.write_inner_let(&mut written, lambdas)?;
+                *ast = Ast::call(Func::Let, written);
+                Ok(())
+            }
+            Ast::Lambda(definition) => {
+                let body = &mut std::rc::Rc::make_mut(definition).body;
+                self.write(body, lambdas + 1)
+            }
+            Ast::UnknownFunc(call) => {
+                let callee = self.value_of(&call.name, lambdas)?;
+                for argument in &mut call.args {
+                    self.write(argument, lambdas)?;
+                }
+
+                if let Some(callee) = callee {
+                    let arguments = std::mem::take(&mut call.args);
+                    call.name = analysis::lambda::CALL.into();
+                    call.args = std::iter::once(callee).chain(arguments).collect();
+                }
+                Ok(())
+            }
+            other => {
+                let mut result = Ok(());
+                other.fold_children_mut(&mut |child| {
+                    if result.is_ok() {
+                        result = self.write(child, lambdas);
+                    }
+                    true
+                });
+                result
+            }
+        }
+    }
+
+    fn write_inner_let(&mut self, arguments: &mut [Ast], lambdas: u16) -> FormulaResult<()> {
+        let outer_names = self.names.len();
+        let (bindings, result) = arguments.as_chunks_mut::<2>();
+        for [name, expression] in bindings {
+            self.write(expression, lambdas)?;
+            if let Some(written) = used_let_name(name) {
+                let inner = WrittenName::new(written, None);
+                *name = Ast::Name(inner.name.clone());
+                self.names.push(inner);
+            }
+        }
+
+        for expression in result {
+            self.write(expression, lambdas)?;
+        }
+
+        self.names.truncate(outer_names);
+        Ok(())
     }
 }
 

@@ -71,7 +71,7 @@ impl Argument {
         }
     }
 
-    fn into_node(self) -> Ast {
+    pub(super) fn into_node(self) -> Ast {
         match self {
             Self::Reference(Reference::Range(range)) => range_ast(range),
             Self::Reference(Reference::Union(areas)) => {

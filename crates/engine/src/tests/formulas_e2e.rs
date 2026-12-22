@@ -189,6 +189,62 @@ fn let_takes_126_names_and_long_chains_of_them() {
     assert_close(number(&store, sheet, 0, 2), 549_755_813_888.0);
 }
 
+/// Excel's results. Sixteen steps are too long to write out as one expression.
+#[test]
+fn a_long_let_calculates_each_name_once() {
+    fn steps(first: &str) -> String {
+        let mut names = format!("value_0,{first}");
+        for index in 1..=16 {
+            names.push_str(&format!(",value_{index},value_{0}+value_{0}", index - 1));
+        }
+        names
+    }
+
+    let cases = [
+        (
+            format!("=LET({},value_16-65536*value_0)", steps("RAND()")),
+            0.0,
+        ),
+        (
+            format!(
+                "=SUM(LET({},value_16-65536*value_0))",
+                steps("RANDARRAY(2)")
+            ),
+            0.0,
+        ),
+        (
+            format!(
+                "=LET(drawn,RAND(),{},scaled,LAMBDA(x,x*drawn),value_16-65536*scaled(1))",
+                steps("drawn+0")
+            ),
+            0.0,
+        ),
+        (
+            format!("=LET(outer,LET({},value_16),outer+1)", steps("3")),
+            196_609.0,
+        ),
+        (
+            format!(
+                "=LET(factor,2,outer,LET(factor,3,{},value_16),outer+factor)",
+                steps("3*factor")
+            ),
+            589_826.0,
+        ),
+    ];
+
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 8);
+    for (row, (formula, _)) in cases.iter().enumerate() {
+        store.set_formula(sheet, row, 0, formula, 0);
+    }
+    store.recompute(sheet);
+
+    for (row, (formula, expected)) in cases.iter().enumerate() {
+        let shown = number(&store, sheet, row, 0);
+        assert!((shown - expected).abs() < 1e-6, "{formula}: {shown}");
+    }
+}
+
 #[test]
 fn array_operators_broadcast_each_axis_and_keep_element_errors() {
     #[expect(
