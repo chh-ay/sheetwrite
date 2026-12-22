@@ -38,26 +38,29 @@ function category_of(fn: FormulaFunctionMetadata): string {
   return fn.category ?? CUSTOM;
 }
 
+/** The reference's words for a function that Excel keeps beside its successor, such as STDEV beside STDEV.S. */
+const OLDER_FORM = "; the older form of ";
+
 /**
  * How well `fn` answers the searched `words`: 0 by its name's start, 1 inside
  * its name, 2 when its description or category holds every word; null when it
- * does not answer.
+ * does not answer. Names match without their dots, so FTEST finds F.TEST too.
  */
 function match_rank(fn: FormulaFunctionMetadata, words: readonly string[]): number | null {
-  const name = fn.name.toLowerCase();
-  const joined = words.join("");
+  const name = fn.name.toLowerCase().replaceAll(".", "");
+  const joined = words.join("").replaceAll(".", "");
   if (name.startsWith(joined)) return 0;
   if (name.includes(joined)) return 1;
 
-  const text = `${name} ${fn.description} ${fn.category ?? ""}`.toLowerCase();
+  const text = `${fn.name} ${name} ${fn.description} ${fn.category ?? ""}`.toLowerCase();
   return words.every((word) => text.includes(word)) ? 2 : null;
 }
 
 /**
  * The functions the dialog lists for a search, or for a category while the
- * search is empty. A search lists the functions workbooks call most often
- * first among those that answer it equally well, so ROUND comes before
- * CEILING.PRECISE for "rounds a number".
+ * search is empty. Among those that answer a search equally well, older forms
+ * come last, and the functions workbooks call most often come first: ROUND
+ * before CEILING.PRECISE for "rounds a number".
  */
 function listed_functions(
   functions: readonly FormulaFunctionMetadata[],
@@ -78,9 +81,13 @@ function listed_functions(
   return by_name
     .flatMap((fn) => {
       const rank = match_rank(fn, words);
-      return rank === null ? [] : [{ fn, rank, calls: FUNCTION_FREQUENCY[fn.name] ?? 0 }];
+      const older = fn.description.includes(OLDER_FORM) ? 1 : 0;
+      return rank === null ? [] : [{ fn, rank, older, calls: FUNCTION_FREQUENCY[fn.name] ?? 0 }];
     })
-    .sort((left, right) => left.rank - right.rank || right.calls - left.calls)
+    .sort(
+      (left, right) =>
+        left.rank - right.rank || left.older - right.older || right.calls - left.calls,
+    )
     .map(({ fn }) => fn);
 }
 

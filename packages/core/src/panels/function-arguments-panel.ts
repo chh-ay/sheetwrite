@@ -138,12 +138,14 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       }
 
       const line = previewLine(engine.previewFormula(cell, callText(withoutEmptyEnd(call))));
-      result.textContent = line === "" ? "" : `Formula result ${line}`;
+      const is_result = line === "" || line.startsWith("=");
+      result.textContent = is_result ? `Formula result ${line || "="}` : line;
 
       const current = rows[active];
       const argument = current?.result.textContent ?? "";
       const spoken = argument === "" ? [] : [`${current?.field.name} ${argument}`];
-      live.textContent = [...spoken, result.textContent].filter(Boolean).join(". ");
+      if (line !== "") spoken.push(result.textContent);
+      live.textContent = spoken.join(". ");
     };
 
     const schedule_results = (): void => {

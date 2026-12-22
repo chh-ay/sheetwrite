@@ -260,7 +260,13 @@
   gap: var(--sheetwrite-space-sm);
 }
 
-/* The line stays when there is no result, so the foot keeps its height. */
+/* The buttons answer the panel as a dialog's do: at the end, in one width,
+   and on a touch screen in the dialog's form (primitives.css). */
+.sheetwrite-arguments-foot > .sheetwrite-panel-actions {
+  justify-content: flex-end;
+}
+
+/* Before the first result is calculated, too, so the foot keeps its height. */
 .sheetwrite-arguments-result {
   min-height: 1lh;
 }

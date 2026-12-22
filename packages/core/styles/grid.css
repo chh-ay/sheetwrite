@@ -1321,7 +1321,8 @@
 }
 
 /* The answers share one width, as Excel's OK and Cancel do, at least a
-   whole target. */
+   whole target. Function Arguments, a panel, answers in the same form. */
+.sheetwrite-arguments-foot .sheetwrite-button,
 .sheetwrite-dialog-buttons > .sheetwrite-button {
   min-width: max(var(--sheetwrite-size-control), calc(var(--sheetwrite-unit-length) * 20));
 }

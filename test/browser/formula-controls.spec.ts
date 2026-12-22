@@ -161,6 +161,9 @@ test("Insert Function finds a function by what it does, and dragged cells fill i
   await search.fill("zebra crossing");
   await expect(page.getByRole("dialog").getByRole("button", { name: "OK" })).toBeDisabled();
   await page.keyboard.press("Enter");
+  // Names match without dots, and the current function comes before its older form.
+  await search.fill("ftest");
+  await expect(page.getByRole("option")).toHaveText(["F.TEST", "FTEST"]);
   await search.fill("adds");
   await expect(page.getByRole("option").first()).toHaveText("SUM");
   await page.keyboard.press("Enter");
@@ -201,6 +204,15 @@ test("Function Arguments shows and says each argument's result, also a wrong one
   await expect(spoken).toHaveText("number = #DIV/0!. Formula result = #DIV/0!");
   await number.fill("2+*");
   await expect(spoken).toHaveText("number Invalid");
+  await expect(panel.getByText("Formula result =", { exact: true })).toBeVisible();
+
+  // As Enter does in the bar: OK says what is wrong and keeps everything open.
+  await panel.getByRole("button", { name: "OK" }).click();
+  const alert = page.getByRole("alertdialog");
+  await expect(alert).toContainText("There's a problem with this formula.");
+  await alert.getByRole("button", { name: "OK" }).click();
+  await expect(number).toHaveValue("2+*");
+  await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=ROUND(2+*,1)");
 });
 
 test("leaving either step of Insert Function takes back only what it wrote @fixture", async ({
