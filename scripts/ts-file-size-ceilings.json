@@ -13,7 +13,7 @@
     "packages/core/src/overlay-painter.ts": 2212,
     "packages/core/src/pivot.ts": 1790,
     "packages/core/src/store.ts": 1604,
-    "packages/core/src/store/data-engine.ts": 6355,
+    "packages/core/src/store/data-engine.ts": 6359,
     "packages/core/src/sync.ts": 2283,
     "packages/core/src/types/grid.ts": 2371,
     "packages/xlsx/src/pivot.ts": 2984
