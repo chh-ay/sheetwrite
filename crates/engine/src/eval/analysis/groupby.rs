@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
-use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
@@ -13,7 +12,7 @@ use crate::calc::{lookup_func, Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+use crate::types::{EvalResult, FormulaError, Value};
 use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL};
 
 /// This module is not a family, so the function registry does not list it.
@@ -610,79 +609,6 @@ impl Aggregator {
 
 pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     function != Function::PERCENTOF
-}
-
-pub(crate) const fn shape(
-    _: &CellStore,
-    _: Function,
-    _: &[Ast],
-    _: SheetHandle,
-    _: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    Ok(ArrayShape::CELL)
-}
-
-pub(crate) fn bound(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    let is_pivot = function == Function::PIVOTBY;
-    let required = if is_pivot { 4 } else { 3 };
-    if arguments.len() < required {
-        return Err(FormulaError::Value);
-    }
-    let mut extent = |expression: &Ast| -> FormulaResult<Extent> {
-        if !super::super::array::ast_produces_array(
-            expression,
-            pass.shapes(store.name_scope(sheet)),
-        ) {
-            return Ok(Extent::CELL);
-        }
-        let shape = store.matrix_shape(expression, sheet, pass)?;
-        let bound = store
-            .dynamic_array_bound(expression, sheet, pass)
-            .transpose()?
-            .unwrap_or(shape.cells);
-        Ok(if bound > shape.cells {
-            Extent {
-                rows: bound,
-                columns: bound,
-            }
-        } else {
-            Extent {
-                rows: shape.rows,
-                columns: shape.columns,
-            }
-        })
-    };
-    let Extent {
-        rows: source_rows,
-        columns: row_width,
-    } = extent(&arguments[0])?;
-    let value_width = extent(&arguments[required - 2])?.columns;
-    let (column_groups, header_rows) = if is_pivot {
-        let Extent {
-            rows: source_rows,
-            columns: column_width,
-        } = extent(&arguments[1])?;
-        (
-            source_rows.saturating_mul(column_width).saturating_add(1),
-            column_width.saturating_add(1),
-        )
-    } else {
-        (1, 1)
-    };
-    let output_rows = source_rows
-        .saturating_mul(row_width)
-        .saturating_add(1)
-        .saturating_add(header_rows);
-    let output_cols = row_width.saturating_add(column_groups.saturating_mul(value_width));
-    Ok(output_rows
-        .saturating_mul(output_cols)
-        .min(super::super::matrix::SPILL_MAX_CELLS))
 }
 
 pub(crate) fn evaluate_ast(

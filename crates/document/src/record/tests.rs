@@ -4,10 +4,7 @@ use crate::merge::Merge;
 use crate::note::Note;
 use crate::protected_range::ProtectedRange;
 
-const NOTE: &str =
-    r#"{"id":"n1","cell":{"rowIndex":2,"columnIndex":1},"text":"Zoë \"x\"\n\u0001"}"#;
-const FIRST: &str = r#"{"rowIndex":0,"columnIndex":0}"#;
-const LAST: &str = r#"{"rowIndex":1,"columnIndex":2}"#;
+const NOTE: &str = r#"{"id":"n1","cell":"B3","text":"Zoë \"x\"\n\u0001"}"#;
 
 fn note_error(json: &str) -> Option<RecordError> {
     from_json::<Note>(json).err()
@@ -21,32 +18,32 @@ fn invalid(field: &str) -> Option<RecordError> {
 fn each_kind_is_written_as_it_was_read() {
     assert_eq!(to_json(&from_json::<Note>(NOTE).unwrap()), NOTE);
 
-    let area = format!(r#"{{"first":{FIRST},"last":{LAST}}}"#);
     for target in [
-        r#"{"web":"https://example.com"}"#.to_owned(),
-        format!(r#"{{"cells":{{"sheetId":"s1","first":{FIRST},"last":{LAST}}}}}"#),
-        r#"{"name":"Total"}"#.to_owned(),
-        r#"{"broken":true}"#.to_owned(),
+        r#"{"web":"https://example.com"}"#,
+        r#"{"cells":{"sheetId":"s1","area":"A1:C2"}}"#,
+        r#"{"name":"Total"}"#,
+        r#"{"broken":true}"#,
     ] {
-        let link = format!(r#"{{"id":"l1","areas":[{area}],"target":{target},"label":"Go"}}"#);
+        let link = format!(r#"{{"id":"l1","areas":["A1:C2"],"target":{target},"label":"Go"}}"#);
         assert_eq!(to_json(&from_json::<Link>(&link).unwrap()), link);
     }
 
-    let below = format!(r#"{{"first":{LAST},"last":{LAST}}}"#).replace('1', "5");
-    let range = format!(r#"{{"id":"p1","areas":[{area},{below}],"permission":"admin"}}"#);
-    let read: ProtectedRange = from_json(&range).unwrap();
-    assert_eq!(to_json(&read), range);
+    for areas in [r#""A1:C2","C6","E:G""#, r#""A1:C2","8:9""#] {
+        let range = format!(r#"{{"id":"p1","areas":[{areas}],"permission":"admin"}}"#);
+        let read: ProtectedRange = from_json(&range).unwrap();
+        assert_eq!(to_json(&read), range);
+    }
 
-    let merge = format!(r#"{{"id":"m1","area":{area}}}"#);
-    assert_eq!(to_json(&from_json::<Merge>(&merge).unwrap()), merge);
+    let merge = r#"{"id":"m1","area":"A1:C2"}"#;
+    assert_eq!(to_json(&from_json::<Merge>(merge).unwrap()), merge);
 }
 
 #[test]
 fn members_may_come_in_any_order_and_left_out_ones_have_their_usual_value() {
-    let note = r#" { "text" : "a", "shown": true, "cell": {"columnIndex": 1, "rowIndex": 2}, "id": "n1" } "#;
+    let note = r#" { "text" : "a", "shown": true, "cell": "B3", "id": "n1" } "#;
     assert!(from_json::<Note>(note).unwrap().is_shown);
 
-    let with_null = r#"{"text":"a","shown":null,"cell":{"columnIndex":1,"rowIndex":2},"id":"n1"}"#;
+    let with_null = r#"{"text":"a","shown":null,"cell":"B3","id":"n1"}"#;
     assert!(!from_json::<Note>(with_null).unwrap().is_shown);
 }
 
@@ -68,8 +65,19 @@ fn a_refusal_names_the_field() {
         Some(RecordError::UnknownField("visible".to_owned()))
     );
 
-    for row in ["-2", "\"2\"", "1048576"] {
-        assert_eq!(with("2", row), invalid("cell.rowIndex"), "{row}");
+    for cell in [
+        "3",
+        "\"b3\"",
+        "\"$B$3\"",
+        "\"B03\"",
+        "\"B3:B3\"",
+        "\"B3:C4\"",
+        "\"B\"",
+        "\"B0\"",
+        "\"XFE3\"",
+        "\"Data!B3\"",
+    ] {
+        assert_eq!(with("\"B3\"", cell), invalid("cell"), "{cell}");
     }
 
     assert_eq!(with("n1", " "), invalid("id"));
@@ -83,16 +91,23 @@ fn a_refusal_names_the_field() {
 
 #[test]
 fn a_refusal_in_a_list_says_which_entry() {
-    let good = format!(r#"{{"first":{FIRST},"last":{LAST}}}"#);
-    let bad = good.replace("\"rowIndex\":1", "\"rowIndex\":-1");
     let range = |areas: &str| format!(r#"{{"id":"p1","areas":[{areas}]}}"#);
 
-    assert_eq!(
-        from_json::<ProtectedRange>(&range(&format!("{good},{bad}"))).err(),
-        invalid("areas[1].last.rowIndex")
-    );
+    for area in [
+        "\"C2:A1\"",
+        "\"A1:A1048576\"",
+        "\"A:XFD\"",
+        "\"A:1\"",
+        "\"\"",
+    ] {
+        assert_eq!(
+            from_json::<ProtectedRange>(&range(&format!("\"E1\",{area}"))).err(),
+            invalid("areas[1]"),
+            "{area}"
+        );
+    }
 
-    let too_many = vec![good; 1_025].join(",");
+    let too_many = vec!["\"A1:C2\""; 1_025].join(",");
     assert_eq!(
         from_json::<ProtectedRange>(&range(&too_many)).err(),
         Some(RecordError::TooManyEntries {
@@ -104,9 +119,8 @@ fn a_refusal_in_a_list_says_which_entry() {
 
 #[test]
 fn a_value_no_item_can_have_is_refused() {
-    let area = format!(r#"{{"first":{FIRST},"last":{LAST}}}"#);
     let link = |target: &str| {
-        let json = format!(r#"{{"id":"l1","areas":[{area}],"target":{target}}}"#);
+        let json = format!(r#"{{"id":"l1","areas":["A1:C2"],"target":{target}}}"#);
         from_json::<Link>(&json).err()
     };
 
@@ -120,13 +134,13 @@ fn a_value_no_item_can_have_is_refused() {
 
     assert_eq!(link(r#"{"name":""}"#), invalid("target.name"));
 
-    let single_cell = format!(r#"{{"id":"m1","area":{{"first":{LAST},"last":{LAST}}}}}"#);
-    assert_eq!(from_json::<Merge>(&single_cell).err(), invalid("area"));
+    let single_cell = r#"{"id":"m1","area":"C2"}"#;
+    assert_eq!(from_json::<Merge>(single_cell).err(), invalid("area"));
 
     for (areas, field) in [
-        ("[]".to_owned(), "areas"),
-        ("[7]".to_owned(), "areas[0]"),
-        (format!("[{area},{area}]"), "areas"),
+        ("[]", "areas"),
+        ("[7]", "areas[0]"),
+        (r#"["A1:C2","A1:C2"]"#, "areas"),
     ] {
         let range = format!(r#"{{"id":"p1","areas":{areas}}}"#);
         assert_eq!(

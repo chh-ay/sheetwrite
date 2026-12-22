@@ -14,16 +14,14 @@
 //! checks read it through [`Shapes`]: the frame while a call runs, and the
 //! arguments' shapes when a call's own shape is decided before it runs.
 
-use crate::formula_slots::{FormulaResults, FormulaWork};
+use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;
 
 use super::super::argument::{Argument, Reference};
 use super::super::array::ast_produces_array;
-use super::super::matrix::{
-    range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
-};
-use super::super::shape::{ArrayShape, Extent};
+use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::shape::{Extent, SizeBound};
 use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
@@ -39,13 +37,10 @@ use crate::types::{
 
 mod accumulate;
 mod resolve;
-mod shape;
 
 use accumulate::{reduce, reduce_produces_array, scan};
 pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
-pub(crate) use shape::bound;
-pub(in crate::eval) use shape::shape;
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -89,10 +84,6 @@ const LAMBDA_LEVEL_LIMIT: usize = 2048;
 /// level it was reached at: its own frames take about as much stack as four
 /// expression levels.
 const ENTRY_LEVELS: usize = 4;
-/// The levels a shape check counts for itself. It has no level to start
-/// from, and between two of its calls it runs the body's array functions and
-/// shape checks: about ten expression levels of stack, measured with `SORT`.
-const SHAPE_LEVELS: usize = 6;
 /// The level a call's body starts at: the calls nested inside one another
 /// are bounded by [`LAMBDA_LEVEL_LIMIT`] and the stack, not by the levels of
 /// one expression.
@@ -129,13 +120,6 @@ pub(crate) enum Slot {
     },
     /// An argument left out (`ISOMITTED` is TRUE); it reads as a blank.
     Missing,
-    /// Shape analysis only: an argument's shape, known without evaluating
-    /// it. Its value is not known, so reading it is `#VALUE!`.
-    Shaped {
-        rows: usize,
-        columns: usize,
-        is_array: bool,
-    },
 }
 
 impl Slot {
@@ -369,14 +353,8 @@ impl<'a> Shapes<'a> {
             self.call
         };
         Some(match frame.slot_from(from, depth, index)? {
-            Slot::Value(..)
-            | Slot::Missing
-            | Slot::Shaped {
-                is_array: false, ..
-            } => Kind::Scalar,
-            Slot::Shaped { is_array: true, .. } | Slot::OneCell(..) | Slot::Array { .. } => {
-                Kind::Array
-            }
+            Slot::Value(..) | Slot::Missing => Kind::Scalar,
+            Slot::OneCell(..) | Slot::Array { .. } => Kind::Array,
             Slot::Closure {
                 definition, link, ..
             } => Kind::Closure(
@@ -464,7 +442,7 @@ pub(in crate::eval) fn parameter_reference(
     };
     match frame?.slot(*depth, *index)? {
         Slot::Value(_, source) | Slot::OneCell(_, source) | Slot::Array { source, .. } => *source,
-        Slot::Closure { .. } | Slot::Missing | Slot::Shaped { .. } => None,
+        Slot::Closure { .. } | Slot::Missing => None,
     }
 }
 
@@ -473,8 +451,6 @@ pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16)
         Some(Slot::Value(value, _) | Slot::OneCell(value, _)) => value.clone(),
         Some(Slot::Array { values, .. }) => values.first().cloned().unwrap_or(Value::Blank),
         Some(Slot::Missing) => Value::Blank,
-        // Shape analysis binds shapes only; it never reads a value.
-        Some(Slot::Shaped { .. }) => Value::Error(FormulaError::Value),
         // A LAMBDA is not a value, as `=LAMBDA(x,x)` is not.
         Some(Slot::Closure { .. }) => Value::Error(CalcReason::Lambda.error()),
         None => Value::Error(FormulaError::Name),
@@ -501,14 +477,12 @@ pub(in crate::eval) fn read_parameter_values(
 }
 
 /// Calls `read` with each value of an array-like slot in row-major order.
-/// A scalar, missing, closure or shape-only slot is `#VALUE!`.
+/// A scalar, missing or closure slot is `#VALUE!`.
 fn read_slot_values(slot: &Slot, read: &mut ReadValue<'_>) -> Result<(), FormulaError> {
     match slot {
         Slot::OneCell(value, _) => read(value.clone()),
         Slot::Array { values, .. } => values.iter().try_for_each(|value| read(value.clone())),
-        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } | Slot::Shaped { .. } => {
-            Err(FormulaError::Value)
-        }
+        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => Err(FormulaError::Value),
     }
 }
 
@@ -530,27 +504,39 @@ pub(in crate::eval) fn parameter_matrix(
 }
 
 /// The shape of an array or one-cell parameter.
-pub(in crate::eval) fn parameter_shape(
-    frame: Option<&CallFrame>,
-    depth: u16,
-    index: u16,
-) -> Option<Extent> {
-    parameter_slot_shape(frame?.slot(depth, index)?)
-}
-
 const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
     match slot {
         Slot::OneCell(..) => Some(Extent::CELL),
-        Slot::Array { rows, columns, .. }
-        | Slot::Shaped {
-            rows,
-            columns,
-            is_array: true,
-        } => Some(Extent {
+        Slot::Array { rows, columns, .. } => Some(Extent {
             rows: *rows,
             columns: *columns,
         }),
-        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } | Slot::Shaped { .. } => None,
+        Slot::Value(..) | Slot::Missing | Slot::Closure { .. } => None,
+    }
+}
+
+fn map_bound(store: &CellStore, sources: &[Ast], sheet: SheetHandle) -> SizeBound {
+    sources.iter().fold(SizeBound::CELL, |covered, source| {
+        covered.covering(store.argument_bound(source, sheet))
+    })
+}
+
+pub(in crate::eval) fn helper_bound(
+    store: &CellStore,
+    helper: Function,
+    arguments: &[Ast],
+    sheet: SheetHandle,
+) -> SizeBound {
+    match (helper, arguments) {
+        (Function::MAP, [sources @ .., _]) => map_bound(store, sources, sheet),
+        (Function::SCAN, [_, array, _]) => store.argument_bound(array, sheet),
+        (Function::BYROW, [array, _]) => store
+            .argument_bound(array, sheet)
+            .and_then(|extent| SizeBound::exactly(extent.rows, 1)),
+        (Function::BYCOL, [array, _]) => store
+            .argument_bound(array, sheet)
+            .and_then(|extent| SizeBound::exactly(1, extent.columns)),
+        _ => SizeBound::UNKNOWN,
     }
 }
 
@@ -757,7 +743,9 @@ impl<'a, 'p> Context<'a, 'p> {
             .eval_matrix_arg(expression, self.sheet, self.pass, self.depth + 1)
     }
 
-    /// A computed error ends the helper; an error in a cell is an element.
+    /// The array a helper walks: a single value is a 1×1 array, as Excel
+    /// reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends the helper; an error
+    /// in a cell is an element.
     fn source(&mut self, expression: &Ast) -> Result<HelperSource, FormulaError> {
         let at = EvalAt::new(self.sheet, self.depth + 1);
         let evaluated = self.store.eval_argument(expression, at, self.pass);
@@ -1201,25 +1189,32 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
     }
     let function = arguments.last().ok_or(FormulaError::Value)?;
     let sources = &arguments[..arguments.len() - 1];
-    let mut arrays = Vec::with_capacity(sources.len());
-    for source in sources {
-        if !arrays.is_empty() && is_written_value(source) {
-            return Err(FormulaError::Value);
-        }
-
-        arrays.push(context.source(source)?);
+    if sources.iter().skip(1).any(is_written_value) {
+        return Err(FormulaError::Value);
     }
 
+    let check_size = |Extent { rows, columns }: Extent| {
+        let cells = EvalMatrix::validate_shape(rows, columns, sources.len() + 1, 0)?;
+        cells
+            .checked_mul(sources.len())
+            .filter(|&work| work <= SPILL_MAX_RECOMPUTE_CELLS)
+            .map(|_| cells)
+            .ok_or(FormulaError::Num)
+    };
+    let bound = map_bound(context.store, sources, context.sheet);
+    bound.refuse_too_large()?;
+    if let Some(extent) = bound.known() {
+        check_size(extent)?;
+    }
+
+    let arrays = sources
+        .iter()
+        .map(|source| context.source(source))
+        .collect::<Result<Vec<_>, _>>()?;
     let extents = arrays.iter().map(|array| &array.matrix);
     let rows = extents.clone().map(|matrix| matrix.rows).max().unwrap_or(0);
     let columns = extents.map(|matrix| matrix.columns).max().unwrap_or(0);
-    let cells = EvalMatrix::validate_shape(rows, columns, arrays.len() + 1, 0)?;
-    if cells
-        .checked_mul(arrays.len())
-        .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
-    {
-        return Err(FormulaError::Num);
-    }
+    let cells = check_size(Extent { rows, columns })?;
 
     let is_lone_value = |(source, array): (&Ast, &HelperSource)| {
         !ast_produces_array(source, context.shapes())
@@ -1308,113 +1303,6 @@ fn by_line(
 }
 
 impl Context<'_, '_> {
-    /// A call's shape from its arguments' shapes, without evaluating the
-    /// call or its arguments: `None` when the shape is not written in the
-    /// formula. Shape hooks are not used, because some of them evaluate
-    /// (`TEXTSPLIT`, `SEQUENCE(TICK())`), and the call would then run twice.
-    fn static_call_shape(&mut self, arguments: &[Ast]) -> FormulaResult<Option<ArrayShape>> {
-        let (function, supplied) = arguments.split_first().ok_or(FormulaError::Value)?;
-        let callee = self.callee(function)?;
-        if callee.definition.parameters.len() != supplied.len() {
-            return Err(FormulaError::Value);
-        }
-        let mut slots = Vec::with_capacity(supplied.len());
-        for argument in supplied {
-            let slot = if matches!(argument, Ast::Missing) {
-                Slot::Missing
-            } else if definition(argument, self.names()).is_ok()
-                || matches!(argument, Ast::Parameter { depth, index, .. }
-                    if matches!(self.slot(*depth, *index), Some(Slot::Closure { .. })))
-            {
-                self.bind(argument)?
-            } else if ast_produces_array(argument, self.shapes()) {
-                match self.written_shape(argument, 0) {
-                    Some(Extent { rows, columns }) => Slot::Shaped {
-                        rows,
-                        columns,
-                        is_array: true,
-                    },
-                    None => return Ok(None),
-                }
-            } else {
-                Slot::Shaped {
-                    rows: 1,
-                    columns: 1,
-                    is_array: false,
-                }
-            };
-            slots.push(slot);
-        }
-        self.push_call(callee.link, &mut slots);
-        let inferred = self.written_shape(&callee.definition.body, 0);
-        self.pass.results.call_frame_mut().pop();
-        inferred
-            .map(|extent| ArrayShape::of(extent.rows, extent.columns))
-            .transpose()
-    }
-
-    /// The shape `expression` has from what is written and the parameters'
-    /// shapes alone: references, array constants, parameters, operators over
-    /// them, and scalars. `None` for anything whose shape needs a value.
-    fn written_shape(&self, expression: &Ast, depth: usize) -> Option<Extent> {
-        if depth >= FORMULA_RECURSION_LIMIT {
-            return None;
-        }
-        if let Some(range) = range_from_ast(expression, self.names()) {
-            return Some(Extent {
-                rows: (range.row_end - range.row_start) as usize + 1,
-                columns: (range.col_end - range.col_start) as usize + 1,
-            });
-        }
-        if !ast_produces_array(expression, self.shapes()) {
-            return Some(Extent::CELL);
-        }
-        if let Ast::Parameter {
-            depth: outer,
-            index,
-            ..
-        } = expression
-        {
-            return parameter_shape(self.pass.results.call_frame(), *outer, *index);
-        }
-        if let Ast::Array(array) = expression {
-            let columns = array.columns as usize;
-            return array
-                .values
-                .len()
-                .checked_div(columns)
-                .map(|rows| Extent { rows, columns });
-        }
-        if let Ast::LetSlot {
-            expression: bound, ..
-        } = expression
-        {
-            return self.written_shape(bound, depth + 1);
-        }
-        if let Ast::DefinedName(id, _) = expression {
-            let read = self.names().read(*id);
-            return read
-                .formula()
-                .and_then(|formula| self.written_shape(formula, depth + 1));
-        }
-        if let Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) = expression {
-            return self.written_shape(inner, depth + 1);
-        }
-        if let Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) = expression {
-            let left_extent = self.written_shape(left, depth + 1)?;
-            let right_extent = self.written_shape(right, depth + 1)?;
-            // Sizes that do not broadcast are left to the evaluation.
-            let broadcasts = |left: usize, right: usize| left == right || left == 1 || right == 1;
-            return (broadcasts(left_extent.rows, right_extent.rows)
-                && broadcasts(left_extent.columns, right_extent.columns))
-            .then(|| Extent {
-                rows: left_extent.rows.max(right_extent.rows),
-                columns: left_extent.columns.max(right_extent.columns),
-            });
-        }
-        None
-    }
-
     /// One aggregation's value: an array must hold one cell; a scalar is
     /// kept, errors included.
     fn aggregation_value(&mut self, expression: &Ast) -> Result<Value, FormulaError> {

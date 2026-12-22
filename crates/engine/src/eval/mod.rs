@@ -72,7 +72,8 @@ use std::fmt::Write;
 use std::ops::Range;
 
 use crate::calc::{
-    excel_quotes_sheet_name, write_col, write_sheet_name, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS,
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, SHEET_COLS,
+    SHEET_ROWS,
 };
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
@@ -304,7 +305,7 @@ fn address_text(
             output.push('$');
         }
         // The check above keeps the column inside the sheet, so it fits in `u32`.
-        write_col(column as u32, &mut output);
+        write_column_letters(column as u32, &mut output);
         if row_absolute {
             output.push('$');
         }
@@ -1222,7 +1223,7 @@ impl CellStore {
         depth: usize,
     ) -> EvalResult {
         let mut values = FuncAccumulator::for_func(func);
-        let counts_errors = values.counts_errors();
+        let keeps_errors = values.keeps_errors();
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
         let collected = 'collect: {
@@ -1232,7 +1233,7 @@ impl CellStore {
                     pass.results.call_frame(),
                     argument,
                     &mut |value| {
-                        if let (Value::Error(error), false) = (&value, counts_errors) {
+                        if let (Value::Error(error), false) = (&value, keeps_errors) {
                             return Err(*error);
                         }
                         values.push_range(value)
@@ -1268,10 +1269,21 @@ impl CellStore {
                                 columns: matrix.columns,
                             };
                             for value in &matrix.values {
-                                if let (Value::Error(error), false) = (value, counts_errors) {
+                                if let (Value::Error(error), false) = (value, keeps_errors) {
                                     break 'collect Err(*error);
                                 }
-                                if let Err(error) = values.push_range(value.clone()) {
+
+                                // One calculated error counts as given directly, not as read
+                                // from a cell.
+                                let given_directly =
+                                    matrix.values.len() == 1 && matches!(value, Value::Error(_));
+                                let pushed = if given_directly {
+                                    values.push_scalar(value.clone())
+                                } else {
+                                    values.push_range(value.clone())
+                                };
+
+                                if let Err(error) = pushed {
                                     break 'collect Err(error);
                                 }
                             }
@@ -1280,7 +1292,7 @@ impl CellStore {
                         Some(Err(error)) => break 'collect Err(error),
                         None => {
                             let value = self.eval_ast(argument, sheet, pass, depth + 1);
-                            if let (Value::Error(error), false) = (&value, counts_errors) {
+                            if let (Value::Error(error), false) = (&value, keeps_errors) {
                                 break 'collect Err(*error);
                             }
                             let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
@@ -1298,7 +1310,7 @@ impl CellStore {
                     }
                 } else {
                     let value = self.eval_ast(argument, sheet, pass, depth + 1);
-                    if let (Value::Error(error), false) = (&value, counts_errors) {
+                    if let (Value::Error(error), false) = (&value, keeps_errors) {
                         break 'collect Err(*error);
                     }
                     let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
@@ -1552,7 +1564,7 @@ impl CellStore {
                 None if data.cells.kind_at(i) == KIND_EMPTY => Value::Blank,
                 None => self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass),
             };
-            if let (Value::Error(error), false) = (&value, values.counts_errors()) {
+            if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
                 return Err(*error);
             }
             values.push_range(value)

@@ -9,67 +9,6 @@ pub(crate) fn serialize(ast: &Ast) -> String {
     out
 }
 
-/// The parser reads other characters than ASCII letters, digits and `_` only
-/// in quotes, so more names need them here than in Excel.
-pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
-    !name
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        || name.is_empty()
-        || excel_quotes_sheet_name(name)
-}
-
-/// Excel quotes a name that could be read as something else, such as a cell.
-pub(crate) fn excel_quotes_sheet_name(name: &str) -> bool {
-    let (book, sheet) = name
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once(']'))
-        .unwrap_or(("", name));
-    let is_plain = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '\\' | '.' | '?');
-    let has_only_plain = [book, sheet].iter().all(|part| part.chars().all(is_plain));
-    !has_only_plain
-        || sheet.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '.' | '?'))
-        || sheet.eq_ignore_ascii_case("TRUE")
-        || sheet.eq_ignore_ascii_case("FALSE")
-        || parse_a1(sheet).is_some()
-        || starts_like_r1c1(sheet)
-}
-
-fn starts_like_r1c1(name: &str) -> bool {
-    /// `None` without a number.
-    fn index(text: &str, most: u32) -> Option<bool> {
-        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
-        if digits == 0 {
-            return None;
-        }
-
-        let has_fraction = text[digits..]
-            .strip_prefix('.')
-            .is_some_and(|rest| rest.starts_with(|next: char| next.is_ascii_digit()));
-        let is_index = text[..digits]
-            .parse()
-            .is_ok_and(|number| (1..=most).contains(&number));
-        Some(is_index && !has_fraction)
-    }
-    if ["R", "C", "RC"]
-        .iter()
-        .any(|bare| name.eq_ignore_ascii_case(bare))
-    {
-        return true;
-    }
-    let after_row = match name.strip_prefix(['R', 'r']) {
-        Some(rest) => match index(rest, SHEET_ROWS) {
-            Some(is_row) => return is_row,
-            None => rest,
-        },
-        None => name,
-    };
-    after_row
-        .strip_prefix(['C', 'c'])
-        .and_then(|rest| index(rest, SHEET_COLS))
-        .unwrap_or(false)
-}
-
 fn write_structured_ref(
     table_name: Option<&str>,
     column_name: &str,
@@ -557,16 +496,6 @@ fn write_text(value: &str, out: &mut String) {
     out.push('"');
 }
 
-pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
-    if quoted {
-        out.push('\'');
-        out.push_str(&name.replace('\'', "''"));
-        out.push('\'');
-    } else {
-        out.push_str(name);
-    }
-}
-
 /// Writes the range between corners `start` and `end`, in the short form
 /// when it covers whole rows (`2:3`) or whole columns (`B:C`). A range over
 /// every cell is written as rows, as Excel writes `1:1048576`.
@@ -579,10 +508,10 @@ fn write_area(start: CellRef, end: CellRef, out: &mut String) {
         out.push_str(&(u64::from(end.row) + 1).to_string());
     } else if spans_all_rows(start.row, end.row) {
         write_absolute_marker(start.flags.col_abs(), out);
-        write_col(start.column, out);
+        write_column_letters(start.column, out);
         out.push(':');
         write_absolute_marker(end.flags.col_abs(), out);
-        write_col(end.column, out);
+        write_column_letters(end.column, out);
     } else {
         write_a1(start.row, start.column, start.flags, out);
         out.push(':');
@@ -600,24 +529,9 @@ fn write_a1(row: u32, column: u32, flags: RefFlags, out: &mut String) {
     if flags.col_abs() {
         out.push('$');
     }
-    write_col(column, out);
+    write_column_letters(column, out);
     if flags.row_abs() {
         out.push('$');
     }
     out.push_str(&(u64::from(row) + 1).to_string());
-}
-
-/// Append the A1 letters of a 0-based column (`0` → `A`, `26` → `AA`).
-pub(crate) fn write_col(mut column: u32, out: &mut String) {
-    let mut letters = [0u8; 7];
-    let mut index = letters.len();
-    loop {
-        index -= 1;
-        letters[index] = b'A' + (column % 26) as u8;
-        if column < 26 {
-            break;
-        }
-        column = column.div_euclid(26) - 1;
-    }
-    out.extend(letters[index..].iter().map(|&letter| char::from(letter)));
 }

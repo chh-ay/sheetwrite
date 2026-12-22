@@ -9,6 +9,7 @@
 //! stays one WebAssembly function.
 
 use super::dependency::DepthWalkInputs;
+use super::matrix::count_cells_built;
 use super::place::FormulaOriginGuard;
 use super::*;
 use crate::convert::usize_from_u32;
@@ -218,7 +219,7 @@ impl CellStore {
         settle: &mut SpillSettle,
     ) -> bool {
         loop {
-            let pending = self.pending_array_anchors(affected, memo, &settle.processed_arrays);
+            let pending = self.pending_array_anchors(affected, &settle.processed_arrays);
             if pending.is_empty() {
                 return true;
             }
@@ -260,7 +261,6 @@ impl CellStore {
     fn pending_array_anchors(
         &self,
         affected: &FormulaWork,
-        memo: &mut FormulaResults,
         processed_arrays: &FxHashSet<AbsCellKey>,
     ) -> Vec<PendingAnchor> {
         let mut pending: Vec<PendingAnchor> = affected
@@ -278,11 +278,7 @@ impl CellStore {
                 }
 
                 let ast = entry.ast.as_ref()?;
-                let mut pass = EvalPass {
-                    affected,
-                    results: memo,
-                };
-                self.dynamic_array_bound(ast, key.sheet, &mut pass)
+                self.spill_bound(ast, key.sheet)
                     .is_some()
                     .then(|| PendingAnchor {
                         key,
@@ -409,45 +405,56 @@ impl CellStore {
             has_spill_refs,
         } = anchor;
         let output_sheet = key.sheet;
-        let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
+        let size_bound = self.spill_bound(ast, output_sheet);
         if settle.cyclic.contains(&key) {
             return Err(FormulaError::Circular);
         }
         let spill_work = &mut settle.spill_work;
-        match array_bound {
-            Some(Ok(bound)) => {
-                let Some(total) = dynamic_recompute_within_limit(*spill_work, bound) else {
+        match size_bound {
+            Some(bound) => {
+                bound.refuse_too_large()?;
+                let charged = bound.cells().unwrap_or(1);
+                let Some(total) = dynamic_recompute_within_limit(*spill_work, charged) else {
                     return Err(FormulaError::Num);
                 };
                 *spill_work = total;
                 let _origin = FormulaOriginGuard::push(key.local());
-                // After its spill references resolve, an expression such as a
-                // LET over one cell can leave no array expression; its scalar
-                // value is the result.
-                let evaluated = match self.eval_dynamic_array(ast, output_sheet, pass, 0) {
-                    Some(result) => result,
-                    None if has_spill_refs => match self.eval_ast(ast, output_sheet, pass, 0) {
-                        Value::Error(error) => Err(error),
-                        value @ (Value::Number(_)
-                        | Value::Text(_)
-                        | Value::Bool(_)
-                        | Value::Blank) => Ok(EvalMatrix::new(1, 1, vec![value])),
-                    },
-                    None => Err(FormulaError::Value),
+                // The formula tells an array, but the calculation can still
+                // leave one value: once spill references are resolved, or
+                // for a LET too long to write out.
+                let (evaluated, built) = count_cells_built(|| {
+                    match self.eval_dynamic_array(ast, output_sheet, pass, 0) {
+                        Some(result) => result,
+                        None => match self.eval_ast(ast, output_sheet, pass, 0) {
+                            Value::Error(error) => Err(error),
+                            value @ (Value::Number(_)
+                            | Value::Text(_)
+                            | Value::Bool(_)
+                            | Value::Blank) => Ok(EvalMatrix::new(1, 1, vec![value])),
+                        },
+                    }
+                });
+
+                let uncharged = match &evaluated {
+                    Ok(matrix) => {
+                        debug_assert!(
+                            bound.holds(matrix.rows, matrix.columns),
+                            "a spill has the size its formula tells"
+                        );
+                        matrix.values.len().saturating_sub(charged)
+                    }
+                    // An array refused only once its source was built costs
+                    // what a spill of that source costs.
+                    Err(FormulaError::Num) if bound.cells().is_none() => built,
+                    Err(_) => 0,
                 };
 
-                // A bound is an upper limit except for shapes known only after
-                // evaluation (OFFSET, INDIRECT); charge whatever the result
-                // holds beyond it. An overrun spends the whole budget, so later
-                // formulas of the pass fail before reading their ranges.
-                evaluated.and_then(|matrix| {
-                    let excess = matrix.values.len().saturating_sub(bound);
-                    let total = dynamic_recompute_within_limit(*spill_work, excess);
-                    *spill_work = total.unwrap_or(usize::MAX);
-                    total.map(|_| matrix).ok_or(FormulaError::Num)
-                })
+                // An overrun spends the whole budget, so later formulas of the
+                // pass fail before reading their ranges.
+                let total = dynamic_recompute_within_limit(*spill_work, uncharged);
+                *spill_work = total.unwrap_or(usize::MAX);
+                total.ok_or(FormulaError::Num).and(evaluated)
             }
-            Some(Err(error)) => Err(error),
             // Resolving a missing spill removes its array marker. Keep the
             // scalar expression's error instead of replacing it.
             None => match self.eval_ast(ast, output_sheet, pass, 0) {

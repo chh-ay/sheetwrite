@@ -1157,15 +1157,6 @@ impl FormulaResults {
         table.next = (table.next + 1) % PASS_REGEX_CAPACITY;
     }
 
-    /// Exchanges this workspace's pass scratch with `other`'s. A nested
-    /// evaluation with its own workspace borrows the pass's regex programs and
-    /// LET frame this way and gives them back when it ends. Its LETs use slots
-    /// above those in use and drop them before it returns, so the frame comes
-    /// back as it was lent.
-    pub(crate) const fn swap_scratch(&mut self, other: &mut Self) {
-        std::mem::swap(&mut self.scratch, &mut other.scratch);
-    }
-
     /// The LET slot frame of this pass, once a LET has created it.
     pub(crate) fn let_frame(&self) -> Option<&crate::eval::LetFrame> {
         self.scratch.as_deref().map(|scratch| &scratch.let_frame)

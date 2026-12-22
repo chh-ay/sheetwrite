@@ -33,7 +33,7 @@ struct LetExpansion<'a> {
 
 pub(super) struct ExpandedLet {
     /// The tree, where every binding use carries the slot its value is kept in.
-    ast: Ast,
+    pub(super) ast: Ast,
     slots: u32,
     nodes: usize,
 }

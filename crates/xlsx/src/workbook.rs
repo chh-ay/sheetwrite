@@ -1,0 +1,199 @@
+use std::io::{Read, Seek};
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::date_system::DateSystem;
+use crate::error::{PackageFault, Result, SheetFault};
+use crate::input::Input;
+use crate::limits::Limits;
+use crate::package::relationships::{Relationship, Target};
+use crate::package::PackageReader;
+use crate::problem::Problem;
+use crate::shared_strings::SharedStrings;
+use crate::sheet::SheetReader;
+use crate::spreadsheet::check_root;
+use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::StartTag;
+use crate::zip::reader::PartReader;
+
+/// The second is that of files saved as "Strict Open XML".
+const RELATIONSHIPS: [&str; 2] = [
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/",
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+];
+
+pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
+
+/// An open workbook. Its sheets are read one at a time, in any order.
+#[derive(Debug)]
+pub struct WorkbookReader<F> {
+    package: PackageReader<F>,
+    sheets: Vec<Sheet>,
+    date_system: DateSystem,
+    strings: SharedStrings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sheet {
+    pub name: String,
+    pub visibility: Visibility,
+    /// `None` for a sheet without cells, such as a chart sheet.
+    part: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Visible,
+    Hidden,
+    /// Hidden from Excel's Unhide dialog too.
+    VeryHidden,
+}
+
+impl<F: Read + Seek> WorkbookReader<F> {
+    pub fn open(file: F, limits: &Limits) -> Result<Self> {
+        let mut package = PackageReader::open(file, limits)?;
+        let main_part = related_part(&package.relationships("")?, "officeDocument")
+            .ok_or(PackageFault::Relationship)?
+            .to_owned();
+        let relationships = package.relationships(&main_part)?;
+
+        let mut xml = package.xml(&main_part)?;
+        let listed = Listed::read(&mut xml, &relationships)?;
+
+        let strings = match related_part(&relationships, "sharedStrings") {
+            Some(part) => SharedStrings::read(package.xml(part)?)?,
+            None => SharedStrings::default(),
+        };
+
+        Ok(Self {
+            package,
+            sheets: listed.sheets,
+            date_system: listed.date_system,
+            strings,
+        })
+    }
+
+    pub fn sheets(&self) -> &[Sheet] {
+        &self.sheets
+    }
+
+    pub const fn date_system(&self) -> DateSystem {
+        self.date_system
+    }
+
+    /// What was read of the shared strings but not kept as the file has it.
+    pub fn problems(&self) -> &[Problem] {
+        self.strings.problems()
+    }
+
+    /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
+    pub fn sheet(&mut self, index: usize) -> Result<Option<PartSheetReader<'_, F>>> {
+        let listed = self.sheets.get(index);
+        let Some(part) = listed.and_then(|sheet| sheet.part.as_deref()) else {
+            return Ok(None);
+        };
+
+        SheetReader::new(self.package.xml(part)?, &self.strings, self.date_system).map(Some)
+    }
+}
+
+/// What the list of sheets can still refer to.
+struct Unlisted<'a> {
+    relationships: FxHashMap<&'a str, &'a Relationship>,
+    /// The parts already listed, in lower case.
+    listed_parts: FxHashSet<String>,
+}
+
+#[derive(Default)]
+struct Listed {
+    sheets: Vec<Sheet>,
+    date_system: DateSystem,
+}
+
+impl Listed {
+    fn read(xml: &mut XmlReader<impl Input>, relationships: &[Relationship]) -> Result<Self> {
+        check_root(xml, b"workbook")?;
+
+        let mut unlisted = Unlisted {
+            relationships: relationships
+                .iter()
+                .map(|relationship| (relationship.id.as_str(), relationship))
+                .collect(),
+            listed_parts: FxHashSet::default(),
+        };
+        let mut listed = Self::default();
+        loop {
+            match xml.next_token()? {
+                Token::Start(tag) => match tag.local_name() {
+                    b"workbookPr" => listed.date_system = DateSystem::parse(tag),
+                    b"sheet" => {
+                        let sheet = Sheet::parse(tag, &mut unlisted);
+                        listed
+                            .sheets
+                            .push(sheet.map_err(|error| xml.locate(error))?);
+                    }
+                    b"sheets" => {}
+                    _ => xml.skip_element()?,
+                },
+                Token::Finish => return Ok(listed),
+                Token::End | Token::Text(_) => {}
+            }
+        }
+    }
+}
+
+impl Sheet {
+    fn parse(tag: StartTag<'_>, unlisted: &mut Unlisted<'_>) -> Result<Self> {
+        let name = tag.attribute(b"name").ok_or(SheetFault::Listing)?;
+        // The prefix of `r:id` is the file's choice.
+        let id = tag
+            .attributes()
+            .find(|attribute| attribute.name.ends_with(b":id"))
+            .ok_or(SheetFault::Listing)?
+            .value
+            .decode();
+        let relationship = unlisted
+            .relationships
+            .remove(&*id)
+            .ok_or(PackageFault::Relationship)?;
+
+        let visibility = match tag.attribute(b"state").map(|state| state.bytes()) {
+            Some(b"hidden") => Visibility::Hidden,
+            Some(b"veryHidden") => Visibility::VeryHidden,
+            Some(_) | None => Visibility::Visible,
+        };
+
+        if matches!(relationship.target, Target::Unusable(_)) {
+            return Err(PackageFault::Relationship.into());
+        }
+
+        // A small file could otherwise list one large sheet again and again.
+        let part = part_of(relationship, "worksheet");
+        if part.is_some_and(|name| !unlisted.listed_parts.insert(name.to_ascii_lowercase())) {
+            return Err(SheetFault::Listing.into());
+        }
+
+        Ok(Self {
+            name: name.decode().into_owned(),
+            visibility,
+            part: part.map(str::to_owned),
+        })
+    }
+}
+
+fn related_part<'a>(relationships: &'a [Relationship], kind: &str) -> Option<&'a str> {
+    relationships
+        .iter()
+        .find_map(|relationship| part_of(relationship, kind))
+}
+
+/// The part `relationship` leads to, if it is of the office document's `kind`.
+fn part_of<'a>(relationship: &'a Relationship, kind: &str) -> Option<&'a str> {
+    let is_kind = RELATIONSHIPS
+        .iter()
+        .any(|prefix| relationship.kind.strip_prefix(prefix) == Some(kind));
+    match &relationship.target {
+        Target::Part(name) if is_kind => Some(name),
+        Target::Part(_) | Target::Location(_) | Target::External(_) | Target::Unusable(_) => None,
+    }
+}

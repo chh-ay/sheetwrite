@@ -18,17 +18,22 @@ import {
   editorLineCount,
   insertEditorLineBreak,
   sizeEditorTextarea,
+  sizeWrappedTextarea,
 } from "../editor-textarea.js";
+import type { EditNavigate } from "../editor.js";
 import { FormulaAssist } from "../formula-assist.js";
 import { dialogHostOf } from "../grid-dialogs.js";
+import type { IconName } from "../icons/icon-names.js";
+import { iconNode } from "../icons/resolve.js";
+import { fillsScreen } from "../menu-surface.js";
 import { formulaNameKey, NAME_ORDER, sheetNameKey } from "../name-key.js";
-import { parseRangeText } from "../panels/range-text.js";
 import { Scope } from "../scope.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
-import type { CellAddress, Range, Selection, SheetId } from "../types/coordinates.js";
-import type { Workbook } from "../types/document.js";
+import type { CellAddress, Range, Selection } from "../types/coordinates.js";
 import type { CellInputSnapshot, Grid } from "../types/grid.js";
+import { definedRange, type NamedRangeDefinition } from "./defined-range.js";
 import { commitCellInput } from "./grid-binding.js";
+import type { NameList } from "./name-list.js";
 
 /** A mounted shell piece: its root element plus an idempotent teardown. */
 export interface ShellPiece {
@@ -36,6 +41,12 @@ export interface ShellPiece {
   readonly element: HTMLElement;
   /** Removes the piece and its listeners; calling it twice is safe. */
   destroy(): void;
+}
+
+/** The name box: its text field and the arrow that lists names and tables. */
+export interface NameBoxPiece extends ShellPiece {
+  /** The text field, for a placeholder, an id or the focus. */
+  readonly field: HTMLInputElement;
 }
 
 /** Options for {@link createNameBox}. */
@@ -62,8 +73,6 @@ const UNION_SEPARATOR = ",";
 
 /** Excel's message when the name box cannot go to what was typed. */
 const INVALID_REFERENCE = "Reference isn't valid.";
-
-type NamedRangeDefinition = NonNullable<Workbook["namedRanges"]>[number];
 
 /** The corners a reference or name typed in the name box goes to, in sheet rows. */
 type Corners = Pick<Range, "start" | "end">;
@@ -98,21 +107,6 @@ function r1c1_axis(part: string | undefined, current: number, count: number): nu
 }
 
 /**
- * The one range `definition` refers to, where a formula without a sheet is on
- * `default_sheet`; null for a name that holds any other formula, such as a
- * constant.
- */
-function defined_range(
-  definition: NamedRangeDefinition,
-  sheets: Workbook["sheets"],
-  default_sheet: SheetId,
-): Range | null {
-  if (definition.range !== undefined) return definition.range;
-  const parsed = parseRangeText(definition.formula.slice(1), sheets, default_sheet);
-  return "range" in parsed ? parsed.range : null;
-}
-
-/**
  * Where the defined name or table `text` goes on the active sheet, as Excel's
  * name box looks it up: a name scoped to the active sheet, then a workbook
  * name, then a table, whose name stands for its data rows. A name qualified
@@ -138,7 +132,7 @@ function name_target(grid: Grid, text: string): Range | null | undefined {
   const named =
     names.find((definition) => definition.scope === scope) ??
     names.find((definition) => definition.scope === undefined);
-  if (named !== undefined) return defined_range(named, workbook.sheets, named.scope ?? scope);
+  if (named !== undefined) return definedRange(named, workbook.sheets, named.scope ?? scope);
   // A table's name is the workbook's; a sheet never qualifies it.
   if (qualifying_sheet !== undefined) return undefined;
 
@@ -198,7 +192,7 @@ function selection_name(grid: Grid): string | undefined {
   if (index === undefined) {
     index = new Map();
     for (const definition of names) {
-      const range = defined_range(definition, workbook.sheets, definition.scope ?? "");
+      const range = definedRange(definition, workbook.sheets, definition.scope ?? "");
       if (range === null) continue;
       const key = range_key(normalizedRange(range));
       const named = index.get(key);
@@ -297,6 +291,9 @@ function grid_focus(grid: Grid, focus_grid: (() => void) | undefined): () => voi
  * text selected. An empty name box only sets `aria-invalid`. Escape restores
  * the displayed reference.
  *
+ * Its arrow, or Alt+Down, lists the defined names and tables; choosing one
+ * goes to it, also on another sheet.
+ *
  * @param host - Element the name box is appended to.
  * @param grid - The grid the name box reads and selects in.
  * @param options - The accessible label, and how to return focus to the grid.
@@ -305,17 +302,39 @@ export function createNameBox(
   host: HTMLElement,
   grid: Grid,
   options: NameBoxOptions = {},
-): ShellPiece {
+): NameBoxPiece {
   const input = h("input", {
     type: "text",
-    class: "sheetwrite-input sheetwrite-shell-namebox",
+    class: "sheetwrite-field-input sheetwrite-shell-namebox",
+    role: "combobox",
     "aria-label": options.label ?? "Cell reference",
+    "aria-haspopup": "listbox",
+    "aria-expanded": "false",
     autocomplete: "off",
     spellcheck: false,
   });
 
+  // Out of the tab order, as a combobox's arrow is: Alt+Down in the field opens the list.
+  const arrow = h(
+    "button",
+    {
+      type: "button",
+      class: "sheetwrite-icon-button",
+      "data-variant": "ghost",
+      "aria-label": "Names and tables",
+      title: "Names and tables",
+      tabIndex: -1,
+    },
+    h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
+  );
+
+  const box = h("div", "sheetwrite-field sheetwrite-name-box", input, arrow);
+
   let committed = "";
   let dirty = false;
+  let list: NameList | null = null;
+  /** The field shows a name the keys moved to in the list, which nobody typed or chose. */
+  let browsed = false;
   const lifetime = new Scope();
   const focus_grid = grid_focus(grid, options.focusGrid);
 
@@ -541,6 +560,7 @@ export function createNameBox(
   };
 
   const jump = (): void => {
+    browsed = false;
     const text = input.value.trim();
     if (text === "") {
       input.setAttribute("aria-invalid", "true");
@@ -575,8 +595,69 @@ export function createNameBox(
     if (target === null || !select_sheet_cells(target)) refuse();
   };
 
+  const show_list = (): void => {
+    void import("./name-list.js").then(({ openNameList: open_name_list }) => {
+      if (lifetime.closed || list !== null) return;
+      list = open_name_list({
+        anchor: box,
+        field: input,
+        host: box.closest<HTMLElement>(".sheetwrite-shell") ?? dialogHostOf(grid)?.host ?? box,
+        grid,
+        onMove: (name) => {
+          dirty = true;
+          browsed = true;
+          input.value = name;
+        },
+        onPick: (name) => {
+          input.value = name;
+          jump();
+        },
+        onClose: () => {
+          list = null;
+        },
+      });
+    });
+  };
+
+  /** Puts the reference back in place of a name that was only browsed to. */
+  const drop_browsed = (): void => {
+    if (!browsed) return;
+
+    browsed = false;
+    dirty = false;
+    refresh();
+  };
+
+  const on_arrow = (event: MouseEvent): void => {
+    if (list !== null) {
+      list.close();
+      drop_browsed();
+      return;
+    }
+
+    // A finger picks from the list: the focus would bring its keyboard up over it.
+    if (!(event instanceof PointerEvent && event.pointerType === "touch")) {
+      input.focus();
+      input.select();
+    }
+
+    show_list();
+  };
+
   const on_keydown = (event: KeyboardEvent): void => {
-    if (event.key === "Enter") {
+    if (list?.keyDown(event) === true) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
+    list?.close();
+
+    if (event.key === "ArrowDown" && event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      show_list();
+    } else if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
       jump();
@@ -593,17 +674,44 @@ export function createNameBox(
     }
   };
 
-  input.addEventListener("keydown", on_keydown, { signal: lifetime.signal });
+  const { signal } = lifetime;
+  input.addEventListener("keydown", on_keydown, { signal });
+  input.addEventListener(
+    "input",
+    () => {
+      browsed = false;
+    },
+    { signal },
+  );
+  input.addEventListener(
+    "blur",
+    () => {
+      list?.close();
+      drop_browsed();
+    },
+    { signal },
+  );
+  arrow.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
+  arrow.addEventListener("click", on_arrow, { signal });
+
+  // During an edit Excel's arrow lists functions, which Insert Function does here.
+  lifetime.add(
+    grid.on("cell-mode", ({ mode }) => {
+      arrow.disabled = mode !== "ready";
+    }),
+  );
   lifetime.add(grid.on("selection", refresh));
   lifetime.add(grid.on("active-sheet", refresh));
   // Defining, renaming or removing a name, also by Undo, changes what shows.
   lifetime.add(grid.on("change", refresh));
   refresh();
-  host.appendChild(input);
-  lifetime.add(() => input.remove());
+  host.appendChild(box);
+  lifetime.add(() => box.remove());
+  lifetime.add(() => list?.close());
 
   return {
-    element: input,
+    element: box,
+    field: input,
     destroy: () => lifetime.close(),
   };
 }
@@ -616,16 +724,40 @@ export interface FormulaBarOptions {
   label?: string;
 }
 
-/** A formula bar piece; `setReadOnly` blocks commits without unmounting. */
+/**
+ * A formula bar piece: the text field with the Cancel, Enter and Insert
+ * Function buttons before it. `setReadOnly` blocks commits without unmounting.
+ */
 export interface FormulaBarPiece extends ShellPiece {
+  /** The text field, for a placeholder, an id or the focus. */
+  readonly field: HTMLTextAreaElement;
   /** Stops or allows writing to the cell from the bar. */
   setReadOnly(readOnly: boolean): void;
 }
 
 /**
+ * What the bar edits: nothing; its own text, which no cell editor shows; or
+ * the open cell edit, whose draft it shares.
+ */
+type BarEdit = "none" | "bar" | "cell";
+
+/** Lines the expanded formula bar shows, also for a shorter text, as Excel's does. */
+const EXPANDED_LINES = 3;
+
+/**
  * Creates a formula bar that edits the focused cell. It shows the cell's
  * formula, or its text, and commits on Enter as one undoable change. It writes
  * to the cell the edit started in, even under a sort or filter view.
+ *
+ * Before the text are Excel's three buttons. Cancel does what Escape does and
+ * Enter stores the edit without leaving the cell; both follow an edit that
+ * started in the cell or in the bar, and are grey while nothing is edited.
+ * Insert Function lists the functions at the caret, starting a formula when
+ * the cell has none; it is grey while other text is typed.
+ *
+ * The arrow after the text, or Ctrl+Shift+U in the bar or the grid, expands
+ * the bar to several lines that wrap, and back. On a phone the arrow shows
+ * only while the text does not fit.
  *
  * During a cell edit the bar and the cell editor share one draft, as in
  * Excel: typing in the editor shows in the bar keystroke by keystroke, and
@@ -647,12 +779,59 @@ export function createFormulaBar(
     rows: 1,
     wrap: "off",
     "aria-multiline": "true",
-    [EDIT_SURFACE_ATTRIBUTE]: "",
-    class: "sheetwrite-textarea sheetwrite-shell-formula",
+    class: "sheetwrite-field-input sheetwrite-shell-formula",
     "aria-label": options.label ?? "Formula bar",
     autocomplete: "off",
     spellcheck: false,
   });
+
+  const icons = dialogHostOf(grid)?.icons();
+  const bar_button = (name: string, tip: string, icon: IconName, press: () => void) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: "sheetwrite-icon-button sheetwrite-formula-button",
+        "data-variant": "ghost",
+        "aria-label": name,
+        title: tip,
+        disabled: true,
+        on: { click: press },
+      },
+      h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }, iconNode(icon, icons)),
+    );
+
+  const cancel_button = bar_button("Cancel", "Cancel (Esc)", "close", () => cancel());
+  cancel_button.dataset.action = "cancel";
+
+  const enter_button = bar_button("Enter", "Enter", "enterFormula", () => commit());
+  enter_button.dataset.action = "enter";
+
+  const function_button = bar_button("Insert Function", "Insert Function", "insertFunction", () =>
+    insert_function(),
+  );
+
+  const expand_button = h(
+    "button",
+    {
+      type: "button",
+      class: "sheetwrite-icon-button sheetwrite-formula-button sheetwrite-formula-expand",
+      "data-variant": "ghost",
+      "aria-keyshortcuts": "Control+Shift+U",
+      on: { click: () => set_expanded(!is_expanded) },
+    },
+    h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
+  );
+
+  const bar = h(
+    "div",
+    { class: "sheetwrite-field sheetwrite-formula-bar", [EDIT_SURFACE_ATTRIBUTE]: "" },
+    cancel_button,
+    enter_button,
+    function_button,
+    input,
+    expand_button,
+  );
 
   const assist = new FormulaAssist({
     highlightCells: (ranges) => grid.highlightCells(ranges),
@@ -670,20 +849,76 @@ export function createFormulaBar(
   const focus_grid = grid_focus(grid, options.focusGrid);
   /** The built-in grid's draft channel; another `Grid` implementation has none. */
   const draft = editDraftFor(grid);
-  /** A cell edit is open and the bar shows its draft. */
-  let editing = false;
+  let edit: BarEdit = "none";
   let sized_lines = -1;
+  let is_expanded = false;
+  /** The bar's text field had the keys last, so its caret counts and not the cell editor's. */
+  let has_caret = false;
+
+  const refresh_function_button = (): void => {
+    const text = input.value;
+    const is_other_text = edit !== "none" && text !== "" && !text.startsWith("=");
+    function_button.disabled = read_only || snapshot === null || is_other_text;
+  };
+
+  const set_edit = (next: BarEdit): void => {
+    if (next === edit) return;
+    edit = next;
+
+    const is_idle = next === "none";
+    cancel_button.disabled = is_idle;
+    enter_button.disabled = is_idle;
+    bar.toggleAttribute("data-editing", !is_idle);
+    refresh_function_button();
+  };
+
+  /** Whether a phone needs the arrow: the text is wider than the field and the arrow's place. */
+  const mark_overflow = (): void => {
+    if (!fillsScreen()) return;
+
+    const room = input.clientWidth + expand_button.offsetWidth;
+    bar.toggleAttribute("data-overflowing", input.scrollWidth > room);
+  };
 
   const size = (): void => {
-    sizeEditorTextarea(input);
+    if (is_expanded) {
+      sizeWrappedTextarea(input, EXPANDED_LINES);
+    } else {
+      sizeEditorTextarea(input);
+      mark_overflow();
+    }
+
     sized_lines = editorLineCount(input.value);
   };
 
+  const set_expanded = (next: boolean): void => {
+    is_expanded = next;
+    bar.toggleAttribute("data-expanded", next);
+
+    const name = next ? "Collapse Formula Bar" : "Expand Formula Bar";
+    expand_button.setAttribute("aria-label", name);
+    expand_button.title = `${name} (Ctrl+Shift+U)`;
+
+    size();
+    if (document.activeElement === input) assist.update();
+  };
+
+  /** Ctrl+Shift+U, also on a Mac, as in Excel. */
+  const on_expand_key = (event: KeyboardEvent): void => {
+    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
+    if (event.key.toLowerCase() !== "u") return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    set_expanded(!is_expanded);
+  };
+
   const refresh = (): void => {
-    if (editing || (document.activeElement === input && dirty)) return;
+    if (edit === "cell" || (dirty && bar.contains(document.activeElement))) return;
     snapshot = grid.getActiveCellInput();
     committed = snapshot?.text ?? "";
     input.value = committed;
+    refresh_function_button();
     size();
     dirty = false;
     if (document.activeElement === input) assist.update();
@@ -691,22 +926,35 @@ export function createFormulaBar(
 
   const restore = (): void => {
     dirty = false;
-    if (editing) {
+    if (edit === "cell") {
       // The cancel reaches the bar through the draft's `end`, which restores it.
       draft?.cancel();
       return;
     }
+
     input.value = committed;
+    refresh_function_button();
     size();
     assist.update();
   };
 
-  const commit = (): void => {
+  const cancel = (): void => {
+    restore();
+    focus_grid();
+  };
+
+  /** Store the edit and move by `navigate`, or as Excel's Enter button does without it. */
+  const commit = (navigate?: EditNavigate): void => {
     if (read_only || !snapshot) return;
-    if (editing) {
+    if (edit !== "cell") share_text();
+
+    if (edit === "cell") {
       // A formula that does not parse stays in the bar to be fixed, as in Excel.
-      if (draft?.commit() === false) return;
-    } else commitCellInput(grid, snapshot, input.value);
+      if (draft?.commit(navigate) === false) return;
+    } else {
+      commitCellInput(grid, snapshot, input.value);
+    }
+
     dirty = false;
     focus_grid();
   };
@@ -723,39 +971,100 @@ export function createFormulaBar(
     } else if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      commit();
+      commit(event.ctrlKey || event.metaKey ? "stay" : event.shiftKey ? "up" : "down");
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      restore();
-      focus_grid();
+      cancel();
     }
+  };
+
+  /** Escape cancels from the buttons, too; the text field handles its own keys. */
+  const on_button_key = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || event.target === input) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  };
+
+  /** Shows the bar's text in the cell, whose editor opens on it without the focus. */
+  const share_text = (): void => {
+    const is_shared = draft?.setText(input.value, input.selectionStart, input.selectionEnd);
+    set_edit(is_shared === true ? "cell" : "bar");
   };
 
   // Typing, paste, drop and IME all fire `input`; a key alone does not change the draft.
   const on_input = (): void => {
     dirty = true;
+    refresh_function_button();
     size();
     assist.update();
-    if (read_only) return;
-    editing = draft?.setText(input.value, input.selectionStart, input.selectionEnd) ?? false;
+    if (!read_only) share_text();
   };
+
+  /**
+   * Lists the functions at the caret of the formula being typed, or in a new
+   * formula. A stored formula opens in its last call, which the guide shows,
+   * as Excel opens it in Function Arguments.
+   */
+  const insert_function = (): void => {
+    const text = input.value;
+    const is_formula = text.startsWith("=");
+    const is_stored = edit === "none";
+    const last_call_end = text.lastIndexOf(")");
+    const cell_caret = has_caret ? null : draft?.caret();
+    let caret = cell_caret ?? input.selectionEnd;
+    if (is_stored) caret = last_call_end < 0 ? text.length : last_call_end;
+
+    input.focus();
+    if (!is_formula) {
+      input.value = "=";
+      caret = 1;
+      on_input();
+    }
+
+    input.setSelectionRange(caret, caret);
+    if (is_formula && is_stored) assist.update();
+    else assist.listFunctions();
+  };
+
   const on_focus = (): void => {
+    has_caret = true;
+    if (!read_only && edit === "none") set_edit("bar");
     size();
     // The grid's theme, as the cell editor's help gets: the bar sits outside
     // the grid, so the guide cannot inherit the grid's colours.
     assist.attach(input, grid.getTheme());
   };
+
   const on_blur = (): void => assist.detach();
+
+  const on_focus_out = (event: FocusEvent): void => {
+    const target = event.relatedTarget;
+    if (target instanceof Node && bar.contains(target)) return;
+
+    has_caret = false;
+    if (edit === "bar") set_edit("none");
+  };
+
+  // A press on a button or the frame keeps the focus in the field that holds
+  // the edit: a blur there would store the edit before Cancel could drop it.
+  // The press is cancelled at mousedown, which mouse, touch and pen all fire;
+  // WebKit drops a tap's click when its pointerdown is cancelled.
+  const on_press = (event: MouseEvent): void => {
+    if (event.target !== input) event.preventDefault();
+  };
 
   /** The cell editor's draft: shown here unless the user is typing in the bar. */
   const on_edit_input = (text: string): void => {
-    editing = true;
+    set_edit("cell");
     if (document.activeElement === input || input.value === text) return;
     input.value = text;
+    refresh_function_button();
     dirty = true;
-    // Typing within a line keeps the bar's height, so it is laid out only at a line break.
-    if (editorLineCount(text) !== sized_lines) size();
+    // Typing within a line keeps a collapsed bar's height, so it is laid out only at a line break.
+    if (is_expanded || editorLineCount(text) !== sized_lines) size();
   };
   /**
    * Edit an active cell the view hides, which has no cell editor: the bar
@@ -767,12 +1076,13 @@ export function createFormulaBar(
     if (initial !== null) input.value = initial;
     input.setSelectionRange(input.value.length, input.value.length);
     dirty = true;
+    refresh_function_button();
     size();
     assist.update();
     return true;
   };
   const on_edit_end = (): void => {
-    editing = false;
+    set_edit(document.activeElement === input && !read_only ? "bar" : "none");
     dirty = false;
     refresh();
   };
@@ -797,24 +1107,59 @@ export function createFormulaBar(
   input.addEventListener("input", on_input, { signal });
   input.addEventListener("focus", on_focus, { signal });
   input.addEventListener("blur", on_blur, { signal });
+  bar.addEventListener("focusout", on_focus_out, { signal });
+  bar.addEventListener("mousedown", on_press, { signal });
+  bar.addEventListener("keydown", on_button_key, { signal });
+
+  // Before the cell editor, which keeps its keys to itself.
+  bar.addEventListener("keydown", on_expand_key, { capture: true, signal });
+  dialogHostOf(grid)?.host.addEventListener("keydown", on_expand_key, { capture: true, signal });
+
+  // A new width wraps the text anew, or leaves it more or less room. In the
+  // next frame, because the new height is a resize of the observed bar.
+  if (typeof ResizeObserver === "function") {
+    let frame = 0;
+    let sized_width = 0;
+    const resized = new ResizeObserver(() => {
+      if (bar.clientWidth === sized_width) return;
+      sized_width = bar.clientWidth;
+
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (is_expanded) size();
+        else mark_overflow();
+      });
+    });
+    resized.observe(bar);
+    lifetime.add(() => {
+      resized.disconnect();
+      cancelAnimationFrame(frame);
+    });
+  }
   lifetime.add(grid.on("selection", refresh));
   lifetime.add(grid.on("change", refresh));
   lifetime.add(grid.on("active-sheet", refresh));
   if (draft) {
     lifetime.add(draft.subscribe({ text: on_edit_input, end: on_edit_end, edit: on_edit_request }));
   }
-  host.appendChild(input);
+  host.appendChild(bar);
   refresh();
-  lifetime.add(() => input.remove());
+  set_expanded(false);
+  lifetime.add(() => bar.remove());
   lifetime.add(() => assist.detach());
 
   return {
-    element: input,
+    element: bar,
+    field: input,
     setReadOnly(value: boolean) {
       read_only = value;
       input.readOnly = value;
+      refresh_function_button();
       // A pending draft cannot commit anymore; restore the stable text.
-      if (value) restore();
+      if (value) {
+        restore();
+        set_edit("none");
+      }
     },
     destroy: () => lifetime.close(),
   };

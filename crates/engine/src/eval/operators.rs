@@ -189,6 +189,9 @@ impl CellStore {
         let Some((operator, left_ast, right_ast)) = binary_parts(ast) else {
             return Err(FormulaError::Value);
         };
+        self.operator_bound(left_ast, right_ast, sheet)
+            .refuse_too_large()?;
+
         let left = self.operator_operand(left_ast, sheet, pass, depth + 1)?;
         let right = self.operator_operand(right_ast, sheet, pass, depth + 1)?;
         let (left_rows, left_cols) = left.shape();
