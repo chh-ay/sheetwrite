@@ -2,25 +2,19 @@
 //! per process, because the code that reads `Jan 15` as text has no store.
 
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug)]
 pub struct Clock {
-    unix_milliseconds: fn() -> f64,
+    local_milliseconds: fn() -> f64,
 }
 
 impl Clock {
-    pub const fn new(unix_milliseconds: fn() -> f64) -> Self {
-        Self { unix_milliseconds }
+    /// `local_milliseconds` reads the user's wall clock: the milliseconds from
+    /// 1970-01-01 00:00 on that clock to what it shows now. That is Unix time plus
+    /// the offset from UTC that holds at this moment. The engine knows no time zone.
+    pub const fn new(local_milliseconds: fn() -> f64) -> Self {
+        Self { local_milliseconds }
     }
-}
-
-/// Panics when read in a browser, where WebAssembly has no system clock.
-pub static SYSTEM_CLOCK: Clock = Clock::new(system_milliseconds);
-
-fn system_milliseconds() -> f64 {
-    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
-    elapsed.map_or(0, |since_epoch| since_epoch.as_millis()) as f64
 }
 
 static CHOSEN: OnceLock<&'static Clock> = OnceLock::new();
@@ -54,8 +48,8 @@ impl ChosenClock {
     }
 }
 
-pub(crate) fn unix_milliseconds() -> f64 {
+pub(crate) fn local_milliseconds() -> f64 {
     // Only a store's work reads the time, and every store holds a chosen clock.
     let clock = CHOSEN.get();
-    clock.map_or(0.0, |chosen| (chosen.unix_milliseconds)())
+    clock.map_or(0.0, |chosen| (chosen.local_milliseconds)())
 }

@@ -149,6 +149,7 @@ export function staticDashboard(
       const {
         pivot: _pivot,
         pivotValues: pivot_values,
+        pivotSeries: _pivot_series,
         deletedLegendEntries: deleted_entries,
         ...chart
       } = exported.chart.chart;

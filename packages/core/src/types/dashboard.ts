@@ -2,6 +2,7 @@ import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
 import type { TableColumnRef } from "./data-model.js";
+import type { PivotAxisLine } from "./pivot.js";
 
 /** The kind of a sheet: cells, or a dashboard of items. Absent means `"worksheet"`. */
 export type SheetKind = "worksheet" | "dashboard";
@@ -124,6 +125,10 @@ export interface DashboardItemExport {
   readonly labelCols?: number;
   /** For a pivot's output: the columns below its report filter rows, which can be wider. */
   readonly reportCols?: number;
+  /** For the output of a worksheet pivot that a chart shows: its rows below the headers. */
+  readonly rowLines?: readonly PivotAxisLine[];
+  /** For the output of a worksheet pivot that a chart shows: its columns right of the labels. */
+  readonly columnLines?: readonly PivotAxisLine[];
   /** A chart item's resolved view; the export writes it as a chart with literal data. */
   readonly chart?: ChartView;
 }
