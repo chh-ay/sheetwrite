@@ -2192,7 +2192,8 @@ export interface Grid extends Disposable {
   /**
    * Where Ctrl+Arrow would jump from (row, col). It is the data-run edge on the
    * moved axis (row for vertical moves, col for horizontal), or null when the
-   * store is not columnar. Under an active sort/filter view, `row` is a view
+   * store is not columnar. Without a direction (`dRow` and `dCol` both 0) it is
+   * `col`. Under an active sort/filter view, `row` is a view
    * position and vertical moves return view positions. For apps building their
    * own keymaps (`config.keyboard`).
    */
