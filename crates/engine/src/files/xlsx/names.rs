@@ -92,7 +92,11 @@ fn insert(
     }
 
     let linked = links.spell(&name.formula);
-    let text = linked.as_deref().unwrap_or(&name.formula);
+    if linked.has_unread_link {
+        return None;
+    }
+
+    let text = &*linked.text;
     let spelled = formula_from_file(text, true);
     store.insert_named_formula(
         shown,

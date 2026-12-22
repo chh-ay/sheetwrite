@@ -12,12 +12,31 @@ use crate::types::CellRange;
 /// Formulas read the part of a larger range past the sheet's end as blank, so its start is enough.
 const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
 
-/// The rows and columns that formulas read of each sheet in the store.
-pub(super) struct Reach(Vec<SheetSize>);
+/// The size that each sheet of the store needs for the formulas that read it.
+pub(super) struct Reach {
+    sheets: Vec<SheetReach>,
+    cells_max: usize,
+}
+
+struct SheetReach {
+    size: SheetSize,
+    /// Whether a formula reads a cell so far away that the sheet would get too large.
+    is_exceeded: bool,
+}
 
 impl Reach {
-    pub(super) fn of(formulas: &[Vec<LoadedFormula>], store: &CellStore) -> Self {
-        let mut reach = Self(vec![SheetSize::ONE_CELL; store.sheets.len()]);
+    pub(super) fn of(formulas: &[Vec<LoadedFormula>], store: &CellStore, cells_max: usize) -> Self {
+        let sheets = store.sheets.iter().map(|sheet| SheetReach {
+            size: SheetSize {
+                rows: sheet.cells.row_count(),
+                columns: sheet.cells.n_cols(),
+            },
+            is_exceeded: false,
+        });
+        let mut reach = Self {
+            sheets: sheets.collect(),
+            cells_max,
+        };
         let entries = formulas
             .iter()
             .flatten()
@@ -36,29 +55,27 @@ impl Reach {
         reach
     }
 
+    /// Leaves out a cell that doesn't fit, so that nearer ones still get their room.
     fn extend(&mut self, sheet: SheetHandle, row: u32, column: u32) {
-        if let Some(size) = self.0.get_mut(sheet.index()) {
-            size.reach(row, column);
+        let Some(reach) = self.sheets.get_mut(sheet.index()) else {
+            return;
+        };
+
+        let mut size = reach.size;
+        size.reach(row, column);
+        if size.cells() <= self.cells_max {
+            reach.size = size;
+        } else {
+            reach.is_exceeded = true;
         }
     }
 
-    /// `sheets` have no cells yet, so that none has to move.
-    pub(super) fn make_room(
-        &self,
-        store: &mut CellStore,
-        sheets: &[SheetHandle],
-        cells_max: usize,
-        problems: &mut Vec<LoadProblem>,
-    ) {
-        for sheet in sheets {
-            let cells = &store.sheets[*sheet].cells;
-            let size = self.0[sheet.index()].covering(cells.row_count(), cells.n_cols());
-
-            let fits = size.cells() <= cells_max
-                && store.resize_rows(sheet.raw(), size.rows)
-                && store.resize_columns(sheet.raw(), size.columns);
-            if !fits {
-                let name = store.sheet_names[*sheet].clone();
+    pub(super) fn make_room(&self, store: &mut CellStore, problems: &mut Vec<LoadProblem>) {
+        for (sheet, reach) in SheetHandle::enumerate(self.sheets.iter()) {
+            let has_room = store.resize_rows(sheet.raw(), reach.size.rows)
+                && store.resize_columns(sheet.raw(), reach.size.columns);
+            if reach.is_exceeded || !has_room {
+                let name = store.sheet_names[sheet].clone();
                 problems.push(LoadProblem::FarReference(name));
             }
         }

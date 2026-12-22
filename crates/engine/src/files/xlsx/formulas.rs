@@ -21,11 +21,24 @@ pub(super) struct SheetFormulas {
 
 #[derive(Debug)]
 enum Source {
-    /// In the editor's spelling, with `=`.
-    Own(String),
-    SharedFirst(u32, String),
+    Own(Written),
+    SharedFirst(u32, Written),
     /// The formula of a group as if it had been copied from its first cell.
     SharedUse(u32),
+}
+
+#[derive(Debug)]
+struct Written {
+    /// In the editor's spelling, with `=`.
+    text: String,
+    has_unread_link: bool,
+}
+
+impl Written {
+    /// `None` for a formula that would read another file's cells, which aren't there.
+    fn parse(&self, store: &CellStore, sheet: SheetHandle, at: CellKey) -> Option<FormulaEntry> {
+        (!self.has_unread_link).then(|| store.parse_file_formula(&self.text, sheet, at))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -50,9 +63,11 @@ impl FormulaText for FormulaReader<'_> {
     fn convert(&mut self, at: CellPos, formula: FileFormula<'_>, _text: &mut String) {
         let spelled = |is_dynamic| {
             let linked = self.links.spell(formula.text);
-            let text = linked.as_deref().unwrap_or(formula.text);
-            let changed = formula_from_file(text, is_dynamic);
-            format!("={}", changed.as_deref().unwrap_or(text))
+            let changed = formula_from_file(&linked.text, is_dynamic);
+            Written {
+                text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
+                has_unread_link: linked.has_unread_link,
+            }
         };
 
         let source = match formula.kind {
@@ -72,39 +87,47 @@ impl SheetFormulas {
         self.saved.insert(at, Saved { style, result });
     }
 
-    /// Reads the formulas against the sheets, names and tables that are in the store.
+    /// Reads the formulas against the sheets, names and tables that are in the store. One that the
+    /// engine can't read goes to `unreadable`, and its saved result stays as a plain value.
     pub(super) fn bind(
         mut self,
         store: &CellStore,
         sheet: SheetHandle,
         styles: &[u32],
+        unreadable: &mut Vec<CellKey>,
     ) -> Vec<LoadedFormula> {
         let mut groups: FxHashMap<u32, SharedFirst> = FxHashMap::default();
         let mut bound = Vec::with_capacity(self.formulas.len());
         for (at, source) in self.formulas {
             let entry = match source {
-                Source::Own(text) => Some(store.parse_file_formula(&text, sheet, at)),
-                Source::SharedFirst(group, text) => {
-                    let entry = store.parse_file_formula(&text, sheet, at);
+                Source::Own(written) => written.parse(store, sheet, at),
+                Source::SharedFirst(group, written) => {
+                    let entry = written.parse(store, sheet, at);
                     let first = SharedFirst {
                         at,
-                        text,
+                        text: written.text,
                         entry: entry.clone(),
                     };
                     groups.insert(group, first);
-                    Some(entry)
+                    entry
                 }
                 // A group without its first cell has no formula to copy.
                 Source::SharedUse(group) => groups
                     .get(&group)
-                    .map(|first| first.copied_to(store, sheet, at)),
+                    .and_then(|first| first.copied_to(store, sheet, at)),
             };
 
             let Saved { style, result } = self.saved.remove(&at).unwrap_or_default();
+            let is_unreadable = entry.as_ref().is_none_or(|parsed| parsed.ast.is_none());
+            if is_unreadable {
+                unreadable.push(at);
+            }
+
+            let keeps_formula = !is_unreadable || result.is_none();
             let own_style = styles.get(usize_from_u32(style)).copied();
             bound.push(LoadedFormula {
                 at,
-                entry,
+                entry: entry.filter(|_| keeps_formula),
                 style: own_style.unwrap_or(style),
                 saved: result,
             });
@@ -118,18 +141,24 @@ impl SheetFormulas {
 struct SharedFirst {
     at: CellKey,
     text: String,
-    entry: FormulaEntry,
+    entry: Option<FormulaEntry>,
 }
 
 impl SharedFirst {
     /// Moves the parsed formula, which costs no parse, or its text where that could differ.
-    fn copied_to(&self, store: &CellStore, sheet: SheetHandle, at: CellKey) -> FormulaEntry {
+    fn copied_to(
+        &self,
+        store: &CellStore,
+        sheet: SheetHandle,
+        at: CellKey,
+    ) -> Option<FormulaEntry> {
+        let entry = self.entry.as_ref()?;
         let rows = at.0.cast_signed() - self.at.0.cast_signed();
         let columns = at.1.cast_signed() - self.at.1.cast_signed();
-        let moved = store.moved_formula(&self.entry, sheet, (rows, columns));
-        moved.unwrap_or_else(|| {
+        let moved = store.moved_formula(entry, sheet, (rows, columns));
+        Some(moved.unwrap_or_else(|| {
             let text = translate_formula(&self.text, rows, columns);
             store.parse_file_formula(&text, sheet, at)
-        })
+        }))
     }
 }

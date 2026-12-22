@@ -144,6 +144,8 @@ impl CellStore {
             self.rebind_name_users(keys);
         } else {
             self.bind_name_definitions();
+            // The definitions themselves use names, which are new entries too.
+            self.bindings.names.settled();
         }
 
         self.recompute_all_sheets();

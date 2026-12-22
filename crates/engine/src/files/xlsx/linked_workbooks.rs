@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+
+use rustc_hash::FxHashSet;
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
 use super::names::{fixed_range, FixedRange};
@@ -12,9 +15,22 @@ use crate::store::CellStore;
 /// Rows times columns. A linked sheet has few cells, but they can lie far apart.
 const SHEET_SIZE_MAX: usize = 5_000_000;
 
-/// The other workbooks that formulas read, in the order of the numbers that a file gives them.
-#[derive(Debug)]
-pub(super) struct LinkedWorkbooks(Vec<Option<Linked>>);
+/// The other workbooks that formulas read.
+#[derive(Debug, Default)]
+pub(super) struct LinkedWorkbooks {
+    /// In the order of the numbers that a file gives them. `None` for one that can't be read.
+    links: Vec<Option<Linked>>,
+    /// The addresses of those with a file name that another one has already. Formulas show only the
+    /// name, so nothing would tell the two apart.
+    ambiguous: Vec<String>,
+}
+
+/// A formula of a file with the names of its linked workbooks.
+pub(super) struct Spelled<'a> {
+    pub(super) text: Cow<'a, str>,
+    /// Whether it reads a link that isn't a workbook or wasn't read.
+    pub(super) has_unread_link: bool,
+}
 
 #[derive(Debug)]
 struct Linked {
@@ -25,24 +41,48 @@ struct Linked {
 
 impl LinkedWorkbooks {
     pub(super) fn new(links: &[Option<LinkedWorkbook>]) -> Self {
-        let named = |link: &LinkedWorkbook| Linked {
-            name: file_name(&link.address),
-            workbook: link.clone(),
-        };
-        Self(links.iter().map(|link| link.as_ref().map(named)).collect())
-    }
+        let mut known = Self::default();
+        let mut taken = FxHashSet::default();
+        for link in links {
+            let named = link.as_ref().map(|workbook| Linked {
+                name: file_name(&workbook.address),
+                workbook: workbook.clone(),
+            });
+            let is_new = |linked: &Linked| taken.insert(linked.name.to_lowercase());
+            let is_ambiguous = !named.as_ref().is_none_or(is_new);
 
-    /// `[1]Annual!C10` as `[Budget.xlsx]Annual!C10`, or `None` when nothing changes.
-    pub(super) fn spell(&self, formula: &str) -> Option<String> {
-        if self.0.is_empty() {
-            return None;
+            let (read, left_out) = if is_ambiguous {
+                (None, named)
+            } else {
+                (named, None)
+            };
+            known.links.push(read);
+            let addresses = left_out.map(|linked| linked.workbook.address);
+            known.ambiguous.extend(addresses);
         }
 
-        renamed_workbooks(formula, |number| {
-            let index = number.parse::<usize>().ok()?.checked_sub(1)?;
-            let linked = self.0.get(index)?.as_ref()?;
-            Some(linked.name.clone())
-        })
+        known
+    }
+
+    /// `[1]Annual!C10` as `[Budget.xlsx]Annual!C10`.
+    pub(super) fn spell<'a>(&self, formula: &'a str) -> Spelled<'a> {
+        let mut has_unread_link = false;
+        let changed = renamed_workbooks(formula, |written| {
+            let number: usize = written.parse().ok()?;
+            let link = number
+                .checked_sub(1)
+                .and_then(|index| self.links.get(index));
+            let name = link
+                .and_then(Option::as_ref)
+                .map(|linked| linked.name.clone());
+            has_unread_link |= name.is_none();
+            name
+        });
+
+        Spelled {
+            text: changed.map_or(Cow::Borrowed(formula), Cow::Owned),
+            has_unread_link,
+        }
     }
 
     /// Adds the saved cells and inserts the names, and returns the keys to bind them by.
@@ -51,8 +91,11 @@ impl LinkedWorkbooks {
         store: &mut CellStore,
         problems: &mut Vec<LoadProblem>,
     ) -> Result<Vec<String>, ImportError> {
+        let ambiguous = self.ambiguous.iter().cloned();
+        problems.extend(ambiguous.map(LoadProblem::LinkedWorkbook));
+
         let mut keys = Vec::new();
-        for linked in self.0.iter().flatten() {
+        for linked in self.links.iter().flatten() {
             linked.attach_sheets(store, problems)?;
             linked.insert_names(store, &mut keys, problems);
         }
@@ -67,7 +110,8 @@ impl Linked {
         store: &mut CellStore,
         problems: &mut Vec<LoadProblem>,
     ) -> Result<(), ImportError> {
-        for sheet in &self.workbook.sheets {
+        // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
+        for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
             if !attach_sheet(&self.name, sheet, store)? {
                 let name = format!("[{}]{}", self.name, sheet.name);
                 problems.push(LoadProblem::LinkedValues(name));

@@ -15,7 +15,7 @@ use crate::types::{CellKey, KIND_EMPTY, KIND_STRING};
 
 pub(super) struct LoadedSheet {
     name: String,
-    load: SheetLoad,
+    load: SheetLoad<PlacedCells>,
     formulas: SheetFormulas,
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
@@ -70,9 +70,12 @@ impl LoadedSheet {
     }
 
     pub(super) fn check_size(&self, cells_max: usize) -> Result<(), ImportError> {
-        if self.size().cells() > cells_max {
-            let name = self.name.clone();
-            return Err(ImportError::Sheet(name, LoadRefusal::TooManyCells));
+        let size = self.size();
+        if size.cells() > cells_max {
+            let refusal = LoadRefusal::TooManyCells {
+                rows_that_fit: cells_max.div_euclid(size.columns),
+            };
+            return Err(ImportError::Sheet(self.name.clone(), refusal));
         }
 
         Ok(())
@@ -122,7 +125,10 @@ impl LoadedSheet {
     }
 
     fn add_formula(&mut self, formula: BlockFormula<'_>, at: CellKey, style: u32) {
-        let saved = formula.saved().map(|value| {
+        let result = formula
+            .saved()
+            .filter(|value| !matches!(value, BlockCell::Blank));
+        let saved = result.map(|value| {
             if let BlockCell::Text(text) = value {
                 SavedResult::Text(text.to_owned())
             } else {
@@ -172,7 +178,7 @@ impl LoadedSheet {
 }
 
 pub(super) struct SheetContent {
-    load: SheetLoad,
+    load: SheetLoad<PlacedCells>,
     hidden: HiddenRows,
 }
 

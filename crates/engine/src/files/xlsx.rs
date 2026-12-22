@@ -17,6 +17,9 @@ mod test_workbook;
 
 use std::io::{Read, Seek};
 
+use sheetwrite_base::a1_notation::{
+    sheet_name_needs_quotes, write_column_letters, write_sheet_name,
+};
 use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
 
 use self::linked_workbooks::LinkedWorkbooks;
@@ -24,6 +27,7 @@ use self::reach::Reach;
 use self::sheet::LoadedSheet;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
+use crate::types::CellKey;
 
 #[derive(Debug)]
 pub enum ImportError {
@@ -47,15 +51,29 @@ pub struct ImportOptions {
     pub limits: Limits,
 }
 
+fn spell_cell(sheet: &str, (row, column): CellKey) -> String {
+    let mut text = String::new();
+    write_sheet_name(sheet, sheet_name_needs_quotes(sheet), &mut text);
+    text.push('!');
+    write_column_letters(column, &mut text);
+    text.push_str(&(row + 1).to_string());
+    text
+}
+
 /// Something of the file that the store can't take, by its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadProblem {
     Name(String),
     Table(String),
+    /// Another workbook with the same file name as one before it, by its address.
+    LinkedWorkbook(String),
     /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
     LinkedValues(String),
     /// Formulas read cells so far down or right of this sheet that they get `#REF!`.
     FarReference(String),
+    /// A formula that the engine can't read or calculate, by its sheet and cell, such as `Data!B7`.
+    /// The cell has the saved result.
+    Formula(String),
 }
 
 #[derive(Debug)]
@@ -118,7 +136,8 @@ impl LoadedWorkbook {
         self.format_count
     }
 
-    /// Adds the sheets. `styles` has the store's style of each cell format of the file.
+    /// Adds the sheets. `styles` has the store's style of each cell format of the file. After an
+    /// error the store has a part of the workbook, so it is of no more use.
     pub fn attach(
         self,
         store: &mut CellStore,
@@ -157,12 +176,19 @@ impl LoadedWorkbook {
         let (contents, formulas): (Vec<_>, Vec<_>) = sheets
             .map(|(sheet, handle)| {
                 let (content, formulas) = sheet.into_parts();
-                (content, formulas.bind(store, *handle, styles))
+                let mut unreadable = Vec::new();
+                let bound = formulas.bind(store, *handle, styles, &mut unreadable);
+
+                let name = &store.sheet_names[*handle];
+                let cells = unreadable.into_iter();
+                problems.extend(cells.map(|at| LoadProblem::Formula(spell_cell(name, at))));
+                (content, bound)
             })
             .unzip();
 
-        let reach = Reach::of(&formulas, store);
-        reach.make_room(store, &handles, self.cells_max, &mut problems);
+        // The sheets of the file have no cells yet, so none has to move.
+        let reach = Reach::of(&formulas, store, self.cells_max);
+        reach.make_room(store, &mut problems);
 
         for (content, handle) in contents.into_iter().zip(&handles) {
             content.attach(store, *handle, styles);
