@@ -26,7 +26,7 @@
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2322,
+      "lines": 2347,
       "reason": "The history-step event says how many cells were left alone."
     }
   ]
