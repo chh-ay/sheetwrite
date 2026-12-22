@@ -385,7 +385,7 @@ describe("RowBridge", () => {
         {
           op: "set",
           addr: { sheet: "sheet1", row: 1, col: 0 },
-          value: { kind: "ref", target: { sheet: "sheet1", row: 2, col: 0 } },
+          value: { kind: "formula", src: "=A3" },
         },
         {
           op: "setRangeStyle",

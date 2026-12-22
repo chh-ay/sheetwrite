@@ -111,43 +111,43 @@ describe("chart change events", () => {
     row: number;
     col: number;
   }> = [
-    { name: "addRows", patch: { op: "addRows", sheet: "data", at: 0, count: 1 }, row: 3, col: 1 },
-    {
-      name: "removeRows",
-      patch: { op: "removeRows", sheet: "data", at: 0, count: 1 },
-      row: 1,
-      col: 1,
-    },
-    {
-      name: "moveRows",
-      patch: { op: "moveRows", sheet: "data", from: 2, count: 1, to: 5 },
-      row: 5,
-      col: 1,
-    },
-    {
-      name: "addColumns",
-      patch: {
-        op: "addColumns",
-        sheet: "data",
-        at: 0,
-        columns: [{ key: "new", header: "New", width: 80, type: "number" }],
+      { name: "addRows", patch: { op: "addRows", sheet: "data", at: 0, count: 1 }, row: 3, col: 1 },
+      {
+        name: "removeRows",
+        patch: { op: "removeRows", sheet: "data", at: 0, count: 1 },
+        row: 1,
+        col: 1,
       },
-      row: 2,
-      col: 2,
-    },
-    {
-      name: "removeColumns",
-      patch: { op: "removeColumns", sheet: "data", at: 0, count: 1 },
-      row: 2,
-      col: 0,
-    },
-    {
-      name: "moveColumns",
-      patch: { op: "moveColumns", sheet: "data", from: 1, count: 1, to: 3 },
-      row: 2,
-      col: 3,
-    },
-  ];
+      {
+        name: "moveRows",
+        patch: { op: "moveRows", sheet: "data", from: 2, count: 1, to: 5 },
+        row: 5,
+        col: 1,
+      },
+      {
+        name: "addColumns",
+        patch: {
+          op: "addColumns",
+          sheet: "data",
+          at: 0,
+          columns: [{ key: "new", header: "New", width: 80, type: "number" }],
+        },
+        row: 2,
+        col: 2,
+      },
+      {
+        name: "removeColumns",
+        patch: { op: "removeColumns", sheet: "data", at: 0, count: 1 },
+        row: 2,
+        col: 0,
+      },
+      {
+        name: "moveColumns",
+        patch: { op: "moveColumns", sheet: "data", from: 1, count: 1, to: 3 },
+        row: 2,
+        col: 3,
+      },
+    ];
 
   for (const { name, patch, row, col } of structural_cases) {
     it(`reports source and owner hits after ${name} and tracks the rewritten source`, () => {
@@ -540,7 +540,7 @@ describe("chart identities and resolution", () => {
       {
         op: "set",
         addr: { sheet: "other", row: 0, col: 2 },
-        value: { kind: "ref", target: { sheet: "data", row: 0, col: 1 } },
+        value: { kind: "formula", src: "=Data!B1" },
       },
       formula("other", 1, 2, "=TODAY()"),
       { op: "setChart", sheet: "other", chart: chart("reference", range("other", 0, 2, 0, 2)) },

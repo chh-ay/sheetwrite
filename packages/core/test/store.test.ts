@@ -30,12 +30,6 @@ const set_formula = (address: CellAddress, src: string, style?: CellStyle): Docu
   value: { kind: "formula", src },
   ...(style && { style }),
 });
-const set_ref = (address: CellAddress, target: CellAddress, style?: CellStyle): DocumentOp => ({
-  op: "set",
-  addr: address,
-  value: { kind: "ref", target },
-  ...(style && { style }),
-});
 const paged_store = (rows: number, options: Record<string, number> = {}) =>
   new SheetwriteStore(makeWorkbook(rows), undefined, { storage: "paged", ...options });
 function with_second_sheet(rows: number): Workbook {
@@ -169,12 +163,12 @@ describe("SheetwriteStore", () => {
     store.applyTransaction({
       patches: [
         set_literal(addr(0, 0), 41),
-        set_ref(addr(1, 0), addr(0, 0)),
+        set_formula(addr(1, 0), "=A1"),
         set_formula(addr(2, 0), "=A2+1"),
       ],
     });
 
-    // The window reads the ref's displayed value without a JS overlay, so the raw
+    // The window reads the formula's displayed value without a JS overlay, so the raw
     // typed-array fields stay attached (worker zero-copy path).
     const view = store.getVisibleWindow("s1", { start: 0, end: 3 }, [0]);
     expect(view.values[1]).toBe(41);
@@ -240,8 +234,8 @@ describe("SheetwriteStore", () => {
               formulas: [
                 [2, "=1/0"],
                 [4, "=A2*2"],
+                [5, "=A1"],
               ],
-              refs: [[5, addr(0, 0)]],
             },
           },
         ],
@@ -253,21 +247,21 @@ describe("SheetwriteStore", () => {
       const replacement: DocumentOp =
         operation === "setBlock"
           ? {
-              op: "setBlock",
-              range,
-              block: { rowCount: 2, colCount: 3, values: [null, null, null, null, null, null] },
-            }
+            op: "setBlock",
+            range,
+            block: { rowCount: 2, colCount: 3, values: [null, null, null, null, null, null] },
+          }
           : operation === "clearRange"
             ? { op: "clearRange", range, style: false }
             : {
-                op: "setRange",
-                range,
-                cells: Array.from({ length: initial_values.length }, (_, offset) => ({
-                  rowOffset: Math.floor(offset / 3),
-                  colOffset: offset % 3,
-                  value: { kind: "literal" as const, value: null },
-                })),
-              };
+              op: "setRange",
+              range,
+              cells: Array.from({ length: initial_values.length }, (_, offset) => ({
+                rowOffset: Math.floor(offset / 3),
+                colOffset: offset % 3,
+                value: { kind: "literal" as const, value: null },
+              })),
+            };
       expect(store.applyTransaction({ patches: [replacement] }).status).toBe("applied");
       expect(
         events.map((event) =>
@@ -726,13 +720,15 @@ describe("SheetwriteStore", () => {
     const style_table = [italic, {}, bold, { bold: true }, { color: "#ff0000" }];
     const style_ids = [2, 0, 1, 3, 2, 0];
     const range = { sheet: "s1", start: addr(0, 0), end: addr(1, 2) };
-    // A formula (offset 1) and a ref (offset 5) take their own table ids, not the first cell's.
+    // The formulas take their own table ids, not the first cell's.
     const block = {
       rowCount: 2,
       colCount: 3,
       values: [1, null, 3, 4, 5, null],
-      formulas: [[1, "=A1*2"]] as [number, string][],
-      refs: [[5, addr(0, 0)]] as [number, CellAddress][],
+      formulas: [
+        [1, "=A1*2"],
+        [5, "=A1"],
+      ] as [number, string][],
       styleTable: style_table,
       styleIds: style_ids,
     };
@@ -874,33 +870,6 @@ describe("stable formula sheet identity", () => {
     });
     store.dispose();
   });
-
-  it("clears a cell reference into a removed sheet, as into a deleted row", async () => {
-    const store = new SheetwriteStore(lifecycle_workbook());
-    const cell = at("summary", 0, 0);
-    store.applyTransaction({
-      patches: [
-        set_literal(at("source", 0, 0), 4),
-        set_ref(cell, at("source", 0, 0), { bold: true }),
-      ],
-    });
-    expect(store.getCell(cell).resolved).toBe(4);
-
-    expect(
-      store.applyTransaction({ patches: [{ op: "removeSheet", sheet: "source" }] }).status,
-    ).toBe("applied");
-    expect(store.getRefTarget(cell)).toBeNull();
-    expect(store.getCell(cell)).toMatchObject({ resolved: null, style: { bold: true } });
-
-    // The cell is an ordinary one again: a range edit can keep it for its
-    // undo, and the engine's memory can be released.
-    const history = store.captureRangeHistory({ sheet: "summary", start: cell, end: cell });
-    expect(history).not.toBeNull();
-    history?.dispose();
-    await releaseEngineMemory();
-    expect(store.getCell(cell).resolved).toBeNull();
-    store.dispose();
-  });
 });
 
 describe("range-native mutations", () => {
@@ -985,7 +954,7 @@ describe("paged datasource storage", () => {
     ]);
     const literal: DocumentOp = set_literal(addr(0, 0), "local literal", { bold: true });
     const formula: DocumentOp = set_formula(addr(0, 1), "=40+2", { italic: true });
-    const reference: DocumentOp = set_ref(addr(0, 2), addr(1, 0), { underline: true });
+    const reference: DocumentOp = set_formula(addr(0, 2), "=A2", { underline: true });
     store.applyTransaction({ patches: [literal, formula, reference] });
     store.acknowledgeOperations([literal]);
 
@@ -1014,7 +983,7 @@ describe("paged datasource storage", () => {
       resolved: 42,
       style: { italic: true },
     });
-    expect(store.getRefTarget(addr(0, 2))).toEqual(addr(1, 0));
+    expect(store.getFormula(addr(0, 2))).toBe("=A2");
     expect(store.getCell(addr(0, 2))).toMatchObject({
       resolved: "server target",
       style: { underline: true },
@@ -1210,7 +1179,7 @@ describe("paged datasource storage", () => {
       patches: [
         set_literal(addr(3, 1), 300, { bold: true }),
         set_formula(addr(7, 1), "=7", { bold: true }),
-        set_ref(addr(8, 1), addr(0, 1), { bold: true }),
+        set_formula(addr(8, 1), "=B1", { bold: true }),
         set_literal(addr(9, 1), 9, { italic: true }),
       ],
     });
@@ -1224,7 +1193,7 @@ describe("paged datasource storage", () => {
     }
     expect(store.getCell(addr(3, 1)).resolved).toBe(300);
     expect(store.getFormula(addr(7, 1))).toBe("=7");
-    expect(store.getRefTarget(addr(8, 1))).toEqual(addr(0, 1));
+    expect(store.getFormula(addr(8, 1))).toBe("=B1");
     store.dispose();
   });
 
@@ -1239,12 +1208,12 @@ describe("paged datasource storage", () => {
         }));
         return mode === "setRange"
           ? [cells.slice(0, distinct), cells.slice(distinct)]
-              .filter((batch) => batch.length > 0)
-              .map((batch) => ({
-                op: "setRange" as const,
-                range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1_199, col: 0 } },
-                cells: batch,
-              }))
+            .filter((batch) => batch.length > 0)
+            .map((batch) => ({
+              op: "setRange" as const,
+              range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1_199, col: 0 } },
+              cells: batch,
+            }))
           : cells.map((cell) => ({ op: "set", addr: addr(cell.rowOffset, 0), value: cell.value }));
       };
       store.applyTransaction({ patches: patches_for(100, 100) });
@@ -1269,10 +1238,10 @@ describe("paged datasource storage", () => {
     });
   }
 
-  it("recomputes formulas and references after unloaded dependencies arrive", () => {
+  it("recomputes formulas after unloaded dependencies arrive", () => {
     const store = paged_store(6000, { cacheBytes: 2_000_000 });
     store.applyTransaction({
-      patches: [set_formula(addr(0, 2), "=B5001+1"), set_ref(addr(1, 2), addr(5000, 1))],
+      patches: [set_formula(addr(0, 2), "=B5001+1"), set_formula(addr(1, 2), "=B5001")],
     });
     expect(store.getCell(addr(0, 2)).resolved).toBe("#GETTING_DATA");
     expect(store.getCell(addr(1, 2)).resolved).toBe("#GETTING_DATA");
@@ -1287,7 +1256,7 @@ describe("paged datasource storage", () => {
     store.dispose();
   });
 
-  it("rejects dirty-capacity overflow atomically before formula/ref bookkeeping or events", () => {
+  it("rejects dirty-capacity overflow atomically before formula bookkeeping or events", () => {
     const store = paged_store(4, { chunkRows: 4, cacheBytes: 1024, dirtyCellLimit: 1 });
     let events = 0;
     store.on("change", () => {
@@ -1295,7 +1264,7 @@ describe("paged datasource storage", () => {
     });
 
     const rejected = store.applyTransaction({
-      patches: [set_formula(addr(0, 0), "=1+1"), set_ref(addr(1, 0), addr(2, 0))],
+      patches: [set_formula(addr(0, 0), "=1+1"), set_formula(addr(1, 0), "=A3")],
     });
     expect(rejected).toMatchObject({
       status: "rejected",
@@ -1303,7 +1272,7 @@ describe("paged datasource storage", () => {
       issues: [{ kind: "resource-limit", resource: "paged-dirty-cells", actual: 2, max: 1 }],
     });
     expect(store.getFormula(addr(0, 0))).toBeNull();
-    expect(store.getRefTarget(addr(1, 0))).toBeNull();
+    expect(store.getFormula(addr(1, 0))).toBeNull();
     expect(store.getPagedStats("s1").dirtyCells).toBe(0);
     expect(events).toBe(0);
 
@@ -1312,11 +1281,11 @@ describe("paged datasource storage", () => {
     });
     expect(applied).toMatchObject({ status: "applied", epoch: 1 });
     const second_rejected = store.applyTransaction({
-      patches: [set_ref(addr(1, 0), addr(2, 0))],
+      patches: [set_formula(addr(1, 0), "=A3")],
     });
     expect(second_rejected).toMatchObject({ status: "rejected", epoch: 1 });
     expect(store.getFormula(addr(0, 0))).toBe("=1+1");
-    expect(store.getRefTarget(addr(1, 0))).toBeNull();
+    expect(store.getFormula(addr(1, 0))).toBeNull();
     expect(store.getPagedStats("s1").dirtyCells).toBe(1);
     expect(events).toBe(1);
     store.dispose();
@@ -1426,7 +1395,7 @@ it("bounds hostile bulk ranges before enumeration or WASM mutation", () => {
   store.dispose();
 });
 
-it("rejects unknown operation and reference sheets before policy or engine access", () => {
+it("rejects unknown sheets and refused cell values before policy or engine access", () => {
   const store = paged_store(4);
   const missing = "missing";
   const range = {
@@ -1434,6 +1403,7 @@ it("rejects unknown operation and reference sheets before policy or engine acces
     start: { row: 0, col: 0 },
     end: { row: 0, col: 0 },
   };
+  const reference = { kind: "ref", target: addr(1, 0) } as never;
   const operations: DocumentOp[] = [
     {
       op: "setRange",
@@ -1456,18 +1426,12 @@ it("rejects unknown operation and reference sheets before policy or engine acces
     {
       op: "set",
       addr: addr(0, 0),
-      value: { kind: "ref", target: { sheet: missing, row: 0, col: 0 } },
+      value: reference,
     },
     {
       op: "setRange",
       range: { ...range, sheet: "s1" },
-      cells: [
-        {
-          rowOffset: 0,
-          colOffset: 0,
-          value: { kind: "ref", target: { sheet: missing, row: 0, col: 0 } },
-        },
-      ],
+      cells: [{ rowOffset: 0, colOffset: 0, value: reference }],
     },
     {
       op: "setBlock",
@@ -1476,8 +1440,8 @@ it("rejects unknown operation and reference sheets before policy or engine acces
         rowCount: 1,
         colCount: 1,
         values: [null],
-        refs: [[0, { sheet: missing, row: 0, col: 0 }]],
-      },
+        refs: [[0, addr(1, 0)]],
+      } as never,
     },
   ];
   for (const operation of operations) {
@@ -1490,51 +1454,6 @@ it("rejects unknown operation and reference sheets before policy or engine acces
   expect(store.getCellLoadState(addr(0, 0))).toBe("unloaded");
   store.dispose();
 });
-
-it.each([
-  ["already on the sheet", true, 1, 0],
-  ["the transaction creates", false, 0, 1],
-] as const)(
-  "rejects a sheet removal whose refs %s pass the reference simulation limit",
-  (_name, existing, epoch, maps_materialized) => {
-    const store = new SheetwriteStore(with_second_sheet(4), undefined, {
-      storage: "paged",
-      referenceSimulationLimit: 1,
-    });
-    const refs = [0, 1].map((row) => set_ref(addr(row, 0), addr(2, 1)));
-    if (existing) {
-      expect(store.applyTransaction({ patches: refs }, { source: "remote" })).toMatchObject({
-        status: "applied",
-      });
-    }
-    store.resetRangeMutationAllocationStats();
-
-    const outcome = store.applyTransaction({
-      patches: [
-        ...(existing ? [set_literal(addr(3, 0), "local")] : refs),
-        { op: "removeSheet", sheet: "s2" },
-      ],
-    });
-    expect(outcome).toMatchObject({
-      status: "rejected",
-      epoch,
-      issues: [
-        {
-          kind: "resource-limit",
-          resource: "paged-reference-simulation",
-          actual: 2,
-          max: 1,
-        },
-      ],
-    });
-    expect(store.getRangeMutationAllocationStats()).toMatchObject({
-      admissionReferenceEntriesScanned: 0,
-      admissionReferenceMapsMaterialized: maps_materialized,
-    });
-    expect(store.getPagedStats("s1").dirtyCells).toBe(0);
-    store.dispose();
-  },
-);
 
 it("keeps virtual sheet membership aligned when addSheet snapshots are semantically invalid", () => {
   const base_sheet = {

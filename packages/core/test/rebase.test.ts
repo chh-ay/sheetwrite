@@ -129,23 +129,23 @@ function point_factories(axis: Axis): PointFactory[] {
   return [
     axis === "row"
       ? {
-          name: "setRowMeta",
-          make: (_target_axis, index, sheet = SHEET) => ({
-            op: "setRowMeta",
-            sheet,
-            row: index,
-            meta: { height: 32 },
-          }),
-        }
+        name: "setRowMeta",
+        make: (_target_axis, index, sheet = SHEET) => ({
+          op: "setRowMeta",
+          sheet,
+          row: index,
+          meta: { height: 32 },
+        }),
+      }
       : {
-          name: "setColumn",
-          make: (_target_axis, index, sheet = SHEET) => ({
-            op: "setColumn",
-            sheet,
-            col: index,
-            patch: { width: 160 },
-          }),
-        },
+        name: "setColumn",
+        make: (_target_axis, index, sheet = SHEET) => ({
+          op: "setColumn",
+          sheet,
+          col: index,
+          patch: { width: 160 },
+        }),
+      },
   ];
 }
 
@@ -329,48 +329,6 @@ for (const axis of AXES) {
 }
 
 describe("embedded references and formulas", () => {
-  const containers = [
-    {
-      name: "set",
-      make: (value: CellValue): DocumentOp => ({
-        op: "set",
-        addr: { sheet: OTHER_SHEET, row: 0, col: 0 },
-        value,
-      }),
-    },
-    {
-      name: "setRange sparse cells",
-      make: (value: CellValue): DocumentOp => ({
-        op: "setRange",
-        range: range("row", 0, 0, OTHER_SHEET),
-        cells: [{ rowOffset: 0, colOffset: 0, value }],
-      }),
-    },
-    {
-      name: "addSheet snapshot cells",
-      make: (value: CellValue): DocumentOp => ({ op: "addSheet", sheet: snapshot("new", [value]) }),
-    },
-  ];
-
-  it("setBlock packed refs shift, preserve other sheets, and reject deletion", () => {
-    const make = (target: CellAddress): DocumentOp => ({
-      op: "setBlock",
-      range: range("row", 0, 0, OTHER_SHEET),
-      block: { rowCount: 1, colCount: 1, values: [null], refs: [[0, target]] },
-    });
-    expect_rebased(
-      [make(address("column", 7))],
-      [structure("column", "delete")],
-      [make(address("column", 5))],
-    );
-    expect_kept([make(address("column", 4, OTHER_SHEET))], [structure("column", "delete")]);
-    expect_conflict(
-      [make(address("column", 4))],
-      [structure("column", "delete")],
-      "structural-overlap",
-    );
-  });
-
   it("setBlock rejects packed formulas across structural edits", () => {
     expect_conflict(
       [
@@ -383,31 +341,6 @@ describe("embedded references and formulas", () => {
       [structure("row", "insert")],
       "formula-structural",
     );
-  });
-
-  it("conflicts every embedded ref container when its target sheet is removed or moved", () => {
-    const reference = { kind: "ref", target: address("row", 7) } as const;
-    const referencing: DocumentOp[] = [
-      ...containers.map((container) => container.make(reference)),
-      {
-        op: "setBlock",
-        range: range("row", 0, 0, OTHER_SHEET),
-        block: {
-          rowCount: 1,
-          colCount: 1,
-          values: [null],
-          refs: [[0, reference.target]],
-        },
-      },
-    ];
-    for (const operation of referencing) {
-      expect_conflict([operation], [{ op: "removeSheet", sheet: SHEET }], "sheet-removed");
-      expect_conflict(
-        [operation],
-        [{ op: "moveRows", sheet: SHEET, from: 1, count: 2, to: 5 }],
-        "unsupported-structural",
-      );
-    }
   });
 });
 
@@ -746,74 +679,34 @@ describe("server ordering, immutability, and determinism", () => {
       range: range("row", 6, 7),
       block: { rowCount: 2, colCount: 2, values },
     };
-    const referenced: DocumentOp = {
-      op: "setBlock",
-      range: range("row", 8, 8),
-      block: {
-        rowCount: 1,
-        colCount: 2,
-        values: [null, 5],
-        refs: [[0, { sheet: SHEET, row: 9, col: 1 }]],
-      },
-    };
     const cells: DocumentOp = {
       op: "setRange",
       range: range("row", 10, 10),
-      cells: [
-        { rowOffset: 0, colOffset: 0, value: literal("kept") },
-        {
-          rowOffset: 0,
-          colOffset: 1,
-          value: { kind: "ref", target: { sheet: SHEET, row: 12, col: 1 } },
-        },
-      ],
+      cells: [{ rowOffset: 0, colOffset: 0, value: literal("kept") }],
     };
-    const pointed: DocumentOp = {
-      op: "set",
-      addr: address("row", 4),
-      value: { kind: "ref", target: address("row", 7) },
-      style: { bold: true },
-    };
-    const local = deep_freeze([plain, referenced, cells, pointed]);
+    const local = deep_freeze([plain, cells]);
     const before = JSON.stringify(local);
 
     const result = rebaseDocumentOperations(local, deep_freeze([structure("row", "insert", 4, 2)]));
     if (result.status !== "rebased") throw new Error("Expected a safe structural rebase");
     expect(JSON.stringify(local)).toBe(before);
-    const [moved_plain, moved_referenced, moved_cells] = result.operations;
-    if (
-      moved_plain?.op !== "setBlock" ||
-      moved_referenced?.op !== "setBlock" ||
-      moved_cells?.op !== "setRange" ||
-      plain.op !== "setBlock" ||
-      referenced.op !== "setBlock" ||
-      cells.op !== "setRange"
-    ) {
+    const [moved_plain, moved_cells] = result.operations;
+    if (moved_plain?.op !== "setBlock" || moved_cells?.op !== "setRange") {
       throw new Error("Expected the rebased operations in order");
     }
 
     expect(moved_plain).not.toBe(plain);
     expect(moved_plain.range).toEqual(range("row", 8, 9));
     expect(moved_plain.block).toBe(plain.block);
-    expect(moved_referenced.block.values).toBe(referenced.block.values);
-    expect(moved_referenced.block.refs).toEqual([[0, { sheet: SHEET, row: 11, col: 1 }]]);
-    expect(moved_cells.cells[0]?.value).toBe(cells.cells[0]?.value);
-    expect(moved_cells.cells[1]?.value).toEqual({
-      kind: "ref",
-      target: { sheet: SHEET, row: 14, col: 1 },
-    });
-    expect(result.operations[3]).toEqual({
-      ...pointed,
-      addr: address("row", 6),
-      value: { kind: "ref", target: address("row", 9) },
-    });
+    expect(moved_cells.range).toEqual(range("row", 12, 12));
+    expect(moved_cells.cells).toBe(cells.cells);
     const unmoved = rebaseDocumentOperations(local, [
       { op: "set", addr: { sheet: SHEET, row: 30, col: 1 }, value: literal("remote") },
     ]);
     if (unmoved.status !== "rebased") throw new Error("Expected a safe non-structural rebase");
     expect(unmoved.operations).not.toBe(local);
     expect(unmoved.operations[0]).toBe(plain);
-    expect(unmoved.operations[2]).toBe(cells);
+    expect(unmoved.operations[1]).toBe(cells);
   });
 });
 
@@ -823,12 +716,11 @@ describe("compressed restore rebasing", () => {
     rowCount: 1,
     colCount: 1,
     values: [null],
-    refs: [[0, { sheet: SHEET, row: 9, col: 1 }]] as [number, CellAddress][],
     styleTable: [{ bold: true }],
     styleIds: [0],
   };
 
-  it("composes remote transforms into independent serialized restores and uses the latest refs for later conflicts", () => {
+  it("composes remote transforms into independent serialized restores", () => {
     const local = [
       encodeRestoreBlock(target, block),
       encodeRestoreBlock({ ...target, sheet: OTHER_SHEET }, block),
@@ -857,36 +749,17 @@ describe("compressed restore rebasing", () => {
       expect(restored.range).toEqual(
         index === 0
           ? {
-              sheet: SHEET,
-              start: { row: 9, col: 3 },
-              end: { row: 9, col: 3 },
-            }
+            sheet: SHEET,
+            start: { row: 9, col: 3 },
+            end: { row: 9, col: 3 },
+          }
           : { ...target, sheet: OTHER_SHEET },
       );
-      expect(decodeRestoreBlock(restored)).toEqual({
-        ...block,
-        refs: [[0, { sheet: SHEET, row: 10, col: 3 }]],
-      });
+      expect(decodeRestoreBlock(restored)).toEqual(block);
     }
 
-    // Row 10 only contains the reference after all preceding transforms.
-    expect_conflict(
-      local,
-      [...remote, structure("row", "delete", 10, 1)],
-      "structural-overlap",
-      0,
-      remote.length,
-    );
     expect(JSON.stringify(local)).toBe(local_before);
     expect(JSON.stringify(remote)).toBe(remote_before);
-    // A lifecycle check that decodes the caller's frozen restore before a structural
-    // transform must leave re-encoding to the private copy.
-    const decoded_first = rebaseDocumentOperations(local, [
-      { op: "removeSheet", sheet: "unrelated" },
-      structure("row", "insert", 4, 2),
-    ]);
-    if (decoded_first.status !== "rebased") throw new Error("Expected a safe restore rebase");
-    expect(JSON.stringify(local)).toBe(local_before);
   });
 
   it("keeps conservative formula conflicts and detects restore overlap from either side", () => {
