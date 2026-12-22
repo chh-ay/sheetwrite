@@ -1,6 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
-import type { ChartDefinition, ChartKind, ChartView } from "@sheetwrite/core";
+import {
+  type ChartDefinition,
+  type ChartKind,
+  type ChartView,
+  initSheetwrite,
+} from "@sheetwrite/core";
 
 import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
@@ -9,6 +14,10 @@ import { chartView, seriesView } from "./fixtures.js";
 
 const SIZE = { width: 400, height: 300 };
 const render = (view: ChartView) => renderChartSvg(view, SIZE);
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
 
 function texts(svg: Element, selector: string): string[] {
   return [...svg.querySelectorAll(selector)].map((node) => node.textContent ?? "");

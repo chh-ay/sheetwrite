@@ -1,10 +1,11 @@
-import { cellDisplayText, isLoadingCell } from "./canvas-paint.js";
+import { isLoadingCell } from "./canvas-paint.js";
+import { cellScalarToText } from "./cell-input.js";
 import { h } from "./dom.js";
 import type { RowSelection } from "./row-selection.js";
 import type { CellRef } from "./selection.js";
 import type { Column } from "./types/cell.js";
 import type { Selection } from "./types/coordinates.js";
-import type { VisibleWindowView } from "./types/store.js";
+import type { PaintedWindow } from "./types/store.js";
 
 /** What a screen reader hears for a cell whose page has not loaded. */
 const LOADING_TEXT = "Loading";
@@ -169,7 +170,6 @@ export class AriaMirror {
   private readonly column_header: (col: number) => string;
   private readonly column: (col: number) => Column | undefined;
   /** The painted window's columns, parallel to `cols`. */
-  private readonly columns: (Column | undefined)[] = [];
   private readonly selection: () => Selection | null;
   private readonly row_selection: () => RowSelection | null;
   /** Each captured row's checkbox state, parallel to `row_keys`; null where it has none. */
@@ -282,7 +282,7 @@ export class AriaMirror {
    * them, so a frozen header row or column stays in the accessibility tree
    * however far the cells scroll.
    */
-  update(views: readonly VisibleWindowView[]): void {
+  update(views: readonly PaintedWindow[]): void {
     const focus = this.focus_cell();
     const focus_id = focus ? `${this.aria.id}-${focus.row}-${focus.col}` : "";
     const only = views.length === 1 ? views[0] : undefined;
@@ -317,12 +317,10 @@ export class AriaMirror {
     const n_cols = this.cols.length;
     const n_rows = this.row_keys.length;
     this.header_texts.length = n_cols;
-    this.columns.length = n_cols;
     let focus_col_shown = false;
     for (let column_index = 0; column_index < n_cols; column_index++) {
       const col = this.cols[column_index] ?? -1;
       this.header_texts[column_index] = this.column_header(col);
-      this.columns[column_index] = this.column(col);
       if (col === this.focus_col) focus_col_shown = true;
     }
     // The active cell can lie outside the mirrored window (scrolled away, or
@@ -358,11 +356,7 @@ export class AriaMirror {
         const index = row_index * n_cols + column_index;
         let text = "";
         if (only) {
-          text = this.cell_text(
-            only,
-            (row - only.rows.start) * n_cols + column_index,
-            column_index,
-          );
+          text = this.cell_text(only, (row - only.rows.start) * n_cols + column_index);
         } else {
           // The first view that read this cell; a split's panes can both hold it, with one value.
           for (let view_index = 0; view_index < n_views; view_index++) {
@@ -371,7 +365,7 @@ export class AriaMirror {
             if (!view || view_col < 0 || row < view.rows.start || row >= view.rows.end) continue;
 
             const view_cell = (row - view.rows.start) * view.cols.length + view_col;
-            text = this.cell_text(view, view_cell, column_index);
+            text = this.cell_text(view, view_cell);
             break;
           }
         }
@@ -383,17 +377,14 @@ export class AriaMirror {
   }
 
   /** The text the canvas paints for `view`'s cell, in its number format: a date, not its serial. */
-  private cell_text(view: VisibleWindowView, view_cell: number, column_index: number): string {
+  private cell_text(view: PaintedWindow, view_cell: number): string {
     const value = view.values[view_cell] ?? null;
     if (value === null) return "";
     if (isLoadingCell(view, view_cell)) return LOADING_TEXT;
 
-    const column = this.columns[column_index];
-    const format =
-      view.styles[view.styleIds[view_cell] ?? 0]?.numberFormat ??
-      column?.cellStyle?.numberFormat ??
-      column?.numberFormat;
-    return cellDisplayText(value, format, column?.numberLocale);
+    return typeof value === "number"
+      ? (view.numbers.texts[view_cell] ?? "")
+      : cellScalarToText(value);
   }
 
   /**
@@ -403,7 +394,7 @@ export class AriaMirror {
    * column-major. A split's views can overlap. At most four views, so each
    * step scans them all.
    */
-  private merge_panes(views: readonly VisibleWindowView[]): void {
+  private merge_panes(views: readonly PaintedWindow[]): void {
     this.row_keys.length = 0;
     for (let from = 0; ;) {
       let start = Number.POSITIVE_INFINITY;

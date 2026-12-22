@@ -216,6 +216,7 @@ const TOOLING_TESTS: CommandNode = {
   id: "test:tooling-contracts",
   command: [
     "bun",
+    "--config=scripts/bunfig.toml",
     "test",
     ...readdirSync(import.meta.dir)
       .filter((file) => file.endsWith(".test.ts"))

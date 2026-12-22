@@ -648,7 +648,7 @@ fn format_number_shown(
             .ok_or(FormulaError::Value);
     }
     let Some(section) = parse_section(part) else {
-        return super::date::format_date_serial(value, number < 0.0, part, shown);
+        return super::date::format_date_serial(value, number < 0.0, shown.date_code(part), shown);
     };
 
     render(&section, value, shown)?.map_or_else(
@@ -657,8 +657,50 @@ fn format_number_shown(
     )
 }
 
+/// The color number, 1 to 56, that the section showing `number` has in
+/// brackets, as in `[Red]` or `[Color 10]`; 0 without one.
+pub(crate) fn section_color(number: f64, code: &str) -> u8 {
+    const NAMES: [&str; 8] = [
+        "Black", "White", "Red", "Green", "Blue", "Yellow", "Magenta", "Cyan",
+    ];
+    const LAST_COLOR: u8 = 56;
+
+    // A fast byte search first: most codes have no brackets.
+    if !code.contains('[') {
+        return 0;
+    }
+
+    let Choice::Section(part, _) = section_for(number, code) else {
+        return 0;
+    };
+    let mut rest = part;
+    while let Some((_, after)) = rest.split_once('[') {
+        let Some((inside, next)) = after.split_once(']') else {
+            return 0;
+        };
+        if let Some(index) = NAMES
+            .iter()
+            .position(|name| inside.eq_ignore_ascii_case(name))
+        {
+            return index as u8 + 1;
+        }
+
+        let numbered = inside
+            .get(..5)
+            .filter(|word| word.eq_ignore_ascii_case("Color"))
+            .and_then(|_| inside[5..].trim().parse().ok())
+            .filter(|number| (1..=LAST_COLOR).contains(number));
+        if let Some(color) = numbered {
+            return color;
+        }
+        rest = next;
+    }
+
+    0
+}
+
 /// The text section is the fourth, or the last one when it holds `@`.
-pub(super) fn format_text(text: &str, code: &str) -> String {
+pub(crate) fn format_text(text: &str, code: &str) -> String {
     let (parts, count) = sections(code);
     let section = parts[count - 1];
     let shows_text = has_text_placeholder(section);
@@ -880,9 +922,10 @@ fn render(
         integer = grouped(&integer);
     }
 
-    // Without places for digits, nothing shows that the number is zero.
-    let shows_digits = layout.integer_placeholders + layout.fraction_digits > 0;
-    if value < 0.0 && shows_digits && rounded.is_zero() {
+    // A section of text alone keeps the minus sign of a number that rounds to
+    // zero; a point is enough to lose it.
+    let shows_number = layout.has_point || layout.integer_placeholders + layout.fraction_digits > 0;
+    if value < 0.0 && shows_number && rounded.is_zero() {
         return Ok(None);
     }
 
@@ -920,6 +963,7 @@ struct Layout {
     /// Integer digits always written: the placeholders from the first `0`
     /// on, so `0#` writes `05` and `#0` writes `5`.
     integer_zeros: usize,
+    has_point: bool,
     fraction_digits: usize,
     exponent_digits: Option<usize>,
 }
@@ -929,17 +973,18 @@ impl Layout {
         let mut layout = Self {
             integer_placeholders: 0,
             integer_zeros: 0,
+            has_point: false,
             fraction_digits: 0,
             exponent_digits: None,
         };
-        let mut after_point = false;
+
         for token in tokens {
             match token {
-                Token::Point => after_point = true,
+                Token::Point => layout.has_point = true,
                 Token::Exponent { .. } => layout.exponent_digits = Some(0),
                 Token::Digit(placeholder) => match layout.exponent_digits.as_mut() {
                     Some(count) => *count += 1,
-                    None if after_point => layout.fraction_digits += 1,
+                    None if layout.has_point => layout.fraction_digits += 1,
                     None => {
                         layout.integer_placeholders += 1;
                         layout.integer_zeros +=

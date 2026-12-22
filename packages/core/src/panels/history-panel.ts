@@ -2,7 +2,7 @@ import { colToA1 } from "../a1.js";
 import { cellDisplayText } from "../cell-input.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
-import { isGeneralCode } from "../general-format.js";
+import { isGeneralCode } from "../number-format-kind.js";
 import { createGridFromSnapshot } from "../persistence.js";
 import type { SyncCoordinator } from "../sync.js";
 import type { CellStyle, Column } from "../types/cell.js";
