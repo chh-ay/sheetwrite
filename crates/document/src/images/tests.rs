@@ -6,7 +6,11 @@ use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::record::from_json;
 
-const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// The header of a PNG of 2 by 3 pixels.
+const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x02\0\0\0\x03";
+
+/// The same for 65,536 by 65,536 pixels.
+const HUGE_PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\x01\0\0\0\x01\0\0";
 
 fn png(content: &[u8]) -> Image {
     Image {
@@ -81,6 +85,15 @@ fn refuses_damaged_images_and_leaves_the_others() {
             ImageRefusal::WrongSize,
         ),
         (png(&vec![0; Image::BYTES_MAX]), ImageRefusal::WrongSize),
+        // The file is larger than it was said to be.
+        (
+            Image {
+                bytes: Rc::from(HUGE_PNG),
+                ..png(b"")
+            },
+            ImageRefusal::WrongSize,
+        ),
+        (svg(Some(HUGE_PNG)), ImageRefusal::WrongSize),
         // Only a format that Excel doesn't show has a PNG beside it.
         (
             Image {
@@ -146,9 +159,9 @@ fn a_picture_needs_its_image_and_an_undo_finds_it_again() {
 
 #[test]
 fn all_images_together_have_a_limit() {
-    // As if 64 MB less ten bytes were there: hashing them would take seconds.
+    // As if almost 64 MB were there: hashing them would take seconds.
     let mut images = Images {
-        byte_count: Images::BYTES_MAX - 10,
+        byte_count: Images::BYTES_MAX - PNG_START.len() - 2,
         ..Images::default()
     };
 

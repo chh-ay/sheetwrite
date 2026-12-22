@@ -296,7 +296,7 @@ impl Document {
             match object.without_missing_sheets(&self.tabs) {
                 WithoutMissingSheets::Same => {}
                 WithoutMissingSheets::Changed(changed) => *object = changed,
-                WithoutMissingSheets::OnMissingSheet(sheet_id) => {
+                WithoutMissingSheets::OnMissingSheet { sheet_id, .. } => {
                     return Err(DocumentRefusal::NoSuchSheet(sheet_id));
                 }
             }
@@ -324,8 +324,8 @@ impl Document {
                 WithoutMissingSheets::Changed(changed) => {
                     changes.0.insert(key, Some(changed));
                 }
-                WithoutMissingSheets::OnMissingSheet(_) => {
-                    changes.0.insert(key, None);
+                WithoutMissingSheets::OnMissingSheet { left, .. } => {
+                    changes.0.insert(key, left);
                 }
             }
         }
