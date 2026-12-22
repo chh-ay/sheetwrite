@@ -40,13 +40,14 @@ interface EarlierEdits {
 /** Four edits of the formula's own sheet, with the functions that `engine` has. */
 function edited_formulas(engine: EngineInstance) {
   if ("shiftFormulaAxis" in engine) {
-    const earlier = engine as unknown as EarlierEdits;
+    const { shiftFormulaAxis, moveFormulaAxis, moveFormulaCells } =
+      engine as unknown as EarlierEdits;
 
     return {
-      row_inserted: (formula: string) => earlier.shiftFormulaAxis(formula, false, 1, 1),
-      column_deleted: (formula: string) => earlier.shiftFormulaAxis(formula, true, 1, -1),
-      row_moved: (formula: string) => earlier.moveFormulaAxis(formula, false, 0, 1, 4),
-      block_cut: (formula: string) => earlier.moveFormulaCells(formula, 0, 0, 2, 2, 3, 3, false),
+      row_inserted: (formula: string) => shiftFormulaAxis(formula, false, 1, 1),
+      column_deleted: (formula: string) => shiftFormulaAxis(formula, true, 1, -1),
+      row_moved: (formula: string) => moveFormulaAxis(formula, false, 0, 1, 4),
+      block_cut: (formula: string) => moveFormulaCells(formula, 0, 0, 2, 2, 3, 3, false),
     };
   }
 

@@ -93,9 +93,9 @@ class CellStore
     markRangeClean: (sheet: number, start_row: number, end_row: number, start_col: number, end_col: number) => void;
     memoryStats: () => Float64Array;
     moveCells: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => number;
-    moveCellsLosses: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => Uint32Array;
+    moveCellsLosses: (sheet: number, row: number, column: number, rows: number, columns: number, to_sheet: number, to_row: number, to_col: number, shift: boolean) => MoveLosses;
     moveCols: (sheet: number, from: number, count: number, to: number) => number;
-    moveLosses: (sheet: number, columns: boolean, from: number, count: number, to: number) => Uint32Array;
+    moveLosses: (sheet: number, columns: boolean, from: number, count: number, to: number) => MoveLosses;
     moveRows: (sheet: number, from: number, count: number, to: number) => number;
     namedFormulaSource: (name: string, scope: number) => string | undefined;
     pagedDirtyCoordinates: (sheet: number) => Float64Array;
@@ -269,6 +269,7 @@ interface InitOutput
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
+    readonly __wbg_movelosses_free: (a: number, b: number) => void;
     readonly __wbg_pivotfields_free: (a: number, b: number) => void;
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
@@ -356,11 +357,9 @@ interface InitOutput
     readonly cellstore_memoryStats: (a: number) => [number,
       number];
     readonly cellstore_moveCells: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
-    readonly cellstore_moveCellsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number,
-      number];
+    readonly cellstore_moveCellsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly cellstore_moveCols: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly cellstore_moveLosses: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
-      number];
+    readonly cellstore_moveLosses: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_moveRows: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_namedFormulaSource: (a: number, b: number, c: number, d: number) => [number,
       number];
@@ -515,6 +514,10 @@ interface InitOutput
       number];
     readonly lostformulas_sources: (a: number) => [number,
       number];
+    readonly movelosses_cells: (a: number) => [number,
+      number];
+    readonly movelosses_names: (a: number) => [number,
+      number];
     readonly pivotfields_takeDateGroups: (a: number) => [number,
       number];
     readonly pivotfields_takeNames: (a: number) => [number,
@@ -598,6 +601,14 @@ class LostFormulas
     cells: () => Uint32Array;
     free: () => void;
     sources: () => string[]
+  }
+
+class MoveLosses
+  class MoveLosses {
+    [Symbol.dispose]: () => void;
+    cells: () => Uint32Array;
+    free: () => void;
+    names: () => string[]
   }
 
 class PivotFields
@@ -696,7 +707,7 @@ variable families
   }
 
 function formulaAfterEdit
-  (source: string, edited_sheet: string, on_edited_sheet: boolean, edit: Uint32Array | number[]): string
+  (source: string, edited_sheet: string, on_edited_sheet: boolean, edits: Uint32Array | number[]): string
 
 function formulaTokens
   (source: string): Uint32Array
