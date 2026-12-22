@@ -115,8 +115,9 @@ pub fn range_without(
 }
 
 fn areas_of(corners: &[u32]) -> Vec<Area> {
-    let mut areas = Vec::with_capacity(corners.len() / 4);
-    for &[top, left, bottom, right] in corners.as_chunks().0 {
+    let ranges = corners.as_chunks().0;
+    let mut areas = Vec::with_capacity(ranges.len());
+    for &[top, left, bottom, right] in ranges {
         if let (Some(first), Some(last)) = (cell_at(top, left), cell_at(bottom, right)) {
             areas.push(Area::new(first, last));
         }
