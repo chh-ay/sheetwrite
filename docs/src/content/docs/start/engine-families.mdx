@@ -195,8 +195,9 @@ one into your build; `source` sets only the main module.
 
 The raw methods remain for code that already has its text in their form.
 The block methods take the text cells as one UTF-8 buffer and the byte offset of each, and
-`convertXlsxFormulas` takes the formulas joined, their cumulative UTF-16 ends and a buffer that
-receives the index of each changed formula. 0.7.0 and 0.7.1 have only the raw methods.
+`convertXlsxFormulas` takes the formulas joined, their cumulative UTF-16 ends, the names of the
+workbook's tables, the table that holds the formulas, and a buffer that receives the index of each
+changed formula. 0.7.0 and 0.7.1 have only the raw methods.
 
 ## See also
 
