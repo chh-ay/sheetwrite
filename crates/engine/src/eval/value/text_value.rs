@@ -24,7 +24,7 @@ const ZERO_EXPONENT_LIMIT: i32 = 309;
 
 /// The number `text` reads as, or `None` when Excel keeps it as text.
 #[inline]
-pub(super) fn read_number(text: &str) -> Option<f64> {
+pub(in crate::eval) fn read_number(text: &str) -> Option<f64> {
     let trimmed = text.trim_matches(' ');
     if let Some(number) = decimal(trimmed) {
         return Some(number);

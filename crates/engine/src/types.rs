@@ -187,6 +187,34 @@ impl FormulaError {
         }
     }
 
+    /// The number ERROR.TYPE gives the error, which is also its place among
+    /// errors in a sort; `None` for an error Excel does not number.
+    pub(crate) const fn excel_number(self) -> Option<u8> {
+        Some(match self {
+            Self::Null => 1,
+            Self::DivZero => 2,
+            Self::Value => 3,
+            Self::Ref => 4,
+            Self::Name => 5,
+            Self::Num => 6,
+            Self::Na => 7,
+            Self::Loading => 8,
+            Self::Spill => 9,
+            Self::Calc => 14,
+            Self::Busy | Self::Circular => return None,
+        })
+    }
+
+    /// The error whose code is `text`, without regard to case.
+    pub(crate) fn from_sentinel(text: &str) -> Option<Self> {
+        if !text.starts_with('#') {
+            return None;
+        }
+        (0..Self::CIRCULAR_PAYLOAD)
+            .filter_map(Self::from_slot)
+            .find(|error| error.sentinel().eq_ignore_ascii_case(text))
+    }
+
     /// The error a `KIND_ERROR` payload names. Every writer stores a valid
     /// slot; a payload that names none reads as `#VALUE!`. A pass marks a
     /// circular cell with [`Self::Circular`]'s slot until it ends.

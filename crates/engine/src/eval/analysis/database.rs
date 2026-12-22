@@ -8,10 +8,10 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, CellRange, FormulaError, Value};
 
-use super::super::criteria::Criterion;
+use super::super::criteria::{typed_operand, Criterion};
 use super::super::matrix::{range_from_ast, EvalMatrix};
 use super::super::place::FormulaOriginGuard;
-use super::super::value::{compare_text_case_insensitive, plain_number};
+use super::super::value::compare_text_case_insensitive;
 use super::super::{EvalAt, EvalPass, EvalResult};
 
 family_functions! {
@@ -322,9 +322,7 @@ fn database_criterion(value: &Value) -> Result<Criterion, FormulaError> {
         // Unlike COUNTIF, plain database text criteria are prefixes.
         if !raw.starts_with(['=', '<', '>'])
             && !raw.contains(['*', '?', '~'])
-            && plain_number(raw).is_none()
-            && !raw.eq_ignore_ascii_case("TRUE")
-            && !raw.eq_ignore_ascii_case("FALSE")
+            && typed_operand(raw).is_none()
         {
             return Criterion::parse(Value::text(format!("{raw}*")));
         }

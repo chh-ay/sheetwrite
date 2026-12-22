@@ -130,7 +130,7 @@ pub(crate) use value::fold_case_into;
 pub(crate) use value::number_from_text;
 #[cfg(feature = "analysis")]
 pub(crate) use value::text_from_value;
-use value::{bool_from_value, cached_formula_value, compare_values};
+use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
 
 const LET_BINDING_LIMIT: usize = 126;
@@ -1495,7 +1495,7 @@ impl CellStore {
         };
         for pair in arguments[1..pairs_end].as_chunks::<2>().0 {
             let case = self.eval_ast(&pair[0], sheet, pass, depth + 1);
-            match compare_values(&expression, &case) {
+            match compare_operands(&expression, &case) {
                 Ok(Ordering::Equal) => return self.eval_ast(&pair[1], sheet, pass, depth + 1),
                 Ok(_) => {}
                 Err(error) => return Value::Error(error),

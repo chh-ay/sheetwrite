@@ -324,15 +324,7 @@ fn format_text(values: &FuncAccumulator) -> Value {
         Ok(format) => format,
         Err(error) => return Value::Error(error),
     };
-    // An empty cell is the number 0 here, as in Excel: TEXT of an empty cell
-    // with "0.00" is "0.00", and with a date code it is day 0 of 1900.
-    let zero = Value::Number(0.0);
-    let shown = if matches!(value, Value::Blank) {
-        &zero
-    } else {
-        value
-    };
-    match format_basic_text(shown, &format) {
+    match format_basic_text(value, &format) {
         Ok(text) if text.encode_utf16().count() > TEXT_RESULT_LIMIT => {
             Value::Error(FormulaError::Value)
         }

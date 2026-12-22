@@ -23,10 +23,11 @@ use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
     UNKNOWN_SIZE_PRECHARGE,
 };
+use super::operators::Operand;
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::{ArrayShape, Extent};
-use super::value::{bool_from_value, compare_values, number_from_value};
+use super::value::{bool_from_value, compare_sorted, number_from_value};
 use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 
 mod items;
@@ -192,6 +193,13 @@ fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
     } else {
         Err(error)
     }
+}
+
+/// One key of SORT: the column its rows are sorted by, or the row its columns
+/// are sorted by.
+struct SortKey {
+    line: usize,
+    is_descending: bool,
 }
 
 impl CellStore {
@@ -1098,57 +1106,35 @@ impl CellStore {
         array.validate_copies(2)?;
         let (array_rows, array_cols) = array.shape();
         let dimension = if by_col { array_rows } else { array_cols };
-        let sort_index = match optional_ast(arguments, 1) {
-            Some(ast) => integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?,
-            None => 1,
-        };
-        if sort_index <= 0 || sort_index as usize > dimension {
-            return Err(FormulaError::Value);
-        }
-        let order = match optional_ast(arguments, 2) {
-            Some(ast) => option_code(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?,
-            None => 1,
-        };
-        if !matches!(order, -1 | 1) {
-            return Err(FormulaError::Value);
-        }
+        let sort_keys = self.sort_keys(arguments, dimension, EvalAt::new(sheet, depth), pass)?;
 
         let item_count = if by_col { array_cols } else { array_rows };
-        let key = sort_index as usize - 1;
         let mut indices: Vec<usize> = (0..item_count).collect();
-        // Each item's key, looked up once instead of twice per comparison.
+        // Each item's key values, looked up once instead of twice per
+        // comparison.
         let reader = array.reader();
-        let keys: Vec<Option<&Value>> = indices
-            .iter()
-            .map(|&item| {
-                if by_col {
-                    reader.value(key, item)
+        let mut key_values = Vec::with_capacity(item_count * sort_keys.len());
+        for item in 0..item_count {
+            key_values.extend(sort_keys.iter().map(|key| {
+                let value = if by_col {
+                    reader.value(key.line, item)
                 } else {
-                    reader.value(item, key)
-                }
-            })
-            .collect();
-        let mut error = None;
-        indices.sort_by(|left, right| {
-            if error.is_some() {
-                return Ordering::Equal;
-            }
-            let compared = match (keys[*left], keys[*right]) {
-                (Some(left_key), Some(right_key)) => compare_values(left_key, right_key),
-                _ => Err(FormulaError::Ref),
-            };
-            match compared {
-                Ok(value) if order == -1 => value.reverse(),
-                Ok(value) => value,
-                Err(found) => {
-                    error = Some(found);
-                    Ordering::Equal
-                }
-            }
-        });
-        if let Some(first_error) = error {
-            return Err(first_error);
+                    reader.value(item, key.line)
+                };
+                value.unwrap_or(&Value::Blank)
+            }));
         }
+        let item_keys = |item: usize| &key_values[item * sort_keys.len()..];
+        indices.sort_by(|&left, &right| {
+            sort_keys
+                .iter()
+                .zip(item_keys(left).iter().zip(item_keys(right)))
+                .map(|(key, (left_value, right_value))| {
+                    compare_sorted(left_value, right_value, key.is_descending)
+                })
+                .find(|ordering| ordering.is_ne())
+                .unwrap_or(Ordering::Equal)
+        });
         if !by_col {
             return Ok(array.pick(indices.into_iter()));
         }
@@ -1166,6 +1152,50 @@ impl CellStore {
             matrix.columns,
             values,
         )))
+    }
+
+    /// SORT's keys: a row or column number for each value of `sort_index`,
+    /// each with its own `sort_order` or all with one. `lines` counts the
+    /// rows or columns to choose from.
+    fn sort_keys(
+        &self,
+        arguments: &[Ast],
+        lines: usize,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Vec<SortKey>, FormulaError> {
+        let mut operand = |index: usize| match optional_ast(arguments, index) {
+            Some(ast) => self.operator_operand(ast, at.sheet, pass, at.depth),
+            None => Ok(Operand::Scalar(Value::Number(1.0))),
+        };
+        let sort_index = operand(1)?;
+        let sort_order = operand(2)?;
+        let positions = sort_index.values();
+        let orders = sort_order.values();
+        if orders.len() != 1 && orders.len() != positions.len() {
+            return Err(FormulaError::Value);
+        }
+        positions
+            .iter()
+            .enumerate()
+            .map(|(index, position)| {
+                let line = usize::try_from(integer_arg(position)?)
+                    .ok()
+                    .and_then(|number| number.checked_sub(1))
+                    .filter(|&line| line < lines)
+                    .ok_or(FormulaError::Value)?;
+                let order = orders.get(index).or_else(|| orders.first());
+                let is_descending = match order.map_or(Ok(1), option_code)? {
+                    1 => false,
+                    -1 => true,
+                    _ => return Err(FormulaError::Value),
+                };
+                Ok(SortKey {
+                    line,
+                    is_descending,
+                })
+            })
+            .collect()
     }
 
     fn eval_unique(

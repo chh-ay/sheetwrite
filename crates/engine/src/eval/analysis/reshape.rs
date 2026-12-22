@@ -16,7 +16,7 @@ use super::super::matrix::{
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
 };
 use super::super::shape::{ArrayShape, Extent};
-use super::super::value::{bool_from_value, compare_values, number_from_value};
+use super::super::value::{bool_from_value, compare_sorted, number_from_value};
 use super::super::{EvalAt, EvalPass};
 use crate::calc::{Ast, Func, SheetRef, SheetSpanRef};
 use crate::convert::usize_from_u32;
@@ -694,24 +694,15 @@ fn sort_by(
         return Err(FormulaError::Num);
     }
 
-    let mut error = None;
     let order = super::sorted_positions(item_count, &mut |left, right| {
-        for key in &keys {
-            match compare_values(&key.values.values[left], &key.values.values[right]) {
-                Ok(Ordering::Equal) => {}
-                Ok(ordering) if key.is_descending => return ordering.reverse(),
-                Ok(ordering) => return ordering,
-                Err(found) => {
-                    error.get_or_insert(found);
-                    return Ordering::Equal;
-                }
-            }
-        }
-        Ordering::Equal
+        keys.iter()
+            .map(|key| {
+                let values = &key.values.values;
+                compare_sorted(&values[left], &values[right], key.is_descending)
+            })
+            .find(|ordering| ordering.is_ne())
+            .unwrap_or(Ordering::Equal)
     });
-    if let Some(first_error) = error {
-        return Err(first_error);
-    }
 
     let mut output = inputs.reserve(source.rows, source.columns)?;
     for row in 0..source.rows {

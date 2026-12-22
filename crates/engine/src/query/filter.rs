@@ -199,12 +199,11 @@ impl<'a> FilterInput<'a> {
                 },
                 FILTER_EMPTY => FilterRule::Empty,
                 FILTER_NON_EMPTY => FilterRule::NonEmpty,
-                // Each text of a custom filter is a COUNTIF criterion.
                 FILTER_CUSTOM => FilterRule::Custom {
                     any: flag & 1 != 0,
                     criteria: texts
                         .iter()
-                        .map(|text| Criterion::parse(Value::text(text.as_str())).ok())
+                        .map(|text| Criterion::parse_filter(text).ok())
                         .collect::<Option<Vec<_>>>()?,
                 },
                 FILTER_MONTHS => FilterRule::Months(numbers),
@@ -243,7 +242,8 @@ pub(super) enum FilterRule<'a> {
     },
     Empty,
     NonEmpty,
-    /// COUNTIF criteria; with `any` a row meets one of them, else all.
+    /// Conditions of a custom filter; with `any` a row meets one of them,
+    /// else all.
     Custom {
         any: bool,
         criteria: Vec<Criterion>,

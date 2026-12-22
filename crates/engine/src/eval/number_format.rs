@@ -217,6 +217,39 @@ pub(crate) fn significant(number: f64) -> f64 {
     )
 }
 
+/// The smallest and the largest double that have the 15 significant digits of
+/// `magnitude` (finite, not negative).
+pub(super) fn significant_bounds(magnitude: f64) -> (f64, f64) {
+    if magnitude == 0.0 {
+        return (0.0, 0.0);
+    }
+    let rounded = rounded_digits(magnitude, SIGNIFICANT_DIGITS);
+    let center = significant(magnitude);
+    // Half a unit of the last digit lies on each side. Just below a power of
+    // ten the last digit is worth a tenth.
+    let half_above = 0.5 * 10.0f64.powi(rounded.exponent - 14);
+    let half_below = if rounded.digits == 1 {
+        half_above * 0.1
+    } else {
+        half_above
+    };
+    // The nearest double to a bound may lie one step past it.
+    let low = center - half_below;
+    let high = center + half_above;
+    (
+        if significant(low) == center {
+            low
+        } else {
+            low.next_up()
+        },
+        if significant(high) == center {
+            high
+        } else {
+            high.next_down()
+        },
+    )
+}
+
 /// The 15 significant digits of `magnitude` (positive, finite) as
 /// `digits × 10^last_place`, the integer form of [`Decimal::of`].
 fn digit_integer(magnitude: f64) -> (u64, i32) {
@@ -482,7 +515,11 @@ fn parse_section(code: &str) -> Option<Section<'_>> {
                     .by_ref()
                     .find(|&(_, next)| next == ']')
                     .map_or(code.len(), |(end, _)| end);
-                let symbol = bracket_symbol(&code[index + 1..end]);
+                let inside = &code[index + 1..end];
+                if super::date::is_elapsed_unit(inside) {
+                    return None;
+                }
+                let symbol = bracket_symbol(inside);
                 if symbol.is_empty() {
                     continue;
                 }
@@ -597,6 +634,37 @@ fn format_number_shown(
         return super::date::format_date_serial(value, part, shown);
     };
     render(&section, value, shown).map(Some)
+}
+
+/// `text` as the text section of `code` shows it: the fourth section, or the
+/// last one when it holds `@`. A code without one shows the text unchanged.
+pub(super) fn format_text(text: &str, code: &str) -> String {
+    let (parts, count) = sections(code);
+    let section = parts[count - 1];
+    if count < MAX_SECTIONS && !has_text_placeholder(section) {
+        return text.into();
+    }
+    let mut shown = String::with_capacity(section.len() + text.len());
+    let mut chars = section.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '@' => shown.push_str(text),
+            '"' => shown.extend(chars.by_ref().take_while(|&next| next != '"')),
+            '\\' => shown.extend(chars.next()),
+            '_' => {
+                chars.next();
+                shown.push(' ');
+            }
+            '*' => {
+                chars.next();
+            }
+            '[' => {
+                chars.by_ref().find(|&next| next == ']');
+            }
+            _ => shown.push(ch),
+        }
+    }
+    shown
 }
 
 /// Excel's standard column holds 11 characters of a General number.

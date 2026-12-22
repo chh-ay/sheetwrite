@@ -276,6 +276,12 @@ fn meridiem_len(rest: &[u8]) -> usize {
     }
 }
 
+/// Whether the text inside a bracket is an elapsed-time code: `h`, `m` or
+/// `s`, once or repeated.
+pub(super) fn is_elapsed_unit(inside: &str) -> bool {
+    elapsed_unit(inside.to_ascii_lowercase().as_bytes()) != 0
+}
+
 /// The seconds in one unit of an elapsed-time bracket such as `[h]`, `[mm]`
 /// or `[ss]`; 0 for any other bracket, such as a color or a condition.
 fn elapsed_unit(unit: &[u8]) -> u64 {

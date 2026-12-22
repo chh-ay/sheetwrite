@@ -10,9 +10,11 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
-use super::number_format::{coerced_text, format_number, general_text};
+use super::number_format::{
+    coerced_text, format_number, format_text, general_text, significant, significant_bounds,
+};
 pub(super) use text_value::read_date_time;
-use text_value::read_number;
+pub(super) use text_value::read_number;
 
 mod text_value;
 
@@ -84,12 +86,42 @@ pub(crate) const fn boolean_text(value: bool) -> &'static str {
     }
 }
 
-/// A finite decimal number written plainly (`1e3`, `.5`, `-2`). Criteria
-/// operands read only this form, since criteria compare text cells as
-/// text. Rust's float syntax also reads `inf`
-/// and `NaN`, which are text to Excel, so non-finite results are rejected.
-pub(super) fn plain_number(text: &str) -> Option<f64> {
-    crate::convert::excel_decimal(text.trim()).filter(|value| value.is_finite())
+/// The numbers that are equal to one number: Excel's comparison operators
+/// and criteria compare 15 significant digits, so `0.1+0.2` is equal to 0.3
+/// (Excel 16.0). Two bounds found once let a scan compare each cell without
+/// rounding it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct NumberBand {
+    pub(super) low: f64,
+    pub(super) high: f64,
+}
+
+impl NumberBand {
+    /// The finite `number` and every double with its 15 significant digits.
+    pub(super) fn around(number: f64) -> Self {
+        let (near, far) = significant_bounds(number.abs());
+        if number < 0.0 {
+            Self {
+                low: -far,
+                high: -near,
+            }
+        } else {
+            Self {
+                low: near,
+                high: far,
+            }
+        }
+    }
+
+    pub(super) fn compare(self, number: f64) -> Ordering {
+        if number < self.low {
+            Ordering::Less
+        } else if number > self.high {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    }
 }
 
 /// Excel's rule for reading text as a number ([`read_number`]): a number
@@ -188,6 +220,57 @@ pub(super) fn compare_values(
     }
 }
 
+/// The order SORT, SORTBY and the groupings give two values: numbers, text,
+/// logical values, then errors by their Excel number. An empty cell is last
+/// whichever way the values are sorted, so `is_descending` turns only the
+/// rest around (Excel 16.0).
+pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -> Ordering {
+    let ascending = match (left, right) {
+        (Value::Blank, Value::Blank) => return Ordering::Equal,
+        (Value::Blank, _) => return Ordering::Greater,
+        (_, Value::Blank) => return Ordering::Less,
+        (Value::Error(left_error), Value::Error(right_error)) => {
+            left_error.excel_number().cmp(&right_error.excel_number())
+        }
+        _ => {
+            compare_values(left, right).unwrap_or_else(|_| value_rank(left).cmp(&value_rank(right)))
+        }
+    };
+    if is_descending {
+        ascending.reverse()
+    } else {
+        ascending
+    }
+}
+
+/// The order the comparison operators and SWITCH give two values: the order
+/// of [`compare_values`], with numbers compared at 15 significant digits.
+/// Lookups, sorts and UNIQUE compare every bit (Excel 16.0).
+#[inline]
+pub(super) fn compare_operands(
+    left_value: &Value,
+    right_value: &Value,
+) -> Result<Ordering, FormulaError> {
+    let (Value::Number(left), Value::Number(right)) = (left_value, right_value) else {
+        return compare_values(left_value, right_value);
+    };
+    let distance = (left - right).abs();
+    // Numbers further apart than one unit of the 15th digit, which is at most
+    // 1E-14 of the number, never share their digits.
+    let ordering = if distance == 0.0 || distance > right.abs() * 1.1e-14 {
+        left.partial_cmp(right)
+    } else {
+        compare_significant(*left, *right)
+    };
+    ordering.ok_or(FormulaError::Num)
+}
+
+#[cold]
+#[inline(never)]
+fn compare_significant(left: f64, right: f64) -> Option<Ordering> {
+    significant(left).partial_cmp(&significant(right))
+}
+
 const fn value_rank(value: &Value) -> u8 {
     match value {
         Value::Blank => 0,
@@ -224,15 +307,22 @@ pub(super) fn aggregate_number(
     }
 }
 
-/// TEXT: a date or time format, or an Excel number format code. A code this
-/// formatter cannot read gives the General text of the number.
+/// TEXT: a date or time format, or an Excel number format code. Text that
+/// reads as a number is formatted as that number, as in Excel; any other text
+/// and a logical value take the code's text section. An empty cell is the
+/// number 0. A code this formatter cannot read gives the General text of the
+/// number.
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
-    let Value::Number(number) = value else {
-        return text_from_value(value).map(Cow::into_owned);
+    let number = match value {
+        Value::Number(number) if number.is_finite() => *number,
+        Value::Number(_) => return Err(FormulaError::Num),
+        Value::Blank => 0.0,
+        Value::Text(text) => match read_number(text) {
+            Some(number) => number,
+            None => return Ok(format_text(text, format)),
+        },
+        Value::Bool(flag) => return Ok(format_text(boolean_text(*flag), format)),
+        Value::Error(error) => return Err(*error),
     };
-
-    if !number.is_finite() {
-        return Err(FormulaError::Num);
-    }
-    Ok(format_number(*number, format)?.unwrap_or_else(|| general_text(*number)))
+    Ok(format_number(number, format)?.unwrap_or_else(|| general_text(number)))
 }

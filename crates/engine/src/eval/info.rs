@@ -558,23 +558,13 @@ fn value_information(func: Func, value: Value) -> Value {
     }
 
     let number = match value {
-        Value::Error(FormulaError::Null) => 1.0,
-        Value::Error(FormulaError::DivZero) => 2.0,
-        Value::Error(FormulaError::Value) => 3.0,
-        Value::Error(FormulaError::Ref) => 4.0,
-        Value::Error(FormulaError::Name) => 5.0,
-        Value::Error(FormulaError::Num) => 6.0,
-        Value::Error(FormulaError::Na) => 7.0,
-        Value::Error(FormulaError::Loading) => 8.0,
-        Value::Error(FormulaError::Spill) => 9.0,
-        Value::Error(FormulaError::Calc) => 14.0,
-        Value::Text(text) if super::text::is_long_text(&text) => 3.0,
-        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
-            return Value::Error(FormulaError::Na)
-        }
+        Value::Error(error) => error.excel_number(),
+        Value::Text(text) if super::text::is_long_text(&text) => FormulaError::Value.excel_number(),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
     };
-
-    Value::number(number)
+    number.map_or(Value::Error(FormulaError::Na), |code| {
+        Value::number(f64::from(code))
+    })
 }
 
 impl CellStore {

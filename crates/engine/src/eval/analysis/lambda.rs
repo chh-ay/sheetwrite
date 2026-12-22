@@ -856,21 +856,18 @@ impl<'a, 'p> Context<'a, 'p> {
         value
     }
 
-    /// The one value of a body: an array body must produce one cell.
+    /// The one value of a body for one element of a helper's result. An error
+    /// is that element's value, as in Excel: `MAP({1,0,2},LAMBDA(x,1/x))` is
+    /// `{1,#DIV/0!,0.5}`. `Err` ends the whole helper: only an array of more
+    /// than one cell does.
     fn single_value(&mut self, body: &Ast) -> Result<Value, FormulaError> {
-        if ast_produces_array(body, self.shapes()) {
-            let matrix = self.body_matrix(body)?;
-            if matrix.values.len() != 1 {
-                return Err(CalcReason::NestedArray.error());
-            }
-            Ok(matrix.into_first())
-        } else {
-            match self.body_scalar(body) {
-                Value::Error(error) => Err(error),
-                value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
-                    Ok(value)
-                }
-            }
+        if !ast_produces_array(body, self.shapes()) {
+            return Ok(self.body_scalar(body));
+        }
+        match self.body_matrix(body) {
+            Ok(matrix) if matrix.values.len() == 1 => Ok(matrix.into_first()),
+            Ok(_) => Err(CalcReason::NestedArray.error()),
+            Err(error) => Ok(Value::Error(error)),
         }
     }
 }
