@@ -1091,5 +1091,9 @@ impl CellStore {
         } else {
             sheet_data.formulas.mark_cells_dirty(keys());
         }
+
+        if !hydrating {
+            sheet_data.written.add_cells(keys());
+        }
     }
 }

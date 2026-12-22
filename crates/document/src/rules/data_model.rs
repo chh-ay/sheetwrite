@@ -84,7 +84,8 @@ fn check_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), Object
             | DocumentObject::Note(_)
             | DocumentObject::Link(_)
             | DocumentObject::Merge(_)
-            | DocumentObject::ProtectedRange(_) => {}
+            | DocumentObject::ProtectedRange(_)
+            | DocumentObject::IgnoredWarnings(_) => {}
         }
     }
 

@@ -246,6 +246,30 @@ impl<'a> MovedCells<'a> {
         }
     }
 
+    /// The areas shift with inserted and deleted lines, and lose the cells that
+    /// a sort or a cut gives other content.
+    pub(crate) fn follow_unmoved_content(
+        &self,
+        scope: &ObjectScope,
+        areas: &Areas,
+    ) -> AfterMove<Areas> {
+        let after = match self.effect_in(scope) {
+            None => return AfterMove::Same,
+            Some(EffectOnSheet::Shift(Shift::Cut(cut))) => areas
+                .without(cut.source())
+                .and_then(|rest| rest.without(cut.target())),
+            Some(EffectOnSheet::Shift(shift)) => areas
+                .replaced(|area| shift.pieces(area))
+                .map(Areas::cut_short),
+            Some(EffectOnSheet::CutAway(cut)) => areas.without(cut.source()),
+            Some(EffectOnSheet::PastedOver(cut)) => areas.without(cut.target()),
+            Some(EffectOnSheet::Sorted(places)) => areas.without(places.area()),
+            Some(EffectOnSheet::Removed) => None,
+        };
+
+        AfterMove::on_own_sheet(after).unless_same(areas)
+    }
+
     /// The cells of `area` stay together, or the edit is refused.
     pub(crate) fn follow_whole(&self, scope: &ObjectScope, area: Area) -> AfterMove<Area> {
         let after = match self.effect_in(scope) {

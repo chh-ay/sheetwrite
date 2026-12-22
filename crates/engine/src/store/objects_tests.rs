@@ -3,6 +3,7 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shif
 use crate::sheet_handle::SheetHandle;
 use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::CellStore;
+use crate::types::KIND_STRING;
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {
@@ -164,4 +165,118 @@ fn a_merge_never_moves_across_the_frozen_rows() {
     assert!(store.add_rows(raw, 0, 2).is_some());
     store.set_frozen_lines(raw, 3, 0);
     assert!(store.remove_rows(raw, 0, 1).is_some());
+}
+
+/// A text `5` in `A1:A6` whose warning is ignored in `A2:A5`.
+fn store_with_ignored_warnings() -> CellStore {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(5, 20);
+    assert!(store.set_sheet_name(sheet, "s1", "Data"));
+    for row in 0..6 {
+        store.set_string(sheet, row, 0, "5", 0);
+    }
+
+    store.commit_sources();
+    store.change_objects(r#"[{"type":"ignoredWarnings","sheetId":"s1","put":{"id":"numberAsText","areas":[{"first":{"rowIndex":1,"columnIndex":0},"last":{"rowIndex":4,"columnIndex":0}}]}}]"#);
+    assert_eq!(marks(&store), "3....3");
+    store
+}
+
+/// The warnings of `A1:A6`, a dot for none.
+fn marks(store: &CellStore) -> String {
+    let warnings = store.get_warnings(0, &[0, 1, 2, 3, 4, 5], &[0], u32::MAX);
+    let mark = |number: u8| {
+        if number == 0 {
+            ".".to_owned()
+        } else {
+            number.to_string()
+        }
+    };
+    warnings.into_iter().map(mark).collect()
+}
+
+fn edited(edit: impl FnOnce(&mut CellStore)) -> CellStore {
+    let mut store = store_with_ignored_warnings();
+    store.begin_mutation();
+    edit(&mut store);
+    store.commit_sources();
+    store
+}
+
+#[test]
+fn a_warning_is_ignored_until_its_cell_gets_content() {
+    let typed_again = edited(|store| store.set_string(0, 2, 0, "5", 0));
+    assert_eq!(marks(&typed_again), "3.3..3");
+
+    let cleared = edited(|store| {
+        assert!(store.clear_range(0, 1, 0, 3, 0, true, false));
+        store.set_string(0, 3, 0, "6", 0);
+    });
+    assert_eq!(marks(&cleared), "3..3.3");
+
+    let formats_cleared = edited(|store| assert!(store.clear_range(0, 1, 0, 3, 0, false, true)));
+    assert_eq!(marks(&formats_cleared), "3....3");
+
+    let scattered = edited(|store| {
+        let status = store.set_sparse_block(
+            0,
+            1,
+            0,
+            4,
+            1,
+            &[0, 3],
+            &[KIND_STRING; 2],
+            &[0.0, 0.0],
+            b"78",
+            &[0, 1, 2],
+            &[0, 0],
+            &[],
+            Vec::new(),
+            &[],
+            &[],
+        );
+        assert_eq!(status, 0);
+    });
+    assert_eq!(marks(&scattered), "33..33");
+}
+
+#[test]
+fn new_content_and_moved_cells_have_one_undo() {
+    let mut store = edited(|store| {
+        assert!(store.add_rows(0, 0, 1).is_some());
+        store.set_string(0, 3, 0, "6", 0);
+    });
+    assert_eq!(marks(&store), ".3.3..");
+
+    let answer = store.take_moved_objects().unwrap();
+    let undo = answer
+        .split_once(r#""undo":"#)
+        .unwrap()
+        .1
+        .strip_suffix('}')
+        .unwrap()
+        .to_owned();
+    assert!(store.remove_rows(0, 0, 1).is_some());
+    store.set_string(0, 2, 0, "5", 0);
+    store.commit_sources();
+    store.change_objects(&undo);
+    assert_eq!(marks(&store), "3....3");
+}
+
+#[test]
+fn a_page_that_loads_ends_no_ignoring() {
+    let mut store = store_with_ignored_warnings();
+    store.begin_page_load();
+    store.set_string(0, 2, 0, "5", 0);
+    store.commit_sources();
+    assert_eq!(marks(&store), "3....3");
+}
+
+#[test]
+fn another_instance_of_the_engine_ends_the_ignoring_too() {
+    let store = store_with_ignored_warnings();
+    let mut other = CellStore::read_memory_state(&store.export_memory_state()).unwrap();
+    other.set_string(0, 2, 0, "5", 0);
+    other.commit_sources();
+    assert_eq!(marks(&other), "3.3..3");
 }

@@ -69,6 +69,7 @@ mod transfer;
 mod types;
 mod warnings;
 mod window;
+mod written_cells;
 
 #[cfg(test)]
 mod cell_move_tests;

@@ -13,6 +13,7 @@ use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_STRING};
+use crate::written_cells::WrittenCells;
 use sheetwrite_base::{Axis, Lines};
 
 pub(crate) struct SheetData {
@@ -20,6 +21,7 @@ pub(crate) struct SheetData {
     pub(crate) formulas: SheetFormulas,
     pub(crate) spill: SpillState,
     pub(crate) visibility: RowVisibility,
+    pub(crate) written: WrittenCells,
 }
 
 impl SheetData {
@@ -65,6 +67,7 @@ impl SheetData {
             formulas: SheetFormulas::default(),
             spill: SpillState::default(),
             visibility: RowVisibility::default(),
+            written: WrittenCells::default(),
         }
     }
 
@@ -206,6 +209,7 @@ impl SheetData {
             formulas: SheetFormulas::read_transfer(input)?,
             spill: SpillState::read_transfer(input)?,
             visibility: RowVisibility::read_transfer(input)?,
+            written: WrittenCells::default(),
         })
     }
 }

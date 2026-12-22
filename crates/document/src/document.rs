@@ -16,12 +16,25 @@ pub struct Document {
 }
 
 /// What moving cells did to the objects.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedObjects {
     /// The changed objects as they were before.
     pub previous: ObjectChanges,
     /// What an undo has to change after it has moved the cells back.
     pub not_restored_by_moving_back: ObjectChanges,
+}
+
+impl MovedObjects {
+    /// The same edit also changed objects without moving cells, which `undo`
+    /// takes back.
+    pub fn add_unmoved(&mut self, undo: ObjectChanges) {
+        for (key, object) in undo.0 {
+            let original = self.previous.0.entry(key.clone()).or_insert(object);
+            self.not_restored_by_moving_back
+                .0
+                .insert(key, original.clone());
+        }
+    }
 }
 
 impl Document {

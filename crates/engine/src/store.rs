@@ -116,7 +116,7 @@ pub struct CellStore {
     sheet_order: Option<Box<Vec<SheetHandle>>>,
     pub(crate) sheet_lookup: FxHashMap<String, SheetHandle>,
     pub(crate) sheet_ids: FxHashMap<String, SheetHandle>,
-    objects: Box<WorkbookObjects>,
+    pub(crate) objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
     /// Stable ids keep formula passes independent of address-index allocation.
     pub(crate) formula_slots: FormulaStore,
@@ -1219,6 +1219,7 @@ impl CellStore {
             self.recompute_changed();
         }
         self.active_mutation_revision = None;
+        self.objects_follow_writes(was_page_load);
 
         if !was_page_load {
             self.maybe_collect_strings();
@@ -1363,6 +1364,7 @@ fn insert_style_runs(ids: &mut FxHashSet<u32>, styles: &[u32]) {
 /// `clear_range` reserves only the loaded cells it writes.
 fn prepare_rect_write(sheet: &mut SheetData, rect: DirtyRect) {
     sheet.formulas.mark_dirty_rect(rect);
+    sheet.written.add(rect);
 
     if !sheet.spill.is_empty() {
         let detached = sheet.spill.detach_rect(rect, &mut sheet.cells);
@@ -1523,7 +1525,10 @@ impl CellStore {
         match (hydrating, self.remote_load) {
             (true, false) => sheet_data.formulas.mark_all_dirty(),
             (true, true) => sheet_data.formulas.mark_remote_cells_dirty([key]),
-            (false, _) if !prepared_rect => sheet_data.formulas.mark_cell_dirty(key),
+            (false, _) if !prepared_rect => {
+                sheet_data.formulas.mark_cell_dirty(key);
+                sheet_data.written.add_cell(key);
+            }
             (false, _) => {}
         }
         true

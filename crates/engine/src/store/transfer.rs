@@ -349,6 +349,7 @@ impl CellStore {
             store.circular.insert(formula);
         }
         store.circular_revision = input.u32()?;
+        store.list_written_cells();
 
         input.finish()?;
 

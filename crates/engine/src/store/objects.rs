@@ -5,8 +5,8 @@ use super::*;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, objects_answer, refusal_answer, ChangeError, Document,
-    DocumentObject, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, RowOrder,
-    SheetId, SortedRows,
+    DocumentObject, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, ObjectScope,
+    ObjectType, RowOrder, SheetId, SortedRows, WarningRule,
 };
 
 #[derive(Debug, Default)]
@@ -37,7 +37,10 @@ impl CellStore {
     #[wasm_bindgen(js_name = changeObjects)]
     pub fn change_objects(&mut self, changes: &str) -> String {
         match self.objects.document.change_from_json(changes) {
-            Ok(undo) => change_answer(&undo, &undo),
+            Ok(undo) => {
+                self.list_written_cells();
+                change_answer(&undo, &undo)
+            }
             Err(error) => refusal_answer(&error),
         }
     }
@@ -64,8 +67,8 @@ impl CellStore {
         frozen[index] = (rows, columns);
     }
 
-    /// The answer, as from `changeObjects`, of the last edit that moved cells;
-    /// `undefined` when it touched no object.
+    /// The answer, as from `changeObjects`, of the last edit that moved cells or
+    /// that `commitSources` ended; `undefined` when it touched no object.
     #[wasm_bindgen(js_name = takeMovedObjects)]
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
@@ -119,6 +122,41 @@ impl CellStore {
             .and_then(|row_order| SortedRows::new(area, &row_order));
 
         sorted.is_some_and(|rows| self.objects.follow([sheet; 2], &ObjectMove::Sort(&rows)))
+    }
+
+    /// Which sheets have to list the cells an edit writes.
+    pub(crate) fn list_written_cells(&mut self) {
+        let objects = &self.objects;
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let is_needed = objects
+                .sheet_id(sheet)
+                .is_some_and(|id| objects.document.ignores_warnings(id));
+            data.written.list(is_needed);
+        }
+    }
+
+    /// Ends the ignoring of warnings on the cells that the edit wrote. A page
+    /// that loads brings the content the warnings were ignored for.
+    pub(crate) fn objects_follow_writes(&mut self, is_page_load: bool) {
+        let mut is_changed = false;
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
+            let written = data.written.take();
+            if is_page_load || written.is_empty() {
+                continue;
+            }
+
+            let Some(sheet_id) = self.objects.sheet_id(sheet).cloned() else {
+                continue;
+            };
+
+            let undo = self.objects.document.cells_written(&sheet_id, &written);
+            is_changed |= !undo.is_empty();
+            self.objects.add_to_last_move(undo);
+        }
+
+        if is_changed {
+            self.list_written_cells();
+        }
     }
 
     /// Puts the objects back when their cells couldn't move after all.
@@ -202,6 +240,39 @@ impl WorkbookObjects {
         };
 
         moved.previous.iter().find_map(|(key, _)| crosses(key))
+    }
+
+    fn add_to_last_move(&mut self, undo: ObjectChanges) {
+        if undo.is_empty() {
+            return;
+        }
+
+        let mut objects = match std::mem::take(&mut self.last_move) {
+            LastMove::Moved(moved) => moved,
+            LastMove::Untouched | LastMove::Refused(_) => MovedObjects::default(),
+        };
+        objects.add_unmoved(undo);
+        self.last_move = LastMove::Moved(objects);
+    }
+
+    /// The warnings that the user ignores on a sheet, by rule.
+    pub(crate) fn ignored_warnings(&self, sheet: SheetHandle) -> Vec<(WarningRule, &[Area])> {
+        let Some(id) = self.sheet_id(sheet) else {
+            return Vec::new();
+        };
+
+        let scope = ObjectScope::Sheet(id.clone());
+        let objects = self.document.objects();
+        objects
+            .iter(&scope, ObjectType::IgnoredWarnings)
+            .filter_map(|object| {
+                let DocumentObject::IgnoredWarnings(ignored) = object else {
+                    return None;
+                };
+
+                Some((ignored.rule()?, ignored.areas.as_slice()))
+            })
+            .collect()
     }
 
     fn follow(&mut self, sheets: [SheetHandle; 2], cells: &ObjectMove<'_>) -> bool {

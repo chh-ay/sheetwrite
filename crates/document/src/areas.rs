@@ -47,6 +47,19 @@ impl Areas {
         (!joined.is_empty()).then_some(Self(joined))
     }
 
+    /// `None` when no cell is left.
+    pub(crate) fn without(&self, hole: Area) -> Option<Self> {
+        self.replaced(|area| area.without(hole))
+            .map(Self::cut_short)
+    }
+
+    /// The first [`Self::COUNT_MAX`] areas, for an object that may lose cells but
+    /// must not stop an edit.
+    pub(crate) fn cut_short(mut self) -> Self {
+        self.0.truncate(Self::COUNT_MAX);
+        self
+    }
+
     pub(crate) const fn are_too_many(&self) -> bool {
         self.0.len() > Self::COUNT_MAX
     }

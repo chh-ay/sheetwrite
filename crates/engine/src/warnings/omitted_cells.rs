@@ -1,7 +1,7 @@
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::Axis;
 
 use super::references::{written_references, Reference};
-use super::{any_node, CheckedCells, Content, Place};
+use super::{any_node, holds, CheckedCells, Content, Place};
 use crate::calc::{Ast, Func};
 
 /// How far the numbers beside a range are followed to another reference of the
@@ -81,7 +81,10 @@ impl CheckedCells<'_> {
             }
 
             // Excel compares the places alone, even on another sheet.
-            if references.iter().any(|other| holds(other.area, next)) {
+            if references
+                .iter()
+                .any(|other| holds(other.area, next.key.0, next.key.1))
+            {
                 return Beside::Known;
             }
 
@@ -91,13 +94,6 @@ impl CheckedCells<'_> {
 
         beside
     }
-}
-
-fn holds(area: Area, place: Place) -> bool {
-    let (row, column) = place.key;
-
-    (area.first().row.index()..=area.last().row.index()).contains(&row)
-        && (area.first().col.index()..=area.last().col.index()).contains(&column)
 }
 
 /// Excel marks no formula that calls one of these, although it marks `SUMIFS`,

@@ -144,7 +144,8 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         | DocumentObject::DateTable(_)
         | DocumentObject::Hierarchy(_)
         | DocumentObject::StoredTable(_)
-        | DocumentObject::SavedQuery(_) => panic!("{object:?} is on no cells"),
+        | DocumentObject::SavedQuery(_)
+        | DocumentObject::IgnoredWarnings(_) => panic!("{object:?} isn't tested here"),
     }
 }
 

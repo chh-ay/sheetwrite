@@ -5,7 +5,8 @@ mod empty_reference;
 mod omitted_cells;
 mod references;
 
-use sheetwrite_base::Axis;
+use sheetwrite_base::{Area, Axis};
+use sheetwrite_document::WarningRule;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{is_moved_copy, Ast, Func, NodeTest};
@@ -45,6 +46,23 @@ impl Warning {
     const fn bit(self) -> u32 {
         1 << self.number()
     }
+
+    fn is_ignored_at(self, (row, column): CellKey, ignored: &[(WarningRule, &[Area])]) -> bool {
+        let rule = match self {
+            Self::ErrorValue => WarningRule::ErrorValue,
+            Self::ShortYear => WarningRule::ShortYear,
+            Self::NumberAsText => WarningRule::NumberAsText,
+            Self::InconsistentFormula => WarningRule::InconsistentFormula,
+            Self::OmittedCells => WarningRule::OmittedCells,
+            Self::EmptyReference => WarningRule::EmptyReference,
+        };
+
+        ignored
+            .iter()
+            .filter(|(ignored_rule, _)| *ignored_rule == rule)
+            .flat_map(|(_, areas)| areas.iter())
+            .any(|area| holds(*area, row, column))
+    }
 }
 
 /// Excel shows the first of these that isn't ignored.
@@ -66,12 +84,18 @@ impl CellStore {
     pub fn get_warnings(&self, sheet: u32, rows: &[u32], columns: &[u32], rules: u32) -> Vec<u8> {
         let cells = CheckedCells::new(self);
         let handle = SheetHandle::from_raw(sheet);
+        let ignored = self.objects.ignored_warnings(handle);
 
         rows.iter()
             .flat_map(|&row| columns.iter().map(move |&column| (row, column)))
             .map(|key| {
+                let place = Place { sheet: handle, key };
+                let is_shown = |warning: Warning| {
+                    rules & warning.bit() != 0 && !warning.is_ignored_at(key, &ignored)
+                };
+
                 cells
-                    .first_warning(Place { sheet: handle, key }, rules)
+                    .first_warning(place, &is_shown)
                     .map_or(0, Warning::number)
             })
             .collect()
@@ -154,12 +178,12 @@ impl<'a> CheckedCells<'a> {
         }
     }
 
-    fn first_warning(&self, place: Place, rules: u32) -> Option<Warning> {
+    fn first_warning(&self, place: Place, is_shown: &dyn Fn(Warning) -> bool) -> Option<Warning> {
         let first = |warnings: &[Warning], applies: &dyn Fn(Warning) -> bool| {
             warnings
                 .iter()
                 .copied()
-                .find(|warning| rules & warning.bit() != 0 && applies(*warning))
+                .find(|warning| is_shown(*warning) && applies(*warning))
         };
 
         match self.content(place) {
@@ -237,6 +261,11 @@ fn any_node(ast: &Ast, test: &mut NodeTest<'_>) -> bool {
 fn any_node_at(ast: &Ast, test: &mut NodeTest<'_>, depth: usize) -> bool {
     depth <= FORMULA_RECURSION_LIMIT
         && (test(ast) || ast.any_child(&mut |child| any_node_at(child, test, depth + 1)))
+}
+
+fn holds(area: Area, row: u32, column: u32) -> bool {
+    (area.first().row.index()..=area.last().row.index()).contains(&row)
+        && (area.first().col.index()..=area.last().col.index()).contains(&column)
 }
 
 #[cfg(test)]
