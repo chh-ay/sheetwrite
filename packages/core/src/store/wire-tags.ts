@@ -1,5 +1,5 @@
 // Unless marked JS-only, these values cross the WASM boundary and must change
-// together with their Rust owner. Cell kinds mirror crates/engine/src/types.rs;
+// together with their Rust owner. Cell kinds mirror crates/base/src/cell_kind.rs;
 // bulk store paths, window reads and the paint worker all encode cells with
 // these tags.
 export const KIND_EMPTY = 0 as const;
@@ -11,9 +11,8 @@ export const KIND_ERROR = 4 as const;
 export const KIND_FORMULA = 8 as const;
 
 /**
- * Error sentinels by engine `FormulaError` slot (`FormulaError::slot` in
- * crates/engine/src/types.rs). A `KIND_ERROR` cell's number is its slot;
- * `pivotStatus` sends slot + 1.
+ * The errors of crates/base/src/cell_error.rs, by slot. A `KIND_ERROR` cell's
+ * number is its slot; `pivotStatus` sends slot + 1.
  */
 export const ERROR_SENTINELS: readonly string[] = [
   "#DIV/0!",

@@ -33,19 +33,20 @@ const TYPESCRIPT_ROOTS = [
 const TYPESCRIPT_EXTENSIONS = new Set([".ts", ".tsx", ".svelte"]);
 const RUST_CRATES = [
   {
+    name: "base",
+    directory: "crates/base",
+  },
+  {
     name: "wasm",
     directory: "crates/engine",
-    testArguments: ["--features", "analysis"],
   },
   {
     name: "history",
     directory: "crates/history",
-    testArguments: [],
   },
   {
     name: "queries",
     directory: "crates/queries",
-    testArguments: [],
   },
 ] as const;
 
@@ -275,7 +276,7 @@ export async function runRustCoverage(root = resolve(import.meta.dir, "..")): Pr
     // restores the target from a cache, and `--no-report` keeps old profiles
     // and test binaries, which the report would merge: remove them first.
     await run(["cargo", "llvm-cov", "clean", "--workspace", ...common], root);
-    await run(["cargo", "llvm-cov", ...common, ...crate.testArguments, "--no-report"], root);
+    await run(["cargo", "llvm-cov", ...common, "--no-report"], root);
     await run(
       [
         "cargo",

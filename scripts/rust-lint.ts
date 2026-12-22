@@ -24,6 +24,7 @@ const baseline_path = resolve(root, "scripts/rust-lint-baseline.json");
 const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json");
 
 const CRATES = {
+  base: "crates/base",
   wasm: "crates/engine",
   history: "crates/history",
   queries: "crates/queries",
@@ -34,10 +35,10 @@ const WASM_TARGET = ["--target", "wasm32-unknown-unknown", "--lib"];
 
 /** The builds `bun run lint:rust` covers: native with tests, and the shipped WASM library. */
 const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
+  { crate: "base", args: ["--all-targets"] },
+  { crate: "base", args: WASM_TARGET },
   { crate: "wasm", args: ["--all-targets"] },
-  { crate: "wasm", args: ["--all-targets", "--features", "analysis"] },
   { crate: "wasm", args: WASM_TARGET },
-  { crate: "wasm", args: [...WASM_TARGET, "--features", "analysis"] },
   { crate: "history", args: ["--all-targets"] },
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },
@@ -160,7 +161,7 @@ async function collect_findings(): Promise<Finding[]> {
 }
 
 function count_findings(findings: readonly Finding[]): Counts {
-  const counts: Counts = { wasm: {}, history: {}, queries: {} };
+  const counts: Counts = { base: {}, wasm: {}, history: {}, queries: {} };
   for (const { crate, lint } of findings) counts[crate][lint] = (counts[crate][lint] ?? 0) + 1;
   for (const crate of Object.keys(counts) as CrateName[]) {
     counts[crate] = Object.fromEntries(

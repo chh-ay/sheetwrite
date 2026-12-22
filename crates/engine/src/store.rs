@@ -38,52 +38,44 @@ mod always_calculated;
 #[cfg(test)]
 mod always_calculated_tests;
 mod blocks;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod calculated_column_tests;
 mod cell_reads;
 mod circular;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod dax_measure_tests;
 mod external_links;
 mod hidden_rows;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod inactive_relationship_tests;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod measure_tests;
-#[cfg(feature = "analysis")]
 pub(crate) mod measures;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod model_axis_tests;
-#[cfg(feature = "analysis")]
 mod model_items;
-#[cfg(feature = "analysis")]
 mod model_layout;
-#[cfg(feature = "analysis")]
 mod model_source;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod time_intelligence_tests;
-#[cfg(feature = "analysis")]
 pub(crate) use model_source::model_error;
 pub(crate) mod names;
 pub(crate) mod pivot_output;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod pivot_tests;
-#[cfg(feature = "analysis")]
 pub(crate) mod pivots;
 pub(crate) mod range_transfer;
 mod recalculation;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod related_measure_tests;
-#[cfg(feature = "analysis")]
 pub(crate) mod relationships;
 mod restore;
 mod sheets;
 #[cfg(test)]
 mod sparse_tests;
 mod spills;
-#[cfg(all(test, feature = "analysis"))]
+#[cfg(test)]
 mod stored_table_tests;
-#[cfg(feature = "analysis")]
 pub(crate) mod stored_tables;
 mod structural;
 mod tables;
@@ -95,43 +87,6 @@ pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
 pub use cell_reads::CellSnapshot;
 use range_transfer::RangeSnapshot;
-
-#[cfg(not(feature = "analysis"))]
-fn utf16_slices<'a>(joined: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'a str> {
-    let mut slices = Vec::with_capacity(limit);
-
-    if joined.is_ascii() {
-        let mut start = 0usize;
-
-        for &unit_count in utf16_lens.iter().take(limit) {
-            let end = (start + unit_count as usize).min(joined.len());
-            slices.push(&joined[start..end]);
-            start = end;
-        }
-
-        return slices;
-    }
-
-    let mut chars = joined.char_indices().peekable();
-
-    for &unit_count in utf16_lens.iter().take(limit) {
-        let start = chars.peek().map_or(joined.len(), |&(byte, _)| byte);
-        let mut units = 0u32;
-
-        while units < unit_count {
-            let Some((_, ch)) = chars.next() else {
-                break;
-            };
-
-            units += ch.len_utf16() as u32;
-        }
-
-        let end = chars.peek().map_or(joined.len(), |&(byte, _)| byte);
-        slices.push(&joined[start..end]);
-    }
-
-    slices
-}
 
 /// The lookup key of a defined name: the name without case. A name of a
 /// linked workbook, such as `Budget.xlsx!Total`, has the key of
@@ -165,16 +120,10 @@ pub struct CellStore {
     pub(crate) recalculation: Option<Box<recalculation::Recalculation>>,
     pub(crate) graph: FormulaGraph,
     pub(crate) conditional_rules: ConditionalRules,
-    /// Host functions of this store. `None` until the host registers one, so
-    /// stores without host functions pay one pointer. Only the full engine
-    /// has the field, so the default engine store does not grow.
-    #[cfg(feature = "host-functions")]
+    /// Boxed: a store without host functions pays one pointer.
     pub(crate) custom_functions: Option<Box<crate::eval::custom::CustomFunctions>>,
-    /// Weak index of the literal REGEX patterns this store's formulas share.
-    /// `None` until a formula uses one, and only the full engine has it. A
-    /// `Cell` keeps the field one pointer wide and lets readers that hold
-    /// `&self` take the index out and put it back.
-    #[cfg(feature = "analysis")]
+    /// Weak index of the literal REGEX patterns the formulas share. A `Cell`,
+    /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     /// Count of open page loads. A `u16` lets `remote_load` share its word.
     loading_page: u16,
@@ -213,17 +162,7 @@ pub struct CellStore {
     /// instead of showing 0: a load, which keeps the values the file saved,
     /// and a recalculation that no edit started, as in Excel.
     pub(crate) keep_circular_values: bool,
-    /// Pivot tables: the full engine's definitions and caches, or the
-    /// default engine's saved output. `None` until a sheet gets a pivot (on
-    /// the default engine, one with saved output), so a workbook without
-    /// pivots pays one pointer and no pivot work.
-    #[cfg(feature = "analysis")]
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
-    #[cfg(not(feature = "analysis"))]
-    pub(crate) pivots: Option<Box<pivot_output::SavedPivots>>,
-    /// Table relationships and measures of the full engine. `None` until the host
-    /// sends one, so a workbook without relationships pays one pointer.
-    #[cfg(feature = "analysis")]
     #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: most workbooks have no model"
@@ -231,7 +170,6 @@ pub struct CellStore {
     pub(crate) relationships: Option<Box<Vec<relationships::Relationship>>>,
     /// Read-only model tables whose rows only Excel's data model holds.
     /// `None` until the host sends one.
-    #[cfg(feature = "analysis")]
     #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: most workbooks have no stored table"
@@ -268,9 +206,7 @@ impl CellStore {
             recalculation: None,
             graph: FormulaGraph::default(),
             conditional_rules: ConditionalRules::default(),
-            #[cfg(feature = "host-functions")]
             custom_functions: None,
-            #[cfg(feature = "analysis")]
             regex_patterns: std::cell::Cell::new(None),
             loading_page: 0,
             remote_load: false,
@@ -288,9 +224,7 @@ impl CellStore {
             circular_revision: 0,
             keep_circular_values: false,
             pivots: None,
-            #[cfg(feature = "analysis")]
             relationships: None,
-            #[cfg(feature = "analysis")]
             stored_tables: None,
         }
     }
@@ -1625,7 +1559,6 @@ impl CellStore {
                 .add_payload(bytes, bytes);
             results.add_memory_stats(&mut stats);
         }
-        #[cfg(feature = "analysis")]
         if let Some(patterns) = self.regex_patterns.take() {
             patterns.add_memory_stats(stats.owner_mut(crate::memory::FORMULAS));
             self.regex_patterns.set(Some(patterns));
@@ -1639,17 +1572,14 @@ impl CellStore {
                 .owner_mut(SHEET_INDEXES_METADATA)
                 .add_payload(bytes, bytes);
         }
-        #[cfg(feature = "analysis")]
-        {
-            let bytes: usize = self
-                .stored_table_list()
-                .iter()
-                .map(stored_tables::StoredTable::retained_bytes)
-                .sum();
-            stats
-                .owner_mut(SHEET_INDEXES_METADATA)
-                .add_payload(bytes, bytes);
-        }
+        let bytes: usize = self
+            .stored_table_list()
+            .iter()
+            .map(stored_tables::StoredTable::retained_bytes)
+            .sum();
+        stats
+            .owner_mut(SHEET_INDEXES_METADATA)
+            .add_payload(bytes, bytes);
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
         metadata.add_payload(size_of::<Self>(), size_of::<Self>());
@@ -1743,14 +1673,11 @@ impl CellStore {
     ) -> Result<ResolvedFormula, FormulaError> {
         let (ast, features) =
             self.resolve_unbound_formula(source, formula_sheet, formula_row, formula_col)?;
-        #[cfg(feature = "analysis")]
         let resolved = if features.regex {
             self.bind_regex_patterns(ast)
         } else {
             ast
         };
-        #[cfg(not(feature = "analysis"))]
-        let resolved = ast;
         Ok((resolved, features))
     }
 
@@ -1797,7 +1724,6 @@ impl CellStore {
         // A LAMBDA reads its parameters from the call frame. Numbering them
         // before the formula is stored or previewed lets its shape checks see
         // which ones a call binds to arrays.
-        #[cfg(feature = "analysis")]
         if features.lambdas {
             crate::eval::analysis::lambda::resolve_parameters(&mut ast);
         }
@@ -1806,7 +1732,6 @@ impl CellStore {
 
     /// Points the literal REGEX patterns of a new formula at the patterns the
     /// store's formulas share, so formulas with one pattern compile it once.
-    #[cfg(feature = "analysis")]
     fn bind_regex_patterns(&self, mut ast: Ast) -> Ast {
         let mut patterns = self.regex_patterns.take().unwrap_or_default();
         patterns.bind(&mut ast);

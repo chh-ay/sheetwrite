@@ -1,8 +1,8 @@
 # Rust code
 
-These rules cover the three Rust crates: the engine (`crates/engine`), the
-version-history kernel (`crates/history`) and the query steps
-(`crates/queries`). They all compile to WebAssembly and run on one
+These rules cover the Rust crates: what they all share (`crates/base`), the
+engine (`crates/engine`), the version-history kernel (`crates/history`) and the
+query steps (`crates/queries`). They all compile to WebAssembly and run on one
 thread inside a page or a Node process. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
@@ -22,7 +22,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   root also holds the one `.clippy.toml` and `.rustfmt.toml` that all three
   crates use.
 - **Every build is linted.** Clippy runs on the native build with tests and
-  on the shipped WASM library, with and without the `analysis` feature.
+  on the shipped WASM library.
 - **Counts can only go down.** Lints that still have violations are set to
   `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
   count per crate. The check fails when a count rises above it, so a new
@@ -194,11 +194,11 @@ What the lint set asks for, and how to satisfy it here.
   once its lint stops firing, so an exception goes away with its cause;
   `allow` attributes are denied. When the reason is speed or code size, say
   what was measured.
-- **Numbers convert through `convert.rs`.** An `as` cast can truncate, wrap,
+- **Numbers convert through `number_conversion`.** An `as` cast can truncate, wrap,
   drop a sign or round, and says none of it. New code converts through
-  `crates/engine/src/convert.rs`, the one home of `as`. The engine still has
+  `crates/base/src/number_conversion.rs`, the one home of `as`. The engine still has
   older casts, so `as` and the lossy cast lints are `warn` and the baseline
-  holds their count, which only goes down. `convert.rs`'s functions name
+  holds their count, which only goes down. Its functions name
   their rule: `usize_from_u32` widens losslessly (a compile-time assertion
   proves `usize` holds every `u32`), `u32_from_usize` stops debug builds on a
   value that does not fit and saturates in release, `f64_from_usize` widens a
@@ -213,7 +213,7 @@ What the lint set asks for, and how to satisfy it here.
 - **Integer division names its rounding.** Integer `/` is counted in the
   baseline and `%` is denied; Clippy lets a remainder compared with zero
   through (`year % 4 == 0`), where the sign rule cannot matter. Use
-  `div_floor` and `rem_floor` from `convert.rs`, or `div_ceil` from the
+  `div_floor` and `rem_floor` from `number_conversion`, or `div_ceil` from the
   standard library; add a helper there when a new rounding is needed.
   Floating-point division is unaffected.
 - **`else if` ends in `else`.** The last `else` handles or asserts the case

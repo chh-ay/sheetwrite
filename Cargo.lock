@@ -92,6 +92,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "sheetwrite-base"
+version = "0.8.1"
+
+[[package]]
 name = "sheetwrite-history"
 version = "0.8.1"
 dependencies = [
@@ -113,6 +117,7 @@ dependencies = [
  "js-sys",
  "regex-lite",
  "rustc-hash",
+ "sheetwrite-base",
  "wasm-bindgen",
 ]
 

@@ -1,23 +1,17 @@
-//! Number conversions and integer division, the one home of `as` in the crate,
-//! and the way Excel reads a decimal number from text.
-//!
-//! An `as` cast can truncate, wrap, drop a sign or round without saying so,
-//! and the engine must never panic in release builds. Each function here
-//! names what its conversion does with values that do not fit, so a caller
-//! reads the rule at the call site and a reviewer checks it in one place.
+//! The one home of `as`, which can truncate, wrap, drop a sign or round without
+//! saying so. Each name says what happens to a value that doesn't fit; nothing
+//! here panics in a release build.
 
-use crate::types::FormulaError;
+use crate::CellError;
 
-// `usize_from_u32` is lossless only while `usize` holds every `u32`. Both are
-// 32 bits on wasm32 and `usize` is wider on native targets.
 const _: () = assert!(
     usize::BITS >= u32::BITS,
     "usize must hold every u32 for usize_from_u32 to be lossless"
 );
 
-/// Widens a `u32` row, column, id or offset to an index. Lossless.
 #[inline(always)]
-pub(crate) const fn usize_from_u32(value: u32) -> usize {
+#[must_use]
+pub const fn usize_from_u32(value: u32) -> usize {
     #[expect(
         clippy::as_conversions,
         reason = "the assertion above proves usize holds every u32; From is not const"
@@ -26,12 +20,11 @@ pub(crate) const fn usize_from_u32(value: u32) -> usize {
     index
 }
 
-/// Narrows a length or index to `u32`. A sheet, a string pool and a formula
-/// store all stay under `u32::MAX` entries, so a larger value is a bug: debug
-/// builds stop on it, and release builds saturate rather than wrap to a small
-/// index. Free on wasm32, where both types are 32 bits.
+/// For lengths and indexes, which all stay below `u32::MAX`. A larger one is a
+/// bug: it stops a debug build and saturates in release.
 #[inline(always)]
-pub(crate) fn u32_from_usize(value: usize) -> u32 {
+#[must_use]
+pub fn u32_from_usize(value: usize) -> u32 {
     debug_assert!(
         u32::try_from(value).is_ok(),
         "u32_from_usize: {value} does not fit in u32"
@@ -39,10 +32,10 @@ pub(crate) fn u32_from_usize(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-/// Splits a `u64` into its high and low `u32` halves, as packed by
-/// `u64::from(high) << 32 | u64::from(low)`. Lossless.
+/// The high half, then the low half.
 #[inline(always)]
-pub(crate) const fn u32_halves(value: u64) -> (u32, u32) {
+#[must_use]
+pub const fn u32_halves(value: u64) -> (u32, u32) {
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
@@ -52,12 +45,11 @@ pub(crate) const fn u32_halves(value: u64) -> (u32, u32) {
     halves
 }
 
-/// Narrows a small count or index, such as a pivot level or a table slot, to
-/// `u16`. Callers keep these far below `u16::MAX`, so a larger value is a
-/// bug: debug builds stop on it, and release builds saturate rather than
-/// wrap.
+/// For counts far below `u16::MAX`. A larger one is a bug: it stops a debug
+/// build and saturates in release.
 #[inline(always)]
-pub(crate) fn u16_from_usize(value: usize) -> u16 {
+#[must_use]
+pub fn u16_from_usize(value: usize) -> u16 {
     debug_assert!(
         u16::try_from(value).is_ok(),
         "u16_from_usize: {value} does not fit in u16"
@@ -65,11 +57,9 @@ pub(crate) fn u16_from_usize(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
-/// Widens a count or index to `f64`, as formulas return it. Lossless on
-/// wasm32; on native targets a value above 2^53 rounds to the nearest `f64`,
-/// which no sheet reaches.
 #[inline(always)]
-pub(crate) const fn f64_from_usize(value: usize) -> f64 {
+#[must_use]
+pub const fn f64_from_usize(value: usize) -> f64 {
     #[expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
@@ -79,11 +69,9 @@ pub(crate) const fn f64_from_usize(value: usize) -> f64 {
     number
 }
 
-/// Widens a day serial or a whole number of days to `f64`: exact for every
-/// value below 2^53, far past any date.
-#[cfg(feature = "analysis")]
 #[inline(always)]
-pub(crate) const fn f64_from_i64(value: i64) -> f64 {
+#[must_use]
+pub const fn f64_from_i64(value: i64) -> f64 {
     #[expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
@@ -93,11 +81,10 @@ pub(crate) const fn f64_from_i64(value: i64) -> f64 {
     number
 }
 
-/// Excel's rule for a number argument that must be a whole number: drop the
-/// fraction toward zero, and answer `#NUM!` for a value outside `i64`, an
-/// infinity or NaN.
+/// Excel's rule for a whole-number argument: drop the fraction toward zero, and
+/// `#NUM!` outside `i64`.
 #[inline(always)]
-pub(crate) fn excel_integer(number: f64) -> Result<i64, FormulaError> {
+pub fn excel_integer(number: f64) -> Result<i64, CellError> {
     #[expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
@@ -105,7 +92,7 @@ pub(crate) fn excel_integer(number: f64) -> Result<i64, FormulaError> {
     )]
     let (minimum, maximum) = (i64::MIN as f64, i64::MAX as f64);
     if !number.is_finite() || number < minimum || number > maximum {
-        return Err(FormulaError::Num);
+        return Err(CellError::Num);
     }
     #[expect(
         clippy::as_conversions,
@@ -116,16 +103,14 @@ pub(crate) fn excel_integer(number: f64) -> Result<i64, FormulaError> {
     Ok(integer)
 }
 
-/// Excel keeps 15 significant digits of a number it reads from text or a
-/// formula, and reads the digits after them as zeros (checked in Excel 16):
-/// `0.30000000000000004` is 0.3 and `9007199254740993` is 9007199254740990.
+/// Excel reads the digits after these as zeros: `9007199254740993` is
+/// 9007199254740990.
 const EXCEL_SIGNIFICANT_DIGITS: usize = 15;
 
-/// Excel calculates with subnormal numbers flushed to zero and has no
-/// negative zero: `=2^-1030`, `=1E-307/100` and `=-(2^-1074)` are 0 in
-/// Excel 16, so such a result is 0 here too.
+/// Excel has no subnormal numbers and no negative zero: `=1E-307/100` is 0.
 #[inline(always)]
-pub(crate) const fn flush_subnormal(number: f64) -> f64 {
+#[must_use]
+pub const fn flush_subnormal(number: f64) -> f64 {
     if number.abs() < f64::MIN_POSITIVE {
         0.0
     } else {
@@ -133,18 +118,17 @@ pub(crate) const fn flush_subnormal(number: f64) -> f64 {
     }
 }
 
-/// A decimal number read as Excel reads it: 15 significant digits, the rest
-/// zeros, and a subnormal result flushed to zero. `text` is Rust float syntax;
-/// `None` when it is not. The result may be infinite or NaN (`inf`, `1E400`):
-/// each caller decides what those mean. Only text with more than 15
-/// significant digits allocates.
-pub(crate) fn excel_decimal(text: &str) -> Option<f64> {
+/// Takes Rust's float syntax, so the result may be infinite or NaN (`inf`,
+/// `1E400`). Allocates only for more than 15 significant digits.
+#[must_use]
+pub fn excel_decimal(text: &str) -> Option<f64> {
     excel_decimal_unflushed(text).map(flush_subnormal)
 }
 
 /// [`excel_decimal`] before a subnormal result is flushed, for a caller
 /// that tells a tiny number from zero.
-pub(crate) fn excel_decimal_unflushed(text: &str) -> Option<f64> {
+#[must_use]
+pub fn excel_decimal_unflushed(text: &str) -> Option<f64> {
     let parsed = match digits_past_fifteenth(text) {
         None => text.parse::<f64>(),
         Some(cut) => truncated_digits(text, cut).parse::<f64>(),
@@ -192,7 +176,8 @@ fn truncated_digits(text: &str, cut: usize) -> String {
 /// Unsigned division rounded down, as for a word index in a bitset.
 /// The divisor must not be zero.
 #[inline(always)]
-pub(crate) const fn div_floor(dividend: usize, divisor: usize) -> usize {
+#[must_use]
+pub const fn div_floor(dividend: usize, divisor: usize) -> usize {
     debug_assert!(divisor != 0, "div_floor: the divisor must not be zero");
     dividend.div_euclid(divisor)
 }
@@ -200,7 +185,8 @@ pub(crate) const fn div_floor(dividend: usize, divisor: usize) -> usize {
 /// The remainder that goes with [`div_floor`], as for a bit index in a word.
 /// The divisor must not be zero.
 #[inline(always)]
-pub(crate) const fn rem_floor(dividend: usize, divisor: usize) -> usize {
+#[must_use]
+pub const fn rem_floor(dividend: usize, divisor: usize) -> usize {
     debug_assert!(divisor != 0, "rem_floor: the divisor must not be zero");
     dividend.rem_euclid(divisor)
 }
@@ -214,7 +200,8 @@ pub(crate) const fn rem_floor(dividend: usize, divisor: usize) -> usize {
     clippy::integer_division,
     reason = "the dividend is non-negative and the divisor positive, so `/` rounds down; date formatting measured about 9% slower on the Linux gate with `div_euclid`"
 )]
-pub(crate) const fn div_floor_nonnegative(dividend: i64, divisor: i64) -> i64 {
+#[must_use]
+pub const fn div_floor_nonnegative(dividend: i64, divisor: i64) -> i64 {
     debug_assert!(
         dividend >= 0,
         "div_floor_nonnegative: the dividend must not be negative"
@@ -232,7 +219,8 @@ pub(crate) const fn div_floor_nonnegative(dividend: i64, divisor: i64) -> i64 {
     clippy::modulo_arithmetic,
     reason = "the dividend is non-negative and the divisor positive, so `%` is the floor remainder"
 )]
-pub(crate) const fn rem_floor_nonnegative(dividend: i64, divisor: i64) -> i64 {
+#[must_use]
+pub const fn rem_floor_nonnegative(dividend: i64, divisor: i64) -> i64 {
     debug_assert!(
         dividend >= 0,
         "rem_floor_nonnegative: the dividend must not be negative"

@@ -1,7 +1,6 @@
 //! A literal REGEX pattern compiles once for the formulas that hold it, not
 //! once per recalculation, and its program is freed with the last of them.
 //! This test binary's allocator counts allocated and live heap bytes.
-#![cfg(feature = "analysis")]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
