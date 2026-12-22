@@ -1,13 +1,13 @@
 use sheetwrite_delimited::{
-    ByteOrderMark, Encoding, Limit, Limits, LineEnd, QuotedBreak, ReadError, ReadOptions,
-    SeparatorLine, WriteOptions,
+    ByteOrderMark, Encoding, Limit, Limits, LineEnd, ProblemKind, QuotedBreak, ReadError,
+    ReadOptions, SeparatorLine, WriteOptions,
 };
 
 use super::column::{ColumnRequest, ColumnSummary};
-use super::export::{Content, Export, ExportOptions};
+use super::export::{used_size, Content, Export, ExportOptions};
 use super::field::{ColumnType, Convert};
 use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{payload_num, payload_str_id, MAX_DENSE_CELLS};
 use crate::convert::u32_from_usize;
 use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::query::find::formats::FormatTable;
@@ -49,6 +49,7 @@ fn options() -> ImportOptions {
         quoted_fields: QuotedFields::KeepTextWhereNeedless,
         first_rows_max: 0,
         cells_max: 20_000_000,
+        leaves_out_rows: false,
     }
 }
 
@@ -126,6 +127,71 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
     let rows: Vec<u32> = (0..u32_from_usize(shape.row_count())).collect();
     export.rows(store, sheet, &rows);
     export.take()
+}
+
+#[test]
+fn rows_past_the_limit_are_left_out_on_request() {
+    let at_most = |rows_max| {
+        let mut options = options();
+        options.read.limits.rows_max = rows_max;
+        options.leaves_out_rows = true;
+        options
+    };
+
+    // The second row is uneven, which must still be reported.
+    let file = b"a,=1+1\n\"b\nb\"\n\nd,4\n";
+    for split in 0..=file.len() {
+        for rows_max in 1..=5 {
+            let mut import = Import::new(at_most(rows_max), test_clock());
+            let (start, end) = file.split_at(split);
+            import.push(start).expect("a limit on rows ends the read");
+            import.push(end).expect("a limit on rows ends the read");
+            let read = import.finish().expect("a limit on rows ends the read");
+
+            assert_eq!(read.has_left_out_rows(), rows_max < 4, "{split} {rows_max}");
+            assert_eq!(read.size().0, rows_max.min(4), "{split} {rows_max}");
+            let uneven = read
+                .problems()
+                .map(|problems| problems.of(ProblemKind::UnevenRow).count);
+            assert_eq!(
+                uneven,
+                Some(usize::from(rows_max > 1)),
+                "{split} {rows_max}"
+            );
+
+            let mut store = CellStore::new();
+            let sheet = attach(&mut store, read);
+            assert_eq!(cells(&store, sheet)[0][0], text("a"), "{split} {rows_max}");
+        }
+    }
+}
+
+#[test]
+fn the_used_size_ends_at_the_last_value() {
+    // A small sheet is one block of cells, a large one has pages.
+    for row_count in [100, MAX_DENSE_CELLS / 5 + 1] {
+        let mut store = CellStore::new();
+        let sheet = SheetHandle::from_raw(store.add_sheet(5, row_count));
+        assert_eq!(used_size(&store, sheet, &[0, 1, 2, 3, 4], None), (0, 0));
+
+        let last = row_count - 1;
+        store.set_number(sheet.raw(), 60, 1, 1.0, 0);
+        store.set_formula(sheet.raw(), last, 2, "1+1", 0);
+        assert_eq!(store.sheets[sheet].cells.is_paged(), row_count > 100);
+        assert_eq!(
+            used_size(&store, sheet, &[0, 1, 2, 3, 4], None),
+            (row_count, 3)
+        );
+        assert_eq!(used_size(&store, sheet, &[3, 1], None), (61, 2));
+
+        // The view turns the rows around, or leaves the last one out.
+        let mut order: Vec<u32> = (0..u32_from_usize(row_count)).rev().collect();
+        let turned = (row_count - 60, 3);
+        assert_eq!(used_size(&store, sheet, &[0, 1, 2], Some(&order)), turned);
+        order.remove(0);
+        let shown = (row_count - 61, 2);
+        assert_eq!(used_size(&store, sheet, &[0, 1, 2], Some(&order)), shown);
+    }
 }
 
 /// Reads `file`, writes the sheet and reads that again.

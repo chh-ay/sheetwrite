@@ -74,6 +74,18 @@ export function readProblems(found: readonly Occurrences[], nameCell: NameCell):
   });
 }
 
+/** The file has rows after the sheet's `rows`, which `rowsPastLimit` left out. */
+export function rowsLeftOut(rows: number, nameCell: NameCell): Problem {
+  const at = nameCell(rows - 1, 0);
+  return {
+    code: "rows-left-out",
+    severity: "warning",
+    ...(at === undefined ? {} : { at }),
+    message: `The sheet holds the first ${rows.toLocaleString("en-US")} rows; the file has more.`,
+    hint: "Split the file to open the rest.",
+  };
+}
+
 /** What had to be guessed, which a caller can settle with an option. */
 export function guessProblems(report: CsvReadReport): Problem[] {
   const problems: Problem[] = [];

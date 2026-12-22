@@ -18,6 +18,16 @@ async function show(file: File, container: HTMLElement) {
 }
 ```
 
+In a grid that is already on the page, the file replaces the workbook, as Excel's Open does. The grid owns the new workbook from then on, so there is nothing to dispose:
+
+```ts compile title="Open a CSV file in the current grid"
+import { type Grid, openCsv } from "@sheetwrite/core";
+
+async function open(grid: Grid, file: File) {
+  await grid.importWorkbook(async (signal) => (await openCsv(file, { signal })).workbook);
+}
+```
+
 `exportCsv` writes a sheet:
 
 ```ts compile title="Write a CSV file"
@@ -32,6 +42,12 @@ async function save(workbook: Store): Promise<Blob> {
 Both work in the browser, in a worker and on a server, and need only `@sheetwrite/core`. In a grid, `grid.downloadCsv("sales.csv")` downloads the active sheet.
 
 [Try it live: CSV / TSV lab](/showcases/interoperability/#delimited).
+
+## Import a file from the ribbon
+
+With `config: { ribbon: true }`, your users choose **File › Import CSV** and pick a file. A window shows its first rows with each column's type, and lets them correct the encoding, the delimiter, the type detection and the language of the numbers and dates. **Load** replaces the workbook, which can't be undone, so the window offers to export the current one first.
+
+`grid.actions.importCsv()` runs the same command from your own button. The command appears only where a file can replace the workbook: in a grid that can be edited and created its own store.
 
 ## Look before you import
 
@@ -79,6 +95,7 @@ Nothing is dropped or guessed without a word. Each entry of `problems` has a sta
 | Code | Meaning |
 | --- | --- |
 | `guessed-delimiter`, `guessed-encoding` | The file didn't settle it. Set the option if the result looks wrong. |
+| `rows-left-out` | The file has more rows than `limits.maxRows`, and `rowsPastLimit: "leaveOut"` kept the first ones. |
 | `not-converted` | Cells of a column that don't have its type. |
 | `invalid-character` | Bytes that are no character in the encoding; the cell has `�` there. |
 | `text-after-quote` | Text after a closing quote, such as `"b"c`. The cell holds `bc`. |
@@ -132,7 +149,7 @@ Read an exported file with `quotedFieldConversion: "keepText"`, and it comes bac
 
 ## Limits and cancelling
 
-`openCsv` accepts up to 1,048,576 rows, 16,384 columns, 20,000,000 cells and 1 MiB per field. Past a limit it fails with the code `resource-limit` and names the cell. `limits` changes them.
+`openCsv` accepts up to 1,048,576 rows, 16,384 columns, 20,000,000 cells and 1 MiB per field. Past a limit it fails with the code `resource-limit` and names the cell. `limits` changes them. With `rowsPastLimit: "leaveOut"`, a file with too many rows opens with its first ones, and `problems` says that rows are missing. To show all of a larger table, use a [datasource](/docs/features/data/datasources/).
 
 Reading and writing work in short turns, so the page stays usable. `onProgress` reports rows and bytes. `signal` stops the work: the promise or the stream then fails with the signal's reason, and an import leaves nothing behind.
 

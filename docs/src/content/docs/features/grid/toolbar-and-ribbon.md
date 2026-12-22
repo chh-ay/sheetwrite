@@ -87,7 +87,7 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 
 | Tab | Groups and controls |
 | --- | --- |
-| File | **Import**: Import XLSX, when the XLSX add-on is installed. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
+| File | **Import**: Import XLSX, when the XLSX add-on is installed; Import CSV, where a file can replace the workbook. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
 | Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Styles**: Conditional Formatting (Highlight Cells Rules, Top/Bottom Rules, Data Bars, Color Scales and Icon Sets submenus, New Rule…, the Clear Rules submenu, Manage Rules…), Format as Table. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
 | Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable and Recommended PivotTables (pivots add-on), Table. **Illustrations**: Pictures. **Charts** (charts add-on): Chart split button (column, bar, line, area, pie, doughnut, scatter, radar, combo), PivotChart (with the pivots add-on too). **Dashboard** (dashboards add-on): New Dashboard, KPI Card. **Filters**: Slicer (pivots add-on). **Links**: link form. **Notes**: note form. |
 | Page Layout | **Sheet Options**: Sheet Right-to-Left. |
@@ -336,7 +336,7 @@ createGrid(host, {
 });
 ```
 
-Built-in action names: `bold`, `italic`, `underline`, `strikethrough`, `alignLeft`, `alignCenter`, `alignRight`, `alignTop`, `alignMiddle`, `alignBottom`, `wrap`, `textColor`, `fillColor`, `border`, `clearFormat`, `merge`, `unmerge`, `sortAsc`, `sortDesc`, `filter`, `downloadCsv`, `exportXlsx`, `importXlsx`, `versionHistory`, `saveVersion`, `newDashboard`, `undo`, `redo` and `separator`. A built-in action renders the ribbon's command with that ID; `title` and `icon` replace its name and glyph in that toolbar only.
+Built-in action names: `bold`, `italic`, `underline`, `strikethrough`, `alignLeft`, `alignCenter`, `alignRight`, `alignTop`, `alignMiddle`, `alignBottom`, `wrap`, `textColor`, `fillColor`, `border`, `clearFormat`, `merge`, `unmerge`, `sortAsc`, `sortDesc`, `filter`, `downloadCsv`, `exportXlsx`, `importXlsx`, `importCsv`, `versionHistory`, `saveVersion`, `newDashboard`, `undo`, `redo` and `separator`. A built-in action renders the ribbon's command with that ID; `title` and `icon` replace its name and glyph in that toolbar only.
 
 ### Toolbar options from earlier releases
 

@@ -157,6 +157,18 @@ describe("openCsv", () => {
     });
   });
 
+  it("leaves out rows past the limit when asked, and says so", async () => {
+    const options = { limits: { maxRows: 2 }, rowsPastLimit: "leaveOut" } as const;
+    const cut = await openCsv("a\nb\nc\n", { ...options, sheetName: "Cut" });
+    using store = cut.workbook;
+    expect(store.getWorkbook().sheets[0]!.rowCount).toBe(2);
+    expect(cut.problems).toMatchObject([{ code: "rows-left-out", at: "Cut!A2" }]);
+
+    const whole = await openCsv("a\nb\n", options);
+    using fits = whole.workbook;
+    expect([fits.getWorkbook().sheets[0]!.rowCount, whole.problems]).toEqual([2, []]);
+  });
+
   it("ends a read of a stalled stream when it is aborted, and holds no engine memory", async () => {
     const abort = new AbortController();
     let is_canceled = false;

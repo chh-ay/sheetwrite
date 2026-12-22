@@ -8,6 +8,7 @@ export type ProblemCode =
   | "not-converted"
   | "guessed-delimiter"
   | "guessed-encoding"
+  | "rows-left-out"
   | "formula-like-text"
   | "missing-character";
 

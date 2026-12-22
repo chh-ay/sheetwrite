@@ -608,7 +608,9 @@ export interface HostFunctionHooks {
   /** Registers every host function on a replacement WASM store without recalculating. */
   restore(wasm: CellStore): void;
   /** Makes `wasm` the store that later registrations change; called once it is live. */
-  adopt(wasm: CellStore): void;
+  adopt(wasm: CellStore, sheets: SheetRegistry): void;
+  /** Registers every host function on the engine of another workbook, which the store now holds. */
+  moveTo(wasm: CellStore, sheets: SheetRegistry): void;
   /** The registered functions, for chrome that lists them (Formulas › Insert Function). */
   metadata(): readonly FormulaFunctionMetadata[];
   /** Aborts the async calls still running; the store is going away. */
@@ -2552,7 +2554,21 @@ export class StoreDataEngine {
    */
   installHostFunctions(hooks: HostFunctionHooks): void {
     this.hostFunctions = hooks;
-    hooks.adopt(this.wasm);
+    hooks.adopt(this.wasm, this.sheets);
+  }
+
+  /**
+   * Exchanges host functions with `previous`, whose store now holds this
+   * engine, and calculates the formulas that call them.
+   */
+  takeHostFunctions(previous: StoreDataEngine): void {
+    const functions = previous.hostFunctions;
+    previous.hostFunctions = this.hostFunctions;
+    this.hostFunctions = functions;
+    if (functions === undefined) return;
+
+    functions.moveTo(this.wasm, this.sheets);
+    this.recalculateHostCallers(functions.metadata().map(({ name }) => name));
   }
 
   /** Map a displayed row position to the backing data row under sort/filter. */
@@ -6257,7 +6273,7 @@ export class StoreDataEngine {
         const previous = this.wasm;
         this.wasm = replacement;
         if (this.chart_recalculation_tracked) replacement.setRecalculationTracking(true);
-        this.hostFunctions?.adopt(replacement);
+        this.hostFunctions?.adopt(replacement, this.sheets);
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
         this.loads.replaceEngine(replacement);

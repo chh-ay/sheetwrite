@@ -498,6 +498,7 @@ export type {
   WorkbookFont,
   WorkbookMedia,
   WorkbookSnapshot,
+  WorkbookSource,
   WorkbookThemeColors,
   WorkbookTable,
   WorkbookTableColumn,

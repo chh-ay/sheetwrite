@@ -78,6 +78,13 @@ export interface CsvReadOptions {
   /** Limits that replace the defaults. */
   limits?: Partial<CsvLimits>;
 
+  /**
+   * What happens to a file with more rows than `limits.maxRows`: `"fail"`, the
+   * default, rejects with the code `resource-limit`. `"leaveOut"` keeps the
+   * first rows, reads no further and reports a problem `rows-left-out`.
+   */
+  rowsPastLimit?: "fail" | "leaveOut";
+
   /** Stops the read; the promise rejects with the signal's reason. */
   signal?: AbortSignal;
 }

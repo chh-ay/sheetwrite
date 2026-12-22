@@ -1,6 +1,6 @@
 use sheetwrite_delimited::{
-    Dialect, Encoding, EncodingSource, Field, FileSink, Occurrences, Place, Problems, ReadError,
-    ReadOptions, Reader, RecordSink, Sample,
+    Dialect, Encoding, EncodingSource, Field, FileSink, Limit, Occurrences, Place, Problems,
+    ReadError, ReadOptions, Reader, RecordSink, Sample,
 };
 
 use super::column::{Column, ColumnRequest};
@@ -45,12 +45,17 @@ pub struct ImportOptions {
     pub quoted_fields: QuotedFields,
     pub first_rows_max: usize,
     pub cells_max: usize,
+
+    /// Instead of an error, the read ends at the row limit.
+    pub leaves_out_rows: bool,
 }
 
 pub type ImportError = ReadError<LoadRefusal>;
 
 pub struct Import {
     reader: Reader,
+    leaves_out_rows: bool,
+    has_left_out_rows: bool,
     cells: CellSink,
 }
 
@@ -66,12 +71,43 @@ impl Import {
     pub fn new(options: ImportOptions, _clock: ChosenClock) -> Self {
         Self {
             reader: Reader::new(options.read),
+            leaves_out_rows: options.leaves_out_rows,
+            has_left_out_rows: false,
             cells: CellSink::new(options),
         }
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Result<(), ImportError> {
-        self.reader.push(bytes, &mut self.cells)
+        if self.has_left_out_rows {
+            return Ok(());
+        }
+
+        let read = self.reader.push(bytes, &mut self.cells);
+        self.end_at_row_limit(read)
+    }
+
+    /// The reader stops before the first field of the row past the limit, so
+    /// the cells end with a whole row.
+    const fn end_at_row_limit(&mut self, read: Result<(), ImportError>) -> Result<(), ImportError> {
+        let is_past_rows = matches!(
+            read,
+            Err(ReadError::TooLarge {
+                limit: Limit::Rows,
+                ..
+            })
+        );
+
+        if is_past_rows && self.leaves_out_rows {
+            self.has_left_out_rows = true;
+            return Ok(());
+        }
+
+        read
+    }
+
+    #[must_use]
+    pub const fn has_left_out_rows(&self) -> bool {
+        self.has_left_out_rows
     }
 
     #[must_use]
@@ -80,7 +116,11 @@ impl Import {
     }
 
     pub fn finish(mut self) -> Result<LoadedFile, ImportError> {
-        self.reader.finish(&mut self.cells)?;
+        if !self.has_left_out_rows {
+            let read = self.reader.finish(&mut self.cells);
+            self.end_at_row_limit(read)?;
+        }
+
         self.stop().map_err(ReadError::Refused)
     }
 
@@ -90,6 +130,7 @@ impl Import {
         Ok(LoadedFile {
             reader: self.reader,
             cells: self.cells,
+            has_left_out_rows: self.has_left_out_rows,
         })
     }
 }
@@ -97,6 +138,7 @@ impl Import {
 pub struct LoadedFile {
     reader: Reader,
     cells: CellSink,
+    has_left_out_rows: bool,
 }
 
 impl std::fmt::Debug for LoadedFile {
@@ -106,6 +148,11 @@ impl std::fmt::Debug for LoadedFile {
 }
 
 impl LoadedFile {
+    #[must_use]
+    pub const fn has_left_out_rows(&self) -> bool {
+        self.has_left_out_rows
+    }
+
     #[must_use]
     pub const fn size(&self) -> (usize, usize) {
         (self.cells.load.rows(), self.cells.load.columns())
