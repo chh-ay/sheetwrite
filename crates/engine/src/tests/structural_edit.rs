@@ -128,13 +128,17 @@ fn host_storage_limits_above_the_engine_ceilings_are_capped() {
     let mut store = CellStore::new();
     store.set_storage_limits(usize::MAX, usize::MAX);
 
-    let local = store.add_sheet(1, MAX_DENSE_CELLS + 1);
+    let columns = 20;
+    let local = store.add_sheet(columns, MAX_DENSE_CELLS.div_euclid(columns) + 1);
     assert!(
         store.is_local_paged(local),
         "past the engine's dense ceiling"
     );
     assert!(store
-        .try_add_sheet(1, MAX_LOCAL_PAGED_CELLS - MAX_DENSE_CELLS)
+        .try_add_sheet(
+            columns,
+            (MAX_LOCAL_PAGED_CELLS - MAX_DENSE_CELLS).div_euclid(columns)
+        )
         .is_err());
 }
 

@@ -2,6 +2,8 @@
 //! formulas that wait for a sheet name.
 
 use super::*;
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
+use crate::convert::usize_from_u32;
 
 #[wasm_bindgen]
 impl CellStore {
