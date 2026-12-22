@@ -8,8 +8,8 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::array::ast_produces_array;
 use super::super::lift::ValueArgs;
-use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS, UNKNOWN_SIZE_PRECHARGE};
-use super::super::shape::ArrayShape;
+use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS};
+use super::super::shape::SizeBound;
 use super::super::value::number_from_value;
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
@@ -118,60 +118,30 @@ pub(crate) fn evaluate_ast(
         .map_or_else(Value::Error, Value::number)
 }
 
-pub(crate) fn shape(
+pub(crate) fn size_bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
     sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    let (rows, columns) = match (function, arguments) {
-        (Function::MUNIT, [dimension_ast]) => {
-            let dimension = literal_dimension(dimension_ast).ok_or(FormulaError::Value)??;
-            (dimension, dimension)
-        }
+) -> SizeBound {
+    match (function, arguments) {
+        (Function::MUNIT, [dimension_ast]) => match literal_dimension(dimension_ast) {
+            Some(Ok(dimension)) => SizeBound::at_most(dimension, dimension),
+            Some(Err(_)) | None => SizeBound::UNKNOWN,
+        },
         (Function::MINVERSE, [argument]) => {
-            let ArrayShape { rows, columns, .. } = store.matrix_shape(argument, sheet, pass)?;
-            let dimension = square_dimension(rows, columns)?;
-            (dimension, dimension)
+            store.argument_bound(argument, sheet).and_then(|extent| {
+                let dimension = extent.rows.min(extent.columns);
+                SizeBound::at_most(dimension, dimension)
+            })
         }
-        (Function::MMULT, [left, right]) => {
-            let ArrayShape {
-                rows,
-                columns: inner,
-                ..
-            } = store.matrix_shape(left, sheet, pass)?;
-            let ArrayShape {
-                rows: right_rows,
-                columns,
-                ..
-            } = store.matrix_shape(right, sheet, pass)?;
-            if inner != right_rows {
-                return Err(FormulaError::Value);
-            }
-            check_work(rows, inner, columns)?;
-            (rows, columns)
-        }
-        _ => return Err(FormulaError::Value),
-    };
-    ArrayShape::of(rows, columns)
-}
-
-/// An MUNIT size that is known only after evaluation is charged once it is
-/// known, like SEQUENCE.
-pub(crate) fn bound(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    if let (Function::MUNIT, [dimension]) = (function, arguments) {
-        if literal_dimension(dimension).is_none() {
-            return Ok(UNKNOWN_SIZE_PRECHARGE);
-        }
+        (Function::MMULT, [left_ast, right_ast]) => store
+            .argument_bound(left_ast, sheet)
+            .with(store.argument_bound(right_ast, sheet), |left, right| {
+                SizeBound::at_most(left.rows, right.columns)
+            }),
+        _ => SizeBound::UNKNOWN,
     }
-    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 /// Adds `factor` times each number of `right_row` to the same column of

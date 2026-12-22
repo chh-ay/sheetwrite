@@ -87,7 +87,6 @@ pub(super) fn reduce(
         Slot::Value(value) | Slot::OneCell(value) => Ok(EvalMatrix::new(1, 1, vec![value])),
         Slot::Missing => Ok(EvalMatrix::new(1, 1, vec![Value::Blank])),
         Slot::Closure { .. } => Err(CalcReason::Lambda.error()),
-        Slot::Shaped { .. } => Err(FormulaError::Value),
     }
 }
 

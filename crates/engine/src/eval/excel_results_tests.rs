@@ -10,6 +10,7 @@ use crate::tests::support::{
     assert_formulas, assert_results_on, formula_mismatches, shown, write_cells,
 };
 
+mod array_size_tests;
 mod array_tests;
 mod database_tests;
 mod engineering_tests;

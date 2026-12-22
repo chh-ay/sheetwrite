@@ -47,7 +47,7 @@
   "lambda": {
     "paths": ["eval::analysis::lambda::"],
     "entries": [
-      "eval::analysis::lambda::(shape::)?(shape|bound|evaluate|evaluate_matrix|reference)_family$"
+      "eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"
     ],
     "bit": 5
   },

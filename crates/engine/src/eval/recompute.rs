@@ -218,7 +218,7 @@ impl CellStore {
         settle: &mut SpillSettle,
     ) -> bool {
         loop {
-            let pending = self.pending_array_anchors(affected, memo, &settle.processed_arrays);
+            let pending = self.pending_array_anchors(affected, &settle.processed_arrays);
             if pending.is_empty() {
                 return true;
             }
@@ -260,7 +260,6 @@ impl CellStore {
     fn pending_array_anchors(
         &self,
         affected: &FormulaWork,
-        memo: &mut FormulaResults,
         processed_arrays: &FxHashSet<AbsCellKey>,
     ) -> Vec<PendingAnchor> {
         let mut pending: Vec<PendingAnchor> = affected
@@ -278,11 +277,7 @@ impl CellStore {
                 }
 
                 let ast = entry.ast.as_ref()?;
-                let mut pass = EvalPass {
-                    affected,
-                    results: memo,
-                };
-                self.dynamic_array_bound(ast, key.sheet, &mut pass)
+                self.spill_bound(ast, key.sheet)
                     .is_some()
                     .then(|| PendingAnchor {
                         key,
@@ -408,14 +403,15 @@ impl CellStore {
             has_spill_refs,
         } = anchor;
         let output_sheet = key.sheet;
-        let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
+        let size_bound = self.spill_bound(ast, output_sheet);
         if settle.cyclic.contains(&key) {
             return Err(FormulaError::Circular);
         }
         let spill_work = &mut settle.spill_work;
-        match array_bound {
-            Some(Ok(bound)) => {
-                let Some(total) = dynamic_recompute_within_limit(*spill_work, bound) else {
+        match size_bound {
+            Some(bound) => {
+                let charged = bound.cells_to_charge();
+                let Some(total) = dynamic_recompute_within_limit(*spill_work, charged) else {
                     return Err(FormulaError::Num);
                 };
                 *spill_work = total;
@@ -435,18 +431,19 @@ impl CellStore {
                     None => Err(FormulaError::Value),
                 };
 
-                // A bound is an upper limit except for shapes known only after
-                // evaluation (OFFSET, INDIRECT); charge whatever the result
-                // holds beyond it. An overrun spends the whole budget, so later
-                // formulas of the pass fail before reading their ranges.
+                // An overrun spends the whole budget, so later formulas of the
+                // pass fail before reading their ranges.
                 evaluated.and_then(|matrix| {
-                    let excess = matrix.values.len().saturating_sub(bound);
+                    debug_assert!(
+                        bound.holds(matrix.rows, matrix.columns),
+                        "a spill is no larger than the bound its formula gives"
+                    );
+                    let excess = matrix.values.len().saturating_sub(charged);
                     let total = dynamic_recompute_within_limit(*spill_work, excess);
                     *spill_work = total.unwrap_or(usize::MAX);
                     total.map(|_| matrix).ok_or(FormulaError::Num)
                 })
             }
-            Some(Err(error)) => Err(error),
             // Resolving a missing spill removes its array marker. Keep the
             // scalar expression's error instead of replacing it.
             None => match self.eval_ast(ast, output_sheet, pass, 0) {

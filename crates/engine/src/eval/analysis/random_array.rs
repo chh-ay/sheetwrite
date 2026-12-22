@@ -3,18 +3,15 @@
 
 use crate::calc::Ast;
 use crate::convert::excel_integer;
-use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::calc_reason::CalcReason;
 use super::super::matrix::{optional_ast, EvalMatrix};
 use super::super::random::draw_between;
-use super::super::shape::ArrayShape;
 use super::super::value::{bool_from_value, number_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
-use crate::formula_slots::{FormulaResults, FormulaWork};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -44,53 +41,6 @@ fn counts(rows: f64, columns: f64) -> FormulaResult<(f64, f64)> {
         return Err(CalcReason::EmptyArray.error());
     }
     Ok((rows.trunc(), columns.trunc()))
-}
-
-/// The array of `rows` by `columns`, both checked by [`counts`].
-fn array_shape(rows: f64, columns: f64) -> FormulaResult<ArrayShape> {
-    if columns > MAX_COLUMNS {
-        return Err(FormulaError::Spill);
-    }
-    ArrayShape::of(
-        usize::try_from(excel_integer(rows)?)?,
-        usize::try_from(excel_integer(columns)?)?,
-    )
-}
-
-/// The shape of the result, from its arguments read in a workspace of its
-/// own, without drawing.
-pub(crate) fn shape(
-    store: &CellStore,
-    _: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    outer: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    let affected = FormulaWork::default();
-    let mut results = FormulaResults::default();
-    results.swap_scratch(outer.results);
-    let mut pass = EvalPass {
-        affected: &affected,
-        results: &mut results,
-    };
-    let checked = checked_request(store, arguments, EvalAt::new(sheet, 0), &mut pass);
-    results.swap_scratch(outer.results);
-
-    // Cells this formula reads may not be recalculated yet, so an error here
-    // is not the result; the evaluation that follows gives it.
-    Ok(checked
-        .and_then(|request| array_shape(request.rows, request.columns))
-        .unwrap_or(ArrayShape::CELL))
-}
-
-pub(crate) fn bound(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 /// The arguments, read left to right; the first one that is an error or
@@ -210,11 +160,12 @@ pub(crate) fn evaluate_matrix(
         max,
         whole,
     } = checked_request(store, arguments, at, pass)?;
-    let ArrayShape {
-        rows: shape_rows,
-        columns: shape_columns,
-        cells,
-    } = array_shape(rows, columns)?;
+    if columns > MAX_COLUMNS {
+        return Err(FormulaError::Spill);
+    }
+    let row_count = usize::try_from(excel_integer(rows)?)?;
+    let column_count = usize::try_from(excel_integer(columns)?)?;
+    let cells = EvalMatrix::validate_shape(row_count, column_count, 1, 0)?;
 
     let mut values = Vec::new();
     values.try_reserve_exact(cells)?;
@@ -226,5 +177,5 @@ pub(crate) fn evaluate_matrix(
             whole,
         )?));
     }
-    Ok(EvalMatrix::new(shape_rows, shape_columns, values))
+    Ok(EvalMatrix::new(row_count, column_count, values))
 }

@@ -24,13 +24,13 @@ use std::rc::Rc;
 use crate::calc::{ArrayLiteral, Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, FormulaResult, Value};
+use crate::types::{CellRange, FormulaError, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::index::index_selects_whole_axis;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
-use super::shape::ArrayShape;
+use super::shape::SizeBound;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The bit of [`ValueArgs`] that stands for its argument and every later one.
@@ -390,28 +390,19 @@ impl CellStore {
         Some(self.eval_lifted(lifted, pass))
     }
 
-    /// The array shape of a lifted call before evaluation: the largest row
-    /// and column count of the arguments that take one value.
-    pub(super) fn lifted_shape(
+    pub(super) fn lifted_bound(
         &self,
         func: Func,
         arguments: &[Ast],
-        formula_sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<ArrayShape> {
+        sheet: SheetHandle,
+    ) -> SizeBound {
         let value_args = value_args(func);
-        if self.refuses_a_range(value_args, arguments, EvalAt::new(formula_sheet, 0), pass) {
-            return Err(FormulaError::Value);
-        }
-        let (mut rows, mut columns) = (1, 1);
-        for (index, argument) in arguments.iter().enumerate() {
-            if value_args.takes(index) {
-                let shape = self.argument_shape(argument, formula_sheet, pass)?;
-                rows = rows.max(shape.rows);
-                columns = columns.max(shape.columns);
-            }
-        }
-        ArrayShape::of(rows, columns)
+        let lifted = arguments
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| value_args.takes(*index))
+            .map(|(_, argument)| argument);
+        self.broadcast_bound(lifted, sheet)
     }
 
     /// One argument that takes one value, evaluated once for every element:

@@ -16,13 +16,13 @@ use std::cmp::Ordering;
 use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, FormulaResult, Value};
+use crate::types::{FormulaError, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
-use super::matrix::{add_text_bytes, EvalMatrix, UNKNOWN_SIZE_PRECHARGE};
+use super::matrix::{add_text_bytes, EvalMatrix};
 use super::operators::Operand;
-use super::shape::ArrayShape;
+use super::shape::SizeBound;
 use super::value::{bool_from_value, compare_values};
 use super::{EvalAt, EvalPass};
 
@@ -286,77 +286,24 @@ impl CellStore {
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
 
-    /// The array shape of a branching `call` before evaluation. A lifted
-    /// call has the largest row and column count of its arguments. A call
-    /// that returns one argument has the shape its candidates share: the
-    /// arguments it can return, and FALSE for IF without `value_if_false`.
-    /// Candidates of different shapes leave the shape unknown until the call
-    /// runs (#VALUE!). An error result needs no shape: callers pass it on.
-    pub(super) fn branches_shape(
-        &self,
-        call: &Ast,
-        formula_sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<ArrayShape> {
-        let Ast::Func(func, arguments, _) = call else {
-            return Err(FormulaError::Value);
-        };
-        let kind = Branching::of(*func)
-            .filter(|kind| kind.takes(arguments.len()))
-            .ok_or(FormulaError::Value)?;
-        let lifted = kind.lifts(arguments, pass.shapes(self.name_scope(formula_sheet)));
-
-        let implicit_false = matches!(kind, Branching::If) && arguments.len() == 2;
-        let mut first = implicit_false.then_some(ArrayShape::CELL);
-        let mut same = true;
-        let (mut rows, mut columns) = (1, 1);
-        for (index, argument) in arguments.iter().enumerate() {
-            if lifted || kind.returns_argument(index, arguments.len()) {
-                let shape = self.argument_shape(argument, formula_sheet, pass)?;
-                same &= *first.get_or_insert(shape) == shape;
-                rows = rows.max(shape.rows);
-                columns = columns.max(shape.columns);
-            }
-        }
-        if !lifted && !same {
-            return Err(FormulaError::Value);
-        }
-        ArrayShape::of(rows, columns)
-    }
-
-    /// The shape of one argument before evaluation; a value is one cell.
-    pub(super) fn argument_shape(
-        &self,
-        argument: &Ast,
-        formula_sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<ArrayShape> {
-        if ast_produces_array(argument, pass.shapes(self.name_scope(formula_sheet))) {
-            self.matrix_shape(argument, formula_sheet, pass)
-        } else {
-            Ok(ArrayShape::CELL)
-        }
-    }
-
-    /// The spill budget a branching call charges before it runs: the largest
-    /// bound among its arguments, or the unknown-size charge when none has
-    /// one. Errors in an argument's bound belong to that argument, which the
-    /// call may not take. A lifted row and column broadcast to a larger
-    /// rectangle; the pending loop charges the rest after evaluation.
     pub(super) fn branches_bound(
         &self,
+        func: Func,
         arguments: &[Ast],
-        formula_sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-    ) -> usize {
-        arguments
+        sheet: SheetHandle,
+    ) -> SizeBound {
+        let Some(kind) = Branching::of(func) else {
+            return SizeBound::UNKNOWN;
+        };
+        if kind.lifts(arguments, Shapes::top(self.name_scope(sheet))) {
+            return self.broadcast_bound(arguments, sheet);
+        }
+        let returned = arguments
             .iter()
-            .filter_map(|argument| {
-                self.dynamic_array_bound(argument, formula_sheet, pass)?
-                    .ok()
-            })
-            .max()
-            .unwrap_or(UNKNOWN_SIZE_PRECHARGE)
+            .enumerate()
+            .filter(|(index, _)| kind.returns_argument(*index, arguments.len()))
+            .map(|(_, argument)| argument);
+        self.broadcast_bound(returned, sheet)
     }
 
     /// One argument of a branching call: an empty argument is 0, as in
