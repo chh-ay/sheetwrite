@@ -64,8 +64,6 @@ impl VacatedSpill {
         self.range
     }
 
-    /// What `cell` held in the vacated spill, `None` when it owned no such
-    /// cell or the cell held nothing.
     pub(crate) fn value_at(&self, cell: CellKey) -> Option<(u8, u64)> {
         let range = self.range.filter(|range| range.contains(cell))?;
         let value = *self.values.get(Self::offset(range, cell))?;
@@ -207,13 +205,13 @@ impl SpillRange {
         (self.col_end - self.anchor.1) as usize + 1
     }
 
-    /// The cells the range covers, row by row from its anchor.
+    /// Row by row from the anchor.
     pub(crate) fn cell_keys(self) -> impl Iterator<Item = CellKey> {
         (self.anchor.0..=self.row_end)
             .flat_map(move |row| (self.anchor.1..=self.col_end).map(move |column| (row, column)))
     }
 
-    /// The number of cells the range covers, its anchor included.
+    /// The anchor included.
     pub(crate) const fn cells(self) -> usize {
         ((self.row_end - self.anchor.0) as usize + 1) * self.columns()
     }
@@ -462,14 +460,12 @@ impl OwnerRuns {
     }
 }
 
-/// What one anchor's last run asked for and what it holds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Spill {
-    /// The range its result needs. A change inside it runs the formula again.
+    /// A change inside it runs the formula again.
     wanted: SpillRange,
-    /// The range whose cells it owns: `wanted` once installed, nothing while
-    /// something blocks it. A spill that waits for unloaded cells keeps the
-    /// range it held before.
+    /// `wanted` once installed, `None` while something blocks it. A spill that waits
+    /// for unloaded cells keeps the range it held before.
     held: Option<SpillRange>,
 }
 
@@ -492,7 +488,7 @@ impl Spill {
 
 #[derive(Default)]
 pub(crate) struct SpillState {
-    /// The spills by anchor, blocked ones included ([`Self::admit`]).
+    /// Blocked ones included.
     spills: FxHashMap<CellKey, Spill>,
     /// The cells installed spills own ([`OwnerRuns`]). Boxed and created by
     /// the first installed spill, so a sheet without spills keeps one
@@ -521,7 +517,6 @@ impl SpillState {
         self.owners.as_deref()?.owner(cell)
     }
 
-    /// Whether a spill holds a cell of `range`.
     pub(crate) fn owns_any_of(&self, range: CellRange) -> bool {
         self.owners.as_deref().is_some_and(|owners| {
             owners.owns_any_of(SpillRange {
@@ -532,12 +527,12 @@ impl SpillState {
         })
     }
 
-    /// The range `anchor`'s last result needs, installed or blocked.
+    /// Installed or blocked.
     pub(crate) fn attempt(&self, anchor: CellKey) -> Option<SpillRange> {
         self.spills.get(&anchor).map(|spill| spill.wanted)
     }
 
-    /// The range whose cells `anchor` holds; `None` when something blocks it.
+    /// `None` when something blocks it.
     pub(crate) fn installed(&self, anchor: CellKey) -> Option<SpillRange> {
         self.spills.get(&anchor)?.held
     }
@@ -998,9 +993,8 @@ impl SpillState {
         changed
     }
 
-    /// Keeps the cells that [`Self::vacate`] just released for a spill whose
-    /// next result waits for unloaded cells: they show `value` until it is
-    /// known. `wanted` is the range the result needs, when only its
+    /// Keeps the cells that [`Self::vacate`] just released while the next result
+    /// waits for unloaded cells. `wanted` is the range it needs, when only its
     /// destination is unloaded. Returns the cells whose value changed.
     pub(crate) fn hold(
         &mut self,

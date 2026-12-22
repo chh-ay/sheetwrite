@@ -55,18 +55,15 @@ impl SplitMix64 {
     }
 }
 
-/// The store's generator. It advances once per pass, and each formula that
-/// draws has a stream of its own, seeded by that state and the formula's cell:
-/// a formula that runs again in the same pass draws the same numbers.
-/// Evaluation borrows the store immutably, so the state lives in `Cell`s.
+/// The generator advances once per pass, and each formula draws from a stream
+/// seeded by that state and its cell: a second run in the same pass draws the
+/// same numbers.
 pub(crate) struct RandomSource {
     passes: Cell<SplitMix64>,
-    /// The stream of the formula that runs now.
     stream: Cell<SplitMix64>,
 }
 
-/// Draws come from one formula's stream until this is dropped; then the
-/// formula that pulled it continues with its own.
+/// Dropping it returns to the stream of the formula that pulled this one.
 pub(super) struct FormulaDraws<'a> {
     source: &'a RandomSource,
     enclosing: SplitMix64,
@@ -107,17 +104,15 @@ impl RandomSource {
         self.passes.get().state()
     }
 
-    /// Starts new draws for every formula of the next pass.
     pub(super) fn begin_pass(&self) {
         let mut generator = self.passes.get();
         generator.next_u64();
         self.passes.set(generator);
     }
 
-    /// The draws of the formula at `cell` in this pass.
     pub(super) fn formula_draws(&self, cell: AbsCellKey) -> FormulaDraws<'_> {
-        // Each coordinate goes through the mixer, so neighbouring cells start
-        // far apart.
+        // Each coordinate goes through the mixer, so neighbouring cells start far
+        // apart.
         let seed = [cell.sheet.raw(), cell.row, cell.column]
             .into_iter()
             .fold(self.passes.get().state(), |seed, coordinate| {

@@ -44,7 +44,6 @@ impl CustomArgument {
         &self.block.values
     }
 
-    /// Whether both arguments hold the same values in the same shape.
     pub(super) fn is_same(&self, other: &Self) -> bool {
         self.rows() == other.rows()
             && self.columns() == other.columns()

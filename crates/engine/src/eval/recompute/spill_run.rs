@@ -1,7 +1,5 @@
-//! Runs one spilling formula: evaluates its array against the pass limits and
-//! installs it, or says what stands in its place.
-
 use super::pending_spills::SpillNode;
+use super::phases::Phase;
 use super::spill_changes::SpillOutcome;
 use super::spill_walk::{PassState, SpillOrder};
 use crate::calc::Ast;
@@ -16,15 +14,12 @@ use crate::types::{
     AbsCellKey, CellKey, EvalResult, FormulaEntry, FormulaError, FormulaResult, Value, KIND_ERROR,
 };
 
-/// What an array formula gave.
 enum SpillResult {
-    /// One value that owns no spill cell, as in Excel: a reference that
-    /// resolved to one cell, or an expression that gives no array after all.
+    /// Owns no spill cell: a reference to one cell, or no array after all.
     One(EvalResult),
     Array(EvalMatrix),
 }
 
-/// The value `result` stands for when no array is left of it.
 fn one_value(result: Value) -> FormulaResult<SpillResult> {
     match result {
         Value::Error(error) => Err(error),
@@ -34,26 +29,40 @@ fn one_value(result: Value) -> FormulaResult<SpillResult> {
     }
 }
 
+/// `#NUM!` guards against a spill that never settles. It runs again only when
+/// an earlier one changed what it read, so no order needs more runs.
+fn refusal(spill: SpillNode, order: &mut SpillOrder) -> Option<FormulaError> {
+    if let Some(Phase::Refused(error)) = order.phases.get(spill.id) {
+        return Some(error);
+    }
+    let runs = order.run_counts.entry(spill.id).or_insert(0);
+    *runs += 1;
+    if *runs <= order.phases.len() + 1 {
+        return None;
+    }
+    debug_assert!(false, "a spill keeps changing what it reads");
+    Some(FormulaError::Num)
+}
+
 impl CellStore {
-    /// Runs `spill`, installs what it gives, and lets the formulas its cells
-    /// reach follow. Returns whether that shows if the spill is in a loop: a
-    /// loop can run through a cell that did not change.
+    /// Returns whether the run shows if the spill is in a loop; a loop can run
+    /// through a cell that did not change.
     pub(super) fn run_spill(
         &mut self,
         spill: SpillNode,
         pass: &mut PassState<'_>,
         order: &mut SpillOrder,
     ) -> bool {
-        order.ran.insert(spill.id);
         let undelivered = order.take_open_loop(spill.id);
-        let refusal = self.refusal(spill, order);
+        let refusal = refusal(spill, order);
+        let phase = refusal.map_or(Phase::Settled, |_| Phase::Finished);
+        order.phases.set(spill.id, phase);
         let mut outcome = self.refresh_spill(spill, refusal, pass, order);
         self.publish_spill(spill, &outcome, pass, order);
         outcome.cells.extend(undelivered);
         self.follow_spill(spill, outcome, pass, order)
     }
 
-    /// Calculates `spill` and installs its result, or `refusal` in its place.
     pub(super) fn refresh_spill(
         &mut self,
         spill: SpillNode,
@@ -65,8 +74,8 @@ impl CellStore {
         let local = anchor.local();
         let value_before = self.settled_slot(spill, pass.results);
         pass.results.unsettle(id);
-        // Calculated while the spill still holds its cells: a formula that
-        // iterates over them starts from their values.
+        // Before the cells are released: a formula that iterates over its own
+        // cells starts from their values.
         let result = self
             .formula_slots
             .get(id)
@@ -89,14 +98,12 @@ impl CellStore {
             self.finish_iterating_spill(spill, pass);
             changed
         } else {
-            // The formula gave an array before an edit; now it gives a value.
+            // An edit replaced the formula that gave an array.
             let data = &mut self.sheets[anchor.sheet];
             data.spill.forget(local, &mut data.cells);
             self.evaluate_one(id, pass.affected, pass.results);
             Vec::new()
         };
-        // The spill and any formula it pulled are written before the next
-        // formula runs.
         self.flush_pulled(pass.results);
 
         let vacated_range = order.vacated.range();
@@ -114,8 +121,7 @@ impl CellStore {
         }
     }
 
-    /// Whether, in an iterating pass, a cell of the spill at `anchor` moved by
-    /// more than the maximum change. `cells` are those that changed.
+    /// `cells` are those that changed.
     fn has_moved(
         &self,
         anchor: AbsCellKey,
@@ -140,8 +146,7 @@ impl CellStore {
             })
     }
 
-    /// The value the anchor of `spill` shows, when a formula of this pass can
-    /// have read it already.
+    /// `None` when no formula of this pass can have read it.
     fn settled_slot(&self, spill: SpillNode, results: &FormulaResults) -> Option<(u8, u64)> {
         if !results.is_settled(spill.id) {
             return None;
@@ -149,7 +154,6 @@ impl CellStore {
         self.shown_slot(spill.anchor)
     }
 
-    /// The value a cell shows for its formula or the spill that covers it.
     pub(super) fn shown_slot(&self, cell: AbsCellKey) -> Option<(u8, u64)> {
         let cells = &self.sheets.get(cell.sheet.index())?.cells;
         let (row, column) = cell.position();
@@ -159,31 +163,10 @@ impl CellStore {
             .flatten()
     }
 
-    /// Whether the spill at `anchor` waits for cells that are not loaded, so
-    /// neither its size nor its values are final.
     pub(super) fn waits_for_data(&self, anchor: AbsCellKey) -> bool {
         let loading = u64::try_from(FormulaError::Loading.slot()).ok();
         self.shown_slot(anchor)
             .is_some_and(|(kind, payload)| kind == KIND_ERROR && Some(payload) == loading)
-    }
-
-    /// The error that stands in place of the result of `spill`: a circular
-    /// reference, or `#NUM!` when it ran more often than there are spills.
-    /// Each spill runs again only when an earlier one changed what it read, so
-    /// no order of the spills needs more runs.
-    fn refusal(&self, spill: SpillNode, order: &mut SpillOrder) -> Option<FormulaError> {
-        if let Some(&error) = order.refused.get(&spill.id) {
-            return Some(error);
-        }
-        let runs_allowed = order.ran.count() + order.finished.count() + 1;
-        let runs = order.run_counts.entry(spill.id).or_insert(0);
-        *runs += 1;
-        if *runs <= runs_allowed {
-            return None;
-        }
-        debug_assert!(false, "a spill keeps changing what it reads");
-        order.refuse(spill.id, FormulaError::Num);
-        Some(FormulaError::Num)
     }
 
     fn evaluate_spill(
@@ -194,8 +177,6 @@ impl CellStore {
     ) -> FormulaResult<SpillResult> {
         let SpillNode { id, anchor, .. } = spill;
         let sheet = anchor.sheet;
-        // The entry is read in place: a run changes values and spills, never
-        // formulas.
         let entry = self.formula_slots.get(id).ok_or(FormulaError::Ref)?;
         let ast = entry.ast.as_ref().ok_or(FormulaError::Value)?;
         let mut eval_pass = EvalPass {
@@ -215,8 +196,7 @@ impl CellStore {
         result
     }
 
-    /// Settles a loop that `spill` closed through a runtime reference, in an
-    /// iterating pass. The loop starts from the value just installed.
+    /// Settles a loop that `spill` closed through OFFSET or INDIRECT.
     fn finish_iterating_spill(&self, spill: SpillNode, pass: &mut PassState<'_>) {
         if self.iteration.is_none() {
             return;
@@ -230,7 +210,6 @@ impl CellStore {
         }
     }
 
-    /// The array `ast` evaluates to, charged to `spill_work`.
     fn evaluate_array(
         &self,
         ast: &Ast,
@@ -245,8 +224,7 @@ impl CellStore {
         let bound = bound?;
         *spill_work =
             dynamic_recompute_within_limit(*spill_work, bound).ok_or(FormulaError::Num)?;
-        // After its references resolve, an expression such as a LET over one
-        // cell can leave no array.
+        // A LET over one cell can leave no array once its references resolve.
         let matrix = match self.eval_dynamic_array(ast, sheet, pass, 0) {
             Some(matrix) => matrix?,
             None if has_spill_refs => return one_value(self.eval_ast(ast, sheet, pass, 0)),
@@ -267,8 +245,7 @@ impl CellStore {
         Ok(SpillResult::Array(matrix))
     }
 
-    /// Shows `result` at `anchor` and in the cells it spills into, and
-    /// returns the cells besides the anchor whose value changed.
+    /// Returns the cells besides the anchor whose value changed.
     fn install_spill_result(
         &mut self,
         anchor: AbsCellKey,
@@ -319,8 +296,8 @@ impl CellStore {
         }
     }
 
-    /// Checks that `range` can be installed and reserves its cells. The
-    /// range stays registered otherwise, so a change inside it retries it.
+    /// The range stays registered when it is refused, so a change inside it
+    /// runs the formula again.
     fn reserve_spill(&mut self, sheet: SheetHandle, range: SpillRange) -> FormulaResult<()> {
         let data = &mut self.sheets[sheet];
         data.spill.admit(range, &mut data.cells, &data.formulas)?;
@@ -341,9 +318,8 @@ impl CellStore {
         Ok(())
     }
 
-    /// Keeps the cells a spill held when `error` says that its new result
-    /// waits for unloaded cells: they show the same error instead of a value
-    /// that is out of date, and nothing takes their place.
+    /// While the new result waits for unloaded cells, the old cells show that
+    /// instead of a value that is out of date.
     fn hold_waiting_cells(
         &mut self,
         sheet: SheetHandle,

@@ -1,6 +1,6 @@
-//! What a pass that orders spills remembers of each formula it ran: the
-//! ranges OFFSET and INDIRECT resolved to, which no dependency index lists,
-//! and the host function calls, so that a second run repeats none of them.
+//! What a pass that orders spills remembers of each run: the ranges OFFSET and
+//! INDIRECT resolved to, which no index lists, and the host calls, so that a
+//! second run repeats none.
 
 use rustc_hash::FxHashMap;
 
@@ -14,24 +14,22 @@ use super::custom::CustomArgument;
 #[cfg(feature = "host-functions")]
 use crate::types::Value;
 
-/// Ranges kept apart per formula. Past it they merge into one bounding range
-/// per sheet: a LAMBDA can resolve a reference for each of a million elements.
+/// More merge into one bounding range per sheet: a LAMBDA can resolve a
+/// reference for each of a million elements.
 const EXACT_RANGES: usize = 4096;
 
-/// Cells per block side of [`RunRecords::blocks`]: about a screen of rows,
-/// and few enough columns that neighbouring tables fall in different blocks.
+/// About a screen of rows, and few enough columns that neighbouring tables fall
+/// in different blocks.
 const BLOCK_ROWS: u32 = 64;
 const BLOCK_COLUMNS: u32 = 8;
 
-/// A range over more blocks than this is found by a scan instead.
+/// A range over more blocks is found by a scan instead.
 const INDEXED_BLOCKS: u32 = 64;
 
-/// The ranges one formula read at runtime.
 #[derive(Default)]
 struct RuntimeReads {
     ranges: Vec<CellRange>,
-    /// The ranges are bounding ranges, which can cover cells the formula
-    /// never read.
+    /// Bounding ranges can cover cells the formula never read.
     is_merged: bool,
 }
 
@@ -55,18 +53,15 @@ impl RuntimeReads {
     }
 }
 
-/// How sure it is that a formula read a cell at runtime.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RuntimeRead {
     Exact,
-    /// Only a bounding range covers the cell.
     Possible,
 }
 
 type Block = (SheetHandle, u32, u32);
 
-/// The blocks `range` meets, or `None` for a range over more than
-/// [`INDEXED_BLOCKS`].
+/// `None` for a range over more than [`INDEXED_BLOCKS`].
 fn blocks_of(range: CellRange) -> Option<impl Iterator<Item = Block>> {
     let rows = range.row_start.div_euclid(BLOCK_ROWS)..=range.row_end.div_euclid(BLOCK_ROWS);
     let columns =
@@ -82,7 +77,6 @@ fn blocks_of(range: CellRange) -> Option<impl Iterator<Item = Block>> {
     })
 }
 
-/// One host function call: its name, its arguments and what the host returned.
 #[cfg(feature = "host-functions")]
 struct HostCall {
     name: String,
@@ -90,32 +84,28 @@ struct HostCall {
     result: Value,
 }
 
-/// A formula that runs now.
 struct Run {
     formula: FormulaId,
     reads: RuntimeReads,
-    /// Host calls this run has made or reused.
     #[cfg(feature = "host-functions")]
     host_calls: usize,
 }
 
 #[derive(Default)]
 pub(crate) struct RunRecords {
-    /// The formulas on the evaluation path, the innermost last.
+    /// The evaluation path, innermost last.
     running: Vec<Run>,
     reads: FxHashMap<FormulaId, RuntimeReads>,
-    /// The formulas whose runtime reads meet each block. An entry can be left
-    /// from an earlier run, so a lookup checks the formula's ranges.
+    /// Entries of earlier runs stay, so a lookup checks the formula's ranges.
     blocks: FxHashMap<Block, Vec<FormulaId>>,
-    /// The formulas with a runtime range over too many blocks to list.
+    /// Formulas with a runtime range over too many blocks.
     wide_readers: Vec<FormulaId>,
     #[cfg(feature = "host-functions")]
     host_calls: FxHashMap<FormulaId, Vec<HostCall>>,
 }
 
 impl RunRecords {
-    /// Whether a run of `entry` can have something to remember: a runtime
-    /// reference, or a call that may be the host's.
+    /// A name can call the host.
     pub(super) const fn keeps(entry: &FormulaEntry) -> bool {
         entry.has_spill_refs() || entry.uses_names()
     }
@@ -129,8 +119,6 @@ impl RunRecords {
         });
     }
 
-    /// Ends the innermost run and keeps its reads in place of those of the
-    /// formula's run before.
     pub(super) fn end(&mut self) {
         let Some(Run { formula, reads, .. }) = self.running.pop() else {
             debug_assert!(false, "a run ends only after it began");
@@ -152,14 +140,12 @@ impl RunRecords {
         self.reads.insert(formula, reads);
     }
 
-    /// Records that the running formula reads `range`.
     pub(super) fn read(&mut self, range: CellRange) {
         if let Some(run) = self.running.last_mut() {
             run.reads.add(range);
         }
     }
 
-    /// The ranges the last run of `formula` read at runtime.
     pub(super) fn reads_of(&self, formula: FormulaId) -> &[CellRange] {
         self.reads
             .get(&formula)
@@ -167,8 +153,7 @@ impl RunRecords {
             .unwrap_or_default()
     }
 
-    /// Passes each formula whose last run read a cell of `cells` at runtime
-    /// to `visit`. A formula can come more than once.
+    /// A formula can come more than once.
     pub(super) fn for_each_reader(
         &self,
         cells: CellRange,
@@ -201,8 +186,7 @@ impl RunRecords {
         self.wide_readers.iter().for_each(visit_if_read);
     }
 
-    /// The host's result for the running formula's next call, when its last
-    /// run made the same call in the same place.
+    /// The result of the same call at the same place in the formula's last run.
     #[cfg(feature = "host-functions")]
     pub(super) fn repeated_host_call(
         &mut self,
@@ -224,8 +208,7 @@ impl RunRecords {
         })
     }
 
-    /// Keeps a call the running formula made. The calls its last run made from
-    /// here on are dropped: they followed another call.
+    /// Drops the calls the last run made from here on: they followed another call.
     #[cfg(feature = "host-functions")]
     pub(super) fn keep_host_call(
         &mut self,
@@ -247,8 +230,6 @@ impl RunRecords {
     }
 }
 
-/// Adds `formula` unless it was the last one added, as it is when its ranges
-/// share a block.
 fn add_reader(readers: &mut Vec<FormulaId>, formula: FormulaId) {
     if readers.last() != Some(&formula) {
         readers.push(formula);

@@ -1,13 +1,10 @@
-//! The order of formulas that spill and formulas that read spilled cells: each
-//! case gives the same values on a load and after edits, on a dense and on a
-//! paged sheet.
+//! Every case gives the same values on a load and after edits.
 
 use super::*;
 
 const COLUMNS: usize = 10;
 const ROWS: usize = 24;
 
-/// `"B12"` as (row, column).
 fn position(name: &str) -> (usize, usize) {
     let column = usize::from(name.as_bytes()[0] - b'A');
     let row: usize = name[1..].parse().expect("row number");
@@ -44,7 +41,7 @@ fn paged_sheet(store: &mut CellStore) -> u32 {
     sheet
 }
 
-/// The cells from `first` down, up to the first blank one.
+/// Up to the first blank cell.
 fn column_from(store: &CellStore, sheet: u32, first: &str) -> String {
     let (row, column) = position(first);
     (row..ROWS)
@@ -57,9 +54,7 @@ fn column_from(store: &CellStore, sheet: u32, first: &str) -> String {
 struct Case {
     name: &'static str,
     inputs: &'static [(&'static str, &'static str)],
-    /// Each edit is one commit.
     edits: &'static [(&'static str, &'static str)],
-    /// Columns after the last edit, each from its named cell down.
     expected: &'static [(&'static str, &'static str)],
 }
 
@@ -215,7 +210,7 @@ fn spills_and_their_readers_settle_on_a_paged_sheet() {
     check(paged_sheet);
 }
 
-/// Enters each formula in a commit of its own, or all in one.
+/// A commit for each formula, or one for all.
 fn enter_loop(inputs: &[(&str, &str)], iterates: bool, stepwise: bool) -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = dense_sheet(&mut store);
@@ -230,8 +225,7 @@ fn enter_loop(inputs: &[(&str, &str)], iterates: bool, stepwise: bool) -> (CellS
     (store, sheet)
 }
 
-/// Loops through a spill as Excel 16.0 shows them, without iterative
-/// calculation and with it (100 iterations, 0.001).
+/// Expected values are Excel's, with 100 iterations and a limit of 0.001.
 #[test]
 fn a_loop_through_a_spill_shows_what_excel_shows() {
     let cases: &[(&[(&str, &str)], [&str; 2])] = &[
@@ -279,8 +273,7 @@ fn a_loop_through_a_spill_shows_what_excel_shows() {
     }
 }
 
-/// Loops of nothing but spills. With iterative calculation they grow by the
-/// same step 100 times, as in Excel when the formulas are entered one by one.
+/// Expected values are Excel's for formulas entered one by one.
 #[test]
 fn a_loop_of_spills_shows_what_excel_shows() {
     let two: &[(&str, &str)] = &[("A1", "=SEQUENCE(2)+C2"), ("C1", "=SEQUENCE(2)+A2")];
@@ -314,8 +307,6 @@ fn a_loop_through_a_spill_is_listed_until_an_edit_breaks_it() {
     assert!(store.circular_references().is_empty());
 }
 
-/// Excel leaves contested cells to the spill that holds them, in whichever
-/// order the two were entered, until it gives them up.
 #[test]
 fn a_spill_keeps_the_cells_it_holds() {
     let wide = ("A2", "=SEQUENCE(1,E1)");
@@ -335,7 +326,6 @@ fn a_spill_keeps_the_cells_it_holds() {
         store.recompute_all_sheets();
         assert_eq!(shows(&store, other), "#SPILL!");
 
-        // The wide spill shrinks to one cell and grows back.
         enter(&mut store, sheet, &[("E1", "1")]);
         assert_eq!(column_from(&store, sheet, "B1"), "1 2 3");
         enter(&mut store, sheet, &[("E1", "3")]);

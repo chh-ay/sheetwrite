@@ -13,6 +13,7 @@ use super::*;
 use crate::convert::usize_from_u32;
 
 mod pending_spills;
+mod phases;
 mod spill_changes;
 mod spill_loops;
 mod spill_run;
@@ -92,8 +93,8 @@ impl CellStore {
         self.formula_results = Some(memo);
     }
 
-    /// The spills of `affected`: formulas that give an array, and those that
-    /// gave one before an edit and still hold its cells.
+    /// Formulas that give an array, and those that gave one before an edit and
+    /// still hold its cells.
     #[inline(always)]
     fn affected_spills(&self, affected: &FormulaWork) -> Vec<SpillNode> {
         let has_spills = self.graph.index().is_some_and(DepIndex::has_dynamic_arrays)
@@ -107,9 +108,6 @@ impl CellStore {
             .collect()
     }
 
-    /// Runs a pass that recalculates spills: first those of `order` with what
-    /// they read, then every other formula. Returns the sheets whose dirty
-    /// cells the pass used or added.
     #[inline(never)]
     fn run_spills(
         &mut self,
@@ -120,7 +118,6 @@ impl CellStore {
         results.runs = Some(Box::default());
         self.refuse_seeded_spills(results, &mut order);
         self.flush_seeded(results);
-        // Only an iterating pass leaves circular results to settle here.
         if let Some(limits) = self
             .iteration
             .as_deref()
@@ -139,9 +136,8 @@ impl CellStore {
         order.changed_sheets.into_iter().collect()
     }
 
-    /// Seeds the depth errors of the `walked` formulas of a pass over
-    /// `affected`: with `additional`, only of those without a result. Returns
-    /// whether a cycle was found.
+    /// With `additional`, seeds only formulas without a result. Returns whether a
+    /// cycle was found.
     #[inline(always)]
     fn seed_depth_errors(
         &self,

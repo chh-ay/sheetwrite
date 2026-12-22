@@ -450,8 +450,7 @@ impl SheetFormulas {
         FormulaAddresses::new(&self.columns).map(|(key, _)| key)
     }
 
-    /// The first formula of `range` that `wanted` accepts, column by column,
-    /// from the cell `from` on.
+    /// Column by column, from the cell `from` on.
     pub(crate) fn find_in(
         &self,
         range: CellRange,
@@ -1105,8 +1104,6 @@ pub(crate) struct FormulaGraph {
     /// Counts invalidations, so each value names one built index.
     epoch: u64,
     index: Option<DepIndex>,
-    /// Whether an edit changed what some formula reads since the last pass
-    /// asked.
     reads_changed: bool,
 }
 

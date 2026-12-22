@@ -8,7 +8,6 @@ use crate::eval::run_records::{RunRecords, RuntimeRead};
 use crate::eval::{cells_bounds, range_union};
 use crate::types::CellKey;
 
-/// The workbook state a reader walk looks at.
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct WalkInputs<'a> {
     pub(in crate::eval) sheets: &'a [SheetData],
@@ -40,41 +39,32 @@ pub(in crate::eval) fn collect_affected_formulas(
     })
 }
 
-/// What the last pass left of circular references.
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct KnownLoops<'a> {
-    /// The formulas that show a circular reference.
     pub(in crate::eval) circular: &'a FormulaBits,
-    /// The ordinary formulas that end a loop through a spill.
+    /// Ordinary formulas that end a loop through a spill.
     pub(in crate::eval) ends: &'a FormulaBits,
-    /// Whether an edit since then changed what some formula reads.
     pub(in crate::eval) reads_changed: bool,
 }
 
-/// The formulas that a settled spill's changed cells reach.
 #[derive(Default)]
 pub(in crate::eval) struct SpillReaders {
-    /// Each reads a changed cell, directly or through other formulas.
+    /// Read a changed cell, directly or through other formulas.
     pub(in crate::eval) changed: Vec<FormulaId>,
-    /// Each reads a cell of a spill in `changed`, or a formula that does: it
-    /// changes only if that spill's cells do.
+    /// Change only if a spill in `changed` changes its cells.
     pub(in crate::eval) waiting: Vec<FormulaId>,
-    /// Whether the walk came back to the spill itself.
     pub(in crate::eval) closes_loop: bool,
 }
 
-/// What [`collect_spill_readers`] follows, and where it stops.
 pub(in crate::eval) struct SpillChange<'a> {
     pub(in crate::eval) spill: FormulaId,
     pub(in crate::eval) anchor: AbsCellKey,
     pub(in crate::eval) cells: &'a [CellKey],
-    /// Runtime reads and host calls of the formulas that ran.
     pub(in crate::eval) runs: &'a RunRecords,
 }
 
-/// The formulas that the changed cells of `change` reach. The walk stops at
-/// formulas for which `still_runs` holds: they run after the spill in any
-/// case, and so do the formulas behind them.
+/// The formulas that the changed cells of `change` reach, not past those for
+/// which `stops` holds.
 pub(in crate::eval) fn collect_spill_readers(
     inputs: WalkInputs<'_>,
     change: &SpillChange<'_>,
@@ -103,8 +93,8 @@ pub(in crate::eval) fn collect_spill_readers(
     readers.readers
 }
 
-/// The formulas that read a cell one of `spills` covers now, directly or
-/// through other formulas and spills. `spills` come first.
+/// `spills` and the formulas that read a cell one of them covers now,
+/// directly or through other formulas and spills.
 pub(in crate::eval) fn collect_covered_readers(
     inputs: WalkInputs<'_>,
     spills: impl IntoIterator<Item = FormulaId>,
@@ -168,18 +158,15 @@ struct ReaderWalk<'a> {
     sheets: &'a [SheetData],
     slots: &'a FormulaStore,
     index: &'a DepIndex,
-    /// The runtime reads of the formulas that ran, in a pass that keeps them.
     runs: Option<&'a RunRecords>,
     reached: FormulaWork,
-    /// Formulas that a changed cell reaches only through a bounding range.
+    /// Reached only through a bounding range.
     possible: Vec<FormulaId>,
     range_matches: Vec<usize>,
     row_matches: Vec<usize>,
-    /// Range groups whose readers are already reached.
     fired: &'a mut GroupMarks,
 }
 
-/// [`SpillReaders`] with the runtime readers that need a walk of their own.
 struct SpillReaderWalk {
     readers: SpillReaders,
     possible: Vec<FormulaId>,
@@ -210,13 +197,10 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// Reaches every formula that reads a reached one, directly or through
-    /// other formulas; the reached ids are the worklist.
     fn follow_readers(&mut self) {
         self.follow_readers_until(&|_| false);
     }
 
-    /// [`Self::follow_readers`], not past the formulas `stops` holds for.
     fn follow_readers_until(&mut self, stops: &impl Fn(FormulaId) -> bool) {
         let mut cursor = 0;
         while let Some(id) = self.reached.id_at(cursor) {
@@ -230,10 +214,8 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// Reaches the readers of the cells that the reached spills cover, and
-    /// what reads those in turn. `first` is the first reached formula whose
-    /// covered cells count, `first_unread` the first whose own readers are not
-    /// reached yet.
+    /// `first` is the first reached formula whose covered cells count,
+    /// `first_unread` the first whose own readers are not reached yet.
     fn follow_covered_cells(
         &mut self,
         first: usize,
@@ -263,8 +245,7 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// Reaches the readers of the changed cells and of the anchor, which
-    /// stands for the whole spill in `A1#`.
+    /// The anchor stands for the whole spill in `A1#`.
     fn read_changed_cells(&mut self, change: &SpillChange<'_>) {
         let &SpillChange { anchor, cells, .. } = change;
         self.readers(anchor);
@@ -283,8 +264,8 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// Forgets the spill among the readers of its own cells when it reads only
-    /// their positions, as `=ROWS(A1:A9)*SEQUENCE(3)` in A1 does.
+    /// `=ROWS(A1:A9)*SEQUENCE(3)` in A1 reads only the positions of its own
+    /// cells, so it is no loop.
     fn drop_position_read(&mut self, change: &SpillChange<'_>) {
         let &SpillChange {
             spill,
@@ -310,8 +291,6 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// Follows the readers reached so far, then the cells of the spills among
-    /// them. `spill` is where the walk began.
     fn finish_spill_readers(
         mut self,
         spill: FormulaId,
@@ -341,8 +320,6 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// Reaches the spills whose range, installed or wanted, holds a dirty
-    /// cell of `sheet`.
     fn seed_spills_over_dirty_cells(&mut self, sheet: SheetHandle) {
         let Some(data) = self.sheets.get(sheet.index()) else {
             return;
@@ -364,9 +341,8 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// Seeds the formulas whose loop this pass can break without a changed
-    /// cell that they read. A circular spill registers no range, so an edit
-    /// inside the one it wants does not reach it either.
+    /// Seeds the formulas whose loop an edit can break without changing a cell
+    /// that they read.
     fn seed_loops(&mut self, loops: KnownLoops<'_>) {
         if loops.reads_changed {
             self.reached.extend(loops.ends.ids());
@@ -379,8 +355,6 @@ impl<'a> ReaderWalk<'a> {
         self.reached.extend(spills);
     }
 
-    /// Reaches the readers of every cell of `range`, by the sources and range
-    /// groups that meet it rather than cell by cell.
     fn readers_in(&mut self, range: CellRange) {
         let index = self.index;
         for column in range.col_start..=range.col_end {
@@ -394,8 +368,6 @@ impl<'a> ReaderWalk<'a> {
         self.select_runtime_readers(range);
     }
 
-    /// Reaches the formulas whose last run read a cell of `cells` through
-    /// OFFSET or INDIRECT.
     fn select_runtime_readers(&mut self, cells: CellRange) {
         let Some(runs) = self.runs else {
             return;

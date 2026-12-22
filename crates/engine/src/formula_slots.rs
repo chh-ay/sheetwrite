@@ -886,8 +886,7 @@ pub(crate) struct FormulaResults {
     pub(crate) visiting: FormulaBits,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
-    /// What the pass remembers of the formulas it ran, in a pass that orders
-    /// spills and can run a formula again.
+    /// Only in a pass that orders spills, where a formula can run again.
     pub(crate) runs: Option<Box<crate::eval::RunRecords>>,
     /// Pass state most passes never use. Boxed and created on first use, so
     /// the workspace the store keeps between passes grows by one pointer, and
@@ -949,8 +948,7 @@ struct RangeSums {
     last: Option<RangeSum>,
 }
 
-/// The group of an entry a pass no longer uses. Entries are found through
-/// their group, and no index holds this many.
+/// Entries are found through their group, and no index holds this many.
 pub(crate) const FORGOTTEN_GROUP: u32 = u32::MAX;
 
 #[derive(Clone, Copy)]
@@ -1242,8 +1240,6 @@ impl FormulaResults {
         self.scratch = None;
     }
 
-    /// Forgets what the pass read of each shared range group that `meets`
-    /// accepts, after a spill changed cells in it.
     pub(crate) fn forget_shared_ranges(&mut self, meets: impl Fn(usize) -> bool) {
         let is_kept = |group: u32| !meets(crate::convert::usize_from_u32(group));
         self.range_sums.last = None;

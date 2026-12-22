@@ -1,11 +1,9 @@
-//! Circular references through the cells of a spill, as Excel 16.0 shows
-//! them. Without iterative calculation the spills of a loop keep their values
-//! and one ordinary formula of it shows 0. With it, the whole loop iterates.
-//!
-//! A loop is decided once nothing else is pending, so on the final sizes, and
-//! before every loop that it leads to.
+//! Circular references through the cells of a spill. Without iterative
+//! calculation the spills keep their values and one ordinary formula shows 0;
+//! with it, the whole loop iterates.
 
 use super::pending_spills::SpillNode;
+use super::phases::Phase;
 use super::spill_changes::OpenLoop;
 use super::spill_walk::{PassState, SpillOrder};
 use crate::cells::encode_num;
@@ -15,8 +13,6 @@ use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellKey, Value, KIND_NUMBER};
 
 impl SpillOrder {
-    /// Takes the open loop whose spill comes first in row order, or else a
-    /// spill that a formula stopped waiting for.
     fn take_undecided(&mut self) -> Option<OpenLoop> {
         let first = self
             .open_loops
@@ -38,17 +34,16 @@ impl SpillOrder {
 }
 
 impl CellStore {
-    /// Decides one spill that may be in a loop, once nothing is pending.
-    /// When its cells do not lead back to it, the readers left aside when it
-    /// settled run again. Returns `false` when no such spill is left.
+    /// Called once nothing is pending, so it sees the final sizes. Returns `false`
+    /// when no spill is left that may be in a loop.
     pub(super) fn decide_loop(&mut self, pass: &mut PassState<'_>, order: &mut SpillOrder) -> bool {
         let Some(open) = order.take_undecided() else {
             return false;
         };
-        if order.finished.contains(open.spill.id) {
+        if order.phases.is_finished(open.spill.id) {
             return true;
         }
-        // Its size and values are not known yet, so neither is the loop.
+        // Its size is not known yet, so neither is the loop.
         if self.waits_for_data(open.spill.anchor) {
             self.run_open_readers(&open, false, pass, order);
             return true;
@@ -75,8 +70,6 @@ impl CellStore {
         true
     }
 
-    /// Runs the readers of the cells that `open` has not delivered; the spill
-    /// itself too when `runs_itself` and they lead back to it.
     fn run_open_readers(
         &mut self,
         open: &OpenLoop,
@@ -97,8 +90,7 @@ impl CellStore {
         self.run_again(readers, pass, order);
     }
 
-    /// The loops through `member`, on the cells its spill holds now; empty
-    /// when it is in none.
+    /// Empty when `member` is in no loop.
     fn loop_of(
         &self,
         member: LoopMember,
@@ -108,13 +100,10 @@ impl CellStore {
         let Some(runs) = pass.results.runs.as_deref() else {
             return Vec::new();
         };
-        self.loop_through(member, runs, |id| {
-            order.still_runs(id, pass) || order.finished.contains(id)
-        })
+        self.loop_through(member, runs, |id| order.ignores_changes(id, pass))
     }
 
-    /// [`Self::loop_of`] without a pass: `stops` holds for the formulas that
-    /// end a loop.
+    /// `stops` holds for the formulas that end a loop.
     pub(in crate::eval) fn loop_through(
         &self,
         member: LoopMember,
@@ -130,7 +119,7 @@ impl CellStore {
         loop_members(inputs, runs, member, &readers.changed)
     }
 
-    /// The cells besides `anchor` that its spill fills.
+    /// Without the anchor.
     fn held_cells(&self, anchor: AbsCellKey) -> Vec<CellKey> {
         self.sheets[anchor.sheet]
             .spill
@@ -141,7 +130,7 @@ impl CellStore {
             .collect()
     }
 
-    /// Another undecided loop that leads to the loop of `members`.
+    /// An undecided loop that leads to the loop of `members`.
     fn loop_before(
         &self,
         members: &[LoopMember],
@@ -153,7 +142,7 @@ impl CellStore {
         undecided
             .chain(order.dropped.iter().copied())
             .filter(|spill| {
-                !order.finished.contains(spill.id)
+                !order.phases.is_finished(spill.id)
                     && !self.waits_for_data(spill.anchor)
                     && members.iter().all(|member| member.id != spill.id)
             })
@@ -164,7 +153,7 @@ impl CellStore {
                 };
                 let held = self.held_cells(other.cell);
                 let readers = self.readers_of(other.id, other.cell, &held, runs, |id| {
-                    order.still_runs(id, pass) || order.finished.contains(id)
+                    order.ignores_changes(id, pass)
                 });
                 let leads_here = members.iter().any(|member| {
                     readers.changed.contains(&member.id) || readers.waiting.contains(&member.id)
@@ -178,9 +167,9 @@ impl CellStore {
             })
     }
 
-    /// Ends a loop where Excel does: its last ordinary formula shows 0, and
-    /// the others calculate from that 0. In a loop of nothing but spills the
-    /// first one keeps what it gives before the others spill.
+    /// As Excel does: the last ordinary formula shows 0 and the others calculate
+    /// from that. Among spills alone, the first keeps what it gives before the
+    /// others spill.
     fn end_loop(
         &mut self,
         members: &[LoopMember],
@@ -194,7 +183,7 @@ impl CellStore {
         let Some(&end) = last_ordinary.or(members.first()) else {
             return;
         };
-        order.finished.insert(end.id);
+        order.phases.set(end.id, Phase::Finished);
         pass.affected.insert(end.id);
         self.loop_ends.insert(end.id);
         self.circular_revision = self.circular_revision.wrapping_add(1);
@@ -211,8 +200,7 @@ impl CellStore {
         }
     }
 
-    /// Runs `end` once without the cells the other `members` spill into. They
-    /// and their readers then run on its result.
+    /// Runs `end` once without the cells of the other `members`, then them.
     fn end_loop_of_spills(
         &mut self,
         end: SpillNode,
@@ -247,9 +235,7 @@ impl CellStore {
         self.run_again(readers, pass, order);
     }
 
-    /// Calculates the members in turn, each from the latest values of the
-    /// others, until none moves by more than the maximum change or the
-    /// iterations are spent. Then the formulas behind the loop follow.
+    /// Gauss-Seidel sweeps in row-major order, as Excel iterates.
     fn iterate_loop(
         &mut self,
         mut members: Vec<LoopMember>,
@@ -299,7 +285,6 @@ impl CellStore {
         self.leave_loop(&members, changed, pass, order);
     }
 
-    /// Lets the formulas that read an iterated loop, and are not in it, run.
     fn leave_loop(
         &mut self,
         members: &[LoopMember],
@@ -334,13 +319,12 @@ impl CellStore {
                 return;
             };
             let readers = self.readers_of(member.id, member.cell, &cells, runs, |id| {
-                inside.contains(id) || order.still_runs(id, pass) || order.finished.contains(id)
+                inside.contains(id) || order.ignores_changes(id, pass)
             });
             self.run_again(readers, pass, order);
         }
     }
 
-    /// The circular references that run through a spill, for the host.
     pub(in crate::eval) fn loops_through_spills(&self) -> Vec<Vec<LoopMember>> {
         let runs = RunRecords::default();
         let mut loops: Vec<Vec<LoopMember>> = Vec::new();
@@ -354,8 +338,7 @@ impl CellStore {
         loops
     }
 
-    /// Forgets which formulas ended a loop, of those that `affected`
-    /// recalculates and those an edit removed. Returns whether there were any.
+    /// Returns whether an edit or this pass removed any.
     #[cold]
     #[inline(never)]
     pub(super) fn forget_loop_ends(&mut self, affected: &FormulaWork) -> bool {

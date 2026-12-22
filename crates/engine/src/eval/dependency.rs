@@ -134,7 +134,6 @@ impl ExactBand {
         self.readers.get(start..end).unwrap_or_default()
     }
 
-    /// The readers of the source rows from `row_start` to `row_end`.
     fn readers_between(&self, row_start: u32, row_end: u32) -> &[FormulaId] {
         let readers_before = |source: usize| {
             source
@@ -401,8 +400,7 @@ impl DepIndex {
         .map_or(&[], |source| band.readers_at(source))
     }
 
-    /// The reader lists of the exact sources in `column` of `range`, one for
-    /// each row band that `range` meets.
+    /// One reader list for each row band that `range` meets.
     fn exact_readers_in(
         &self,
         range: CellRange,
@@ -423,8 +421,6 @@ impl DepIndex {
             .map(move |band| band.readers_between(range.row_start, range.row_end))
     }
 
-    /// The groups whose range shares a cell with `range`, found on the row
-    /// intervals.
     fn groups_meeting(&self, range: CellRange) -> impl Iterator<Item = usize> + '_ {
         let intervals = self
             .range_sheets
@@ -1352,8 +1348,7 @@ pub(super) fn seed_additional_depth_errors(
 pub(super) struct DepthWalkInputs<'a> {
     pub(super) sheets: &'a [SheetData],
     pub(super) slots: &'a FormulaStore,
-    /// The formulas to walk: all of `affected`, or those that joined the pass
-    /// after its first walk.
+    /// All of `affected`, or only the formulas that joined the pass later.
     pub(super) walked: &'a FormulaWork,
     pub(super) affected: &'a FormulaWork,
     pub(super) index: &'a DepIndex,

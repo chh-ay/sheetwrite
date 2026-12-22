@@ -1,14 +1,11 @@
-//! What follows when a spill settles: its changed cells reach their readers,
-//! and those that ran without them run again.
+//! What follows when a spill settles.
 //!
-//! The pass ends. A spill runs again only when another spill changed a cell
-//! it read, directly or not. Spills that keep changing each other form a loop
-//! through their cells; the walk from the last one to settle comes back to
-//! it, and it does not run again until [`CellStore::decide_loop`] looks at the
-//! loop. Each loop decided ends at a formula that runs no more in the pass,
-//! or iterates as often as the workbook allows.
+//! The pass ends: a spill runs again only when another one changed a cell it
+//! read, and spills that keep changing each other form a loop, which waits for
+//! [`CellStore::decide_loop`]. Each decision ends one loop for the pass.
 
 use super::pending_spills::SpillNode;
+use super::phases::Phase;
 use super::spill_walk::{PassState, SpillOrder};
 use crate::eval::{
     cells_bounds, collect_spill_readers, ranges_intersect, RunRecords, SpillChange, SpillReaders,
@@ -19,31 +16,25 @@ use crate::spill::SpillRange;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
-/// What a run changed on the sheet.
 pub(super) struct SpillOutcome {
-    /// The range it held before, when it holds another one now or none.
+    /// The range it held before, unless it still does.
     pub(super) released: Option<SpillRange>,
     pub(super) resized: bool,
-    /// Whether the anchor shows another value than a formula of this pass
-    /// can have read.
+    /// Compared with what a formula of this pass can have read.
     pub(super) value_changed: bool,
-    /// Whether a cell moved by more than iterative calculation allows; always
-    /// `false` while that is off and the size holds.
+    /// By more than iterative calculation allows.
     pub(super) moved: bool,
-    /// The cells besides the anchor whose value changed.
+    /// Changed cells, the anchor aside.
     pub(super) cells: Vec<CellKey>,
 }
 
-/// A spill whose changed cells lead back to it.
 pub(super) struct OpenLoop {
     pub(super) spill: SpillNode,
-    /// The changed cells that its readers have not seen.
+    /// Not yet seen by the readers.
     pub(super) cells: Vec<CellKey>,
 }
 
 impl SpillOrder {
-    /// The changed cells of `spill` that its readers have not seen, because
-    /// they lead back to it. A new run of the spill delivers them.
     pub(super) fn take_open_loop(&mut self, spill: FormulaId) -> Vec<CellKey> {
         self.open_loops
             .iter()
@@ -54,8 +45,6 @@ impl SpillOrder {
 }
 
 impl CellStore {
-    /// Records what a run of `spill` changed on its sheet, and offers the
-    /// spills that can fill their cells now.
     pub(super) fn publish_spill(
         &mut self,
         spill: SpillNode,
@@ -77,8 +66,7 @@ impl CellStore {
         }
     }
 
-    /// Lets the readers of the cells that a run of `spill` changed follow.
-    /// Returns whether they are the readers of every cell it holds.
+    /// Returns whether every cell the spill holds reached its readers.
     pub(super) fn follow_spill(
         &mut self,
         spill: SpillNode,
@@ -102,7 +90,7 @@ impl CellStore {
             return has_seen_all;
         }
         let readers = self.spill_readers(spill.id, spill.anchor, &cells, pass, order);
-        if readers.closes_loop && !order.finished.contains(spill.id) {
+        if readers.closes_loop && !order.phases.is_finished(spill.id) {
             order.open_loops.push(OpenLoop { spill, cells });
             return true;
         }
@@ -115,7 +103,6 @@ impl CellStore {
         has_seen_all
     }
 
-    /// Spills blocked by the cells of `released` can fill theirs now.
     fn offer_blocked_spills(
         &self,
         anchor: AbsCellKey,
@@ -131,19 +118,15 @@ impl CellStore {
             let Some(id) = self.formula_id(other_anchor) else {
                 continue;
             };
-            if order.finished.contains(id) {
+            if order.phases.is_finished(id) {
                 continue;
             }
             pass.affected.insert(id);
-            order.ran.remove(id);
-            if let Some(blocked_spill) = self.spill_node(id) {
-                order.offer(blocked_spill);
-            }
+            order.make_due(id, self.spill_node(id));
         }
     }
 
-    /// The formulas that `cells` of the formula at `anchor` reach and that do
-    /// not run after it in any case.
+    /// The formulas behind `anchor` and `cells` that a change makes a difference to.
     pub(super) fn spill_readers(
         &self,
         id: FormulaId,
@@ -156,7 +139,7 @@ impl CellStore {
             return SpillReaders::default();
         };
         self.readers_of(id, anchor, cells, runs, |id| {
-            order.still_runs(id, pass) || order.finished.contains(id)
+            order.ignores_changes(id, pass)
         })
     }
 
@@ -180,8 +163,6 @@ impl CellStore {
         collect_spill_readers(inputs, &change, stops)
     }
 
-    /// Drops the sums and lookups the pass kept of ranges that hold a changed
-    /// cell.
     pub(super) fn forget_changed_ranges(
         &self,
         sheet: SheetHandle,
@@ -198,7 +179,6 @@ impl CellStore {
         });
     }
 
-    /// Puts formulas that a spill's cells reach back into the order.
     pub(super) fn run_again(
         &mut self,
         readers: SpillReaders,
@@ -217,21 +197,10 @@ impl CellStore {
                 joined.insert(id);
             }
             pass.results.unsettle(id);
-            if let Some(spill) = self.spill_node(id) {
-                order.ran.remove(id);
-                order.offer(spill);
-            }
+            order.make_due(id, self.spill_node(id));
         }
         for id in waiting {
-            match self.spill_node(id) {
-                Some(spill) => {
-                    if !order.pending.contains(id) {
-                        order.ran.insert(id);
-                    }
-                    order.offer(spill);
-                }
-                None => order.wait_for_change(id),
-            }
+            order.may_change(id, self.spill_node(id));
         }
         order.restart_reads();
         if !joined.is_empty() {
@@ -239,8 +208,8 @@ impl CellStore {
         }
     }
 
-    /// Gives the circular references among formulas that `joined` the pass
-    /// their result: the depth walk that began the pass did not see them.
+    /// The depth walk that began the pass did not see the formulas that `joined`
+    /// it, nor the circular references among them.
     fn seed_joined_formulas(
         &mut self,
         joined: &FormulaWork,
@@ -256,8 +225,6 @@ impl CellStore {
         self.flush_seeded(pass.results);
     }
 
-    /// Keeps the errors the depth walk found for spilling formulas: they
-    /// stand in place of an array.
     pub(super) fn refuse_seeded_spills(&self, results: &FormulaResults, order: &mut SpillOrder) {
         // Iteration can still settle the circular formulas they read.
         if self.iteration.is_some() {
@@ -269,7 +236,7 @@ impl CellStore {
                 .is_some_and(FormulaEntry::produces_array)
         });
         for &(id, error) in spills {
-            order.refuse(id, error);
+            order.phases.set(id, Phase::Refused(error));
         }
     }
 }

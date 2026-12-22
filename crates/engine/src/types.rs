@@ -84,7 +84,6 @@ impl AbsCellKey {
         (self.row, self.column)
     }
 
-    /// The row and column as storage indices.
     pub(crate) const fn position(self) -> (usize, usize) {
         (usize_from_u32(self.row), usize_from_u32(self.column))
     }

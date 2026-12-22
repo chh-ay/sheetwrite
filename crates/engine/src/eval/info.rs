@@ -513,8 +513,6 @@ fn reference_reads_own_value(argument: &Ast, own: CellRange) -> bool {
     }
 }
 
-/// Whether the cell or range from `start` to `end` on `sheet` holds one of
-/// the `own` cells.
 fn covers(own: CellRange, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)) -> bool {
     sheet == own.sheet
         && spans_overlap(

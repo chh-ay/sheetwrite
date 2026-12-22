@@ -294,7 +294,6 @@ impl LookupStates {
         &mut self.states[slot].1
     }
 
-    /// Drops the states of the groups `is_kept` refuses.
     pub(crate) fn forget(&mut self, is_kept: &impl Fn(u32) -> bool) {
         for (key, state) in &mut self.states {
             if *key != FORGOTTEN_GROUP && !is_kept(key.div_euclid(LIST_PARTS as u32)) {

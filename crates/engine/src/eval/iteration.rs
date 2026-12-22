@@ -59,7 +59,6 @@ impl IterationLimits {
         self.max_change
     }
 
-    /// [`Self::moved`] for two stored values.
     pub(super) fn slot_moved(self, previous: (u8, u64), next: (u8, u64)) -> bool {
         if previous.0 == KIND_NUMBER && next.0 == KIND_NUMBER {
             let value = |slot: (u8, u64)| Value::Number(f64::from_bits(slot.1));
@@ -169,7 +168,6 @@ fn take_joined_members(members: &mut Vec<AbsCellKey>) -> bool {
     })
 }
 
-/// Appends one loop to the runs [`CellStore::circular_loops`] returns.
 fn push_loop(runs: &mut Vec<u32>, mut cells: Vec<AbsCellKey>) {
     sort_cells_row_major(&mut cells);
     runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));

@@ -203,8 +203,8 @@ pub struct CellStore {
     /// that does not recalculate one still reads it as circular, so a
     /// formula entered later that reads a loop shows 0 too, as in Excel.
     pub(crate) circular: FormulaBits,
-    /// The ordinary formulas that show 0 because they end a circular reference
-    /// through a spill's cells. Their 0 is a value like any other.
+    /// Ordinary formulas that show 0, a value like any other, because they end a
+    /// circular reference through a spill's cells.
     pub(crate) loop_ends: FormulaBits,
     /// Counts the changes of `circular` and `loop_ends`, so the host reads the loops again
     /// only after one.

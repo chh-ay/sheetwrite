@@ -608,9 +608,6 @@ impl CellStore {
         cell_value(result)
     }
 
-    /// Runs `evaluate` as the formula `entry` at `cell`: references are placed
-    /// there, random draws come from its stream, and a pass that can run it
-    /// again records what it reads at runtime and asks the host.
     #[inline(always)]
     fn run_recorded<R>(
         &self,
