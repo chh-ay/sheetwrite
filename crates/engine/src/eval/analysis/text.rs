@@ -2,8 +2,6 @@ use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;
 
-use regex_lite::{Captures, Regex};
-
 use super::super::regex_patterns::build_regex;
 
 use super::super::calc_reason::CalcReason;
@@ -16,6 +14,7 @@ use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::convert::{excel_integer, f64_from_i64};
+use crate::regular_expression::{Detail, Match, Program, Search};
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
@@ -597,7 +596,7 @@ fn compile_regex(
     arguments: &[Ast],
     pattern: &str,
     insensitive: bool,
-) -> Result<Rc<Regex>, FormulaError> {
+) -> Result<Rc<Program>, FormulaError> {
     if let Some(Ast::RegexPattern(shared)) = arguments.get(1) {
         return shared.program(insensitive);
     }
@@ -609,6 +608,30 @@ fn compile_regex(
     let regex = build_regex(pattern, insensitive)?;
     results.share_regex(pattern, insensitive, Rc::clone(&regex));
     Ok(regex)
+}
+
+/// Lets `read` search `text`. The steps are limited: some for each byte, and
+/// those the formula has left for all its patterns.
+fn with_search<'t, T>(
+    context: &mut Context<'_, '_>,
+    program: &Program,
+    text: &'t str,
+    detail: Detail,
+    read: impl FnOnce(&mut Search<'_, 't>) -> Result<T, FormulaError>,
+) -> Result<T, FormulaError> {
+    const STEPS_PER_BYTE: usize = 16;
+    const STEPS_PER_TEXT_BYTE: usize = 4;
+
+    let sheet = context.sheet;
+    let extra = context.pass.results.extra_regex_steps().of(sheet);
+    let steps_max = *extra + STEPS_PER_BYTE * (text.len() + 1);
+    let mut search = Search::new(program, text, detail, steps_max);
+    let result = read(&mut search);
+
+    *extra = search.steps_left().min(*extra);
+    let steps = steps_max - search.steps_left();
+    super::super::preview_limits::text(steps / STEPS_PER_TEXT_BYTE)?;
+    result
 }
 
 fn append_text(output: &mut String, text: &str) -> Result<(), FormulaError> {
@@ -626,7 +649,7 @@ fn append_text(output: &mut String, text: &str) -> Result<(), FormulaError> {
 fn append_replacement(
     output: &mut String,
     mut replacement: &str,
-    captures: &Captures<'_>,
+    found: &Match<'_, '_>,
 ) -> Result<(), FormulaError> {
     while let Some(position) = replacement.find('$') {
         append_text(output, &replacement[..position])?;
@@ -645,8 +668,8 @@ fn append_replacement(
         let index = replacement[..reference_length]
             .parse::<usize>()
             .map_err(|_| FormulaError::Value)?;
-        if let Some(capture) = captures.get(index) {
-            append_text(output, capture.as_str())?;
+        if let Some(group) = found.group(index) {
+            append_text(output, group)?;
         }
         replacement = &replacement[reference_length..];
     }
@@ -682,29 +705,51 @@ fn regex_scalar(
             2
         },
     )?;
-    let regex = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
+    let program = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
     if function == Function::REGEXTEST {
-        return Ok(Value::Bool(regex.is_match(&text)));
+        return with_search(context, &program, &text, Detail::Existence, |search| {
+            Ok(Value::Bool(search.has_match()?))
+        });
     }
+
     let replacement = context.text(arguments, 2, "")?;
     let occurrence = context.integer(arguments, 3, 0)?;
     let selected = if occurrence < 0 {
-        (regex.find_iter(&text).count() as i64).checked_add(occurrence)
+        let count = with_search(context, &program, &text, Detail::Place, |search| {
+            let mut count = 0;
+            while search.next_match()?.is_some() {
+                count += 1;
+            }
+
+            Ok(count)
+        })?;
+        occurrence.saturating_add(count)
     } else {
-        occurrence.checked_sub(1)
+        occurrence - 1
     };
-    let mut output = String::new();
-    let mut offset = 0;
-    for (index, captures) in regex.captures_iter(&text).enumerate() {
-        if occurrence != 0 && selected != Some(index as i64) {
-            continue;
+
+    let output = with_search(context, &program, &text, Detail::Groups, |search| {
+        let mut output = String::new();
+        let mut copied = 0;
+        let mut index = 0;
+        while let Some(found) = search.next_match()? {
+            if occurrence == 0 || index == selected {
+                let place = found.place(0).ok_or(FormulaError::Value)?;
+                append_text(&mut output, &text[copied..place.start])?;
+                append_replacement(&mut output, &replacement, &found)?;
+                copied = place.end;
+            }
+
+            if occurrence != 0 && index >= selected {
+                break;
+            }
+
+            index += 1;
         }
-        let matched = captures.get(0).ok_or(FormulaError::Value)?;
-        append_text(&mut output, &text[offset..matched.start()])?;
-        append_replacement(&mut output, &replacement, &captures)?;
-        offset = matched.end();
-    }
-    append_text(&mut output, &text[offset..])?;
+
+        append_text(&mut output, &text[copied..])?;
+        Ok(output)
+    })?;
     text_value(output)
 }
 
@@ -717,29 +762,36 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
         return Err(FormulaError::Value);
     }
     let insensitive = mode(context, arguments, 3)?;
-    let regex = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
-    let mut values = Vec::new();
-    if return_mode == 1.0 {
-        for matched in regex.find_iter(&text) {
+    let program = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
+    let detail = if return_mode == 2.0 {
+        Detail::Groups
+    } else {
+        Detail::Place
+    };
+
+    let values = with_search(context, &program, &text, detail, |search| {
+        let mut values = Vec::new();
+        while let Some(found) = search.next_match()? {
+            if return_mode == 2.0 {
+                for group in 1..=program.group_count() {
+                    values.push(Value::text(found.group(group).unwrap_or_default()));
+                }
+
+                break;
+            }
+
             if values.len() >= SPILL_MAX_CELLS {
                 return Err(FormulaError::Num);
             }
-            values.push(Value::text(matched.as_str()));
-        }
-    } else {
-        let captures = regex.captures(&text).ok_or(FormulaError::Na)?;
-        if return_mode == 0.0 {
-            values.push(Value::text(
-                captures.get(0).ok_or(FormulaError::Na)?.as_str(),
-            ));
-        } else {
-            for index in 1..captures.len() {
-                values.push(Value::text(
-                    captures.get(index).map_or("", |matched| matched.as_str()),
-                ));
+
+            values.push(Value::text(found.group(0).unwrap_or_default()));
+            if return_mode == 0.0 {
+                break;
             }
         }
-    }
+
+        Ok(values)
+    })?;
     if values.is_empty() {
         return Err(FormulaError::Na);
     }

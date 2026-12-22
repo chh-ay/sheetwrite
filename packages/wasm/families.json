@@ -5,6 +5,7 @@
       "eval::analysis::distributions::",
       "eval::analysis::compatibility::",
       "eval::analysis::discrete::",
+      "eval::analysis::probability::",
       "eval::analysis::hypothesis::",
       "eval::analysis::regression::"
     ],
@@ -54,7 +55,8 @@
       "eval::analysis::text::",
       "eval::analysis::bytes::",
       "eval::analysis::web::",
-      "eval::analysis::phonetic::"
+      "eval::analysis::phonetic::",
+      "regular_expression::"
     ],
     "entries": [
       "query::find::formats::find_(text|formats|formats_drop)_family$",

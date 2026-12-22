@@ -11,15 +11,13 @@
 use std::cell::OnceCell;
 use std::rc::{Rc, Weak};
 
-use regex_lite::{Regex, RegexBuilder};
-
 use crate::calc::{Ast, Func};
 use crate::memory::MemoryOwnerStats;
-use crate::types::{FormulaError, FormulaResult};
+use crate::regular_expression::{compile, Program, TooManySteps};
+use crate::sheet_handle::SheetHandle;
+use crate::types::{CellKey, FormulaError, FormulaResult};
 
-/// The largest compiled program a pattern may build: 2 MiB, below the
-/// `regex-lite` default of 10 MiB.
-const MAX_REGEX_BYTES: usize = 2 * 1024 * 1024;
+use super::place::current_formula_origin;
 
 /// The index sweeps dead entries once it holds this many, and after that
 /// whenever it doubles, so sweeping costs O(1) per installed pattern.
@@ -32,9 +30,9 @@ const PATTERN_ARGUMENT: usize = 1;
 pub(crate) struct SharedPattern {
     /// Shared with the store's index entry, so the text is stored once.
     text: Rc<str>,
-    case_sensitive: OnceCell<FormulaResult<Rc<Regex>>>,
+    case_sensitive: OnceCell<FormulaResult<Rc<Program>>>,
     /// The case-insensitive program, compiled on first use.
-    case_insensitive: OnceCell<FormulaResult<Rc<Regex>>>,
+    case_insensitive: OnceCell<FormulaResult<Rc<Program>>>,
 }
 
 impl SharedPattern {
@@ -52,7 +50,7 @@ impl SharedPattern {
     }
 
     /// The program for this pattern in one case mode, compiled on first use.
-    pub(crate) fn program(&self, insensitive: bool) -> Result<Rc<Regex>, FormulaError> {
+    pub(crate) fn program(&self, insensitive: bool) -> Result<Rc<Program>, FormulaError> {
         let program = if insensitive {
             &self.case_insensitive
         } else {
@@ -151,7 +149,7 @@ impl PatternIndex {
     }
 
     /// Counts the index and each pattern text once. Compiled programs are not
-    /// counted: `regex-lite` does not report their size.
+    /// counted.
     pub(crate) fn add_memory_stats(&self, out: &mut MemoryOwnerStats) {
         let bytes = size_of::<Self>();
         out.add_payload(bytes, bytes);
@@ -182,7 +180,7 @@ pub(crate) const fn is_regex_function(id: u16) -> bool {
     matches!(id, REGEXTEST_ID | REGEXREPLACE_ID | REGEXEXTRACT_ID)
 }
 
-/// `regex-lite` folds case for ASCII only, so a case-insensitive pattern with
+/// Patterns fold case for ASCII only, so a case-insensitive pattern with
 /// a non-ASCII cased character or a code point escape could give a wrong match.
 fn needs_unicode_case(pattern: &str, insensitive: bool) -> bool {
     let folds = insensitive
@@ -202,18 +200,46 @@ fn needs_unicode_case(pattern: &str, insensitive: bool) -> bool {
             .any(|escape| pattern.contains(escape)))
 }
 
-/// Compiles `pattern`, or fails with `#VALUE!` for a pattern `regex-lite`
-/// cannot run as Excel would.
-#[expect(clippy::map_err_ignore, reason = "rejected patterns are #VALUE!")]
-pub(super) fn build_regex(pattern: &str, insensitive: bool) -> Result<Rc<Regex>, FormulaError> {
+/// Compiles `pattern`, or fails with `#VALUE!` for one that can't run as Excel
+/// would.
+pub(super) fn build_regex(pattern: &str, insensitive: bool) -> FormulaResult<Rc<Program>> {
     if needs_unicode_case(pattern, insensitive) {
         return Err(FormulaError::Value);
     }
 
-    RegexBuilder::new(pattern)
-        .case_insensitive(insensitive)
-        .size_limit(MAX_REGEX_BYTES)
-        .build()
+    compile(pattern, insensitive)
         .map(Rc::new)
-        .map_err(|_| FormulaError::Value)
+        .or(Err(FormulaError::Value))
+}
+
+/// Excel gives up on a pattern that takes too long with the same error.
+impl From<TooManySteps> for FormulaError {
+    fn from(_: TooManySteps) -> Self {
+        Self::Value
+    }
+}
+
+/// What all patterns of one formula may take beyond the steps each call gets
+/// for its text: 0.1 to 0.2 seconds. Excel still answers `(a?){200}a{200}` on
+/// 32,000 characters, which takes 29 million.
+const EXTRA_STEPS_MAX: usize = 30_000_000;
+
+/// The extra steps the formula being calculated has left. Counted for each
+/// call alone, a slow pattern over a column would take that long per cell.
+#[derive(Default)]
+pub(crate) struct ExtraSteps {
+    formula: Option<(SheetHandle, CellKey)>,
+    left: usize,
+}
+
+impl ExtraSteps {
+    pub(crate) fn of(&mut self, sheet: SheetHandle) -> &mut usize {
+        let formula = current_formula_origin().map(|cell| (sheet, cell));
+        if formula.is_none() || formula != self.formula {
+            self.formula = formula;
+            self.left = EXTRA_STEPS_MAX;
+        }
+
+        &mut self.left
+    }
 }

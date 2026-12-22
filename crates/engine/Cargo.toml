@@ -14,9 +14,6 @@ name = "sheetwrite_wasm"
 sheetwrite-base = { path = "../base" }
 # The JavaScript exports: `#[wasm_bindgen]` on `CellStore` and the `store/` modules.
 wasm-bindgen = "0.2"
-# REGEXTEST, REGEXEXTRACT and REGEXREPLACE (`eval/regex_patterns.rs`), with
-# the per-pass pattern cache in `formula_slots.rs`.
-regex-lite = { version = "0.1.9", default-features = false, features = ["std", "string"] }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.
 rustc-hash = "2"
 
