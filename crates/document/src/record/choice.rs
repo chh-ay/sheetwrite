@@ -1,3 +1,14 @@
+/// The variants and their words, in the same order.
+pub(crate) trait Choice: Copy + 'static {
+    const ALL: &[Self];
+    const WORDS: &[&str];
+
+    fn from_word(word: &str) -> Option<Self> {
+        let place = Self::WORDS.iter().position(|known| *known == word)?;
+        Self::ALL.get(place).copied()
+    }
+}
+
 /// An enum and the words for it in JSON, from one list.
 macro_rules! choice {
     ($(#[$attribute:meta])* $choice:ident {
@@ -12,14 +23,6 @@ macro_rules! choice {
         }
 
         impl $choice {
-            pub(crate) fn from_word(word: &str) -> Option<Self> {
-                match word {
-                    $first_word => Some(Self::$first),
-                    $($word => Some(Self::$variant),)*
-                    _ => None,
-                }
-            }
-
             pub(crate) const fn word(self) -> &'static str {
                 match self {
                     Self::$first => $first_word,
@@ -28,10 +31,17 @@ macro_rules! choice {
             }
         }
 
+        impl $crate::record::Choice for $choice {
+            const ALL: &[Self] = &[Self::$first $(, Self::$variant)*];
+            const WORDS: &[&str] = &[$first_word $(, $word)*];
+        }
+
         impl $crate::record::Record for $choice {
             fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
-                let word = input.string();
-                input.checked(Self::from_word(&word), || Self::$first)
+                use $crate::record::Choice;
+
+                let place = input.place_in(Self::WORDS);
+                Self::ALL.get(place).copied().unwrap_or(Self::$first)
             }
 
             fn write(&self, out: &mut String) {

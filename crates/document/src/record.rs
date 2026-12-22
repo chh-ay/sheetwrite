@@ -11,6 +11,7 @@ mod positions;
 mod shapes;
 
 pub(crate) use choice::choice;
+pub(crate) use choice::Choice;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
@@ -158,6 +159,14 @@ impl<'a> Input<'a, '_> {
         self.or_refuse(read)
     }
 
+    /// The place of the word that is read here; 0 after a fault.
+    #[inline(never)]
+    pub(crate) fn place_in(&mut self, words: &[&str]) -> usize {
+        let word = self.string();
+        let place = words.iter().position(|known| *known == word);
+        self.checked(place, || 0)
+    }
+
     /// A list of more than `count_max` entries is refused.
     pub(crate) fn list<T: Record>(&mut self, count_max: usize) -> Vec<T> {
         let mut entries = Vec::new();
@@ -275,20 +284,27 @@ impl<'a, 'f> Fields<'a, 'f> {
     }
 
     pub(crate) fn field<T: Record>(&self, name: &'static str) -> T {
+        T::read(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
+    }
+
+    /// Apart from [`Self::field`], so that this code exists once and not for
+    /// every type of field.
+    #[inline(never)]
+    fn input_of(&self, name: &'static str, can_be_left_out: bool) -> Input<'a, '_> {
         let path = self.path_of(name);
         let json = self.value(name).unwrap_or_else(|| {
-            if !T::CAN_BE_LEFT_OUT {
+            if !can_be_left_out {
                 keep_first(self.fault, || RecordError::MissingField(path.to_string()));
             }
 
             JsonReader::new(b"null")
         });
 
-        T::read(&mut Input {
+        Input {
             json,
             path,
             fault: self.fault,
-        })
+        }
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {

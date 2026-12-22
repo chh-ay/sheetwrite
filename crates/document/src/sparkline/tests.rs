@@ -107,6 +107,19 @@ fn rows_inserted_inside_a_group_fill_it_down_as_in_excel() {
     }
 }
 
+#[test]
+fn a_fill_that_would_be_too_large_is_refused() {
+    let beside = |row: u32| Sparkline {
+        cell: cell(row, 2),
+        ..sparkline(row, row)
+    };
+    let two_columns = group(vec![sparkline(5, 5), beside(5), sparkline(6, 6), beside(6)]);
+
+    // Two columns: 4 sparklines and 2 × 524,287 more are 2 above the limit.
+    let inserted = LineShift::Insert(rows(6, 5 + 524_287));
+    assert_eq!(after(&two_columns, "group", inserted), "TooManyAreas");
+}
+
 /// Recorded in Excel 16.
 #[test]
 fn sources_follow_their_rows_as_in_excel() {

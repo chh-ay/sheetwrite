@@ -1,3 +1,4 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 
 use crate::cell_reference::CellReference;
@@ -214,11 +215,11 @@ impl FollowsCells for SparklineGroup {
         }
 
         if let Some(inserted) = moved.inserted_lines(scope) {
-            fill(&mut here, inserted);
-        }
+            let Some(mut filled) = filled_in(&here, inserted) else {
+                return AfterMove::Refused(MoveRefusal::TooManyAreas);
+            };
 
-        if here.len() > Sparklines::COUNT_MAX {
-            return AfterMove::Refused(MoveRefusal::TooManyAreas);
+            here.append(&mut filled);
         }
 
         let dates = self.dates.as_ref().map(|dates| dates.after_move(moved));
@@ -247,28 +248,37 @@ impl FollowsCells for SparklineGroup {
 }
 
 /// Lines inserted inside a group get sparklines, filled down or to the right
-/// from the one before them. Lines inserted at its start get none. `sparklines`
-/// are in the order of their cells, which an insertion doesn't change.
-fn fill(sparklines: &mut Vec<Sparkline>, inserted: Lines) {
-    let axis = inserted.axis();
+/// from the one before them. Lines inserted at its start get none. `None` when
+/// the group would have too many. `sparklines` are in the order of their cells,
+/// which an insertion doesn't change.
+fn filled_in(sparklines: &[Sparkline], inserted: Lines) -> Option<Vec<Sparkline>> {
+    let (axis, count) = (inserted.axis(), inserted.count());
     let Some(before) = inserted.first().checked_sub(1) else {
-        return;
+        return Some(Vec::new());
     };
 
-    let mut filled = Vec::new();
-    for Sparkline { cell, source } in sparklines.iter() {
-        let is_before = Area::new(*cell, *cell).lines(axis).first() == before;
-        let is_inside = is_before
-            && moved_by(*cell, axis, inserted.count() + 1).is_some_and(|after| {
-                sparklines
-                    .binary_search_by_key(&after, |sparkline| sparkline.cell)
-                    .is_ok()
-            });
-        if !is_inside {
-            continue;
-        }
+    let has = |cell: CellPos| {
+        sparklines
+            .binary_search_by_key(&cell, |sparkline| sparkline.cell)
+            .is_ok()
+    };
+    let to_fill: Vec<&Sparkline> = sparklines
+        .iter()
+        .filter(|Sparkline { cell, .. }| {
+            let is_before = Area::new(*cell, *cell).lines(axis).first() == before;
+            is_before && moved_by(*cell, axis, count + 1).is_some_and(has)
+        })
+        .collect();
 
-        filled.extend((1..=inserted.count()).filter_map(|distance| {
+    // Counted first: millions of sparklines would take gigabytes.
+    let filled_count = to_fill.len().saturating_mul(usize_from_u32(count));
+    if sparklines.len().saturating_add(filled_count) > Sparklines::COUNT_MAX {
+        return None;
+    }
+
+    let mut filled = Vec::with_capacity(filled_count);
+    for Sparkline { cell, source } in to_fill {
+        filled.extend((1..=count).filter_map(|distance| {
             Some(Sparkline {
                 cell: moved_by(*cell, axis, distance)?,
                 source: source.moved_by(axis, distance),
@@ -276,7 +286,7 @@ fn fill(sparklines: &mut Vec<Sparkline>, inserted: Lines) {
         }));
     }
 
-    sparklines.append(&mut filled);
+    Some(filled)
 }
 
 fn moved_by(cell: CellPos, axis: Axis, distance: u32) -> Option<CellPos> {

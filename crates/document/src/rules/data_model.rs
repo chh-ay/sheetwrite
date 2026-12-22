@@ -75,6 +75,8 @@ fn check_model_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), 
             in_tables.push(named(Some(&hierarchy.table_id), hierarchy.name.as_str()));
         } else if let DocumentObject::StoredTable(table) = object {
             stored_tables.push(named(None, table.name.as_str()));
+        } else {
+            // Relationships and date tables have no name.
         }
     }
 
