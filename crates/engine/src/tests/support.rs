@@ -421,3 +421,15 @@ fn shift(
         },
     )
 }
+
+/// Runs `test` with half the stack of the browser build.
+pub(crate) fn on_a_small_stack(test: fn()) {
+    const STACK_BYTES: usize = 512 * 1024;
+
+    std::thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(test)
+        .expect("create the test thread")
+        .join()
+        .expect("the test must finish on a small stack");
+}
