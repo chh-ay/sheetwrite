@@ -259,7 +259,6 @@ fn a_colon_between_any_references_covers_the_range_around_them() {
 
 /// A LAMBDA call on either side of `:` gives the reference its body gives,
 /// as in Excel.
-#[cfg(feature = "analysis")]
 #[test]
 fn a_colon_takes_the_reference_a_lambda_call_gives() {
     let cases = [
@@ -412,14 +411,11 @@ fn a_three_d_reference_aggregates_the_same_cells_on_every_sheet_of_the_span() {
             .unwrap_or_else(|| number(&store, summary, row, column).to_string());
         assert_eq!(&actual, expected, "{formula}");
     }
-    #[cfg(feature = "analysis")]
-    {
-        store.set_formula(summary, 1, 2, "=INDEX(HSTACK(First:Last!A1:B1),1,5)", 0);
-        store.set_formula(summary, 2, 2, "=ROWS(VSTACK(First:Last!A1:B2))", 0);
-        store.recompute(summary);
-        assert_close(number(&store, summary, 1, 2), 100.0);
-        assert_close(number(&store, summary, 2, 2), 6.0);
-    }
+    store.set_formula(summary, 1, 2, "=INDEX(HSTACK(First:Last!A1:B1),1,5)", 0);
+    store.set_formula(summary, 2, 2, "=ROWS(VSTACK(First:Last!A1:B2))", 0);
+    store.recompute(summary);
+    assert_close(number(&store, summary, 1, 2), 100.0);
+    assert_close(number(&store, summary, 2, 2), 6.0);
 
     store.set_number(middle, 0, 0, 20.0, 0);
     store.recompute(middle);

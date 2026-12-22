@@ -70,7 +70,6 @@ impl<'a> RangeReader<'a> {
     }
 
     /// Prepares a numeric scan whose non-number cells use per-cell evaluation.
-    #[cfg(feature = "analysis")]
     pub(crate) fn numbers(
         store: &'a CellStore,
         range: CellRange,

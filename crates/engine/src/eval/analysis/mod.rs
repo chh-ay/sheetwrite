@@ -1,4 +1,4 @@
-//! Optional function families for the complete analysis engine.
+//! The function families that load on demand.
 
 /// Declares a family's functions once: the `NAMES` the registry looks names
 /// up in, and the `Function` enum the family's evaluators match. List the
