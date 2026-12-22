@@ -110,7 +110,8 @@ impl Linked {
         store: &mut CellStore,
         problems: &mut Vec<LoadProblem>,
     ) -> Result<(), ImportError> {
-        for sheet in &self.workbook.sheets {
+        // A formula that reads a sheet that isn't there is `#REF!`, as it is in Excel.
+        for sheet in self.workbook.sheets.iter().filter(|sheet| !sheet.is_unread) {
             if !attach_sheet(&self.name, sheet, store)? {
                 let name = format!("[{}]{}", self.name, sheet.name);
                 problems.push(LoadProblem::LinkedValues(name));

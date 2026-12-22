@@ -464,6 +464,28 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
 }
 
 #[test]
+fn an_unread_sheet_of_a_linked_workbook_is_no_blank_one() {
+    let link = "<sheetNames><sheetName val=\"List\"/></sheetNames>\
+         <sheetDataSet><sheetData sheetId=\"0\" refreshError=\"1\"/></sheetDataSet>";
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\" t=\"e\"><f>[1]List!B2</f><v>#REF!</v></c></row>"],
+        &Extras {
+            link,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    assert_eq!(shown(&store, sheet, 0, 0), "#REF!");
+    assert_eq!(
+        formula(&store, sheet, 0, 0).as_deref(),
+        Some("='[Budget 2024.xlsx]List'!B2")
+    );
+    assert_eq!(attached.problems, []);
+}
+
+#[test]
 fn formulas_read_what_a_linked_workbook_had_last() {
     let link = "<sheetNames><sheetName val=\"Annual\"/><sheetName val=\"Far\"/></sheetNames>\
          <definedNames><definedName name=\"Total\" refersTo=\"=Annual!$C$10\"/></definedNames>\

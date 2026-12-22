@@ -7,7 +7,7 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::package::relationships::{Relationship, Target};
 use crate::problem::{ProblemKind, Problems};
-use crate::spreadsheet::{check_root, parse_error, read_text, relationship_id};
+use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, relationship_id};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -38,6 +38,8 @@ pub struct LinkedSheet {
     pub name: String,
     /// The cells that formulas refer to, as far as they weren't blank.
     pub cells: Vec<LinkedCell>,
+    /// Excel couldn't read the sheet, so its cells are `#REF!` and not blank.
+    pub is_unread: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,11 +95,16 @@ impl LinkedWorkbook {
                             .map(|name| name.decode().into_owned())
                             .unwrap_or_default(),
                         cells: Vec::new(),
+                        is_unread: false,
                     }),
                     b"sheetData" => {
                         let place = tag.attribute(b"sheetId");
                         let index = place.and_then(|written| parse_index(written.bytes()));
                         current = index.map_or(usize::MAX, usize_from_u32);
+
+                        if let Some(sheet) = sheets.get_mut(current) {
+                            sheet.is_unread = has_flag(tag, b"refreshError");
+                        }
                     }
                     b"cell" => {
                         let place = tag.attribute(b"r");
