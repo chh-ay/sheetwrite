@@ -20,6 +20,7 @@
 //! - a timeline with points off the step grid, and the step FORECAST.ETS.STAT
 //!   shows for quarterly and yearly dates.
 
+mod date_order;
 mod detection;
 mod model;
 mod series;
