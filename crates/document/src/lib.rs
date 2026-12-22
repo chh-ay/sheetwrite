@@ -11,6 +11,7 @@ mod link;
 mod merge;
 mod moved_cells;
 mod note;
+mod number_format_code;
 mod protected_range;
 mod record;
 mod saved_query;
@@ -46,8 +47,8 @@ pub use change::Undo;
 pub use column_id::{ColumnId, ColumnName};
 pub use data_model::{
     CalculatedColumn, DateTable, DaxFormula, ExcelTableId, Hierarchy, HierarchyLevels, Measure,
-    ModelColumn, ModelName, NumberFormatCode, Relationship, StoredColumn, StoredColumnType,
-    StoredColumns, StoredRowCount, StoredTable,
+    ModelColumn, ModelName, Relationship, StoredColumn, StoredColumnType, StoredColumns,
+    StoredRowCount, StoredTable,
 };
 pub use document::Document;
 pub use document::MovePlan;
@@ -64,6 +65,7 @@ pub use moved_cells::AfterMove;
 pub use moved_cells::MovedCells;
 pub use note::Note;
 pub use note::NoteText;
+pub use number_format_code::NumberFormatCode;
 pub use protected_range::ProtectedRange;
 pub use record::from_json;
 pub use record::to_json;

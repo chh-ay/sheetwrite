@@ -1,22 +1,15 @@
 use std::collections::BTreeSet;
 
 use crate::column_id::{is_a_name, ColumnId, ColumnName};
+use crate::number_format_code::NumberFormatCode;
 use crate::record::{checked_list, checked_text, record, words, Input, Record};
-use crate::sheet_object_id::{is_within, SheetObjectId};
+use crate::sheet_object_id::SheetObjectId;
 
 const COLUMN_COUNT_MAX: usize = 16_384;
-const NUMBER_FORMAT_UNITS_MAX: usize = 8_192;
 
 checked_text! {
     /// Which table of the kept Excel part holds the rows.
     ExcelTableId: is_a_name
-}
-
-checked_text! {
-    /// Excel's format code, such as `"$#,##0.00"`.
-    NumberFormatCode: |code: &str| {
-        !code.is_empty() && is_within(code, NUMBER_FORMAT_UNITS_MAX)
-    }
 }
 
 words! {
