@@ -8,7 +8,6 @@ import {
   type MeasuredSample,
   type MemoryDelta,
   type MergeIndexResourceMetrics,
-  type RenderResourceMetrics,
   type ScenarioId,
   type ScenarioIdentity,
   type ScenarioResult,
@@ -146,10 +145,8 @@ export interface RenderBenchAdapter {
   moveSelection(direction: "down" | "right"): void;
   insertRows(at: number, count: number): void;
   removeRows(at: number, count: number): void;
-  resetFormatResources(): void;
   repaint(): void;
   formattedSentinels(): readonly [string, string];
-  formatResources(): RenderResourceMetrics;
   installFormulaDense(): void;
   clearFormulaDense(): void;
   installTextHeavy(rowCount: number): void;
@@ -1059,7 +1056,6 @@ function scenario_actions(
     // later scenarios a document that differs from a freshly loaded one.
     let original_date: string | number | null = null;
     let original_amount: string | number | null = null;
-    adapter.resetFormatResources();
     const prepare = (): void => {
       adapter.setCellValue(0, 1, 45_351);
       adapter.setCellValue(0, 4, 1_234.5);
@@ -1099,21 +1095,6 @@ function scenario_actions(
             '["1,234.50","Feb 29, 2024"]',
             JSON.stringify(adapter.formattedSentinels()),
           );
-          if (adapter.id === "sheetwrite") {
-            const resources = adapter.formatResources();
-            checkpoint(
-              observations,
-              "formatted-paint compiles two format codes",
-              2,
-              resources.compiledFormats,
-            );
-            checkpoint(
-              observations,
-              "formatted-paint fills digit placeholders without an Intl number formatter",
-              0,
-              resources.numberFormatters,
-            );
-          }
         } finally {
           cleanup();
         }
@@ -1604,7 +1585,6 @@ export function runRenderScenario(
       madMs: summary.mad,
       validation,
       memory: memory_delta(before_bytes, after_bytes),
-      resources: adapter.formatResources(),
       mergeResources: adapter.mergeResources(),
       ...(window_transfer === undefined ? {} : { windowTransfer: window_transfer }),
     };

@@ -6,8 +6,8 @@
 
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
-import { isGeneralCode } from "./general-format.js";
-import { formatNumber } from "./number-format.js";
+import { isGeneralCode } from "./number-format-kind.js";
+import { formatNumber } from "./number-texts.js";
 import type {
   DataValidationComparison,
   DataValidationCondition,

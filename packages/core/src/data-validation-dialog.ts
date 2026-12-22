@@ -8,7 +8,7 @@ import { parseDateInput } from "./date-serial.js";
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { dropdown } from "./dropdown.js";
-import { formatNumber } from "./number-format.js";
+import { formatNumber } from "./number-texts.js";
 import type {
   DataValidationComparison,
   DataValidationCondition,

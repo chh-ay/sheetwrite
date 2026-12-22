@@ -314,6 +314,7 @@ interface InitOutput
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
     readonly __wbg_movelosses_free: (a: number, b: number) => void;
+    readonly __wbg_numberformatter_free: (a: number, b: number) => void;
     readonly __wbg_pivotfields_free: (a: number, b: number) => void;
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
@@ -610,6 +611,12 @@ interface InitOutput
       number];
     readonly movelosses_names: (a: number) => [number,
       number];
+    readonly numberformatter_new: () => number;
+    readonly numberformatter_setLocales: (a: number, b: number, c: number) => number;
+    readonly numberformatter_showNumbers: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
+      number];
+    readonly numberformatter_showText: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
     readonly pivotfields_takeDateGroups: (a: number) => [number,
       number];
     readonly pivotfields_takeNames: (a: number) => [number,
@@ -693,6 +700,15 @@ class MoveLosses
     cells: () => Uint32Array;
     free: () => void;
     names: () => string[]
+  }
+
+class NumberFormatter
+  class NumberFormatter {
+    [Symbol.dispose]: () => void;
+    free: () => void;
+    setLocales: (packed: string[]) => boolean;
+    showNumbers: (numbers: Float64Array | number[], indices: Uint32Array | number[], formats: string[], places: Uint8Array | number[]) => Uint8Array;
+    showText: (text: string, code: string) => string
   }
 
 class PivotFields
