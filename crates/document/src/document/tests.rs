@@ -4,13 +4,14 @@ use sheetwrite_base::{
 
 use super::Document;
 use crate::areas::Areas;
-use crate::change::{SheetArea, SheetId};
+use crate::change::SheetArea;
+use crate::ids::SheetId;
+use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
 use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::MovedCells;
 use crate::note::{Note, NoteText};
 use crate::object::change::{ObjectChange, ObjectChanges, ObjectKey};
-use crate::object::id::{ObjectId, ObjectScope};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
 use crate::protected_range::ProtectedRange;

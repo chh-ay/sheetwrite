@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
+use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::id::{ObjectId, ObjectScope};
 use crate::object::{DocumentObject, ObjectType};
 
 /// The objects of a workbook in the order of their ids, so that every peer has

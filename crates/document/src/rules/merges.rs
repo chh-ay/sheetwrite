@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use sheetwrite_base::Area;
 
+use crate::ids::ObjectScope;
 use crate::merge::Merge;
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::id::ObjectScope;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
 use crate::objects::Objects;
