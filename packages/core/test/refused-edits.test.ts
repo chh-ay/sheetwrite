@@ -43,11 +43,11 @@ function store_near_limit(limit: number): SheetwriteStore {
 }
 
 function state(store: SheetwriteStore) {
-  return store.getWorkbook().sheets.map(({ id, rowCount, columns, merges }) => ({
+  return store.getWorkbook().sheets.map(({ id, rowCount: row_count, columns, merges }) => ({
     id,
     merges: merges ?? [],
     unsaved: store.getPagedStats(id)?.dirtyCells,
-    cells: Array.from({ length: rowCount }, (_, row) =>
+    cells: Array.from({ length: row_count }, (_, row) =>
       columns.map((_column, col) => {
         const { resolved, style } = store.getCell({ sheet: id, row, col });
         return [resolved, style?.bold === true, store.getCellLoadState({ sheet: id, row, col })];

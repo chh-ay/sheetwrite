@@ -320,7 +320,7 @@ import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.j
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
-import { unsavedCellsIssue } from "./unsaved-cells-plan.js";
+import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -672,6 +672,7 @@ export class StoreDataEngine {
   hostFunctions: HostFunctionHooks | undefined;
 
   readonly loads: CellLoads;
+  readonly unsaved: UnsavedCells;
   private snapshot_authoritative = false;
 
   private readonly range_mutation_stats = {
@@ -736,6 +737,13 @@ export class StoreDataEngine {
         this.boundary_accounting.record("startup", "js-to-wasm", 0, "scalar");
       }
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
+      this.unsaved = new UnsavedCells(
+        this.wasm,
+        this.sheets,
+        options.storage === "paged"
+          ? (options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT)
+          : null,
+      );
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
@@ -1707,36 +1715,6 @@ export class StoreDataEngine {
     } finally {
       this.commit_engine_sources();
     }
-  }
-
-  /** Before a transaction that may have to be rolled back. */
-  keepUnsavedCells(): void {
-    if (this.storage_options.storage === "paged") this.wasm.keepUnsavedCells();
-  }
-
-  forgetUnsavedCells(): void {
-    if (this.storage_options.storage === "paged") this.wasm.forgetUnsavedCells();
-  }
-
-  /**
-   * No limit on unsaved cells stops `restore`. After it, exactly the cells of
-   * `keepUnsavedCells` wait to be saved.
-   */
-  rollBack(restore: () => void): void {
-    if (this.storage_options.storage !== "paged") {
-      restore();
-      return;
-    }
-
-    this.wasm.beginRollback();
-    restore();
-    this.wasm.endRollback();
-  }
-
-  pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
-    if (this.storage_options.storage !== "paged") return null;
-    const limit = this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT;
-    return unsavedCellsIssue(this.wasm, this.sheets, patches, limit);
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -6135,6 +6113,7 @@ export class StoreDataEngine {
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
         this.loads.replaceEngine(replacement);
+        this.unsaved.replaceEngine(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 

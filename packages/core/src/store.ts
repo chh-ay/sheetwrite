@@ -98,7 +98,7 @@ import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
 import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
 import { TransactionPreparation } from "./transaction-preparation.js";
-import { rollbackPrefix } from "./transaction-rollback.js";
+import { rollbackPrefix, takeBackApplied } from "./transaction-rollback.js";
 import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { Dashboard, DashboardItem } from "./types/dashboard.js";
@@ -1180,7 +1180,7 @@ export class SheetwriteStore implements Store {
 
     const effective_tx = policy.tx;
     if (source === "local" || options.localReplay === true) {
-      const dirty_capacity_issue = this.engine.pagedDirtyCapacityIssue(effective_tx.patches);
+      const dirty_capacity_issue = this.engine.unsaved.issue(effective_tx.patches);
       if (dirty_capacity_issue) {
         return { status: "rejected", epoch: this.epoch, issues: [dirty_capacity_issue] };
       }
@@ -1198,7 +1198,7 @@ export class SheetwriteStore implements Store {
       requested_inverses ??
       (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
     const may_roll_back = inverses !== undefined && effective_tx.patches.length > 1;
-    if (may_roll_back) this.engine.keepUnsavedCells();
+    if (may_roll_back) this.engine.unsaved.keep();
 
     let effects: ReturnType<StoreDataEngine["applyPatches"]>;
     try {
@@ -1237,7 +1237,7 @@ export class SheetwriteStore implements Store {
         issues: [index < 0 ? refused : { ...refused, operationIndex: index }],
       };
     }
-    if (may_roll_back) this.engine.forgetUnsavedCells();
+    if (may_roll_back) this.engine.unsaved.forget();
     if (!requested_inverses) inverses?.dispose();
 
     if (effects.appliedPatches.length === 0) {
@@ -1293,22 +1293,11 @@ export class SheetwriteStore implements Store {
   ): void {
     // A refusal of the first operation leaves nothing applied.
     if (!inverses && applied.length === 0) return;
-
     try {
       if (!inverses) throw new Error("A refused transaction has no rollback");
-      this.engine.rollBack(() => {
-        this.rollback_controller().rollBack(inverses, applied, (patches, unread) => {
-          const effects = this.engine.applyPatches(patches, {
-            remoteLoad: remote_load,
-            captureChanges: false,
-            origin: "undo",
-          });
-          if (effects.refused || effects.appliedPatches.length !== patches.length) {
-            throw new Error("Transaction rollback failed");
-          }
-          this.engine.forgetCells(unread);
-        });
-      });
+      this.engine.unsaved.rollBack(() =>
+        takeBackApplied(this.rollback_controller(), this.engine, inverses, applied, remote_load),
+      );
     } catch (error) {
       throw stopEngine(error, this.generation);
     }

@@ -281,11 +281,11 @@ impl PlannedSheet {
             return PlannedRoom::Fits;
         }
 
-        let first = from.first().min(landing.first());
-        let count = from.last().max(landing.last()) - first + 1;
+        let line = from.first().min(landing.first());
+        let count = from.last().max(landing.last()) - line + 1;
         let (first, size) = match shift.axis() {
-            Axis::Row => ((first, 0), (count, self.column_count)),
-            Axis::Column => ((0, first), (self.row_count, count)),
+            Axis::Row => ((line, 0), (count, self.column_count)),
+            Axis::Column => ((0, line), (self.row_count, count)),
         };
         self.write_area(store, first, size, count_max)
     }

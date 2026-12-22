@@ -49,7 +49,7 @@ impl CellStore {
     /// taken back was written, so it counts as unsaved for the moment.
     pub fn begin_rollback(&mut self) {
         self.unsaved_before.is_rolling_back = true;
-        for data in self.sheets.iter_mut() {
+        for data in &mut self.sheets {
             data.cells.set_unsaved_cells_max(usize::MAX);
         }
     }

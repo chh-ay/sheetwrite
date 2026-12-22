@@ -40,16 +40,11 @@ impl PagedStorage {
             self.mark_clean(row, column);
         }
 
-        for &UnsavedCell {
-            row,
-            column,
-            revision,
-        } in before
-        {
-            let (row, column) = (usize_from_u32(row), usize_from_u32(column));
+        for cell in before {
+            let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
             let held = self.read(row, column);
             let source = SourceCell::new(held.kind, held.payload, held.style);
-            let is_unsaved = self.write_dirty(row, column, source, revision);
+            let is_unsaved = self.write_dirty(row, column, source, cell.revision);
             debug_assert!(is_unsaved, "there was room for the cell before the edit");
         }
     }
