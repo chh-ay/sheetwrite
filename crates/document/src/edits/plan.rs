@@ -5,21 +5,23 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Row};
 
 use crate::address::A1Reference;
-use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder};
+use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::change::SheetArea;
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
 use crate::edits::edit::Edit;
+use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{fixed_problem, no_room_problem, protected_problems};
 use crate::edits::result::EditStatus;
 use crate::edits::target::Target;
 use crate::edits::workbook::{area_of_block, CellStep, EditedSheet, EditedWorkbook, NoRoom};
 use crate::problem::{Problem, ProblemCode};
-use crate::protected_range::ProtectedRange;
 
 /// As many as the largest sheet that the engine holds in memory.
 const CELLS_MAX: u64 = 20_000_000;
+
+const FORMULA_BYTES_MAX: usize = 256 * 1024 * 1024;
 
 /// Why the whole list is refused.
 type Refusal = Box<Problem>;
@@ -42,6 +44,7 @@ pub(super) fn plan_edits(
         options,
         edit_index: 0,
         written_cell_count: 0,
+        formula_byte_count: 0,
         is_refused: false,
         plan: EditPlan {
             status: EditStatus::Unchanged,
@@ -67,6 +70,7 @@ struct Planner<'w> {
     options: &'w EditOptions,
     edit_index: u32,
     written_cell_count: u64,
+    formula_byte_count: usize,
     is_refused: bool,
     plan: EditPlan,
 }
@@ -106,11 +110,16 @@ impl Planner<'_> {
         let mut is_all_there = true;
 
         match values {
+            CellInputs::Nothing => {
+                let message = format!("There are no values for {address}.");
+                self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
+                return Ok(());
+            }
             CellInputs::One(value) => {
                 for &area in address.areas() {
                     let target = Target {
                         sheet: &sheet,
-                        area,
+                        area: without_unused_lines(area, sheet.size),
                     };
                     is_all_there &= self.write_one(&target, &value)?;
                 }
@@ -132,17 +141,25 @@ impl Planner<'_> {
         let sheet = self.sheet_of(address)?;
         let step_count = self.plan.steps.len();
         let mut is_all_there = true;
+        let mut pieces = Vec::new();
 
+        // Past the end of the sheet there is nothing to clear.
+        let all = area_of_sheet(sheet.size);
         for area in address.areas() {
-            // Past the end of the sheet there is nothing to clear.
-            let inside = area_of_sheet(sheet.size).and_then(|all| all.intersection(*area));
-            if let Some(area) = inside {
-                let target = Target {
-                    sheet: &sheet,
-                    area,
-                };
-                is_all_there &= self.clear(&target)?;
+            if let Some(inside) = all.and_then(|cells| cells.intersection(*area)) {
+                let open = self.open_cells(&sheet, inside);
+                is_all_there &= open == [inside];
+                pieces.extend(open);
             }
+        }
+
+        self.check_fixed_cells(&sheet, &pieces, true)?;
+        for piece in pieces {
+            let target = Target {
+                sheet: &sheet,
+                area: piece,
+            };
+            is_all_there &= self.clear(&target)?;
         }
 
         self.report_no_change(address, step_count, is_all_there);
@@ -151,26 +168,21 @@ impl Planner<'_> {
 
     /// Returns whether the cells are blank already.
     fn clear(&mut self, target: &Target<'_>) -> Result<bool, Refusal> {
-        let pieces = self.allowed_pieces(target, true)?;
-        let mut is_all_there = pieces == [target.area];
-
-        for piece in pieces {
-            let cleared = target.sheet_area(piece);
-            if let Some(unknown) = self.workbook.cells_not_loaded(&cleared) {
-                let reference = target.reference(unknown);
-                let message = format!("{reference} isn't loaded yet.");
-                return Err(Box::new(
-                    Problem::new(ProblemCode::NotLoaded, message).at(reference),
-                ));
-            }
-
-            if !(self.workbook.is_blank(&cleared) && self.is_untouched(&cleared)) {
-                is_all_there = false;
-                self.keep(CellStep::Clear(cleared), target.reference(piece));
-            }
+        let cleared = target.sheet_area(target.area);
+        if let Some(unknown) = self.workbook.cells_not_loaded(&cleared) {
+            let reference = target.reference(unknown);
+            let message = format!("{reference} isn't loaded yet.");
+            return Err(Box::new(
+                Problem::new(ProblemCode::NotLoaded, message).at(reference),
+            ));
         }
 
-        Ok(is_all_there)
+        let is_there = self.workbook.is_blank(&cleared) && self.is_untouched(&cleared);
+        if !is_there {
+            self.keep(CellStep::Clear(cleared), target.reference(target.area));
+        }
+
+        Ok(is_there)
     }
 
     /// Returns whether the cells hold the value already.
@@ -180,60 +192,85 @@ impl Planner<'_> {
         value: &CellInput<'static>,
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let pieces = self.allowed_pieces(target, false)?;
+        let pieces = self.open_cells(target.sheet, target.area);
         let mut is_all_there = pieces == [target.area];
 
+        self.check_fixed_cells(target.sheet, &pieces, false)?;
         for piece in pieces {
-            let first = target.area.first();
-            let block = block_of(piece, |at| match value {
-                CellInput::Formula(text) => self
-                    .formula(target, text, first, at)
-                    .map(CellInput::Formula),
-                CellInput::Blank
-                | CellInput::Number(_)
-                | CellInput::Bool(_)
-                | CellInput::Text(_)
-                | CellInput::Error(_) => Ok(value.clone()),
-            })?;
+            let block = self.filled(target, piece, value)?;
             is_all_there &= self.keep_write(target, piece, block);
         }
 
         Ok(is_all_there)
     }
 
+    /// The value in every cell. It is stored once, unless a formula says it in
+    /// other words in another cell.
+    fn filled(
+        &mut self,
+        target: &Target<'_>,
+        piece: Area,
+        value: &CellInput<'static>,
+    ) -> Result<CellBlock, Refusal> {
+        let mut block = new_block(piece)?;
+        let shared = value.source(&mut block).map_err(no_memory)?;
+
+        for at in cells_of(piece) {
+            let own_text = match value {
+                CellInput::Formula(text) => {
+                    let moved = self.formula(target, text, target.area.first(), at)?;
+                    (moved != *text).then(|| moved.into_owned())
+                }
+                CellInput::Blank
+                | CellInput::Number(_)
+                | CellInput::Bool(_)
+                | CellInput::Text(_)
+                | CellInput::Error(_) => None,
+            };
+
+            let source = match own_text {
+                None => shared,
+                Some(text) => {
+                    self.count_formula_bytes(target, text.len())?;
+                    let own = CellInput::Formula(Cow::Owned(text));
+                    own.source(&mut block).map_err(no_memory)?
+                }
+            };
+            set(&mut block, piece, at, source)?;
+        }
+
+        Ok(block.finish())
+    }
+
     /// As [`Self::write_one`].
     fn write_block(&mut self, target: &Target<'_>, block: CellBlock) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let pieces = self.allowed_pieces(target, false)?;
-        let mut is_all_there = pieces == [target.area];
+        let pieces = self.open_cells(target.sheet, target.area);
+        self.check_fixed_cells(target.sheet, &pieces, false)?;
 
-        if is_all_there {
-            self.check_formulas(target, &block)?;
+        for piece in &pieces {
+            self.check_formulas(target, *piece, &block)?;
+        }
+        if pieces == [target.area] {
             return Ok(self.keep_write(target, target.area, block));
         }
 
         for piece in pieces {
-            let part = block_of(piece, |at| {
-                let input = cell_of(&block, target.area, at).and_then(CellInput::from_block);
-                match input {
-                    Some(CellInput::Formula(text)) => self
-                        .formula(target, &text, at, at)
-                        .map(|formula| CellInput::Formula(Cow::Owned(formula.into_owned()))),
-                    other => Ok(other.unwrap_or(CellInput::Blank)),
-                }
-            })?;
-            is_all_there &= self.keep_write(target, piece, part);
+            let part = part_of(&block, target.area, piece)?;
+            self.keep_write(target, piece, part);
         }
 
-        Ok(is_all_there)
+        Ok(false)
     }
 
     fn check_size(&mut self, target: &Target<'_>) -> Result<(), Refusal> {
-        let is_inside =
-            area_of_sheet(target.sheet.size).is_some_and(|sheet| sheet.covers(target.area));
-        if !is_inside {
+        let sheet = area_of_sheet(target.sheet.size);
+        if let Some(all) = sheet.filter(|all| !all.covers(target.area)) {
             let reference = target.reference(target.area);
-            let message = format!("{reference} goes past the end of the sheet.");
+            let last_cell = A1Reference::new(None, Area::new(all.last(), all.last()));
+            let message = format!(
+                "{reference} goes past the end of the sheet, whose last cell is {last_cell}."
+            );
             return Err(Box::new(
                 Problem::new(ProblemCode::OutsideSheet, message).at(reference),
             ));
@@ -243,11 +280,22 @@ impl Planner<'_> {
         self.written_cell_count += u64::from(size.rows.get()) * u64::from(size.columns.get());
         if self.written_cell_count > CELLS_MAX {
             let message = format!("The edits write more than {CELLS_MAX} cells.");
-            return Err(Box::new(
-                Problem::new(ProblemCode::TooManyCells, message)
-                    .with_hint("Write fewer cells at once.")
-                    .at(target.reference(target.area)),
-            ));
+            return Err(too_much(message, target));
+        }
+
+        Ok(())
+    }
+
+    /// A long formula in many cells can be more text than fits in memory.
+    fn count_formula_bytes(
+        &mut self,
+        target: &Target<'_>,
+        byte_count: usize,
+    ) -> Result<(), Refusal> {
+        self.formula_byte_count += byte_count;
+        if self.formula_byte_count > FORMULA_BYTES_MAX {
+            let message = format!("The filled formulas are longer than {FORMULA_BYTES_MAX} bytes.");
+            return Err(too_much(message, target));
         }
 
         Ok(())
@@ -272,8 +320,14 @@ impl Planner<'_> {
             })
     }
 
-    fn check_formulas(&self, target: &Target<'_>, block: &CellBlock) -> Result<(), Refusal> {
-        for at in cells_of(target.area) {
+    /// Those of the block in one piece of the target.
+    fn check_formulas(
+        &self,
+        target: &Target<'_>,
+        piece: Area,
+        block: &CellBlock,
+    ) -> Result<(), Refusal> {
+        for at in cells_of(piece) {
             if let Some(BlockCell::Formula(formula)) = cell_of(block, target.area, at) {
                 self.formula(target, formula.text(), at, at)?;
             }
@@ -282,50 +336,41 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// The protected ranges that keep the caller out.
-    fn closed_ranges(&self, sheet: &EditedSheet) -> Vec<&ProtectedRange> {
-        let mut ranges = self.workbook.protected_ranges(&sheet.sheet_id);
-        ranges.retain(|range| !self.options.allows(range));
-        ranges
-    }
-
-    /// The parts of the target that may change. Reports the cells of protected
-    /// ranges, which refuse the list unless the caller wants to skip them.
-    fn allowed_pieces(
-        &mut self,
-        target: &Target<'_>,
-        is_clear: bool,
-    ) -> Result<Vec<Area>, Refusal> {
-        let mut pieces = vec![target.area];
+    /// The parts of the area that the caller may change. Reports the others,
+    /// which refuse the list unless the caller wants to skip them.
+    fn open_cells(&mut self, sheet: &EditedSheet, area: Area) -> Vec<Area> {
+        let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
+        let target = Target { sheet, area };
+        let mut closed = Vec::new();
         let mut problems = Vec::new();
 
-        for range in self.closed_ranges(target.sheet) {
-            let places: Vec<Area> = refused_places(range, target.area).collect();
-            problems.extend(protected_problems(range, target, &places));
-
-            for place in places {
-                pieces = pieces
-                    .into_iter()
-                    .flat_map(|piece| piece.without(place))
-                    .collect();
+        for range in self.workbook.protected_ranges(&sheet.sheet_id) {
+            if self.options.allows(range) {
+                continue;
             }
+
+            let own = range.areas.as_slice().iter();
+            let places: Vec<Area> = own.filter_map(|cells| cells.intersection(area)).collect();
+            problems.extend(protected_problems(range, &target, &places, is_skipping));
+            closed.extend(places);
         }
 
-        if !problems.is_empty() && self.options.on_refused_cell == OnRefusedCell::RejectBatch {
-            self.is_refused = true;
-        }
+        self.is_refused |= !closed.is_empty() && !is_skipping;
         for problem in problems {
             self.report(problem);
         }
 
-        for &piece in &pieces {
-            let area = target.sheet_area(piece);
-            if let Some(cells) = self.workbook.fixed_cells(&area, is_clear) {
-                return Err(Box::new(fixed_problem(cells, target)));
-            }
-        }
+        open_cells(area, &closed)
+    }
 
-        Ok(pieces)
+    fn check_fixed_cells(
+        &self,
+        sheet: &EditedSheet,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Result<(), Refusal> {
+        let fixed = self.workbook.fixed_cells(&sheet.sheet_id, areas, is_clear);
+        fixed.map_or(Ok(()), |cells| Err(Box::new(fixed_problem(cells, sheet))))
     }
 
     /// Slow after many steps, so it is asked last.
@@ -426,9 +471,18 @@ fn area_for_block(address: &A1Reference, size: BlockSize) -> Result<Area, Refusa
     }
 }
 
-fn refused_places(range: &ProtectedRange, area: Area) -> impl Iterator<Item = Area> + '_ {
-    let areas = range.areas.as_slice().iter();
-    areas.filter_map(move |own| own.intersection(area))
+/// Excel's way to write to a whole column or row: `B:B` ends where the sheet
+/// ends. A column that the sheet doesn't have stays an error.
+fn without_unused_lines(area: Area, size: BlockSize) -> Area {
+    let used = [Axis::Row, Axis::Column].into_iter().filter_map(|axis| {
+        let lines = area.lines(axis);
+        let is_whole = lines.count() == axis.length();
+        area_of_sheet(size)
+            .filter(|_| is_whole)
+            .map(|all| all.lines(axis))
+    });
+
+    used.fold(area, Area::with_lines)
 }
 
 fn size_of(area: Area) -> BlockSize {
@@ -475,24 +529,45 @@ fn cell_of(block: &CellBlock, area: Area, at: CellPos) -> Option<BlockCell<'_>> 
     block.content()?.cell(offset_in(area, at))
 }
 
-fn block_of<'t>(
-    area: Area,
-    input_at: impl Fn(CellPos) -> Result<CellInput<'t>, Refusal>,
-) -> Result<CellBlock, Refusal> {
-    let too_large = |_: BlockError| Box::new(no_room_problem(NoRoom::Memory));
-    let mut block = CellBlockBuilder::new(size_of(area), BlockParts::Content).map_err(too_large)?;
+fn new_block(area: Area) -> Result<CellBlockBuilder, Refusal> {
+    CellBlockBuilder::new(size_of(area), BlockParts::Content).map_err(no_memory)
+}
 
-    for at in cells_of(area) {
-        let input = input_at(at)?;
-        if input != CellInput::Blank {
-            let source = input.source(&mut block).map_err(too_large)?;
-            block
-                .set_content(offset_in(area, at), source)
-                .map_err(too_large)?;
+fn set(
+    block: &mut CellBlockBuilder,
+    area: Area,
+    at: CellPos,
+    source: CellSource,
+) -> Result<(), Refusal> {
+    block
+        .set_content(offset_in(area, at), source)
+        .map_err(no_memory)
+}
+
+/// The cells of `piece` from a block that goes to `area`.
+fn part_of(block: &CellBlock, area: Area, piece: Area) -> Result<CellBlock, Refusal> {
+    let mut part = new_block(piece)?;
+    for at in cells_of(piece) {
+        let input = cell_of(block, area, at).and_then(CellInput::from_block);
+        if let Some(cell) = input {
+            let source = cell.source(&mut part).map_err(no_memory)?;
+            set(&mut part, piece, at, source)?;
         }
     }
 
-    Ok(block.finish())
+    Ok(part.finish())
+}
+
+fn no_memory(_: BlockError) -> Refusal {
+    Box::new(no_room_problem(NoRoom::Memory))
+}
+
+fn too_much(message: String, target: &Target<'_>) -> Refusal {
+    Box::new(
+        Problem::new(ProblemCode::TooManyCells, message)
+            .with_hint("Write fewer cells at once.")
+            .at(target.reference(target.area)),
+    )
 }
 
 #[cfg(test)]

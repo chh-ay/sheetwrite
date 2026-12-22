@@ -29,6 +29,19 @@ impl WorkbookFile {
     }
 }
 
+/// Whether the areas together hold every cell of `whole`.
+fn is_covered(whole: Area, areas: &[Area]) -> bool {
+    let mut left = vec![whole];
+    for area in areas {
+        left = left
+            .into_iter()
+            .flat_map(|part| part.without(*area))
+            .collect();
+    }
+
+    left.is_empty()
+}
+
 impl EditedWorkbook for WorkbookFile {
     fn local_revision(&self) -> u32 {
         0
@@ -48,15 +61,22 @@ impl EditedWorkbook for WorkbookFile {
         Vec::new()
     }
 
-    fn fixed_cells(&self, area: &SheetArea, is_clear: bool) -> Option<CalculatedCells> {
-        let filled_areas = &self.sheet_with_id(&area.sheet_id)?.filled_areas;
+    fn fixed_cells(
+        &self,
+        sheet_id: &SheetId,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Option<CalculatedCells> {
+        let filled_areas = &self.sheet_with_id(sheet_id)?.filled_areas;
         let fixed = filled_areas.iter().find(|filled| {
             let may_change = if filled.is_old_array {
-                area.area.covers(filled.area)
+                is_covered(filled.area, areas)
             } else {
-                !is_clear || area.area.contains(filled.area.first())
+                let first = filled.area.first();
+                !is_clear || areas.iter().any(|area| area.contains(first))
             };
-            filled.area.intersects(area.area) && !may_change
+            let is_hit = areas.iter().any(|area| area.intersects(filled.area));
+            is_hit && !may_change
         })?;
 
         Some(CalculatedCells::Spill { area: fixed.area })

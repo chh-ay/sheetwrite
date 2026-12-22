@@ -41,11 +41,20 @@ pub enum RecordError {
         field: String,
         error: AddressError,
     },
+    /// The reason says what the field holds and what it can hold, as the rest of
+    /// a sentence that starts with the field.
+    Explained {
+        field: String,
+        reason: String,
+    },
     TooManyEntries {
         field: String,
         count_max: usize,
     },
-    UnknownField(String),
+    UnknownField {
+        field: String,
+        known: Vec<&'static str>,
+    },
 }
 
 pub trait Record: Sized {
@@ -207,6 +216,13 @@ impl<'a> Input<'a, '_> {
         keep_first(self.fault, || RecordError::InvalidAddress {
             field: self.path.to_string(),
             error,
+        });
+    }
+
+    pub(crate) fn explain(&self, reason: impl FnOnce() -> String) {
+        keep_first(self.fault, || RecordError::Explained {
+            field: self.path.to_string(),
+            reason: reason(),
         });
     }
 
@@ -377,10 +393,7 @@ impl<'a, 'f> Fields<'a, 'f> {
                     RecordError::InvalidField(fields.path_of(name).to_string())
                 }),
                 Some(&name) => fields.values.push((name, input.json.clone())),
-                None => keep_first(input.fault, || {
-                    let shown: String = key.chars().take(UNKNOWN_FIELD_CHARACTERS_MAX).collect();
-                    RecordError::UnknownField(shown)
-                }),
+                None => fields.refuse_unknown(&key, names),
             }
 
             if input.json.skip().is_err() {
@@ -389,6 +402,19 @@ impl<'a, 'f> Fields<'a, 'f> {
         }
 
         fields
+    }
+
+    fn refuse_unknown(&self, key: &str, names: &[&'static str]) {
+        keep_first(self.fault, || {
+            let shown: String = key.chars().take(UNKNOWN_FIELD_CHARACTERS_MAX).collect();
+            let path = self.path.to_string();
+            let separator = if path.is_empty() { "" } else { "." };
+
+            RecordError::UnknownField {
+                field: format!("{path}{separator}{shown}"),
+                known: names.to_vec(),
+            }
+        });
     }
 
     pub(crate) fn field<T: Record>(&self, name: &'static str) -> T {

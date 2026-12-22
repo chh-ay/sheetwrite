@@ -63,8 +63,14 @@ pub trait EditedWorkbook {
 
     fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange>;
 
-    /// Cells of the area that writing to it, or clearing it, may not change.
-    fn fixed_cells(&self, area: &SheetArea, is_clear: bool) -> Option<CalculatedCells>;
+    /// Cells of the areas that writing to them, or clearing them, may not change.
+    /// All areas of a clear come together: with its formula, a spill can go.
+    fn fixed_cells(
+        &self,
+        sheet_id: &SheetId,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Option<CalculatedCells>;
 
     /// The first cells of the area that aren't loaded from the data source.
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area>;

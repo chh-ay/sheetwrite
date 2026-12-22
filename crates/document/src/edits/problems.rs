@@ -3,8 +3,9 @@
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
 
+use crate::address::A1Reference;
 use crate::edits::target::Target;
-use crate::edits::workbook::{CalculatedCells, NoRoom};
+use crate::edits::workbook::{CalculatedCells, EditedSheet, NoRoom};
 use crate::object::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
@@ -17,40 +18,54 @@ pub(super) fn protected_problems(
     range: &ProtectedRange,
     target: &Target<'_>,
     places: &[Area],
+    is_skipped: bool,
 ) -> Vec<Problem> {
     let label = range.label.as_ref().map(|label| label.as_str());
-    let problem = |place: Area| {
+    let problem_at = |place: Area| {
         let reference = target.reference(place);
         let message = match label {
             Some(name) => format!("{reference} is in the protected range {name}."),
             None => format!("{reference} is in a protected range."),
         };
-        let hint = format!(
-            "Write outside {reference}, or add the range's permission to the workbook's permissions."
-        );
+        let hint = match &range.permission {
+            Some(permission) => format!(
+                "Write outside {reference}, or add \"{}\" to the workbook's permissions.",
+                permission.as_str()
+            ),
+            None => format!(
+                "Write outside {reference}. The range has no permission, so nobody can change it."
+            ),
+        };
 
-        Problem::new(ProblemCode::Protected, message)
+        let problem = Problem::new(ProblemCode::Protected, message)
             .with_hint(hint)
             .at(reference)
             .about(ProblemObject {
                 object_type: ObjectType::ProtectedRange,
                 id: range.id.clone(),
                 name: label.map(str::to_owned),
-            })
+            });
+
+        // What is left out doesn't stop the rest.
+        if is_skipped {
+            problem.as_warning()
+        } else {
+            problem
+        }
     };
 
     match places {
         [first, ..] if places.len() > PLACES_LISTED_MAX => {
-            vec![problem(*first).in_places(u32_from_usize(places.len()))]
+            vec![problem_at(*first).in_places(u32_from_usize(places.len()))]
         }
-        _ => places.iter().copied().map(problem).collect(),
+        _ => places.iter().copied().map(problem_at).collect(),
     }
 }
 
-pub(super) fn fixed_problem(cells: CalculatedCells, target: &Target<'_>) -> Problem {
+pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Problem {
     match cells {
         CalculatedCells::Pivot { id, area } => {
-            let reference = target.reference(area);
+            let reference = A1Reference::new(Some(&sheet.name), area);
             let message = format!("{reference} shows a pivot table.");
             Problem::new(ProblemCode::PivotOutput, message)
                 .at(reference)
@@ -61,7 +76,7 @@ pub(super) fn fixed_problem(cells: CalculatedCells, target: &Target<'_>) -> Prob
                 })
         }
         CalculatedCells::Spill { area } => {
-            let reference = target.reference(area);
+            let reference = A1Reference::new(Some(&sheet.name), area);
             let message = format!("One formula fills all of {reference}.");
             Problem::new(ProblemCode::SplitsSpill, message).at(reference)
         }

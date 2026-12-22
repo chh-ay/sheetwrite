@@ -13,6 +13,9 @@ use crate::text_rules::is_within;
 const TEXT_UNITS_MAX: usize = 32_767;
 const FORMULA_UNITS_MAX: usize = 8_192;
 
+const CELL_FORMS: &str =
+    r##"a number, a text, true, false, null, {"text": "=x"} or {"error": "#N/A"}"##;
+
 /// What is written to one cell.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellInput<'t> {
@@ -31,6 +34,8 @@ pub enum CellInputs {
     /// For every cell. A formula follows each cell, as when Excel fills one.
     One(CellInput<'static>),
     Block(CellBlock),
+    /// Rows without cells, such as those of a query without results.
+    Nothing,
 }
 
 impl<'t> CellInput<'t> {
@@ -43,12 +48,22 @@ impl<'t> CellInput<'t> {
         }
     }
 
-    fn is_valid(&self) -> bool {
+    /// What is wrong with it, as the rest of a sentence.
+    fn fault(&self) -> Option<String> {
+        let too_long = |text: &str, units_max: usize, holder: &str| {
+            (!is_within(text, units_max)).then(|| {
+                let count = text.encode_utf16().count();
+                format!("has {count} characters, and a {holder} can have {units_max}")
+            })
+        };
+
         match self {
-            Self::Blank | Self::Bool(_) | Self::Error(_) => true,
-            Self::Number(number) => number.is_finite(),
-            Self::Text(text) => is_within(text, TEXT_UNITS_MAX),
-            Self::Formula(text) => is_within(text, FORMULA_UNITS_MAX),
+            Self::Blank | Self::Bool(_) | Self::Error(_) => None,
+            Self::Number(number) => {
+                (!number.is_finite()).then(|| "is a number too large for a cell".to_owned())
+            }
+            Self::Text(text) => too_long(text, TEXT_UNITS_MAX, "cell"),
+            Self::Formula(text) => too_long(text, FORMULA_UNITS_MAX, "formula"),
         }
     }
 
@@ -95,27 +110,45 @@ impl<'t> CellInput<'t> {
 
     fn read(input: &mut Input<'t, '_>) -> Self {
         let cell = match input.kind() {
-            Some(JsonKind::Null) => Some(Self::Blank),
-            Some(JsonKind::Bool) => Some(Self::Bool(bool::read(input))),
-            Some(JsonKind::Number) => Some(Self::Number(input.number())),
-            Some(JsonKind::String) => Some(Self::from_text(input.string())),
+            Some(JsonKind::Bool) => Self::Bool(bool::read(input)),
+            Some(JsonKind::Number) => Self::Number(input.number()),
+            Some(JsonKind::String) => Self::from_text(input.string()),
             Some(JsonKind::Object) => Self::read_named(input),
-            Some(JsonKind::Array) | None => None,
+            Some(JsonKind::Array) => {
+                input.explain(|| format!("is a list, and a cell takes {CELL_FORMS}"));
+                Self::Blank
+            }
+            Some(JsonKind::Null) | None => Self::Blank,
         };
 
-        input.checked(cell.filter(Self::is_valid), || Self::Blank)
+        match cell.fault() {
+            None => cell,
+            Some(reason) => {
+                input.explain(|| reason);
+                Self::Blank
+            }
+        }
     }
 
     /// `{"text":"=x"}` or `{"error":"#N/A"}`.
-    fn read_named(input: &mut Input<'t, '_>) -> Option<Self> {
+    fn read_named(input: &mut Input<'t, '_>) -> Self {
         let fields = Fields::open(input, &["text", "error"]);
         let text: Option<String> = fields.field("text");
         let error: Option<String> = fields.field("error");
 
         match (text, error) {
-            (Some(plain), None) => Some(Self::Text(Cow::Owned(plain))),
-            (None, Some(shown)) => error_from_text(&shown).map(Self::Error),
-            _ => None,
+            (Some(plain), None) => Self::Text(Cow::Owned(plain)),
+            (None, Some(shown)) => error_from_text(&shown).map_or_else(
+                || {
+                    input.explain(|| "names no error, and Excel's look like #N/A".to_owned());
+                    Self::Blank
+                },
+                Self::Error,
+            ),
+            _ => {
+                input.explain(|| "needs either text or error".to_owned());
+                Self::Blank
+            }
         }
     }
 }
@@ -132,35 +165,63 @@ impl CellInputs {
             return Self::One(CellInput::read(input).into_owned());
         }
 
-        let block = size_of_rows(&mut input.copy()).and_then(|size| read_rows(input, size).ok());
-        input.checked(block.map(Self::Block), || Self::One(CellInput::Blank))
+        let (row_count, column_count) = count_cells(&mut input.copy());
+        let size = BlockSize::new(row_count, column_count).filter(|_| !input.has_fault());
+        let Some(rows_and_columns) = size else {
+            return Self::Nothing;
+        };
+
+        let block = read_rows(input, rows_and_columns).ok();
+        input.checked(block.map(Self::Block), || Self::Nothing)
     }
 }
 
-/// `None` unless every row has as many cells as the first. It is known before
-/// room is made for the cells, so a short text can't ask for much.
-fn size_of_rows(input: &mut Input<'_, '_>) -> Option<BlockSize> {
+/// The rows, and the cells in the first one, which every row has to have. It is
+/// known before room is made for the cells, so a short text can't ask for much.
+fn count_cells(input: &mut Input<'_, '_>) -> (u32, u32) {
     let mut row_count = 0;
-    let mut column_count = None;
+    let mut first_count = None;
 
     input.each_entry(usize_from_u32(Axis::Row.length()), &mut |row| {
-        let mut cell_count = 0;
+        if row.kind() != Some(JsonKind::Array) {
+            let given = name_of(row.kind());
+            row.explain(|| {
+                format!(
+                    "is {given}, and values takes rows: [[1, 2, 3]] is one row, and \
+                     [[1], [2], [3]] is one column"
+                )
+            });
+            row.skip();
+            return;
+        }
+
+        let mut count = 0;
         row.each_entry(usize_from_u32(Axis::Column.length()), &mut |cell| {
             cell.skip();
-            cell_count += 1;
+            count += 1;
         });
 
-        if *column_count.get_or_insert(cell_count) != cell_count {
-            row.refuse();
+        let expected = *first_count.get_or_insert(count);
+        if count != expected {
+            row.explain(|| format!("has the length {count}, and values[0] has {expected}"));
         }
         row_count += 1;
     });
 
-    if input.has_fault() {
-        return None;
-    }
+    (row_count, first_count.unwrap_or_default())
+}
 
-    BlockSize::new(row_count, column_count?)
+/// With its article.
+pub(super) const fn name_of(kind: Option<JsonKind>) -> &'static str {
+    match kind {
+        Some(JsonKind::Null) => "null",
+        Some(JsonKind::Bool) => "true or false",
+        Some(JsonKind::Number) => "a number",
+        Some(JsonKind::String) => "a text",
+        Some(JsonKind::Array) => "a list",
+        Some(JsonKind::Object) => "an object",
+        None => "nothing",
+    }
 }
 
 fn read_rows(input: &mut Input<'_, '_>, size: BlockSize) -> Result<CellBlock, BlockError> {
