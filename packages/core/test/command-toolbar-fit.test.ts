@@ -13,9 +13,10 @@ const GAP_PX = 4;
 /**
  * A stand-in for the browser's layout of the toolbar: items of one width in a
  * row beside the More button. It counts layouts as a browser does: a read
- * after a change of what shows costs one.
+ * after a change of what shows costs one. `scale` is the host's transform,
+ * which a box is measured with and `clientWidth` is not.
  */
-const layout = { width: 0, count: 0, seen: "" };
+const layout = { width: 0, scale: 1, count: 0, seen: "" };
 
 function toolbar_parts(element: Element) {
   const toolbar = element.closest(".sheetwrite-command-toolbar");
@@ -50,21 +51,26 @@ beforeEach(() => {
 
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     const parts = toolbar_parts(this);
+    const { scale } = layout;
+    if (parts?.row === this) return new DOMRect(0, 0, row_width(parts.more) * scale, ITEM_PX);
+
     const index = parts?.items.indexOf(this) ?? -1;
     if (parts === null || index < 0) return measured.call(this);
     if (this.hidden) return new DOMRect(0, 0, 0, 0);
 
     const before = parts.items.slice(0, index).filter((item) => !item.hidden).length;
-    return new DOMRect(before * (ITEM_PX + GAP_PX), 0, ITEM_PX, ITEM_PX);
+    return new DOMRect(before * (ITEM_PX + GAP_PX) * scale, 0, ITEM_PX * scale, ITEM_PX * scale);
   };
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-    configurable: true,
-    get(this: HTMLElement) {
-      const parts = toolbar_parts(this);
-      if (parts?.toolbar === this) return layout.width;
-      return parts?.row === this ? row_width(parts.more) : 0;
-    },
-  });
+  for (const property of ["clientWidth", "offsetWidth"]) {
+    Object.defineProperty(HTMLElement.prototype, property, {
+      configurable: true,
+      get(this: HTMLElement) {
+        const parts = toolbar_parts(this);
+        if (parts?.toolbar === this) return layout.width;
+        return parts?.row === this ? row_width(parts.more) : 0;
+      },
+    });
+  }
   Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
     configurable: true,
     get(this: HTMLElement) {
@@ -78,6 +84,7 @@ beforeEach(() => {
   restore = () => {
     HTMLElement.prototype.getBoundingClientRect = measured;
     Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+    Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
     Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
     restore_stubs();
   };
@@ -114,10 +121,17 @@ async function mount(config: GridConfig) {
   return { grid, toolbar };
 }
 
-it.each([390, 768, 1200])(
-  "at %i px, shows what fits beside More, without a layout for each command it folds",
-  async (width) => {
+it.each([
+  [390, 1],
+  [768, 1],
+  [1200, 1],
+  [900, 0.5],
+  [900, 1.6],
+])(
+  "at %i px, scaled by %d, shows what fits beside More, without a layout for each command it folds",
+  async (width, scale) => {
     layout.width = width;
+    layout.scale = scale;
     const { grid, toolbar } = await mount({ toolbar: true });
 
     layout.count = 0;
@@ -144,6 +158,7 @@ it.each([390, 768, 1200])(
 
 it("keeps the toolbar when the new config changes nothing it shows", async () => {
   layout.width = 768;
+  layout.scale = 1;
   const { grid, toolbar } = await mount({ toolbar: true });
   const built = toolbar();
 

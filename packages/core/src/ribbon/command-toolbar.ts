@@ -402,10 +402,13 @@ export class CommandToolbar {
    * Index of the first item that ends past the row's width; `items.length`
    * when all fit. The items keep their size and start at the row's start, so
    * hiding the ones after an item does not move it. An item's end is its
-   * distance from the first one's start, in either direction of writing.
+   * distance from the first one's start, in either direction of writing. A
+   * scaled or zoomed host scales the boxes but not `clientWidth`, so the ends
+   * are taken back to the row's own pixels.
    */
   private first_overflowing(boxes: readonly DOMRectReadOnly[]): number {
     const room = this.row.clientWidth;
+    const scale = this.row.getBoundingClientRect().width / this.row.offsetWidth;
     let first: DOMRectReadOnly | null = null;
     for (const [index, box] of boxes.entries()) {
       if (box.width === 0) continue;
@@ -413,7 +416,7 @@ export class CommandToolbar {
       first ??= box;
       const end = Math.max(first.right, box.right) - Math.min(first.left, box.left);
       // `clientWidth` is a whole number, so a part of a pixel past it still fits.
-      if (Math.round(end) > room) return index;
+      if (Math.round(end / scale) > room) return index;
     }
 
     return boxes.length;
