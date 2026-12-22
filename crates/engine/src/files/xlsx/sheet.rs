@@ -87,8 +87,12 @@ impl LoadedSheet {
             for ((cell, style), row) in column.zip(column_styles).zip(first_row..) {
                 let (kind, payload) = match cell {
                     BlockCell::Formula(formula) => {
-                        if let Some(saved) = formula.saved() {
-                            self.formulas.save(row, offset, *style, saved_result(saved));
+                        let saved = formula.saved().map(saved_result);
+                        self.formulas.save(row, offset, *style, saved);
+                        if let Some(filled) = formula.held_spill() {
+                            let rows = row + usize_from_u32(filled.rows.get());
+                            let columns = offset + usize_from_u32(filled.columns.get());
+                            self.room = (self.room.0.max(rows), self.room.1.max(columns));
                         }
 
                         (KIND_EMPTY, 0)
@@ -138,14 +142,8 @@ impl LoadedSheet {
         )
     }
 
-    pub(super) fn attach_cells(
-        self,
-        store: &mut CellStore,
-        sheet: SheetHandle,
-        styles: &[u32],
-    ) -> SheetFormulas {
-        self.load.attach(store, sheet, styles);
-        self.formulas
+    pub(super) fn into_parts(self) -> (SheetLoad, SheetFormulas) {
+        (self.load, self.formulas)
     }
 }
 

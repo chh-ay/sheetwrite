@@ -6,6 +6,7 @@ mod linked_workbooks;
 #[cfg(test)]
 mod loading_tests;
 mod names;
+mod reach;
 mod sheet;
 mod tables;
 
@@ -14,6 +15,7 @@ use std::io::{Read, Seek};
 use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
 
 use self::linked_workbooks::LinkedWorkbooks;
+use self::reach::Reach;
 use self::sheet::LoadedSheet;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
@@ -47,6 +49,8 @@ pub enum LoadProblem {
     Table(String),
     /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
     LinkedValues(String),
+    /// Formulas read cells so far down or right of this sheet that they get `#REF!`.
+    FarReference(String),
 }
 
 #[derive(Debug)]
@@ -64,6 +68,7 @@ pub struct LoadedWorkbook {
     tables: Vec<Table>,
     links: LinkedWorkbooks,
     format_count: u32,
+    cells_max: usize,
 }
 
 impl LoadedWorkbook {
@@ -98,6 +103,7 @@ impl LoadedWorkbook {
             tables: workbook.tables().to_vec(),
             links,
             format_count: workbook.cell_format_count(),
+            cells_max: options.cells_max,
         })
     }
 
@@ -135,13 +141,25 @@ impl LoadedWorkbook {
         names::attach(&self.names, store, &handles, &self.links, &mut problems);
         tables::attach(&self.tables, store, &handles, &mut problems);
 
-        let mut formulas = Vec::with_capacity(self.sheets.len());
-        for (sheet, handle) in self.sheets.into_iter().zip(&handles) {
-            formulas.push(sheet.attach_cells(store, *handle, styles));
+        let sheets = self.sheets.into_iter().zip(&handles);
+        let (loads, formulas): (Vec<_>, Vec<_>) = sheets
+            .map(|(sheet, handle)| {
+                let (load, formulas) = sheet.into_parts();
+                (load, formulas.bind(store, *handle, styles))
+            })
+            .unzip();
+
+        let reach = Reach::of(&formulas, store);
+        reach.make_room(store, &handles, self.cells_max, &mut problems);
+
+        for (load, handle) in loads.into_iter().zip(&handles) {
+            load.attach(store, *handle, styles);
         }
 
         for (loaded, handle) in formulas.into_iter().zip(&handles) {
-            loaded.attach(store, *handle, styles);
+            for formula in loaded {
+                store.load_formula(*handle, formula);
+            }
         }
 
         Ok(AttachedWorkbook {

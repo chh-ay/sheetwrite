@@ -13,8 +13,20 @@ use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
+/// One sheet in a workbook with two cell formats.
+fn write_styled(rows: &str) -> Vec<u8> {
+    write_workbook_with(
+        &[rows],
+        &Extras {
+            formats: "<cellXfs count=\"2\"><xf/><xf numFmtId=\"9\"/></cellXfs>",
+            ..Extras::default()
+        },
+    )
+}
+
 #[derive(Default)]
 struct Extras<'a> {
+    formats: &'a str,
     names: &'a str,
     /// A table of the first sheet.
     table: Option<&'a str>,
@@ -44,6 +56,12 @@ fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u8> {
             "<sheet name=\"Sheet{index}\" sheetId=\"{index}\" r:id=\"{id}\"/>"
         )
         .unwrap();
+    }
+
+    let has_formats = !extras.formats.is_empty();
+    if has_formats {
+        let target = Target::Part("xl/styles.xml".to_owned());
+        part.relate(&format!("{OFFICE}/styles"), target).unwrap();
     }
 
     let mut links = String::new();
@@ -80,6 +98,14 @@ fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u8> {
              {tables}</worksheet>"
         );
         part.write(sheet.as_bytes()).unwrap();
+        package = part.finish().unwrap();
+    }
+
+    if has_formats {
+        let mut part = package.start_part("xl/styles.xml", "").unwrap();
+        let formats = extras.formats;
+        let styles = format!("<styleSheet xmlns=\"{MAIN}\">{formats}</styleSheet>");
+        part.write(styles.as_bytes()).unwrap();
         package = part.finish().unwrap();
     }
 
@@ -227,7 +253,7 @@ fn a_circular_formula_keeps_what_the_file_saved() {
 }
 
 #[test]
-fn reads_an_old_array_formula_and_a_spilling_one_apart() {
+fn only_a_plain_formula_reads_one_cell_of_a_range() {
     let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
          <c r=\"C1\"><f>A1:A2</f></c>\
          <c r=\"D1\" cm=\"1\"><f t=\"array\" ref=\"D1:D2\">A1:A2</f></c></row>\
@@ -237,6 +263,45 @@ fn reads_an_old_array_formula_and_a_spilling_one_apart() {
     assert_eq!(formula(&store, sheets[0], 0, 3).as_deref(), Some("=A1:A2"));
     assert_eq!(shown(&store, sheets[0], 1, 2), "");
     assert_eq!(shown(&store, sheets[0], 1, 3), "2");
+}
+
+#[test]
+fn an_array_formula_of_old_excel_calculates_whole_ranges() {
+    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+         <c r=\"B1\"><v>3</v></c>\
+         <c r=\"C1\"><f t=\"array\" ref=\"C1\">SUM(A1:A2*B1:B2)</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><v>4</v></c></row>"]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 2), "11");
+}
+
+#[test]
+fn cells_past_the_last_one_are_blank() {
+    let (store, sheets) = load_sheets(&[
+        "<row r=\"1\"><c r=\"A1\"><f>Sheet2!D40+1</f></c>\
+         <c r=\"B1\"><f>SUM(Sheet2!A5:A1048576)</f></c>\
+         <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C3\">SEQUENCE(3)</f></c></row>",
+        "<row r=\"1\"><c r=\"A1\"><v>5</v></c></row>",
+    ]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 0), "1");
+    assert_eq!(shown(&store, sheets[0], 0, 1), "0");
+    assert_eq!(shown(&store, sheets[0], 2, 2), "3");
+    let rows = store.sheets[SheetHandle::from_raw(sheets[1])]
+        .cells
+        .row_count();
+    assert_eq!(rows, 40);
+}
+
+#[test]
+fn a_formula_without_a_saved_result_keeps_its_format() {
+    let (store, sheets) = load(write_styled(
+        "<row r=\"1\"><c r=\"A1\" s=\"1\"><f>1+1</f></c><c r=\"B1\" s=\"1\"><v>2</v></c></row>",
+    ));
+
+    for column in 0..2 {
+        assert_eq!(store.get_cell(sheets.sheets[0], 0, column).style(), 1);
+    }
 }
 
 #[test]

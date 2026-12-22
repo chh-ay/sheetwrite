@@ -38,7 +38,7 @@ enum Source {
 #[derive(Debug)]
 struct Saved {
     style: u32,
-    result: SavedResult,
+    result: Option<SavedResult>,
 }
 
 pub(super) struct FormulaReader<'a> {
@@ -64,7 +64,8 @@ impl FormulaText for FormulaReader<'_> {
 
         let source = match formula.kind {
             FormulaKind::Normal => Source::Own(spelled(false)),
-            FormulaKind::Array => Source::Own(spelled(formula.is_marked)),
+            // Excel calculates one entered with Ctrl+Shift+Enter over whole ranges too.
+            FormulaKind::Array => Source::Own(spelled(true)),
             FormulaKind::Shared(group) if formula.text.is_empty() => Source::SharedUse(group),
             FormulaKind::Shared(group) => Source::SharedFirst(group, spelled(false)),
         };
@@ -84,7 +85,13 @@ struct SharedFirst {
 }
 
 impl SheetFormulas {
-    pub(super) fn save(&mut self, row: usize, column: usize, style: u32, result: SavedResult) {
+    pub(super) fn save(
+        &mut self,
+        row: usize,
+        column: usize,
+        style: u32,
+        result: Option<SavedResult>,
+    ) {
         self.saved.insert((row, column), Saved { style, result });
     }
 
@@ -94,8 +101,15 @@ impl SheetFormulas {
         })
     }
 
-    pub(super) fn attach(mut self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
+    /// Reads the formulas against the sheets, names and tables that are in the store.
+    pub(super) fn bind(
+        mut self,
+        store: &CellStore,
+        sheet: SheetHandle,
+        styles: &[u32],
+    ) -> Vec<LoadedFormula> {
         let mut groups: FxHashMap<u32, SharedFirst> = FxHashMap::default();
+        let mut bound = Vec::with_capacity(self.formulas.len());
         for SheetFormula {
             row,
             column,
@@ -123,17 +137,16 @@ impl SheetFormulas {
 
             let saved = self.saved.remove(&(row, column));
             let style = saved.as_ref().map_or(0, |saved| saved.style);
-            store.load_formula(
-                sheet,
-                LoadedFormula {
-                    row,
-                    column,
-                    entry,
-                    style: styles.get(usize_from_u32(style)).copied().unwrap_or(style),
-                    saved: saved.map(|saved| saved.result),
-                },
-            );
+            bound.push(LoadedFormula {
+                row,
+                column,
+                entry,
+                style: styles.get(usize_from_u32(style)).copied().unwrap_or(style),
+                saved: saved.and_then(|saved| saved.result),
+            });
         }
+
+        bound
     }
 }
 
