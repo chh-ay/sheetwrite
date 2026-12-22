@@ -279,6 +279,11 @@
       "file": "packages/core/src/types/grid.ts",
       "lines": 2286,
       "reason": "history-step's shortened"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2310,
+      "reason": "GridActions and shortcuts that move the selected rows and columns"
     }
   ]
 }

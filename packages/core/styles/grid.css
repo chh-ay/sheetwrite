@@ -1005,17 +1005,15 @@
 }
 
 .sheetwrite-move-grip[data-axis="rows"] {
-  box-sizing: border-box;
-  width: 10px;
-  height: 16px;
-  padding: 2px 1px;
+  width: calc(2 * var(--sheetwrite-dot-pitch));
+  height: calc(3 * var(--sheetwrite-dot-pitch));
+  padding: calc(2 * var(--sheetwrite-hairline)) var(--sheetwrite-hairline);
 }
 
 .sheetwrite-move-grip[data-axis="columns"] {
-  box-sizing: border-box;
-  width: 16px;
-  height: 10px;
-  padding: 1px 2px;
+  width: calc(3 * var(--sheetwrite-dot-pitch));
+  height: calc(2 * var(--sheetwrite-dot-pitch));
+  padding: var(--sheetwrite-hairline) calc(2 * var(--sheetwrite-hairline));
 }
 
 .sheetwrite-move-grip[hidden],

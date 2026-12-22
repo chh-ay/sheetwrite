@@ -18,7 +18,7 @@ export interface MoveGripsHost {
   move(block: LineBlock, gap: number): void;
 }
 
-/** The grip's box: across the header's text, and along it. */
+/** The grip's box as grid.css draws it: across the header's text, and along it. */
 const GRIP_WIDTH = 10;
 const GRIP_LENGTH = 16;
 /** The grip's distance from the header's edge, clear of a column's resize band. */
@@ -203,18 +203,14 @@ export class MoveGrips {
   }
 
   /** The pointer's place along `axis` in the viewport's layout, and the cells' extent there. */
-  private pointer({ block: { axis }, clientX, clientY }: Drag): {
-    at: number;
-    start: number;
-    end: number;
-  } {
+  private pointer(drag: Drag): { at: number; start: number; end: number } {
     const { geometry, scroller, viewport } = this.host;
     const theme = this.host.theme();
     const box = viewport.getBoundingClientRect();
-    return axis === "rows"
-      ? { at: clientY - box.top, start: theme.headerHeight, end: scroller.clientHeight }
+    return drag.block.axis === "rows"
+      ? { at: drag.clientY - box.top, start: theme.headerHeight, end: scroller.clientHeight }
       : {
-          at: geometry.viewportX(clientX, box),
+          at: geometry.viewportX(drag.clientX, box),
           start: theme.rowHeaderWidth,
           end: scroller.clientWidth,
         };

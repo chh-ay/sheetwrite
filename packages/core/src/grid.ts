@@ -4734,8 +4734,8 @@ export class GridImpl implements Grid {
       notify: (message) => this.action_feedback.show(message, "warning"),
       moved: (axis, position) => {
         // Only the moved axis scrolls: whole rows and columns keep the view's other side.
-        const { contentTop, scrollLeft } = this.measured_view();
-        const corner = this.geometry.viewportAnchor(contentTop, scrollLeft);
+        const view = this.measured_view();
+        const corner = this.geometry.viewportAnchor(view.contentTop, view.scrollLeft);
         this.emit_selection();
         this.scrollToCell({
           sheet: this.active_sheet,

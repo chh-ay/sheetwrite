@@ -1066,6 +1066,10 @@ type ContextMenuActionName
     | "insertColumnLeft"
     | "insertColumnRight"
     | "deleteColumn"
+    | "moveRowUp"
+    | "moveRowDown"
+    | "moveColumnLeft"
+    | "moveColumnRight"
     | "hideRow"
     | "showAllRows"
     | "autoFitRow"
@@ -2140,6 +2144,10 @@ interface GridActions
     insertColumnLeft(): void;
     insertColumnRight(): void;
     deleteColumn(): void;
+    moveRowUp(): void;
+    moveRowDown(): void;
+    moveColumnLeft(): void;
+    moveColumnRight(): void;
     insertCells(options?: {
       entire?: "row"
         | "column";
@@ -2602,6 +2610,8 @@ variable ICON_NAMES
     "bringToFront",
     "sendToBack",
     "deletePicture",
+    "moveLeft",
+    "moveRight",
     "pasteVisibleRows",
     "pivotTableOptions",
     "clearPivot",
@@ -2744,6 +2754,10 @@ type KeyboardAction
     | "unhideRows"
     | "hideColumns"
     | "unhideColumns"
+    | "moveRowUp"
+    | "moveRowDown"
+    | "moveColumnLeft"
+    | "moveColumnRight"
     | "insertCells"
     | "deleteCells"
     | "formatCells"
