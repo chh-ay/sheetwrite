@@ -88,10 +88,8 @@ function sheet_meta_after(operation: SheetMetaOperation, edit: LineEdit): Docume
     if (sheet.autoFilter) {
       patch.autoFilter = sheet.autoFilter;
     } else {
-      // Its header row is gone, and the filters go with it.
-      delete patch.autoFilter;
-      delete patch.filters;
-      delete patch.sortKeys;
+      // Its header row is gone. The workbook drops only the filter's range then, too.
+      patch.autoFilter = null;
     }
   }
 
@@ -117,7 +115,10 @@ export function settingsAfterEdit(
 
     case "setValidationRule": {
       const [rule] = followed({ validationRules: [operation.rule] }, edit).sheet.validationRules!;
-      return rule ? { ...operation, rule } : null;
+      // Without its cells the rule goes, also where the step moved it to other ones.
+      return rule
+        ? { ...operation, rule }
+        : { op: "removeValidationRule", sheet: operation.sheet, id: operation.rule.id };
     }
 
     case "setNamedRange": {

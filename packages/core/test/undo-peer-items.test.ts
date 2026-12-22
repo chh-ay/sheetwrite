@@ -50,6 +50,11 @@ function open_document() {
     },
     formula: (row: number) => store.getFormula({ sheet: SHEET, row, col: 0 }),
     total: () => store.getWorkbook().namedRanges?.[0]?.range?.start.row,
+    settings: () => {
+      const { autoFilter: filter, filters, sortKeys: keys } = sheet();
+      return { filter: filter ?? null, filters: filters ?? [], keys: keys ?? [] };
+    },
+    rules: () => (sheet().validationRules ?? []).map(({ id, range }) => [id, range.start.row]),
     close: () => {
       controller.destroy();
       store.dispose();
@@ -275,6 +280,51 @@ test("undo of a moved last row gives the filter its range back, with a peer's ro
 
   document.undo();
   expect(document.filtered()).toEqual([0, 8]);
+  document.close();
+});
+
+test("undo of a new filter clears its conditions, also after a peer deleted its header row", () => {
+  const document = open_document();
+  const before = document.settings();
+  document.commit({
+    op: "setSheetMeta",
+    sheet: SHEET,
+    patch: {
+      autoFilter: {
+        range: { sheet: SHEET, start: { row: 3, col: 0 }, end: { row: 8, col: 3 } },
+      },
+      filters: [[1, { kind: "nonEmpty" }]],
+      sortKeys: [{ col: 2, ascending: true }],
+    },
+  });
+  document.peer(remove_rows(3, 2));
+
+  document.undo();
+  expect(document.settings()).toEqual(before);
+  document.redo();
+  expect(document.settings().filter).toBeNull();
+  document.close();
+});
+
+test("undo of a moved rule brings it back after a peer deleted the cells it was moved to", () => {
+  const document = open_document();
+  const rule = (row: number): DocumentOp => ({
+    op: "setValidationRule",
+    sheet: SHEET,
+    rule: {
+      id: "rule",
+      range: { sheet: SHEET, start: { row, col: 0 }, end: { row, col: 1 } },
+      condition: { kind: "list", values: ["a", "b"] },
+      policy: "reject",
+    },
+  });
+  document.commit(rule(2));
+  document.commit(rule(7));
+  document.peer(remove_rows(7));
+  expect(document.rules()).toEqual([]);
+
+  document.undo();
+  expect(document.rules()).toEqual([["rule", 2]]);
   document.close();
 });
 
