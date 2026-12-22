@@ -56,8 +56,8 @@ use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError, Value};
-use sheetwrite_base::shift::LineShift;
 use sheetwrite_base::Axis;
+use sheetwrite_base::LineShift;
 
 #[cfg(test)]
 thread_local! {

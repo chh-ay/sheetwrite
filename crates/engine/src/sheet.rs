@@ -16,8 +16,8 @@ use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
-use sheetwrite_base::shift::Lines;
 use sheetwrite_base::Axis;
+use sheetwrite_base::Lines;
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,

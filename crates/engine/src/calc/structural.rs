@@ -1,8 +1,8 @@
 //! Rewriting references when rows or columns are inserted, removed or moved.
 
 use super::*;
-use sheetwrite_base::shift::{LineShift, Lines};
 use sheetwrite_base::{Axis, Span};
+use sheetwrite_base::{LineShift, Lines};
 use std::num::NonZeroU32;
 
 /// The rows or columns that a sheet has at most.

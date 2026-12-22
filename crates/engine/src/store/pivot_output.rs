@@ -11,7 +11,7 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
-use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::LineShift;
 
 /// Output cells one pivot may fill; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;

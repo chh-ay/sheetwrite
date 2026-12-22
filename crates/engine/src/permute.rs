@@ -20,7 +20,7 @@ use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::LineShift;
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formula and reference cells keyed by

@@ -18,7 +18,7 @@ use crate::cell_move::{move_cell_refs, CellMove};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::LineShift;
 
 /// Move the relative references of a copied formula by the distance from
 /// its source cell to its target cell. Absolute parts stay; a reference

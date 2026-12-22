@@ -4,8 +4,8 @@
 use super::*;
 use crate::calc::{carry_bounds, inserted_or_removed, AxisEdit};
 use crate::change::{Before, LostSources};
-use sheetwrite_base::shift::{LineShift, Lines};
 use sheetwrite_base::Axis;
+use sheetwrite_base::{LineShift, Lines};
 use std::num::NonZeroU32;
 
 #[wasm_bindgen]
