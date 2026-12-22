@@ -4,16 +4,18 @@ use sheetwrite_base::Area;
 
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 
-pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
     for (key, _) in previous.iter() {
         let Some(object) = objects.object(key) else {
             continue;
         };
 
-        if let DocumentObject::Table(table) = object {
+        if let Some(OnDemandObject::Table(table)) = object.on_demand() {
             if !table.fits_its_area() {
                 return Err(ObjectRefusal::TableDoesntFitItsArea(key.clone()));
             }
@@ -54,8 +56,8 @@ fn first_on(
 }
 
 /// `None` for an object that is neither a table nor a merge.
-const fn area_of(object: &DocumentObject) -> Option<Area> {
-    if let DocumentObject::Table(table) = object {
+fn area_of(object: &DocumentObject) -> Option<Area> {
+    if let Some(OnDemandObject::Table(table)) = object.on_demand() {
         Some(table.area)
     } else if let DocumentObject::Merge(merge) = object {
         Some(merge.area.area())

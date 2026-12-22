@@ -82,11 +82,13 @@ export async function startAccountsGrid(
   sheet.protectedRanges = [
     {
       id: "host-check",
-      range: {
-        sheet: "sheet1",
-        start: { row: 0, col: 0 },
-        end: { row: INITIAL_ACCOUNTS.length - 1, col: ACCOUNT_COLUMNS.length - 1 },
-      },
+      ranges: [
+        {
+          sheet: "sheet1",
+          start: { row: 0, col: 0 },
+          end: { row: INITIAL_ACCOUNTS.length - 1, col: ACCOUNT_COLUMNS.length - 1 },
+        },
+      ],
     },
   ];
   const bridge = createRowBridge({

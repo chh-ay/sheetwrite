@@ -121,14 +121,16 @@ export const BUSINESS_QTY_RULE: DataValidationRule = {
   helpText: `Quantity should be a whole number between 1 and ${BUSINESS_MAX_QTY}.`,
 };
 
+const TOTAL_RANGE = {
+  sheet: BUSINESS_SHEET_ID,
+  start: { row: 0, col: BUSINESS_COLUMNS.total },
+  end: { row: BUSINESS_ROWS - 1, col: BUSINESS_COLUMNS.total },
+};
+
 /** Computed totals are client-protected; the host resolver decides overrides. */
 export const BUSINESS_TOTALS_PROTECTION: ProtectedRange = {
   id: "orders-computed-totals",
-  range: {
-    sheet: BUSINESS_SHEET_ID,
-    start: { row: 0, col: BUSINESS_COLUMNS.total },
-    end: { row: BUSINESS_ROWS - 1, col: BUSINESS_COLUMNS.total },
-  },
+  ranges: [TOTAL_RANGE],
   label: "Computed totals",
   permissionKey: "orders:totals",
 };
@@ -155,7 +157,7 @@ export const BUSINESS_SUPPLIER_ROWS: ReadonlyArray<[name: string, region: string
   ];
 
 export function createBusinessWorkbook(): Workbook {
-  const total_range = BUSINESS_TOTALS_PROTECTION.range;
+  const total_range = TOTAL_RANGE;
   return {
     activeSheet: BUSINESS_SHEET_ID,
     sheets: [

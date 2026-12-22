@@ -19,6 +19,7 @@ import {
   type SheetwriteErrorContext,
 } from "./errors.js";
 import { JsonByteLengthError } from "./json-bytes.js";
+import { upgradeOldCommit } from "./old-saves.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
@@ -1495,11 +1496,12 @@ export class SyncCoordinator {
       );
     }
 
+    const saved = loaded.map(upgradeOldCommit);
     const restored_bytes_by_index: number[] = [];
     const mutation_ids = new Set<string>();
     let restored_operations = 0;
     let restored_bytes = 0;
-    for (const pending of loaded) {
+    for (const pending of saved) {
       const bytes = assertPendingCommit(pending, this.options.documentId, this.limits);
       restored_bytes_by_index.push(bytes);
       restored_operations += pending.operations.length;
@@ -1534,7 +1536,7 @@ export class SyncCoordinator {
       mutation_ids.add(pending.clientMutationId);
     }
 
-    const prepared = loaded.map((pending, index) => ({
+    const prepared = saved.map((pending, index) => ({
       record: {
         ...clonePendingCommit(pending),
         status: "pending" as const,

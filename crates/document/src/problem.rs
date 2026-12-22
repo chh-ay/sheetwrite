@@ -1,6 +1,6 @@
 use crate::address::A1Reference;
 use crate::ids::ObjectId;
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::record::{choice, record};
 
 choice! {

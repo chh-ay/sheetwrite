@@ -40,7 +40,7 @@ import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-reference.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { cellRange, rangesIntersect } from "./store/ranges.js";
+import { cellRange, rangeCovers, rangesIntersect } from "./store/ranges.js";
 import { UnloadedCells } from "./store/unloaded-cells.js";
 import type {
   CellAlign,
@@ -807,6 +807,15 @@ function moves_cells_of(patch: DocumentOp, sheet: SheetId): boolean {
   return patch.op === "moveCells" && (patch.range.sheet === sheet || patch.to.sheet === sheet);
 }
 
+/** Copies of the links with the ranges that lie whole inside `area`. */
+function links_inside(sheet: Sheet, area: Range): CellHyperlink[] {
+  return (sheet.hyperlinks ?? []).flatMap((hyperlink) => {
+    const ranges = hyperlink.ranges.filter((range) => rangeCovers(area, range));
+
+    return ranges.length > 0 ? [cloneCellHyperlink({ ...hyperlink, ranges })] : [];
+  });
+}
+
 /**
  * Whether `patch` changes cells in `range`: their values, styles, notes,
  * links or merges, or their order, as a sort does.
@@ -816,7 +825,7 @@ function changes_cells_in(patch: DocumentOp, range: Range): boolean {
   if (cells) return rangesIntersect(range, cells);
   switch (patch.op) {
     case "setHyperlink":
-      return rangesIntersect(range, patch.hyperlink.range);
+      return patch.hyperlink.ranges.some((linked) => rangesIntersect(range, linked));
     case "addMerge":
     case "removeMerge": {
       const { r0, c0, r1, c1 } = patch.merge;
@@ -1495,7 +1504,11 @@ export class ClipboardController {
       hyperlink: {
         ...cloneCellHyperlink(source),
         id: createHyperlinkId(),
-        range: { sheet, start: moved(source.range.start), end: moved(source.range.end) },
+        ranges: source.ranges.map(({ start, end }) => ({
+          sheet,
+          start: moved(start),
+          end: moved(end),
+        })),
       },
     }));
   }
@@ -2190,16 +2203,7 @@ export class ClipboardController {
     const at = { row: addr.row, col: addr.col };
     const source: Range = { sheet: addr.sheet, start: at, end: at };
     const sheet = this.deps.sheet();
-    const hyperlinks = (sheet.hyperlinks ?? [])
-      .filter(
-        ({ range }) =>
-          range.sheet === addr.sheet &&
-          range.start.row === addr.row &&
-          range.end.row === addr.row &&
-          range.start.col === addr.col &&
-          range.end.col === addr.col,
-      )
-      .map(cloneCellHyperlink);
+    const hyperlinks = links_inside(sheet, source);
     return {
       anchor: at,
       cells: [[{ value, resolved: cell.resolved, style: cell.style }]],
@@ -2332,21 +2336,11 @@ export class ClipboardController {
 
     const hyperlinks =
       contiguous && !merged
-        ? (this.deps.sheet().hyperlinks ?? [])
-            .filter((hyperlink) => {
-              const r0 = Math.min(hyperlink.range.start.row, hyperlink.range.end.row);
-              const r1 = Math.max(hyperlink.range.start.row, hyperlink.range.end.row);
-              const c0 = Math.min(hyperlink.range.start.col, hyperlink.range.end.col);
-              const c1 = Math.max(hyperlink.range.start.col, hyperlink.range.end.col);
-              return (
-                hyperlink.range.sheet === active_sheet &&
-                r0 >= first_data_row &&
-                r1 <= first_data_row + row_count - 1 &&
-                c0 >= rect.c0 &&
-                c1 <= rect.c1
-              );
-            })
-            .map(cloneCellHyperlink)
+        ? links_inside(this.deps.sheet(), {
+            sheet: active_sheet,
+            start: { row: first_data_row, col: rect.c0 },
+            end: { row: first_data_row + row_count - 1, col: rect.c1 },
+          })
         : [];
 
     for (let row_index = 0; row_index < row_count; row_index++) {

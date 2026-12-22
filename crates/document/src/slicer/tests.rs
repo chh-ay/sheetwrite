@@ -4,9 +4,11 @@ use crate::document::Document;
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::MovedCells;
-use crate::object::change::{ObjectChange, ObjectKey};
+use crate::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, to_json};
 use crate::slicer::{Slicer, Timeline};
 
@@ -37,7 +39,7 @@ fn pivot(id: &str, table: &str) -> ObjectChange {
 
     put(
         ObjectScope::Workbook,
-        DocumentObject::Pivot(from_json(&json).unwrap()),
+        OnDemandObject::Pivot(from_json(&json).unwrap()).into(),
     )
 }
 
@@ -64,11 +66,11 @@ fn slicers_and_timelines_are_written_as_they_were_read() {
 fn a_name_belongs_to_one_slicer_or_timeline_of_the_workbook() {
     let mut document = Document::with_sheets(&["s1", "s2"]);
     let read = |json: String| from_json::<Slicer>(&json).unwrap();
-    let first = DocumentObject::Slicer(Box::new(read(slicer("a", "Region", &[]))));
+    let first = OnDemandObject::Slicer(Box::new(read(slicer("a", "Region", &[])))).into();
     assert_eq!(document.refusal_of(vec![put(on_sheet("s1"), first)]), None);
 
     let same_name = from_json(&slicer("b", "Region", &[])).unwrap();
-    let on_other_sheet = put(on_sheet("s2"), DocumentObject::Timeline(same_name));
+    let on_other_sheet = put(on_sheet("s2"), OnDemandObject::Timeline(same_name).into());
     let in_the_way = ObjectKey {
         scope: on_sheet("s1"),
         object_type: ObjectType::Slicer,
@@ -88,7 +90,7 @@ fn a_slicer_filters_pivots_of_one_source() {
 
     let put_slicer = |pivots: &[&str]| {
         let read = from_json(&slicer("a", "Region", pivots)).unwrap();
-        vec![put(on_sheet("s1"), DocumentObject::Slicer(read))]
+        vec![put(on_sheet("s1"), OnDemandObject::Slicer(read).into())]
     };
     let refusal = Some(ObjectRefusal::PivotsReadDifferentSources(ObjectKey {
         scope: on_sheet("s1"),
@@ -107,7 +109,7 @@ fn a_sheet_with_more_slicers_than_can_be_added_can_still_be_changed() {
     let at_cell = r#"{"cell":{"corner":{"cell":"A1","xOffsetInEmu":0,"yOffsetInEmu":0},"size":{"widthInEmu":1,"heightInEmu":1}}}"#;
     let slicer_at_cell = |name: &str| {
         let json = slicer(name, name, &[]).replace(ANCHOR, at_cell);
-        DocumentObject::Slicer(from_json(&json).unwrap())
+        OnDemandObject::Slicer(from_json(&json).unwrap()).into()
     };
     let some_on = |sheet: &str, count: u32| {
         let names = (0..count).map(|number| format!("{sheet}-{number}"));
@@ -126,7 +128,11 @@ fn a_sheet_with_more_slicers_than_can_be_added_can_still_be_changed() {
     let cut = Cut::new(Area::new(corner, corner), corner).unwrap();
     let (from, to) = (SheetId::new("s2").unwrap(), SheetId::new("s1").unwrap());
     document
-        .move_cells(&MovedCells::cut(&from, &to, cut), &A1Text)
+        .move_cells(
+            &MovedCells::cut(&from, &to, cut),
+            ObjectChanges::default(),
+            &A1Text,
+        )
         .unwrap();
     assert_eq!(
         document

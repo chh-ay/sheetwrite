@@ -2782,7 +2782,7 @@ function manual_check(check: ExcelCheck): BuiltCheck {
     sheet.put(2, 0, data_start(data, data_sheet_of_check.name));
     sheet.hyperlinks.push({
       id: "data-sheet",
-      range: range(sheet.id, 2, 0, 2, 0),
+      ranges: [range(sheet.id, 2, 0, 2, 0)],
       target: { kind: "internal", range: range(data_sheet_of_check.id, 0, 0, 0, 0) },
     });
   } else if (exported) {

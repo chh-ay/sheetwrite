@@ -11,6 +11,14 @@
 //!   the large per-cell array in linear memory and the tiny dictionary in JS.
 //! - Render-window reads cross the boundary in bulk (`get_window`) and return
 //!   one packed fixed-width payload plus window-local formula-error strings.
+#![cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "`files::xlsx` isn't in this build yet; the native lint still finds dead code"
+    )
+)]
 
 /// Fails the build when a hot type changes size. Every cell value, AST node,
 /// page record and slot of these types lives in a large buffer, so a layout
@@ -36,6 +44,7 @@ macro_rules! assert_size {
 }
 
 mod calc;
+mod cell_area;
 mod cell_move;
 mod cells;
 mod clock;
@@ -110,11 +119,13 @@ pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxErro
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 pub use query::distinct::DistinctColumn;
 pub use sheet_handle::SheetHandle;
+pub use sheetwrite_document::MadeBy;
 pub use shown_numbers::NumberFormat;
 pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;
 pub use store::lost_formulas::LostFormulas;
 pub use store::lost_formulas::MoveLosses;
+pub use store::objects::object_changes_after_edit;
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
 pub use store::{CellOut, CellSnapshot, CellStore};
