@@ -16,7 +16,7 @@ use crate::zip::reader::{Archive, PartReader};
 use crate::zip::writer::{ArchiveWriter, EntryWriter};
 
 /// Not a part, so its brackets are not percent-encoded.
-const CONTENT_TYPES_ENTRY: &str = "[Content_Types].xml";
+pub(crate) const CONTENT_TYPES_ENTRY: &str = "[Content_Types].xml";
 const CONTENT_TYPES_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/package/2006/content-types";
 const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";

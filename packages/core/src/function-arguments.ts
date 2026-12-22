@@ -94,23 +94,22 @@ export function argumentSpan(call: EditedCall, index: number): ArgumentSpan {
   return { from, to: from + raw.trim().length, commas: "" };
 }
 
-/**
- * `call` with argument `index` as `value`. Arguments the call lacks before it
- * are added empty, and empty ones after it at the call's end go.
- */
+/** `call` with argument `index` as `value`; arguments the call lacks before it are added empty. */
 export function withArgument(call: EditedCall, index: number, value: string): EditedCall {
   const args = [...call.args];
   while (args.length <= index) args.push("");
   args[index] = value;
-
-  while (args.length > index + 1 && args.at(-1)?.trim() === "") args.pop();
   return { ...call, args };
 }
 
-/** `call` without the empty arguments at its end, which a field left empty. */
-export function withoutEmptyEnd(call: EditedCall): EditedCall {
+/**
+ * `call` without the empty arguments at its end, except the first `kept`. An
+ * empty argument the user wrote stays: `=VLOOKUP(A1,B:C,2,)` asks for an
+ * exact match, `=VLOOKUP(A1,B:C,2)` for the next smaller value.
+ */
+export function withoutEmptyEnd(call: EditedCall, kept: number): EditedCall {
   const args = [...call.args];
-  while (args.length > 1 && args.at(-1)?.trim() === "") args.pop();
+  while (args.length > Math.max(1, kept) && args.at(-1)?.trim() === "") args.pop();
   return { ...call, args };
 }
 

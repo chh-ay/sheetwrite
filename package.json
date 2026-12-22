@@ -74,7 +74,7 @@
     "icons:generate": "bun scripts/icon-sheet.ts",
     "lint:rust": "bun run format:rust:check && bun scripts/check-crate-dependencies.ts && bun scripts/rust-lint.ts",
     "format": "bun fmt",
-    "format:rust:check": "cargo fmt --manifest-path crates/base/Cargo.toml --check && cargo fmt --manifest-path crates/delimited/Cargo.toml --check && cargo fmt --manifest-path crates/document/Cargo.toml --check && cargo fmt --manifest-path crates/engine/Cargo.toml --check && cargo fmt --manifest-path crates/history/Cargo.toml --check && cargo fmt --manifest-path crates/queries/Cargo.toml --check && cargo fmt --manifest-path crates/xlsx/Cargo.toml --check",
+    "format:rust:check": "cargo fmt --manifest-path crates/base/Cargo.toml --check && cargo fmt --manifest-path crates/command-line/Cargo.toml --check && cargo fmt --manifest-path crates/delimited/Cargo.toml --check && cargo fmt --manifest-path crates/document/Cargo.toml --check && cargo fmt --manifest-path crates/engine/Cargo.toml --check && cargo fmt --manifest-path crates/history/Cargo.toml --check && cargo fmt --manifest-path crates/queries/Cargo.toml --check && cargo fmt --manifest-path crates/xlsx/Cargo.toml --check",
     "test": "bun test"
   },
   "devDependencies": {

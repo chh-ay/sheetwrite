@@ -1,12 +1,14 @@
 # One Cargo workspace for the Rust crates: what they all share (crates/base),
 # what a workbook contains (crates/document), CSV and TSV (crates/delimited),
 # the engine (crates/engine), its JavaScript exports (crates/wasm), the
-# version-history kernel (crates/history), the query steps (crates/queries) and
-# Excel files (crates/xlsx). They share this file's release profile and lint
-# set, one Cargo.lock and one target directory.
+# version-history kernel (crates/history), the query steps (crates/queries),
+# Excel files (crates/xlsx) and the `sheetwrite` program (crates/command-line).
+# They share this file's release profile and lint set, one Cargo.lock and one
+# target directory.
 [workspace]
 members = [
     "crates/base",
+    "crates/command-line",
     "crates/delimited",
     "crates/document",
     "crates/engine",
