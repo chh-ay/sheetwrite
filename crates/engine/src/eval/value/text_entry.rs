@@ -254,10 +254,10 @@ pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry>
     let folded = folded_digits(trimmed);
     // No number starts with a letter; a date can start with its month.
     let starts_with_letter = trimmed.starts_with(|first: char| first.is_ascii_alphabetic());
-    let number = (!starts_with_letter)
+    let us_number = (!starts_with_letter)
         .then(|| conventions.us_number(&folded))
         .flatten();
-    if let Some(number) = number {
+    if let Some(number) = us_number {
         if let Some(value) = decimal(&number) {
             let is_scientific = number.contains(['e', 'E']);
             return Some(Entry {
