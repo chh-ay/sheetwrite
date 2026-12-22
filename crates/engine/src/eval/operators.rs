@@ -8,7 +8,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
 use super::matrix::{add_text_bytes, EvalMatrix};
-use super::value::{compare_values, number_from_value, text_from_value};
+use super::value::{compare_operands, number_from_value, text_from_value};
 use super::EvalPass;
 
 #[derive(Clone, Copy)]
@@ -72,7 +72,7 @@ pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
 
 #[inline]
 pub(crate) fn comparison(op: CmpOp, left: &Value, right: &Value) -> Value {
-    let ordering = match compare_values(left, right) {
+    let ordering = match compare_operands(left, right) {
         Ok(ordering) => ordering,
         Err(error) => return Value::Error(error),
     };
@@ -128,6 +128,13 @@ impl Operand {
         }
     }
 
+    pub(super) fn values(&self) -> &[Value] {
+        match self {
+            Self::Scalar(value) => std::slice::from_ref(value),
+            Self::Array(matrix) => &matrix.values,
+        }
+    }
+
     /// Rows and columns; a value is one cell.
     pub(super) const fn shape(&self) -> (usize, usize) {
         match self {
@@ -150,7 +157,7 @@ impl Operand {
 }
 
 impl CellStore {
-    fn operator_operand(
+    pub(super) fn operator_operand(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -182,10 +189,12 @@ impl CellStore {
         let mut operand = |inner: &Ast| self.operator_operand(inner, sheet, pass, depth + 1);
         let result = match ast {
             Ast::Bin(op, left, right, _) => {
+                self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Arithmetic(*op);
                 combined(operator, &operand(left)?, &operand(right)?)?
             }
             Ast::Cmp(op, left, right, _) => {
+                self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Comparison(*op);
                 combined(operator, &operand(left)?, &operand(right)?)?
             }
@@ -211,6 +220,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Operand, FormulaError> {
+        self.chain_bound(chain, sheet).refuse_too_large()?;
+
         let mut result = self.operator_operand(&chain.first, sheet, pass, depth + 1)?;
         for step in &chain.steps {
             result = match step {

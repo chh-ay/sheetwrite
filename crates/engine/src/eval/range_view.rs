@@ -19,6 +19,7 @@ use crate::types::{
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
 use super::preview_limits::{self, RangeRead};
+use super::shape::Extent;
 use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
 
 /// The kinds a literal column may hold: every literal kind but a typed error.
@@ -679,6 +680,11 @@ impl ValueRows {
             Self::Matrix(matrix) => (matrix.rows, matrix.columns),
             Self::Rows(base) => (base.len, base.columns),
         }
+    }
+
+    pub(super) fn extent(&self) -> Extent {
+        let (rows, columns) = self.shape();
+        Extent { rows, columns }
     }
 
     pub(super) fn cells(&self) -> usize {

@@ -4,8 +4,7 @@ use std::cmp::Ordering;
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
-use super::super::shape::{ArrayShape, Extent};
-use super::super::value::{bool_from_value, compare_values, number_from_value, text_from_value};
+use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
@@ -13,7 +12,7 @@ use crate::calc::{lookup_func, Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+use crate::types::{EvalResult, FormulaError, Value};
 use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL};
 
 /// This module is not a family, so the function registry does not list it.
@@ -202,6 +201,14 @@ struct AggregateCell<'a> {
     column: usize,
 }
 
+fn key_or_error(value: &Value) -> Result<KeyPart, FormulaError> {
+    if let Value::Error(error) = value {
+        return Ok(KeyPart::Error(*error));
+    }
+
+    key_part(value)
+}
+
 impl Axis {
     fn build(
         context: &mut Context<'_, '_>,
@@ -238,7 +245,7 @@ impl Axis {
                 let bucket = buckets
                     .entry(GroupKey {
                         parent,
-                        key: key_part(value)?,
+                        key: key_or_error(value)?,
                     })
                     .or_default();
                 let group = group_in_bucket(&mut groups, bucket, values, parent, context)?;
@@ -294,15 +301,6 @@ impl Axis {
             .and_then(|work| work.checked_mul(if order.hierarchy { self.width } else { 1 }))
             .ok_or(FormulaError::Num)?;
         context.charge(comparisons)?;
-        let value_columns = order
-            .sort
-            .iter()
-            .filter_map(|code| (code.unsigned_abs() as usize).checked_sub(self.width + 1));
-        for column in value_columns {
-            for aggregate in aggregates {
-                compare_values(&aggregate[column], &aggregate[column])?;
-            }
-        }
         let positions = super::sorted_positions(self.order.len(), &mut |left, right| {
             self.compare_groups(&order, aggregates, self.order[left], self.order[right])
         });
@@ -315,7 +313,7 @@ impl Axis {
 
     /// The order of two groups: totals before or after the groups they
     /// total, and otherwise by `order`'s sort codes, within parents when the
-    /// axis is a hierarchy. Sort values were checked comparable in `sort`.
+    /// axis is a hierarchy.
     fn compare_groups(
         &self,
         order: &AxisOrder<'_>,
@@ -362,7 +360,7 @@ impl Axis {
                 .find(|code| code.unsigned_abs() as usize == field + 1)
                 .copied()
                 .unwrap_or(1);
-            let order = compare_group_values(&left_fields[field], &right_fields[field]);
+            let order = compare_sorted(&left_fields[field], &right_fields[field], direction < 0);
             if order == Ordering::Equal {
                 continue;
             }
@@ -372,14 +370,7 @@ impl Axis {
             if let Some(value_order) = self.ancestor_value_order(sort, aggregates, pair, field) {
                 return Some(value_order);
             }
-            // A blank key stays last whichever way its field sorts.
-            let blank = matches!(left_fields[field], Value::Blank)
-                || matches!(right_fields[field], Value::Blank);
-            return Some(if direction < 0 && !blank {
-                order.reverse()
-            } else {
-                order
-            });
+            return Some(order);
         }
         None
     }
@@ -400,20 +391,13 @@ impl Axis {
         let column = (code.unsigned_abs() as usize).checked_sub(self.width + 1)?;
         let left_ancestor = self.ancestor(left_index, field + 1);
         let right_ancestor = self.ancestor(right_index, field + 1);
-        // The sort values were checked for errors, so the comparison cannot fail.
-        let value_order = compare_values(
+        let value_order = compare_sorted(
             &aggregates[left_ancestor][column],
             &aggregates[right_ancestor][column],
-        )
-        .unwrap_or(Ordering::Equal);
-        if value_order == Ordering::Equal {
-            return None;
-        }
-        Some(if *code < 0 {
-            value_order.reverse()
-        } else {
-            value_order
-        })
+            *code < 0,
+        );
+
+        value_order.is_ne().then_some(value_order)
     }
 
     /// Two groups of a flat axis, by each sort code in turn: a field or a
@@ -437,26 +421,10 @@ impl Axis {
                     &aggregates[right_index][column - self.width],
                 )
             };
-            // The sort values were checked for errors, so the comparison cannot
-            // fail. A blank key stays last whichever way its field sorts.
-            let (order, blank) = if column < self.width {
-                let blank =
-                    matches!(left_value, Value::Blank) || matches!(right_value, Value::Blank);
-                (compare_group_values(left_value, right_value), blank)
-            } else {
-                (
-                    compare_values(left_value, right_value).unwrap_or(Ordering::Equal),
-                    false,
-                )
-            };
-            if order == Ordering::Equal {
-                continue;
+            let order = compare_sorted(left_value, right_value, code < 0);
+            if order.is_ne() {
+                return order;
             }
-            return if code < 0 && !blank {
-                order.reverse()
-            } else {
-                order
-            };
         }
         Ordering::Equal
     }
@@ -641,79 +609,6 @@ impl Aggregator {
 
 pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     function != Function::PERCENTOF
-}
-
-pub(crate) const fn shape(
-    _: &CellStore,
-    _: Function,
-    _: &[Ast],
-    _: SheetHandle,
-    _: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    Ok(ArrayShape::CELL)
-}
-
-pub(crate) fn bound(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    let is_pivot = function == Function::PIVOTBY;
-    let required = if is_pivot { 4 } else { 3 };
-    if arguments.len() < required {
-        return Err(FormulaError::Value);
-    }
-    let mut extent = |expression: &Ast| -> FormulaResult<Extent> {
-        if !super::super::array::ast_produces_array(
-            expression,
-            pass.shapes(store.name_scope(sheet)),
-        ) {
-            return Ok(Extent::CELL);
-        }
-        let shape = store.matrix_shape(expression, sheet, pass)?;
-        let bound = store
-            .dynamic_array_bound(expression, sheet, pass)
-            .transpose()?
-            .unwrap_or(shape.cells);
-        Ok(if bound > shape.cells {
-            Extent {
-                rows: bound,
-                columns: bound,
-            }
-        } else {
-            Extent {
-                rows: shape.rows,
-                columns: shape.columns,
-            }
-        })
-    };
-    let Extent {
-        rows: source_rows,
-        columns: row_width,
-    } = extent(&arguments[0])?;
-    let value_width = extent(&arguments[required - 2])?.columns;
-    let (column_groups, header_rows) = if is_pivot {
-        let Extent {
-            rows: source_rows,
-            columns: column_width,
-        } = extent(&arguments[1])?;
-        (
-            source_rows.saturating_mul(column_width).saturating_add(1),
-            column_width.saturating_add(1),
-        )
-    } else {
-        (1, 1)
-    };
-    let output_rows = source_rows
-        .saturating_mul(row_width)
-        .saturating_add(1)
-        .saturating_add(header_rows);
-    let output_cols = row_width.saturating_add(column_groups.saturating_mul(value_width));
-    Ok(output_rows
-        .saturating_mul(output_cols)
-        .min(super::super::matrix::SPILL_MAX_CELLS))
 }
 
 pub(crate) fn evaluate_ast(

@@ -16,15 +16,15 @@ use std::cell::Cell;
 thread_local! {
     /// `[current matrix bytes, peak matrix bytes, matrix allocations]`.
     static MATRIX_RESOURCE_STATS: Cell<[u64; 3]> = const { Cell::new([0, 0, 0]) };
-    /// The cells of the matrices computed on this thread, for [`cells_built`].
-    static CELLS_BUILT: Cell<usize> = const { Cell::new(0) };
+
+    static MATRIX_CELLS_BUILT: Cell<usize> = const { Cell::new(0) };
 }
 
-/// A count that grows by the cells of each matrix computed, copies of a
-/// shared array left out. The difference of two reads is what the work
-/// between them built.
-pub(super) fn cells_built() -> usize {
-    CELLS_BUILT.with(Cell::get)
+/// The matrix cells `build` allocates, with its result.
+pub(super) fn count_cells_built<T>(build: impl FnOnce() -> T) -> (T, usize) {
+    let before = MATRIX_CELLS_BUILT.get();
+    let built = build();
+    (built, MATRIX_CELLS_BUILT.get().wrapping_sub(before))
 }
 
 pub(crate) fn matrix_resource_stats() -> [u64; 3] {
@@ -43,11 +43,6 @@ pub(super) const SPILL_MAX_COLS: usize = usize_from_u32(SHEET_COLS);
 pub(super) const SPILL_MAX_CELLS: usize = SPILL_MAX_ROWS;
 pub(super) const SPILL_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
-/// Spill-budget cells charged before evaluating a formula whose size is known
-/// only once it runs: a size read from a cell, a runtime reference. The
-/// pending loop charges whatever the result holds beyond this, so the pass
-/// budget still stops a pass that really produces more than it allows.
-pub(super) const UNKNOWN_SIZE_PRECHARGE: usize = 1;
 
 #[derive(Debug)]
 pub(super) struct EvalMatrix {
@@ -59,19 +54,10 @@ pub(super) struct EvalMatrix {
 
 impl EvalMatrix {
     pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
-        CELLS_BUILT.with(|built| built.set(built.get().wrapping_add(values.len())));
-        Self::accounted(rows, columns, values)
-    }
-
-    /// A copy of a shared array: an array constant or an array argument.
-    pub(super) fn copied(rows: usize, columns: usize, values: &[Value]) -> Self {
-        Self::accounted(rows, columns, values.to_vec())
-    }
-
-    fn accounted(rows: usize, columns: usize, values: Vec<Value>) -> Self {
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let _refused = preview_limits::array(values.len());
+        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(values.len()));
         let bytes =
             u64::try_from(values.capacity().saturating_mul(size_of::<Value>())).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {

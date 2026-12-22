@@ -73,6 +73,23 @@ const fn from_total_order_key(key: u64) -> f64 {
     })
 }
 
+/// The positions of `numbers` in ascending or descending order. Equal numbers,
+/// `-0` and `0` among them, keep their order in both.
+pub(crate) fn positions_by_number(numbers: &[f64], is_descending: bool) -> Vec<u32> {
+    let mut packed: Vec<u128> = numbers
+        .iter()
+        .enumerate()
+        .map(|(position, &number)| {
+            let ascending = total_order_key(if number == 0.0 { 0.0 } else { number });
+            let rank = if is_descending { !ascending } else { ascending };
+            u128::from(rank) << 32 | u128::from(u32_from_usize(position))
+        })
+        .collect();
+    sort_u128(&mut packed);
+
+    packed.into_iter().map(key_index).collect()
+}
+
 #[inline(never)]
 pub(crate) fn sort_indices_by(indices: &mut [u32], compare: &mut dyn FnMut(u32, u32) -> Ordering) {
     indices.sort_by(|&left, &right| compare(left, right));
