@@ -59,7 +59,7 @@ pub(crate) enum Invocation {
 }
 
 impl Invocation {
-    pub(crate) fn of(function: Func) -> Self {
+    pub(crate) const fn of(function: Func) -> Self {
         Self::Helper(Function::of(function))
     }
 }

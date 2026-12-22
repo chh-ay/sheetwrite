@@ -425,6 +425,7 @@ pub(super) fn array_hooks(
         | Gives::OneForEachCell
         | Gives::RangeAtRun => false,
     };
+
     evaluators(func.family()?)
         .array
         .as_ref()
@@ -435,6 +436,7 @@ pub(super) fn evaluate_scalar(func: Func, values: &FuncAccumulator) -> EvalResul
     let Some(family) = func.family() else {
         return Value::Error(FormulaError::Value);
     };
+
     evaluators(family)
         .evaluate
         .map_or(Value::Error(FormulaError::Name), |evaluate| {

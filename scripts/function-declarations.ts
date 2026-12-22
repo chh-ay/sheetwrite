@@ -13,6 +13,7 @@ export interface FunctionDeclaration {
     readonly kind: "Never" | "InPart" | "Complete";
     readonly list: readonly string[];
   };
+
   /** Whether every calculation runs the call again. */
   readonly volatile: boolean;
   /** The engine family that loads with the function's first call, as in `families.json`. */
@@ -41,6 +42,7 @@ function parse_function_declarations(source: string): FunctionDeclaration[] {
       family = group[1]?.toLowerCase();
       continue;
     }
+
     if (row === "" && !ROW_START.test(line)) continue;
     row = `${row} ${line.trim()}`.trim();
     if (!row.endsWith(";")) continue;
@@ -48,6 +50,7 @@ function parse_function_declarations(source: string): FunctionDeclaration[] {
     if (name === undefined || spelling === undefined || behaviour === undefined) {
       throw new Error(`unreadable function row: ${row}`);
     }
+
     declarations.push({
       name,
       spelling,
@@ -60,8 +63,10 @@ function parse_function_declarations(source: string): FunctionDeclaration[] {
       volatile: behaviour === "VOLATILE" || behaviour.includes("Again::EveryTime"),
       family,
     });
+
     row = "";
   }
+
   if (row !== "") throw new Error(`unreadable function row: ${row}`);
   return declarations;
 }

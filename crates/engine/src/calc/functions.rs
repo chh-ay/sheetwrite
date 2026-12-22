@@ -72,10 +72,12 @@ impl Arguments {
         if index < self.required.len() {
             return self.required[index];
         }
+
         let fixed = self.required.len() + self.optional.len();
         if index < fixed {
             return self.optional[index - self.required.len()];
         }
+
         match self.repeated {
             Repeated::InPart(list) | Repeated::Complete(list) => {
                 list[(index - fixed).rem_euclid(list.len())]
@@ -192,6 +194,7 @@ impl Func {
         if self.index() < CORE_COUNT {
             return None;
         }
+
         Some(FAMILY_OF[self.index() - CORE_COUNT])
     }
 
@@ -270,6 +273,7 @@ const fn name_is_before(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return left.len() < right.len();
     }
+
     let mut at = 0;
     while at < left.len() {
         if left[at] != right[at] {
@@ -321,6 +325,7 @@ static BY_NAME: [Func; NAME_COUNT] = {
         sorted[at] = function;
         count += 1;
     }
+
     sorted
 };
 

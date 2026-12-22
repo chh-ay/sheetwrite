@@ -64,6 +64,7 @@ pub(super) fn entry_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
     } else {
         return None;
     };
+
     Some(refusal_message(func.name(), &refusal))
 }
 
@@ -113,6 +114,7 @@ fn refusal_message(name: &str, refusal: &Refusal) -> String {
         let noun = if count == 1 { "argument" } else { "arguments" };
         format!("{count} {noun}")
     };
+
     match refusal {
         Refusal::TooFew(least) => format!("{name} needs at least {}.", arguments(*least)),
         Refusal::TooMany(most) => format!("{name} takes at most {}.", arguments(*most)),
