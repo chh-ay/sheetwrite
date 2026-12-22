@@ -1,0 +1,152 @@
+//! Excel workbooks to sheets. The whole file is read first, into loads that nothing else sees; only
+//! then does the store change, all at once.
+
+mod formulas;
+mod linked_workbooks;
+#[cfg(test)]
+mod loading_tests;
+mod names;
+mod sheet;
+mod tables;
+
+use std::io::{Read, Seek};
+
+use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
+
+use self::linked_workbooks::LinkedWorkbooks;
+use self::sheet::LoadedSheet;
+use crate::store::bulk_load::LoadRefusal;
+use crate::store::CellStore;
+
+#[derive(Debug)]
+pub enum ImportError {
+    File(sheetwrite_xlsx::Error),
+    /// The sheet with this name doesn't fit.
+    Sheet(String, LoadRefusal),
+    /// The store refuses a sheet, with the reason.
+    Store(String),
+}
+
+impl From<sheetwrite_xlsx::Error> for ImportError {
+    fn from(error: sheetwrite_xlsx::Error) -> Self {
+        Self::File(error)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ImportOptions {
+    /// Rows times columns of one sheet.
+    pub cells_max: usize,
+    pub limits: Limits,
+}
+
+/// Something of the file that the store can't take, by its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoadProblem {
+    Name(String),
+    Table(String),
+    /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
+    LinkedValues(String),
+}
+
+#[derive(Debug)]
+pub struct AttachedWorkbook {
+    /// The handle of each sheet, in the order of the file.
+    pub sheets: Vec<u32>,
+    pub problems: Vec<LoadProblem>,
+}
+
+/// A workbook that was read and isn't in a store yet.
+#[derive(Debug)]
+pub struct LoadedWorkbook {
+    sheets: Vec<LoadedSheet>,
+    names: Vec<DefinedName>,
+    tables: Vec<Table>,
+    links: LinkedWorkbooks,
+    format_count: u32,
+}
+
+impl LoadedWorkbook {
+    pub fn read<F: Read + Seek>(file: F, options: &ImportOptions) -> Result<Self, ImportError> {
+        let mut workbook = WorkbookReader::open(file, &options.limits)?;
+        let names: Vec<String> = workbook
+            .sheets()
+            .iter()
+            .map(|sheet| sheet.name.clone())
+            .collect();
+
+        let links = LinkedWorkbooks::new(workbook.linked_workbooks());
+        let mut sheets = Vec::with_capacity(names.len());
+        for (index, name) in names.into_iter().enumerate() {
+            let mut sheet = LoadedSheet::new(name, options.cells_max);
+            if let Some(mut reader) = workbook.sheet(index)? {
+                sheet.read(&mut reader, &links)?;
+            }
+
+            let tables = workbook.tables().iter();
+            for table in tables.filter(|table| table.sheet == index) {
+                sheet.make_room(table.area.last());
+            }
+
+            sheet.check_size(options.cells_max)?;
+            sheets.push(sheet);
+        }
+
+        Ok(Self {
+            sheets,
+            names: workbook.names().to_vec(),
+            tables: workbook.tables().to_vec(),
+            links,
+            format_count: workbook.cell_format_count(),
+        })
+    }
+
+    /// How many styles [`Self::attach`] takes.
+    #[must_use]
+    pub const fn format_count(&self) -> u32 {
+        self.format_count
+    }
+
+    /// Adds the sheets. `styles` has the store's style of each cell format of the file.
+    pub fn attach(
+        self,
+        store: &mut CellStore,
+        styles: &[u32],
+    ) -> Result<AttachedWorkbook, ImportError> {
+        store.begin_page_load();
+        let attached = self.attach_sheets(store, styles);
+        store.commit_sources();
+        attached
+    }
+
+    fn attach_sheets(
+        self,
+        store: &mut CellStore,
+        styles: &[u32],
+    ) -> Result<AttachedWorkbook, ImportError> {
+        // What a formula can refer to is there before the first one is read, so that it binds.
+        let mut handles = Vec::with_capacity(self.sheets.len());
+        for (index, sheet) in self.sheets.iter().enumerate() {
+            handles.push(sheet.add_to(store, index)?);
+        }
+
+        let mut problems = Vec::new();
+        self.links.attach(store, &mut problems)?;
+        names::attach(&self.names, store, &handles, &self.links, &mut problems);
+        tables::attach(&self.tables, store, &handles, &mut problems);
+
+        let mut formulas = Vec::with_capacity(self.sheets.len());
+        for (sheet, handle) in self.sheets.into_iter().zip(&handles) {
+            formulas.push(sheet.attach_cells(store, *handle, styles));
+        }
+
+        for (loaded, handle) in formulas.into_iter().zip(&handles) {
+            loaded.attach(store, *handle, styles);
+        }
+
+        Ok(AttachedWorkbook {
+            sheets: handles.iter().map(|handle| handle.raw()).collect(),
+            problems,
+        })
+    }
+}

@@ -4,9 +4,9 @@ use sheetwrite_base::{CellError, CellPos, Col, Row};
 
 use crate::address::parse_area;
 use crate::{
-    ColumnFormula, ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedSheet,
-    LinkedValue, LinkedWorkbook, PackageWriter, ProblemKind, Result, SheetFault, Table,
-    TableColumn, Target, TotalFunction, WorkbookReader,
+    ColumnFormula, ColumnTotal, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
+    LinkedSheet, LinkedValue, LinkedWorkbook, PackageWriter, ProblemKind, Result, SheetFault,
+    Table, TableColumn, Target, TotalFunction, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -284,10 +284,15 @@ fn reads_a_linked_workbook() {
                 cells: Vec::new(),
             },
         ],
+        names: vec![LinkedName {
+            name: "Rate".to_owned(),
+            sheet: None,
+            formula: "'Q'!$A$1".to_owned(),
+        }],
     };
     assert_eq!(workbook.linked_workbooks(), [Some(linked)]);
 
-    assert_eq!(problems(&workbook), [ProblemKind::LinkedName]);
+    assert_eq!(problems(&workbook), []);
 }
 
 /// Formulas count the links, so one to a running program keeps its place.

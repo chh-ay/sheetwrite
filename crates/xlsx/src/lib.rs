@@ -49,6 +49,7 @@ pub use error::ZipFault;
 pub use input::Input;
 pub use limits::Limits;
 pub use linked_workbooks::LinkedCell;
+pub use linked_workbooks::LinkedName;
 pub use linked_workbooks::LinkedSheet;
 pub use linked_workbooks::LinkedValue;
 pub use linked_workbooks::LinkedWorkbook;

@@ -241,7 +241,6 @@ const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
         ProblemKind::DateText => ("dates in an unknown form", SkippedEffect::AnyFormula),
         ProblemKind::UnknownError => ("unknown error values", SkippedEffect::AnyFormula),
         ProblemKind::DataTable => ("what-if data tables", SkippedEffect::AnyFormula),
-        ProblemKind::LinkedName => ("names of linked workbooks", SkippedEffect::AnyFormula),
         ProblemKind::MacroName => ("names of macros", SkippedEffect::AnyFormula),
         ProblemKind::ProgramLink => ("links to running programs", SkippedEffect::AnyFormula),
         ProblemKind::UnknownTotal => ("unknown totals of tables", SkippedEffect::NoFormula),

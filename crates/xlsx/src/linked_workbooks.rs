@@ -20,6 +20,17 @@ pub struct LinkedWorkbook {
     /// Where it is, as the file spells it, such as `Budget%202024.xlsx`.
     pub address: String,
     pub sheets: Vec<LinkedSheet>,
+    pub names: Vec<LinkedName>,
+}
+
+/// A defined name of the other workbook.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedName {
+    pub name: String,
+    /// The place of its sheet in the workbook's list; `None` for a name of the whole workbook.
+    pub sheet: Option<usize>,
+    /// As that workbook spells it, without `=`. Its references don't say which workbook they mean.
+    pub formula: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,6 +73,7 @@ impl LinkedWorkbook {
 
         let mut book_address = None;
         let mut sheets: Vec<LinkedSheet> = Vec::new();
+        let mut names = Vec::new();
         let mut current = 0;
 
         loop {
@@ -99,7 +111,7 @@ impl LinkedWorkbook {
                             .cells
                             .extend(read.map(|value| LinkedCell { at, value }));
                     }
-                    b"definedName" => problems.report(ProblemKind::LinkedName, None),
+                    b"definedName" => names.extend(LinkedName::read(tag)),
                     b"sheetNames" | b"sheetDataSet" | b"row" | b"definedNames" => {}
                     _ => xml.skip_element()?,
                 },
@@ -112,7 +124,27 @@ impl LinkedWorkbook {
             problems.report(ProblemKind::ProgramLink, None);
         }
 
-        Ok(book_address.map(|address| Self { address, sheets }))
+        Ok(book_address.map(|address| Self {
+            address,
+            sheets,
+            names,
+        }))
+    }
+}
+
+impl LinkedName {
+    /// `None` for a name that refers to nothing.
+    fn read(tag: StartTag<'_>) -> Option<Self> {
+        let formula = tag.attribute(b"refersTo")?.decode();
+        let sheet = tag.attribute(b"sheetId");
+
+        Some(Self {
+            name: tag.attribute(b"name")?.decode().into_owned(),
+            sheet: sheet
+                .and_then(|written| parse_index(written.bytes()))
+                .map(usize_from_u32),
+            formula: formula.strip_prefix('=').unwrap_or(&formula).to_owned(),
+        })
     }
 }
 

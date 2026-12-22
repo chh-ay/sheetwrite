@@ -3,3 +3,4 @@
 //! cells to write.
 
 pub mod csv;
+pub mod xlsx;
