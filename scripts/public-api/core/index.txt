@@ -1192,6 +1192,7 @@ interface DashboardItemExport
     readonly numberFormats: readonly (readonly (string | null)[])[];
     readonly headerRows?: number;
     readonly labelCols?: number;
+    readonly reportCols?: number;
     readonly chart?: ChartView;
   }
 
@@ -3277,6 +3278,7 @@ interface PivotResultView
     headerRows: number;
     pageRows: number;
     labelCols: number;
+    reportCols: number;
     cells: CellScalar[];
   }
 

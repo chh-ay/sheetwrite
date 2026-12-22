@@ -1,8 +1,9 @@
 use sheetwrite_base::{Area, CellPos};
 
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{record, write_string, Input, Record};
+use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
 /// At least one character, because a cell whose note is empty has no note, and
@@ -48,6 +49,10 @@ record! {
 }
 
 impl FollowsCells for Note {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         moved
             .follow_whole(scope, Area::new(self.cell, self.cell))

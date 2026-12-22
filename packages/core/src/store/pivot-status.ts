@@ -18,8 +18,8 @@ export interface PivotStyleLayout {
   buttonAt(row: number, col: number): boolean;
 }
 
-/** `pivotStatus` values per pivot: error, row, col, rows, cols, headerRows, labelCols, pageRows. */
-const PIVOT_STATUS_STRIDE = 8;
+/** `pivotStatus` values per pivot: error, row, col, rows, cols, headerRows, labelCols, pageRows, reportCols. */
+const PIVOT_STATUS_STRIDE = 9;
 
 /** Where one pivot's output is, and its header rows and label columns. */
 export interface PivotStatusRecord {
@@ -34,6 +34,8 @@ export interface PivotStatusRecord {
   readonly labelCols: number;
   /** The report filter rows and the blank row below them; 0 without report filters. */
   readonly pageRows: number;
+  /** The columns below the report filter rows; `cols` is larger when those rows are wider. */
+  readonly reportCols: number;
 }
 
 /** The record of the pivot at `index` in the sheet's payload, or null past the end. */
@@ -50,5 +52,6 @@ export function pivotStatusAt(status: Uint32Array, index: number): PivotStatusRe
     headerRows: at(5),
     labelCols: at(6),
     pageRows: at(7),
+    reportCols: at(8),
   };
 }
