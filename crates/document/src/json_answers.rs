@@ -84,19 +84,24 @@ fn write_changed_places(
     changed: &ObjectChanges,
     shifted: &[(ObjectScope, ObjectType)],
 ) {
-    let of_shifted = shifted
+    let mut places: Vec<_> = changed
         .iter()
-        .map(|(scope, object_type)| (scope, *object_type, true));
-    let of_changed = changed
-        .iter()
-        .map(|(key, _)| (&key.scope, key.object_type, false));
-
-    // A list with other changes too counts as changed: `false` comes first.
-    let mut places: Vec<_> = of_changed.collect();
+        .map(|(key, _)| (&key.scope, key.object_type, false))
+        .collect();
     places.dedup();
-    places.extend(of_shifted);
-    places.sort_unstable();
-    places.dedup_by_key(|(scope, object_type, _)| (*scope, *object_type));
+
+    // Both lists are in the order of scopes and types. One that has other changes
+    // too counts as changed.
+    for (scope, object_type) in shifted {
+        let place = places
+            .partition_point(|&(other, other_type, _)| (other, other_type) < (scope, *object_type));
+        let is_changed = places
+            .get(place)
+            .is_some_and(|&(other, other_type, _)| (other, other_type) == (scope, *object_type));
+        if !is_changed {
+            places.insert(place, (scope, *object_type, true));
+        }
+    }
 
     out.push_str("\"changed\":[");
     for (position, (scope, object_type, is_shifted)) in places.into_iter().enumerate() {
