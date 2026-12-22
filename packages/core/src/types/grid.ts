@@ -1377,8 +1377,14 @@ export interface CellInputSnapshot {
   readonly address: CellAddress;
   /** Formula source when the cell is a formula, else the literal display text. */
   readonly text: string;
-  /** Column input format, for `parseCellEntry`. */
+  /** The column's type, the second argument of `parseCellEntry`. */
   readonly format: CellFormat;
+  /**
+   * The column's locale, in which `text` is written: pass it to
+   * `parseCellEntry` as its last argument, or `1,234` in a German column
+   * becomes 1234. US English when left out.
+   */
+  readonly numberLocale?: string;
 }
 
 /** Actionable transaction outcome for a stable sheet lifecycle target. */

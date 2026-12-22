@@ -12,6 +12,8 @@ Typing into a cell and pasting text read numbers, dates and amounts as Excel doe
 - Enter on an editor whose text you didn't change no longer overwrites what someone else wrote in the cell meanwhile.
 - A `currency` column keeps `59,00` as text instead of making it 5,900. A `date` column takes the dates Excel reads in the column's locale, so in US English `25/12/2026` and `2024-01-02T03:04` stay text.
 
+Your own formula bar: `getActiveCellInput()` and `getCellInput()` give the text in the column's locale, and now that locale too. Pass it on, or `1,234` in a German column becomes 1234: `parseCellEntry(text, input.format, undefined, input.numberLocale)`.
+
 **Breaking:** `parseCellEntry` replaces `parseCellInput`, `parseCellLiteralInput` and `parseCurrencyInput`. It returns what the cell stores and, in a `general` column, the number format that shows the entry as typed. It needs a loaded engine, so call `await initSheetwrite()` once before.
 
 ```ts
