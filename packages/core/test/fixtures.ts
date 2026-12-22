@@ -183,6 +183,14 @@ export async function eventually<T>(
   throw new Error(`${what}: not within 500 turns`);
 }
 
+/** The grid under `root` shows its active dashboard sheet, whose code loads on first use. */
+export async function dashboardShown(root: ParentNode = document): Promise<void> {
+  await eventually(
+    () => root.querySelector(".sheetwrite-dashboard [data-item-id]"),
+    "the dashboard shows",
+  );
+}
+
 /**
  * Wait for the grid's dialog under `host`, which loads its own chunk, choose
  * the button labelled `label`, and let the action that asked finish.

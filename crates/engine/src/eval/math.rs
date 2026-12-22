@@ -79,18 +79,21 @@ fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
 }
 
 /// The largest whole exponent that [`excel_power_of`] multiplies out.
-const LARGEST_MULTIPLIED_EXPONENT: f64 = i32::MAX as f64;
+const LARGEST_MULTIPLIED_EXPONENT: f64 = (u32::MAX - 1) as f64;
 
-/// `base` to `exponent`, for a positive base and an exponent of at least 0,
-/// with the bits of Excel's depreciation functions: a whole exponent is
-/// multiplied out by repeated squaring, and any other goes through the
-/// logarithm (verified in Excel 16.0.20625).
+/// `base` to `exponent`, for a positive base, with the bits of Excel's
+/// depreciation functions: a whole exponent from 0 is multiplied out by
+/// repeated squaring, and any other goes through the logarithm (verified in
+/// Excel 16.0.20625).
 pub(super) fn excel_power_of(base: f64, exponent: f64) -> f64 {
-    if exponent.fract() != 0.0 || exponent > LARGEST_MULTIPLIED_EXPONENT {
+    let is_multiplied =
+        exponent.fract() == 0.0 && (0.0..=LARGEST_MULTIPLIED_EXPONENT).contains(&exponent);
+    if !is_multiplied {
         return (exponent * base.ln()).exp();
     }
 
-    let mut left = exponent as i32;
+    // Unsigned, so that shifting always reaches 0.
+    let mut left = exponent as u32;
     let mut square = base;
     let mut power = 1.0;
     while left != 0 {
@@ -496,27 +499,6 @@ impl SubtotalFold {
             mean: 0.0,
             squared_deviations: 0.0,
             error: None,
-        }
-    }
-
-    /// One value, read from a reference when `from_range`.
-    pub(super) fn push(&mut self, value: &Value, from_range: bool) {
-        if self.error.is_some() {
-            return;
-        }
-        match self.function {
-            2 => match aggregate_number(value, from_range) {
-                Ok(Some(_)) => self.count += 1,
-                Ok(None) => {}
-                Err(_) if from_range && matches!(value, Value::Error(_)) => {}
-                Err(error) => self.error = Some(error),
-            },
-            3 => self.count += usize::from(!matches!(value, Value::Blank)),
-            _ => match aggregate_number(value, from_range) {
-                Ok(Some(number)) => self.add(number),
-                Ok(None) => {}
-                Err(error) => self.error = Some(error),
-            },
         }
     }
 
