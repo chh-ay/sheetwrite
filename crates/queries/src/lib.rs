@@ -24,7 +24,7 @@ mod mixed;
 mod name_key;
 mod plan;
 mod plan_wire;
-mod power_query;
+mod power_query_exports;
 mod predicate;
 mod source;
 mod source_json;
