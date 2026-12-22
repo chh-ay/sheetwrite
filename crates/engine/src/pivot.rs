@@ -61,7 +61,9 @@ pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 pub(crate) use cell_path::{CellArea, CellPath};
 pub(crate) use layout::Form;
 use layout::{page_words, report_filters, Siblings};
-pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
+pub(crate) use layout::{
+    Collapsed, ItemName, ItemOrder, LevelOptions, LineKind, OutputOptions, PivotLayout,
+};
 pub(crate) use update::Changes;
 pub(crate) use update::MustRebuild;
 pub(crate) use update::SourceChange;
