@@ -679,6 +679,9 @@ export class DocumentController {
       case "restoreBlock":
       case "setRangeStyle":
       case "clearRange": {
+        // The inverse of the `addSheet` before it removes the sheet with its cells.
+        if (!this.sheet_by_id(patch.range.sheet)) return [];
+
         const compact = this.compact_history_part(patch.range);
         return compact
           ? [compact]
