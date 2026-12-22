@@ -55,7 +55,6 @@ export interface FillControllerDeps {
   rowSpan: (first: number, last: number) => { first: number; last: number } | null;
   readOnly: () => boolean;
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
-  /** Refuse a fill whose source is still loading. */
   refuseUnloaded: (cells: UnloadedCells) => void;
   /** Undo the last local step. */
   undo: () => void;
@@ -80,7 +79,6 @@ interface FillCell {
 interface FillSource {
   readonly rect: SelRect;
   readonly cells: readonly FillCell[];
-  /** The source cells that are still loading, read as blank; empty when all are here. */
   readonly unread: readonly Range[];
   readonly dataRow: (row: number) => number;
 }
@@ -443,7 +441,6 @@ export class FillController {
           data_rows.flatMap((row) =>
             Array.from({ length: width }, (_, index) => ({ row, col: output.c0 + index })),
           ),
-          // The commit refuses a fill over cells that are still loading.
           [],
         )
       : null;

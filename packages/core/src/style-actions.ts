@@ -182,7 +182,6 @@ export class StyleActions {
       }
     }
 
-    // A cell still loading reads as blank here; the commit then refuses the write over it.
     const captured = storeEngine(this.deps.store)?.captureCells(active_sheet, anchors, []);
 
     // One `set` per cell without an engine, or with validation rules, protected

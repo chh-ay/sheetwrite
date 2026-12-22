@@ -1,8 +1,5 @@
-// `DocumentController`: the local document policy around a transaction, the
-// inverse operations it captures, and the undo and redo stacks those make. No
-// DOM: the grid repaints after the store announces the change. Its state is
-// the history and whether an undo or redo is being applied. `GridImpl` creates
-// one per grid; `SheetwriteStore` creates one for a rollback.
+// Inverse capture and the undo and redo stacks. `GridImpl` creates one per grid;
+// `SheetwriteStore` creates one for a rollback.
 
 import {
   atomicBatchLimits,
@@ -86,13 +83,10 @@ import type {
   TransactionResourceLimits,
 } from "./types/transaction.js";
 
-/** What {@link DocumentController.captureRollback} captured, by operation. */
 export type RollbackCapture = Map<DocumentOp, CapturedInverse>;
 
-/** The inverses of the operations that applied. */
 interface AppliedInverse {
   action: HistoryAction;
-  /** The cells `action` cannot put back because they were never loaded; a rollback makes them unread again. */
   unread: Range[];
 }
 
@@ -107,7 +101,6 @@ export interface DocumentControllerOptions {
    */
   fitPivotOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
   onMutationRejected: (issues: MutationIssue[]) => void;
-  /** Shows the person at the grid why an edit over cells that are still loading changed nothing. */
   onUnloadedRefused?: (issue: UnloadedIssue, reason: CommitReason) => void;
   /**
    * Called after an undo or redo applies, with the operations it applied and
@@ -123,7 +116,6 @@ export interface DocumentControllerOptions {
   trustedResourceCallbacks?: true;
 }
 
-/** Why an edit whose inverse is `incomplete` is refused, or null for a complete one. */
 function incomplete_issue(inverse: CapturedInverse, index: number): UnloadedIssue | null {
   return inverse.kind === "complete"
     ? null
@@ -134,11 +126,6 @@ function dispose_parts(parts: readonly InversePart[]): void {
   for (const part of parts) if ("kind" in part && part.kind === "rangeSnapshot") part.dispose();
 }
 
-/**
- * Owns local document policy, inverse capture, and undo/redo state. It has no
- * DOM or renderer dependency; GridImpl remains responsible for visual
- * invalidation after the store emits its document change.
- */
 export class DocumentController {
   private readonly history = new UndoManager();
   private applying_history = false;
@@ -315,7 +302,6 @@ export class DocumentController {
 
     try {
       captured = this.capture_undo(patches);
-      // Undo could not put back a cell that was never read, so the edit waits.
       if ("kind" in captured) {
         reservation?.cancel();
         return this.refuseUnloaded(captured, reason);
@@ -349,8 +335,7 @@ export class DocumentController {
       inverse.push({ kind: "patches", patches: [operation] });
     }
 
-    // A deleted sheet with cells that were never loaded cannot come back, and
-    // the steps before it need that sheet.
+    // A deleted sheet with unread cells cannot come back, and earlier steps need that sheet.
     if (unread.length > 0) {
       dispose_parts(inverse);
       this.history.clear();
@@ -368,12 +353,10 @@ export class DocumentController {
     return this.history.canUndo;
   }
 
-  /** See `UndoManager.lastUndo`. */
   get lastUndo(): object | null {
     return this.history.lastUndo;
   }
 
-  /** The token a following commit passes as `join`; see `UndoManager.joinToken`. */
   get historyJoin(): object | null {
     return this.history.joinToken;
   }
@@ -440,7 +423,6 @@ export class DocumentController {
     if (this.history.lastRedo === join) this.history.discardUndone();
   }
 
-  /** The state `patches` change, so that {@link rollBack} can put it back. */
   captureRollback(patches: readonly DocumentOp[]): RollbackCapture {
     const captured: RollbackCapture = new Map();
     try {
@@ -452,12 +434,7 @@ export class DocumentController {
     return captured;
   }
 
-  /**
-   * Hand `apply` the operations that put back what `applied` changed, last
-   * operation first, and the cells to make unread again after them; then free
-   * the capture. The store calls it when the engine refuses an operation
-   * after these applied.
-   */
+  /** Undoes the operations that applied before the engine refused one. */
   rollBack(
     captured: RollbackCapture,
     applied: readonly DocumentOp[],
@@ -493,11 +470,7 @@ export class DocumentController {
     );
   }
 
-  /**
-   * Excel's sheet always has room for a pivot: a pivot output that runs
-   * past the last row or column grows the sheet, in the transaction that
-   * set the pivot, instead of showing #SPILL!.
-   */
+  /** Excel grows the sheet for a pivot that runs past its edge, instead of showing #SPILL!. */
   private apply_pivot_growth(
     applied: readonly DocumentOp[],
     reason: CommitReason,
@@ -515,11 +488,6 @@ export class DocumentController {
     return { inverse: this.take_applied_inverses(growth, captured, grown).action, applied: grown };
   }
 
-  /**
-   * The inverse of each operation for undo history, or why the edit is
-   * refused: it changes cells that were never loaded, and undo cannot put
-   * back what was never read.
-   */
   private capture_undo(
     patches: readonly DocumentOp[],
   ): Map<DocumentOp, CapturedInverse> | UnloadedIssue {
@@ -536,19 +504,12 @@ export class DocumentController {
     return issue;
   }
 
-  /**
-   * Fill `captured`. A capture for undo stops at the first operation that
-   * changes cells never loaded and answers with the refusal, except for a
-   * deleted sheet.
-   */
   private capture_inverses(
     patches: readonly DocumentOp[],
     purpose: "undo" | "rollback",
     captured: Map<DocumentOp, CapturedInverse>,
   ): UnloadedIssue | null {
     const { store } = this.options;
-    // With several operations, the cells of the `set` operations are read in
-    // one batch per sheet.
     if (patches.length > 1 && storeEngine(store)) {
       const sets_by_sheet = new Map<SheetId, Array<Extract<DocumentOp, { op: "set" }>>>();
       for (const patch of patches) {
@@ -578,7 +539,7 @@ export class DocumentController {
       const parts = [...this.inverse_patch(patch, cells), ...this.pivot_restores(patch)];
       const inverse = cells.inverse(parts);
       captured.set(patch, inverse);
-      // Deleting a sheet cannot be undone in Excel either; `commit` then ends the history.
+      // Excel cannot undo deleting a sheet either; `commit` then ends the history.
       if (purpose === "rollback" || patch.op === "removeSheet") continue;
       const issue = incomplete_issue(inverse, index);
       if (issue) return issue;
@@ -590,7 +551,6 @@ export class DocumentController {
     for (const { parts } of captured.values()) dispose_parts(parts);
   }
 
-  /** The inverses of the operations among `patches` that applied, in the order of `patches`. */
   private take_applied_inverses(
     patches: readonly DocumentOp[],
     captured: Map<DocumentOp, CapturedInverse>,
@@ -819,7 +779,6 @@ export class DocumentController {
           { op: "addSheet", sheet: snapshot },
           ...this.snapshot_external_formula_and_refs(patch.sheet, cells),
           ...this.chart_restores(patch.sheet, { includeOwned: false }),
-          // Removing the sheet turns references to it in names and rule formulas into #REF!.
           ...removedSheetRestores(this.options.store.getWorkbook(), snapshot),
         ];
       }
@@ -877,8 +836,6 @@ export class DocumentController {
         const previous: WorkbookTablePatch = {};
         if (patch.patch.name !== undefined) previous.name = table.name;
         if (patch.patch.range !== undefined) previous.range = structuredClone(table.range);
-        // Turning the AutoFilter or the header row off drops the column
-        // filters (`dropInactiveTableFilters`), so undo puts them back.
         if (
           patch.patch.columns !== undefined ||
           patch.patch.autoFilter === null ||
@@ -990,8 +947,6 @@ export class DocumentController {
         );
       }
 
-      // Media is never removed, so adding it needs no undo; a picture's undo
-      // adds its media back, for a document whose saved copy left it out.
       case "addMedia":
         return [];
 
@@ -1178,8 +1133,6 @@ export class DocumentController {
       case "setPivot":
       case "removePivot": {
         const sheet = this.sheet_by_id(patch.sheet);
-        // A sheet created in this batch is removed by the addSheet inverse,
-        // with all its pivots. A later removePivot would target a missing sheet.
         if (!sheet) return [];
 
         const id = patch.op === "setPivot" ? patch.pivot.id : patch.id;
@@ -1205,11 +1158,7 @@ export class DocumentController {
     }
   }
 
-  /**
-   * Pivots an edit rewrites, restored with their definitions from before it.
-   * They follow the structural inverse, so anchors and sources are back in
-   * bounds when the restore is validated. The store applies the same plan.
-   */
+  /** They follow the structural inverse, so that anchors and sources are back in bounds. */
   private pivot_restores(patch: DocumentOp): DocumentOp[] {
     const sheets = this.options.store.getWorkbook().sheets;
     const plan = planPivotEdit(patch, sheets);
@@ -1227,11 +1176,7 @@ export class DocumentController {
     return sheet.columns.slice(at, at + count).map((column) => ({ ...column }));
   }
 
-  /**
-   * The inverse order moves every row back. A formula whose adjusted text
-   * lost a reference (`#REF!`) cannot be adjusted back, so its cell is
-   * captured before the sort and restored after the inverse order.
-   */
+  /** A formula that lost a reference to `#REF!` cannot be adjusted back, so its cell is captured. */
   private inverse_permutation(patch: PermuteRowsOperation, cells: HistoryCells): DocumentOp[] {
     const engine = storeEngine(this.options.store);
     const reverse = engine?.invertedPermutation(patch);
@@ -1241,11 +1186,7 @@ export class DocumentController {
     return [reverse, ...cells.cells(patch.range.sheet, losses)];
   }
 
-  /**
-   * A formula whose range lost a moved row or column at its edge does not
-   * get it back from the move back, so its cell is captured before the move
-   * and restored after the move back.
-   */
+  /** A range that lost a moved row or column at its edge does not get it back from the move back. */
   private move_losses(
     patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
     cells: HistoryCells,
@@ -1254,16 +1195,7 @@ export class DocumentController {
     return losses.flatMap((addr) => cells.cells(addr.sheet, [addr]));
   }
 
-  /**
-   * The move back, then what it cannot restore: the cells both blocks held,
-   * the notes, hyperlinks, validation rules and merged cells of the cells
-   * the block landed on, the conditional formats of both sheets, and the
-   * formulas elsewhere whose reference became `#REF!` or lost an edge. Each
-   * block is captured before the move.
-   * A shift moves back by the opposite shift; its cells and items are those
-   * from the first block to the last, the cells a deletion closes included,
-   * and the merged cells it restores are those of the deleted cells.
-   */
+  /** The move back, then what it cannot restore: what the block landed on, and formulas that lost a reference. */
   private inverse_move_cells(patch: MoveCellsOperation, cells: HistoryCells): InversePart[] {
     const move = cellBlockMove(patch);
     const { from, to } = move;
@@ -1325,10 +1257,6 @@ export class DocumentController {
     ];
   }
 
-  /**
-   * The sheet's AutoFilter and column filters as they are, for the inverse of
-   * an edit that can shrink or drop them, such as deleting its header row.
-   */
   private auto_filter_restore(sheet_id: SheetId): DocumentOp[] {
     const sheet = this.sheet_by_id(sheet_id);
     if (!sheet?.autoFilter) return [];
@@ -1345,12 +1273,7 @@ export class DocumentController {
     ];
   }
 
-  /**
-   * Pre-edit definitions of every chart a structural edit of `sheet` may
-   * rewrite, and of the slicers and timelines anchored on it, set back after
-   * the structure is restored so undo returns them exactly. `includeOwned`
-   * false skips the objects anchored on `sheet`, which its snapshot carries.
-   */
+  /** `includeOwned: false` skips the objects anchored on `sheet`, which its snapshot carries. */
   private chart_restores(
     sheet: SheetId,
     { includeOwned: include_owned }: { includeOwned: boolean },
@@ -1367,7 +1290,6 @@ export class DocumentController {
       for (const slicer of owner.slicers ?? []) {
         restores.push({ op: "setSlicer", sheet, slicer: structuredClone(slicer) });
       }
-      // A deleted row or column collapses the corners it held; undo puts them back.
       for (const [index, picture] of (owner.pictures ?? []).entries()) {
         restores.push({ op: "setPicture", sheet, picture: structuredClone(picture), index });
       }
@@ -1375,10 +1297,6 @@ export class DocumentController {
     return restores;
   }
 
-  /**
-   * The whole sheet as a snapshot, as `addSheet` takes it back; why not, when
-   * some of its cells were never loaded; or null when there is no such sheet.
-   */
   snapshotSheet(id: SheetId): SheetSnapshot | UnloadedIssue | null {
     const cells = new HistoryCells(this.options.store, "undo");
     const snapshot = this.sheet_snapshot(id, cells);
@@ -1474,7 +1392,6 @@ export class DocumentController {
           }));
         patches.push(...cells.cells(sheet.id, addresses));
       } else {
-        // Custom stores without an engine retain their scalar source discovery contract.
         for (let row = 0; row < sheet.rowCount; row++) {
           for (let col = 0; col < sheet.columns.length; col++) {
             const addr = { sheet: sheet.id, row, col };
@@ -1510,12 +1427,7 @@ export class DocumentController {
       .sheets.flatMap(({ id }) => cells.cells(id, engine.sheetSpanFormulaCells(id)));
   }
 
-  /**
-   * Rebase undo history past the row and column edits of one applied
-   * transaction. A deleted pivot anchor falls back inside the sheet as it stood
-   * right after its own edit, and later edits in the batch may resize the sheet
-   * again, so each edit's extent is recovered from the final one.
-   */
+  // A deleted anchor falls back inside the sheet as it stood right after its own edit.
   private rebase_history_for(
     patches: readonly DocumentOp[],
     defer?: (edit: AxisResize, extent: number) => void,
@@ -1570,16 +1482,7 @@ export class DocumentController {
     return outcome;
   }
 
-  /**
-   * Undo and redo restore old state, which can be much larger than the edit.
-   * A restore above the transaction limits first becomes compact
-   * `restoreBlock` operations, which keeps it one transaction and one server
-   * version. If it is still too large, its blocks are split into pieces that
-   * each fit one version, and the pieces become one atomic batch: one store
-   * commit, one history step, one `change` event, and an all-or-nothing
-   * multi-version commit in sync. The returned measurement lets the commit
-   * skip a second walk of the payload.
-   */
+  /** A restore can be larger than its edit: past the limits it becomes an atomic batch of `restoreBlock` pieces. */
   private fit_history_patches(
     patches: DocumentOp[],
     preparation: TransactionPreparation,
@@ -1664,7 +1567,6 @@ export class DocumentController {
     };
   }
 
-  /** Whether the combined block compression estimate fits one transaction. */
   private compact_restore_may_fit(patches: readonly DocumentOp[]): boolean {
     let estimate = 0;
     for (const patch of patches) {
@@ -1673,17 +1575,12 @@ export class DocumentController {
     return estimate <= this.transaction_resource_limits.maxEncodedBytes;
   }
 
-  /**
-   * A host transaction returns this rejection to its caller. Undo and redo have
-   * no caller to read it, so they report it through `mutation-rejected`, as the
-   * admission and store rejections already do.
-   */
+  /** Undo and redo have no caller to read the result, so they report it through `mutation-rejected`. */
   private reject_resources(issue: MutationIssue): ApplyTransactionResult {
     if (this.applying_history) this.options.onMutationRejected([issue]);
     return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
 
-  /** Refuse an edit that needs cells the datasource has not delivered yet. */
   refuseUnloaded(issue: UnloadedIssue, reason: CommitReason): ApplyTransactionResult {
     this.options.onMutationRejected([issue]);
     this.options.onUnloadedRefused?.(issue, reason);
@@ -1694,10 +1591,7 @@ export class DocumentController {
     return this.options.store.getWorkbook().sheets.find((sheet) => sheet.id === id) ?? null;
   }
 
-  /**
-   * `range` cut to the rows its sheet has now, or null when it starts past
-   * them. A range written upward (end above start) is kept as it is.
-   */
+  /** `range` cut to the rows its sheet has now; null when it starts past them. */
   private existing_rows(range: Range): Range | null {
     const row_count = this.sheet_by_id(range.sheet)?.rowCount;
     if (row_count === undefined || range.start.row > range.end.row || range.end.row < row_count) {
@@ -1708,10 +1602,6 @@ export class DocumentController {
   }
 }
 
-/**
- * Rejections by the fixed transaction and server-version limits, which no
- * retry can pass.
- */
 function exceeds_transaction_limit(issue: MutationIssue): boolean {
   return (
     issue.kind === "resource-limit" &&
@@ -1721,7 +1611,6 @@ function exceeds_transaction_limit(issue: MutationIssue): boolean {
   );
 }
 
-/** The row or column count change `patch` makes; null for any other operation. */
 function axis_resize(patch: DocumentOp): AxisResize | null {
   switch (patch.op) {
     case "addRows":
@@ -1745,11 +1634,6 @@ function previous_column_patch(column: Column, changed: Partial<Column>): Partia
   return previous;
 }
 
-/**
- * Inverse of setting or removing one entry of a keyed collection: put back
- * the entry the edit replaced, or remove the entry a set added. Removing an
- * entry that did not exist needs no inverse.
- */
 function entry_inverse<T>(
   previous: T | undefined,
   restore: (entry: T) => DocumentOp,

@@ -750,13 +750,11 @@ const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
 const REFUSED_TABLE_FILTER = "A table has its own AutoFilter; the sheet's can't overlap it.";
 
-/** A cell before an edit, for its change event; `before` is `null` when no page had brought it. */
 interface BeforeCell {
   addr: CellAddress;
   before: ResolvedCell | null;
 }
 
-/** A cell read with its source, for history, fill and replace. */
 export type CapturedCell = ResolvedCell & { value: CellValue; isSpillChild: boolean };
 
 function value_before(cell: ResolvedCell | null): CellValue | null {
@@ -1894,17 +1892,14 @@ export class StoreDataEngine {
     this.wasm.pinViewportBands(handle ?? this.sheets.handleOf(sheet), bands);
   }
 
-  /** From now on a datasource fills this store; see {@link CellLoads.awaitPages}. */
   awaitPages(): void {
     this.loads.awaitPages();
   }
 
-  /** The cells of `range` that no page has brought yet, or `null` when every cell is known. */
   unloadedCells(range: Range): UnloadedCells | null {
     return this.loads.within(range);
   }
 
-  /** The first operation of `patches` that reads cells no page has brought yet, as a refusal. */
   unloadedCellsIssue(patches: readonly DocumentOp[]): UnloadedIssue | null {
     for (const [index, patch] of patches.entries()) {
       const cells = this.unloaded_for(patch);
@@ -1913,7 +1908,6 @@ export class StoreDataEngine {
     return null;
   }
 
-  /** Make cells unread again after a rollback put back what surrounds them. */
   forgetCells(ranges: readonly Range[]): void {
     if (ranges.length === 0) return;
     this.wasm.beginMutation();
@@ -1929,7 +1923,6 @@ export class StoreDataEngine {
     if (read === "sheet") {
       const id = patchSheetId(patch);
       const sheet = id === null ? undefined : this.sheets.find(id);
-      // A dense sheet keeps every row; its history captures what an edit removes.
       if (!sheet || !this.sheets.handles.has(sheet.id) || !this.isPaged(sheet.id)) return null;
       return this.loads.inSheet(sheet);
     }
@@ -1946,7 +1939,6 @@ export class StoreDataEngine {
     return this.paged_dirty_preflight?.issue(patches, this.resource_operation) ?? null;
   }
 
-  /** The error of a read over cells of `sheet` that no page has brought yet. */
   incompleteDataError(sheet: SheetId): IncompleteDataError {
     const meta = this.sheets.sheetMeta(sheet);
     const total_cells = meta.rowCount * meta.columns.length;
@@ -2676,7 +2668,7 @@ export class StoreDataEngine {
       this.styles.get(cell.style),
     );
     cell.free();
-    // A cell no page has brought keeps the engine's loading text, which the grid paints.
+    // The grid paints the engine's loading text.
     return this.loads.known(addr.sheet, addr.row, addr.col, resolved) ?? resolved;
   }
 
@@ -3514,7 +3506,6 @@ export class StoreDataEngine {
     return this.capture_known_cells(sheet, coordinates);
   }
 
-  /** {@link captureCells} of cells the caller knows are loaded, such as formula cells. */
   captureLoadedCells(
     sheet: SheetId,
     coordinates: readonly { row: number; col: number }[],
@@ -4075,7 +4066,6 @@ export class StoreDataEngine {
     return target === null || !isDashboard(this.sheets.find(target));
   }
 
-  /** Load the blank cells made here that `patch` reads, as a page would, before its losses are asked for. */
   private load_made_blanks(patch: MoveCellsOperation | PermuteRowsOperation): void {
     if (this.made_blanks_of(patch).length === 0) return;
     this.wasm.beginPageLoad();
@@ -4086,7 +4076,6 @@ export class StoreDataEngine {
     }
   }
 
-  /** The cells `patch` reads that are blank because they were made here; see {@link CellLoads.madeBlanks}. */
   private made_blanks_of(patch: DocumentOp): Range[] {
     const read = cellsReadToApply(patch);
     return read === "sheet" ? [] : read.flatMap((range) => this.loads.madeBlanks(range));
@@ -5649,7 +5638,6 @@ export class StoreDataEngine {
     before_cells: readonly BeforeCell[],
     changes: ChangeEvent["changes"],
   ): void {
-    // A cell that no page has brought has no contents to report.
     const loaded = before_cells.filter(
       ({ addr }) => !this.loads.isUnread(addr.sheet, addr.row, addr.col),
     );

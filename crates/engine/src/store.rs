@@ -892,8 +892,7 @@ impl CellStore {
         true
     }
 
-    /// Makes the cells of a paged rectangle read as not loaded again, after a
-    /// rollback of a write over cells that no page had brought.
+    /// Undoes the loaded state a rolled-back write gave cells no page had brought.
     #[wasm_bindgen(js_name = unloadRange)]
     pub fn unload_range(&mut self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) {
         let handle = SheetHandle::from_raw(sheet);

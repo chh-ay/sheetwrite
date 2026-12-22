@@ -272,7 +272,6 @@ export interface InteractionDependencies {
   pasteValues: () => void;
   pasteSpecial: () => void;
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
-  /** Refuse a fill whose source is still loading. */
   refuseUnloaded: (cells: UnloadedCells) => void;
   /** Runs before a cell editor opens; hides the note card that would cover it. */
   onEditStart: () => void;

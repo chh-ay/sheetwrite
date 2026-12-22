@@ -1,7 +1,5 @@
-// What history reads of cells before an edit changes them. A cell that no page
-// has brought has no contents to put back, so an inverse over one is
-// `incomplete`: undo history never takes it, and a rollback puts back the cells
-// it could read and makes the others unread again.
+// An undo that wrote a cell no page had brought would send a blank to the server,
+// so an inverse over one is `incomplete` and undo history never takes it.
 
 import type { HistoryPart } from "./history.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
@@ -14,28 +12,20 @@ import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet, SnapshotCell } from "./types/document.js";
 import type { Store } from "./types/store.js";
 
-/** What puts one operation back, or a step of it. */
 export type InversePart = DocumentOp | HistoryPart;
 
-/** The inverse of one operation, with whether every cell it puts back was read. */
 export type CapturedInverse =
   | { readonly kind: "complete"; readonly parts: readonly InversePart[] }
   | {
       readonly kind: "incomplete";
-      /** Puts back the cells that were read, and leaves the others blank. Empty in a capture for undo. */
       readonly parts: readonly InversePart[];
-      /** The cells no page had brought, at their address before the operation. */
       readonly unread: readonly Range[];
     };
 
 type SetOperation = Extract<DocumentOp, { op: "set" }>;
 type SetRangeOperation = Extract<DocumentOp, { op: "setRange" }>;
 
-/**
- * Reads the cells of one operation's inverse and keeps which were never
- * loaded. For `"undo"` one such cell leaves the inverse empty, because the
- * edit is refused; for `"rollback"` the loaded cells around it are still read.
- */
+/** A read for `"undo"` stops at the first unread cell; one for `"rollback"` keeps the loaded cells around it. */
 export class HistoryCells {
   private readonly engine: StoreDataEngine | null;
   private readonly unread: Range[] = [];
@@ -47,16 +37,13 @@ export class HistoryCells {
     this.engine = storeEngine(store);
   }
 
-  /** The inverse made of `parts`, once every cell it needs was read here. */
   inverse(parts: readonly InversePart[]): CapturedInverse {
     return this.unread.length === 0
       ? { kind: "complete", parts }
       : { kind: "incomplete", parts, unread: this.unread };
   }
 
-  /** The writes that put back the cells at `addresses`, all on one sheet. */
   cells(sheet: SheetId, addresses: readonly { row: number; col: number }[]): SetOperation[] {
-    // Custom stores without an engine retain their scalar snapshot contract.
     if (!this.engine) return addresses.map(({ row, col }) => this.scalar({ sheet, row, col }));
 
     const captured = this.read(this.engine.captureCells(sheet, addresses, this.partial));
@@ -66,10 +53,6 @@ export class HistoryCells {
     });
   }
 
-  /**
-   * The writes that put back what `sets` write on one sheet, in their order,
-   * read in one batch; `null` when one of the cells was never loaded.
-   */
   sets(sheet: SheetId, sets: readonly SetOperation[]): SetOperation[] | null {
     const { engine } = this;
     if (!engine) return sets.map(({ addr }) => this.scalar(addr));
@@ -95,8 +78,6 @@ export class HistoryCells {
           addr.row === row_start + Math.floor(index / width) &&
           addr.col === col_start + (index % width),
       );
-    // Per-operation inverses retain only applied cells when a batch partially
-    // succeeds; the range resource itself cannot represent that subset.
     const block = dense
       ? read_block(engine, {
           sheet,
@@ -121,7 +102,6 @@ export class HistoryCells {
     });
   }
 
-  /** The part that puts a whole range back, held in the engine when it can be. */
   range(range: Range): InversePart[] {
     const snapshot = this.engine?.captureRangeHistory(range, this.partial);
     if (!snapshot) return [range_part(range, this.cells(range.sheet, addresses_of(range)))];
@@ -140,7 +120,6 @@ export class HistoryCells {
     ];
   }
 
-  /** The part that puts back the cells a `setRange` lists. */
   listed({ range, cells }: SetRangeOperation): InversePart[] {
     const { sheet, start, end } = normalizedRange(range);
     const width = end.col - start.col + 1;
@@ -170,11 +149,9 @@ export class HistoryCells {
     return previous.length === 0 ? [] : [range_part(range, previous)];
   }
 
-  /** Every persisted cell of a sheet, for putting a removed sheet back. */
   sheet({ id, rowCount: row_count, columns }: Sheet): SnapshotCell[] {
     if (this.engine) return this.read(this.engine.captureSheetCells(id, this.partial)) ?? [];
     if (row_count === 0 || columns.length === 0) return [];
-    // Custom stores without an engine retain their scalar snapshot contract.
     const range = {
       sheet: id,
       start: { row: 0, col: 0 },
@@ -186,7 +163,6 @@ export class HistoryCells {
     );
   }
 
-  /** Where a rollback's reads put the cells they could not read; undo's reads refuse instead. */
   private get partial(): Range[] | undefined {
     return this.purpose === "rollback" ? this.unread : undefined;
   }
@@ -197,7 +173,6 @@ export class HistoryCells {
     return null;
   }
 
-  /** The write that puts back one cell of a store without an engine. */
   private scalar(addr: CellAddress): SetOperation {
     const cell = this.store.getCell(addr);
     const formula = this.store.getFormula(addr);
@@ -246,7 +221,6 @@ function addresses_of(input: Range): { row: number; col: number }[] {
   return addresses;
 }
 
-/** Every cell of a range, row by row, or `null` when it is outside its sheet. */
 function read_block(
   engine: StoreDataEngine,
   range: Range,

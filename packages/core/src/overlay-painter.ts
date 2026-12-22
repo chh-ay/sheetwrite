@@ -375,7 +375,6 @@ export interface OverlayPainterDeps {
   zoom: () => number;
   /** The validation rule over the cell at view `row`, `col`, if any. */
   validationRuleAt: (row: number, col: number) => DataValidationRule | undefined;
-  /** Why the last edit of the active cell changed nothing, until that no longer holds. */
   refusedEdit: () => string | null;
   /** Excel's field buttons in the headers of the sheet's pivots, in sheet rows. */
   pivotButtons: () => readonly PivotFieldButton[];
@@ -526,7 +525,6 @@ export class OverlayPainter {
   private last_presence_version = -1;
   private last_cut_version = -1;
   private last_flash_version = -1;
-  /** Why the active cell's last edit was refused, as this paint shows it. */
   private last_refused: string | null = null;
   private last_search_version = -1;
   private last_geometry_version = -1;
@@ -2159,7 +2157,6 @@ export class OverlayPainter {
     }
     card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
     if (!card.isConnected) this.popups.appendChild(card);
-    // Below the cell, or above it when the box would leave the grid.
     const below = cell.y + cell.h + INPUT_MESSAGE_GAP;
     const height = card.offsetHeight;
     const above = cell.y - INPUT_MESSAGE_GAP - height;

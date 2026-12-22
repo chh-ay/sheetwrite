@@ -13,9 +13,6 @@ import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { ChangeEvent, MutationIssue, Range, Workbook } from "../src/types.js";
 
-// A cell the datasource has not delivered yet has no contents undo could put
-// back, so the grid refuses an edit over it, and nothing reaches the server.
-
 const ROWS = 32;
 const LOADED_ROWS = 16;
 const KEYS = ["a", "b"];
@@ -57,7 +54,6 @@ function server_rows(): ServerRow[] {
 
 const pending = new Map<number, FrameRequestCallback>();
 
-/** Runs every scheduled animation frame, and the frames those schedule. */
 function flush_frames(): void {
   while (pending.size > 0) {
     const callbacks = [...pending.values()];
@@ -74,7 +70,6 @@ function type_at(grid: Grid, host: HTMLElement, row: number, col: number, text: 
   editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 }
 
-/** A grid whose first 16 rows are loaded; `load_rest` delivers the others. */
 function partly_loaded_grid(mode: "paged" | "dense") {
   const host = document.createElement("div");
   Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 900 } });
@@ -104,7 +99,6 @@ function partly_loaded_grid(mode: "paged" | "dense") {
   return { grid, store, host, sent, issues, load_rest: () => load(LOADED_ROWS, ROWS) };
 }
 
-/** What the server holds once it applied every operation it was sent. */
 function server_after(sent: readonly DocumentOp[]): unknown[][] {
   const server = new SheetwriteStore(workbook());
   server.loadPage("s", 0, [{ start: 0, end: 2, keys: KEYS }], server_rows());
@@ -124,7 +118,6 @@ function range(r0: number, c0: number, r1: number, c1: number): Range {
   return { sheet: "s", start: { row: r0, col: c0 }, end: { row: r1, col: c1 } };
 }
 
-/** Rows 21 and 22, which are not loaded. */
 const block = range(20, 0, 21, 1);
 const five = { kind: "literal", value: 5 } as const;
 const edits: Array<[name: string, patches: DocumentOp[], unread: Range[]]> = [
@@ -247,7 +240,6 @@ describe.each(["paged", "dense"] as const)(
           { op: "set", addr: target, value: five },
           { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: five },
           { op: "addMerge", sheet: "s", merge: { r0: 2, c0: 0, r1: 3, c1: 1 } },
-          // Moves half of the merged cells, which the engine refuses.
           { op: "moveCells", range: range(2, 0, 2, 0), to: { sheet: "s", row: 6, col: 0 } },
         ],
       });

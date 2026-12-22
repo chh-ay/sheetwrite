@@ -88,7 +88,6 @@ export class SparseIntervals {
     if (last > first) this.bands.splice(first, last - first, ...kept);
   }
 
-  /** Follow an insert of `count` rows at `at`: a band across it is cut in two around the new rows. */
   insert(at: number, count: number): void {
     const bands = this.bands.splice(0);
     for (const { start, end } of bands) {
@@ -98,7 +97,6 @@ export class SparseIntervals {
     }
   }
 
-  /** Follow a delete of `count` rows at `at`. */
   delete(at: number, count: number): void {
     this.remove(at, at + count);
     const bands = this.bands.splice(0);
@@ -108,7 +106,6 @@ export class SparseIntervals {
     }
   }
 
-  /** Follow a move of `count` rows from `from`, whose first row lands on `to`. */
   move(from: number, count: number, to: number): void {
     const moved = this.intersections(from, from + count);
     this.delete(from, count);
@@ -188,7 +185,6 @@ export class SparseColumnIntervals {
     return true;
   }
 
-  /** Apply a row insert, delete or move to every column. */
   changeRows(change: (rows: SparseIntervals) => void): void {
     for (const [column, rows] of this.columns) {
       change(rows);
@@ -196,7 +192,7 @@ export class SparseColumnIntervals {
     }
   }
 
-  /** Give each column its index after an edit; `null` drops it. */
+  /** `null` drops a column. */
   remapColumns(remap: (column: number) => number | null): void {
     const columns = [...this.columns];
     this.columns.clear();
@@ -525,7 +521,6 @@ function band_at_or_after<T extends RowBand>(bands: readonly T[], row: number): 
   return bands[index_ending_after(bands, row)];
 }
 
-/** The index of the first band that ends after `row`, or the length when none does. */
 function index_ending_after(bands: readonly RowBand[], row: number): number {
   let low = 0;
   let high = bands.length;

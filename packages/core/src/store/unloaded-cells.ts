@@ -1,7 +1,4 @@
-// Which cells of a sheet are known. A datasource sheet starts unread and learns
-// its cells page by page; a read over cells no page has brought answers
-// `UnloadedCells` instead of cells, so no caller can take a cell that was never
-// read for a blank one.
+// `UnloadedCells` is its own type so that no caller can take a cell never read for a blank one.
 
 import type { CellStore } from "@sheetwrite/wasm";
 
@@ -17,18 +14,14 @@ import { deleteRemap, insertRemap, moveRemap, normalizedRange } from "./ranges.j
 import type { SheetRegistry } from "./sheet-registry.js";
 import { CELL_STATE_LOADED_EMPTY, CELL_STATE_UNLOADED } from "./wire-tags.js";
 
-/** The most ranges an answer names; a caller that loads them learns of the rest when it asks again. */
 const MAX_UNLOADED_RANGES = 64;
 
-/** The answer of a read over cells that no page has brought yet: where they are, at least one range. */
 export class UnloadedCells {
   constructor(readonly ranges: readonly Range[]) {}
 }
 
-/** The refusal of an edit that needs cells the datasource has not delivered yet. */
 export type UnloadedIssue = Extract<MutationIssue, { kind: "incomplete-data" }>;
 
-/** Which cells wait, as a message starts: `B4 is still loading`. */
 export function stillLoading(cells: UnloadedCells): string {
   const [first, ...others] = cells.ranges;
   const named = first === undefined ? "Part of the sheet" : rangeA1(first.start, first.end);
@@ -36,7 +29,6 @@ export function stillLoading(cells: UnloadedCells): string {
   return `${named} and ${others.length} more ${others.length === 1 ? "range" : "ranges"} are still loading`;
 }
 
-/** Why an edit that needs `cells` is refused, for its caller and for the person at the grid. */
 export function unloadedCellsIssue(cells: UnloadedCells, operationIndex: number): UnloadedIssue {
   return {
     kind: "incomplete-data",
@@ -47,7 +39,6 @@ export function unloadedCellsIssue(cells: UnloadedCells, operationIndex: number)
   };
 }
 
-/** Gathers unread rows column by column; neighboring columns with the same rows become one range. */
 class RangeCollector {
   private readonly ranges: Range[] = [];
   private previous: Range[] = [];
@@ -98,24 +89,18 @@ class RangeCollector {
   }
 }
 
-/** What each sheet of one store knows of its cells, whichever way the sheet is stored. */
 export class CellLoads {
-  /** Paged sheets a complete snapshot filled: a cell no page holds is blank. */
   private readonly complete = new Set<SheetId>();
   /**
-   * Per sheet, the blank cells that are known although the engine cannot say
-   * so. The engine keeps which cells of a paged sheet pages brought, so there
-   * these are the cells of rows, columns and sheets made here, until something
-   * is written over them. In a dense sheet the engine holds a cell that waits
-   * for its page as blank, so there these are all cells a page or an edit
-   * brought. `null` in a dense store without a datasource: every cell is known.
+   * Blank cells that are known although the engine cannot say so: in a paged sheet the cells
+   * made here that nothing wrote yet, in a dense one every cell a page or an edit brought.
+   * `null` when every cell is known.
    */
   private blanks: Map<SheetId, SparseColumnIntervals> | null;
 
   constructor(
     private wasm: CellStore,
     private readonly sheets: SheetRegistry,
-    /** Whether datasource sheets are paged, so that the engine tracks their pages. */
     private readonly paged: boolean,
   ) {
     this.blanks = paged ? new Map() : null;
@@ -125,7 +110,7 @@ export class CellLoads {
     this.wasm = wasm;
   }
 
-  /** From now on a datasource fills the store: a blank cell of a dense sheet is known only once a page brought it. */
+  /** A blank cell of a dense sheet is known only once a page brought it. */
   awaitPages(): void {
     this.blanks ??= new Map(
       this.sheets.workbook.sheets
@@ -152,7 +137,6 @@ export class CellLoads {
     if (blanks) for (const band of bands) this.written(blanks, band.start, band.end, start, end);
   }
 
-  /** Whether no page has brought the cell, so that nothing is known of it. */
   isUnread(sheet: SheetId, row: number, col: number): boolean {
     const { blanks } = this;
     if (blanks === null || this.complete.has(sheet)) return false;
@@ -167,15 +151,12 @@ export class CellLoads {
         ?.intersects(row, row + 1)
     )
       return false;
-    // An edit can also write rows that it adds itself.
     const meta = this.sheets.find(sheet);
     return meta !== undefined && row < meta.rowCount && col < meta.columns.length;
   }
 
-  /** The cell read at an address, or `null` when no page has brought it. */
   known(sheet: SheetId, row: number, col: number, cell: ResolvedCell): ResolvedCell | null {
-    // The engine reads a cell it has no page for as its loading text, which a
-    // formula also shows while it waits, and a dense one as blank.
+    // The engine reads an unread cell as its loading text when paged, which a waiting formula also shows, and as blank when dense.
     if (cell.resolved === LOADING_VALUE && cell.error === undefined) {
       const state = this.wasm.cellState(this.sheets.handleOf(sheet), row, col);
       if (state !== CELL_STATE_UNLOADED) return cell;
@@ -184,7 +165,6 @@ export class CellLoads {
     return cell.resolved === null && this.isUnread(sheet, row, col) ? null : cell;
   }
 
-  /** The unread cells of `input`, at most `limit` ranges, or `null` when every cell is known. */
   within(input: Range, limit = MAX_UNLOADED_RANGES): UnloadedCells | null {
     const { sheet, start, end } = normalizedRange(input);
     const { blanks, paged } = this;
@@ -198,7 +178,6 @@ export class CellLoads {
     const found = new RangeCollector(sheet, limit);
     for (let col = start.col; col <= end.col && !found.isFull; col++) {
       const rows = known?.rows(col);
-      /** Rows the engine has nothing for; what `blanks` lists of them is known. */
       const missing = (from: number, to: number): void => {
         if (rows) rows.forEachGap(from, to, (first, last) => found.add(col, first, last));
         else found.add(col, from, to);
@@ -220,14 +199,12 @@ export class CellLoads {
     return found.result();
   }
 
-  /** The unread cells of the whole of `sheet`, or `null` when every cell is known. */
   inSheet(sheet: Sheet, limit = MAX_UNLOADED_RANGES): UnloadedCells | null {
     if (sheet.rowCount === 0 || sheet.columns.length === 0) return null;
     const end = { row: sheet.rowCount - 1, col: sheet.columns.length - 1 };
     return this.within({ sheet: sheet.id, start: { row: 0, col: 0 }, end }, limit);
   }
 
-  /** The unread cells among `cells`, or `null` when every one is known. */
   among(
     sheet: SheetId,
     cells: readonly { row: number; col: number }[],
@@ -250,7 +227,6 @@ export class CellLoads {
     return found.result();
   }
 
-  /** Keep `blanks` in step with an applied operation. */
   follow(patch: DocumentOp): void {
     const { blanks } = this;
     if (blanks === null) return;
@@ -269,7 +245,6 @@ export class CellLoads {
         const { start, end } = normalizedRange(patch.range);
         const columns = column_indices(start.col, end.col + 1);
         if (!known || (!this.paged && known.covers(start.row, end.row + 1, columns))) return;
-        // The operation lists its cells; the rest of its range is not written.
         for (const { rowOffset: row_offset, colOffset: col_offset } of patch.cells) {
           const row = start.row + row_offset;
           const col = start.col + col_offset;
@@ -286,7 +261,6 @@ export class CellLoads {
         this.follow_axis_edit(patch);
         return;
       default: {
-        // The engine clears no cell of a paged sheet that it holds nothing for.
         if (this.paged && patch.op === "clearRange") return;
         const range = pivotWrittenRange(patch);
         const known = range && blanks.get(range.sheet);
@@ -297,11 +271,7 @@ export class CellLoads {
     }
   }
 
-  /**
-   * The cells of a paged sheet in `range` that are blank because they were
-   * made here. The engine holds none of them, so what reads or formats them
-   * writes them first.
-   */
+  /** Blank cells the engine holds nothing for: what reads or formats them writes them first. */
   madeBlanks({ sheet, start, end }: Range): Range[] {
     const known = this.paged ? this.blanks?.get(sheet) : undefined;
     if (!known) return [];
@@ -314,13 +284,11 @@ export class CellLoads {
     return made;
   }
 
-  /** The engine now holds the cells of `range`, which {@link madeBlanks} listed. */
   blanksWritten({ sheet, start, end }: Range): void {
     const known = this.blanks?.get(sheet);
     if (known) this.written(known, start.col, end.col + 1, start.row, end.row + 1);
   }
 
-  /** Make the cells of `range` unread again, as a rollback of a write over them must. */
   forget({ sheet, start, end }: Range): void {
     this.blanks?.get(sheet)?.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
     if (this.paged) {
@@ -338,7 +306,6 @@ export class CellLoads {
     this.blanks?.clear();
   }
 
-  /** A page or an edit brought cells: from now on the engine knows them in a paged sheet, and here in a dense one. */
   private written(
     known: SparseColumnIntervals,
     start_col: number,
@@ -351,11 +318,9 @@ export class CellLoads {
     else if (!known.covers(start_row, end_row, columns)) known.add(columns, start_row, end_row);
   }
 
-  /** The operation carries every cell of the sheet it adds, so the cells it leaves out are blank. */
   private added_sheet_blanks(sheet: SheetSnapshot): SparseColumnIntervals {
     const blanks = new SparseColumnIntervals();
     blanks.add(column_indices(0, sheet.columns.length), 0, sheet.rowCount);
-    // In a dense sheet a cell the snapshot fills counts too, for when it is cleared.
     if (!this.paged) return blanks;
     for (const { startRow: start_row, startCol: start_col, cells } of sheet.cells) {
       for (const { rowOffset: row_offset, colOffset: col_offset } of cells) {
@@ -398,7 +363,7 @@ export class CellLoads {
     }
   }
 
-  /** Cells changed places inside `blocks`: where any was unread, none of their blanks is known. */
+  /** Where any cell of `blocks` was unread, none of their blanks is known any more. */
   private follow_moved_cells(blocks: readonly Range[]): void {
     const { blanks } = this;
     const is_known = ({ sheet, start, end }: Range): boolean =>
@@ -410,7 +375,6 @@ export class CellLoads {
     }
   }
 
-  /** The runs of blank cells of a dense column; a cell with a value is known. */
   private for_each_blank_run(
     sheet: SheetId,
     col: number,

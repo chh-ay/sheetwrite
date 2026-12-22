@@ -165,7 +165,6 @@ export interface ClipboardControllerDeps {
    * than a paste may have. `reason` is a sentence that starts in lower case.
    */
   onPasteRefused?: (reason: string) => void;
-  /** Tells the user why a copy or cut took nothing, as a sentence. */
   onCopyRefused?: (reason: string) => void;
   /**
    * Paste an image the clipboard holds as a picture at the active cell, as

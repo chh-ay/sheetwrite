@@ -957,7 +957,6 @@ export class GridImpl implements Grid {
   private freeze_bars: FreezeBars | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
-  /** The cell whose edit was refused because it is still loading, and what the grid says beside it. */
   private refused_edit: { readonly addr: CellAddress; readonly message: string } | null = null;
   private selection: SelectionModel;
   private readonly mutation_revisions = new MutationRevisionIndex();
@@ -3209,7 +3208,6 @@ export class GridImpl implements Grid {
     });
   }
 
-  /** Say why an edit over cells still loading changed nothing: beside the active cell when it is one of them. */
   private show_unloaded_refusal({ ranges, message }: UnloadedIssue): void {
     const addr = this.active_address();
     if (!addr || !ranges.some((range) => rangeContains(range, addr))) {
@@ -3223,7 +3221,6 @@ export class GridImpl implements Grid {
     this.schedule_render();
   }
 
-  /** The refusal the active cell shows; it ends when the user moves on or the cell loads. */
   private refused_edit_message(): string | null {
     const refused = this.refused_edit;
     if (!refused) return null;
@@ -3241,7 +3238,6 @@ export class GridImpl implements Grid {
     return null;
   }
 
-  /** The active cell, or a merge's first cell, in sheet rows. */
   private active_address(): CellAddress | null {
     const focus = this.selection.focusCell;
     if (!focus) return null;

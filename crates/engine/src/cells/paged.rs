@@ -1395,7 +1395,6 @@ impl PagedStorage {
         true
     }
 
-    /// Removes the edit of a cell from the dirty overlay and returns it.
     fn take_dirty(&mut self, row: usize, column: usize) -> Option<DirtySlot> {
         let slot = self.dirty_slot(row, column)?;
         let cell = self.slots[slot];
@@ -1408,7 +1407,6 @@ impl PagedStorage {
         Some(cell)
     }
 
-    /// Drops what an edit or a page wrote to a cell, so that it reads as not loaded.
     pub(super) fn unload(&mut self, row: usize, column: usize) {
         self.take_dirty(row, column);
         let (page, offset) = self.split(row);

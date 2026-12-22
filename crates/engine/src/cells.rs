@@ -892,7 +892,6 @@ impl CellStorage {
         }
     }
 
-    /// Makes a paged cell read as not loaded again; a dense cell stays as it is.
     pub(crate) fn unload_cell(&mut self, row: usize, column: usize) {
         self.remove_source_calculation(row, column);
         if let Some(paged) = &mut self.paged {

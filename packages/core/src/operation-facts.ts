@@ -116,11 +116,7 @@ export function editedCells(patch: DocumentOp): Range | null {
   }
 }
 
-/**
- * What `patch` reads of the cells already there, which must be loaded before
- * it applies: ranges, or `"sheet"` for its whole sheet. Every operation is
- * listed, so that a new one states its need before it compiles.
- */
+/** What must be loaded before `patch` applies. The switch is exhaustive: a new operation states its need. */
 export function cellsReadToApply(patch: DocumentOp): readonly Range[] | "sheet" {
   switch (patch.op) {
     case "setRangeStyle":
@@ -134,14 +130,12 @@ export function cellsReadToApply(patch: DocumentOp): readonly Range[] | "sheet" 
     case "removeColumns":
     case "moveColumns":
       return "sheet";
-    // A sort or filter decides by the values of every row.
     case "setSheetMeta": {
       const { sortKeys: sort_keys, filters, autoFilter: auto_filter } = patch.patch;
       return sort_keys?.length || filters?.length || auto_filter != null ? "sheet" : [];
     }
     case "updateTable":
       return patch.patch.columns?.some((column) => column.filter !== undefined) ? "sheet" : [];
-    // These replace whole cells, or change no cell.
     case "set":
     case "setRange":
     case "setBlock":
