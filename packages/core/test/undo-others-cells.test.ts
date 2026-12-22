@@ -228,3 +228,28 @@ test("an undo that the sheet refuses twice for the same reason is given up", () 
   expect(value(0, 1)).toBe("3,1");
   expect(controller.canUndo).toBe(false);
 });
+
+test("a refused undo works once the other person takes their merge away", () => {
+  const { me, peer, controller, cells, messages } = open_document();
+  const before = cells();
+  me({
+    op: "permuteRows",
+    range: area(0, 0, 3, 3),
+    encoding: "u32le-base64-v1",
+    order: encodeRowOrder(Uint32Array.of(3, 2, 1, 0)),
+  });
+  const sorted = cells();
+  const merge = { r0: 0, c0: 0, r1: 1, c1: 0 };
+  peer({ op: "addMerge", sheet: "a", merge });
+
+  controller.undo();
+  expect(messages).toEqual(["We can't do that to a merged cell."]);
+
+  peer({ op: "removeMerge", sheet: "a", merge });
+  controller.undo();
+  expect(cells()).toEqual(before);
+  expect(messages).toHaveLength(1);
+
+  controller.redo();
+  expect(cells()).toEqual(sorted);
+});
