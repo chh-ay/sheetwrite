@@ -47,7 +47,10 @@ const RULES: readonly (readonly [RegExp, readonly JobGroup[]])[] = [
   [/^scripts\/README\.md$/, []],
   [/^\.typos\.toml$/, []],
   [/^scripts\/ts-file-size-ceilings\.json$/, []],
-  [/^scripts\/rust-(?:lint(?:-baseline\.json|\.ts)|shape-exceptions\.json|dense-functions\.ts)$/, []],
+  [
+    /^scripts\/rust-(?:lint(?:-baseline\.json|\.ts)|shape-exceptions\.json|dense-functions\.ts)$/,
+    [],
+  ],
 
   // Tests, and scripts only a developer runs.
   [/^crates\/[^/]+\/tests\//, ["rust"]],
