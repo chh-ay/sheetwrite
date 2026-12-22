@@ -335,6 +335,7 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/core/legacy-row-loader/": "/docs/api/core/data-source/",
   "/docs/api/core/legacy-row-page/": "/docs/api/core/data-source-page/",
   "/docs/api/core/parse-csv/": "/docs/api/core/preview-csv/",
+  "/docs/api/core/parse-date-input/": "/docs/api/core/parse-cell-entry/",
   "/docs/api/core/ref-cycle/": "/docs/api/core/store/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",
   "/docs/api/core/revision-coordinator-event/": "/docs/api/core-history/history-archive/",
