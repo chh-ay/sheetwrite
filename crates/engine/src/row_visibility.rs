@@ -9,7 +9,6 @@
 
 use crate::memory::{StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 
 /// Inclusive data rows `start..=end`.
@@ -62,7 +61,6 @@ impl RowVisibility {
     /// pairs of inclusive rows in ascending order without overlap. Returns
     /// `None`, and keeps the old rows, when a slice breaks that rule;
     /// otherwise whether the hidden rows changed.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn replace(&mut self, manual: &[u32], filtered: &[u32]) -> Option<bool> {
         Some(self.store(HiddenRuns {
             manual: parse_runs(manual)?,
@@ -185,7 +183,6 @@ impl RowVisibility {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let mut read_packed_runs = || -> TransferResult<Vec<u32>> {
             let words = input.count()?.saturating_mul(WORDS_PER_RUN);

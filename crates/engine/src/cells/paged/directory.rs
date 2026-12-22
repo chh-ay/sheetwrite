@@ -4,7 +4,6 @@
 use super::NONE;
 use crate::memory::MemoryOwnerStats;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 
 /// log2 of the block ids in one directory leaf.
@@ -110,7 +109,6 @@ impl Directory {
     }
 
     /// Reads a directory that [`Directory::write_transfer`] wrote.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let columns = (0..input.count()?)
             .map(|_| input.ints())

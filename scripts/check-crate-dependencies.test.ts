@@ -6,7 +6,7 @@ import {
   moduleCycleIssues,
   moduleCycles,
 } from "./check-crate-dependencies.js";
-import { readCrateModules } from "./rust-modules.js";
+import { countJavaScriptThrows, readCrateModules } from "./rust-modules.js";
 
 // The live crates are checked by `bun run lint:rust`; these cases prove that the check
 // reports what it enforces and reads Rust as the compiler does.
@@ -95,6 +95,18 @@ describe("readCrateModules", () => {
 
   it("refuses a use of everything the crate root names, which hides the module", () => {
     expect(() => alpha_uses("use crate::*;")).toThrow("src/alpha.rs:1");
+  });
+});
+
+describe("countJavaScriptThrows", () => {
+  it.each([
+    ["a call by its path", "wasm_bindgen::throw_str(&error)", 1],
+    ["an import under another name", "use wasm_bindgen::throw_val as fail;", 1],
+    ["methods", "first.unwrap_throw() + second.expect_throw(TEXT)", 2],
+    ["a comment and a string", '// throw_str\nlet name = "throw_str";', 0],
+    ["a returned error", "result.map_err(JsError::new)", 0],
+  ])("counts %s", (_, source, count) => {
+    expect(countJavaScriptThrows(source)).toBe(count);
   });
 });
 

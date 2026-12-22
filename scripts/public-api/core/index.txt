@@ -1192,6 +1192,7 @@ interface DashboardItemExport
     readonly numberFormats: readonly (readonly (string | null)[])[];
     readonly headerRows?: number;
     readonly labelCols?: number;
+    readonly reportCols?: number;
     readonly chart?: ChartView;
   }
 
@@ -1487,13 +1488,15 @@ type DocumentOp
     op: "addRows";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: boolean
   }
     | {
     op: "removeRows";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: boolean
   }
     | {
     op: "moveRows";
@@ -1506,13 +1509,15 @@ type DocumentOp
     op: "addColumns";
     sheet: SheetId;
     at: number;
-    columns: Column[]
+    columns: Column[];
+    atEnd?: boolean
   }
     | {
     op: "removeColumns";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: boolean
   }
     | {
     op: "moveColumns";
@@ -3277,6 +3282,7 @@ interface PivotResultView
     headerRows: number;
     pageRows: number;
     labelCols: number;
+    reportCols: number;
     cells: CellScalar[];
   }
 

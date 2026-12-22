@@ -1,6 +1,7 @@
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_document::Style;
 
 use crate::date_system::DateSystem;
 use crate::error::{PackageFault, Result, SheetFault};
@@ -10,8 +11,9 @@ use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
 use crate::problem::Problem;
 use crate::shared_strings::SharedStrings;
-use crate::sheet::SheetReader;
+use crate::sheet::{Shared, SheetReader};
 use crate::spreadsheet::check_root;
+use crate::styles::{Palette, Styles};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
@@ -31,6 +33,7 @@ pub struct WorkbookReader<F> {
     sheets: Vec<Sheet>,
     date_system: DateSystem,
     strings: SharedStrings,
+    styles: Styles,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,11 +68,20 @@ impl<F: Read + Seek> WorkbookReader<F> {
             None => SharedStrings::default(),
         };
 
+        let styles = match related_part(&relationships, "styles") {
+            Some(part) => {
+                let palette = Palette::read(package.xml(part)?)?;
+                Styles::read(package.xml(part)?, &palette)?
+            }
+            None => Styles::default(),
+        };
+
         Ok(Self {
             package,
             sheets: listed.sheets,
             date_system: listed.date_system,
             strings,
+            styles,
         })
     }
 
@@ -81,9 +93,26 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.date_system
     }
 
-    /// What was read of the shared strings but not kept as the file has it.
-    pub fn problems(&self) -> &[Problem] {
-        self.strings.problems()
+    /// What was read of the shared strings and the formats but not kept as the file has it.
+    pub fn problems(&self) -> impl Iterator<Item = &Problem> {
+        self.strings.problems().iter().chain(self.styles.problems())
+    }
+
+    /// How many formats the cells of the workbook choose from.
+    pub fn cell_format_count(&self) -> u32 {
+        self.styles.cell_format_count()
+    }
+
+    /// The format of the cells with style `index`. It is complete: what is unset is off, whatever
+    /// the cell's column has.
+    pub fn cell_format(&self, index: u32) -> Option<Style> {
+        self.styles.cell_format(index)
+    }
+
+    /// What conditional formats and table styles change of a cell's format, in the order they refer
+    /// to. What is unset stays as the cell has it.
+    pub fn format_changes(&self) -> &[Style] {
+        self.styles.changes()
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
@@ -93,7 +122,13 @@ impl<F: Read + Seek> WorkbookReader<F> {
             return Ok(None);
         };
 
-        SheetReader::new(self.package.xml(part)?, &self.strings, self.date_system).map(Some)
+        let shared = Shared {
+            strings: &self.strings,
+            date_system: self.date_system,
+            cell_format_count: self.styles.cell_format_count(),
+        };
+
+        SheetReader::new(self.package.xml(part)?, shared).map(Some)
     }
 }
 
