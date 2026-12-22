@@ -308,7 +308,7 @@ export class UndoManager {
     const follow = renamedSheetFollower(from, to);
 
     for (const entries of [this.undo_stack, this.redo_stack]) {
-      for (const entry of entries.toReversed()) {
+      for (const entry of [...entries].reverse()) {
         const redo = { kind: "patches" as const, patches: entry.redo };
         const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
         const passed = follow_until_rename(parts, sheet, follow);
