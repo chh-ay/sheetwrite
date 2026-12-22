@@ -24,10 +24,10 @@ use crate::sorting::sort_cells_row_major;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
 
-use super::dependency::circular_components;
+use super::dependency::{circular_components, ChosenReads};
 use super::value::cached_formula_value;
 use super::{EvalAt, EvalPass};
-use crate::formula_slots::{FormulaBits, FormulaResults, FormulaWork};
+use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaWork};
 
 /// Excel accepts 1 to 32,767 iterations.
 const MAX_ITERATIONS: u32 = 32_767;
@@ -284,9 +284,10 @@ impl CellStore {
             .filter_map(|id| self.formula_slots.location(id))
             .collect();
         sort_cells_row_major(&mut cyclic);
+        let chosen = self.chosen_circular_reads();
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
         for (members, circular) in
-            circular_components(&self.sheets, &self.formula_slots, index, &cyclic).iter()
+            circular_components(&self.sheets, &self.formula_slots, index, &cyclic, &chosen).iter()
         {
             if !circular {
                 continue;
@@ -299,6 +300,32 @@ impl CellStore {
             }
         }
         runs
+    }
+
+    /// The circular formulas that each circular formula with OFFSET or
+    /// INDIRECT reads. It runs them once more, with every circular formula as
+    /// one without a result yet, so the run collects those it meets.
+    fn chosen_circular_reads(&self) -> ChosenReads {
+        let mut circular = FormulaWork::default();
+        for id in self.circular.ids() {
+            circular.insert(id);
+        }
+        let run = |id: FormulaId| {
+            let entry = self.formula_slots.get(id)?;
+            if !entry.reads_at_runtime() {
+                return None;
+            }
+            let mut results = FormulaResults::default();
+            let mut pass = EvalPass {
+                affected: &circular,
+                results: &mut results,
+            };
+            self.eval_formula_body(id, &mut pass);
+            let read = results.unfinished.take_missing();
+            let cells = read.keys(&self.formula_slots).collect();
+            Some((self.formula_slots.location(id)?, cells))
+        };
+        circular.ids().filter_map(run).collect()
     }
 
     /// Whether the formula's result is one value. A spilling formula keeps
@@ -349,7 +376,14 @@ impl CellStore {
         let Some(index) = self.graph.index() else {
             return;
         };
-        let components = circular_components(&self.sheets, &self.formula_slots, index, &cyclic);
+        let written_only = ChosenReads::default();
+        let components = circular_components(
+            &self.sheets,
+            &self.formula_slots,
+            index,
+            &cyclic,
+            &written_only,
+        );
         for (members, circular) in components.iter() {
             if circular && members.iter().all(|&key| self.is_scalar_formula(key)) {
                 self.iterate_component(members, affected, results, limits);
