@@ -95,7 +95,7 @@ impl Record for ObjectChange {
         let sheet_id: Option<SheetId> = fields.field("sheetId");
         let scope = sheet_id.map_or(ObjectScope::Workbook, ObjectScope::Sheet);
         if !object_type.can_be_on(&scope) {
-            input.refuse();
+            fields.refuse("sheetId");
         }
 
         // With both, the change is refused below.

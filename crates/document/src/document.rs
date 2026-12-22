@@ -30,20 +30,11 @@ impl Document {
 
     /// Makes all the changes, or none of them if the workbook would break a
     /// rule. Returns the changes that undo these, which are empty when nothing
-    /// is different.
+    /// is different. Changes that belong together should come in one set: each
+    /// call compares them with every merge and note of their sheet.
     pub fn change(&mut self, changes: ObjectChanges) -> Result<ObjectChanges, ObjectRefusal> {
-        let removed = changes.iter().filter(|(_, object)| object.is_none());
-        for (key, _) in removed {
-            if self.objects.object(key).is_none() {
-                return Err(ObjectRefusal::NotFound(key.clone()));
-            }
-        }
-
-        let mut previous = self.objects.apply(changes);
-        if let Err(refusal) = rules::check(&self.objects, &previous) {
-            self.objects.apply(previous);
-            return Err(refusal);
-        }
+        let mut previous = ObjectChanges::default();
+        self.change_after_move(changes, &mut previous)?;
 
         previous
             .0
@@ -51,11 +42,17 @@ impl Document {
         Ok(previous)
     }
 
-    /// Makes the objects follow their cells, or changes nothing if one can't.
-    /// Objects that keep the rules also keep them when their cells move.
-    pub fn move_cells(&mut self, moved: &MovedCells<'_>) -> Result<MovedObjects, ObjectRefusal> {
-        let changes = self.changes_of_move(moved)?;
-        let previous = self.objects.apply(changes);
+    /// Makes the objects follow their cells and then makes the changes, or does
+    /// nothing if either can't be done. Objects that keep the rules also keep
+    /// them when their cells move. The undo of a move is a move back with
+    /// [`MovedObjects::not_restored_by_moving_back`].
+    pub fn move_cells(
+        &mut self,
+        moved: &MovedCells<'_>,
+        changes: ObjectChanges,
+    ) -> Result<MovedObjects, ObjectRefusal> {
+        let mut previous = self.objects.apply(self.changes_of_move(moved)?);
+        self.change_after_move(changes, &mut previous)?;
 
         let back = match self.changes_of_move(&moved.reversed()) {
             Ok(back) => back,
@@ -82,6 +79,34 @@ impl Document {
         Ok(MovedObjects {
             previous,
             not_restored_by_moving_back,
+        })
+    }
+
+    /// Adds the changed objects to `previous`, as they were before the move. If
+    /// the changes are refused, all of `previous` is taken back.
+    fn change_after_move(
+        &mut self,
+        changes: ObjectChanges,
+        previous: &mut ObjectChanges,
+    ) -> Result<(), ObjectRefusal> {
+        let missing = changes
+            .iter()
+            .find(|(key, object)| object.is_none() && self.objects.object(key).is_none())
+            .map(|(key, _)| ObjectRefusal::NotFound(key.clone()));
+
+        let refusal = missing.or_else(|| {
+            let replaced = self.objects.apply(changes);
+            let broken_rule = rules::check(&self.objects, &replaced).err();
+            for (key, object) in replaced.0 {
+                previous.0.entry(key).or_insert(object);
+            }
+
+            broken_rule
+        });
+
+        refusal.map_or(Ok(()), |reason| {
+            self.objects.apply(std::mem::take(previous));
+            Err(reason)
         })
     }
 

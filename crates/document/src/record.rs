@@ -291,6 +291,12 @@ impl<'a, 'f> Fields<'a, 'f> {
         })
     }
 
+    pub(crate) fn refuse(&self, name: &'static str) {
+        keep_first(self.fault, || {
+            RecordError::InvalidField(self.path_of(name).to_string())
+        });
+    }
+
     pub(crate) fn has(&self, name: &str) -> bool {
         self.values.iter().any(|(known, _)| *known == name)
     }

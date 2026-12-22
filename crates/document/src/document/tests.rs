@@ -263,6 +263,34 @@ fn an_undo_that_a_newer_change_is_in_the_way_of_is_refused() {
 }
 
 #[test]
+fn an_undo_of_a_move_happens_whole_or_not_at_all() {
+    let sheet = on_sheet("s1");
+    let mut document = with(vec![
+        put_on(&sheet, merge("m1", area((2, 0), (3, 1)))),
+        put_on(&sheet, note("n1", cell(9, 0))),
+    ]);
+
+    let sheet_id = SheetId::new("s1").unwrap();
+    let rows = Lines::new(Axis::Row, 2, 2).unwrap();
+    let removal = MovedCells::on_sheet(&sheet_id, Shift::Lines(LineShift::Remove(rows)));
+    let removed = document
+        .move_cells(&removal, ObjectChanges::default())
+        .unwrap();
+
+    // After the rows are back, this one is where the first one was.
+    let newer = merge("m2", area((1, 0), (2, 1)));
+    document
+        .change(changes(vec![put_on(&sheet, newer)]))
+        .unwrap();
+    let before_undo = all(&document);
+
+    let refusal = document.move_cells(&removal.reversed(), removed.not_restored_by_moving_back);
+    let in_the_way = key(&sheet, ObjectType::Merge, "m2");
+    assert_eq!(refusal, Err(ObjectRefusal::OverlapsMerge(in_the_way)));
+    assert_eq!(all(&document), before_undo);
+}
+
+#[test]
 fn merges_put_together_are_refused_exactly_when_two_of_them_overlap() {
     let sheet = on_sheet("s1");
     let mut random = Random(3);
@@ -312,7 +340,10 @@ fn notes_on_neighbouring_rows_all_move_when_a_row_is_inserted() {
     let shift = Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 1, 1).unwrap()));
     let sheet_id = SheetId::new("s1").unwrap();
     document
-        .move_cells(&MovedCells::on_sheet(&sheet_id, shift))
+        .move_cells(
+            &MovedCells::on_sheet(&sheet_id, shift),
+            ObjectChanges::default(),
+        )
         .unwrap();
 
     let expected: Vec<_> = [0, 2, 3, 4, 5]
@@ -337,7 +368,8 @@ fn a_refused_move_leaves_every_object_where_it_was() {
         Lines::new(Axis::Column, 3, 1).unwrap(),
     );
     let sheet_id = SheetId::new("s1").unwrap();
-    let refusal = document.move_cells(&MovedCells::on_sheet(&sheet_id, Shift::Part(part.unwrap())));
+    let moved = MovedCells::on_sheet(&sheet_id, Shift::Part(part.unwrap()));
+    let refusal = document.move_cells(&moved, ObjectChanges::default());
 
     let torn = key(&sheet, ObjectType::Merge, "m1");
     assert_eq!(refusal, Err(ObjectRefusal::TearsMerge(torn)));
@@ -358,7 +390,9 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     let (source_id, target_id) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
     let cut = Cut::new(area((2, 2), (3, 3)), cell(8, 5)).unwrap();
     let there = MovedCells::cut(&source_id, &target_id, cut);
-    let moved = document.move_cells(&there).unwrap();
+    let moved = document
+        .move_cells(&there, ObjectChanges::default())
+        .unwrap();
 
     let ranges = |document: &Document, scope: &ObjectScope| {
         listed(document, scope, ObjectType::ProtectedRange)
@@ -368,8 +402,9 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     assert_eq!(ranges(&document, &sheet), [rest]);
     assert_eq!(ranges(&document, &other), [resident.clone(), part]);
 
-    document.move_cells(&there.reversed()).unwrap();
-    document.change(moved.not_restored_by_moving_back).unwrap();
+    document
+        .move_cells(&there.reversed(), moved.not_restored_by_moving_back)
+        .unwrap();
     assert_eq!(ranges(&document, &sheet), [whole]);
     assert_eq!(ranges(&document, &other), [resident]);
 }
@@ -514,24 +549,32 @@ fn undoing_a_move_restores_every_object() {
             _ => MovedCells::on_sheet(&sheet, random.shift()),
         };
 
-        let Ok(objects) = document.move_cells(&moved) else {
+        let changes_too = if random.below(3) == 0 {
+            changes(vec![put_on(&on_sheet("s1"), random.object())])
+        } else {
+            ObjectChanges::default()
+        };
+
+        let Ok(objects) = document.move_cells(&moved, changes_too) else {
             assert_eq!(all(&document), before, "round {round}: {moved:?}");
             refused_count += 1;
             continue;
         };
 
+        let after = all(&document);
         assert!(rules::check(document.objects(), &objects.previous).is_ok());
-        assert!(document
-            .objects()
-            .all()
-            .all(|(_, object)| areas_are_valid(object)));
+        assert!(after.iter().all(|(_, object)| areas_are_valid(object)));
         kept_count += u32::from(!objects.not_restored_by_moving_back.is_empty());
 
-        document.move_cells(&moved.reversed()).unwrap();
-        document
-            .change(objects.not_restored_by_moving_back)
+        let undone = document
+            .move_cells(&moved.reversed(), objects.not_restored_by_moving_back)
             .unwrap();
         assert_eq!(all(&document), before, "round {round}: {moved:?}");
+
+        document
+            .move_cells(&moved, undone.not_restored_by_moving_back)
+            .unwrap();
+        assert_eq!(all(&document), after, "round {round}: {moved:?}");
     }
 
     assert!(refused_count > 100, "{refused_count}");

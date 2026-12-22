@@ -26,7 +26,7 @@ fn a_change_does_one_thing_to_one_object() {
     let without_sheet = r#"[{"type":"note","remove":"n1"}]"#;
     assert_eq!(
         error(without_sheet),
-        Some(RecordError::InvalidField("[0]".to_owned()))
+        Some(RecordError::InvalidField("[0].sheetId".to_owned()))
     );
 
     let both = PUT.replace("\"put\"", "\"remove\":\"n1\",\"put\"");
