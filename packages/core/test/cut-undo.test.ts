@@ -96,7 +96,7 @@ test.each(moves)("undo of %s restores names and a formula", (_name, move) => {
   const addr = { sheet: "b", row: 0, col: 0 };
   controller.commit(
     [
-      ...names.map((namedRange): DocumentOp => ({ op: "setNamedRange", namedRange })),
+      ...names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: name })),
       { op: "set", addr, value: { kind: "formula", src: "=SUM(Data!B1:B9)" } },
     ],
     "api",
