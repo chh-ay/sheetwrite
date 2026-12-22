@@ -91,22 +91,6 @@ export type FormulaAxisEdit =
   /** `count` rows or columns moved from `from`; `to` is their first index after the move. */
   | { readonly kind: "move"; readonly from: number; readonly count: number; readonly to: number };
 
-/**
- * `source` after an insert, delete or move of rows or columns on the sheet named
- * `edited_sheet`: every reference to that sheet follows, as in a cell's formula.
- */
-export function formulaAfterLines(
-  source: string,
-  edited_sheet: string,
-  on_edited_sheet: boolean,
-  axis: "row" | "column",
-  edit: FormulaAxisEdit,
-): string {
-  const edits = Uint32Array.from(lineEditNumbers(axis, edit));
-
-  return getEngine().formulaAfterEdit(source, edited_sheet, on_edited_sheet, edits);
-}
-
 /** `edit` as the engine's `formulaAfterEdit` takes it; several may follow each other. */
 export function lineEditNumbers(axis: "row" | "column", edit: FormulaAxisEdit): number[] {
   const kinds =
@@ -117,13 +101,15 @@ export function lineEditNumbers(axis: "row" | "column", edit: FormulaAxisEdit): 
     : [edit.delta > 0 ? kinds.insert : kinds.remove, edit.at, Math.abs(edit.delta)];
 }
 
-/** {@link formulaAfterLines} for a formula on the edited sheet: only references without a sheet name follow. */
+/** `source`, a formula on the edited sheet, after the edit. Only references without a sheet name follow. */
 export function remapFormulaA1Refs(
   source: string,
   axis: "row" | "column",
   edit: FormulaAxisEdit,
 ): string {
-  return formulaAfterLines(source, "", true, axis, edit);
+  const edits = Uint32Array.from(lineEditNumbers(axis, edit));
+
+  return getEngine().formulaAfterEdit(source, "", true, edits);
 }
 
 /**

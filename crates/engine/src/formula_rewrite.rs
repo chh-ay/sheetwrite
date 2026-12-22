@@ -288,9 +288,12 @@ pub fn rename_formula_sheet(
         // Quotes stand around both ends of a span or around one of them.
         let sheets: String = lexemes[first..first + length]
             .iter()
-            .map(|lexeme| match &lexeme.tok {
-                Tok::Ident(name, _) => name.as_ref(),
-                _ => &source[lexeme.start..lexeme.end],
+            .map(|lexeme| {
+                if let Tok::Ident(name, _) = &lexeme.tok {
+                    name.as_ref()
+                } else {
+                    &source[lexeme.start..lexeme.end]
+                }
             })
             .collect();
         if sheets.contains('[')
