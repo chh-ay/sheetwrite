@@ -31,9 +31,11 @@ function dates(page: Page): Promise<unknown[]> {
   });
 }
 
-/** The screen middle of a row's number. */
+/** The screen middle of a row's number, with the grid brought on screen. */
 async function row_number(page: Page, row: number): Promise<{ x: number; y: number }> {
-  const box = await page.locator(".sheetwrite-scroller").first().boundingBox();
+  const scroller = page.locator(".sheetwrite-scroller").first();
+  await scroller.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const box = await scroller.boundingBox();
   if (box === null) throw new Error("The grid must have a scroller");
   const y = await page.evaluate(
     ([left, top, height, target]) => {
