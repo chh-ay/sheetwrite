@@ -5,7 +5,7 @@
  * https://support.microsoft.com/en-us/office/turn-automatic-completion-of-cell-entries-on-or-off-0f4aa749-b927-4ff3-a8e0-28d6e2e4d4b4
  */
 
-import { parseCellLiteralInput, parseCurrencyInput } from "./cell-input.js";
+import { parseAmount, parseCellLiteralInput } from "./cell-input.js";
 import type { EditCompletion } from "./editor.js";
 import { EntryList } from "./pick-list.js";
 import type { SheetwriteStore } from "./store.js";
@@ -185,8 +185,9 @@ export function columnCompletions(
   col: number,
 ): (typed: string) => CompletionLookup {
   const completions = new ColumnCompletions(() => column_values(sheet, row, col));
+  // Not as an entry reads: `12 a` is a time, and also the start of `12 apples`.
   return (typed) =>
-    typeof parseCellLiteralInput(typed, "date") === "string" && parseCurrencyInput(typed) === null
+    typeof parseCellLiteralInput(typed, "date") === "string" && parseAmount(typed) === null
       ? completions.lookup(typed)
       : NO_MATCH;
 }

@@ -1,11 +1,6 @@
 export { cellA1, colToA1, labelToCol, rangeA1, shiftA1Refs } from "./a1.js";
 
-export {
-  cellScalarToText,
-  parseCellInput,
-  parseCellLiteralInput,
-  parseCurrencyInput,
-} from "./cell-input.js";
+export { cellScalarToText, parseCellEntry } from "./cell-input.js";
 
 export { CELL_ERROR_CODES } from "./cell-error.js";
 
@@ -28,7 +23,7 @@ export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 
 export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
 
-export { shortDateFormat } from "./general-entry.js";
+export { shortDateFormat } from "./number-locales.js";
 
 export {
   DEFAULT_MAX_CHANGE,

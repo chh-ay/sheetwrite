@@ -294,3 +294,14 @@ export function packedNumberLocale(locale: string): readonly string[] {
     ...shown.dayAbbreviations,
   ];
 }
+
+/**
+ * The number format of a short date in `locale`, with a four-digit year, as
+ * a date typed into a General cell gets it: `m/d/yyyy` in US English, which
+ * is also the default, and `dd.mm.yyyy` in de-DE.
+ *
+ * @param locale - BCP 47 locale, such as a column's `numberLocale`.
+ */
+export function shortDateFormat(locale?: string): string {
+  return numberLocale(locale).shortDate;
+}

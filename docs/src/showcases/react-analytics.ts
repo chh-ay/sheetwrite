@@ -16,7 +16,7 @@ import type {
  * entry, undo/redo, import/export, dataset reloads, renderer choice — flows
  * through this state, and grid resets reconcile back into it via `onReady`.
  */
-import { openCsv, parseCellInput } from "@sheetwrite/core";
+import { openCsv, parseCellEntry } from "@sheetwrite/core";
 import type { GridReadyEvent, GridReadyReason } from "@sheetwrite/core/adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -327,7 +327,7 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
   const commit_formula_draft = useCallback((): void => {
     const grid = grid_ref.current;
     if (!grid || !formula_address || read_only) return;
-    const value = parseCellInput(formula_draft, column_format(formula_address.col));
+    const { value } = parseCellEntry(formula_draft, column_format(formula_address.col));
     grid.applyTransaction({ patches: [{ op: "set", addr: formula_address, value }] });
     formula_dirty.current = false;
     record(

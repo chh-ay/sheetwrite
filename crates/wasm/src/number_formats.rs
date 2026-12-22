@@ -3,6 +3,8 @@
 use sheetwrite_engine::NumberFormat;
 use wasm_bindgen::prelude::*;
 
+use crate::javascript::chosen_clock;
+
 /// Shows numbers as cells do. It belongs to no workbook.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
@@ -35,9 +37,8 @@ impl NumberFormatter {
     /// text, 1 number, 2 boolean, 3 error, 4 formula), its number, or 1 and 0
     /// for TRUE and FALSE, and the place of its format in `entryFormats`.
     #[wasm_bindgen(js_name = readEntries)]
-    #[must_use]
-    pub fn read_entries(&self, texts: Vec<String>, locale: &str) -> Vec<f64> {
-        self.0.read_entries(&texts, locale)
+    pub fn read_entries(&self, texts: Vec<String>, locale: &str) -> Result<Vec<f64>, JsError> {
+        Ok(self.0.read_entries(&texts, locale, chosen_clock()?))
     }
 
     /// The number formats typed text can give a cell, empty for General.

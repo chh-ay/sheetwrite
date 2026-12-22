@@ -1,4 +1,4 @@
-import { cellScalarToText, parseCellInput } from "./cell-input.js";
+import { cellScalarToText, parseCellEntry } from "./cell-input.js";
 import { getEngine, onEngineFamilies } from "./engine.js";
 import {
   type FindLookIn,
@@ -845,14 +845,7 @@ export class SearchController {
   private value_of({ addr, kind, after }: ReplaceChange): CellValue {
     if (kind === "formula" && after.startsWith("=")) return { kind: "formula", src: after };
     const type = this.deps.sheet(addr.sheet).columns[addr.col]?.type ?? "text";
-    const value = parseCellInput(after, type);
-    // A number column reads `25%` or `1/16/2026`, the text of a formatted
-    // number, as General reads it; the cell keeps its format.
-    if (type !== "text" && value.kind === "literal" && typeof value.value === "string") {
-      const general = parseCellInput(after, "general");
-      if (general.kind === "literal" && typeof general.value === "number") return general;
-    }
-    return value;
+    return parseCellEntry(after, type).value;
   }
 
   /** The change that rewrites a note's text, or null when nothing in it matches. */

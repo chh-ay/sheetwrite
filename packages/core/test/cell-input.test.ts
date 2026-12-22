@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
   cellDisplayText,
@@ -6,14 +6,18 @@ import {
   cellScalarToText,
   formulaBarText,
   parseCellEntry,
-  parseCellInput,
   parseCellLiteralInput,
 } from "../src/cell-input.js";
+import { initSheetwrite } from "../src/grid.js";
 import type { CellFormat } from "../src/types.js";
 
 const year = new Date().getFullYear();
 
-describe("parseCellInput", () => {
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
+describe("parseCellEntry", () => {
   it.each([
     ["=Sales!E2", "text", undefined, { kind: "formula", src: "=Sales!E2" }],
     ["42.5", "number", undefined, 42.5],
@@ -50,7 +54,7 @@ describe("parseCellInput", () => {
     ["#getting_data", "general", undefined, { kind: "error", error: "#GETTING_DATA" }],
     ["#CONNECT!", "general", undefined, "#CONNECT!"],
   ] as const)("reads %p in a %s column (format %p)", (raw, type, format, expected) => {
-    expect(parseCellInput(raw, type as CellFormat, format)).toEqual(
+    expect(parseCellEntry(raw, type as CellFormat, format).value).toEqual(
       typeof expected === "object" && expected !== null
         ? expected
         : { kind: "literal", value: expected },
@@ -64,8 +68,11 @@ describe("parseCellInput", () => {
 
   it("keeps serial 60 through the editor and through its displayed date", () => {
     expect(cellDisplayText(60, "yyyy-mm-dd")).toBe("1900-02-29");
-    expect(parseCellInput(cellScalarToText(60), "number")).toEqual({ kind: "literal", value: 60 });
-    expect(parseCellInput(cellDisplayText(60, "yyyy-mm-dd"), "date")).toEqual({
+    expect(parseCellEntry(cellScalarToText(60), "number").value).toEqual({
+      kind: "literal",
+      value: 60,
+    });
+    expect(parseCellEntry(cellDisplayText(60, "yyyy-mm-dd"), "date").value).toEqual({
       kind: "literal",
       value: 60,
     });
@@ -102,10 +109,10 @@ describe("typing into a general column", () => {
     // Percentages and amounts.
     ["12%", undefined, 0.12, "0%"],
     ["12.5%", undefined, 0.125, "0.00%"],
-    ["$4.50", undefined, 4.5, "$#,##0.00"],
-    ["$1,200", undefined, 1200, "$#,##0"],
-    ["-$4.50", undefined, -4.5, "$#,##0.00"],
-    ["€7", undefined, 7, "€#,##0"],
+    ["$4.50", undefined, 4.5, "$#,##0.00_);[Red]($#,##0.00)"],
+    ["$1,200", undefined, 1200, "$#,##0_);[Red]($#,##0)"],
+    ["-$4.50", undefined, -4.5, "$#,##0.00_);[Red]($#,##0.00)"],
+    ["€7", undefined, 7, "[$€-2] #,##0;[Red]-[$€-2] #,##0"],
     // Dates and fractions.
     ["1/15/2026", undefined, 46_037, "m/d/yyyy"],
     ["1/15/26", undefined, 46_037, "m/d/yyyy"],
@@ -133,7 +140,7 @@ describe("typing into a general column", () => {
     ["4,5", "de-DE", 4.5, null],
     ["15.01.2026", "de-DE", 46_037, "dd.mm.yyyy"],
     ["15/01/2026", "en-GB", 46_037, "dd/mm/yyyy"],
-    ["15/01/2026 12:00:00", "en-GB", 46_037.5, "dd/mm/yyyy h:mm:ss"],
+    ["15/01/2026 12:00:00", "en-GB", 46_037.5, "dd/mm/yyyy h:mm"],
     ["1/15/2026", "en-GB", "1/15/2026", null],
     ["2026-01-15", "nl-NL", 46_037, "dd-mm-yyyy"],
   ] as const)("reads %p (locale %p)", (raw, locale, value, format) => {

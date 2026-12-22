@@ -1353,7 +1353,7 @@ export interface CellInputSnapshot {
   readonly address: CellAddress;
   /** Formula source when the cell is a formula, else the literal display text. */
   readonly text: string;
-  /** Column input format, for `parseCellInput`. */
+  /** Column input format, for `parseCellEntry`. */
   readonly format: CellFormat;
 }
 

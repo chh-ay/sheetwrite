@@ -203,3 +203,48 @@ export function numberFormatColor(value: number, format: string | undefined): st
     ? undefined
     : formatColor(shown_number(value, format, undefined).color);
 }
+
+/** What the engine reads in a typed text, by the kind `readEntries` numbers. */
+export type TypedText =
+  | { readonly kind: "text" | "error" | "formula" }
+  | { readonly kind: "boolean"; readonly value: boolean }
+  | {
+      readonly kind: "number";
+      readonly value: number;
+      /** The format that shows the number as typed; absent for General. */
+      readonly numberFormat?: string;
+    };
+
+const ENTRY_NUMBER = 1;
+const ENTRY_BOOLEAN = 2;
+const ENTRY_ERROR = 3;
+const ENTRY_FORMULA = 4;
+
+/** Reads a text as Excel reads it when it is typed into a cell of `locale`. */
+export function readTypedText(text: string, locale = ""): TypedText {
+  const formatter = formatter_with([locale]);
+  const [kind, number = 0, format = 0] = formatter.readEntries([text], locale);
+
+  if (kind === ENTRY_NUMBER) {
+    const code = format === 0 ? "" : entry_format(formatter, locale, format);
+    return code === ""
+      ? { kind: "number", value: number }
+      : { kind: "number", value: number, numberFormat: code };
+  }
+
+  if (kind === ENTRY_BOOLEAN) return { kind: "boolean", value: number === 1 };
+  if (kind === ENTRY_ERROR) return { kind: "error" };
+  return { kind: kind === ENTRY_FORMULA ? "formula" : "text" };
+}
+
+const entry_formats = new Map<string, readonly string[]>();
+
+function entry_format(formatter: NumberFormatter, locale: string, index: number): string {
+  let codes = entry_formats.get(locale);
+  if (codes === undefined) {
+    codes = formatter.entryFormats(locale);
+    entry_formats.set(locale, codes);
+  }
+
+  return codes[index] ?? "";
+}

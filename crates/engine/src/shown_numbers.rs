@@ -2,6 +2,7 @@
 //! each with the format it has after pivots and conditional formats, and gets
 //! all texts as one block, so no text crosses the border alone.
 
+use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{locale_of, NumberLocales, LOCALE_FIELDS};
@@ -62,9 +63,9 @@ impl NumberFormatter {
     /// signs and the date order of `locale`. Three numbers for each text: its
     /// kind (0 text, 1 number, 2 boolean, 3 error, 4 formula); its number, or
     /// 1 and 0 for TRUE and FALSE; and the place of its format in
-    /// [`Self::entry_formats`].
+    /// [`Self::entry_formats`]. A date without a year is in the clock's year.
     #[must_use]
-    pub fn read_entries(&self, texts: &[String], locale: &str) -> Vec<f64> {
+    pub fn read_entries(&self, texts: &[String], locale: &str, _clock: ChosenClock) -> Vec<f64> {
         let conventions = self.locales.conventions(locale);
         texts
             .iter()
