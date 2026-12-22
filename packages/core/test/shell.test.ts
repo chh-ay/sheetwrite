@@ -504,6 +504,22 @@ describe("createNameBox", () => {
     expect(grid.getSelection()).toEqual(selection);
   });
 
+  it("starts a later name box at the width the user chose, within its limits", () => {
+    const width_of = (host: HTMLElement): string | undefined =>
+      host
+        .querySelector<HTMLElement>(".sheetwrite-name-box")
+        ?.style.getPropertyValue("--sheetwrite-name-box-width");
+    const first = mount_name_box();
+    const divider = first.host.querySelector<HTMLElement>(".sheetwrite-name-box-divider");
+
+    divider?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true }));
+    expect(width_of(first.host)).toBe("400px");
+    expect(width_of(mount_name_box().host)).toBe("400px");
+
+    divider?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
+    expect(width_of(mount_name_box().host)).toBe("80px");
+  });
+
   it("shows the reference again when the focus leaves a name that was only browsed to", async () => {
     const { grid, host, input } = mount_name_box();
     const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };

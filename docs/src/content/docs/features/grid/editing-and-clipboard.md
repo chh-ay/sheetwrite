@@ -167,6 +167,8 @@ The arrow after the text, or **Ctrl+Shift+U** in the grid or the bar, expands th
 
 The arrow in the name box, or **Alt+Down** in it, lists the names and tables you can go to. As in Excel, the list holds the workbook's names and the active sheet's own from A to Z, then the tables; a name for a constant is left out. Choosing one selects its range, also on another sheet.
 
+The three dots after the name box change its width. Drag them, or move to them with **Tab** and use the arrow keys, **Home** and **End**. The width stays until the page closes. A touch screen has no dots.
+
 `createSpreadsheetShell` shows the whole row. To put it in your own layout, call `createNameBox` and `createFormulaBar` with the same row element; the buttons come with the bar:
 
 ```ts prelude="core" partial="requires a grid and its host element" title="The name box and formula bar in your own layout"

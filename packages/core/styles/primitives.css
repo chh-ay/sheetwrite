@@ -1496,7 +1496,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-input:focus-visible,
 .sheetwrite-textarea:focus-visible,
 .sheetwrite-select:focus-visible,
-.sheetwrite-field:focus-within {
+.sheetwrite-field:focus-within:where(:not(:has(> [role="separator"]:focus))) {
   border-color: var(--sheetwrite-focus-color);
   outline: var(--sheetwrite-hairline) solid var(--sheetwrite-focus-color);
   outline-offset: 0;
