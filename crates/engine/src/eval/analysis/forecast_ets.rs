@@ -3,16 +3,17 @@
 //!
 //! Microsoft documents the arguments of these functions but not the
 //! algorithm. The experiments behind each rule are on issue #384. Known gaps:
-//! - FORECAST.ETS.CONFINT can differ from Excel in the last one to three
-//!   digits, because Excel's normal quantile uses its own algorithm;
+//! - FORECAST.ETS.CONFINT at a confidence of 85% or less can differ in the
+//!   last digits, because Excel's normal quantile uses its own algorithm;
 //! - a target 2,147,483,647.5 steps out differs from the tenth digit on;
-//! - a timeline with points off the step grid, and the step FORECAST.ETS.STAT
-//!   shows for quarterly and yearly dates.
+//! - a timeline with points off the step grid.
 
+mod calendar_units;
 mod date_order;
 mod detection;
 mod model;
 mod series;
+mod usual_gap;
 
 #[cfg(test)]
 mod recorded_tests;

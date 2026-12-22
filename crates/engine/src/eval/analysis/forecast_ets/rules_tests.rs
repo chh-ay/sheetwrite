@@ -232,6 +232,69 @@ const RULE_CASES: &[SeriesCase] = &[
             ("=FORECAST.ETS(45644,B1:B24,A1:A24,0)", "28.801145503697473"),
         ],
     },
+    SeriesCase {
+        name: "even_steps_of_31_days_are_not_months",
+        timeline: Timeline::Cells(&["45000", "45031", "45062", "45093", "45124", "45155"]),
+        values: &["7", "9", "11", "13", "10", "12"],
+        cases: &[
+            (
+                "=FORECAST.ETS(45220,B1:B6,A1:A6,1,1,1)",
+                "13.558001980912996",
+            ),
+            (
+                "=FORECAST.ETS(45220,B1:B6,A1:A6,2,1,1)",
+                "13.274543235569771",
+            ),
+            (
+                "=FORECAST.ETS.CONFINT(45220,B1:B6,A1:A6,0.9,1,0,1)",
+                "3.132325273699854",
+            ),
+        ],
+    },
+    SeriesCase {
+        name: "even_steps_of_368_days_are_not_years",
+        timeline: Timeline::Cells(&[
+            "20312", "20680", "21048", "21416", "21784", "22152", "22520",
+        ]),
+        values: &["10.4", "14.4", "14.9", "20.2", "21.7", "24.3", "28.3"],
+        cases: &[
+            ("=FORECAST.ETS(22630,B1:B7,A1:A7,0)", "28.4705386474119"),
+            ("=FORECAST.ETS(23035,B1:B7,A1:A7,0)", "31.628013688501543"),
+        ],
+    },
+    SeriesCase {
+        name: "a_date_three_days_early_stays_monthly",
+        timeline: Timeline::Cells(&[
+            "44941", "44972", "45000", "45028", "45061", "45092", "45122", "45153",
+        ]),
+        values: &["9.6", "13", "15.6", "20.9", "20.2", "26", "26.5", "31.6"],
+        cases: &[("=FORECAST.ETS(45187,B1:B8,A1:A8,0)", "33.9169568559353")],
+    },
+    SeriesCase {
+        name: "a_date_with_a_time_stays_monthly",
+        timeline: Timeline::Cells(&[
+            "44941", "44972", "45000", "45031.5", "45061", "45092", "45122", "45153",
+        ]),
+        values: &["8.9", "13.6", "17.8", "20.3", "23.2", "24.6", "26.8", "32"],
+        cases: &[("=FORECAST.ETS(45187,B1:B8,A1:A8,0)", "35.07761086157652")],
+    },
+    SeriesCase {
+        name: "quarters_show_the_usual_gap",
+        timeline: Timeline::Cells(&[
+            "44927", "45017", "45108", "45200", "45292", "45383", "45474", "45566",
+        ]),
+        values: &["10", "13.4", "14.8", "19.8", "23.5", "26.5", "27.3", "30"],
+        cases: &[("=FORECAST.ETS.STAT(B1:B8,A1:A8,8,0)", "90")],
+    },
+    SeriesCase {
+        name: "dates_without_a_usual_gap_are_refused",
+        timeline: Timeline::Cells(&["44945", "44967", "44997", "45021", "45058", "45088"]),
+        values: &["10.2", "11.3", "14.2", "17.2", "23.2", "25.4"],
+        cases: &[
+            ("=FORECAST.ETS(45099,B1:B6,A1:A6,0)", "#NUM!"),
+            ("=FORECAST.ETS.STAT(B1:B6,A1:A6,8,0)", "#NUM!"),
+        ],
+    },
     // R9: weekly dates are a plain step of 7 days.
     SeriesCase {
         name: "weekly_dates",

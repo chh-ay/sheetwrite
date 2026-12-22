@@ -1,13 +1,12 @@
 //! The evenly spaced series FORECAST.ETS fits, read from its values and
 //! timeline: pairs whose timeline or value is not a number are dropped,
-//! points on one date are aggregated, the step is the most common gap, and
-//! missing steps are filled. Inferred from Excel's results (see the
-//! family's documentation).
+//! points on one date are aggregated, and missing steps are filled.
 
-use super::super::sorted_positions;
+use super::calendar_units::{months_per_step, step_after, steps_between};
 use super::date_order::{sort_by_date, Point};
+use super::usual_gap::{shortest_first, usual_gap};
 use crate::convert::{div_floor, excel_integer, f64_from_usize, rem_floor};
-use crate::eval::date::{date_parts, date_serial};
+use crate::eval::date::date_parts;
 use crate::eval::functions::FuncValue;
 use crate::sorting::sort_f64;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -46,25 +45,18 @@ const EARLIEST_POSITION: f64 = -0.999;
 /// timeline 0.1, 0.2, …, 1.3, Excel puts 1.4 exactly one step on, though
 /// the subtraction leaves 0.9999999999999987.
 const WHOLE_STEP_SLACK: f64 = 1e-9;
-/// The fewest and most days a month apart, and the share of the shortest
-/// gap the month step allows, by which dates count as monthly.
-const SHORTEST_MONTH_DAYS: f64 = 27.0;
-const LONGEST_MONTH_DAYS: f64 = 31.5;
-const SHORTEST_GAP_SHARE: f64 = 0.9;
-const MONTHS_PER_YEAR: i64 = 12;
 
 /// An evenly spaced series and where its timeline puts it.
 #[derive(Debug)]
 pub(super) struct Series {
     /// The value at each step, missing steps filled.
     pub(super) values: Vec<f64>,
-    /// The most common gap between timeline values, which
-    /// FORECAST.ETS.STAT shows as statistic 8.
+    /// The usual gap between timeline values, which FORECAST.ETS.STAT shows
+    /// as statistic 8.
     pub(super) step: f64,
     first: f64,
     last: f64,
-    /// The months per step when the timeline is dates a month or more
-    /// apart, so steps follow the calendar.
+    /// The months per step when steps follow the calendar.
     months: Option<i64>,
 }
 
@@ -98,30 +90,35 @@ impl Series {
                 _ => 0.0,
             })
             .collect();
-        let step = most_common(&gaps);
-        let month_steps = monthly_step(&times, &gaps);
-        let positions = match &month_steps {
-            Some(steps) => month_positions(steps)?,
-            None => step_positions(&times, first, step)?,
-        };
-        let unit = if month_steps.is_some() { 1.0 } else { step };
+
+        let sorted_gaps = shortest_first(&gaps);
+        let step = usual_gap(&sorted_gaps)?;
+        let are_dates = first > 0.0 && date_parts(last).is_some();
+        let months = months_per_step(&sorted_gaps, step).filter(|_| are_dates);
+        let positions = step_positions(&times, |days| {
+            months.map_or_else(
+                || (days / step).round_ties_even(),
+                |count| step_after(days, count),
+            )
+        })?;
+
+        let unit = if months.is_some() { 1.0 } else { step };
         let values = filled_grid(&positions, &dates, completion, unit)?;
+
         Ok(Self {
             values,
             step,
             first,
             last,
-            months: month_steps.map(|steps| steps.months),
+            months,
         })
     }
 
-    /// The steps from the last point to `target`, fractional between
-    /// steps; `#NUM!` for a target at or before 0.999 steps before the
-    /// first point.
+    /// The steps from the last point to `target`, fractional between steps.
     pub(super) fn horizon(&self, target: f64) -> FormulaResult<f64> {
         let (horizon, position) = match self.months {
             Some(months) => {
-                let horizon = self.month_horizon(target, months)?;
+                let horizon = steps_between(self.last, target, months)?;
                 (horizon, horizon + f64_from_usize(self.values.len()) - 1.0)
             }
             None => (
@@ -139,45 +136,6 @@ impl Series {
             horizon
         })
     }
-
-    /// The steps from the last date to `target` when steps are `months`
-    /// calendar months: whole steps land on the last date's day of the
-    /// month, as DATE carries an overflowing day, and the days between
-    /// them are shared evenly.
-    fn month_horizon(&self, target: f64, months: i64) -> FormulaResult<f64> {
-        let last = date_parts(self.last).ok_or(FormulaError::Num)?;
-        let wanted = month_number(target).ok_or(FormulaError::Num)?;
-        let landing = |steps: i64| -> FormulaResult<f64> {
-            let month = steps
-                .checked_mul(months)
-                .and_then(|offset| offset.checked_add(last.month))
-                .ok_or(FormulaError::Num)?;
-            date_serial(last.year, month, last.day)
-        };
-        let month_gap = wanted - (last.year * MONTHS_PER_YEAR + last.month - 1);
-        let mut steps = month_gap.div_euclid(months);
-        let mut below = landing(steps)?;
-        let mut above = landing(steps + 1)?;
-        loop {
-            if above <= target {
-                steps += 1;
-                below = above;
-                above = landing(steps + 1)?;
-            } else if below > target {
-                steps -= 1;
-                above = below;
-                below = landing(steps)?;
-            } else {
-                break;
-            }
-        }
-        Ok(steps_as_number(steps)? + (target - below) / (above - below))
-    }
-}
-
-fn steps_as_number(steps: i64) -> FormulaResult<f64> {
-    let narrow = i32::try_from(steps).map_err(|_too_many| FormulaError::Num)?;
-    Ok(f64::from(narrow))
 }
 
 fn kept_points(
@@ -249,95 +207,17 @@ fn total(values: &[f64]) -> f64 {
     values.iter().rfold(0.0, |sum, value| sum + value)
 }
 
-/// The most common of `gaps`; of equally common ones, the smallest.
-fn most_common(gaps: &[f64]) -> f64 {
-    let order = sorted_positions(gaps.len(), &mut |left, right| {
-        gaps[left].total_cmp(&gaps[right])
-    });
-    let mut best_count = 0;
-    let mut best = f64::NAN;
-    let mut start = 0;
-    while start < order.len() {
-        let gap = gaps[order[start]];
-        let mut end = start;
-        while end < order.len() && gaps[order[end]] == gap {
-            end += 1;
-        }
-        if end - start > best_count {
-            best_count = end - start;
-            best = gap;
-        }
-        start = end;
-    }
-    best
-}
-
-/// The months since year 0 of the date at `serial`, from the year and month
-/// DATE would give it.
-#[inline(never)]
-fn month_number(serial: f64) -> Option<i64> {
-    let parts = date_parts(serial)?;
-    Some(parts.year * MONTHS_PER_YEAR + parts.month - 1)
-}
-
-/// Dates a whole number of calendar months apart.
-struct MonthSteps {
-    months: i64,
-    /// Each date's [`month_number`].
-    numbers: Vec<i64>,
-}
-
-/// The months per step when the timeline is whole positive serials whose
-/// gaps all run 27 to 31.5 days per calendar month; `None` otherwise.
-fn monthly_step(times: &[f64], gaps: &[f64]) -> Option<MonthSteps> {
-    let mut numbers = Vec::with_capacity(times.len());
-    for &time in times {
-        if time.fract() != 0.0 || time <= 0.0 {
-            return None;
-        }
-        numbers.push(month_number(time)?);
-    }
-    let month_gaps: Vec<f64> = numbers
-        .windows(2)
-        .map(|pair| match pair {
-            [earlier, later] => steps_as_number(later - earlier).unwrap_or(0.0),
-            _ => 0.0,
+/// Each timeline value's step from the first, where `step_after` gives the
+/// step a distance from the first value reaches.
+fn step_positions(times: &[f64], step_after: impl Fn(f64) -> f64) -> FormulaResult<Vec<usize>> {
+    let first = times.first().copied().unwrap_or(0.0);
+    times
+        .iter()
+        .map(|time| {
+            let position = excel_integer(step_after(time - first))?;
+            usize::try_from(position).map_err(|_before_first| FormulaError::Num)
         })
-        .collect();
-    let months = most_common(&month_gaps);
-    if months < 1.0 {
-        return None;
-    }
-    let shortest = gaps.iter().copied().fold(f64::INFINITY, f64::min);
-    let monthly = gaps.iter().zip(&month_gaps).all(|(&days, &apart)| {
-        apart <= 0.0 || (SHORTEST_MONTH_DAYS..=LONGEST_MONTH_DAYS).contains(&(days / apart))
-    });
-    let long_enough = shortest >= SHORTEST_MONTH_DAYS * months * SHORTEST_GAP_SHARE;
-    (monthly && long_enough).then(|| MonthSteps {
-        months: excel_integer(months).unwrap_or(1),
-        numbers,
-    })
-}
-
-/// Each date's step from the first when steps are calendar months.
-fn month_positions(steps: &MonthSteps) -> FormulaResult<Vec<usize>> {
-    let first = steps.numbers.first().copied().unwrap_or(0);
-    let mut positions = Vec::with_capacity(steps.numbers.len());
-    for number in &steps.numbers {
-        let offset = (number - first).div_euclid(steps.months);
-        positions.push(usize::try_from(offset).map_err(|_before_first| FormulaError::Num)?);
-    }
-    Ok(positions)
-}
-
-/// Each timeline value's step from the first, rounded to the nearest step.
-fn step_positions(times: &[f64], first: f64, step: f64) -> FormulaResult<Vec<usize>> {
-    let mut positions = Vec::with_capacity(times.len());
-    for &time in times {
-        let position = excel_integer(((time - first) / step).round_ties_even())?;
-        positions.push(usize::try_from(position).map_err(|_before_first| FormulaError::Num)?);
-    }
-    Ok(positions)
+        .collect()
 }
 
 /// `unit` is the timeline length of a step.
