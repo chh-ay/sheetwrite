@@ -61,10 +61,7 @@ impl CellStore {
 
         data.cells.range_fully_loaded(r0, c0, r1, c1)
             && (c0..=c1).all(|column| {
-                let mut filled = data
-                    .cells
-                    .filled_rows(column, r0)
-                    .take_while(|row| *row <= r1);
+                let mut filled = data.cells.filled_rows(column, r0..r1 + 1);
                 filled.all(|row| {
                     data.cells.source_kind_at(data.cells.index(row, column)) == KIND_EMPTY
                 })

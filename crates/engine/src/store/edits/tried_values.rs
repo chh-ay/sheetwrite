@@ -103,8 +103,16 @@ impl CellStore {
         written_at: (u32, u32),
         cells: &[TriedCell<'_>],
     ) -> Vec<RuleAnswer> {
-        let mut known: Option<(String, List)> = None;
+        // Without a relative reference, every cell has the same list.
+        if translate_formula(source.as_str(), 1, 1) == source.as_str() {
+            let list = self.list_named_by(sheet, source.as_str());
+            return cells
+                .iter()
+                .map(|tried| list.answer(&tried.value))
+                .collect();
+        }
 
+        let mut known: Option<(String, List)> = None;
         cells
             .iter()
             .map(|tried| {
@@ -115,7 +123,7 @@ impl CellStore {
                     distance(written_at.1, tried.at.col.index()),
                 );
 
-                // Nearly every list is the same for all cells.
+                // Cells beside each other often have the same list.
                 let list = match known.take() {
                     Some((text, list)) if text == seen => list,
                     _ => self.list_named_by(sheet, &seen),
