@@ -1,8 +1,8 @@
 use sheetwrite_base::{Area, Axis, Lines};
 
-/// The cells of the area outside all the closed places, as few areas as going
-/// down the rows gives. One pass, because there can be a place for every second
-/// row.
+/// The cells of the area outside all the closed places. Goes down the rows once,
+/// because there can be a place for every second row. A part goes on for as long
+/// as its columns are open, whatever happens beside it.
 pub(super) fn open_cells(area: Area, closed: &[Area]) -> Vec<Area> {
     let mut places: Vec<Area> = closed
         .iter()
@@ -21,11 +21,8 @@ pub(super) fn open_cells(area: Area, closed: &[Area]) -> Vec<Area> {
     starts.sort_unstable();
     starts.dedup();
 
-    let mut open = Vec::new();
-    let mut band = Band {
-        first_row: rows.first(),
-        columns: Vec::new(),
-    };
+    let mut finished = Vec::new();
+    let mut parts: Vec<Part> = Vec::new();
     let mut upcoming = places.into_iter().peekable();
     let mut here: Vec<Area> = Vec::new();
 
@@ -36,36 +33,54 @@ pub(super) fn open_cells(area: Area, closed: &[Area]) -> Vec<Area> {
         }
 
         let columns = open_columns(area.lines(Axis::Column), &mut here);
-        if columns != band.columns {
-            band.close(area, start, &mut open);
-            band = Band {
-                first_row: start,
-                columns,
-            };
-        }
+        parts = continued(parts, columns, start, area, &mut finished);
     }
 
-    band.close(area, rows.last() + 1, &mut open);
-    open
+    let end = rows.last() + 1;
+    finished.extend(parts.iter().filter_map(|part| part.until(end, area)));
+    finished.sort_unstable_by_key(|part| part.first());
+    finished
 }
 
-/// Rows that are open in the same columns.
-struct Band {
+/// Columns that have been open since a row.
+struct Part {
+    columns: Lines,
     first_row: u32,
-    columns: Vec<Lines>,
 }
 
-impl Band {
-    fn close(&self, area: Area, end_row: u32, open: &mut Vec<Area>) {
-        let rows = end_row
-            .checked_sub(1)
-            .and_then(|last| Lines::between(Axis::Row, self.first_row, last));
-
-        if let Some(lines_down) = rows {
-            let across = area.with_lines(lines_down);
-            open.extend(self.columns.iter().map(|lines| across.with_lines(*lines)));
-        }
+impl Part {
+    fn until(&self, end_row: u32, area: Area) -> Option<Area> {
+        let rows = Lines::between(Axis::Row, self.first_row, end_row.checked_sub(1)?)?;
+        Some(area.with_lines(rows).with_lines(self.columns))
     }
+}
+
+/// The parts for the rows from `start` on. Those whose columns aren't open alike
+/// any more are finished. Both lists go from left to right.
+fn continued(
+    parts: Vec<Part>,
+    columns: Vec<Lines>,
+    start: u32,
+    area: Area,
+    finished: &mut Vec<Area>,
+) -> Vec<Part> {
+    let mut earlier = parts.into_iter().peekable();
+    let mut next = Vec::with_capacity(columns.len());
+
+    for open in columns {
+        while let Some(part) = earlier.next_if(|part| part.columns.first() < open.first()) {
+            finished.extend(part.until(start, area));
+        }
+
+        let same = earlier.next_if(|part| part.columns == open);
+        next.push(same.unwrap_or(Part {
+            columns: open,
+            first_row: start,
+        }));
+    }
+
+    finished.extend(earlier.filter_map(|part| part.until(start, area)));
+    next
 }
 
 fn open_columns(all: Lines, closed: &mut [Area]) -> Vec<Lines> {

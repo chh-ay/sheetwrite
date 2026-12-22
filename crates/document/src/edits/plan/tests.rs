@@ -109,7 +109,8 @@ fn refuses_a_wrong_place_size_or_formula() {
         ("A1", "1", ProblemCode::InvalidAddress, "A1"),
         ("Gone!A1", "1", ProblemCode::SheetNotFound, "Gone!A1"),
         ("Data!A9", "1", ProblemCode::OutsideSheet, "Data!A9"),
-        ("Data!G:G", "1", ProblemCode::OutsideSheet, "Data!G:G"),
+        ("Data!B:G", "1", ProblemCode::OutsideSheet, "Data!B1:G8"),
+        ("Data!8:9", "1", ProblemCode::OutsideSheet, "Data!A8:F9"),
         (
             "Data!F8",
             "[[1,2]]",

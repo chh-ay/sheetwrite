@@ -472,13 +472,17 @@ fn area_for_block(address: &A1Reference, size: BlockSize) -> Result<Area, Refusa
 }
 
 /// Excel's way to write to a whole column or row: `B:B` ends where the sheet
-/// ends.
+/// ends. A column that the sheet doesn't have stays an error.
 fn without_unused_lines(area: Area, size: BlockSize) -> Area {
-    let is_whole = |axis: Axis| area.lines(axis).count() == axis.length();
-    let used = area_of_sheet(size).and_then(|all| all.intersection(area));
+    let used = [Axis::Row, Axis::Column].into_iter().filter_map(|axis| {
+        let lines = area.lines(axis);
+        let is_whole = lines.count() == axis.length();
+        area_of_sheet(size)
+            .filter(|_| is_whole)
+            .map(|all| all.lines(axis))
+    });
 
-    used.filter(|_| is_whole(Axis::Row) || is_whole(Axis::Column))
-        .unwrap_or(area)
+    used.fold(area, Area::with_lines)
 }
 
 fn size_of(area: Area) -> BlockSize {
