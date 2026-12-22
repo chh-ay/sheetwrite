@@ -293,7 +293,7 @@ impl CellStore {
             };
             entry.refresh_table(slot, names, &refresh)
         });
-        let names = NameScope::new(&self.bindings, SheetHandle::NONE).written(&self.sheet_names);
+        let names = NameScope::new(&self.bindings, SheetHandle::NONE).written(self.tabs.names());
         for formula in renamed {
             if let Some(entry) = self.formula_slots.get_mut(formula) {
                 entry.respell(&names);

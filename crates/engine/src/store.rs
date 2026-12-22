@@ -94,6 +94,7 @@ mod stored_table_tests;
 pub(crate) mod stored_tables;
 mod structural;
 mod tables;
+mod tabs;
 mod transfer;
 #[cfg(test)]
 mod undo_tests;
@@ -106,22 +107,12 @@ use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use range_transfer::RangeSnapshot;
 use storage_limits::StorageLimits;
+use tabs::Tabs;
 
 /// The workbook-wide store: every sheet, one string pool.
 pub struct CellStore {
     pub(crate) sheets: Vec<SheetData>,
-    pub(crate) sheet_names: Vec<String>,
-    pub(crate) sheet_alive: Vec<bool>,
-    /// Live sheet handles in workbook tab order, which 3-D references span.
-    /// `None` means ascending handle order: tabs that were only ever appended
-    /// cost one pointer and no heap. The list exists once the host reorders.
-    #[expect(
-        clippy::box_collection,
-        reason = "boxed so the field stays one pointer: a bare `Vec` header would grow every store, and most workbooks never reorder tabs"
-    )]
-    sheet_order: Option<Box<Vec<SheetHandle>>>,
-    pub(crate) sheet_lookup: FxHashMap<String, SheetHandle>,
-    pub(crate) sheet_ids: FxHashMap<String, SheetHandle>,
+    pub(crate) tabs: Tabs,
     objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
     /// Stable ids keep formula passes independent of address-index allocation.
@@ -167,7 +158,7 @@ impl std::fmt::Debug for CellStore {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("CellStore")
-            .field("sheet_names", &self.sheet_names)
+            .field("sheet_names", &self.tabs.names())
             .finish_non_exhaustive()
     }
 }
@@ -183,11 +174,7 @@ impl CellStore {
     pub fn for_host(_clock: ChosenClock, seed: u64) -> Self {
         Self {
             sheets: Vec::new(),
-            sheet_names: Vec::new(),
-            sheet_alive: Vec::new(),
-            sheet_order: None,
-            sheet_lookup: FxHashMap::default(),
-            sheet_ids: FxHashMap::default(),
+            tabs: Tabs::default(),
             objects: Box::default(),
             strings: StringStorage::new(),
             formula_slots: FormulaStore::default(),
@@ -1270,24 +1257,7 @@ impl CellStore {
             metadata.add_payload(size_of::<IterationLimits>(), size_of::<IterationLimits>());
         }
         metadata.add_vec::<SheetData>(self.sheets.len(), self.sheets.capacity());
-        metadata.add_vec::<String>(self.sheet_names.len(), self.sheet_names.capacity());
-        for name in &self.sheet_names {
-            metadata.add_payload(name.len(), name.capacity());
-        }
-        metadata.add_vec::<bool>(self.sheet_alive.len(), self.sheet_alive.capacity());
-        if let Some(order) = &self.sheet_order {
-            metadata.add_payload(size_of::<Vec<u32>>(), size_of::<Vec<u32>>());
-            metadata.add_vec::<u32>(order.len(), order.capacity());
-        }
-        metadata.add_hash_table::<String, usize>(self.sheet_ids.len(), self.sheet_ids.capacity());
-        for id in self.sheet_ids.keys() {
-            metadata.add_payload(id.len(), id.capacity());
-        }
-        metadata
-            .add_hash_table::<String, usize>(self.sheet_lookup.len(), self.sheet_lookup.capacity());
-        for name in self.sheet_lookup.keys() {
-            metadata.add_payload(name.len(), name.capacity());
-        }
+        self.tabs.add_memory_stats(metadata);
         self.add_defined_name_memory(metadata);
         stats
     }
@@ -1428,7 +1398,7 @@ impl CellStore {
     /// The names formula text writes for bound sheet, table and defined name
     /// references.
     pub(crate) fn written_names(&self) -> WrittenNames<'_> {
-        NameScope::new(&self.bindings, SheetHandle::NONE).written(&self.sheet_names)
+        NameScope::new(&self.bindings, SheetHandle::NONE).written(self.tabs.names())
     }
 }
 

@@ -638,7 +638,7 @@ impl CellStore {
 
     pub(crate) fn recompute_all_sheets(&mut self) {
         let live: Vec<SheetHandle> = SheetHandle::all(&self.sheets)
-            .filter(|&sheet| self.sheet_alive[sheet])
+            .filter(|&sheet| self.tabs.is_live(sheet))
             .collect();
 
         // One pass for every sheet: a pass per sheet would recalculate the

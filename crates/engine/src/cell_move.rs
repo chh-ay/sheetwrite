@@ -439,7 +439,8 @@ impl CellStore {
             }
         }
         let quoted = |handle: SheetHandle| {
-            self.sheet_names
+            self.tabs
+                .names()
                 .get(handle.index())
                 .is_some_and(|name| sheet_name_needs_quotes(name))
         };
@@ -473,7 +474,7 @@ impl CellStore {
         let Some(data) = self
             .sheets
             .get(sheet.index())
-            .filter(|_| self.sheet_alive[sheet])
+            .filter(|_| self.tabs.is_live(sheet))
         else {
             return false;
         };

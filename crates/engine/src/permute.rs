@@ -520,7 +520,7 @@ impl CellStore {
         let Some(data) = self
             .sheets
             .get(sheet.index())
-            .filter(|_| self.sheet_alive[sheet])
+            .filter(|_| self.tabs.is_live(sheet))
         else {
             return BLOCK_INVALID;
         };

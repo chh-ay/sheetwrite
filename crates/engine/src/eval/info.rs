@@ -255,7 +255,7 @@ impl CellStore {
         match info_type.to_ascii_lowercase().as_str() {
             "address" => {
                 let other_sheet =
-                    (cell.sheet != sheet).then(|| self.sheet_names[cell.sheet].as_str());
+                    (cell.sheet != sheet).then(|| self.tabs.names()[cell.sheet].as_str());
                 address_text(
                     usize_from_u32(cell.row),
                     usize_from_u32(cell.column),
