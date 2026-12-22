@@ -5,7 +5,7 @@ use sheetwrite_base::CellPos;
 
 use crate::{
     Error, ErrorKind, FileFormula, FormulaText, Input, Limit, Limits, PackageFault, PackageReader,
-    PackageWriter, Result, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
+    PackageWriter, Result, Skipped, Target, Token, WorkbookReader, XmlFault, XmlReader, ZipFault,
 };
 
 const HYPERLINK: &str =
@@ -75,8 +75,12 @@ fn read_everything(file: &[u8]) -> Result<usize> {
     Ok(token_count)
 }
 
-/// Reads the cells of every sheet and gives how many blocks they fill.
-fn read_cells(file: &[u8]) -> Result<usize> {
+struct ReadSheets {
+    block_count: usize,
+    skipped: Vec<Skipped>,
+}
+
+fn read_cells(file: &[u8]) -> Result<ReadSheets> {
     struct Dropped;
 
     impl FormulaText for Dropped {
@@ -84,6 +88,7 @@ fn read_cells(file: &[u8]) -> Result<usize> {
     }
 
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    let mut skipped = workbook.skipped().to_vec();
     let mut block_count = 0;
     for index in 0..workbook.sheets().len() {
         let Some(mut sheet) = workbook.sheet(index)? else {
@@ -93,9 +98,13 @@ fn read_cells(file: &[u8]) -> Result<usize> {
         while sheet.next_block(&mut Dropped)?.is_some() {
             block_count += 1;
         }
+        skipped.extend_from_slice(sheet.skipped());
     }
 
-    Ok(block_count)
+    Ok(ReadSheets {
+        block_count,
+        skipped,
+    })
 }
 
 fn write_package(parts: &[Part<'_>]) -> Vec<u8> {
@@ -150,8 +159,19 @@ fn reads_every_workbook_in_the_repository() {
                 read_everything(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(token_count > 50, "{name}: {token_count} tokens");
 
-            let block_count = read_cells(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ReadSheets {
+                block_count,
+                skipped,
+            } = read_cells(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(block_count > 0, "{name} has cells");
+            for content in skipped {
+                assert!(
+                    !content.name.contains("unknown"),
+                    "{name}: {}",
+                    content.name
+                );
+            }
+
             read_count += 1;
         }
     }

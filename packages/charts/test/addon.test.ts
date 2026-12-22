@@ -6,7 +6,8 @@ import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 import { chartsAddon } from "../src/index.js";
 import { chartWorkbook } from "./fixtures.js";
 
-const MAX_TASKS = 50;
+/** The drawing code loads from disk, which takes longer on a busy machine. */
+const LOAD_LIMIT_MS = 4_000;
 
 it("draws the charts of a grid created after install once the drawing code loads", async () => {
   await initSheetwrite({ addons: [chartsAddon()] });
@@ -18,13 +19,13 @@ it("draws the charts of a grid created after install once the drawing code loads
   });
 
   try {
-    // The drawing code loads asynchronously, so check after each task.
-    let chart: Element | null = null;
-    for (let task = 0; task < MAX_TASKS && !chart; task++) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      chart = host.querySelector(".sheetwrite-chart");
+    const deadline = performance.now() + LOAD_LIMIT_MS;
+    while (host.querySelector(".sheetwrite-chart") === null) {
+      if (performance.now() > deadline) throw new Error(`No chart within ${LOAD_LIMIT_MS} ms`);
+      await new Promise((resolve) => setTimeout(resolve, 1));
     }
-    expect(chart?.getAttribute("role")).toBe("img");
+
+    expect(host.querySelector(".sheetwrite-chart")?.getAttribute("role")).toBe("img");
     expect(host.querySelector(".sheetwrite-object-fallback")).toBeNull();
   } finally {
     grid.destroy();
@@ -59,18 +60,25 @@ it("reports drawing code that fails to load, and loads it again for the next cha
     let create_renderer;
     chartsAddon().setup({ charts: (registration) => (create_renderer = registration.renderer) });
     const renderer = create_renderer(new SheetwriteStore(chartWorkbook()));
-    const settle = async () => {
-      for (let task = 0; task < ${MAX_TASKS}; task++) await new Promise((resolve) => setTimeout(resolve, 0));
+    const until = async (what, is_done) => {
+      const deadline = performance.now() + ${LOAD_LIMIT_MS};
+      while (!is_done()) {
+        if (performance.now() > deadline) throw new Error("No " + what + " within ${LOAD_LIMIT_MS} ms");
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
     };
+    const is_reported = () =>
+      warnings.some((args) => args.some((arg) => arg?.message === "chart chunk unavailable"));
+    const is_drawn = (host) => host.querySelector("svg") !== null;
+
     const first = document.createElement("div");
     renderer.mount(first, SALES, { width: 320, height: 200 });
-    await settle();
-    const reported = warnings.some((args) => args.some((arg) => arg?.message === "chart chunk unavailable"));
+    await until("warning about the failed load", is_reported);
+
     const second = document.createElement("div");
     renderer.mount(second, SALES, { width: 320, height: 200 });
-    await settle();
-    const drawn = [first, second].map((host) => host.querySelector("svg") !== null);
-    process.stdout.write(JSON.stringify({ reported, drawn }));
+    await until("second chart", () => is_drawn(second));
+    process.stdout.write(JSON.stringify({ first_drawn: is_drawn(first) }));
   `;
   const child = Bun.spawn(
     [
@@ -90,5 +98,5 @@ it("reports drawing code that fails to load, and loads it again for the next cha
 
   expect(exit_code, stderr).toBe(0);
   // The chart mounted during the failed load stays empty; the next one draws.
-  expect(JSON.parse(stdout)).toEqual({ reported: true, drawn: [false, true] });
+  expect(JSON.parse(stdout)).toEqual({ first_drawn: false });
 });
