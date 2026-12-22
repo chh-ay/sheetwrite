@@ -139,7 +139,14 @@ impl PlannedSheet {
                     self.column_count.saturating_sub(first.1),
                 );
                 if size.0 > rows_left || size.1 > columns_left {
-                    return PlannedRoom::Fits; // It isn't written at all.
+                    // It isn't written, but one that can never fit has a clearer reason.
+                    let cell_count = usize_from_u32(size.0).saturating_mul(usize_from_u32(size.1));
+                    let unsaved_count = self.unsaved_count.saturating_add(cell_count);
+                    return if unsaved_count > count_max {
+                        PlannedRoom::TooMany { unsaved_count }
+                    } else {
+                        PlannedRoom::Fits
+                    };
                 }
 
                 let rows = first.0..first.0 + size.0;

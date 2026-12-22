@@ -148,7 +148,10 @@ fn the_count_is_that_of_cells_followed_one_by_one() {
 
 #[test]
 fn lines_and_cells_outside_the_sheet() {
-    let (store, _) = store_with_edits(&mut Random(1));
+    let mut store = CellStore::new();
+    store
+        .new_paged_sheet(COLUMNS, ROWS, 0, 1 << 20, 1_000)
+        .unwrap();
     let rows = index(ROWS);
     let good = [INSERT_LINES, 0, 0, rows, 1];
     let outside = |step| PlannedRoom::OutsideSheet { step };
@@ -164,7 +167,13 @@ fn lines_and_cells_outside_the_sheet() {
             PlannedRoom::Fits,
         ),
         (vec![MOVE_LINES, 0, 0, 0, 1, u32::MAX], outside(0)),
-        (vec![AREA, 0, 0, 0, rows + 1, 1], PlannedRoom::Fits),
+        (vec![AREA, 0, rows, 0, 2, 1], PlannedRoom::Fits),
+        (
+            vec![AREA, 0, 0, 0, u32::MAX, 1],
+            PlannedRoom::TooMany {
+                unsaved_count: 4_294_967_295,
+            },
+        ),
         (vec![CELLS, 0, 1, rows, 0], PlannedRoom::Fits),
         (vec![CELLS, 0, 2, 0, 0], PlannedRoom::Unreadable),
         (vec![9, 0], PlannedRoom::Unreadable),

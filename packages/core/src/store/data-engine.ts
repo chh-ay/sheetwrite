@@ -280,7 +280,6 @@ import {
   type MoveCellsOperation,
   pushesOffSheet,
 } from "./move-cells.js";
-import { PagedDirtyPreflight } from "./paged-dirty-preflight.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
   type SortRangePlan,
@@ -321,6 +320,7 @@ import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.j
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
+import { unsavedCellsIssue } from "./unsaved-cells-plan.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -619,7 +619,6 @@ export class StoreDataEngine {
   private object_restores: readonly DocumentOp[] = [];
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
-  private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
   private readonly boundary_accounting = new BoundaryResourceAccounting();
   private resource_operation: RuntimeResourceOperation | null = "startup";
   private disposed = false;
@@ -740,14 +739,6 @@ export class StoreDataEngine {
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
-      this.paged_dirty_preflight =
-        options.storage === "paged"
-          ? new PagedDirtyPreflight(
-              this.wasm,
-              this.sheets,
-              options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
-            )
-          : null;
 
       for (const sheet of workbook.sheets) {
         const handle = this.allocate_sheet(sheet.id, sheet.columns.length, sheet.rowCount);
@@ -1719,7 +1710,9 @@ export class StoreDataEngine {
   }
 
   pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
-    return this.paged_dirty_preflight?.issue(patches) ?? null;
+    if (this.storage_options.storage !== "paged") return null;
+    const limit = this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT;
+    return unsavedCellsIssue(this.wasm, this.sheets, patches, limit);
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -3608,11 +3601,7 @@ export class StoreDataEngine {
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
-      // Consecutive `set` operations make one engine write. A run the engine
-      // refuses, which writes nothing, falls back to a write per operation.
-      // A paged sheet can refuse a block midway, once its dirty cells run out.
-      const writes_runs = this.storage_options.storage !== "paged";
-      let single_until = 0;
+      // Consecutive `set` operations make one engine write.
       let announced_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
@@ -3627,20 +3616,17 @@ export class StoreDataEngine {
         }
         const run =
           patch.op === "set" &&
-          writes_runs &&
-          operation_index >= single_until &&
           this.sheet_takes(patch)
             ? setRunAt(patches, operation_index, (addr) => this.is_cell_in_bounds(addr))
             : null;
         if (run && run.patches.length > 1) {
-          if (this.write_set_run(run, changes)) {
-            applied_patches.push(...run.patches);
-            for (const written of run.patches) this.loads.follow(written);
-            touched_sheets.add(run.bounds.sheet);
-            operation_index += run.patches.length - 1;
-            continue;
-          }
-          single_until = operation_index + run.patches.length;
+          operation_index += run.patches.length - 1;
+          // The engine writes all of a run or nothing.
+          if (!this.write_set_run(run, changes)) continue;
+          applied_patches.push(...run.patches);
+          for (const written of run.patches) this.loads.follow(written);
+          touched_sheets.add(run.bounds.sheet);
+          continue;
         }
 
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
@@ -6118,7 +6104,6 @@ export class StoreDataEngine {
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
         this.loads.replaceEngine(replacement);
-        this.paged_dirty_preflight?.replaceEngine(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 
