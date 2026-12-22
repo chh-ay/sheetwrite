@@ -120,6 +120,7 @@ impl CellBlock {
         if input.u32() != Ok(TAG) {
             return Err(ReadError::OtherFormat);
         }
+
         let version = input.u32()?;
         if version != VERSION {
             return Err(ReadError::OtherVersion(version));
@@ -204,6 +205,7 @@ fn write_runs<T: Entry>(out: &mut Vec<u8>, entries: &[T]) {
             write_u32(out, header | RUN_HAS_ENTRIES);
             T::write(run, out);
         }
+
         rest = following;
     }
 }
@@ -302,6 +304,7 @@ impl<'a> Input<'a> {
         if byte_count > Texts::BYTES_MAX {
             return Err(ReadError::Damaged);
         }
+
         let joined = std::str::from_utf8(self.take(usize_from_u32(byte_count))?)
             .ok()
             .ok_or(ReadError::Damaged)?;
@@ -328,11 +331,11 @@ impl<'a> Input<'a> {
             if !content.is_valid_formula(&formula) {
                 return Err(ReadError::Damaged);
             }
+
             content.formulas.push(formula);
         }
 
-        let mut cells = content.kinds.iter().zip(&content.payloads);
-        if cells.all(|(&kind, &payload)| content.decode(Stored { kind, payload }).is_some()) {
+        if content.can_decode_every_cell() {
             Ok(content)
         } else {
             Err(ReadError::Damaged)

@@ -4,8 +4,14 @@ use crate::budget::OutputBudget;
 use crate::buffers::{at, at_mut};
 use crate::column::{Batch, Column, Value};
 use crate::execute::push_converted;
-use crate::json::{Kind, Reader};
 use crate::plan::{ColumnSpec, Diagnostic, ErrorPolicy, Limits};
+use sheetwrite_base::{JsonError, JsonKind, JsonReader};
+
+impl From<JsonError> for Diagnostic {
+    fn from(_: JsonError) -> Self {
+        Self::new("json")
+    }
+}
 
 struct Target<'a> {
     columns: Vec<Column>,
@@ -30,7 +36,7 @@ pub(crate) fn parse(
 
     crate::column::validate_names(&target.columns)?;
 
-    let mut reader = Reader::new(bytes);
+    let mut reader = JsonReader::new(bytes);
     follow_path(&mut reader, &mut target, path)?;
     reader.end()?;
 
@@ -39,7 +45,7 @@ pub(crate) fn parse(
 
 /// Each path field names exactly one member; a repeated member is ambiguous.
 fn follow_path(
-    reader: &mut Reader<'_>,
+    reader: &mut JsonReader<'_>,
     target: &mut Target<'_>,
     path: &[String],
 ) -> Result<(), Diagnostic> {
@@ -47,15 +53,10 @@ fn follow_path(
         return rows(reader, target);
     };
 
-    if reader.kind()? != Kind::Object {
-        return Err(Diagnostic::new("json"));
-    }
-
     reader.enter_object()?;
-    let mut first = true;
     let mut found = false;
 
-    while let Some(key) = reader.next_key(&mut first)? {
+    while let Some(key) = reader.next_key()? {
         if key != field.as_str() {
             reader.skip()?;
             continue;
@@ -76,32 +77,20 @@ fn follow_path(
     Ok(())
 }
 
-fn rows(reader: &mut Reader<'_>, target: &mut Target<'_>) -> Result<(), Diagnostic> {
-    if reader.kind()? != Kind::Array {
-        return Err(Diagnostic::new("json"));
-    }
-
+fn rows(reader: &mut JsonReader<'_>, target: &mut Target<'_>) -> Result<(), Diagnostic> {
     reader.enter_array()?;
-    let mut first = true;
-
-    while reader.next_element(&mut first)? {
+    while reader.next_element()? {
         record(reader, target)?;
     }
 
     Ok(())
 }
 
-fn record(reader: &mut Reader<'_>, target: &mut Target<'_>) -> Result<(), Diagnostic> {
+fn record(reader: &mut JsonReader<'_>, target: &mut Target<'_>) -> Result<(), Diagnostic> {
     target.limits.shape(target.rows + 1, target.columns.len())?;
 
-    if reader.kind()? != Kind::Object {
-        return Err(Diagnostic::new("json"));
-    }
-
     reader.enter_object()?;
-    let mut first = true;
-
-    while let Some(key) = reader.next_key(&mut first)? {
+    while let Some(key) = reader.next_key()? {
         let Some(index) = target
             .columns
             .iter()
@@ -132,7 +121,7 @@ fn record(reader: &mut Reader<'_>, target: &mut Target<'_>) -> Result<(), Diagno
 
 /// Nested arrays and objects are consumed and become `conversion` errors in any column.
 fn scalar(
-    reader: &mut Reader<'_>,
+    reader: &mut JsonReader<'_>,
     target: &mut Target<'_>,
     index: usize,
 ) -> Result<(), Diagnostic> {
@@ -140,23 +129,23 @@ fn scalar(
     let budget = &mut target.budget;
 
     match reader.kind()? {
-        Kind::Null => {
+        JsonKind::Null => {
             reader.null()?;
             push_converted(column, Value::Null, ErrorPolicy::Error, budget)
         }
-        Kind::Logical => {
-            let value = reader.logical()?;
+        JsonKind::Bool => {
+            let value = reader.bool()?;
             push_converted(column, Value::Logical(value), ErrorPolicy::Error, budget)
         }
-        Kind::Number => {
+        JsonKind::Number => {
             let value = reader.number()?;
             push_converted(column, Value::Number(value), ErrorPolicy::Error, budget)
         }
-        Kind::Text => {
+        JsonKind::String => {
             let value = reader.string()?;
             push_converted(column, Value::Text(&value), ErrorPolicy::Error, budget)
         }
-        Kind::Array | Kind::Object => {
+        JsonKind::Array | JsonKind::Object => {
             reader.skip()?;
             push_converted(
                 column,
