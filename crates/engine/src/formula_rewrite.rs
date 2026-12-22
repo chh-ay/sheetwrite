@@ -14,7 +14,7 @@ use crate::calc::{
     translate_relative_refs, write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, AxisEdit,
     CellRef, Func, NodeVisit, Tok, WrittenNames,
 };
-use crate::cell_move::{move_cell_refs, CellMove};
+use crate::cell_move::{area_between, move_cell_refs, BlockAt, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
@@ -154,10 +154,19 @@ pub fn move_formula_cells(
     )]
     shift: bool,
 ) -> String {
-    let edit = CellMove::on_own_sheet((row, column), (rows, columns), (to_row, to_col), shift);
+    let own_sheet = SheetHandle::from_raw(0);
+    let at = |row, column| BlockAt {
+        sheet: own_sheet,
+        row,
+        column,
+    };
+    let Some(edit) = CellMove::new(at(row, column), at(to_row, to_col), (rows, columns), shift)
+    else {
+        return source.to_owned();
+    };
     rewrite_references(source, |reference, qualified| {
         if !qualified {
-            move_cell_refs(reference, SheetHandle::from_raw(0), &edit);
+            move_cell_refs(reference, own_sheet, &edit);
         }
     })
 }

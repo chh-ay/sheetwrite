@@ -1,35 +1,28 @@
 //! Excel's Cut and Paste: a block of cells moves to another place on its
 //! sheet or on another sheet
 //! (<https://support.microsoft.com/en-us/office/move-or-copy-cells-and-cell-contents-803d65eb-6a3e-4534-8c6f-ff12d1c4139e>).
-//! References follow the cells, in every formula and defined name of the
-//! workbook: a reference to a moved cell, or a range inside the block, names
-//! the cell's new place; a reference to a cell the block lands on becomes
-//! `#REF!`. A range the block covers only in part changes only when the block
-//! holds a whole edge of it and moves along it: that edge follows the cells,
-//! so `=SUM(A1:A10)` becomes `=SUM(A1:A15)` when A10 moves to A15
-//! (<https://chandoo.org/forum/threads/cut-and-paste-weirdness.2548/>). A
-//! formula inside the block keeps pointing at the same cells.
+//! References follow the cells in every formula and defined name of the
+//! workbook, by the rules of [`Shift`]. A formula inside the block keeps
+//! pointing at the same cells.
 //!
 //! A move with `shift` is Excel's Insert or Delete with Shift cells instead
 //! (<https://support.microsoft.com/en-us/office/insert-or-delete-cells-rows-and-columns-6f40e6e4-85af-45e0-b39d-65dd504a3246>):
 //! the block holds every used cell from the inserted or deleted cells to the
-//! sheet's edge in their columns (rows, for a move along a row), and
-//! references follow the rule of inserted and deleted rows inside those
-//! columns (see [`CellMove::shift_fate`]).
+//! sheet's edge in their columns (rows, for a move along a row).
 
 use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
-use crate::calc::{
-    carry_bounds, inserted_or_removed, lines_of, sheet_name_needs_quotes, Ast, RangeFlags,
-    SheetRef, SHEET_COLS, SHEET_ROWS,
-};
+use crate::calc::{sheet_name_needs_quotes, Ast, RangeFlags, SheetRef};
 use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, CellRange, FormulaEntry, KIND_FORMULA};
+use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
+use sheetwrite_base::{
+    Area, Axis, Carried, CellPos, Col, Cut, CutAway, LineShift, Lines, PartShift, Row, Shift,
+};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,48 +43,108 @@ pub(crate) struct CellMove {
     from_quoted: bool,
     /// Whether a reference to the target sheet's name needs quotes.
     to_quoted: bool,
-    /// Excel's Insert or Delete with Shift cells: on one sheet, along one
-    /// axis, with references moved by [`CellMove::shift_fate`] instead of
-    /// the rule of Cut and Paste.
-    shift: bool,
+    /// How references follow. A cut to another sheet has the same shape as one
+    /// on its sheet; [`CellMove::fate`] tells them apart by the sheets.
+    follows: Shift,
 }
 
-/// Where a referenced cell or range is after a move.
+/// Where a reference points after a move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fate {
+pub(crate) enum Fate {
     Kept,
-    /// Sheet, first row, first column, last row, last column.
-    Moved(SheetHandle, u32, u32, u32, u32),
+    Moved(SheetHandle, Area),
     Lost,
 }
 
+/// The area between two corners, each a row and a column; `None` past Excel's
+/// sheet.
+pub(crate) const fn area_between(first: (u32, u32), last: (u32, u32)) -> Option<Area> {
+    let (Some(top), Some(left), Some(bottom), Some(right)) = (
+        Row::new(first.0),
+        Col::new(first.1),
+        Row::new(last.0),
+        Col::new(last.1),
+    ) else {
+        return None;
+    };
+    Some(Area::new(
+        CellPos {
+            row: top,
+            col: left,
+        },
+        CellPos {
+            row: bottom,
+            col: right,
+        },
+    ))
+}
+
+/// `rows` by `columns` cells from (`row`, `column`); `None` for none and for
+/// cells past Excel's sheet.
+fn area_at((row, column): (u32, u32), (rows, columns): (u32, u32)) -> Option<Area> {
+    let last_row = Lines::new(Axis::Row, row, rows)?.last();
+    let last_column = Lines::new(Axis::Column, column, columns)?.last();
+    area_between((row, column), (last_row, last_column))
+}
+
+/// How references follow a block that Excel's Insert or Delete with Shift
+/// cells moves: as inserted or removed lines, but only beside the block.
+fn shifted_cells(source: Area, to: CellPos) -> Option<Shift> {
+    let from = source.first();
+    let (axis, start, landing) = if from.col == to.col {
+        (Axis::Row, from.row.index(), to.row.index())
+    } else {
+        (Axis::Column, from.col.index(), to.col.index())
+    };
+    let lines = Lines::new(axis, start.min(landing), start.abs_diff(landing))?;
+    let edit = if landing > start {
+        LineShift::Insert(lines)
+    } else {
+        LineShift::Remove(lines)
+    };
+    PartShift::new(edit, source.lines(axis.other())).map(Shift::Part)
+}
+
 impl CellMove {
-    /// A move of the block at `row`, `column` to `to_row`, `to_col` on the sheet
-    /// that a formula's unqualified references name; `shift` as in
-    /// [`CellMove::shift`].
-    pub(crate) const fn on_own_sheet(
-        (row, column): (u32, u32),
+    /// A move of `rows` by `columns` cells; `shift` for Excel's Insert or
+    /// Delete with Shift cells. `None` when the cells don't fit on the sheet.
+    /// [`Self::with_quotes`] adds what the text of a reference needs.
+    pub(crate) fn new(
+        from: BlockAt,
+        to: BlockAt,
         (rows, columns): (u32, u32),
-        (to_row, to_col): (u32, u32),
         shift: bool,
-    ) -> Self {
-        Self {
-            from: BlockAt {
-                sheet: SheetHandle::from_raw(0),
-                row,
-                column,
-            },
-            to: BlockAt {
-                sheet: SheetHandle::from_raw(0),
-                row: to_row,
-                column: to_col,
-            },
+    ) -> Option<Self> {
+        let source = area_at((from.row, from.column), (rows, columns))?;
+        let landing = area_at((to.row, to.column), (rows, columns))?.first();
+        let cut = Cut::new(source, landing).map(Shift::Cut)?;
+        // A block shifted by nothing moves no lines: a cut to its own place.
+        let follows = if shift {
+            shifted_cells(source, landing).unwrap_or(cut)
+        } else {
+            cut
+        };
+        Some(Self {
+            from,
+            to,
             rows,
             columns,
             from_quoted: false,
             to_quoted: false,
-            shift,
+            follows,
+        })
+    }
+
+    const fn with_quotes(self, from_quoted: bool, to_quoted: bool) -> Self {
+        Self {
+            from_quoted,
+            to_quoted,
+            ..self
         }
+    }
+
+    const fn is_shift(&self) -> bool {
+        matches!(self.follows, Shift::Part(_))
     }
 
     /// The move that puts the block back.
@@ -103,7 +156,7 @@ impl CellMove {
             columns: self.columns,
             from_quoted: self.to_quoted,
             to_quoted: self.from_quoted,
-            shift: self.shift,
+            follows: self.follows.reversed(),
         }
     }
 
@@ -119,7 +172,7 @@ impl CellMove {
     /// Whether the cell is in the source block or the target block, or, for
     /// a shift, in the cells a deletion closes between them.
     pub(crate) fn touches(&self, sheet: SheetHandle, row: u32, column: u32) -> bool {
-        if self.shift {
+        if self.is_shift() {
             let (from, to) = (self.from, self.to);
             return sheet == from.sheet
                 && (from.row.min(to.row)..from.row.max(to.row) + self.rows).contains(&row)
@@ -127,20 +180,6 @@ impl CellMove {
                     .contains(&column);
         }
         self.holds(self.from, sheet, row, column) || self.holds(self.to, sheet, row, column)
-    }
-
-    /// Where a range is after the move, when it moves. A range the move
-    /// would make `#REF!` stays where it is.
-    pub(crate) fn moved_range(
-        &self,
-        sheet: SheetHandle,
-        start: (u32, u32),
-        end: (u32, u32),
-    ) -> Option<CellRange> {
-        match self.fate(sheet, start, end) {
-            Fate::Moved(to_sheet, r0, c0, r1, c1) => Some(CellRange::new(to_sheet, r0, c0, r1, c1)),
-            Fate::Kept | Fate::Lost => None,
-        }
     }
 
     const fn quoted(&self, sheet: SheetHandle) -> bool {
@@ -151,117 +190,28 @@ impl CellMove {
         }
     }
 
-    /// The fate of the range `r0..=r1` by `c0..=c1` on `sheet`; a cell is a
-    /// range of one.
-    fn fate(&self, sheet: SheetHandle, (r0, c0): (u32, u32), (r1, c1): (u32, u32)) -> Fate {
-        if self.shift {
-            return self.shift_fate(sheet, (r0, c0), (r1, c1));
-        }
-        let (from, to) = (self.from, self.to);
-        if self.holds(from, sheet, r0, c0) && self.holds(from, sheet, r1, c1) {
-            return Fate::Moved(
-                to.sheet,
-                r0 - from.row + to.row,
-                c0 - from.column + to.column,
-                r1 - from.row + to.row,
-                c1 - from.column + to.column,
-            );
-        }
-        if self.holds(to, sheet, r0, c0) && self.holds(to, sheet, r1, c1) {
-            return Fate::Lost;
-        }
-        if sheet != from.sheet || to.sheet != from.sheet {
-            return Fate::Kept;
-        }
-        self.edge_fate((r0, c0), (r1, c1))
-    }
-
-    /// A move along one axis that holds a whole edge of the range moves that
-    /// edge with the cells, unless the range spans its sheet on that axis or
-    /// would turn inside out.
-    fn edge_fate(&self, (r0, c0): (u32, u32), (r1, c1): (u32, u32)) -> Fate {
-        let (from, to) = (self.from, self.to);
-        let along_rows = from.column == to.column
-            && from.column <= c0
-            && c1 < from.column + self.columns
-            && !(r0 == 0 && r1 >= SHEET_ROWS - 1);
-        let along_cols = from.row == to.row
-            && from.row <= r0
-            && r1 < from.row + self.rows
-            && !(c0 == 0 && c1 >= SHEET_COLS - 1);
-        let moved_edge = if along_rows {
-            moved_edge((r0, r1), (from.row, self.rows, to.row))
-        } else if along_cols {
-            moved_edge((c0, c1), (from.column, self.columns, to.column))
-        } else {
-            None
+    /// Where a reference to `area` of `sheet` points after the move.
+    pub(crate) fn fate(&self, sheet: SheetHandle, area: Area) -> Fate {
+        let (from, to) = (self.from.sheet, self.to.sheet);
+        let (after_sheet, after) = match self.follows {
+            _ if sheet != from && sheet != to => return Fate::Kept,
+            Shift::Cut(cut) if from != to && sheet == from => match cut.cut_away(area) {
+                CutAway::Taken(place) => (to, Some(place)),
+                CutAway::Left(place) => (from, Some(place)),
+            },
+            Shift::Cut(cut) if from != to => (to, cut.paste_over(area)),
+            shift @ (Shift::Lines(_) | Shift::Part(_) | Shift::Cut(_)) => match shift.carry(area) {
+                Carried::Same => return Fate::Kept,
+                Carried::At(place) => (sheet, Some(place)),
+                Carried::Gone => (sheet, None),
+            },
         };
-        match moved_edge {
-            Some((start, end)) if along_rows => Fate::Moved(from.sheet, start, c0, end, c1),
-            Some((start, end)) => Fate::Moved(from.sheet, r0, start, r1, end),
-            None => Fate::Kept,
+        match after {
+            None => Fate::Lost,
+            Some(place) if (after_sheet, place) == (sheet, area) => Fate::Kept,
+            Some(place) => Fate::Moved(after_sheet, place),
         }
     }
-
-    /// Excel's Insert or Delete with Shift cells, as inserted or deleted rows
-    /// change references, but only inside the block's columns (rows, for a
-    /// move along a row). Inserting moves every cell from the block's first
-    /// row down by the offset; deleting removes the cells between where the
-    /// block lands and where it starts, and moves the cells below them up. A
-    /// reference to a deleted cell, or one pushed past the sheet's edge, is
-    /// lost; a range inside the columns grows or shrinks; a range that also
-    /// covers a column beside them, or spans the whole sheet, keeps its place.
-    fn shift_fate(&self, sheet: SheetHandle, (r0, c0): (u32, u32), (r1, c1): (u32, u32)) -> Fate {
-        let (from, to) = (self.from, self.to);
-        let down = from.column == to.column;
-        // The span along the move, the span across it, the block's span across it.
-        let ((start, end), (cross_start, cross_end), (first, count)) = if down {
-            ((r0, r1), (c0, c1), (from.column, self.columns))
-        } else {
-            ((c0, c1), (r0, r1), (from.row, self.rows))
-        };
-        let (block_start, landing) = if down {
-            (from.row, to.row)
-        } else {
-            (from.column, to.column)
-        };
-        let outside = cross_start < first || cross_end >= first + count;
-        if sheet != from.sheet || outside {
-            return Fate::Kept;
-        }
-        // Inserting at the block's start, or deleting from where it lands.
-        let Some(lines) = lines_of(
-            !down,
-            block_start.min(landing),
-            block_start.abs_diff(landing),
-        ) else {
-            return Fate::Kept;
-        };
-        let (mut moved_start, mut moved_end) = (start, end);
-        let shift = inserted_or_removed(lines, landing > block_start);
-        if !carry_bounds(shift, &mut moved_start, &mut moved_end) {
-            Fate::Lost
-        } else if (moved_start, moved_end) == (start, end) {
-            Fate::Kept
-        } else if down {
-            Fate::Moved(sheet, moved_start, c0, moved_end, c1)
-        } else {
-            Fate::Moved(sheet, r0, moved_start, r1, moved_end)
-        }
-    }
-}
-
-/// The span `start..=end` after the `count` indices from `from` move to
-/// `to`, when the block holds exactly one end of it.
-fn moved_edge((start, end): (u32, u32), (from, count, to): (u32, u32, u32)) -> Option<(u32, u32)> {
-    let holds = |index: u32| index >= from && index - from < count;
-    let shifted = |index: u32| index - from + to;
-    let span = match (holds(start), holds(end)) {
-        (false, true) => (start, shifted(end)),
-        (true, false) => (shifted(start), end),
-        (true, true) | (false, false) => return None,
-    };
-    (span.0 <= span.1).then_some(span)
 }
 
 /// A visit of one cell or range reference; returns whether it changed it.
@@ -310,14 +260,20 @@ fn move_ref(node: &mut Ast, formula_sheet: SheetHandle, edit: &CellMove) -> bool
         Ast::AbsRange(sheet, r0, c0, r1, c1, _) => (sheet.handle, (*r0, *c0), (*r1, *c1)),
         _ => return false,
     };
-    let (to_sheet, r0, c0, r1, c1) = match edit.fate(sheet, start, end) {
+    // A relative name can hold a place past the sheet; no edit reaches it.
+    let Some(area) = area_between(start, end) else {
+        return false;
+    };
+    let (to_sheet, after) = match edit.fate(sheet, area) {
         Fate::Kept => return false,
         Fate::Lost => {
             *node = Ast::InvalidRef;
             return true;
         }
-        Fate::Moved(to_sheet, r0, c0, r1, c1) => (to_sheet, r0, c0, r1, c1),
+        Fate::Moved(to_sheet, after) => (to_sheet, after),
     };
+    let (r0, c0) = (after.first().row.index(), after.first().col.index());
+    let (r1, c1) = (after.last().row.index(), after.last().col.index());
     let named = to_sheet != formula_sheet;
     let quoted = edit.quoted(to_sheet);
     let placed = match &*node {
@@ -571,23 +527,19 @@ impl CellStore {
                 .get(handle.index())
                 .is_some_and(|name| sheet_name_needs_quotes(name))
         };
-        Some(CellMove {
-            from: BlockAt {
-                sheet,
-                row: u32::try_from(row).ok()?,
-                column: u32::try_from(column).ok()?,
-            },
-            to: BlockAt {
-                sheet: to_sheet,
-                row: u32::try_from(to_row).ok()?,
-                column: u32::try_from(to_col).ok()?,
-            },
-            rows: u32::try_from(rows).ok()?,
-            columns: u32::try_from(columns).ok()?,
-            from_quoted: quoted(sheet),
-            to_quoted: quoted(to_sheet),
-            shift,
-        })
+        let from = BlockAt {
+            sheet,
+            row: u32::try_from(row).ok()?,
+            column: u32::try_from(column).ok()?,
+        };
+        let to = BlockAt {
+            sheet: to_sheet,
+            row: u32::try_from(to_row).ok()?,
+            column: u32::try_from(to_col).ok()?,
+        };
+        let size = (u32::try_from(rows).ok()?, u32::try_from(columns).ok()?);
+        let edit = CellMove::new(from, to, size, shift)?;
+        Some(edit.with_quotes(quoted(sheet), quoted(to_sheet)))
     }
 
     /// Whether the block lies on a live sheet whose cells are all loaded
@@ -655,7 +607,7 @@ impl CellStore {
     fn clear_shift_gap(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
         let (from, to) = (edit.from, edit.to);
         let sheet = from.sheet;
-        if !edit.shift {
+        if !edit.is_shift() {
             return true;
         }
         if from.column == to.column {

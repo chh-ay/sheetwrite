@@ -46,7 +46,7 @@ use crate::calc::{
     write_sheet_name, ArrayLiteral, Ast, AxisEdit, LostReferences, NameId, NamedRangeRef,
     NodeVisit, RefFlags, StructuralEdit, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
-use crate::cell_move::{move_cell_refs, CellMove};
+use crate::cell_move::{area_between, move_cell_refs, CellMove, Fate};
 use crate::change::NameBefore;
 use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
 use crate::formula_rewrite::{write_references_as, Spelling};
@@ -176,17 +176,19 @@ fn move_range_lines(range: &mut NamedRangeRef, shift: LineShift) -> bool {
 /// Follows a block of cells that moves in a named range, as a range in a
 /// formula does; whether the range moved.
 fn move_range_cells(range: &mut NamedRangeRef, edit: &CellMove) -> bool {
-    let moved_to = edit.moved_range(
-        range.sheet,
+    let Some(area) = area_between(
         (range.row_start, range.col_start),
         (range.row_end, range.col_end),
-    );
-    if let Some(moved) = moved_to {
-        range.sheet = moved.sheet;
-        (range.row_start, range.col_start) = (moved.row_start, moved.col_start);
-        (range.row_end, range.col_end) = (moved.row_end, moved.col_end);
-    }
-    moved_to.is_some()
+    ) else {
+        return false;
+    };
+    let Fate::Moved(sheet, after) = edit.fate(range.sheet, area) else {
+        return false;
+    };
+    range.sheet = sheet;
+    (range.row_start, range.col_start) = (after.first().row.index(), after.first().col.index());
+    (range.row_end, range.col_end) = (after.last().row.index(), after.last().col.index());
+    true
 }
 
 /// An entry's role while formulas read it. One field holds both cases, as
