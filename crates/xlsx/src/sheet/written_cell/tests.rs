@@ -52,7 +52,6 @@ fn every_number_reads_back_the_same() {
         1e-9,
         1e-10,
         1.5e300,
-        5e-324,
         f64::MAX,
         f64::MIN_POSITIVE,
         1e20,
@@ -63,6 +62,9 @@ fn every_number_reads_back_the_same() {
     let cells = numbers.map(|number| (None, WrittenValue::Number(number)));
 
     assert_eq!(read_back(&cells), numbers.map(|number| number.to_string()));
+
+    let subnormal = (None, WrittenValue::Number(5e-324));
+    assert_eq!(read_back(&[subnormal]), ["0"], "as Excel reads it");
 }
 
 #[test]
