@@ -132,6 +132,18 @@ pub(crate) fn extreme_pair(wanted: Ordering, left: Value, right: Value) -> Value
     }
 }
 
+/// `&&`, or `||` for [`Operator::Or`]. DAX evaluates both sides.
+pub(super) fn logic(operator: Operator, first: &Value, second: &Value) -> Value {
+    match (truth(first), truth(second)) {
+        (Ok(left), Ok(right)) => Value::Bool(if operator == Operator::Or {
+            left || right
+        } else {
+            left && right
+        }),
+        (Err(error), _) | (_, Err(error)) => Value::Error(error),
+    }
+}
+
 /// A value as a condition: numbers are true when not zero, BLANK is false.
 pub(crate) fn truth(value: &Value) -> Result<bool, FormulaError> {
     match value {
