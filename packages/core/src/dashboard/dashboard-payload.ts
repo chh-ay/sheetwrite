@@ -129,15 +129,23 @@ function data_pivot(
 const UNPLACED_COL = 2 ** 30;
 
 /**
- * The copy of `pivot` that a chart reads: without subtotals or totals and
- * with one label column per row field, as an Excel PivotChart leaves totals
- * out.
+ * The copy of `pivot` that a chart reads: without subtotals, totals or blank
+ * lines and with one label column per row field, as an Excel PivotChart
+ * leaves them out. A field's own settings for them do not apply either.
  */
 function chart_copy(pivot: PivotDefinition, id: string): PivotDefinition {
+  const fields = pivot.fields?.map(({ field, name, itemOrder }) => ({
+    field,
+    ...(name === undefined ? {} : { name }),
+    ...(itemOrder === undefined ? {} : { itemOrder }),
+  }));
+
   return {
     ...pivot,
     id,
+    ...(fields === undefined ? {} : { fields }),
     layout: "tabular",
+    blankRows: false,
     subtotals: false,
     rowTotals: false,
     columnTotals: false,

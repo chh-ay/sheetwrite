@@ -11,13 +11,12 @@ import { resolveChartView, setPivotChartViews } from "../charts-live.js";
 import { isDashboard } from "../dashboard.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { SheetwriteStore } from "../store.js";
-import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardExport, DashboardItem, DashboardItemExport } from "../types/dashboard.js";
 import type { Store } from "../types/store.js";
-import type { PivotOutputRead } from "./dashboard-chart.js";
+import { type PivotLines, type PivotOutputRead, pivotValueAt } from "./dashboard-chart.js";
 import {
   applyPivotViews,
   dashboardItemTitle,
@@ -25,6 +24,7 @@ import {
   hiddenPivotIndex,
   pivotChartViewOf,
   pivotLabelFormatsOf,
+  pivotLinesOf,
   pivotOutputOf,
   slicerOverridesOf,
   slicerValuesOf,
@@ -54,7 +54,12 @@ function pivot_export(store: Store, sheet: SheetId, item: DashboardItem & { kind
   const content =
     output === null
       ? { cells: [], numberFormats: [] }
-      : pivot_output_content(output, formats, pivotLabelFormatsOf(store, sheet, index, output));
+      : pivot_output_content(
+          output,
+          formats,
+          pivotLinesOf(store, sheet, index),
+          pivotLabelFormatsOf(store, sheet, index, output),
+        );
   const caption = dashboardItemTitle(store, sheet, item);
   return {
     cells: captioned(caption, content.cells),
@@ -134,12 +139,13 @@ export function pivotViewExports(store: Store): PivotViewExports {
 
 /**
  * The rows of `output` and the number format of each cell: value cells take
- * their value field's format (data columns cycle through the value fields),
+ * their value field's format,
  * labels their field's source format from `label_at`, as Excel shows them.
  */
 function pivot_output_content(
   output: PivotOutputRead,
   formats: readonly (string | null)[],
+  lines: PivotLines,
   label_at: ((row: number, col: number) => string | undefined) | null,
 ): Pick<
   DashboardItemExport,
@@ -153,7 +159,7 @@ function pivot_output_content(
       Array.from({ length: output.cols }, (_, col) => {
         const value = row >= output.headerRows && col >= output.labelCols;
         if (!value) return label_at?.(row, col) ?? null;
-        return formats[(col - output.labelCols) % formats.length] ?? null;
+        return formats[pivotValueAt(lines, output, row, col)] ?? null;
       }),
     );
   }
@@ -163,19 +169,6 @@ function pivot_output_content(
     headerRows: output.headerRows,
     labelCols: output.labelCols,
     reportCols: output.reportCols,
-  };
-}
-
-/** The rows and columns of the pivot at `index` on `sheet`, which Excel needs to format its chart. */
-function axis_lines(
-  store: SheetwriteStore,
-  sheet: SheetId,
-  index: number,
-): Pick<DashboardItemExport, "rowLines" | "columnLines"> {
-  const engine = storeEngine(store);
-  return {
-    rowLines: engine?.pivotAxisLines(sheet, index, true),
-    columnLines: engine?.pivotAxisLines(sheet, index, false),
   };
 }
 
@@ -199,11 +192,12 @@ export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[]
       if (result?.status !== "ok" || result.cells.length === 0) continue;
       const formats = pivot.values.map((value) => pivotValueNumberFormat(value) ?? null);
       const label_at = pivotLabelFormatsOf(store, sheet.id, index, result);
-      const content = pivot_output_content(result, formats, label_at);
+      const lines = pivotLinesOf(store, sheet.id, index);
+      const content = pivot_output_content(result, formats, lines, label_at);
       items.push({
         id: pivot.id,
         ...content,
-        ...(charted.has(pivot.id) ? axis_lines(store, sheet.id, index) : {}),
+        ...(charted.has(pivot.id) ? { rowLines: lines.rows, columnLines: lines.columns } : {}),
       });
     }
     if (items.length > 0) exports.push({ sheet: sheet.id, items });

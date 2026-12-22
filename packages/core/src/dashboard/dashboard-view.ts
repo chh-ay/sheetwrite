@@ -32,7 +32,7 @@ import type {
 import type { DocumentOp } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotResultView } from "../types/pivot.js";
-import type { PivotOutputRead } from "./dashboard-chart.js";
+import { type PivotLines, type PivotOutputRead, pivotValueAt } from "./dashboard-chart.js";
 import {
   applyPivotViews,
   chartOf,
@@ -41,6 +41,7 @@ import {
   hiddenPivotIndex,
   pivotChartViewOf,
   pivotLabelFormatsOf,
+  pivotLinesOf,
   pivotStyleLayoutOf,
   pivotOutputOf,
   slicerOverridesOf,
@@ -509,7 +510,8 @@ function render_pivot(
   const formats = pivots[index]?.values.map(pivotValueNumberFormat);
   const label_at = pivotLabelFormatsOf(grid.store, sheet, index, result);
   const style = pivotStyleLayoutOf(grid.store, sheet, item.pivot);
-  body.appendChild(pivot_table(result, formats ?? [], label_at, style));
+  const lines = pivotLinesOf(grid.store, sheet, index);
+  body.appendChild(pivot_table(result, formats ?? [], lines, label_at, style));
 }
 
 /**
@@ -529,14 +531,14 @@ export function dashboardPivotResult(
 }
 
 /**
- * The result as a table. A value cell shows its value field's number
- * format; value fields repeat across each column group, as on a sheet. A
- * label shows its field's source format, from `label_at`. `style` draws the
- * pivot's PivotTable style, as the grid does.
+ * The result as a table. A value cell shows the number format of its value
+ * field, which `lines` name. A label shows its field's source format, from
+ * `label_at`. `style` draws the pivot's PivotTable style, as the grid does.
  */
 function pivot_table(
   result: PivotResultView,
   formats: readonly (string | undefined)[],
+  lines: PivotLines,
   label_at: ((row: number, col: number) => string | undefined) | null,
   style: PivotStyleLayout | null,
 ): HTMLTableElement {
@@ -549,9 +551,7 @@ function pivot_table(
         scope: header ? (row < result.headerRows ? "col" : "row") : null,
       });
       const value = result.cells[row * result.cols + col] ?? null;
-      const format = header
-        ? label_at?.(row, col)
-        : formats[(col - result.labelCols) % formats.length];
+      const format = header ? label_at?.(row, col) : formats[pivotValueAt(lines, result, row, col)];
       cell.textContent =
         format !== undefined && typeof value === "number"
           ? formatNumber(value, format)

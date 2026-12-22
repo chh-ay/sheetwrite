@@ -16,6 +16,7 @@ import type {
   ChartSeriesView,
   ChartView,
 } from "../types/chart.js";
+import type { PivotAxisLine } from "../types/pivot.js";
 
 /**
  * One pivot output: cells in row-major order and the layout counts.
@@ -32,6 +33,23 @@ export interface PivotOutputRead {
   readonly pageRows: number;
   /** The report's columns; the report filter rows above it can be wider. */
   readonly reportCols: number;
+}
+
+/** What each data row and value column of a pivot output shows. */
+export interface PivotLines {
+  readonly rows: readonly PivotAxisLine[];
+  readonly columns: readonly PivotAxisLine[];
+}
+
+/** The value field of an output's value cell: its column names it, or its row with Σ Values on rows. */
+export function pivotValueAt(
+  { rows, columns }: PivotLines,
+  output: Pick<PivotOutputRead, "headerRows" | "labelCols">,
+  row: number,
+  col: number,
+): number {
+  const column = columns[col - output.labelCols];
+  return column?.value ?? rows[row - output.headerRows]?.value ?? 0;
 }
 
 /** Text of a header cell in its field's number format; blanks are empty. */
@@ -115,20 +133,21 @@ function series_name_of(
 
 /**
  * The view of `chart` over a pivot output. `formats` holds the number format
- * of each value field in order; data columns cycle through the value fields.
+ * of each value field in order, and `lines` what the output's rows and columns
+ * show.
  * `axis_formats` holds the source format of each row and column field, which
  * the categories and series names show, as a PivotChart shows its pivot's
  * labels. With `chart.pivotValues`, only the data columns of those value
- * fields are series. `column_items` gives the column items of an output
- * column, which find the series's own format in `chart.pivotSeries`. A missing
- * output gives a chart with no series.
+ * fields are series. A series takes its own format in `chart.pivotSeries` by
+ * its column's items and value field. A missing output gives a chart with no
+ * series.
  */
 export function pivotChartView(
   chart: ChartDefinition,
   output: PivotOutputRead | null,
   formats: readonly (string | undefined)[],
   axis_formats: PivotAxisFormats | null,
-  column_items: (col: number) => readonly CellScalar[],
+  lines: PivotLines,
 ): ChartView {
   if (output === null || output.rows <= output.headerRows) return { chart, series: [] };
 
@@ -147,28 +166,31 @@ export function pivotChartView(
   const series: ChartSeriesView[] = [];
   for (let index = 0; index < output.reportCols - output.labelCols; index += 1) {
     if (series.length === MAX_CHART_SERIES) break;
-    const slot = formats.length === 0 ? index : index % formats.length;
-    if (plotted !== undefined && !plotted.includes(slot)) continue;
     const col = output.labelCols + index;
+    const { items = [], value: own_value = null } = lines.columns[index] ?? {};
+    // With Σ Values on rows, a column shows every value field.
+    if (own_value !== null && plotted !== undefined && !plotted.includes(own_value)) continue;
+
     const values: Array<number | null> = [];
     for (let row = output.headerRows; row < output.headerRows + row_count; row += 1) {
       const value = output.cells[row * output.cols + col];
       values.push(typeof value === "number" ? value : null);
     }
     if (own_formats.length > 0) {
-      const items = column_items(col);
+      const slot = own_value ?? 0;
       const own = own_formats.find((entry) => entry.value === slot && same_items(entry, items));
       const { items: _items, value: _value, ...own_format } = own ?? { value: slot };
       drawn.push({ values, ...own_format });
     }
 
-    const format = formats[slot];
     series.push({
       name: series_name_of(output, col, axis_formats?.columns ?? []),
       values,
       categories,
       categoryLevels: category_levels,
-      numberFormats: values.map(() => format ?? null),
+      numberFormats: values.map(
+        (_, point) => formats[pivotValueAt(lines, output, output.headerRows + point, col)] ?? null,
+      ),
       categoryFormats: categories.map(() => category_format),
       numberLocale: null,
       truncated: data_rows > row_count,

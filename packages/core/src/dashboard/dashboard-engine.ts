@@ -25,7 +25,7 @@ import type { DashboardItem, DashboardSlicerItem } from "../types/dashboard.js";
 import type { Sheet } from "../types/document.js";
 import type { Slicer, Timeline } from "../types/slicer.js";
 import type { Store } from "../types/store.js";
-import { type PivotOutputRead, pivotChartView } from "./dashboard-chart.js";
+import { type PivotLines, type PivotOutputRead, pivotChartView } from "./dashboard-chart.js";
 import {
   dashboardPayload,
   type PivotViewPayload,
@@ -68,6 +68,15 @@ export function hiddenPivotIndex(store: Store, owner: SheetId, id: string): numb
   const sheet = store.getWorkbook().sheets.find((candidate) => candidate.id === owner);
   if (sheet === undefined) return -1;
   return payload_of(store, sheet)?.hidden.get(id) ?? -1;
+}
+
+/** What the rows and columns of the pivot at `index` in a sheet's payload show. */
+export function pivotLinesOf(store: Store, sheet: SheetId, index: number): PivotLines {
+  const engine = storeEngine(store);
+  return {
+    rows: engine?.pivotAxisLines(sheet, index, true) ?? [],
+    columns: engine?.pivotAxisLines(sheet, index, false) ?? [],
+  };
 }
 
 /** The output of the pivot at `index` in a sheet's payload, or null without one. */
@@ -157,7 +166,7 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
     output,
     pivot?.values.map(pivotValueNumberFormat) ?? [],
     axis_formats,
-    (col) => storeEngine(store)?.pivotColumnItems(owner, index, output?.headerRows ?? 0, col) ?? [],
+    pivotLinesOf(store, owner, index),
   );
 }
 

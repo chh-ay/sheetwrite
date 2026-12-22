@@ -6,6 +6,7 @@ import {
   type ChartView,
   fromXlsxWorkbook,
   initSheetwrite,
+  type PivotDefinition,
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -216,3 +217,122 @@ it("writes a worksheet chart over a pivot with the values it plots and reads it 
   );
   expect(sheetAt(await backend.fromXlsxWorkbook(bytes)).charts).toEqual([CHART]);
 });
+
+// Sales and units of two kinds in four cities of two regions.
+const CITY_ROWS = [
+  ["Region", "City", "Kind", "Sales", "Units"],
+  ["East", "Aa", "B", 10, 1],
+  ["East", "Aa", "C", 20, 2],
+  ["East", "Bb", "B", 30, 3],
+  ["East", "Bb", "C", 40, 4],
+  ["West", "Cc", "B", 50, 5],
+  ["West", "Cc", "C", 60, 6],
+];
+const SALES: PivotDefinition["values"][number] = { field: 3, aggregation: "SUM" };
+const UNITS: PivotDefinition["values"][number] = { field: 4, aggregation: "SUM" };
+
+const { pivotValues: _, ...ALL_VALUES } = CHART;
+
+const LAYOUTS: {
+  layout: string;
+  pivot: Partial<PivotDefinition>;
+  chart?: Partial<ChartDefinition>;
+  series: [name: string, fill: string | undefined, points: number[]][];
+}[] = [
+  {
+    layout: "values before the column field",
+    pivot: { rows: [0], values: [SALES, UNITS], valuesPosition: 0 },
+    series: [
+      ["Sum of Sales / B", "FF0000", [40, 50]],
+      ["Sum of Sales / C", "00B050", [60, 60]],
+      ["Sum of Units / B", undefined, [4, 5]],
+      ["Sum of Units / C", undefined, [6, 6]],
+    ],
+  },
+  {
+    layout: "values before the column field, of which the chart shows one",
+    pivot: { rows: [0], values: [SALES, UNITS], valuesPosition: 0 },
+    chart: { pivotValues: [1] },
+    series: [
+      ["Sum of Units / B", undefined, [4, 5]],
+      ["Sum of Units / C", undefined, [6, 6]],
+    ],
+  },
+  {
+    layout: "values on rows",
+    pivot: { rows: [0], values: [SALES, UNITS], valuesOnRows: true },
+    series: [
+      ["B", "FF0000", [40, 4, 50, 5]],
+      ["C", "00B050", [60, 6, 60, 6]],
+    ],
+  },
+  {
+    layout: "a field's own subtotals and blank lines",
+    pivot: {
+      layout: "outline",
+      subtotals: false,
+      fields: [{ field: 0, subtotals: "automatic", subtotalsAtTop: false, blankRowAfter: true }],
+    },
+    series: [
+      ["B", "FF0000", [10, 30, 50]],
+      ["C", "00B050", [20, 40, 60]],
+    ],
+  },
+  {
+    layout: "a collapsed item",
+    pivot: { collapsed: [{ field: 0, items: ["East"] }] },
+    series: [
+      ["B", "FF0000", [40, 50]],
+      ["C", "00B050", [60, 60]],
+    ],
+  },
+];
+
+it.each(LAYOUTS)(
+  "writes a PivotChart with its own points and formats for $layout",
+  async ({ pivot, chart, series }) => {
+    const bytes = await toXlsxWorkbook(
+      book([
+        sheet("data", "Data", CITY_ROWS, {
+          rowCount: 60,
+          columns: columns(30),
+          pivots: [
+            {
+              id: "cities",
+              name: "Cities",
+              source: { range: range("data", 0, 0, CITY_ROWS.length - 1, 4) },
+              anchor: { row: 0, col: 7 },
+              rows: [0, 1],
+              columns: [2],
+              values: [SALES],
+              ...pivot,
+            },
+          ],
+          charts: [
+            {
+              ...ALL_VALUES,
+              pivot: "cities",
+              pivotSeries: [
+                { items: ["B"], value: 0, fill: "#ff0000" },
+                { items: ["C"], value: 0, fill: "#00b050" },
+              ],
+              ...chart,
+            },
+          ],
+        }),
+      ]),
+    );
+    const part = partNames(bytes).find((name) => name.startsWith("xl/charts/sheetwrite-chart"));
+    const xml = partText(bytes, part ?? "");
+
+    expect(xml).toContain("<c:name>[]Data!Cities</c:name>");
+    const written = (xml.match(/<c:ser>.*?<\/c:ser>/gu) ?? []).map((text) => [
+      /<c:tx>.*?<c:v>(.*?)<\/c:v>/u.exec(text)?.[1],
+      /srgbClr val="(\w+)"/u.exec(text)?.[1],
+      [...(/<c:val>.*<\/c:val>/u.exec(text)?.[0] ?? "").matchAll(/<c:v>(.*?)<\/c:v>/gu)].map(
+        ([, value]) => Number(value),
+      ),
+    ]);
+    expect(written).toEqual(series);
+  },
+);

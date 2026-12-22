@@ -495,11 +495,13 @@ function worksheet_pivot_charts(
     }
 
     const native = native_ids?.has(pivot.id) === true;
+    const { headerRows = 0, labelCols = 0, rowLines: rows, columnLines: columns } = output;
     const cells = {
       cells: output.cells,
       origin: pivot.anchor,
       sheet: owner.id,
       ...(native ? { pivotTable: pivot.name } : {}),
+      ...(rows && columns ? { lines: { headerRows, labelCols, rows, columns } } : {}),
     };
     charts.set(id, { view, cells });
   }

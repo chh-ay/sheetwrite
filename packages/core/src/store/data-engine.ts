@@ -2171,19 +2171,12 @@ export class StoreDataEngine {
   }
 
   /**
-   * The column items, outermost first, of output cell (`row`, `col`) of the
-   * pivot at `index` in a sheet's payload, hidden pivots included.
-   */
-  pivotColumnItems(sheet: SheetId, index: number, row: number, col: number): CellScalar[] {
-    const { info, keys } = this.output_cell_path(sheet, index, row, col);
-    return keys.slice(info[5] ?? 0);
-  }
-
-  /**
    * Every data row (`on_rows`) or value column of the pivot at `index` in a
-   * sheet's payload, in output order.
+   * sheet's payload, hidden pivots included, in output order.
    */
   pivotAxisLines(sheet: SheetId, index: number, on_rows: boolean): PivotAxisLine[] {
+    if (index < 0 || !isEngineFamilyLoaded("pivot")) return [];
+
     const handle = this.sheets.handleOf(sheet);
     const words = this.query_scalars(handle, index, QUERY_AXIS_LINES, on_rows ? 1 : 0, 0) ?? [];
 
