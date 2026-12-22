@@ -5,7 +5,7 @@
 //! family's documentation).
 
 use super::super::sorted_positions;
-use super::date_order::sort_by_date;
+use super::date_order::{sort_by_date, Point};
 use crate::convert::{div_floor, excel_integer, f64_from_usize, rem_floor};
 use crate::eval::date::{date_parts, date_serial};
 use crate::eval::functions::FuncValue;
@@ -66,13 +66,6 @@ pub(super) struct Series {
     /// The months per step when the timeline is dates a month or more
     /// apart, so steps follow the calendar.
     months: Option<i64>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Point {
-    pub(super) time: f64,
-    /// NaN for a text or logical value COUNTA counts.
-    value: f64,
 }
 
 impl Series {

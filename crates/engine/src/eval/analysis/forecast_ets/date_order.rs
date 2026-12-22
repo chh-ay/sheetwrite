@@ -2,8 +2,14 @@
 //! leaves the points of one date decides the last digits of their sum.
 
 use super::super::sorted_positions;
-use super::series::Point;
 use crate::convert::{div_floor, usize_from_u32};
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Point {
+    pub(super) time: f64,
+    /// NaN for a text or logical value COUNTA counts.
+    pub(super) value: f64,
+}
 
 const SELECTION_COUNT_MAX: usize = 8;
 /// Bounds the orders that would take quadratic time. Shuffled, reversed and
