@@ -315,7 +315,7 @@ class SyncCoordinator
     [Symbol.dispose]: () => void;
     applyVersionedOperation: (operation: VersionedOperation) => Promise<void>;
     destroy: () => void;
-    flush: () => Promise<readonly PersistenceCommitResponse[]>;
+    flush: () => Promise<SyncFlushResult>;
     handleResponse: (response: PersistenceCommitResponse, requestedMutationId?: string) => Promise<void>;
     on: (listener: SyncListener) => () => void;
     pendingCommits: () => readonly SyncMutationRecord[];
@@ -429,6 +429,18 @@ interface SyncCoordinatorOptions
     limits?: Partial<SyncCoordinatorLimits>;
   }
 
+type SyncFlushResult
+  export type SyncFlushResult =
+    | {
+    status: "saved";
+    responses: readonly PersistenceCommitResponse[]
+  }
+    | {
+    status: "waiting";
+    reason: SyncWaitingReason;
+    responses: readonly PersistenceCommitResponse[];
+  };
+
 class SyncPendingCapacityError
   class SyncPendingCapacityError extends SheetwriteError {
     constructor(issue: Extract<MutationIssue, {
@@ -504,6 +516,7 @@ type SyncProtocolErrorCode
 interface SyncStateSnapshot
   export interface SyncStateSnapshot {
     connection: SyncConnectionState;
+    connectionError: SheetwriteError | null;
     activity: SyncActivityState;
     pendingCount: number;
     pendingOperations: number;
@@ -519,6 +532,13 @@ interface SyncVersionGapRequest
     receivedVersion: number;
     signal: AbortSignal;
   }
+
+type SyncWaitingReason
+  export type SyncWaitingReason =
+    | "offline"
+    | "conflict"
+    | "sending"
+    | "destroyed";
 
 interface VersionedCommentEvent
   export interface VersionedCommentEvent {

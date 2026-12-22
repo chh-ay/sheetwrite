@@ -343,7 +343,7 @@ export function createCollaborationEngine(
             break;
           case "pending":
             // A stale boot never drains the durable queue the live session owns.
-            if (link.connected && sync.state.connection === "online" && is_current()) {
+            if (link.connected && sync.state.connection !== "offline" && is_current()) {
               void sync.flush().catch(() => {});
             }
             break;
