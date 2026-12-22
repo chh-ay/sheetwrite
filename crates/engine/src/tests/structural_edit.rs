@@ -201,17 +201,10 @@ fn a_resize_at_the_end_keeps_every_reference() {
     };
     let written = texts(&store);
 
-    type Resize = fn(&mut CellStore, u32, usize) -> bool;
-    let resizes: [(Resize, usize, usize); 2] = [
-        (CellStore::resize_rows, 14, ROWS),
-        (CellStore::resize_columns, 5, COLS),
-    ];
-    for (resize, length, original) in resizes {
-        assert!(resize(&mut store, sheet, length));
-        assert_eq!(texts(&store), written, "after growing");
-        assert!(resize(&mut store, sheet, original));
-        assert_eq!(texts(&store), written, "after shrinking back");
-    }
+    assert!(store.resize_rows(sheet, 14) && store.resize_columns(sheet, 5));
+    assert_eq!(texts(&store), written, "after growing");
+    assert!(store.resize_rows(sheet, ROWS) && store.resize_columns(sheet, COLS));
+    assert_eq!(texts(&store), written, "after shrinking back");
     assert_eq!(
         (store.row_count(sheet), store.row_count(reader)),
         (ROWS, ROWS)

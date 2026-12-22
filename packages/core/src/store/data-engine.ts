@@ -5373,8 +5373,8 @@ export class StoreDataEngine {
         col: first_col + offset,
       }));
       const filled = this.captureCells(patch.sheet, addresses, []).findIndex(
-        ({ value, isSpillChild }) =>
-          !isSpillChild && (value.kind !== "literal" || value.value !== null),
+        (cell) =>
+          !cell.isSpillChild && (cell.value.kind !== "literal" || cell.value.value !== null),
       );
 
       if (filled >= 0) {

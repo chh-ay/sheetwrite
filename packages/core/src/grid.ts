@@ -25,6 +25,7 @@ import {
   setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
+import { addBlankColumns, addBlankRows, DEFAULT_COL_WIDTH } from "./blank-lines.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import {
   cellWrapsText,
@@ -328,8 +329,6 @@ export function measureMaxElementHeight(
 }
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
-/** Width of synthesized workbook and presentation-padding columns, in CSS pixels. */
-export const DEFAULT_COL_WIDTH = 100;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
 const FLASH_MS = 600;
 /** Changed ranges tinted at most; a step that changes more cells tints the first ones. */
@@ -5263,20 +5262,8 @@ export class GridImpl implements Grid {
 
   insertRows(at: number, count = 1): void {
     if (count <= 0) return;
-    const insert_at = Math.max(0, at);
     this.report_rejected_insert(
-      this.document.commit(
-        [
-          {
-            op: "addRows",
-            sheet: this.active_sheet,
-            at: insert_at,
-            count,
-            ...(insert_at === this.sheet().rowCount ? { atEnd: true } : {}),
-          },
-        ],
-        "structure",
-      ),
+      this.document.commit([addBlankRows(this.sheet(), Math.max(0, at), count)], "structure"),
     );
   }
 
@@ -5310,18 +5297,7 @@ export class GridImpl implements Grid {
     if (count <= 0) return;
     const insert_at = Math.max(0, Math.min(at, this.sheet().columns.length));
     this.report_rejected_insert(
-      this.document.commit(
-        [
-          {
-            op: "addColumns",
-            sheet: this.active_sheet,
-            at: insert_at,
-            columns: this.make_blank_columns(insert_at, count),
-            ...(insert_at === this.sheet().columns.length ? { atEnd: true } : {}),
-          },
-        ],
-        "structure",
-      ),
+      this.document.commit([addBlankColumns(this.sheet(), insert_at, count)], "structure"),
     );
   }
 
@@ -5836,21 +5812,6 @@ export class GridImpl implements Grid {
     );
   }
 
-  private make_blank_columns(at: number, count: number): Column[] {
-    const used = new Set(this.sheet().columns.map((column) => column.key));
-    const columns: Column[] = [];
-    for (let i = 0; i < count; i++) {
-      const col = at + i;
-      const base = `col_${col}`;
-      let key = base;
-      let suffix = 1;
-      while (used.has(key)) key = `${base}_${suffix++}`;
-      used.add(key);
-      columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
-    }
-    return columns;
-  }
-
   private materialize_virtual_columns(patches: DocumentOp[]): DocumentOp[] {
     // A write is measured against the width its sheet has when it runs, so
     // column inserts and deletes earlier in the batch count. Undoing a
@@ -5889,7 +5850,7 @@ export class GridImpl implements Grid {
     for (const [sheet_id, missing] of missing_by_sheet) {
       const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
       if (!stored || missing <= 0) continue;
-      additions.push(trailing_columns(stored, missing));
+      additions.push(addBlankColumns(stored, stored.columns.length, missing));
     }
     return additions.length > 0 ? [...additions, ...patches] : patches;
   }
@@ -5912,16 +5873,9 @@ export class GridImpl implements Grid {
       if (!stored || isDashboard(stored)) continue;
       const extent = engine.pivotExtent(sheet_id);
       const rows = Math.min(extent.rows, EXCEL_ROWS) - stored.rowCount;
-      if (rows > 0)
-        growth.push({
-          op: "addRows",
-          sheet: sheet_id,
-          at: stored.rowCount,
-          count: rows,
-          atEnd: true,
-        });
+      if (rows > 0) growth.push(addBlankRows(stored, stored.rowCount, rows));
       const cols = Math.min(extent.cols, EXCEL_COLUMNS) - stored.columns.length;
-      if (cols > 0) growth.push(trailing_columns(stored, cols));
+      if (cols > 0) growth.push(addBlankColumns(stored, stored.columns.length, cols));
     }
     return growth;
   }
@@ -6781,15 +6735,7 @@ export class GridImpl implements Grid {
     if (row < count) return true;
     if (this.presentation === "data-grid" || row >= EXCEL_ROWS) return false;
     const outcome = this.document.commit(
-      [
-        {
-          op: "addRows",
-          sheet: this.active_sheet,
-          at: count,
-          count: row + 1 - count,
-          atEnd: true,
-        },
-      ],
+      [addBlankRows(this.sheet(), count, row + 1 - count)],
       "structure",
     );
     this.report_rejected_insert(outcome);
@@ -7357,22 +7303,4 @@ function auto_fit_cell(
   const cell_style = view.styles[view.styleIds[value_index] ?? 0] ?? EMPTY_STYLE;
   const style = column.cellStyle ? { ...column.cellStyle, ...cell_style } : cell_style;
   return { value, style, column };
-}
-
-/** Adds `count` blank columns after the last column of `sheet`, each with a key it does not use. */
-function trailing_columns(
-  sheet: Pick<Sheet, "id" | "columns">,
-  count: number,
-): Extract<DocumentOp, { op: "addColumns" }> {
-  const used = new Set(sheet.columns.map((column) => column.key));
-  const columns: Column[] = [];
-  for (let col = sheet.columns.length; col < sheet.columns.length + count; col++) {
-    const base = `col_${col}`;
-    let key = base;
-    let suffix = 1;
-    while (used.has(key)) key = `${base}_${suffix++}`;
-    used.add(key);
-    columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
-  }
-  return { op: "addColumns", sheet: sheet.id, at: sheet.columns.length, columns, atEnd: true };
 }

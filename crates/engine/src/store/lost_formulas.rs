@@ -39,6 +39,7 @@ impl LostFormulas {
     /// then those of the cell that a reference cell shows. A formula has
     /// `0xffffffff` as its fourth number.
     #[must_use]
+    #[wasm_bindgen(js_name = cells)]
     pub fn cells(&self) -> Vec<u32> {
         let numbers = |cell: &CellBefore| {
             let shown = match &cell.source {
@@ -59,6 +60,7 @@ impl LostFormulas {
     /// The text of each formula, in the order of the cells; empty for a
     /// reference cell.
     #[must_use]
+    #[wasm_bindgen(js_name = sources)]
     pub fn sources(&self) -> Vec<String> {
         self.cells
             .iter()
