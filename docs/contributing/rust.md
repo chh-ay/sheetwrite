@@ -49,8 +49,9 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   JavaScript binding such as `wasm-bindgen`. A new crate adds its row. Inside a
   crate, modules that depend on each other in a circle can't be read, tested or
   replaced alone, so a cycle may only shrink. `scripts/rust-module-cycles.json`
-  lists today's cycles, and the check names the lines that pull another module
-  in. Pass what a lower module needs into it instead of naming the higher one.
+  lists today's cycles and who uses whom in them. The check names the lines
+  that pull another module in, or that add a use between two modules already
+  there. Pass what a lower module needs into it instead of naming the higher one.
   After a batch of merges, `--update` records the cycles that became smaller.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`.typos.toml` lists the Excel function names it would flag) and

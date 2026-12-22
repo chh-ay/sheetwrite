@@ -11,7 +11,8 @@ import { captureProcess, readJson } from "./script-io.js";
  * - a crate depends only on the crates `CRATE_RULES` allows it;
  * - only a crate marked `usesJavaScript` depends on a JavaScript binding, itself or through
  *   another package;
- * - inside a crate, a dependency cycle between modules can only shrink.
+ * - inside a crate, a dependency cycle between modules can only shrink: no module joins it, and
+ *   no module in it uses another one that it didn't use before.
  *   `scripts/rust-module-cycles.json` lists today's cycles.
  *
  *   bun scripts/check-crate-dependencies.ts            check
@@ -174,41 +175,69 @@ function ways_between(crate: CrateModules): Ways {
   );
 }
 
-/** The groups of modules that all depend on each other, each sorted, the largest first. */
-export function moduleCycles(crate: CrateModules): string[][] {
+/** Modules that all depend on each other: for each one, the others of them that it uses. */
+export type ModuleCycle = Readonly<Record<string, readonly string[]>>;
+
+/** The cycles of a crate, each sorted by module, the largest first. */
+export function moduleCycles(crate: CrateModules): ModuleCycle[] {
   const ways = ways_between(crate);
-  const cycles = new Map<string, string[]>();
-  for (const module of crate.modules) {
-    const cycle = crate.modules
-      .filter((other) => ways.get(module)?.has(other) && ways.get(other)?.has(module))
+  const cycles = new Map<string, ModuleCycle>();
+  for (const start of crate.modules) {
+    const members = crate.modules
+      .filter((other) => ways.get(start)?.has(other) && ways.get(other)?.has(start))
       .sort();
-    if (cycle.length > 0) cycles.set(cycle.join(), cycle);
+    if (members.length === 0 || cycles.has(members.join())) continue;
+    const uses_of = (module: string) =>
+      members.filter((other) => crate.uses.some(({ from, to }) => from === module && to === other));
+    cycles.set(
+      members.join(),
+      Object.fromEntries(members.map((module) => [module, uses_of(module)])),
+    );
   }
-  return [...cycles.values()].sort((left, right) => right.length - left.length);
+  return [...cycles.values()].sort(
+    (left, right) => Object.keys(right).length - Object.keys(left).length,
+  );
 }
 
-/** A message for each module that joined a cycle: `allowed` has no cycle that holds them all. */
-export function moduleCycleIssues(
-  crate: CrateModules,
-  allowed: readonly (readonly string[])[],
-): string[] {
+const describe_use = ({ from, to, file, line, path }: ModuleUse): string =>
+  `    ${from} uses ${to}: ${file}:${line} \`${path}\``;
+
+/**
+ * A message for each module that joined a cycle, so that no cycle of `allowed` holds them all, and
+ * for each use between two modules of a cycle that `allowed` doesn't list.
+ */
+export function moduleCycleIssues(crate: CrateModules, allowed: readonly ModuleCycle[]): string[] {
   const ways = ways_between(crate);
-  return moduleCycles(crate).flatMap((cycle) => {
-    const known = allowed
-      .map((modules) => cycle.filter((module) => modules.includes(module)))
-      .reduce((best, modules) => (modules.length > best.length ? modules : best), []);
+  return moduleCycles(crate).flatMap((current) => {
+    const cycle = Object.keys(current);
+    const shared = (listed: ModuleCycle) => cycle.filter((module) => module in listed);
+    const before = allowed.reduce<ModuleCycle>(
+      (best, listed) => (shared(listed).length > shared(best).length ? listed : best),
+      {},
+    );
+    const known = shared(before);
+    const added = crate.uses.filter(
+      ({ from, to }, at) =>
+        from !== to &&
+        known.includes(from) &&
+        known.includes(to) &&
+        !before[from]?.includes(to) &&
+        crate.uses.findIndex((use) => use.from === from && use.to === to) === at,
+    );
     const joined = cycle.filter((module) => !known.includes(module));
-    return joined.map((module) => {
+    const joined_issues = joined.map((module) => {
       const loops = (known.length > 0 ? known : [module]).map((member) => [
         ...(ways.get(module)?.get(member) ?? []),
         ...(member === module ? [] : (ways.get(member)?.get(module) ?? [])),
       ]);
       const shortest = loops.reduce((best, loop) => (loop.length < best.length ? loop : best));
-      const steps = shortest.map(
-        ({ from, to, file, line, path }) => `    ${from} uses ${to}: ${file}:${line} \`${path}\``,
-      );
-      return `module ${module} joined a dependency cycle of ${cycle.length} modules:\n${steps.join("\n")}`;
+      return `module ${module} joined a dependency cycle of ${cycle.length} modules:\n${shortest.map(describe_use).join("\n")}`;
     });
+    const added_issues = added.map(
+      (use) =>
+        `module ${use.from} now also uses ${use.to}, in a dependency cycle of ${cycle.length} modules:\n${describe_use(use)}`,
+    );
+    return [...joined_issues, ...added_issues];
   });
 }
 
@@ -259,9 +288,9 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const allowed = await readJson<Record<string, string[][]>>(cycles_path);
+  const allowed = await readJson<Record<string, ModuleCycle[]>>(cycles_path);
   const issues = crateDependencyIssues(metadata, CRATE_RULES);
-  const current: Record<string, string[][]> = {};
+  const current: Record<string, ModuleCycle[]> = {};
   const crates = metadata.packages
     .filter(({ id }) => metadata.workspace_members.includes(id))
     .sort((left, right) => left.manifest_path.localeCompare(right.manifest_path));
@@ -283,7 +312,8 @@ async function main(): Promise<void> {
   }
 
   const sizes = Object.entries(current).map(
-    ([folder, cycles]) => `${folder} ${cycles.map(({ length }) => length).join(" + ")}`,
+    ([folder, cycles]) =>
+      `${folder} ${cycles.map((cycle) => Object.keys(cycle).length).join(" + ")}`,
   );
   process.stdout.write(
     `Rust crates keep their layers; modules in dependency cycles: ${sizes.join(", ") || "none"}\n`,

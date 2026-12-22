@@ -116,8 +116,8 @@ describe("moduleCycleIssues", () => {
 
   it("names the module that joined a cycle and the lines that close it", () => {
     const grown = modules("ab", "ba", "bc", "ca");
-    expect(moduleCycles(grown)).toEqual([["a", "b", "c"]]);
-    expect(moduleCycleIssues(grown, [["a", "b"]])).toEqual([
+    expect(moduleCycles(grown)).toEqual([{ a: ["b"], b: ["a", "c"], c: ["a"] }]);
+    expect(moduleCycleIssues(grown, moduleCycles(modules("ab", "ba")))).toEqual([
       [
         "module c joined a dependency cycle of 3 modules:",
         "    c uses a: src/c.rs:1 `crate::a::Item`",
@@ -128,18 +128,26 @@ describe("moduleCycleIssues", () => {
   });
 
   it("reports two listed cycles that became one", () => {
+    const listed = moduleCycles(modules("ab", "ba", "cd", "dc"));
+    expect(listed).toHaveLength(2);
     const joined = modules("ab", "ba", "cd", "dc", "bc", "ca");
-    expect(
-      moduleCycleIssues(joined, [
-        ["a", "b"],
-        ["c", "d"],
-      ]),
-    ).toHaveLength(2);
+    expect(moduleCycleIssues(joined, listed)).toHaveLength(2);
+  });
+
+  it("names a new use between two modules of a listed cycle", () => {
+    const listed = moduleCycles(modules("ab", "bc", "ca"));
+    expect(moduleCycleIssues(modules("ab", "bc", "ca", "ac"), listed)).toEqual([
+      [
+        "module a now also uses c, in a dependency cycle of 3 modules:",
+        "    a uses c: src/a.rs:2 `crate::c::Item`",
+      ].join("\n"),
+    ]);
   });
 
   it("accepts a listed cycle, a smaller one, and uses that lead nowhere back", () => {
-    expect(moduleCycleIssues(modules("ab", "bc", "ca", "ad"), [["a", "b", "c"]])).toEqual([]);
-    expect(moduleCycleIssues(modules("ab", "ba", "bc"), [["a", "b", "c"]])).toEqual([]);
+    const listed = moduleCycles(modules("ab", "ba", "bc", "ca"));
+    expect(moduleCycleIssues(modules("ab", "ba", "bc", "ca", "ad"), listed)).toEqual([]);
+    expect(moduleCycleIssues(modules("ab", "ba", "bc"), listed)).toEqual([]);
   });
 });
 
