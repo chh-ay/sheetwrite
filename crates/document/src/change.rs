@@ -5,29 +5,12 @@ use sheetwrite_base::{Area, Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 use crate::ids::SheetId;
-use crate::record::{Fields, Input, ObjectWriter, Record};
+use crate::record::record;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SheetArea {
-    pub sheet_id: SheetId,
-    pub area: Area,
-}
-
-impl Record for SheetArea {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let fields = Fields::open(input, &["sheetId", "first", "last"]);
-        Self {
-            sheet_id: fields.field("sheetId"),
-            area: Area::new(fields.field("first"), fields.field("last")),
-        }
-    }
-
-    fn write(&self, out: &mut String) {
-        let mut object = ObjectWriter::open(out);
-        object.field("sheetId", &self.sheet_id);
-        object.field("first", &self.area.first());
-        object.field("last", &self.area.last());
-        object.close();
+record! {
+    SheetArea {
+        sheet_id: SheetId = "sheetId",
+        area: Area = "area",
     }
 }
 

@@ -1,7 +1,7 @@
 use super::ObjectChanges;
 use crate::record::{from_json, to_json, RecordError};
 
-const PUT: &str = r#"{"type":"note","sheetId":"s1","put":{"id":"n1","cell":{"rowIndex":0,"columnIndex":0},"text":"a"}}"#;
+const PUT: &str = r#"{"type":"note","sheetId":"s1","put":{"id":"n1","cell":"A1","text":"a"}}"#;
 const REMOVE: &str = r#"{"type":"link","sheetId":"s1","remove":"l1"}"#;
 
 fn error(changes: &str) -> Option<RecordError> {

@@ -71,7 +71,7 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 use std::ops::Range;
 
-use crate::calc::{write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::calc::{write_column_letters, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
@@ -308,7 +308,7 @@ fn address_text(
             output.push('$');
         }
         // The check above keeps the column inside the sheet, so it fits in `u32`.
-        write_col(column as u32, &mut output);
+        write_column_letters(column as u32, &mut output);
         if row_absolute {
             output.push('$');
         }
