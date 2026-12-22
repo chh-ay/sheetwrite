@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use crate::calc::{Ast, Func};
+use crate::calc::Ast;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -25,7 +25,7 @@ const TRIM_BOTH: u8 = TRIM_LEADING | TRIM_TRAILING;
 impl CellStore {
     /// A range with no value left is `#REF!`.
     #[inline(never)]
-    pub(super) fn eval_trim_range(
+    pub(in crate::eval) fn eval_trim_range(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -159,11 +159,7 @@ impl CellStore {
         let ReferenceCall {
             func, arguments, ..
         } = call;
-        let cut = if func == Func::Drop {
-            Cut::Drop
-        } else {
-            Cut::Take
-        };
+        let cut = Cut::of(func);
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }

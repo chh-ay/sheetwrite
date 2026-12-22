@@ -110,7 +110,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         Ast::Func(Func::Let, arguments, _) => arguments
             .iter()
             .any(|argument| ast_produces_array(argument, _shapes)),
-        Ast::Func(Func::Index, arguments, _) => index_selects_whole_axis(arguments),
+        Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => true,
         Ast::Func(Func::FormulaText | Func::IsFormula, arguments, _) => arguments
             .first()
             .is_some_and(|reference| ast_produces_array(first_area(reference), _shapes)),
@@ -286,7 +286,6 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Switch
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
-        Func::Index => Shape::Scalar,
         // One result for each cell of the reference, or of a union's first
         // area.
         Func::FormulaText | Func::IsFormula => arguments
