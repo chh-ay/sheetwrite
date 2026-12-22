@@ -37,6 +37,8 @@ export interface CompareSettings {
   /** Findings of one symptom made small; the rest only count, unless the first are all approved. */
   examined: number;
   approvals: readonly Approval[];
+  /** Leaves out what both builds show alike, so a run judges the change and nothing else. */
+  changesOnly: boolean;
   progress: (line: string) => void;
 }
 
@@ -193,7 +195,10 @@ class Comparison {
     this.steps += ran;
     this.coverage.addSteps(steps.slice(0, ran));
 
-    const found = await this.symptoms(pair, made, runs);
+    const shown = await this.symptoms(pair, made, runs);
+    const found = this.settings.changesOnly
+      ? shown.filter(({ kind, sides }) => kind === "difference" || sides.length === 1)
+      : shown;
     const findings = found.map((symptom) => ({
       caseId: made.id,
       family: made.family,

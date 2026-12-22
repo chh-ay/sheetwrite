@@ -4,6 +4,7 @@ import { CaseDriver } from "./driver.js";
 import { xlsxRoundTrip } from "./formula-text.js";
 import { cellAddress, cellFact, cellName, readCells } from "./observe.js";
 import {
+  type AreaReading,
   ASPECTS,
   type Aspect,
   type CaseRun,
@@ -12,6 +13,7 @@ import {
   type Failure,
   type Inconsistency,
   type Observation,
+  type ReadArea,
   type Step,
   type StepOp,
 } from "./types.js";
@@ -43,6 +45,7 @@ const ITERATION_CHANGE = 0.001;
 const EMPTY: Observation = {
   values: {},
   spills: {},
+  formats: {},
   blocked: {},
   saved: {},
   names: {},
@@ -313,6 +316,32 @@ export class CaseRunner {
       this.compare_facts("xlsx", { [label]: formula }, { [label]: read });
     }
   }
+}
+
+/** Runs the steps and reads only `areas`, which come in the order of their steps. */
+export function readAreas(
+  module: typeof Engine,
+  engine: EngineInstance,
+  steps: readonly Step[],
+  areas: readonly ReadArea[],
+): CaseRun {
+  const readings: AreaReading[] = [];
+  const run: CaseRun = { hashes: [], details: {}, inconsistencies: [], called: [], readings };
+  let current = 0;
+  try {
+    const driver = new CaseDriver(module, engine, true);
+    for (const [index, step] of steps.entries()) {
+      current = index;
+      driver.apply(step);
+      while (areas[readings.length]?.step === index) {
+        readings.push(driver.readArea(areas[readings.length] as ReadArea));
+      }
+    }
+    driver.free();
+  } catch (error) {
+    run.failure = failure_of(error, current);
+  }
+  return run;
 }
 
 /**

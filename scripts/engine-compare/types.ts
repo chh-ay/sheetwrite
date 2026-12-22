@@ -30,6 +30,16 @@ export interface Rect {
 
 export type NameTarget = { formula: string } | { sheet: number; rect: Rect };
 
+/** A conditional-format rule: a kind of `CONDITIONAL_*` in core's wire tags, with its operands. */
+export interface ConditionalRule {
+  kind: number;
+  number: number;
+  /** The text or the formula to compare with; a formula is written for the first area's corner. */
+  text: string;
+  flags: number;
+  areas: Rect[];
+}
+
 export type Query =
   | { kind: "search"; sheet: number; text: string; whole: boolean; formulas: boolean }
   | { kind: "filter"; sheet: number; col: number; criterion: string }
@@ -55,6 +65,17 @@ export type Step =
     how: WriteMethod;
     style?: number;
   }
+  | {
+      /** Copies a formula written for the cell (`row`, `col`) to every cell of `rect`. */
+      op: "fill";
+      sheet: number;
+      row: number;
+      col: number;
+      formula: string;
+      rect: Rect;
+      how: Exclude<WriteMethod, "page">;
+    }
+  | { op: "rules"; sheet: number; rules: ConditionalRule[] }
   | { op: "clear"; sheet: number; rect: Rect; contents: boolean; style: boolean }
   | { op: "insert"; axis: Axis; sheet: number; at: number; count: number }
   | { op: "delete"; axis: Axis; sheet: number; at: number; count: number }
@@ -108,6 +129,7 @@ export type CaseFamily =
   | "workbook"
   | "function"
   | "nested"
+  | "copied"
   | "long"
   | "edit"
   | "surface";
@@ -142,6 +164,7 @@ export interface EngineCase {
 export const ASPECTS = [
   "values",
   "spills",
+  "formats",
   "blocked",
   "saved",
   "names",
@@ -186,12 +209,29 @@ export type Failure =
   | { kind: "hang"; step: number; message: string }
   | { kind: "exit"; step: number; message: string };
 
+/** Part of a sheet to read after a step. */
+export interface ReadArea {
+  step: number;
+  sheet: number;
+  rect: Rect;
+}
+
+export interface AreaReading {
+  values: Facts;
+  /** The range the area's first cell spills over. */
+  spill?: string;
+  /** Whether the step entered a formula that the engine refused. */
+  refused: boolean;
+}
+
 export interface CaseRun {
   /** One hash per aspect for each step that ran, in `ASPECTS` order. */
   hashes: string[][];
   /** The full observations of the steps the request asked for, by step. */
   details: Record<number, Observation>;
   inconsistencies: Inconsistency[];
+  /** What the areas of the request showed, in its order; shorter when the run failed. */
+  readings?: AreaReading[];
   failure?: Failure;
   /** The exported functions and store methods called for the first time in the process. */
   called: string[];
@@ -209,4 +249,4 @@ export interface Surface {
 }
 
 /** Raise this when a step, an observation or what a step does changes. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;

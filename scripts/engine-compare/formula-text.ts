@@ -1,6 +1,16 @@
 import type * as Engine from "../../packages/wasm/loader.js";
 import type { EngineInstance } from "../../packages/wasm/loader.js";
 
+/** How far a formula is copied: near, up and left past the first cell, and to the last ones. */
+const COPIED_BY = [
+  [3, 2],
+  [-1, -1],
+  [-7, 0],
+  [0, -4],
+  [1_048_570, 0],
+  [0, 16_380],
+] as const;
+
 /** The formula written to its XLSX spelling and read back. */
 export function xlsxRoundTrip(
   module: typeof Engine,
@@ -36,7 +46,10 @@ export function formulaTextFacts(
         `tokens: ${engine.formulaTokens(formula).join(" ")}`,
         `to XLSX: ${exported.formulas[index]}`,
         `from legacy XLSX: ${imported[index]}`,
-        `filled down and right: ${engine.translateFormula(formula, 3, 2)}`,
+        ...COPIED_BY.map(
+          ([rows, cols]) =>
+            `copied ${rows} rows and ${cols} columns on: ${engine.translateFormula(formula, rows, cols)}`,
+        ),
         `row 2 inserted: ${engine.shiftFormulaAxis(formula, false, 1, 1)}`,
         `column B deleted: ${engine.shiftFormulaAxis(formula, true, 1, -1)}`,
         `row 1 moved to row 5: ${engine.moveFormulaAxis(formula, false, 0, 1, 4)}`,

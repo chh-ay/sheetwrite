@@ -20,6 +20,8 @@ export interface CaseRequest {
   window: boolean;
   /** The checks of the build against itself to make. */
   checks: CheckName[];
+  /** Reads these areas and nothing else, without observations or checks. */
+  areas?: ReadArea[];
 }
 
 export type WorkerReply = { surface: Surface } | { run: CaseRun };
@@ -104,13 +106,11 @@ async function run(request: CaseRequest): Promise<CaseRun> {
   const engine: EngineInstance = await module.createEngine(compiled);
   note_calls(engine as unknown as Record<string, unknown>, "");
   note_calls(engine.CellStore.prototype as unknown as Record<string, unknown>, "CellStore.");
-  const runner = new CaseRunner(
-    module,
-    engine,
-    request.steps,
-    { details: new Set(request.details), checks: new Set(request.checks), window: request.window },
-  );
-  const result = runner.runAll();
+  const { steps, details, checks, window, areas } = request;
+  const wishes = { details: new Set(details), checks: new Set(checks), window };
+  const result = areas
+    ? readAreas(module, engine, steps, areas)
+    : new CaseRunner(module, engine, steps, wishes).runAll();
   if (result.failure && panic !== "") result.failure.message += ` (${panic.split("\n")[0]})`;
   result.called = newly_called;
   engine.retire();

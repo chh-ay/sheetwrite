@@ -10,6 +10,8 @@ const TRY_LIMIT = 600;
 const SIMPLE_FORMULA_PARTS = ["1", "0", '"a"', "A1", "TRUE"];
 
 type WriteStep = Extract<Step, { op: "write" }>;
+type FillStep = Extract<Step, { op: "fill" }>;
+type RulesStep = Extract<Step, { op: "rules" }>;
 
 class Shrinker {
   private tries = 0;
@@ -73,8 +75,54 @@ class Shrinker {
         }
       } else if (step?.op === "sheet" && step.storage === "paged") {
         changed = (await this.replace(index, { ...step, storage: "dense" })) || changed;
+      } else if (step?.op === "fill") {
+        changed = (await this.shrink_fill(index, step)) || changed;
+      } else if (step?.op === "rules" && step.rules.length > 0) {
+        changed = (await this.shrink_rules(index, step)) || changed;
       } else if (step && "count" in step && step.count > 1) {
         changed = (await this.replace(index, { ...step, count: 1 })) || changed;
+      }
+    }
+    return changed;
+  }
+
+  private async shrink_fill(index: number, step: FillStep): Promise<boolean> {
+    const { rect } = step;
+    let changed = false;
+    let smallest = step;
+    const smaller = [
+      { ...rect, rows: 1, cols: 1 },
+      { ...rect, rows: 1 },
+      { ...rect, cols: 1 },
+    ].filter(({ rows, cols }) => rows < rect.rows || cols < rect.cols);
+    for (const candidate of smaller) {
+      if (!(await this.replace(index, { ...step, rect: candidate }))) continue;
+      smallest = { ...step, rect: candidate };
+      changed = true;
+      break;
+    }
+    const formula = await this.shorten(step.formula, (shorter) =>
+      this.replace(index, { ...smallest, formula: shorter }),
+    );
+    return formula !== step.formula || changed;
+  }
+
+  private async shrink_rules(index: number, step: RulesStep): Promise<boolean> {
+    let { rules } = step;
+    let changed = false;
+    for (let at = rules.length - 1; at >= 0; at--) {
+      const fewer = rules.toSpliced(at, 1);
+      const rule = rules[at];
+      if (rules.length > 1 && (await this.replace(index, { ...step, rules: fewer }))) {
+        rules = fewer;
+        changed = true;
+      } else if (rule?.text.startsWith("=")) {
+        const text = await this.shorten(rule.text, (shorter) =>
+          this.replace(index, { ...step, rules: rules.with(at, { ...rule, text: shorter }) }),
+        );
+        if (text === rule.text) continue;
+        rules = rules.with(at, { ...rule, text });
+        changed = true;
       }
     }
     return changed;
@@ -150,20 +198,19 @@ class Shrinker {
     col: number,
     formula: string,
   ): Promise<boolean> {
-    let current = formula;
-    let changed = false;
-    for (; ;) {
-      let smaller: string | undefined;
-      for (const candidate of smallerFormulas(current)) {
-        if (this.exhausted) return changed;
-        if (!(await this.set_cell(index, row, col, { f: candidate }))) continue;
-        smaller = candidate;
-        break;
-      }
-      if (smaller === undefined) return changed;
-      current = smaller;
-      changed = true;
+    const shorter = await this.shorten(formula, (f) => this.set_cell(index, row, col, { f }));
+    return shorter !== formula;
+  }
+
+  private async shorten(
+    formula: string,
+    enter: (shorter: string) => Promise<boolean>,
+  ): Promise<string> {
+    for (const candidate of smallerFormulas(formula)) {
+      if (this.exhausted) return formula;
+      if (await enter(candidate)) return this.shorten(candidate, enter);
     }
+    return formula;
   }
 }
 

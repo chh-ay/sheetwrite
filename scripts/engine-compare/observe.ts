@@ -20,6 +20,8 @@ const TEXT_SHOWN = 200;
 const WINDOW_CELL_LIMIT = 400_000;
 /** Cells read one by one from a sheet whose used area is larger than a window. */
 const SPARSE_CELL_LIMIT = 20_000;
+/** The rules of one word in a window's conditional matches. */
+const MASK_BITS = 32;
 const UTF8_DECODER = new TextDecoder();
 
 export interface SavedCell {
@@ -87,18 +89,18 @@ export function cellFact(kind: number, number: number, text: string | undefined)
  * The values of rows `top..bottom` and columns `0..cols` by address. A window
  * read tells the error `#N/A` from the text `"#N/A"`; the batched read does not.
  */
-function read_window(
+export function readWindow(
   store: CellStore,
   sheet: ReadableSheet,
-  bottom: number,
-  cols: number,
+  { row: top, col: left, rows, cols }: Rect,
   values: Facts,
+  formats: Facts,
 ): void {
   const view = store.getWindow(
     sheet.handle,
-    0,
-    bottom,
-    Uint32Array.from({ length: cols }, (_, col) => col),
+    top,
+    top + rows,
+    Uint32Array.from({ length: cols }, (_, offset) => left + offset),
   );
   const window = decodePackedWindow(view.takePacked());
   const local = window.localStringCount === 0 ? [] : view.takeStrings();
@@ -106,7 +108,19 @@ function read_window(
   const ids = [...new Set(window.stringIds)].filter((id) => id !== NO_STRING);
   const pooled = ids.length === 0 ? [] : store.poolStrings(Uint32Array.from(ids));
   const texts = new Map(ids.map((id, index) => [id, pooled[index] ?? ""]));
+  const label_at = (offset: number) => {
+    const row = top + Math.floor(offset / window.nCols);
+    return `${sheet.index}!${cellName(row, left + (offset % window.nCols))}`;
+  };
+  const words = Math.ceil(window.condActive.length / MASK_BITS);
   for (let offset = 0; offset < window.kinds.length; offset++) {
+    const holds = [...window.condActive].filter((_, bit) => {
+      const word = window.condMatches[offset * words + Math.floor(bit / MASK_BITS)] ?? 0;
+      return ((word >>> (bit % MASK_BITS)) & 1) === 1;
+    });
+    if (holds.length > 0) {
+      formats[label_at(offset)] = `rules ${holds.join(" ")}`;
+    }
     const kind = window.kinds[offset] ?? 0;
     if (kind === 0) continue;
     const pool_id = window.stringIds[offset] ?? NO_STRING;
@@ -117,8 +131,7 @@ function read_window(
         ? local[local_index]
         : cellFact(kind, window.numbers[offset] ?? 0, texts.get(pool_id));
     if (fact === undefined) continue;
-    const row = Math.floor(offset / window.nCols);
-    values[`${sheet.index}!${cellName(row, offset % window.nCols)}`] = fact;
+    values[label_at(offset)] = fact;
   }
 }
 
@@ -202,7 +215,11 @@ export function readRanges(ranges: Uint32Array, sheet: ReadableSheet, facts: Fac
   return rects;
 }
 
-/** Every value the sheet shows, read as one window when its used area allows. */
+/**
+ * Every value the sheet shows and the conditional-format rules that hold for
+ * each cell, read as one window when its used area allows; reading cell by
+ * cell gives no rules.
+ */
 export function readValues(
   store: CellStore,
   sheet: ReadableSheet,
@@ -210,6 +227,7 @@ export function readValues(
   filled: readonly Rect[],
   window: boolean,
   values: Facts,
+  formats: Facts,
 ): void {
   const rows = store.rowCount(sheet.handle);
   const cols = store.colCount(sheet.handle);
@@ -228,7 +246,7 @@ export function readValues(
   right = Math.min(cols, right + 2);
   if (bottom === 0 || right === 0) return;
   if (window && bottom * right <= WINDOW_CELL_LIMIT) {
-    read_window(store, sheet, bottom, right, values);
+    readWindow(store, sheet, { row: 0, col: 0, rows: bottom, cols: right }, values, formats);
     return;
   }
 

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import { loadCorpus } from "../conformance/corpus.js";
+import { copiedCase } from "./copied.js";
 import { edgeCase, editCase, EditSequence } from "./edits.js";
 import {
   functionCases,
@@ -21,6 +22,7 @@ export interface RunSize {
   callsPerFunction: number;
   mixedPerFunction: number;
   nested: number;
+  copied: number;
   long: number;
   edit: number;
   edge: number;
@@ -32,6 +34,7 @@ export const RUN_SIZES: Record<"short" | "long", RunSize> = {
     callsPerFunction: 1,
     mixedPerFunction: 1,
     nested: 1_500,
+    copied: 1_000,
     long: 40,
     edit: 3_000,
     edge: 6,
@@ -41,6 +44,7 @@ export const RUN_SIZES: Record<"short" | "long", RunSize> = {
     callsPerFunction: 4,
     mixedPerFunction: 40,
     nested: 150_000,
+    copied: 100_000,
     long: 1_000,
     edit: 400_000,
     edge: 40,
@@ -113,6 +117,10 @@ export async function planRun(seed: number, size: RunSize): Promise<Plan> {
   for (let index = 1; index <= size.nested; index++) {
     const id = `nested.${index}`;
     add("nested", id, (random) => nestedCase(seeds, arrays, random, id));
+  }
+  for (let index = 1; index <= size.copied; index++) {
+    const id = `copied.${index}`;
+    add("copied", id, (random) => copiedCase(random, id));
   }
   for (let index = 1; index <= size.long; index++) {
     const id = `long.${index}`;

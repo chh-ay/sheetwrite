@@ -22,6 +22,7 @@ import { isClean, reportText } from "./engine-compare/report.js";
  * says that is meant, to check one build against itself.
  *
  *   --same               the two folders hold the same engine
+ *   --changes            leave out crashes and inconsistencies that both builds show
  *   --run short|long     how many cases (default short)
  *   --seed <n>           the same seed gives the same cases (default 1)
  *   --only <pattern>     only the cases whose id matches, such as `^edit\\.`
@@ -38,6 +39,7 @@ const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     same: { type: "boolean", default: false },
+    changes: { type: "boolean", default: false },
     run: { type: "string", default: "short" },
     seed: { type: "string", default: "1" },
     only: { type: "string" },
@@ -95,6 +97,7 @@ const result = await compareBuilds(plan, {
   timeoutMs: whole_number("timeout", options.timeout) * 1_000,
   examined: whole_number("examine", options.examine),
   approvals: await readApprovals(options.approved),
+  changesOnly: options.changes,
   progress: (line) => console.log(line),
 });
 

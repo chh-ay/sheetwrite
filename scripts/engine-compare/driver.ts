@@ -21,15 +21,27 @@ import {
   readRanges,
   readSaved,
   readValues,
+  readWindow,
   textFact,
   type ReadableSheet,
   type SavedCell,
 } from "./observe.js";
-import type { CellInput, Facts, Observation, Query, Rect, Step, Storage } from "./types.js";
+import type {
+  AreaReading,
+  CellInput,
+  Facts,
+  Observation,
+  Query,
+  ReadArea,
+  Rect,
+  Step,
+  Storage,
+} from "./types.js";
 
 type WriteStep = Extract<Step, { op: "write" }>;
 
 const WORKBOOK_SCOPE = -1;
+const REFUSED = "refused";
 const PAGED_CHUNK_ROWS = 8;
 const PREVIEW_FIELDS = 5;
 const QUERY_LIMIT = 1_000;
@@ -198,6 +210,11 @@ export class CaseDriver {
         return this.add_sheet(step);
       case "write":
         return this.write(step);
+      case "fill":
+        return this.fill(step);
+      case "rules":
+        this.set_rules(step);
+        return undefined;
       case "clear":
         return this.clear(step);
       case "insert":
@@ -319,7 +336,7 @@ export class CaseDriver {
     if ("e" in input) return store.setError(handle, row, col, input.e, style);
     if ("f" in input) {
       // The result is the cached value before the write, or NaN for a refused one.
-      return Number.isNaN(store.setFormula(handle, row, col, input.f, style)) ? "refused" : "set";
+      return Number.isNaN(store.setFormula(handle, row, col, input.f, style)) ? REFUSED : "set";
     }
     return this.write_block("sparse", handle, { row, col, rows: 1, cols: 1 }, [
       { row, col, input, style },
@@ -1002,6 +1019,7 @@ export class CaseDriver {
     const observation: Observation = {
       values: {},
       spills: {},
+      formats: {},
       blocked: {},
       saved: {},
       names: {},
@@ -1029,6 +1047,21 @@ export class CaseDriver {
     return observation;
   }
 
+  readArea({ sheet: index, rect }: ReadArea): AreaReading {
+    const sheet = this.sheet(index);
+    const refused = this.returns.includes(REFUSED);
+    if (!sheet.live) return { values: {}, refused };
+    const { store } = this;
+    const values: Facts = {};
+    const rows = Math.min(rect.rows, store.rowCount(sheet.handle) - rect.row);
+    const cols = Math.min(rect.cols, store.colCount(sheet.handle) - rect.col);
+    if (rows > 0 && cols > 0) readWindow(store, sheet, { ...rect, rows, cols }, values, {});
+    const spills: Facts = {};
+    readRanges(store.spillRanges(sheet.handle), sheet, spills);
+    const spill = spills[`${index}!${cellName(rect.row, rect.col)}`];
+    return { values, refused, ...(spill === undefined ? {} : { spill }) };
+  }
+
   private observe_sheet(sheet: SheetState, observation: Observation): void {
     const { store } = this;
     const { index, handle } = sheet;
@@ -1046,7 +1079,7 @@ export class CaseDriver {
     if (this.definitions.pivots.has(index)) {
       filled.push(...this.observe_pivots(sheet, observation.pivots));
     }
-    readValues(store, sheet, saved, filled, this.window, observation.values);
+    readValues(store, sheet, saved, filled, this.window, observation.values, observation.formats);
     // A cell of a page that is not loaded shows an error nobody entered; `saved` counts those cells.
     for (const [label, value] of Object.entries(observation.values)) {
       if (value === "#GETTING_DATA" && !(label in observation.saved)) delete observation.values[label];

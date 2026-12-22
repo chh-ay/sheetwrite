@@ -13,6 +13,8 @@ const STEP_OPS: Record<StepOp, true> = {
   limits: true,
   sheet: true,
   write: true,
+  fill: true,
+  rules: true,
   clear: true,
   insert: true,
   delete: true,
