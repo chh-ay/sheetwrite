@@ -20,6 +20,7 @@ import {
   withFollowedFormulas,
 } from "./history-formulas.js";
 import { type PeerItems, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
+import { settingsAfterEdit } from "./history-settings.js";
 import { editedCells, isAxisEdit, movedBlock, movedCellBounds } from "./operation-facts.js";
 import { areasAfter, CellAreas, reachOf } from "./others-cells.js";
 import { pivotAxisPlan, pivotSpanAfterMove, rebasePivot } from "./pivot.js";
@@ -1005,6 +1006,15 @@ function rebase_patches(
       case "setPivot":
         out.push({ ...patch, pivot: map_pivot(patch.pivot, patch.sheet) });
         break;
+
+      case "setRowMeta":
+      case "setSheetMeta":
+      case "setValidationRule":
+      case "setNamedRange": {
+        const moved = settingsAfterEdit(patch, edit);
+        if (moved) out.push(moved);
+        break;
+      }
 
       default: {
         const kept = withoutMovedItems(patch, edit);
