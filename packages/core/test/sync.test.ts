@@ -19,6 +19,7 @@ import { SheetwriteStore } from "../src/store.js";
 import {
   type PendingCommitStorage,
   rebaseDocumentOperations,
+  type SyncConnectionState,
   SyncCoordinator,
   type SyncCoordinatorEvent,
   type SyncCoordinatorOptions,
@@ -706,15 +707,88 @@ describe("sync coordinator", () => {
 
     const dispose = coordinator.subscribe({ subscribe: () => () => {} });
     // `flush` shares a running flush, so it shows whether `subscribe` started one.
-    expect(await coordinator.flush()).toEqual([]);
+    expect(await coordinator.flush()).toEqual({
+      status: "waiting",
+      reason: "offline",
+      responses: [],
+    });
     expect(coordinator.pendingCount).toBe(1);
 
     coordinator.setOnline(true);
-    expect(await coordinator.flush()).toHaveLength(1);
+    expect(await coordinator.flush()).toMatchObject({
+      status: "saved",
+      responses: [{ status: "applied" }],
+    });
     expect(coordinator.pendingCount).toBe(0);
     dispose();
     coordinator.destroy();
     grid.destroy();
+  });
+
+  it("sends local edits however the remote subscription ends", async () => {
+    async function* empty_stream(error?: Error): AsyncGenerator<VersionedOperation> {
+      yield* [];
+      if (error) throw error;
+    }
+    const lose_stream = (coordinator: SyncCoordinator, error?: Error) => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      coordinator.on((event) => {
+        if (event.type === "error") resolve();
+      });
+      coordinator.subscribe(empty_stream(error));
+      return promise;
+    };
+    const cases: Array<{
+      name: string;
+      end: (coordinator: SyncCoordinator) => Promise<void> | void;
+      connection: SyncConnectionState;
+    }> = [
+      {
+        name: "the app unsubscribes",
+        end: (coordinator) => coordinator.subscribe({ subscribe: () => () => {} })(),
+        connection: "online",
+      },
+      {
+        name: "the stream ends",
+        end: (coordinator) => lose_stream(coordinator),
+        connection: "error",
+      },
+      {
+        name: "the stream fails",
+        end: (coordinator) => lose_stream(coordinator, new Error("socket closed")),
+        connection: "error",
+      },
+      {
+        name: "the stream fails, then the network goes away and comes back",
+        end: async (coordinator) => {
+          await lose_stream(coordinator, new Error("socket closed"));
+          coordinator.setOnline(false);
+          coordinator.setOnline(true);
+        },
+        connection: "error",
+      },
+    ];
+    for (const test_case of cases) {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const grid = createGridFromSnapshot(host, snapshot());
+      const coordinator = new SyncCoordinator(grid, new MemoryPersistenceAdapter(snapshot()), {
+        documentId: "sync-doc",
+        serverVersion: 7,
+      });
+
+      await test_case.end(coordinator);
+      grid.applyTransaction({ patches: [local_set(2)] });
+      await coordinator.flush();
+
+      expect({
+        name: test_case.name,
+        connection: coordinator.state.connection,
+        pending: coordinator.pendingCount,
+      }).toEqual({ name: test_case.name, connection: test_case.connection, pending: 0 });
+      coordinator.destroy();
+      grid.destroy();
+    }
   });
 
   it("creates distinct default mutation IDs on separate page loads in the same millisecond", async () => {
@@ -957,7 +1031,7 @@ describe("sync coordinator", () => {
     expect(remote_events).toHaveLength(1);
   });
 
-  it("recovers missing versions in order and drains the buffered operation", async () => {
+  it("recovers missing versions in order after a failed attempt and drains the buffer", async () => {
     const recovery = Promise.withResolvers<readonly VersionedOperation[]>();
     const requests: Array<{ expectedVersion: number; receivedVersion: number }> = [];
     const { grid, coordinator, events } = harness(["m1"], {
@@ -966,16 +1040,23 @@ describe("sync coordinator", () => {
           expectedVersion: request.expectedVersion,
           receivedVersion: request.receivedVersion,
         });
-        return recovery.promise;
+        return requests.length === 1
+          ? Promise.reject(new Error("history unavailable"))
+          : recovery.promise;
       },
     });
+    const failed = Promise.withResolvers<void>();
     const drained = Promise.withResolvers<void>();
     const dispose_drain = coordinator.on((event) => {
+      if (event.type === "error") failed.resolve();
       if (event.type === "remote-applied" && event.operation.version === 10) {
         drained.resolve(undefined);
       }
     });
 
+    await coordinator.applyVersionedOperation({ version: 10, operations: [local_set(10)] });
+    await failed.promise;
+    expect(coordinator.state.connection).toBe("error");
     await coordinator.applyVersionedOperation({ version: 10, operations: [local_set(10)] });
     recovery.resolve([
       { version: 9, operations: [local_set(9)] },
@@ -984,8 +1065,12 @@ describe("sync coordinator", () => {
     await drained.promise;
     dispose_drain();
 
-    expect(requests).toEqual([{ expectedVersion: 8, receivedVersion: 10 }]);
+    expect(requests).toEqual([
+      { expectedVersion: 8, receivedVersion: 10 },
+      { expectedVersion: 8, receivedVersion: 10 },
+    ]);
     expect(coordinator.serverVersion).toBe(10);
+    expect(coordinator.state).toMatchObject({ connection: "online", connectionError: null });
     expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(10);
     expect(
       events

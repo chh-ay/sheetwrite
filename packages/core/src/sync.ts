@@ -2,10 +2,7 @@
 // host's `PersistenceAdapter`. It queues local edits as pending commits (stored
 // through `PendingCommitStorage` when given), sends them when the host asks,
 // applies the server's operations in version order, rebases pending work over
-// them (rebase.ts) and reports conflicts for recovery. Its connection states:
-// offline, connecting, online, error and destroyed; its activity: hydrating,
-// idle, persisting, pending, sending, conflict, error and destroyed
-// (`SyncStateSnapshot`). Hosts create it through
+// them (rebase.ts) and reports conflicts for recovery. Hosts create it through
 // `@sheetwrite/core/sync`; IndexedDB storage and the version history use it.
 
 import {
@@ -25,6 +22,14 @@ import { JsonByteLengthError } from "./json-bytes.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
+import {
+  connectionFailure,
+  sendsLocalEdits,
+  stepConnection,
+  type SyncConnection,
+  type SyncConnectionEvent,
+  type SyncConnectionState,
+} from "./sync-connection.js";
 import {
   assertAuthorId,
   assertCommitOperations,
@@ -97,8 +102,6 @@ export interface PendingCommitStorage {
   ): Promise<void>;
 }
 
-/** Whether your app has set the connection online or offline, as sync reports it. */
-export type SyncConnectionState = "offline" | "connecting" | "online" | "error" | "destroyed";
 /** Current persistence activity reported by a sync coordinator. */
 export type SyncActivityState =
   | "hydrating"
@@ -121,6 +124,8 @@ export type SyncPendingCapacityState =
 export interface SyncStateSnapshot {
   /** Whether the coordinator is online, connecting, offline, failed or destroyed. */
   connection: SyncConnectionState;
+  /** Why remote edits stopped arriving; `null` while they arrive and after `subscribe`. */
+  connectionError: SheetwriteError | null;
   /** What the coordinator is doing now, such as `"sending"` or `"idle"`. */
   activity: SyncActivityState;
   /** Pending local commits, including synchronous pre-commit reservations. */
@@ -242,6 +247,30 @@ export type SyncConflictReloadReason =
   /** A pending commit restores a history version; a restore is never rebased. */
   | "restore";
 
+/** Why local edits are still waiting after `SyncCoordinator.flush`. */
+export type SyncWaitingReason =
+  /** Your app called `setOnline(false)`; the edits are sent after `setOnline(true)`. */
+  | "offline"
+  /** The oldest edit has a conflict: call `recoverConflict`, or reload the document. */
+  | "conflict"
+  /** A `send` your app started is still waiting for its response. */
+  | "sending"
+  /** The coordinator was destroyed. */
+  | "destroyed";
+
+/**
+ * Outcome of `SyncCoordinator.flush`. `"saved"` means that no local edit is
+ * waiting. `responses` answers the edits this call sent, oldest first; it is
+ * empty when there was nothing to send.
+ */
+export type SyncFlushResult =
+  | { status: "saved"; responses: readonly PersistenceCommitResponse[] }
+  | {
+      status: "waiting";
+      reason: SyncWaitingReason;
+      responses: readonly PersistenceCommitResponse[];
+    };
+
 /** Outcome of `SyncCoordinator.recoverConflict`. */
 export type SyncConflictRecovery =
   | { status: "recovered"; serverVersion: number }
@@ -253,6 +282,18 @@ type ConflictResponse = Extract<PersistenceCommitResponse, { status: "conflict" 
 type SyncListener = (event: SyncCoordinatorEvent) => void;
 function sync_failure(error: unknown, context?: SheetwriteErrorContext): SheetwriteError {
   return normalizeSheetwriteError(error, "sync-failed", "synchronize", context);
+}
+
+function remote_stream_ended(): SheetwriteError {
+  return new SheetwriteError(
+    "sync-failed",
+    "synchronize",
+    errorMessage(
+      "sync-remote-stream-ended",
+      "The stream of remote edits ended. Call subscribe again to receive them.",
+    ),
+    { context: { action: "receive-remote" } },
+  );
 }
 
 function sync_storage_failure(error: unknown, context?: SheetwriteErrorContext): SheetwriteError {
@@ -318,16 +359,13 @@ export class SyncCoordinator {
   private readonly dispose_grid: () => void;
   private readonly ready_promise: Promise<void>;
   private dispose_remote?: () => void;
-  private destroyed = false;
   private hydrating: boolean;
   private hydration_error: unknown;
   private recovery_promise?: Promise<void>;
   private inbound_tail: Promise<void> = Promise.resolve();
   private persistence_tail: Promise<void> = Promise.resolve();
-  private flush_promise?: Promise<readonly PersistenceCommitResponse[]>;
-  private connection: SyncConnectionState;
-  /** The host's last `setOnline` choice; remote subscriptions do not change it. */
-  private host_online: boolean;
+  private flush_promise?: Promise<SyncFlushResult>;
+  private connection: SyncConnection;
   private version: number;
   private buffered_versions = 0;
   private buffered_operations = 0;
@@ -351,8 +389,10 @@ export class SyncCoordinator {
     if (options.authorId !== undefined) assertAuthorId(options.authorId, this.limits);
 
     this.version = options.serverVersion;
-    this.connection = options.initialConnection ?? "online";
-    this.host_online = this.connection === "online";
+    this.connection =
+      options.initialConnection === "offline"
+        ? { phase: "offline", failure: null }
+        : { phase: "online" };
     this.hydrating = options.pendingStorage !== undefined;
 
     this.dispose_grid = registerGridTransactionAdmission(grid, {
@@ -373,7 +413,7 @@ export class SyncCoordinator {
       : Promise.resolve();
     if (this.hydrating) {
       void this.ready_promise.then(() => {
-        if (!this.destroyed && this.connection === "online" && this.has_ambiguous_restore()) {
+        if (sendsLocalEdits(this.connection) && this.has_ambiguous_restore()) {
           void this.flush().catch(() => {});
         }
       });
@@ -393,7 +433,8 @@ export class SyncCoordinator {
   /** The current state, as a new object on each read. */
   get state(): SyncStateSnapshot {
     return {
-      connection: this.destroyed ? "destroyed" : this.connection,
+      connection: this.connection.phase,
+      connectionError: connectionFailure(this.connection),
       activity: this.activity(),
       pendingCount: this.pending_commit_total,
       pendingOperations: this.pending_operation_total,
@@ -430,46 +471,49 @@ export class SyncCoordinator {
   /**
    * Tell the coordinator whether the network is up. Reconnection drains durable
    * work in order; going offline aborts in-flight requests so retries retain
-   * their mutation IDs.
+   * their mutation IDs. A broken remote source needs a new `subscribe`.
    */
   setOnline(online: boolean): void {
     if (this.destroyed) return;
-    this.host_online = online;
-    const next: SyncConnectionState = online ? "online" : "offline";
-    if (this.connection === next) return;
-    this.connection = next;
+    const was_online = this.connection.phase === "online";
+    this.move_connection({ type: online ? "network-back" : "network-lost" });
     if (!online) {
-      for (const controller of this.active_sends.values()) {
-        controller.abort();
-      }
+      for (const controller of this.active_sends.values()) controller.abort();
+    } else if (!was_online) {
+      void this.flush().catch(() => {});
     }
+  }
+
+  private get destroyed(): boolean {
+    return this.connection.phase === "destroyed";
+  }
+
+  private move_connection(event: SyncConnectionEvent): void {
+    const next = stepConnection(this.connection, event);
+    if (next === this.connection) return;
+    this.connection = next;
     this.emit_state();
-    if (online) void this.flush().catch(() => {});
   }
 
   /**
    * Applies remote versions from `source` as they arrive, replacing any earlier
-   * source; returns a function that stops it.
+   * source; returns a function that stops it. Local edits are sent with or
+   * without a source. When the source fails or ends by itself, `state.connection`
+   * becomes `"error"`; call `subscribe` again.
    */
   subscribe(source: RemoteOperationSource | AsyncIterable<VersionedOperation>): () => void {
     this.dispose_remote?.();
     const controller = new AbortController();
     let dispose_source: (() => void) | undefined;
-    let disposed = false;
-    this.connection = "connecting";
-    this.emit_state();
+    this.move_connection({ type: "subscribing" });
 
     const cleanup = () => {
-      if (disposed) return;
-      disposed = true;
+      if (controller.signal.aborted) return;
       controller.abort();
       dispose_source?.();
       if (this.dispose_remote === cleanup) {
         this.dispose_remote = undefined;
-        if (!this.destroyed) {
-          this.connection = "offline";
-          this.emit_state();
-        }
+        this.move_connection({ type: "unsubscribed" });
       }
     };
 
@@ -479,52 +523,66 @@ export class SyncCoordinator {
       } else {
         const dispose = source.subscribe((operation) => {
           const intake = this.applyVersionedOperation(operation);
-          void intake.catch((error: unknown) =>
-            this.handle_remote_intake_error(error, controller.signal),
-          );
+          void intake.catch((error: unknown) => this.fail_remote(error, controller.signal));
           return intake;
         }, controller.signal);
         dispose_source = typeof dispose === "function" ? dispose : undefined;
       }
       this.dispose_remote = cleanup;
-      // A subscription delivers remote versions; it does not override the host's
-      // offline flag, so queued work waits until the host calls `setOnline(true)`.
-      this.connection = this.host_online ? "online" : "offline";
-      this.emit_state();
-      if (this.host_online) void this.flush().catch(() => {});
+      this.move_connection({ type: "subscribed" });
+      if (sendsLocalEdits(this.connection)) void this.flush().catch(() => {});
       return cleanup;
     } catch (error) {
       cleanup();
-      this.connection = "error";
-      this.emit_state();
       const failure = sync_failure(error, { action: "subscribe" });
+      this.move_connection({ type: "remote-failed", failure });
       this.emit({ type: "error", error: failure });
       throw failure;
     }
   }
 
   /**
-   * Sends queued changes one by one while online, stopping at a conflict;
-   * resolves to the responses received.
+   * Sends queued changes one by one until none is waiting, and says so, or
+   * says why some still are. Rejects when a request or a local save fails.
+   *
+   * @example
+   * ```ts
+   * import type { SyncCoordinator } from "@sheetwrite/core/sync";
+   *
+   * async function save(sync: SyncCoordinator): Promise<string> {
+   *   const result = await sync.flush();
+   *   return result.status === "saved" ? "Saved" : `Not saved yet: ${result.reason}`;
+   * }
+   * ```
    */
-  async flush(): Promise<readonly PersistenceCommitResponse[]> {
-    if (this.flush_promise) return this.flush_promise;
-    const run = async (): Promise<readonly PersistenceCommitResponse[]> => {
+  flush(): Promise<SyncFlushResult> {
+    return (this.flush_promise ??= this.send_queue());
+  }
+
+  private async send_queue(): Promise<SyncFlushResult> {
+    try {
       await this.ready();
       const responses: PersistenceCommitResponse[] = [];
-      while (!this.destroyed && this.connection === "online") {
+      while (true) {
+        const reason = this.waiting_reason();
+        if (reason !== null) return { status: "waiting", reason, responses };
+        if (this.queue.head() === undefined) return { status: "saved", responses };
         const response = await this.sendNext();
-        if (!response) break;
-        responses.push(response);
-        if (response.status === "conflict") break;
+        if (response) responses.push(response);
       }
-      return responses;
-    };
-    const promise = run().finally(() => {
-      if (this.flush_promise === promise) this.flush_promise = undefined;
-    });
-    this.flush_promise = promise;
-    return promise;
+    } finally {
+      // In the same step as the result: a `flush` called after it must see newer edits.
+      this.flush_promise = undefined;
+    }
+  }
+
+  private waiting_reason(): SyncWaitingReason | null {
+    if (this.connection.phase === "destroyed") return "destroyed";
+    const head = this.queue.head();
+    if (head === undefined) return null;
+    if (this.connection.phase === "offline") return "offline";
+    if (head.status === "conflicted") return "conflict";
+    return head.status === "sending" ? "sending" : null;
   }
 
   /** Sends the oldest queued change; resolves to `null` when there is nothing to send. */
@@ -564,7 +622,7 @@ export class SyncCoordinator {
    * when offline or when it cannot be sent now.
    */
   async send(clientMutationId: string): Promise<PersistenceCommitResponse | null> {
-    if (this.destroyed || this.connection !== "online") return null;
+    if (!sendsLocalEdits(this.connection)) return null;
     if (this.hydrating) await this.ready_promise;
     if (this.queue.head()?.clientMutationId !== clientMutationId) return null;
     let record = this.queue.get(clientMutationId);
@@ -1070,7 +1128,7 @@ export class SyncCoordinator {
   /** Stops syncing: aborts requests in flight, stops the remote source and drops the in-memory queue. */
   destroy(): void {
     if (this.destroyed) return;
-    this.destroyed = true;
+    this.connection = stepConnection(this.connection, { type: "destroyed" });
     this.dispose_grid();
     this.dispose_remote?.();
     this.dispose_remote = undefined;
@@ -1087,7 +1145,6 @@ export class SyncCoordinator {
     this.pending_encoded_byte_total = 0;
     this.acknowledged.clear();
     this.acknowledgement_order.length = 0;
-    this.connection = "destroyed";
     this.emit_state();
     this.listeners.clear();
   }
@@ -1580,7 +1637,7 @@ export class SyncCoordinator {
     this.hydrating = false;
     this.emit_state();
     this.emit({ type: "restored", pending: this.pendingCommits() });
-    if (first_ambiguous_base !== undefined && this.connection !== "online") {
+    if (first_ambiguous_base !== undefined && !sendsLocalEdits(this.connection)) {
       this.emit({
         type: "reload-required",
         expectedVersion: first_ambiguous_base + 1,
@@ -1770,10 +1827,15 @@ export class SyncCoordinator {
       }
     }
 
-    this.version = operation.version;
-    this.emit_state();
+    this.accept_remote_version(operation.version);
     this.emit({ type: "remote-applied", operation: clone_versioned_operation(operation) });
     return true;
+  }
+
+  private accept_remote_version(version: number): void {
+    this.version = version;
+    this.connection = stepConnection(this.connection, { type: "remote-applied" });
+    this.emit_state();
   }
 
   /**
@@ -1883,8 +1945,7 @@ export class SyncCoordinator {
       }
     }
 
-    this.version = last.version;
-    this.emit_state();
+    this.accept_remote_version(last.version);
     for (const member of assembly.members) {
       this.emit({ type: "remote-applied", operation: clone_versioned_operation(member) });
     }
@@ -2020,9 +2081,7 @@ export class SyncCoordinator {
           snapshot: cloneJsonValue(snapshot),
         });
       })
-      .catch((error: unknown) => {
-        this.handle_remote_intake_error(error, this.abort_controller.signal);
-      })
+      .catch((error: unknown) => this.fail_remote(error, this.abort_controller.signal))
       .finally(() => {
         this.recovery_promise = undefined;
       });
@@ -2049,22 +2108,24 @@ export class SyncCoordinator {
       if (closing || !iterator.return) return;
       closing = true;
       try {
-        void iterator.return().catch((error: unknown) => {
-          this.handle_remote_intake_error(error, signal);
-        });
+        void iterator.return().catch((error: unknown) => this.fail_remote(error, signal));
       } catch (error) {
-        this.handle_remote_intake_error(error, signal);
+        this.fail_remote(error, signal);
       }
     };
     signal.addEventListener("abort", close, { once: true });
     try {
       while (!signal.aborted && !this.destroyed) {
         const next = await iterator.next();
-        if (next.done || signal.aborted || this.destroyed) break;
+        if (signal.aborted || this.destroyed) break;
+        if (next.done) {
+          this.fail_remote(remote_stream_ended(), signal);
+          break;
+        }
         await this.applyVersionedOperation(next.value);
       }
     } catch (error) {
-      this.handle_remote_intake_error(error, signal);
+      this.fail_remote(error, signal);
       close();
     } finally {
       signal.removeEventListener("abort", close);
@@ -2072,14 +2133,11 @@ export class SyncCoordinator {
     }
   }
 
-  private handle_remote_intake_error(error: unknown, signal: AbortSignal): void {
+  private fail_remote(error: unknown, signal: AbortSignal): void {
     if (signal.aborted || this.destroyed) return;
-    this.connection = "error";
-    this.emit_state();
-    this.emit({
-      type: "error",
-      error: sync_failure(error, { action: "receive-remote" }),
-    });
+    const failure = sync_failure(error, { action: "receive-remote" });
+    this.move_connection({ type: "remote-failed", failure });
+    this.emit({ type: "error", error: failure });
   }
 
   private activity(): SyncActivityState {
