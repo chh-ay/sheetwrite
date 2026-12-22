@@ -666,12 +666,31 @@ fn tables_overlap_neither_each_other_nor_a_merge() {
 
 /// Excel lets the table that was cut vanish without a word. We refuse the edit.
 #[test]
-fn a_table_or_a_merge_cut_onto_a_table_is_refused() {
-    let tables = vec![table("T", "s1 B3:D7 H1,H2,H3"), table("U", "s1 G3:H7 a,b")];
-    let mut document = with(tables);
+fn a_table_or_a_merge_is_not_put_onto_a_table() {
+    let merge = |at: &str| ObjectChange::Put {
+        scope: ObjectScope::Sheet(sheet("s1")),
+        object: DocumentObject::Merge(Merge {
+            id: ObjectId::new("m").unwrap(),
+            area: MergeArea::new(area(at)).unwrap(),
+        }),
+    };
+    let mut document = with(vec![
+        table("T", "s1 B3:D7 H1,H2,H3"),
+        table("U", "s1 G3:H7 a,b"),
+        merge("K1:L1"),
+    ]);
     let before = objects(&document);
 
-    let refusal = edit(&mut document, "cut B3:D7 to F5").unwrap_err();
+    for words in ["cut B3:D7 to F5", "cut K1:L1 to C5"] {
+        let refusal = edit(&mut document, words).unwrap_err();
+        assert!(
+            matches!(refusal, ObjectRefusal::OverlapsTable(_)),
+            "{words}"
+        );
+    }
+
+    let onto_table = ObjectChanges::new(vec![merge("D7:E7")]).unwrap();
+    let refusal = document.change(onto_table).unwrap_err();
     assert!(matches!(refusal, ObjectRefusal::OverlapsTable(_)));
     assert_eq!(objects(&document), before);
 }
