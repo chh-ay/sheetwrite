@@ -152,6 +152,8 @@ export interface BeginEditOptions {
   onCancel: () => void;
   /** Every change the user makes to the text: typing, paste, IME, undo, a picked reference. */
   onText: (value: string) => void;
+  /** The text to store in place of the editor's, asked before it is checked. */
+  finishText?: (value: string) => string;
   /** Runs a host command bound to this key combination; true when one ran. */
   onShortcut?: (event: KeyboardEvent) => boolean;
   /** An arrow key in Enter mode points from the last pointed cell by (`dRow`, `dCol`); Shift extends. */
@@ -463,12 +465,12 @@ export class EditController {
   }
 
   /**
-   * Show `value`, typed in another edit surface, with that surface's caret.
-   * Changes nothing while the editor itself has focus: its own text wins.
+   * Show `value`, typed in another edit surface or written by Insert Function,
+   * with that surface's caret.
    */
   setText(value: string, selectionStart: number, selectionEnd: number): void {
     const ta = this.textarea;
-    if (!ta || this.isFocused) return;
+    if (!ta) return;
     // The other surface moved its caret, so the next pick goes there.
     this.ref_start = -1;
     if (ta.value !== value) {
@@ -722,6 +724,7 @@ export class EditController {
       completion !== null && ta.value.toLowerCase() === completion.toLowerCase()
         ? completion
         : ta.value;
+    value = opts.finishText?.(value) ?? value;
     const formula = value.trim();
     if (formula.length > 1 && formula.startsWith("=")) {
       const entry = formulaEntry(formula, opts.functions?.());

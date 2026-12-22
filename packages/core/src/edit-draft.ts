@@ -10,6 +10,8 @@ export interface EditDraftSink {
   text(value: string): void;
   /** The cell edit closed, committed or cancelled. */
   end(): void;
+  /** The text to store in place of `text`, however the user stores it. */
+  finish?(text: string): string;
   /**
    * Edit the active cell of a row the view hides (see `Grid.goToCell`), which
    * has no cell editor: take the focus and start from `initial` typed, or

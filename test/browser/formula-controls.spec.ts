@@ -250,6 +250,72 @@ test("leaving either step of Insert Function takes back only what it wrote @fixt
   await expect_ready(page, "first", "=1+2+TODAY()");
 });
 
+test("an argument that was only visited is not stored, also by the bar's Enter @fixture @portability", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  await page.locator(".sheetwrite-shell-formula").fill("=IF(1=2,5)");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Shift+F3");
+  const panel = page.getByRole("complementary", { name: "Function Arguments" });
+  await panel.getByRole("textbox").nth(2).focus();
+  await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=IF(1=2,5,)");
+
+  await page.getByRole("button", { name: "Enter" }).click();
+  await expect(panel).toBeHidden();
+  await expect_ready(page, "first", "=IF(1=2,5)");
+});
+
+test("Insert Function pressed again keeps what the panel wrote, and Cancel takes back all of it @fixture @portability", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  const field = page.locator(".sheetwrite-shell-formula");
+  const insert = page.getByRole("button", { name: "Insert Function" });
+  const panel = page.getByRole("complementary", { name: "Function Arguments" });
+  const first = panel.getByRole("textbox", { name: "number1" });
+  await field.fill("=SUM(1,2)");
+  await page.keyboard.press("ArrowLeft");
+  await insert.click();
+  await first.fill("99");
+  await insert.click();
+  await expect(first).toHaveValue("99");
+  await expect(field).toHaveValue("=SUM(99,2)");
+
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await expect(field).toHaveValue("=SUM(1,2)");
+  await expect(page.locator("textarea.sheetwrite-editor")).toBeFocused();
+
+  // Another function's name in its place: the panel no longer describes the call.
+  await insert.click();
+  await expect(panel).toBeVisible();
+  await field.fill("=MAX(1,2)");
+  await expect(panel).toBeHidden();
+  await expect(field).toHaveValue("=MAX(1,2)");
+});
+
+test("Cancel leaves an empty edit empty, as it was before Insert Function @fixture", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("F2");
+  const field = page.locator(".sheetwrite-shell-formula");
+  const search = page.getByRole("searchbox", { name: "Search for a function" });
+
+  await page.keyboard.press("Shift+F3");
+  await expect(field).toHaveValue("=");
+  await search.press("Escape");
+  await expect(field).toHaveValue("");
+
+  await page.keyboard.press("Shift+F3");
+  await search.fill("abs");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("=ABS()");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("");
+});
+
 test("Insert Function puts the function at the bar's caret, not at the text's end @fixture @portability", async ({
   page,
 }) => {

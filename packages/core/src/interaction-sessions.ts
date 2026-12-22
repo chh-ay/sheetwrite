@@ -1194,6 +1194,7 @@ export class InteractionSessions {
       onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate),
       onCancel: () => this.end_editor(),
       onText: (value) => this.deps.editDraft.text(value),
+      finishText: this.deps.editDraft.finish,
       onShortcut: (event) => this.run_custom_shortcut(event, true) || this.deps.editKey(event),
       onPoint: (d_row, d_col, extend) => this.point_by(edit_cell, d_row, d_col, extend),
       complete: this.completion(edit_cell.row, edit_cell.col, initial !== undefined),

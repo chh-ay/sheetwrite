@@ -41,8 +41,8 @@ export interface FunctionArgumentsOptions {
   /** The formula, and where the name of the call to fill starts in it. */
   readonly text: string;
   readonly from: number;
-  /** The panel closed without OK: take its changes back. */
-  readonly onCancel: () => void;
+  /** The panel closed. `cancelled` when the edit is still open, so its changes are to be taken back. */
+  readonly onClose: (cancelled: boolean) => void;
 }
 
 interface Row {
@@ -243,9 +243,8 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       if (!next) rows[index]?.input.focus();
     };
 
+    // A formula that does not parse stays open, and the user is told why.
     const accept = (): void => {
-      if (call !== null) write(withoutEmptyEnd(call), Math.min(active, call.args.length - 1));
-      // A formula that does not parse stays open, and the user is told why.
       draft.commit();
     };
 
@@ -273,11 +272,12 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     });
 
     const stop = draft.subscribe({
-      // A press on cells, or typing in the bar. The call may have moved or gone.
+      // A press on cells, or typing in the bar. The call may have moved, gone, or become another's.
       text: (next) => {
         if (call !== null && next === callText(call)) return;
         const read = readCall(next, analyzeFormula(next, 0, []).tokens, options.from);
-        if (read === null) {
+        const name = read?.before.slice(options.from, -1).trim().toUpperCase();
+        if (read === null || name !== fn.name.toUpperCase()) {
           is_over = true;
           close();
           return;
@@ -289,6 +289,9 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
         is_over = true;
         close();
       },
+      // Visiting a field writes the commas before it; those with nothing after them are not stored.
+      finish: (final) =>
+        call !== null && final === callText(call) ? callText(withoutEmptyEnd(call)) : final,
     });
 
     let covers: ResizeObserver | null = null;
@@ -307,7 +310,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       covers?.disconnect();
       clearTimeout(preview_timer);
       if (frame !== null) frame.style.top = frame_top;
-      if (!is_over) options.onCancel();
+      options.onClose(!is_over);
     };
   };
 

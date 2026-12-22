@@ -16,13 +16,24 @@ import type { Grid } from "./types/grid.js";
 
 type Panels = Awaited<ReturnType<typeof loadPanels>>;
 
-/** The formula the command works on. */
-interface Draft {
+interface TextAndCaret {
   readonly text: string;
   readonly caret: number;
-  /** Whether the command opened the edit, so cancelling it ends the edit too. */
-  readonly began: boolean;
 }
+
+/** What Cancel puts back: the edit that was open, or null for one the command opened, which it ends. */
+type Before = TextAndCaret | null;
+
+/** The formula the command works on. */
+interface Draft extends TextAndCaret {
+  readonly before: Before;
+}
+
+/** The grids whose command is loading its code or asks for a function; a second run waits for none. */
+const RUNNING = new WeakSet<Grid>();
+
+/** The Function Arguments open on each grid. */
+const OPEN = new WeakMap<Grid, { readonly before: Before }>();
 
 /**
  * The open edit, or a new one on the active cell: its formula with the caret
@@ -33,13 +44,23 @@ interface Draft {
 function begin(channel: EditDraftChannel, stored: string): Draft | null {
   const open = channel.read();
   if (open !== null && open.text !== "") {
-    return open.text.startsWith("=") ? { ...open, began: false } : null;
+    return open.text.startsWith("=") ? { ...open, before: open } : null;
   }
 
   const text = stored.startsWith("=") && open === null ? stored : "=";
   const last_end = text.lastIndexOf(")");
   const caret = last_end < 0 ? text.length : last_end;
-  return channel.setText(text, caret, caret) ? { text, caret, began: open === null } : null;
+  return channel.setText(text, caret, caret) ? { text, caret, before: open } : null;
+}
+
+function take_back(channel: EditDraftChannel, before: Before): void {
+  if (before === null) {
+    channel.cancel();
+    return;
+  }
+
+  channel.setText(before.text, before.caret, before.caret);
+  channel.focus();
 }
 
 function open_arguments(
@@ -49,29 +70,48 @@ function open_arguments(
   cell: CellAddress,
   fn: FormulaFunctionMetadata,
   formula: { readonly text: string; readonly from: number },
-  before: Draft,
+  draft: Draft,
 ): void {
-  const cancel = (): void => {
-    if (before.began) {
-      channel.cancel();
-      return;
-    }
-    // After the panel, which gives the focus to the grid as it closes.
-    queueMicrotask(() => {
-      channel.setText(before.text, before.caret, before.caret);
-      channel.focus();
-    });
+  // In place of an open panel, this one goes on with its edit, and Cancel
+  // takes back what both did.
+  const replaced = OPEN.get(grid);
+  const session = { before: replaced === undefined ? draft.before : replaced.before };
+  OPEN.set(grid, session);
+
+  const on_close = (cancelled: boolean): void => {
+    if (OPEN.get(grid) !== session) return;
+
+    OPEN.delete(grid);
+    if (!cancelled) return;
+
+    // The user's own edit comes back after the panel, which gives the focus to the grid as it closes.
+    if (session.before === null) take_back(channel, null);
+    else queueMicrotask(() => take_back(channel, session.before));
   };
 
-  panels.openFunctionArguments(grid, { draft: channel, cell, fn, ...formula, onCancel: cancel });
+  panels.openFunctionArguments(grid, { draft: channel, cell, fn, ...formula, onClose: on_close });
 }
 
-/** Run Insert Function on `grid`'s active cell or its open edit. */
-export async function insertFunction(grid: Grid): Promise<void> {
+function is_same_cell(left: CellAddress, right: CellAddress): boolean {
+  return left.sheet === right.sheet && left.row === right.row && left.col === right.col;
+}
+
+/** Run Insert Function on `cell`, or on its open edit, while it is `grid`'s active cell. */
+export async function insertFunction(grid: Grid, cell: CellAddress): Promise<void> {
+  if (RUNNING.has(grid)) return;
+
+  RUNNING.add(grid);
+  try {
+    await run(grid, cell);
+  } finally {
+    RUNNING.delete(grid);
+  }
+}
+
+async function run(grid: Grid, cell: CellAddress): Promise<void> {
   const channel = editDraftFor(grid);
-  const active = grid.getActiveCellInput();
   const host = await loadDialogHost(grid);
-  if (channel === undefined || active === null || host === undefined) return;
+  if (channel === undefined || host === undefined) return;
 
   // Both before the edit begins, so nothing waits between the two steps.
   const [functions, panels] = await Promise.all([
@@ -84,6 +124,10 @@ export async function insertFunction(grid: Grid): Promise<void> {
   // The grid was destroyed while they loaded.
   if (panels === null) return;
 
+  // Meanwhile the user may have moved on, and the cell's text may have changed.
+  const active = grid.getActiveCellInput();
+  if (active === null || !is_same_cell(active.address, cell)) return;
+
   const draft = begin(channel, active.text);
   if (draft === null) return;
 
@@ -91,14 +135,16 @@ export async function insertFunction(grid: Grid): Promise<void> {
   const analysis = analyzeFormula(text, caret, functions);
   if (analysis.call?.function !== undefined) {
     const { from, function: fn } = analysis.call;
-    open_arguments(panels, grid, channel, active.address, fn, { text, from }, draft);
+    open_arguments(panels, grid, channel, cell, fn, { text, from }, draft);
     return;
   }
 
   const fn = await insertFunctionDialog(host, functions);
+  // The edit ended or changed behind the dialog, by the host's code or another user's.
+  if (channel.read()?.text !== text) return;
+
   if (fn === null) {
-    if (draft.began) channel.cancel();
-    else channel.focus();
+    take_back(channel, draft.before);
     return;
   }
 
@@ -106,5 +152,5 @@ export async function insertFunction(grid: Grid): Promise<void> {
   const from = analysis.completion?.from ?? caret;
   const to = analysis.completion?.to ?? caret;
   const next = `${text.slice(0, from)}${fn.name}()${text.slice(to)}`;
-  open_arguments(panels, grid, channel, active.address, fn, { text: next, from }, draft);
+  open_arguments(panels, grid, channel, cell, fn, { text: next, from }, draft);
 }

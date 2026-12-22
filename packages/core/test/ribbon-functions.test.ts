@@ -117,6 +117,30 @@ it("Formulas › Insert Function finds a function by what it does and fills its 
   expect(host.querySelector(".sheetwrite-panel-host")?.hasAttribute("hidden")).toBe(true);
 });
 
+it("Insert Function does nothing in a cell the user moved to while its code loaded", async () => {
+  const { grid, host } = await setup({ ribbon: true }, []);
+  const started = { sheet: "s1", row: 0, col: 0 };
+  grid.applyTransaction({
+    patches: [{ op: "set", addr: started, value: { kind: "formula", src: "=SUM(1,2)" } }],
+  });
+  grid.setSelection({ kind: "cell", addr: started });
+  grid.actions.insertFunction();
+  grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
+
+  await settled();
+  await settled();
+  expect(host.querySelector("textarea.sheetwrite-editor")).toBeNull();
+  expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
+
+  // Two presses while it loads open one dialog.
+  grid.actions.insertFunction();
+  grid.actions.insertFunction();
+  await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+  await settled();
+  expect(host.querySelectorAll(".sheetwrite-dialog")).toHaveLength(1);
+  await answerDialog(host, "Cancel");
+});
+
 it("closing Function Arguments without OK leaves the cell as it was", async () => {
   const { grid, host } = await setup({ ribbon: true }, []);
   const cell = { sheet: "s1", row: 0, col: 0 };

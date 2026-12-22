@@ -1533,6 +1533,11 @@ export class GridImpl implements Grid {
         end: () => {
           for (const listener of this.edit_draft_listeners) listener.end();
         },
+        finish: (value) => {
+          let text = value;
+          for (const listener of this.edit_draft_listeners) text = listener.finish?.(text) ?? text;
+          return text;
+        },
       },
       openFind: (options) => this.open_find_bar(options),
       editKey: (event) => this.run_edit_key(event),
@@ -6135,9 +6140,12 @@ export class GridImpl implements Grid {
         if (!this.read_only) this.historyCommand?.("save");
       },
       insertFunction: () => {
-        if (this.read_only) return;
+        // Noted at the press: the user can move on while the code loads.
+        const cell = this.getActiveCellInput()?.address;
+        if (this.read_only || cell === undefined) return;
+
         void import("./insert-function.js").then(({ insertFunction: run }) => {
-          if (!this.lifetime.closed) return run(this);
+          if (!this.lifetime.closed) return run(this, cell);
         });
       },
       editNote: () => {
