@@ -2,31 +2,37 @@
 //! name change touches, which names a formula reads, and whether a name's
 //! formula is one reference or reads differently from each cell.
 
-use rustc_hash::FxHashSet;
-
 use super::*;
 
 /// Adds to `changed` every name whose formula uses a name in it, directly or
-/// through other names.
-pub(super) fn add_users(table: &NameTable, changed: &mut Vec<String>) {
-    let mut users: FxHashMap<String, Vec<String>> = FxHashMap::default();
-    for (_, spelling, definition) in table.definitions() {
-        let DefinedName::Formula(formula) = definition else {
-            continue;
-        };
-        let mut uses = NameUses::default();
-        used_names(&formula.ast, &mut uses);
-        for name in uses.names {
-            let own = users.entry(workbook_name_key(name)).or_default();
-            own.push(workbook_name_key(spelling));
+/// through other names. `positions` lists each formula after the names it
+/// uses, so one pass finds them all unless names use each other.
+pub(super) fn add_users(
+    table: &NameTable,
+    positions: &[FormulaPosition],
+    changed: &mut Vec<String>,
+) {
+    loop {
+        let before = changed.len();
+        for &(index, place) in positions {
+            let entry = &table.entries()[index];
+            let (_, DefinedName::Formula(formula)) = &entry.definitions[place] else {
+                continue;
+            };
+            let key = workbook_name_key(&entry.spelling);
+            if changed.contains(&key) {
+                continue;
+            }
+            let mut uses = NameUses::default();
+            used_names(&formula.ast, &mut uses);
+            let is_changed = |name: &&str| changed.contains(&workbook_name_key(name));
+            if uses.names.iter().any(is_changed) {
+                changed.push(key);
+            }
         }
-    }
-    let mut added: FxHashSet<String> = changed.iter().cloned().collect();
-    let mut next = 0;
-    while let Some(name) = changed.get(next) {
-        next += 1;
-        let found = users.remove(name).unwrap_or_default();
-        changed.extend(found.into_iter().filter(|user| added.insert(user.clone())));
+        if changed.len() == before {
+            return;
+        }
     }
 }
 

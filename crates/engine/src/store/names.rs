@@ -75,11 +75,11 @@ thread_local! {
 const EXPANSION_NODE_LIMIT: usize = 65_536;
 
 /// Most levels that the formulas of names may nest when each uses the next.
-/// Past it a name reads as `#NUM!`: a read calls itself once per level, and
-/// the call stack ends at about 4,000. Evaluation gives `#NUM!` far earlier,
-/// at [`crate::types::FORMULA_RECURSION_LIMIT`], so this limit only shows in
-/// what a formula reads without evaluating it.
-const NESTED_LEVEL_LIMIT: usize = 1_024;
+/// Past it a name reads as `#NUM!`. A walk calls itself once per level, and in
+/// WebAssembly the largest ones, over array functions, overflow half of
+/// Chromium's stack at about 1,000. Evaluation stops earlier, at
+/// [`crate::types::FORMULA_RECURSION_LIMIT`].
+const NESTED_LEVEL_LIMIT: usize = 512;
 
 /// The reach of a formula that is never read in place: a table reference is
 /// bound for the reading cell, and a LAMBDA's body runs where it is called,
@@ -1522,8 +1522,8 @@ impl CellStore {
         if changed.is_empty() {
             return;
         }
-        self.bind_name_definitions();
-        add_users(&self.bindings.names, &mut changed);
+        let positions = self.bind_name_definitions();
+        add_users(&self.bindings.names, &positions, &mut changed);
         let table = self.bindings.names.settled();
         let mut ids: Vec<NameId> = changed.iter().filter_map(|key| table.id(key)).collect();
         // A sheet-qualified use reads its name, so it changes with it.
@@ -1591,7 +1591,8 @@ impl CellStore {
     /// reads would pass [`EXPANSION_NODE_LIMIT`] nodes, counting each name
     /// it uses at that name's size, becomes `#NUM!`. Then the shapes of the
     /// names in each formula are marked ([`Self::mark_definition_shapes`]).
-    pub(super) fn bind_name_definitions(&mut self) {
+    /// Returns the formulas, each after the names it uses.
+    pub(super) fn bind_name_definitions(&mut self) -> Vec<FormulaPosition> {
         let table = self.bindings.names.settled();
         let mut written = Vec::new();
         for (entry_index, entry) in table.entries().iter().enumerate() {
@@ -1641,6 +1642,7 @@ impl CellStore {
             }
         }
         self.mark_definition_shapes(&positions);
+        positions
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every name.
