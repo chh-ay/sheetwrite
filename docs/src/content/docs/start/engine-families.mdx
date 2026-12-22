@@ -31,10 +31,9 @@ text, logic, date and dynamic array functions. Each family holds the rest of one
 | `forecast` | `FORECAST.ETS` and its interval, seasonality and statistics |
 | `xlsx` | Formula conversion for XLSX import and export |
 | `memory` | Engine memory-state export and import, and memory statistics |
-| `functions` | Your own functions, which [`functionsAddon`](/docs/features/formulas/custom-functions/) installs |
 
-`array` and `pivot` need `lambda`, so it loads with them; `dax` needs `pivot`. Each family is 2 to
-70 KB compressed with Brotli. The [function catalog](/docs/reference/formula-functions/) lists
+`array` and `pivot` need `lambda`, so it loads with them; `dax` needs `pivot`. Each family is 3 to
+110 KB compressed with Brotli. The [function catalog](/docs/reference/formula-functions/) lists
 every function.
 
 ## While a family loads
@@ -99,7 +98,7 @@ await loadEngineFamilies(REPORT_FAMILIES);
 ## Add-ons that need a family
 
 An add-on that calls functions from a family lists it in `engineFamilies`. `initSheetwrite` loads
-those families before it runs the add-on's `setup`. `functionsAddon` lists `["functions"]`.
+those families before it runs the add-on's `setup`.
 
 ```ts compile title="An add-on that reads pivot fields for each grid"
 import { type Grid, initSheetwrite, type PivotSourceField, type SheetwriteAddon } from "@sheetwrite/core";

@@ -137,6 +137,8 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const choices = h("ul", { class: "sheetwrite-arguments-choices", id: `${id}-choices` });
     const result = panelNote();
     result.classList.add("sheetwrite-arguments-result");
+    // The line has its height before the first result, which would push OK and Cancel from under a press.
+    result.textContent = "Formula result =";
     // Says the results after each change; the fields only link to theirs.
     const live = h("p", { class: "sheetwrite-arguments-live", role: "status" });
 

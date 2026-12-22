@@ -76,6 +76,11 @@ impl UnfinishedFormulas {
         lowest
     }
 
+    /// The formulas without a result that the last run read.
+    pub(super) fn take_missing(&mut self) -> FormulaWork {
+        std::mem::take(&mut self.missing)
+    }
+
     fn queue_missing(&mut self) {
         let count = self.missing.len();
         for position in (0..count).rev() {

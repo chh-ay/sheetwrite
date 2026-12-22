@@ -33,7 +33,7 @@ pub enum Target {
 }
 
 /// `xl/_rels/workbook.xml.rels` for `xl/workbook.xml`, and `_rels/.rels` for the package.
-pub(super) fn relationships_part_name(source: &str) -> String {
+pub(crate) fn relationships_part_name(source: &str) -> String {
     match source.rsplit_once('/') {
         Some((folder, file)) => format!("{folder}/_rels/{file}.rels"),
         None => format!("_rels/{source}.rels"),

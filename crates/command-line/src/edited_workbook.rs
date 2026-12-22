@@ -1,0 +1,219 @@
+//! What planning edits asks of a workbook file, and how the file takes the edits in.
+
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::{Area, Axis, CellPos};
+use sheetwrite_document::{
+    BlockCell, BlockSize, CalculatedCells, CellBlock, CellStep, EditOptions, EditableWorkbook,
+    EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState, NoRoom,
+    Permissions, ProtectedRange, RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
+    ValidationRule,
+};
+use sheetwrite_engine::check_formula_syntax;
+
+use crate::formula_text::moved_formula;
+use crate::workbook_file::{moved, offsets_of, FileSheet, WorkbookFile};
+
+/// The file has no ids that last, so a sheet's place in the list serves as one.
+const ID_START: &str = "sheet-";
+
+fn index_of_id(id: &SheetId) -> Option<usize> {
+    id.as_str().strip_prefix(ID_START)?.parse().ok()
+}
+
+impl WorkbookFile {
+    fn sheet_with_id(&self, id: &SheetId) -> Option<&FileSheet> {
+        self.sheets.get(index_of_id(id)?)
+    }
+
+    fn sheet_with_id_mut(&mut self, id: &SheetId) -> Option<&mut FileSheet> {
+        self.sheets.get_mut(index_of_id(id)?)
+    }
+}
+
+static NO_OPTIONS: LazyLock<EditOptions> = LazyLock::new(EditOptions::default);
+
+/// For the formulas of locks and rules, of which a workbook file has none here.
+struct UnreadReferences;
+
+impl FormulaReferences for UnreadReferences {
+    fn with_references(
+        &self,
+        formula: &str,
+        _replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
+    ) -> String {
+        formula.to_owned()
+    }
+}
+
+/// Whether the areas together hold every cell of `whole`.
+fn is_covered(whole: Area, areas: &[Area]) -> bool {
+    let mut left = vec![whole];
+    for area in areas {
+        left = left
+            .into_iter()
+            .flat_map(|part| part.without(*area))
+            .collect();
+    }
+
+    left.is_empty()
+}
+
+impl EditedWorkbook for WorkbookFile {
+    fn local_revision(&self) -> u32 {
+        0
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let index = self.sheet_indexes().index_of_name(typed_name)?;
+        Some(EditedSheet {
+            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
+            name: self.sheets.get(index)?.name.clone(),
+            size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
+        })
+    }
+
+    /// The reader doesn't give them yet; `edit` refuses a protected sheet as a whole. Without
+    /// them, nothing asks for the locks below, which are closed to be safe.
+    fn protected_ranges(&self, _sheet_id: &SheetId) -> Vec<&ProtectedRange> {
+        Vec::new()
+    }
+
+    fn permissions(&self) -> &Permissions {
+        &NO_OPTIONS.permissions
+    }
+
+    fn formula_references(&self) -> &dyn FormulaReferences {
+        &UnreadReferences
+    }
+
+    fn names_all_it_reads(&self, _formula: &Formula) -> bool {
+        false
+    }
+
+    fn is_same_across_row(&self, _formula: &Formula) -> bool {
+        false
+    }
+
+    fn lock_states(
+        &self,
+        _sheet_id: &SheetId,
+        _lock: &Formula,
+        _written_at: CellPos,
+        area: Area,
+    ) -> Vec<LockState> {
+        let rows = area.last().row.index() - area.first().row.index() + 1;
+        let columns = area.last().col.index() - area.first().col.index() + 1;
+        vec![LockState::Locked; usize_from_u32(rows) * usize_from_u32(columns)]
+    }
+
+    /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
+    /// the values below.
+    fn validation_rules(&self, _sheet_id: &SheetId) -> Vec<&ValidationRule> {
+        Vec::new()
+    }
+
+    fn rule_values(
+        &self,
+        _sheet_id: &SheetId,
+        _formula: &Formula,
+        _written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue> {
+        vec![RuleValue::NotLoaded; cells.len()]
+    }
+
+    fn list_answers(
+        &self,
+        _sheet_id: &SheetId,
+        _source: &Formula,
+        _written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer> {
+        vec![RuleAnswer::NotLoaded; cells.len()]
+    }
+
+    fn fixed_cells(
+        &self,
+        sheet_id: &SheetId,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Option<CalculatedCells> {
+        let filled_areas = &self.sheet_with_id(sheet_id)?.filled_areas;
+        let fixed = filled_areas.iter().find(|filled| {
+            let may_change = if filled.is_old_array {
+                is_covered(filled.area, areas)
+            } else {
+                let first = filled.area.first();
+                !is_clear || areas.iter().any(|area| area.contains(first))
+            };
+            let is_hit = areas.iter().any(|area| area.intersects(filled.area));
+            is_hit && !may_change
+        })?;
+
+        Some(CalculatedCells::Spill { area: fixed.area })
+    }
+
+    fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
+        None
+    }
+
+    fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool {
+        let (Some(sheet), Some(content)) = (self.sheet_with_id(&area.sheet_id), block.content())
+        else {
+            return false;
+        };
+
+        offsets_of(block).all(|offset| {
+            let at = moved(area.area.first(), offset.row, offset.column);
+            let written = content.cell(offset).unwrap_or(BlockCell::Blank);
+            at.is_some_and(|place| sheet.cell(place).same_source(&written))
+        })
+    }
+
+    fn is_blank(&self, area: &SheetArea) -> bool {
+        self.sheet_with_id(&area.sheet_id)
+            .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
+    }
+
+    fn formula_at<'t>(
+        &self,
+        _sheet_id: &SheetId,
+        text: &'t str,
+        written_at: CellPos,
+        at: CellPos,
+    ) -> Result<Cow<'t, str>, String> {
+        if let Some(fault) = check_formula_syntax(text) {
+            return Err(fault.message());
+        }
+
+        if written_at == at {
+            Ok(Cow::Borrowed(text))
+        } else {
+            Ok(Cow::Owned(moved_formula(text, written_at, at)))
+        }
+    }
+
+    fn check_room(&self, _steps: &[CellStep]) -> Result<(), NoRoom> {
+        Ok(())
+    }
+}
+
+impl EditableWorkbook for WorkbookFile {
+    fn apply(&mut self, steps: Vec<CellStep>, _undo_list: UndoList) -> Result<(), NoRoom> {
+        for step in steps {
+            let id = step.area().sheet_id.clone();
+            if let Some(sheet) = self.sheet_with_id_mut(&id) {
+                sheet.change(step);
+            }
+        }
+
+        for sheet in &mut self.sheets {
+            sheet.finish_changes();
+        }
+
+        Ok(())
+    }
+}

@@ -267,6 +267,9 @@ last argument.
 | `=REGEXTEST(G6, "ship by")` | TRUE |
 | `=ARRAYTOTEXT({"North", "South"})` | North, South |
 
+`XLOOKUP` and `XMATCH` read their lookup value as a regular expression with match
+mode 3. Case matters there: `=XMATCH("^INV-", G1:G6, 3)`.
+
 Patterns with lookaround, backreferences, or Unicode classes return `#VALUE!`,
 never a wrong match. Case-insensitive matching folds ASCII letters only.
 
