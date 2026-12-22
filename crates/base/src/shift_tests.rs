@@ -1,6 +1,6 @@
 use crate::area::{Area, CellPos, Col, Row};
 use crate::lines::{Axis, Lines};
-use crate::shift::{Carried, Cut, LineMove, LineShift, PartShift, Shift};
+use crate::shift::{Carried, Cut, CutAway, LineMove, LineShift, PartShift, Shift};
 
 const SIZE: u32 = 6;
 
@@ -213,20 +213,22 @@ fn for_each_edit_and_area(check: impl Fn(Shift, Area)) {
 #[test]
 fn an_area_goes_where_its_cells_go() {
     for_each_edit_and_area(|shift, area| {
-        // A range follows moved lines by Excel's rule, tested below.
-        if matches!(shift, Shift::Lines(LineShift::Move(_))) {
-            return;
-        }
-        let places: Vec<_> = cells(area).map(|at| (at, cell_after(shift, at))).collect();
-        let left = bounds(places.iter().filter_map(|&(_, after)| after));
-        let all_stay = places.iter().all(|&(at, after)| after == Some(at));
+        // Moved lines and cut cells follow Excel's own rules, tested below.
+        let across = match shift {
+            Shift::Lines(LineShift::Move(_)) | Shift::Cut(_) => return,
+            Shift::Lines(edit) => edit.axis().other(),
+            Shift::Part(part) => part.across().axis(),
+        };
         let carried = shift.carry(area);
-        assert_eq!(carried == Carried::Same, all_stay, "{shift:?} {area:?}");
-        if carried == Carried::Split {
-            assert!(left.is_some(), "{shift:?} {area:?}");
-        } else {
-            assert_eq!(place(carried, area), left, "{shift:?} {area:?}");
+        if let Shift::Part(part) = shift {
+            if !part.across().covers(area.lines(across)) {
+                assert_eq!(carried, Carried::Same, "{shift:?} {area:?}");
+                return;
+            }
         }
+        let left = bounds(cells(area).filter_map(|at| cell_after(shift, at)));
+        assert_eq!(place(carried, area), left, "{shift:?} {area:?}");
+        assert_eq!(carried == Carried::Same, left == Some(area));
     });
 }
 
@@ -259,7 +261,7 @@ fn place(carried: Carried, before: Area) -> Option<Area> {
     match carried {
         Carried::Same => Some(before),
         Carried::At(after) => Some(after),
-        Carried::Gone | Carried::Split => None,
+        Carried::Gone => None,
     }
 }
 
@@ -296,15 +298,14 @@ fn after_on_whole_sheet(edit: LineShift, lines: Lines) -> Option<Lines> {
         let first = usize::try_from(some.first()).unwrap();
         first..first + usize::try_from(some.count()).unwrap()
     };
-    let insert = |sheet: &mut Vec<Place>, added: Lines| {
-        let at = range(added).start;
-        let is_between = at > 0 && sheet[at - 1] == Place::Inside && sheet[at] == Place::Inside;
+    let insert = |sheet: &mut Vec<Place>, at: usize, count: usize| {
+        let is_between = at > 0 && sheet[at - 1..].starts_with(&[Place::Inside, Place::Inside]);
         let new_line = if is_between {
             Place::Inside
         } else {
             Place::Outside
         };
-        sheet.splice(at..at, range(added).map(|_| new_line));
+        sheet.splice(at..at, std::iter::repeat_n(new_line, count));
     };
     // The sheet gets new last lines, and an area that reached its end takes them.
     let remove = |sheet: &mut Vec<Place>, removed: Lines| {
@@ -319,8 +320,9 @@ fn after_on_whole_sheet(edit: LineShift, lines: Lines) -> Option<Lines> {
         sheet.resize(length, new_line);
     };
     match edit {
-        LineShift::Insert(added) => insert(&mut sheet, added),
+        LineShift::Insert(added) => insert(&mut sheet, range(added).start, range(added).len()),
         LineShift::Remove(removed) => remove(&mut sheet, removed),
+        LineShift::Move(moved) if moved.from() == moved.landing() => {}
         LineShift::Move(moved) if moved.from().covers(lines) => {
             let block: Vec<_> = sheet.drain(range(moved.from())).collect();
             let at = range(moved.landing()).start;
@@ -328,7 +330,11 @@ fn after_on_whole_sheet(edit: LineShift, lines: Lines) -> Option<Lines> {
         }
         LineShift::Move(moved) => {
             remove(&mut sheet, moved.from());
-            insert(&mut sheet, moved.landing());
+            insert(
+                &mut sheet,
+                range(moved.landing()).start,
+                range(moved.landing()).len(),
+            );
         }
     }
     sheet.truncate(length);
@@ -478,5 +484,152 @@ fn the_largest_edits_there_can_be() {
             all_but_one.carry(lines(axis, 0, 5)),
             Some(lines(axis, 0, 1))
         );
+    }
+}
+
+/// An area as Excel writes it; `None` for an empty text.
+fn excel_area(text: &str) -> Option<Area> {
+    let place = |corner: &str| {
+        let digits = corner.find(|letter: char| letter.is_ascii_digit())?;
+        let (letters, row) = corner.split_at(digits);
+        let column = letters.bytes().fold(0, |column, letter| {
+            column * 26 + u32::from(letter - b'A') + 1
+        });
+        Some(cell(row.parse::<u32>().ok()? - 1, column - 1))
+    };
+    let (first, last) = text.split_once(':').unwrap_or((text, text));
+    Some(Area::new(place(first)?, place(last)?))
+}
+
+fn excel_cut(from: &str, to: &str) -> Cut {
+    Cut::new(excel_area(from).unwrap(), excel_area(to).unwrap().first()).unwrap()
+}
+
+/// What Excel 16 made of a reference when cells were cut and pasted on its
+/// sheet: the cut cells, where they went, the reference before and after.
+#[test]
+fn a_cut_on_the_same_sheet_changes_references_as_in_excel() {
+    let recorded = [
+        ("B4:D9", "K30", "B4:D9", "K30:M35"),
+        ("B4:D9", "K30", "C4:D9", "L30:M35"),
+        ("B4:D9", "K30", "B4:D10", "B4:D10"),
+        ("B4:D4", "B3", "B4:D9", "B3:D9"),
+        ("B9:D9", "B10", "B4:D9", "B4:D10"),
+        ("B9:D9", "B30", "B4:D9", "B4:D30"),
+        ("B9:D9", "B30", "B5:D9", "B5:D30"),
+        ("B4:D4", "B30", "B4:D9", "B4:D9"),
+        ("B4:D4", "B30", "B4:D1048576", "B5:D1048576"),
+        ("B3:D4", "B30", "B4:D9", "B4:D9"),
+        ("B3:D4", "B30", "B4:D1048576", "B31:D1048576"),
+        ("B4:D4", "B6", "B4:D9", "B5:D9"),
+        ("B4:D4", "B9", "B4:D9", "B5:D9"),
+        ("B9:D9", "B7", "B4:D9", "B4:D8"),
+        ("B9:D9", "B4", "B4:D9", "B4:D8"),
+        ("B9:D9", "B4", "B4:D4", ""),
+        ("B9:D9", "B3", "B4:D9", "B4:D9"),
+        ("B6:D6", "B10", "B4:D9", "B4:D9"),
+        ("B4:C4", "B30", "B4:D9", "B4:D9"),
+        ("B4:D4", "K30", "B4:D9", "B4:D9"),
+        ("D4:D9", "K4", "B4:D9", "B4:K9"),
+        ("B4:B9", "D4", "B4:D9", "C4:D9"),
+        ("B4:B9", "K4", "B4:D9", "B4:D9"),
+        ("A1:A3", "A4", "A3:A4", "A4:A6"),
+        ("A1:A3", "A4", "A3:A6", "A4:A6"),
+        ("A1:A3", "A4", "A3:A9", "A6:A9"),
+        ("A1:A3", "A5", "A3:A4", "A3:A4"),
+        ("A1:A3", "A5", "A3:A7", "A4:A7"),
+        ("A1:A5", "A4", "A4:A6", "A6:A8"),
+        ("A1:A5", "A4", "A5:A9", "A8:A9"),
+        ("A6:A8", "A4", "A3:A7", "A3:A5"),
+        ("A6:A8", "A4", "A3:A6", "A3:A4"),
+        ("A6:A8", "A4", "A5:A6", "A4:A5"),
+        ("A7:A9", "A4", "A3:A7", "A3:A4"),
+        ("A8:A12", "A1", "A3:A9", "A1:A7"),
+        ("A8:A12", "A4", "A3:A9", "A3:A5"),
+        ("K4:M5", "B4", "B4:D4", ""),
+        ("K4:M5", "B4", "B4:D9", "B4:D9"),
+        ("K4:M5", "B4", "B5:D9", "B6:D9"),
+        ("K4:L4", "B4", "B4:D9", "B4:D9"),
+        ("K9:M9", "B9", "B4:D9", "B4:D9"),
+        ("K3:O10", "A3", "B4:D9", ""),
+        ("K3:O10", "A3", "B4:D1048576", "B11:D1048576"),
+        ("A4:A6", "A2", "A3:A7", "A5:A7"),
+        ("A5:A7", "A7", "A3:A8", "A3:A6"),
+    ];
+    for (from, to, before, after) in recorded {
+        let area = excel_area(before).unwrap();
+        let carried = Shift::Cut(excel_cut(from, to)).carry(area);
+        assert_eq!(
+            place(carried, area),
+            excel_area(after),
+            "{from} to {to}: {before}"
+        );
+        assert_eq!(
+            carried == Carried::Same,
+            before == after,
+            "{from} to {to}: {before}"
+        );
+    }
+}
+
+/// The same for a cut to another sheet.
+#[test]
+fn a_cut_to_another_sheet_takes_the_ends_of_references_as_in_excel() {
+    let cut = excel_cut("B4:D9", "K30");
+    let taken = excel_area("K30:M35").unwrap();
+    assert_eq!(
+        cut.cut_away(excel_area("B4:D9").unwrap()),
+        CutAway::Taken(taken)
+    );
+
+    let recorded = [
+        ("B4:D9", "K30", "B4:D10", "B10:D10"),
+        ("B4:D4", "K30", "B4:D9", "B5:D9"),
+        ("B9:D9", "K30", "B4:D9", "B4:D8"),
+        ("B9:D9", "K30", "B4:D10", "B4:D10"),
+        ("B6:D6", "K30", "B4:D9", "B4:D9"),
+        ("B4:B9", "K30", "B4:D9", "C4:D9"),
+        ("B4:B9", "K30", "B4:D10", "B4:D10"),
+        ("D3:D10", "K30", "B4:D9", "B4:C9"),
+        ("A3:E5", "K30", "B4:D9", "B6:D9"),
+        ("A3:E5", "K30", "B5:D9", "B6:D9"),
+        ("B4:C4", "K30", "B4:D9", "B4:D9"),
+        ("B4:C4", "K30", "B4:D4", "D4"),
+    ];
+    for (from, to, before, after) in recorded {
+        assert_eq!(
+            excel_cut(from, to).cut_away(excel_area(before).unwrap()),
+            CutAway::Left(excel_area(after).unwrap()),
+            "{from} to {to}: {before}"
+        );
+    }
+}
+
+/// Excel 16 after Insert with Shift cells down at A1:A2: an area that only
+/// column A of it crosses moves on when its end would be pushed off.
+#[test]
+fn shifted_cells_move_the_start_of_an_area_whose_end_they_push_off() {
+    let part = |at: u32| {
+        let inserted = LineShift::Insert(lines(Axis::Row, at, 2));
+        Shift::Part(PartShift::new(inserted, lines(Axis::Column, 0, 1)).unwrap())
+    };
+    let recorded = [
+        (0, "A5:C1048576", "A7:C1048576"),
+        (0, "A5:C1048575", "A7:C1048575"),
+        (0, "A5:C100", "A5:C100"),
+        (0, "B5:D1048576", "B5:D1048576"),
+        (0, "A1:C1048576", "A1:C1048576"),
+        (49, "A5:C1048576", "A5:C1048576"),
+        (49, "A1048570:C1048576", "A1048572:C1048576"),
+    ];
+    for (at, before, after) in recorded {
+        let area = excel_area(before).unwrap();
+        assert_eq!(
+            place(part(at).carry(area), area),
+            excel_area(after),
+            "{at} {before}"
+        );
+        let removal = part(at).reversed();
+        assert_eq!(removal.carry(area), Carried::Same, "{at} {before}");
     }
 }
