@@ -2,10 +2,6 @@
 //!
 //! So far this is the container: a ZIP archive of parts, the relationships between the parts, and
 //! the XML inside them. What the parts say about sheets and cells is not read yet.
-//!
-//! - [`PackageReader`] opens a file and streams its parts, as bytes or as XML.
-//! - [`PackageWriter`] writes parts one after another and adds what the format needs around them.
-//! - [`Limits`] bounds what a hostile file can cost; [`Error`] says what stopped a read or write.
 
 mod convert;
 mod error;
@@ -30,6 +26,7 @@ pub use input::Input;
 pub use limits::Limits;
 pub use package::relationships::Relationship;
 pub use package::relationships::Target;
+pub use package::NewPart;
 pub use package::PackageReader;
 pub use package::PackageWriter;
 pub use xml::reader::Token;

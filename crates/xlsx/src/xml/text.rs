@@ -2,9 +2,6 @@ use std::borrow::Cow;
 
 use crate::error::XmlFault;
 
-/// From `&` to `;`. Long enough for a character number padded with zeros.
-const REFERENCE_BYTES_MAX: usize = 32;
-
 /// Text as the file has it, with its references already checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RawText<'a> {
@@ -57,19 +54,23 @@ impl TextKind {
     fn decode(self, text: &str) -> String {
         let mut decoded = String::with_capacity(text.len());
         let mut rest = text;
+
         while let Some(index) = rest.bytes().position(|byte| self.changes(byte)) {
             let (plain, special) = rest.split_at(index);
             decoded.push_str(plain);
+
             if let Ok(reference) = Reference::split(special) {
                 decoded.push(reference.character);
                 rest = reference.after;
                 continue;
             }
+
             decoded.push(if self == Self::Attribute { ' ' } else { '\n' });
             rest = special
                 .strip_prefix("\r\n")
                 .unwrap_or_else(|| &special[1..]);
         }
+
         decoded.push_str(rest);
         decoded
     }
@@ -82,6 +83,7 @@ pub(super) fn check_references(raw: &[u8]) -> Result<(), XmlFault> {
     while let Some(index) = rest.find('&') {
         rest = Reference::split(&rest[index..])?.after;
     }
+
     Ok(())
 }
 
@@ -91,12 +93,10 @@ struct Reference<'a> {
 }
 
 impl<'a> Reference<'a> {
-    /// The reference at the start of `text`.
     fn split(text: &'a str) -> Result<Self, XmlFault> {
         let reference = text.strip_prefix('&').ok_or(XmlFault::Reference)?;
         let (name, after) = reference.split_once(';').ok_or(XmlFault::Reference)?;
         let character = match name {
-            _ if name.len() > REFERENCE_BYTES_MAX - 2 => None,
             "amp" => Some('&'),
             "lt" => Some('<'),
             "gt" => Some('>'),
@@ -104,6 +104,7 @@ impl<'a> Reference<'a> {
             "apos" => Some('\''),
             _ => name.strip_prefix('#').and_then(numbered_character),
         };
+
         Ok(Self {
             character: character.ok_or(XmlFault::Reference)?,
             after,
@@ -117,9 +118,11 @@ fn numbered_character(number: &str) -> Option<char> {
         Some(digits) => (digits, 16),
         None => (number, 10),
     };
+
     if digits.starts_with('+') {
         return None;
     }
+
     let character = char::from_u32(u32::from_str_radix(digits, radix).ok()?)?;
     is_allowed(character).then_some(character)
 }

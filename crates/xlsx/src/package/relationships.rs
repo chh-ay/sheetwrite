@@ -8,7 +8,6 @@ use crate::xml::XML_DECLARATION;
 
 const NAMESPACE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
-/// A reference from one part, or from the package, to something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relationship {
     /// How the XML of the source part refers to it.
@@ -18,10 +17,8 @@ pub struct Relationship {
     pub target: Target,
 }
 
-/// What a relationship leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// Another part, by its name.
     Part(String),
     /// A place in the same workbook, such as `#Sheet2!A1`: a link on a shape.
     Location(String),
@@ -44,6 +41,7 @@ pub(super) fn parse_relationships(
     let Token::Start(root) = xml.next_token()? else {
         return Err(xml.locate(XmlFault::Syntax));
     };
+
     let is_root = root.local_name() == b"Relationships"
         && root
             .declared_namespace()
@@ -51,7 +49,9 @@ pub(super) fn parse_relationships(
     if !is_root {
         return Err(xml.locate(PackageFault::Root));
     }
+
     let mut relationships = Vec::new();
+
     loop {
         match xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"Relationship" => {
@@ -70,10 +70,12 @@ fn parse_relationship(tag: StartTag<'_>, source: &str) -> Result<Relationship, P
             .map(|value| value.decode().into_owned())
             .ok_or(PackageFault::Relationship)
     };
+
     let written = required(b"Target")?;
     let external = tag
         .attribute(b"TargetMode")
         .is_some_and(|mode| mode.decode() == "External");
+
     let target = if external {
         Target::External(written)
     } else if written.starts_with('#') {
@@ -82,6 +84,7 @@ fn parse_relationship(tag: StartTag<'_>, source: &str) -> Result<Relationship, P
         let part = resolve_part_name(source, &written);
         Target::Part(part.map_err(|_error| PackageFault::Relationship)?)
     };
+
     Ok(Relationship {
         id: required(b"Id")?,
         kind: required(b"Type")?,
@@ -101,21 +104,24 @@ impl NewRelationships {
             kind: kind.to_owned(),
             target,
         });
+
         id
     }
 
-    /// The relationships part, unless there is nothing to write.
     pub(super) fn xml(&self) -> Option<String> {
         if self.0.is_empty() {
             return None;
         }
+
         let mut xml = format!("{XML_DECLARATION}<Relationships xmlns=\"{NAMESPACE}\">");
+
         for relationship in &self.0 {
             xml.push_str("<Relationship Id=\"");
             push_escaped(&mut xml, &relationship.id);
             xml.push_str("\" Type=\"");
             push_escaped(&mut xml, &relationship.kind);
             xml.push_str("\" Target=\"");
+
             match &relationship.target {
                 Target::Part(name) => {
                     xml.push('/');
@@ -127,8 +133,10 @@ impl NewRelationships {
                     xml.push_str("\" TargetMode=\"External");
                 }
             }
+
             xml.push_str("\"/>");
         }
+
         xml.push_str("</Relationships>");
         Some(xml)
     }

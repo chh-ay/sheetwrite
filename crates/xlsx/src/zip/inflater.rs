@@ -16,10 +16,8 @@ const COMPRESSED_BYTES: usize = 64 * 1024;
 const HISTORY_BYTES: usize = 32 * 1024;
 const INFLATED_BYTES: usize = 64 * 1024;
 
-/// Inflates one entry after another through the same buffers.
 pub(super) struct Inflater {
     decompressor: Box<DecompressorOxide>,
-    /// Bytes of the entry still in the file.
     compressed_left: u64,
     compressed: Vec<u8>,
     staged: Range<usize>,
@@ -58,8 +56,10 @@ impl Inflater {
             if self.staged.is_empty() {
                 self.stage(file)?;
             }
+
             self.inflate()?;
         }
+
         let count = self.pending.len().min(target.len());
         let given = self.pending.start..self.pending.start + count;
         target[..count].copy_from_slice(&self.inflated[given]);
@@ -82,11 +82,13 @@ impl Inflater {
             self.inflated.copy_within(history, 0);
             self.pending = HISTORY_BYTES..HISTORY_BYTES;
         }
+
         let more_input = if self.compressed_left > 0 {
             TINFL_FLAG_HAS_MORE_INPUT
         } else {
             0
         };
+
         let (status, consumed, written) = decompress(
             &mut self.decompressor,
             &self.compressed[self.staged.clone()],
@@ -94,9 +96,11 @@ impl Inflater {
             self.pending.end,
             TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF | more_input,
         );
+
         self.staged.start += consumed;
         self.pending.end += written;
         self.finished = status == TINFLStatus::Done;
+
         let goes_on = matches!(
             status,
             TINFLStatus::NeedsMoreInput | TINFLStatus::HasMoreOutput

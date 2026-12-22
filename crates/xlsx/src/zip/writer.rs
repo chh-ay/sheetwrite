@@ -30,7 +30,6 @@ pub(crate) struct ArchiveWriter<W> {
     tables: ChecksumTables,
 }
 
-/// An entry the directory will list.
 struct Written {
     name: String,
     encoded_name: String,
@@ -71,6 +70,7 @@ impl<W: Write> ArchiveWriter<W> {
         if self.written.iter().any(repeated) {
             return Err(ZipFault::Name.into());
         }
+
         let encoded_name = encode_part_name(name);
         let mut header = LOCAL_SIGNATURE.to_le_bytes().to_vec();
         push_shared_fields(&mut header, 0, 0, 0);
@@ -82,6 +82,7 @@ impl<W: Write> ArchiveWriter<W> {
         self.emit(&header)?;
         self.compressor.reset();
         let data_offset = self.offset;
+
         Ok(EntryWriter {
             archive: self,
             name: name.to_owned(),
@@ -93,10 +94,10 @@ impl<W: Write> ArchiveWriter<W> {
         })
     }
 
-    /// Writes the directory and gives the output back.
     pub(crate) fn finish(mut self) -> Result<W> {
         let directory_offset = zip_size(self.offset)?;
         let mut directory = Vec::new();
+
         for entry in &self.written {
             directory.extend_from_slice(&DIRECTORY_SIGNATURE.to_le_bytes());
             directory.extend_from_slice(&VERSION.to_le_bytes());
@@ -112,6 +113,7 @@ impl<W: Write> ArchiveWriter<W> {
             directory.extend_from_slice(&entry.local_offset.to_le_bytes());
             directory.extend_from_slice(entry.encoded_name.as_bytes());
         }
+
         let directory_bytes = zip_size(u64_from_usize(directory.len()))?;
         // `u16::MAX` would announce a ZIP64 record.
         let entry_count = u16::try_from(self.written.len())
@@ -138,7 +140,6 @@ impl<W: Write> ArchiveWriter<W> {
         Ok(())
     }
 
-    /// Compresses `bytes` into the output; `Finish` also ends the deflated data.
     fn deflate(&mut self, mut bytes: &[u8], flush: TDEFLFlush) -> Result<()> {
         loop {
             let (status, consumed, count) =
@@ -146,6 +147,7 @@ impl<W: Write> ArchiveWriter<W> {
             self.output.write_all(&self.compressed[..count])?;
             self.offset += u64_from_usize(count);
             bytes = &bytes[consumed..];
+
             match status {
                 TDEFLStatus::Done => return Ok(()),
                 TDEFLStatus::Okay if bytes.is_empty() && flush == TDEFLFlush::None => {
@@ -177,12 +179,14 @@ impl<W: Write> EntryWriter<W> {
             inflated_bytes: zip_size(self.inflated_bytes)?,
             local_offset: self.local_offset,
         };
+
         let descriptor = [
             DESCRIPTOR_SIGNATURE,
             entry.checksum,
             entry.compressed_bytes,
             entry.inflated_bytes,
         ];
+
         self.archive
             .emit(descriptor.map(u32::to_le_bytes).as_flattened())?;
         self.archive.written.push(entry);
@@ -190,7 +194,6 @@ impl<W: Write> EntryWriter<W> {
     }
 }
 
-/// The fields a local header and a directory record share.
 fn push_shared_fields(
     record: &mut Vec<u8>,
     checksum: u32,
@@ -200,6 +203,7 @@ fn push_shared_fields(
     for field in [VERSION, FLAG_DESCRIPTOR | FLAG_UTF8, METHOD_DEFLATED] {
         record.extend_from_slice(&field.to_le_bytes());
     }
+
     for field in [MODIFIED, checksum, compressed_bytes, inflated_bytes] {
         record.extend_from_slice(&field.to_le_bytes());
     }

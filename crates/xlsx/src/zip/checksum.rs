@@ -1,5 +1,3 @@
-//! CRC-32, sixteen bytes per step.
-
 const POLYNOMIAL: u32 = 0xedb8_8320;
 const STEP_BYTES: usize = 16;
 
@@ -7,7 +5,6 @@ const STEP_BYTES: usize = 16;
 // Built at run time: as constants the tables would add 16 KiB to the WebAssembly module.
 pub(super) struct ChecksumTables(Box<[[u32; 256]; STEP_BYTES]>);
 
-/// The checksum of the bytes seen so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Checksum {
     register: u32,
@@ -27,12 +24,14 @@ impl ChecksumTables {
         for (byte, entry) in (0_u32..).zip(&mut tables[0]) {
             *entry = (0..8).fold(byte, |register, _bit| shift_out_bit(register));
         }
+
         for zeros in 1..STEP_BYTES {
             for byte in 0..256 {
                 let shorter = tables[zeros - 1][byte];
                 tables[zeros][byte] = (shorter >> 8) ^ tables[0][low_byte(shorter)];
             }
         }
+
         Self(tables)
     }
 
@@ -41,6 +40,7 @@ impl ChecksumTables {
         let tables = &*self.0;
         let mut register = before.register;
         let (steps, rest) = bytes.as_chunks::<STEP_BYTES>();
+
         for step in steps {
             let mixed = register ^ u32::from_le_bytes([step[0], step[1], step[2], step[3]]);
             let [first, second, third, fourth] = mixed.to_le_bytes();
@@ -52,9 +52,11 @@ impl ChecksumTables {
                 register ^= table[usize::from(*byte)];
             }
         }
+
         for byte in rest {
             register = tables[0][low_byte(register) ^ usize::from(*byte)] ^ (register >> 8);
         }
+
         Checksum { register }
     }
 }
