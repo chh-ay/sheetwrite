@@ -57,6 +57,7 @@ import {
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { tablesBeforeMoveBack } from "./store/line-items.js";
 import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
@@ -583,6 +584,7 @@ export class DocumentController {
 
       case "moveRows":
         return [
+          ...tablesBeforeMoveBack(this.sheet_by_id(patch.sheet)?.tables ?? [], patch),
           {
             op: "moveRows",
             sheet: patch.sheet,
@@ -1123,8 +1125,11 @@ export class DocumentController {
     const lost = storeEngine(this.options.store)?.moveLosses(patch);
     if (!lost) return [];
 
+    // The store gives the names back after a move of whole lines (`LineRecord`).
+    const names = patch.op === "moveCells" ? lost.names : [];
+
     return [
-      ...lost.names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
+      ...names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
       ...lost.cells.flatMap((addr) => cells.cells(addr.sheet, [addr])),
     ];
   }

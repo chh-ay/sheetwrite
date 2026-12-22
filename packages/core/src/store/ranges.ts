@@ -494,7 +494,7 @@ export function rebaseSheetAutoFilter(
 }
 
 /** `item` with its range rebased along `axis` when it lies on `sheet`; null when the remap removes it. */
-export function rebaseRangeAxis<T extends { range: Range }>(
+function rebase_range_axis<T extends { range: Range }>(
   item: T,
   sheet: SheetId,
   axis: SheetAxis,
@@ -506,7 +506,7 @@ export function rebaseRangeAxis<T extends { range: Range }>(
   return range ? { ...item, range } : null;
 }
 
-/** Every item rebased with `rebaseRangeAxis`, dropping the removed ones. */
+/** Every item rebased with `rebase_range_axis`, dropping the removed ones. */
 export function rebaseRangeItems<T extends { range: Range }>(
   items: readonly T[],
   sheet: SheetId,
@@ -515,7 +515,7 @@ export function rebaseRangeItems<T extends { range: Range }>(
 ): T[] {
   const rebased: T[] = [];
   for (const item of items) {
-    const next = rebaseRangeAxis(item, sheet, axis, remap);
+    const next = rebase_range_axis(item, sheet, axis, remap);
     if (next) rebased.push(next);
   }
   return rebased;

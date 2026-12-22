@@ -261,6 +261,80 @@ describe("undo of deleted rows and columns restores what they took", () => {
   });
 });
 
+describe("undo of moved rows and columns restores every item they touch", () => {
+  const more_items: readonly DocumentOp[] = [
+    { op: "setNote", addr: at("c", 3, 1), text: "in the table" },
+    {
+      op: "setSheetMeta",
+      sheet: "a",
+      patch: { rowGroups: [{ start: 4, end: 7, collapsed: false }] },
+    },
+    {
+      op: "setSheetMeta",
+      sheet: "b",
+      patch: {
+        autoFilter: { range: area("b", 1, 0, 9, 3) },
+        filters: [[1, { kind: "contains", text: "x" }]],
+      },
+    },
+    {
+      op: "addTable",
+      table: {
+        id: "stock",
+        name: "Stock",
+        range: area("c", 3, 2, 7, 3),
+        headerRow: true,
+        totalsRow: false,
+        columns: [
+          { id: "place", name: "Place" },
+          { id: "left", name: "Left" },
+        ],
+      },
+    },
+    { op: "set", addr: at("c", 3, 1), value: { kind: "literal", value: 5 } },
+    { op: "set", addr: at("c", 5, 3), value: { kind: "literal", value: 7 } },
+    formula(at("b", 0, 5), "=SUM(One!A2:A9)+SUM(Sales[Qty])*10+SUM(Stock[Left])"),
+  ];
+
+  test.each(
+    ["a", "b", "c"].flatMap((sheet) => [
+      { sheet, op: "moveRows" as const, lines: ROWS },
+      { sheet, op: "moveColumns" as const, lines: COLUMNS },
+    ]),
+  )("$op on sheet $sheet", ({ sheet, op, lines }) => {
+    const { store, controller, edit } = open_document();
+    expect(edit(...AROUND_THE_CELLS, ...more_items)).toBe("applied");
+    const before = state(store);
+    const wrong: string[] = [];
+
+    for (let count = 1; count <= 3; count++) {
+      for (let from = 0; from + count <= lines; from++) {
+        for (let to = 0; to + count <= lines; to++) {
+          // A table refuses a move that would split it.
+          if (from === to || edit({ op, sheet, from, count, to }) !== "applied") continue;
+          const after = state(store);
+          const move = `${count} from ${from} to ${to}`;
+
+          controller.undo();
+          const undone = state(store);
+          const differs = undone.filter((line) => !before.includes(line));
+          if (differs.length > 0 || undone.length !== before.length) {
+            wrong.push(`undo of ${move}: ${differs[0]?.slice(0, 200)}`);
+          }
+
+          controller.redo();
+          if (state(store).join() !== after.join()) wrong.push(`redo of ${move}`);
+          controller.undo();
+        }
+      }
+    }
+
+    expect(wrong).toEqual([]);
+    controller.destroy();
+    store.dispose();
+  });
+});
+
 test("a deletion that is too large to undo is given up with the steps before it, and says so", () => {
   const { store, controller, edit, text, refusals } = open_document(3);
   const readers = Array.from({ length: ROWS * COLUMNS }, (_, index) => ({
