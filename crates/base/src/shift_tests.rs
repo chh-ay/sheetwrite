@@ -136,6 +136,54 @@ fn pieces_cover_exactly_the_cells_that_are_left() {
 }
 
 #[test]
+fn a_split_says_where_each_cell_that_is_left_came_from() {
+    for_each_edit_and_area(|shift, area| {
+        let Shift::Lines(edit) = shift else {
+            return;
+        };
+
+        let parts = edit.split(area);
+        let mut landed = Vec::new();
+        for &(before, after) in &parts {
+            let pairs: Vec<_> = cells(before).zip(cells(after)).collect();
+            assert_eq!(pairs.len(), cells(before).count(), "{edit:?} {area:?}");
+            assert_eq!(pairs.len(), cells(after).count(), "{edit:?} {area:?}");
+            for (from, to) in pairs {
+                assert_eq!(cell_after(shift, from), Some(to), "{edit:?} {area:?}");
+                landed.push(to);
+            }
+        }
+
+        let mut expected: Vec<_> = cells(area).filter_map(|at| cell_after(shift, at)).collect();
+        expected.sort_unstable();
+        landed.sort_unstable();
+        assert_eq!(landed, expected, "{edit:?} {area:?}");
+    });
+}
+
+#[test]
+fn a_split_leaves_out_what_is_pushed_off_the_sheet() {
+    let end = Axis::Column.length();
+    let area = Area::new(cell(0, end - 4), cell(0, end - 1));
+    let insert = |first, count| LineShift::Insert(lines(Axis::Column, first, count));
+
+    assert_eq!(
+        insert(end - 3, 2).split(area),
+        [
+            (
+                Area::new(cell(0, end - 4), cell(0, end - 4)),
+                Area::new(cell(0, end - 4), cell(0, end - 4)),
+            ),
+            (
+                Area::new(cell(0, end - 3), cell(0, end - 3)),
+                Area::new(cell(0, end - 1), cell(0, end - 1)),
+            ),
+        ]
+    );
+    assert_eq!(insert(0, 5).split(area), []);
+}
+
+#[test]
 fn a_cut_takes_its_part_of_an_area_along() {
     let area = |first, last| Area::new(first, last);
     let cut = Shift::Cut(Cut::new(area(cell(2, 2), cell(3, 3)), cell(8, 5)).unwrap());

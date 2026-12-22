@@ -353,6 +353,7 @@ version = "0.8.1"
 name = "sheetwrite-document"
 version = "0.8.1"
 dependencies = [
+ "rustc-hash",
  "sheetwrite-base",
 ]
 
@@ -392,6 +393,7 @@ dependencies = [
  "js-sys",
  "sheetwrite-base",
  "sheetwrite-delimited",
+ "sheetwrite-document",
  "sheetwrite-engine",
  "wasm-bindgen",
 ]

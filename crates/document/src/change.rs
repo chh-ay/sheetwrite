@@ -41,6 +41,11 @@ impl ScatteredCells {
     pub const fn block(&self) -> &CellBlock {
         &self.block
     }
+
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<CellPos>, CellBlock) {
+        (self.places, *self.block)
+    }
 }
 
 /// One step on the document, applied here and sent to peers.

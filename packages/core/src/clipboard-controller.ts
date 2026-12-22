@@ -18,6 +18,7 @@ import {
   rowsToTsv,
 } from "./clipboard-text.js";
 import type { ClipboardCell, ClipboardSnapshot } from "./clipboard.js";
+import type { StepNumber } from "./history.js";
 import {
   cloneCellHyperlink,
   createHyperlinkId,
@@ -122,11 +123,8 @@ export interface ClipboardControllerDeps {
   undo: () => void;
   /** Redo the last undone change, as Ctrl+Y does. */
   redo?: () => void;
-  /**
-   * The newest entry of the undo history, compared by identity: the edit the
-   * next {@link undo} reverts. `null` when there is none.
-   */
-  lastUndo: () => object | null;
+  /** The step that the next {@link undo} reverts, or `null` when there is none. */
+  lastUndo: () => StepNumber | null;
   /** Called when a cut starts waiting for a paste (its cells, in data rows) and when it ends. */
   onCutChange: (range: Range | null) => void;
   loadPasteSpecial: () => Promise<PasteSpecialModule>;
@@ -859,7 +857,7 @@ export class ClipboardController {
     readonly sheet: SheetId;
     readonly paste: () => PasteCommit;
     /** The paste's undo entry, so only that paste is ever undone. */
-    readonly undoEntry: object | null;
+    readonly undoEntry: StepNumber | null;
   } | null = null;
 
   /**
