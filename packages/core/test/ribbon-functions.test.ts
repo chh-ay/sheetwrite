@@ -120,6 +120,61 @@ it("Formulas › Insert Function finds a function by what it does and fills its 
   expect(host.querySelector(".sheetwrite-panel-host")?.hasAttribute("hidden")).toBe(true);
 });
 
+/** Opens Function Arguments on `formula`, stored in A1. */
+async function open_arguments(formula: string) {
+  const { grid, host } = await setup({ ribbon: true }, []);
+  const cell = { sheet: "s1", row: 0, col: 0 };
+  grid.applyTransaction({
+    patches: [{ op: "set", addr: cell, value: { kind: "formula", src: formula } }],
+  });
+  grid.setSelection({ kind: "cell", addr: cell });
+  await settled();
+  grid.actions.insertFunction();
+
+  const panel = await elementAdded(host, ".sheetwrite-panel", HTMLElement);
+  const field = (index: number): HTMLInputElement => {
+    const input = panel.querySelectorAll<HTMLInputElement>("input")[index];
+    if (input === undefined) throw new Error(`no field ${index}`);
+    return input;
+  };
+  const store = (): string | null => {
+    [...panel.querySelectorAll("button")].find((button) => button.textContent === "OK")?.click();
+    if (host.querySelector("textarea.sheetwrite-editor") !== null) throw new Error("OK refused it");
+    return grid.store.getFormula(cell);
+  };
+  return { field, store };
+}
+
+// `=VLOOKUP(3,A1:B4,2,)` asks for an exact match, `=VLOOKUP(3,A1:B4,2)` for the next smaller one.
+it.each(["=VLOOKUP(3,A1:B4,2,)", "=IF(1=2,5,)", "=IF(1=1,,)", "=ROUND(2.567,)", "=SUM(1,,2)"])(
+  "Function Arguments keeps the empty arguments of %s",
+  async (formula) => {
+    const { field, store } = await open_arguments(formula);
+    for (const index of [1, 0]) field(index).focus();
+
+    expect(store()).toBe(formula);
+  },
+);
+
+it("Function Arguments keeps an empty last argument while other fields change", async () => {
+  const edited = await open_arguments("=VLOOKUP(3,A1:B4,2,)");
+  type(edited.field(0), "4");
+  expect(edited.store()).toBe("=VLOOKUP(4,A1:B4,2,)");
+
+  const cleared = await open_arguments("=VLOOKUP(3,A1:B4,2,)");
+  type(cleared.field(3), "TRUE");
+  type(cleared.field(3), "");
+  expect(cleared.store()).toBe("=VLOOKUP(3,A1:B4,2,)");
+});
+
+it("Function Arguments takes back only the commas it added", async () => {
+  const { field, store } = await open_arguments("=XLOOKUP(1,A1:A2,)");
+  type(field(5), "-1");
+  type(field(5), "");
+
+  expect(store()).toBe("=XLOOKUP(1,A1:A2,)");
+});
+
 it("Insert Function does nothing in a cell the user moved to while its code loaded", async () => {
   const { grid, host } = await setup({ ribbon: true }, []);
   const started = { sheet: "s1", row: 0, col: 0 };

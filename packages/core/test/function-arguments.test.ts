@@ -61,7 +61,8 @@ describe("one call of a formula", () => {
     expect(callText(withArgument(call, 3, "FALSE"))).toBe("=VLOOKUP(A1,,,FALSE)");
     const opened = withArgument(call, 1, "");
     expect(callText(opened)).toBe("=VLOOKUP(A1,)");
-    expect(callText(withoutEmptyEnd(opened))).toBe("=VLOOKUP(A1)");
+    expect(callText(withoutEmptyEnd(opened, 1))).toBe("=VLOOKUP(A1)");
+    expect(callText(withoutEmptyEnd(opened, 2))).toBe("=VLOOKUP(A1,)");
   });
 
   it("points at an argument without the spaces around it, so a picked cell replaces only its text", () => {

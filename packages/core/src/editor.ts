@@ -585,9 +585,10 @@ export class EditController {
     this.textarea?.focus();
   }
 
-  /** The text, and the caret where the next typed character goes. */
-  get draft(): { readonly text: string; readonly caret: number } {
-    return { text: this.value, caret: this.textarea?.selectionEnd ?? 0 };
+  /** The text, the caret where the next typed character goes, and whether a pick changed it last. */
+  get draft(): { readonly text: string; readonly caret: number; readonly isPointing: boolean } {
+    const caret = this.textarea?.selectionEnd ?? 0;
+    return { text: this.value, caret, isPointing: this.isPointing };
   }
 
   /**

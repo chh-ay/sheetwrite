@@ -124,6 +124,8 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
 
     const text = closeCalls(options.text, analyzeFormula(options.text, 0, []).tokens);
     let call = readCall(text, analyzeFormula(text, 0, []).tokens, options.from);
+    /** How many arguments the user's own text has; the commas of later ones are the panel's. */
+    let own_count = call?.args.length ?? 0;
     let rows: Row[] = [];
     let active = 0;
     let is_over = false;
@@ -153,7 +155,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
         else row.result.dataset.tone = tone;
       }
 
-      const line = previewLine(engine.previewFormula(cell, callText(withoutEmptyEnd(call))));
+      const line = previewLine(engine.previewFormula(cell, callText(call)));
       const is_result = line === "" || line.startsWith("=");
       result.textContent = is_result ? `Formula result ${line || "="}` : line;
 
@@ -170,11 +172,12 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     };
 
     /**
-     * Show `next` in the cell and the bar, without empty arguments at its end,
-     * and argument `index` selected for the next press on a cell.
+     * Show `next` in the cell and the bar, without the empty arguments the
+     * panel added at its end, and argument `index` selected for the next
+     * press on a cell.
      */
     const write = (next: EditedCall, index: number): void => {
-      call = withoutEmptyEnd(next);
+      call = withoutEmptyEnd(next, own_count);
       const { from, to, commas } = argumentSpan(call, index);
       draft.setText(callText(call), from, to, commas);
       show();
@@ -218,7 +221,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const show = (): void => {
       if (call === null) return;
 
-      const wanted = argumentFields(fn, withoutEmptyEnd(call).args.length);
+      const wanted = argumentFields(fn, call.args.length);
       const count = Math.max(wanted.length, active + 1);
       for (const row of rows.slice(count)) row.element.remove();
       rows = rows.slice(0, count);
@@ -308,6 +311,10 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
           close();
           return;
         }
+        // A picked cell brings the panel's commas; arguments the user types or deletes are the user's.
+        const count = read.args.length;
+        const is_added = count > (call?.args.length ?? 0) && draft.read()?.isPointing !== true;
+        own_count = is_added ? count : Math.min(own_count, count);
         call = read;
         show();
       },
