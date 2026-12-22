@@ -1047,7 +1047,6 @@ export class InteractionSessions {
       formula ??
       cell.error ??
       cellEditText(current, column.type, number_format, column.numberLocale);
-    const origin = this.deps.viewOrigin();
 
     const validation_rule = sheet.validationRules?.find(
       (rule) =>
@@ -1105,6 +1104,10 @@ export class InteractionSessions {
     // edit-begin is a before-open notification. Reentrant callbacks can
     // replace or invalidate this request, but cannot reopen its stale target.
     if (generation !== this.generation || this.deps.readOnly()) return;
+
+    // The editor opens where the cell is, so the cell comes into view first.
+    this.deps.scrollToCell({ sheet: data_addr.sheet, row: edit_cell.row, col: edit_cell.col });
+    const origin = this.deps.viewOrigin();
 
     if (custom) {
       // A custom editor owns its own input; another surface cannot type its draft.
