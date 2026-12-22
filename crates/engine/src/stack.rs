@@ -75,6 +75,15 @@ pub(crate) fn low(base: usize) -> bool {
     }
 }
 
+/// Whether the caller runs in a family whose stack has too little left for one
+/// more level; `false` in the primary module's code.
+#[inline(always)]
+pub(crate) fn family_low() -> bool {
+    let here = address();
+    let (lowest, highest) = FAMILY_SPAN.with(Cell::get);
+    (lowest..highest).contains(&here) && family_left(here).is_some_and(|left| left < FAMILY_RESERVE)
+}
+
 /// The bytes left below `here` on the family stack that holds it.
 #[inline(always)]
 fn family_left(here: usize) -> Option<usize> {

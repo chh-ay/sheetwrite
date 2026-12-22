@@ -6,7 +6,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
-use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::not_loaded;
@@ -210,72 +210,56 @@ pub(in crate::eval) fn streamed_paired_squares(
     if depth > FORMULA_RECURSION_LIMIT {
         return Some(Value::Error(FormulaError::Num));
     }
-    let (left_rows, left_cols) = match RangeReader::numbers(store, left_range, depth) {
-        Ok(reader) => reader.shape(),
-        Err(error) => return Some(Value::Error(error)),
-    };
-    let right_shape = RangeReader::numbers(store, right_range, depth).map(|reader| reader.shape());
-    let left_length = left_rows * left_cols;
-    let right_length = right_shape
-        .as_ref()
-        .map_or(0, |&(rows, columns)| rows * columns);
-    if left_length.saturating_add(right_length) > crate::types::RANGE_CELL_LIMIT as usize {
+    let shape = |range| RangeReader::numbers(store, range, depth).map(|reader| reader.shape());
+    let ((left_rows, left_cols), (right_rows, right_cols)) =
+        match (shape(left_range), shape(right_range)) {
+            (Ok(left_shape), Ok(right_shape)) => (left_shape, right_shape),
+            (Err(error), _) | (_, Err(error)) => return Some(Value::Error(error)),
+        };
+    let length = left_rows * left_cols;
+    if length != right_rows * right_cols {
+        return Some(Value::Error(FormulaError::Na));
+    }
+    if length.saturating_mul(2) > crate::types::RANGE_CELL_LIMIT as usize {
         return None;
     }
     let result = (|| {
         let mut context = RangeContext { store, pass, depth };
         let mut left_cursor = NumberCursor::new(store, left_range, left_cols);
-        let mut right_cursor = right_shape
-            .as_ref()
-            .ok()
-            .map(|&(_, columns)| NumberCursor::new(store, right_range, columns));
-        let mut right_error = right_shape.as_ref().err().copied();
+        let mut right_cursor = NumberCursor::new(store, right_range, right_cols);
+        let mut right_error = None;
         let mut sum = 0.0;
-        for index in 0..left_length {
+        let mut has_pair = false;
+        for _ in 0..length {
             let left_number = left_cursor.number(&mut context)?;
             // Finish the left argument even if a right cell has already failed.
-            let right_read = right_cursor
-                .as_mut()
-                .filter(|_| right_error.is_none() && index < right_length)
-                .map(|cursor| cursor.number(&mut context));
-            let right_number = match right_read {
-                Some(Ok(number)) => number,
-                Some(Err(error)) => {
+            if right_error.is_some() {
+                continue;
+            }
+            let right_number = match right_cursor.number(&mut context) {
+                Ok(number) => number,
+                Err(error) => {
                     right_error = Some(error);
-                    None
+                    continue;
                 }
-                None => None,
             };
             if let (Some(left_value), Some(right_value)) = (left_number, right_number) {
                 sum += paired_term(function, left_value, right_value);
+                has_pair = true;
             }
         }
-        if let Some(error) = right_error {
-            return Err(error);
-        }
-        // Shape errors follow cell errors, including any unpaired right cells.
-        if let Some(cursor) = right_cursor.as_mut() {
-            for _ in left_length..right_length {
-                cursor.number(&mut context)?;
-            }
-        }
-        if left_length != right_length {
-            return Err(FormulaError::Na);
-        }
-        Ok(sum)
+        right_error.map_or_else(|| paired_result(sum, has_pair), Err)
     })();
     Some(result.map_or_else(Value::Error, Value::number))
 }
 
 fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
-        Function::FACT | Function::FACTDOUBLE => {
+        Function::FACT => {
             require_arity(values, 1, 1)?;
-            factorial(
-                number_arg(values, 0, None)?,
-                function == Function::FACTDOUBLE,
-            )
+            factorial(number_arg(values, 0, None)?, false)
         }
+        Function::FACTDOUBLE => double_factorial(values),
         Function::SQRTPI => sqrt_pi(values),
         Function::CEILING_MATH | Function::FLOOR_MATH => {
             round_math(values, function == Function::CEILING_MATH)
@@ -371,15 +355,32 @@ fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
 }
 
 /// SUMX2MY2, SUMX2PY2 or `SUMXMY2(array_x, array_y)` over the pairs where
-/// both are numbers; `#N/A` for arrays of different sizes.
+/// both are numbers; `#DIV/0!` without such a pair. An argument that is one
+/// error gives it and one empty cell is `#VALUE!`; then arrays of different
+/// sizes are `#N/A`, before an error among their values.
 fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let left = values.arg(0).ok_or(FormulaError::Value)?;
     let right = values.arg(1).ok_or(FormulaError::Value)?;
+    for argument in [left, right] {
+        if let [only] = argument {
+            aggregate_number(&only.value, true)?;
+        }
+    }
+    let is_empty_cell =
+        |argument: &[FuncValue]| matches!(argument, [only] if matches!(only.value, Value::Blank));
+    if is_empty_cell(left) || is_empty_cell(right) {
+        return Err(FormulaError::Value);
+    }
     if left.len() != right.len() {
         return Err(FormulaError::Na);
     }
+    // An error on the left wins over one on the right.
+    for entry in left {
+        aggregate_number(&entry.value, true)?;
+    }
     let mut sum = 0.0;
+    let mut has_pair = false;
     for (left, right) in left.iter().zip(right) {
         // Pairs with text, logical values, or empty cells are skipped.
         let (Some(left_value), Some(right_value)) = (
@@ -389,8 +390,17 @@ fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64
             continue;
         };
         sum += paired_term(function, left_value, right_value);
+        has_pair = true;
     }
-    Ok(sum)
+    paired_result(sum, has_pair)
+}
+
+const fn paired_result(sum: f64, has_pair: bool) -> FormulaResult<f64> {
+    if has_pair {
+        Ok(sum)
+    } else {
+        Err(FormulaError::DivZero)
+    }
 }
 
 /// SERIESSUM(x, n, m, coefficients): Σ coefficient × x^(n + index × m).
@@ -443,6 +453,16 @@ fn paired_term(function: Function, left: f64, right: f64) -> f64 {
     } else {
         (left - right) * (left - right)
     }
+}
+
+/// FACTDOUBLE(number): TRUE and FALSE are `#VALUE!`, and -1 gives 1.
+fn double_factorial(values: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(values, 1, 1)?;
+    if matches!(values.arg_value(0), Some(Value::Bool(_))) {
+        return Err(FormulaError::Value);
+    }
+    let number = number_arg(values, 0, None)?.floor();
+    factorial(if number == -1.0 { 0.0 } else { number }, true)
 }
 
 fn factorial(number: f64, double: bool) -> FormulaResult<f64> {

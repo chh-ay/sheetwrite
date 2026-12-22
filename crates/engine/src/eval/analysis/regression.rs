@@ -3,7 +3,7 @@
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
-use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{Extent, SizeBound};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
@@ -394,7 +394,9 @@ fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {
 
 /// Each bin counts the values above the next smaller bin and at most the bin.
 /// Results keep the order of `bins_array`; for equal bins, the first bin gets
-/// the count. The last row counts the values above the largest bin.
+/// the count. The last row counts the values above the largest bin. A bin
+/// that is no number, also an error in a cell or among several bins, is left
+/// out; without any bin the first row is 0 and the last counts every value.
 fn frequency(
     evaluation: &mut Evaluation<'_, '_>,
     arguments: &[Ast],
@@ -417,7 +419,19 @@ fn frequency(
     let bins_matrix = evaluation.matrix(bins_ast)?;
     validate_frequency_resources(data_matrix.values.len(), bins_matrix.values.len())?;
     let numbers = numeric_values(&data_matrix)?;
-    let bins = numeric_values(&bins_matrix)?;
+    let is_reference =
+        range_from_ast(bins_ast, evaluation.store.name_scope(evaluation.sheet)).is_some();
+    if let ([Value::Error(error)], false) = (bins_matrix.values.as_slice(), is_reference) {
+        return Err(*error);
+    }
+    let bins: Vec<f64> = bins_matrix
+        .values
+        .iter()
+        .filter_map(|value| match value {
+            Value::Number(number) => Some(*number),
+            Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
+        })
+        .collect();
     let mut order = super::sorted_positions(bins.len(), &mut |left, right| {
         bins[left]
             .partial_cmp(&bins[right])
@@ -426,10 +440,11 @@ fn frequency(
     // Equal bins always route to the first bin. Search only those distinct bins.
     order.dedup_by(|right, left| bins[*right] == bins[*left]);
     let sorted_bins: Vec<f64> = order.iter().map(|&index| bins[index]).collect();
-    let mut counts = vec![0.0; bins.len() + 1];
+    let above = bins.len().max(1);
+    let mut counts = vec![0.0; above + 1];
     for number in numbers {
         let position = sorted_bins.partition_point(|&bin| bin < number);
-        let slot = order.get(position).copied().unwrap_or(bins.len());
+        let slot = order.get(position).copied().unwrap_or(above);
         counts[slot] += 1.0;
     }
     Ok(EvalMatrix::new(

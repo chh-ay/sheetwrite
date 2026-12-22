@@ -805,14 +805,17 @@ impl ReductionFold {
     }
 }
 
+/// COUNT: the values SUM would add. `COUNT("5",TRUE)` is 2, while text and
+/// logical values in cells and arrays don't count.
 fn count_numeric(values: &FuncAccumulator) -> u64 {
     values
         .entries()
         .iter()
-        .filter(|entry| match entry.value {
-            Value::Number(value) => value.is_finite(),
-            Value::Blank => entry.is_empty_argument(),
-            Value::Text(_) | Value::Bool(_) | Value::Error(_) => false,
+        .filter(|entry| {
+            matches!(
+                aggregate_number(&entry.value, entry.from_range),
+                Ok(Some(_))
+            )
         })
         .count() as u64
 }

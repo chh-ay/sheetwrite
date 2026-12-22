@@ -584,10 +584,10 @@ pub(in crate::eval) fn call_produces_array<'a>(
         }
         deciding = scope.caller;
     }
-    if callee.parameters.len() != supplied.len() {
+    if !callee.accepts(supplied.len()) {
         return false;
     }
-    let kinds: Vec<Kind<'a>> = supplied
+    let mut kinds: Vec<Kind<'a>> = supplied
         .iter()
         .enumerate()
         .map(|(index, argument)| {
@@ -598,6 +598,9 @@ pub(in crate::eval) fn call_produces_array<'a>(
             }
         })
         .collect();
+    while kinds.len() < callee.parameters.len() {
+        kinds.push(Kind::Scalar);
+    }
     body_produces_array(callee, created, &kinds, shapes)
 }
 
@@ -917,13 +920,14 @@ impl<'a, 'p> Context<'a, 'p> {
     fn enter_arguments(&mut self, arguments: &[Ast]) -> Result<Callee, FormulaError> {
         let (function, supplied) = arguments.split_first().ok_or(FormulaError::Value)?;
         let callee = self.callee(function)?;
-        if callee.definition.parameters.len() != supplied.len() {
+        if !callee.definition.accepts(supplied.len()) {
             return Err(FormulaError::Value);
         }
         let mut slots = supplied
             .iter()
             .map(|argument| self.bind(argument))
             .collect::<Result<Vec<_>, _>>()?;
+        add_left_out(&mut slots, &callee.definition);
         self.enter_call(&callee, &mut slots)?;
         Ok(callee)
     }
@@ -944,10 +948,11 @@ impl<'a, 'p> Context<'a, 'p> {
 
     /// A helper's call of its function with one element's values.
     fn invoke(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<Value, FormulaError> {
-        if callee.definition.parameters.len() != slots.len() {
+        if !callee.definition.accepts(slots.len()) {
             slots.clear();
             return Err(FormulaError::Value);
         }
+        add_left_out(slots, &callee.definition);
         self.enter_call(callee, slots)?;
         let value = self.single_value(&callee.definition.body);
         self.leave_call();
@@ -1272,14 +1277,16 @@ fn line_of(range: CellRange, index: usize, by_row: bool) -> CellRange {
 }
 
 /// BYROW or BYCOL(array, lambda): the lambda over each row, or each column,
-/// as a one-row or one-column array.
+/// as a one-row or one-column array; `#CALC!` without a lambda.
 fn by_line(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],
     by_row: bool,
 ) -> Result<EvalMatrix, FormulaError> {
-    if arguments.len() != 2 {
-        return Err(FormulaError::Value);
+    match arguments.len() {
+        1 => return Err(FormulaError::Calc),
+        2 => {}
+        _ => return Err(FormulaError::Value),
     }
     let HelperSource {
         matrix: array,
@@ -1328,6 +1335,13 @@ impl Context<'_, '_> {
     }
 }
 
+/// Adds the parameters that a call of `definition` left out.
+fn add_left_out(slots: &mut Vec<Slot>, definition: &LambdaDefinition) {
+    while slots.len() < definition.parameters.len() {
+        slots.push(Slot::Missing);
+    }
+}
+
 /// Calls `function`, a LAMBDA, with `slots`, as GROUPBY and PIVOTBY call a
 /// LAMBDA aggregation.
 pub(in crate::eval) fn call_with_slots(
@@ -1338,9 +1352,10 @@ pub(in crate::eval) fn call_with_slots(
     let depth = context.depth;
     context.pass.results.call_frame_mut().enter(depth)?;
     let result = context.callee(function).and_then(|callee| {
-        if callee.definition.parameters.len() != slots.len() {
+        if !callee.definition.accepts(slots.len()) {
             return Err(FormulaError::Value);
         }
+        add_left_out(&mut slots, &callee.definition);
         context.enter_call(&callee, &mut slots)?;
         let value = context.aggregation_value(&callee.definition.body);
         context.leave_call();

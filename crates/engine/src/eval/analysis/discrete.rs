@@ -145,7 +145,7 @@ pub(super) fn negative_binomial(
 
     require_arity(values, arity, arity)?;
 
-    let failures = number_arg(values, 0, None)?.trunc();
+    let failures = number_arg(values, 0, None)?.floor();
     let successes = number_arg(values, 1, None)?.trunc();
     let probability = number_arg(values, 2, None)?;
     let is_cumulative = has_cumulative && bool_arg(values, 3, None)?;
