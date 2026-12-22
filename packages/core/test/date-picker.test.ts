@@ -159,9 +159,9 @@ describe("date picker", () => {
     ["locale", "pt-PT", "2026-12-15", "48 49 50 51 52 1"],
   ] as const)(
     "numbers the weeks by %s for %s around %s",
-    async (weekNumbers, locale, day, weeks) => {
+    async (week_numbers, locale, day, weeks) => {
       const serial = Date.parse(day) / 86_400_000 + 25_569;
-      const options = { datePicker: { weekNumbers } };
+      const options = { datePicker: { weekNumbers: week_numbers } };
       const { grid, host } = make_grid("yyyy-mm-dd", serial, options, locale);
       grid.beginEdit(0, 1);
       const picker = await picker_of(host);
