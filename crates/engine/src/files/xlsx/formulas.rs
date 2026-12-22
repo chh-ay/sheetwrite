@@ -1,5 +1,5 @@
-use rustc_hash::FxHashMap;
-use sheetwrite_base::CellPos;
+use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
 
 use super::linked_workbooks::LinkedWorkbooks;
@@ -17,6 +17,7 @@ use crate::types::{CellKey, FormulaEntry};
 pub(super) struct SheetFormulas {
     formulas: Vec<(CellKey, Source)>,
     saved: FxHashMap<CellKey, Saved>,
+    cleared: FxHashSet<CellKey>,
 }
 
 #[derive(Debug)]
@@ -116,6 +117,10 @@ impl SheetFormulas {
                     .get(&group)
                     .and_then(|first| first.copied_to(store, sheet, at)),
             };
+
+            if self.cleared.contains(&at) {
+                continue;
+            }
 
             let Saved { style, result } = self.saved.remove(&at).unwrap_or_default();
             let is_unreadable = entry.as_ref().is_none_or(|parsed| parsed.ast.is_none());

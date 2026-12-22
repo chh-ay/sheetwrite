@@ -23,6 +23,7 @@ use std::io::{Read, Seek};
 use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_column_letters, write_sheet_name,
 };
+use sheetwrite_base::Area;
 use sheetwrite_xlsx::{DefinedName, Limits, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
@@ -81,6 +82,25 @@ pub enum LoadProblem {
     /// A formula that the engine can't read or calculate, by its sheet and cell, such as `Data!B7`.
     /// The cell has the saved result.
     Formula(String),
+}
+
+/// A cell with a value and no formula, before any store has it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundCell {
+    /// Row and column.
+    pub at: (u32, u32),
+    /// The number of its cell format in the file.
+    pub format: u32,
+    pub value: FoundValue,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FoundValue {
+    Number(f64),
+    Bool(bool),
+    Text(String),
+    /// As Excel shows it, such as `#DIV/0!`.
+    Error(&'static str),
 }
 
 #[derive(Debug)]
@@ -157,6 +177,20 @@ impl LoadedWorkbook {
     #[must_use]
     pub fn rows(&self, sheet: usize) -> &[RowSettings] {
         self.sheets.get(sheet).map_or(&[], LoadedSheet::rows)
+    }
+
+    /// The values in an area of a sheet, in no fixed order.
+    #[must_use]
+    pub fn values_in(&self, sheet: usize, area: Area) -> Vec<FoundCell> {
+        let loaded = self.sheets.get(sheet);
+        loaded.map_or_else(Vec::new, |loaded| loaded.values_in(area))
+    }
+
+    /// Leaves an area of a sheet blank, for what draws its cells itself, such as a pivot table.
+    pub fn clear(&mut self, sheet: usize, area: Area) {
+        if let Some(loaded) = self.sheets.get_mut(sheet) {
+            loaded.clear(area);
+        }
     }
 
     /// The part of a sheet without its rows. Empty the second time, and without `keeps_markup`.

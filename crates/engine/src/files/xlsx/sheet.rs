@@ -1,3 +1,4 @@
+use sheetwrite_base::Area;
 use sheetwrite_document::{BlockCell, BlockFormula};
 use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
 
@@ -6,13 +7,13 @@ use super::formulas::{FormulaReader, SheetFormulas};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::SheetSize;
-use super::{cell_values, ImportError};
-use crate::cells::StyledCell;
+use super::{cell_values, FoundCell, FoundValue, ImportError};
+use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
 use crate::store::CellStore;
-use crate::types::{CellKey, KIND_EMPTY, KIND_STRING};
+use crate::types::{CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_STRING};
 
 pub(super) struct LoadedSheet {
     name: String,
@@ -80,6 +81,33 @@ impl LoadedSheet {
 
     pub(super) fn rows(&self) -> &[RowSettings] {
         &self.rows
+    }
+
+    pub(super) fn values_in(&self, area: Area) -> Vec<FoundCell> {
+        let cells = self.load.values_in(area).into_iter();
+        cells
+            .map(|(at, cell)| FoundCell {
+                at,
+                format: cell.style,
+                value: match cell.kind {
+                    KIND_STRING => {
+                        let text = self.load.text_of(payload_str_id(cell.payload));
+                        FoundValue::Text(text.to_owned())
+                    }
+                    KIND_ERROR => {
+                        let error = FormulaError::from_calculated_or_value_error(cell.payload);
+                        FoundValue::Error(error.shown_text())
+                    }
+                    KIND_BOOL => FoundValue::Bool(payload_num(cell.payload) != 0.0),
+                    _ => FoundValue::Number(payload_num(cell.payload)),
+                },
+            })
+            .collect()
+    }
+
+    pub(super) fn clear(&mut self, area: Area) {
+        self.load.clear(area);
+        self.formulas.clear(area);
     }
 
     pub(super) fn take_markup(&mut self) -> Vec<u8> {

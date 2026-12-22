@@ -3,7 +3,10 @@
 use std::io::Cursor;
 
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_engine::files::xlsx::{ImportError, ImportOptions, LoadProblem, LoadedWorkbook};
+use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_engine::files::xlsx::{
+    FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
+};
 use sheetwrite_xlsx::Limits;
 use wasm_bindgen::prelude::*;
 
@@ -16,6 +19,53 @@ fn failure(error: ImportError) -> JsError {
         ImportError::Sheet(name, refusal) => format!("sheet {refusal:?} {name}"),
         ImportError::Store(reason) => format!("store {reason}"),
     })
+}
+
+/// First row, first column, last row, last column.
+fn parse_area(area: &[u32]) -> Result<Area, JsError> {
+    let cell = |row: u32, column: u32| {
+        Some(CellPos {
+            row: Row::new(row)?,
+            col: Col::new(column)?,
+        })
+    };
+    let parsed = match *area {
+        [top, left, bottom, right] => cell(top, left).zip(cell(bottom, right)),
+        _ => None,
+    };
+    let (first, last) = parsed.ok_or_else(|| JsError::new("not an area of a sheet"))?;
+    Ok(Area::new(first, last))
+}
+
+/// Values of cells, before any store has them.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct XlsxValues {
+    places: Vec<u32>,
+    numbers: Vec<f64>,
+    texts: Vec<String>,
+}
+
+#[wasm_bindgen]
+impl XlsxValues {
+    /// Four numbers for each cell: its row, its column, its cell format in the file, and its kind:
+    /// 0 for a number, 1 for TRUE or FALSE, 2 for a text, 3 for an error.
+    #[must_use]
+    pub fn places(&self) -> Vec<u32> {
+        self.places.clone()
+    }
+
+    /// The number of each cell; 1 for TRUE, and 0 for texts and errors.
+    #[must_use]
+    pub fn numbers(&self) -> Vec<f64> {
+        self.numbers.clone()
+    }
+
+    /// The text of each cell of kind 2 or 3, in order.
+    #[must_use]
+    pub fn texts(&self) -> Vec<String> {
+        self.texts.clone()
+    }
 }
 
 /// A workbook that was read and isn't in a store yet. It holds the cells itself, so `free` leaves

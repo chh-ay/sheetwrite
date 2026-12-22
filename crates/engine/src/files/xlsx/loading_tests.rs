@@ -1,9 +1,12 @@
 use std::io::Cursor;
 
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_xlsx::Limits;
 
 use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
-use super::{AttachedWorkbook, ImportError, ImportOptions, LoadProblem, LoadedWorkbook};
+use super::{
+    AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
+};
 use crate::cells::{payload_num, payload_str_id};
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
