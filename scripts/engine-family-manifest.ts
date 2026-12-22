@@ -56,7 +56,7 @@ const CLOSURE_PARENT = /^(.*?)::\{closure#\d+\}/u;
  * A disambiguator is up to 16 hex digits: the v0 mangling drops leading zeros.
  */
 function readable_name(name: string): string {
-  return name.replaceAll(/\[[0-9a-f]{1,16}\]/gu, "").replaceAll("sheetwrite_wasm::", "");
+  return name.replaceAll(/\[[0-9a-f]{1,16}\]/gu, "").replaceAll("sheetwrite_engine::", "");
 }
 
 function parse_call_graph(dot: string): CallGraph {

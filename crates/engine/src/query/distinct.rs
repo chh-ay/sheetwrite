@@ -106,27 +106,14 @@ impl PoolIdSlots {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Distinct resolved values of a whole column, in first-seen order.
-    #[wasm_bindgen(js_name = distinctValues)]
     pub fn distinct_values(&self, sheet: u32, column: usize, limit: usize) -> DistinctColumn {
         self.distinct_values_in_rows(sheet, column, 0, usize::MAX, limit, None, false)
     }
 
-    /// Distinct resolved values of one column over the canonical data rows
-    /// `start_row..end_row`, in first-seen order. The range is clipped to the
-    /// sheet. With `rows`, only those rows are read, in the order given, and
-    /// those outside the range are skipped: an `AutoFilter` lists the rows the
-    /// other column filters keep. A zero `limit` returns every value;
-    /// otherwise the scan stops at `limit` values. With `counted` it reads on
-    /// past them, so each listed value's count covers every row, and it gives
-    /// each value's count and first style, as the `AutoFilter` dropdown shows
-    /// them; without, those stay empty.
-    #[wasm_bindgen(js_name = distinctValuesInRows)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn distinct_values_in_rows(
         &self,
@@ -564,7 +551,6 @@ fn push_entry(
 /// per value costs about 40% of the cell editor's completion read of 100,000
 /// entries.
 #[derive(Debug, Default)]
-#[wasm_bindgen]
 pub struct DistinctColumn {
     kinds: Vec<u8>,
     numbers: Vec<f64>,
@@ -588,26 +574,15 @@ impl DistinctColumn {
     }
 }
 
-#[wasm_bindgen]
 impl DistinctColumn {
-    /// Surrenders the per-value kind tags (0 blank, 1 number, 2 text or
-    /// error, 3 boolean); the column keeps an empty buffer afterwards.
-    #[wasm_bindgen(js_name = takeKinds)]
     pub fn take_kinds(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.kinds)
     }
 
-    /// Surrenders the numeric values aligned with the `takeKinds` tags.
-    #[wasm_bindgen(js_name = takeNumbers)]
     pub fn take_numbers(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.numbers)
     }
 
-    /// Surrenders the distinct strings aligned with the `takeKinds` tags, one
-    /// string each. [`Self::take_text_joined`] with
-    /// [`Self::take_text_lengths`] gives the same texts in one string.
-    /// @enginePublic Published `DistinctColumn` API, kept beside the joined form for engine hosts.
-    #[wasm_bindgen(js_name = takeTexts)]
     pub fn take_texts(&mut self) -> Vec<String> {
         let text = std::mem::take(&mut self.text);
         let lengths = std::mem::take(&mut self.text_lengths);
@@ -618,31 +593,18 @@ impl DistinctColumn {
             .collect()
     }
 
-    /// Surrenders the distinct strings aligned with the `takeKinds` tags, end
-    /// to end in one string; [`Self::take_text_lengths`] splits it.
-    #[wasm_bindgen(js_name = takeTextJoined)]
     pub fn take_text_joined(&mut self) -> String {
         std::mem::take(&mut self.text)
     }
 
-    /// Surrenders the length of each string in [`Self::take_text_joined`], in
-    /// UTF-16 code units, as JavaScript's `String.prototype.slice` counts them.
-    #[wasm_bindgen(js_name = takeTextLengths)]
     pub fn take_text_lengths(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.text_lengths)
     }
 
-    /// Surrenders the style id of each value's first cell, one per kind tag,
-    /// which gives the number format the value shows with. Empty unless the
-    /// scan was counted.
-    #[wasm_bindgen(js_name = takeStyles)]
     pub fn take_styles(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.styles)
     }
 
-    /// Surrenders how many of the scanned rows hold each value, one per kind
-    /// tag. Empty unless the scan was counted.
-    #[wasm_bindgen(js_name = takeCounts)]
     pub fn take_counts(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.counts)
     }
