@@ -11,9 +11,9 @@ import {
   type WorkflowJob,
 } from "./workflow-contract.js";
 
-// The guard test runs about 40 real git commands in a temporary repository.
-// They take about 5 s on a loaded machine, which is Bun's default test limit.
-const GIT_REPOSITORY_TEST_TIMEOUT_MS = 30_000;
+// The guard test starts about 40 real processes in a temporary repository.
+// CI needs 0.3 s for them, a developer's machine under full load 25 s.
+const GIT_REPOSITORY_TEST_TIMEOUT_MS = 120_000;
 
 const root = resolve(import.meta.dir, "..");
 const workflow_sources = {

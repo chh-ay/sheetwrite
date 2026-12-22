@@ -9,40 +9,6 @@ pub(crate) fn serialize(ast: &Ast) -> String {
     out
 }
 
-fn write_structured_ref(
-    table_name: Option<&str>,
-    column_name: &str,
-    section: TableSection,
-    out: &mut String,
-) {
-    if let Some(name) = table_name {
-        out.push_str(name);
-    }
-    match section {
-        TableSection::Body => {
-            out.push('[');
-            out.push_str(column_name);
-            out.push(']');
-        }
-        TableSection::CurrentRow => {
-            out.push_str("[@");
-            out.push_str(column_name);
-            out.push(']');
-        }
-        TableSection::Headers | TableSection::Totals => {
-            out.push_str("[[");
-            out.push_str(if section == TableSection::Headers {
-                "#Headers"
-            } else {
-                "#Totals"
-            });
-            out.push_str("],[");
-            out.push_str(column_name);
-            out.push_str("]]");
-        }
-    }
-}
-
 /// The written name of a 3-D endpoint: its own text while detached, else the
 /// workbook's current name for its sheet.
 fn span_endpoint_name<'a>(endpoint: &'a SheetSpanEndpoint, names: &'a [String]) -> Option<&'a str> {
@@ -93,13 +59,8 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 table.write_spelling(*id, names.sheets, out);
             }
         }
-        Ast::UnresolvedStructured(reference) => write_structured_ref(
-            reference.table_name.as_deref(),
-            &reference.column_name,
-            reference.section,
-            out,
-        ),
-        Ast::Structured(reference) => write_bound_structured_ref(reference, names, out),
+        Ast::UnresolvedStructured(reference) => write_unbound_table_ref(reference, out),
+        Ast::Structured(reference) => write_bound_table_ref(reference, names, out),
         Ast::Cell(row, column, flags) => write_a1(*row, *column, *flags, out),
         Ast::SheetCell(reference) => write_detached_cell(reference, out),
         Ast::AbsCell(sheet, row, column, flags) => {
@@ -140,7 +101,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             write_implicit_intersection(&arguments[0], out, names);
         }
         Ast::Func(func, arguments, _) => write_call(func_name(*func), arguments, out, names),
-        Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
+        Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
             write_lambda_call(&call.args, out, names);
         }
         Ast::UnknownFunc(call) => write_call(&call.name, &call.args, out, names),
@@ -149,6 +110,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Neg(inner, _) => write_unary("-(", inner, ")", out, names),
         Ast::Pos(inner, _) => write_unary("+(", inner, ")", out, names),
         Ast::Percent(inner, _) => write_unary("(", inner, ")%", out, names),
+        Ast::Chain(chain, _) => write_chain(chain, out, names),
     }
 }
 
@@ -169,26 +131,43 @@ fn write_unary(open: &str, operand: &Ast, close: &str, out: &mut String, names: 
     out.push_str(close);
 }
 
-/// Writes a bound table reference with the current names of its table and
-/// column, or `#REF!` when either is gone or `names` has no tables.
+/// Writes a table reference that no table binds.
 #[inline]
-fn write_bound_structured_ref(
-    reference: &StructuredRef,
-    names: &WrittenNames<'_>,
-    out: &mut String,
-) {
+fn write_unbound_table_ref(reference: &WrittenTableRef<'_>, out: &mut String) {
+    let columns = match &reference.brackets.columns {
+        TableColumns::Whole => TableColumns::Whole,
+        TableColumns::One(name) => TableColumns::One(name.as_ref()),
+        TableColumns::Span(first, last) => TableColumns::Span(first.as_ref(), last.as_ref()),
+    };
+    write_table_ref(
+        reference.table.as_deref(),
+        reference.brackets.rows,
+        columns,
+        TableSpelling::Typed,
+        out,
+    );
+}
+
+/// Writes a bound table reference with the current names of its table and
+/// columns, or `#REF!` when one is gone or `names` has no tables.
+#[inline]
+fn write_bound_table_ref(reference: &StructuredRef, names: &WrittenNames<'_>, out: &mut String) {
     let bound = names.tables.and_then(|tables| {
         let table = tables.get(reference.table)?;
-        Some((table.name.as_str(), table.column_at(reference.column)?))
+        let columns = reference
+            .columns()
+            .try_map(|column| Some(table.column_at(u32::from(column))?.name.as_str()))?;
+        Some((table.name.as_str(), columns))
     });
-    let Some((table_name, column)) = bound else {
+    let Some((table_name, columns)) = bound else {
         out.push_str("#REF!");
         return;
     };
-    write_structured_ref(
-        reference.qualified.then_some(table_name),
-        &column.name,
+    write_table_ref(
+        reference.form.qualified().then_some(table_name),
         reference.section,
+        columns,
+        TableSpelling::Typed,
         out,
     );
 }
@@ -373,7 +352,10 @@ fn write_intersection(operands: &[Ast], out: &mut String, names: &WrittenNames<'
         }
         // A signed or percent operand needs its own parentheses, or the sign
         // or `%` would apply to the whole intersection when parsed again.
-        let signed = matches!(operand, Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..));
+        let signed = matches!(
+            operand,
+            Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Chain(..)
+        );
         if signed {
             out.push('(');
         }
@@ -441,7 +423,11 @@ fn write_implicit_intersection(operand: &Ast, out: &mut String, names: &WrittenN
     // intersection operand needs its own parentheses.
     let grouped = matches!(
         operand,
-        Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
+        Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..)
+            | Ast::Func(Func::Intersect, ..)
     );
     if grouped {
         out.push('(');
@@ -449,6 +435,38 @@ fn write_implicit_intersection(operand: &Ast, out: &mut String, names: &WrittenN
     write_ast_with_names(operand, out, names);
     if grouped {
         out.push(')');
+    }
+}
+
+/// Writes a chain with one pair of parentheses, whatever its length:
+/// `(a+b-c)`, `---(a)` or `(a)%%%`.
+#[inline(never)]
+fn write_chain(chain: &OperatorChain, out: &mut String, names: &WrittenNames<'_>) {
+    for step in chain.steps.iter().rev() {
+        match step {
+            ChainStep::Neg => out.push('-'),
+            ChainStep::Pos => out.push('+'),
+            ChainStep::Percent | ChainStep::Binary(..) => {}
+        }
+    }
+
+    out.push('(');
+    write_ast_with_names(&chain.first, out, names);
+    for step in &chain.steps {
+        if let ChainStep::Binary(operator, operand) = step {
+            out.push_str(match operator {
+                BinaryOperator::Arithmetic(op) => op_symbol(*op),
+                BinaryOperator::Comparison(op) => cmp_symbol(*op),
+            });
+            write_ast_with_names(operand, out, names);
+        }
+    }
+    out.push(')');
+
+    for step in &chain.steps {
+        if matches!(step, ChainStep::Percent) {
+            out.push('%');
+        }
     }
 }
 

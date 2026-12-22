@@ -76,6 +76,7 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -311,6 +312,7 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::Lambda(_) => {
             ast.fold_children_mut(&mut translate_child);
             true

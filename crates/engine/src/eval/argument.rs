@@ -2,7 +2,7 @@
 //! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
 //! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
@@ -139,7 +139,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         }
 
         Ast::LetSlot { expression, .. } => can_be_reference(expression, names),
-        Ast::UnknownFunc(call) => call.name == super::analysis::lambda::CALL,
+        Ast::UnknownFunc(call) => call.name == LAMBDA_CALL,
         Ast::Func(func, arguments, _) => {
             if let Some(source) = source_argument(*func) {
                 return arguments
@@ -210,6 +210,9 @@ impl CellStore {
             Ast::InvalidRef | Ast::SheetCell(_) | Ast::SheetRange(_) => {
                 Argument::error(FormulaError::Ref)
             }
+
+            // Its table has no such rows; `range_from_ast` found the others.
+            Ast::Structured(reference) => Argument::range(reference.cells()),
 
             Ast::LetSlot { expression, .. } => self.eval_argument(expression, at.deeper(), pass),
             Ast::DefinedName(id, _) => {

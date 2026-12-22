@@ -8,6 +8,7 @@ await load();
 function evaluate(name: string, source: string, formula: string): (string | number | undefined)[] {
   const store = new CellStore();
   const sheet = store.addSheet(2, 2);
+  store.setNumber(sheet, 0, 1, 1, 0);
   store.setNamedFormula(name, -1, source);
   store.setFormula(sheet, 0, 0, formula, 0);
   store.setFormula(sheet, 1, 0, "=1+1", 0);
@@ -27,6 +28,20 @@ it("recurses hundreds of LAMBDA calls deep, and returns #NUM! past the limit", (
   expect(evaluate("DEPTH", depth, "=DEPTH(200)")).toEqual([200, 2]);
   // Excel's limit for one parameter is 5,460 calls.
   expect(evaluate("DEPTH", depth, "=DEPTH(5461)")).toEqual(["#NUM!", 2]);
+});
+
+it("calculates operator chains as long as a formula may be", () => {
+  // Excel allows 8,192 characters, and these are the values it shows.
+  for (const [formula, value] of [
+    [`=${Array(4096).fill("1").join("+")}`, 4096],
+    [`=${Array(4096).fill("1").join("^")}`, 1],
+    [`=${Array(2730).fill("B1").join("&")}`, "1".repeat(2730)],
+    [`=SUM(${Array(1365).fill("B1:B2").join("+")})`, 1365],
+    [`=1${"%".repeat(8190)}`, 0],
+    [`=${"-".repeat(1000)}1`, 1],
+  ] as const) {
+    expect(evaluate("ONE", "=1", formula)).toEqual([value, 2]);
+  }
 });
 
 it("returns #NUM! where a recursion would overflow a family's stack", () => {

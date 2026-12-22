@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn operator_precedence_is_excel_compatible_and_errors_stay_explicit() {
     assert_eq!(serialize(&parse("=-1^2").unwrap()), "=(-(1)^2)");
-    assert_eq!(serialize(&parse("=2^3^2").unwrap()), "=((2^3)^2)");
+    assert_eq!(serialize(&parse("=2^3^2").unwrap()), "=(2^3^2)");
     assert_eq!(serialize(&parse("=1&2+3").unwrap()), "=(1&(2+3))");
     assert_eq!(serialize(&parse("=2^2%").unwrap()), "=(2^(2)%)");
     assert!(parse("=%2").is_err());
@@ -92,33 +92,25 @@ fn heap_memory_stats_accounts_text_name_and_structured_ref_shapes() {
             0,
         ),
         (
-            "unqualified structured ref",
-            Ast::UnresolvedStructured(Box::new(UnresolvedStructuredRef {
-                table_name: None,
-                column_name: "Amount".to_owned(),
-                section: TableSection::Body,
-            })),
-            size_of::<UnresolvedStructuredRef>() + 6,
+            "unqualified table reference",
+            parse("=[Amount]").unwrap(),
+            size_of::<WrittenTableRef<'_>>() + 6,
         ),
         (
-            "qualified structured ref",
-            Ast::UnresolvedStructured(Box::new(UnresolvedStructuredRef {
-                table_name: Some("Table1".to_owned()),
-                column_name: "Amount".to_owned(),
-                section: TableSection::Body,
-            })),
-            size_of::<UnresolvedStructuredRef>() + 12,
+            "qualified table reference",
+            parse("=Table1[[Amount]:[Tax]]").unwrap(),
+            size_of::<WrittenTableRef<'_>>() + 15,
         ),
         (
-            "bound structured ref, inline",
+            "bound table reference, inline",
             Ast::Structured(StructuredRef {
-                table: 0,
-                section: TableSection::Body,
-                qualified: true,
                 sheet: SheetHandle::from_raw(1),
-                row_start: 0,
-                row_end: 3,
-                column: 0,
+                rows: RowSpan::through(0, 3),
+                col_start: 0,
+                col_end: 0,
+                table: 0,
+                section: TableRows::Unwritten,
+                form: TableRefForm::of(&WrittenTableRef::whole("Table1".into())),
             }),
             0,
         ),
