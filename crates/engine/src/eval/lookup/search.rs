@@ -169,13 +169,23 @@ pub(super) fn find_match<L: SearchList>(
         },
         Search::Scan(fallback, occurrence) => scan(list, key, (fallback, occurrence), shared),
         Search::Binary(fallback, order) => binary_search(list, key, fallback, order),
-        Search::LastNotAbove if sorted(SortOrder::Ascending) => {
-            let above = partition_point(list, |entry| compare(entry, key).is_le());
-            above
-                .checked_sub(1)
-                .filter(|&last| list.entry(last).same_type(key))
+        Search::LastNotAbove => {
+            let walk_limit = if shared.is_some() {
+                SHORT_WALK
+            } else {
+                usize::MAX
+            };
+            match last_not_above(list, key, walk_limit) {
+                Ok(found) => found,
+                Err(LongWalk) if sorted(SortOrder::Ascending) => {
+                    let above = partition_point(list, |entry| compare(entry, key).is_le());
+                    above
+                        .checked_sub(1)
+                        .filter(|&last| list.entry(last).same_type(key))
+                }
+                Err(LongWalk) => last_not_above(list, key, usize::MAX).unwrap_or(None),
+            }
         }
-        Search::LastNotAbove => last_not_above(list, key),
         Search::LastNotBelow if sorted(SortOrder::Descending) => {
             let start = partition_point(list, |entry| compare(entry, key).is_gt());
             if start < list.len() && compare(list.entry(start), key).is_eq() {
@@ -328,32 +338,67 @@ fn binary_search<L: SearchList>(
     })
 }
 
+/// Entries that a search of a shared list walks one by one before it asks
+/// whether the list is sorted. That check reads the whole list, which costs a
+/// short list more than all its searches.
+const SHORT_WALK: usize = 32;
+
+/// A search met more entries to walk one by one than its limit.
+struct LongWalk;
+
 /// Halves over the entries of the key's type only, so `LOOKUP(2,1/(A1:A9="x"),…)`
 /// skips the errors.
-fn last_not_above<L: SearchList>(list: &L, key: Entry<'_>) -> Option<usize> {
+fn last_not_above<L: SearchList>(
+    list: &L,
+    key: Entry<'_>,
+    walk_limit: usize,
+) -> Result<Option<usize>, LongWalk> {
     let mut found = None;
     let (mut start, mut end) = (0, list.len());
     while start < end {
         let middle = start + (end - start - 1).div_euclid(2);
-        let Some(probe) = (middle..end).find(|&position| list.entry(position).same_type(key))
-        else {
+        let same_type = |position: &usize| list.entry(*position).same_type(key);
+        let walk_end = end.min(middle.saturating_add(walk_limit));
+        let Some(probe) = (middle..walk_end).find(same_type) else {
+            if walk_end < end {
+                return Err(LongWalk);
+            }
+
             end = middle;
             continue;
         };
+
         match compare(list.entry(probe), key) {
             Ordering::Less => {
                 found = Some(probe);
                 start = probe + 1;
             }
             Ordering::Greater => end = probe,
-            Ordering::Equal => {
-                let run = (probe + 1..list.len())
-                    .take_while(|&position| compare(list.entry(position), key).is_eq());
-                return run.last().or(Some(probe));
-            }
+            Ordering::Equal => return last_of_run(list, probe, key, walk_limit).map(Some),
         }
     }
-    found
+
+    Ok(found)
+}
+
+/// The last of the entries equal to `key` that follow each other from `first`.
+fn last_of_run<L: SearchList>(
+    list: &L,
+    first: usize,
+    key: Entry<'_>,
+    walk_limit: usize,
+) -> Result<usize, LongWalk> {
+    let walk_end = list.len().min(first.saturating_add(walk_limit));
+    let last = (first + 1..walk_end)
+        .take_while(|&position| compare(list.entry(position), key).is_eq())
+        .last()
+        .unwrap_or(first);
+
+    if last + 1 == walk_end && walk_end < list.len() {
+        return Err(LongWalk);
+    }
+
+    Ok(last)
 }
 
 /// Excel scans here and does not halve.
