@@ -494,7 +494,7 @@ export function rebaseSheetAutoFilter(
 }
 
 /** `item` with its range rebased along `axis` when it lies on `sheet`; null when the remap removes it. */
-export function rebaseRangeAxis<T extends { range: Range }>(
+function rebase_range_axis<T extends { range: Range }>(
   item: T,
   sheet: SheetId,
   axis: SheetAxis,
@@ -506,7 +506,7 @@ export function rebaseRangeAxis<T extends { range: Range }>(
   return range ? { ...item, range } : null;
 }
 
-/** Every item rebased with `rebaseRangeAxis`, dropping the removed ones. */
+/** Every item rebased with `rebase_range_axis`, dropping the removed ones. */
 export function rebaseRangeItems<T extends { range: Range }>(
   items: readonly T[],
   sheet: SheetId,
@@ -515,7 +515,7 @@ export function rebaseRangeItems<T extends { range: Range }>(
 ): T[] {
   const rebased: T[] = [];
   for (const item of items) {
-    const next = rebaseRangeAxis(item, sheet, axis, remap);
+    const next = rebase_range_axis(item, sheet, axis, remap);
     if (next) rebased.push(next);
   }
   return rebased;
@@ -571,12 +571,11 @@ export function moveIndex(index: number, from: number, count: number, to: number
 
 /**
  * The span `start..end` after `count` indexes move from `from` to `to`, as
- * Excel's Cut and Insert Cut Cells changes a range: a span inside the moved
- * block moves with it; any other span changes as if the block were deleted
- * where it was and inserted where it lands. It loses the moved indexes it
- * held, a moved edge included, and grows by the block only when the block
- * lands after its first index and at or before its last. The engine applies
- * the same rule to formula references (`moved_span`).
+ * Excel's Cut and Insert Cut Cells changes a range. A span inside the moved
+ * block moves with it. Any other span runs over the indexes that stayed and
+ * what landed between them. An edge in the block goes along outwards, and
+ * inwards only when the block reached over that edge. The engine applies the
+ * same rule to formula references (`LineMove::carry`).
  */
 function moved_span(
   start: number,
@@ -585,10 +584,23 @@ function moved_span(
   count: number,
   to: number,
 ): [number, number] | null {
-  if (start >= from && end < from + count) return [to + start - from, to + end - from];
+  const place = moveRemap(from, count, to);
+  const last_moved = from + count - 1;
+  if (start >= from && end <= last_moved) return [place(start), place(end)];
 
-  const removed = remapSpan(start, end, deleteRemap(from, count));
-  return removed && remapSpan(removed[0], removed[1], insertRemap(to, count));
+  const closed = remapSpan(start, end, deleteRemap(from, count));
+  const stayed = closed && remapSpan(closed[0], closed[1], insertRemap(to, count));
+  if (!stayed) return null;
+
+  const is_up = to < from;
+  const before = is_up ? to : to + count;
+  const lands_inside = start < before && before <= end;
+  const start_goes =
+    from <= start && start <= last_moved && (is_up || (from < start && lands_inside));
+  const end_goes =
+    from <= end && end <= last_moved && (!is_up || (last_moved > end && lands_inside));
+
+  return [start_goes ? place(start) : stayed[0], end_goes ? place(end) : stayed[1]];
 }
 
 /**

@@ -9,8 +9,9 @@ checked_text! {
     CellText: |text: &str| is_within(text, 32_767)
 }
 
-/// What a cell can hold, other than an error.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a cell can hold, other than an error. The order is only for finding
+/// equal ones; it isn't the order of a sort.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ScalarValue {
     Null,
     Logical(bool),

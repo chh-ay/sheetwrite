@@ -47,6 +47,27 @@
       "op": "renameSheet",
       "sheet": "other",
       "name": "Plan B"
+    },
+    "moves row 3 down": {
+      "op": "moveRows",
+      "sheet": "data",
+      "from": 2,
+      "count": 1,
+      "to": 7
+    },
+    "moves rows 8 and 9 up": {
+      "op": "moveRows",
+      "sheet": "data",
+      "from": 7,
+      "count": 2,
+      "to": 2
+    },
+    "moves column C to the front": {
+      "op": "moveColumns",
+      "sheet": "data",
+      "from": 2,
+      "count": 1,
+      "to": 0
     }
   },
   "edits": [
@@ -112,8 +133,7 @@
           "count": 2,
           "to": 9
         }
-      },
-      "failsInTypeScript": ["moves two rows down"]
+      }
     },
     {
       "name": "a range typed",
@@ -473,8 +493,7 @@
           "count": 2,
           "to": 9
         }
-      },
-      "failsInTypeScript": ["moves two rows down"]
+      }
     },
     {
       "name": "a sheet with formulas deleted",
@@ -701,7 +720,10 @@
         "inserts a row above",
         "inserts two rows in the middle",
         "deletes row 2",
-        "inserts a column before"
+        "inserts a column before",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -735,6 +757,9 @@
         "inserts two rows in the middle",
         "deletes row 2",
         "inserts a column before",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front",
         "moves two rows down"
       ],
       "morePeers": {
@@ -807,8 +832,7 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B",
-        "moves two rows down"
+        "deletes column B"
       ],
       "morePeers": {
         "moves two rows down": {
@@ -839,6 +863,8 @@
         "inserts a row above",
         "inserts two rows in the middle",
         "deletes row 2",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
         "moves two rows down"
       ],
       "morePeers": {
@@ -869,7 +895,9 @@
       "failsInTypeScript": [
         "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2"
+        "deletes row 2",
+        "moves row 3 down",
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -886,8 +914,7 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+      ]
     },
     {
       "name": "a link added",
@@ -924,7 +951,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -968,7 +998,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1016,7 +1049,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1070,7 +1106,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1109,7 +1148,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1155,6 +1197,9 @@
         "deletes row 8",
         "inserts a column before",
         "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front",
         "moves two rows down"
       ],
       "morePeers": {
@@ -1198,7 +1243,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1238,7 +1286,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1271,7 +1322,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1309,7 +1363,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1354,7 +1411,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1407,7 +1467,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1442,7 +1505,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1485,7 +1551,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1513,7 +1582,9 @@
       "failsInTypeScript": [
         "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2"
+        "deletes row 2",
+        "moves row 3 down",
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1541,7 +1612,9 @@
       "failsInTypeScript": [
         "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2"
+        "deletes row 2",
+        "moves row 3 down",
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1566,7 +1639,7 @@
           }
         ]
       ],
-      "failsInTypeScript": ["inserts a column before"]
+      "failsInTypeScript": ["inserts a column before", "moves column C to the front"]
     },
     {
       "name": "frozen columns removed",
@@ -1590,7 +1663,11 @@
           }
         ]
       ],
-      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+      "failsInTypeScript": [
+        "inserts a column before",
+        "deletes column B",
+        "moves column C to the front"
+      ]
     },
     {
       "name": "a row group added",
@@ -1616,7 +1693,9 @@
         "inserts a row above",
         "inserts two rows in the middle",
         "deletes row 2",
-        "deletes row 8"
+        "deletes row 8",
+        "moves row 3 down",
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1651,7 +1730,9 @@
         "inserts a row above",
         "inserts two rows in the middle",
         "deletes row 2",
-        "deletes row 8"
+        "deletes row 8",
+        "moves row 3 down",
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -1709,7 +1790,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1773,7 +1857,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1831,7 +1918,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1895,7 +1985,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -1996,7 +2089,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -2046,7 +2142,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -2101,7 +2200,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -2141,7 +2243,12 @@
           }
         ]
       ],
-      "failsInTypeScript": ["deletes column B"]
+      "failsInTypeScript": ["deletes column B"],
+      "impossibleAfter": [
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
+      ]
     },
     {
       "name": "a table removed",
@@ -2186,7 +2293,12 @@
           }
         ]
       ],
-      "failsInTypeScript": ["deletes column B"]
+      "failsInTypeScript": ["deletes column B"],
+      "impossibleAfter": [
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
+      ]
     },
     {
       "name": "a pivot added",
@@ -2450,7 +2562,10 @@
         "inserts two rows in the middle",
         "deletes row 2",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -2559,7 +2674,10 @@
         "inserts two rows in the middle",
         "deletes row 2",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -2648,7 +2766,10 @@
         "deletes row 2",
         "deletes row 8",
         "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -2742,7 +2863,10 @@
         "deletes row 8",
         "inserts a column before",
         "deletes column B",
-        "renames the other sheet"
+        "renames the other sheet",
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
       ]
     },
     {
@@ -2770,6 +2894,20 @@
           "sheet": "data",
           "at": 5,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 5
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 5,
+          "count": 2,
+          "to": 2
         }
       }
     },
@@ -2798,6 +2936,20 @@
           "sheet": "data",
           "at": 9,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 9
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 9,
+          "count": 2,
+          "to": 2
         }
       }
     },
@@ -2827,14 +2979,16 @@
           "sheet": "data",
           "at": 9,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 9
         }
       },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8"
-      ]
+      "failsInTypeScript": ["moves rows 8 and 9 up"]
     },
     {
       "name": "a value typed before rows moved down",
@@ -2876,14 +3030,16 @@
           "sheet": "data",
           "at": 9,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 9
         }
       },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8"
-      ]
+      "failsInTypeScript": ["moves rows 8 and 9 up"]
     },
     {
       "name": "rows moved up",
@@ -2911,14 +3067,22 @@
           "sheet": "data",
           "at": 4,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 4
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 2
         }
-      },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8"
-      ]
+      }
     },
     {
       "name": "a value typed before rows moved up",
@@ -2960,14 +3124,22 @@
           "sheet": "data",
           "at": 4,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 4
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 2
         }
-      },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8"
-      ]
+      }
     },
     {
       "name": "a sort",
@@ -3000,7 +3172,7 @@
           "count": 1
         }
       },
-      "failsInTypeScript": ["inserts two rows in the middle", "deletes row 8"]
+      "failsInTypeScript": ["deletes row 8"]
     },
     {
       "name": "a value typed before a sort",
@@ -3047,7 +3219,7 @@
           "count": 1
         }
       },
-      "failsInTypeScript": ["inserts two rows in the middle", "deletes row 8"]
+      "failsInTypeScript": ["deletes row 8"]
     },
     {
       "name": "a column moved",
@@ -3069,9 +3241,15 @@
           "sheet": "data",
           "at": 2,
           "count": 1
+        },
+        "moves column C to the front": {
+          "op": "moveColumns",
+          "sheet": "data",
+          "from": 3,
+          "count": 1,
+          "to": 0
         }
-      },
-      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+      }
     },
     {
       "name": "a value typed before a column moved",
@@ -3107,9 +3285,15 @@
           "sheet": "data",
           "at": 2,
           "count": 1
+        },
+        "moves column C to the front": {
+          "op": "moveColumns",
+          "sheet": "data",
+          "from": 3,
+          "count": 1,
+          "to": 0
         }
-      },
-      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+      }
     },
     {
       "name": "cells moved",
@@ -3137,14 +3321,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes column B"]
     },
     {
       "name": "a value typed before cells moved",
@@ -3186,14 +3363,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B"
-      ]
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes column B"]
     },
     {
       "name": "cells inserted",
@@ -3223,12 +3393,11 @@
         ]
       ],
       "failsInTypeScript": [
-        "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2",
         "deletes row 8",
-        "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -3273,12 +3442,11 @@
         ]
       ],
       "failsInTypeScript": [
-        "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2",
         "deletes row 8",
-        "inserts a column before",
-        "deletes column B"
+        "deletes column B",
+        "moves row 3 down",
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -3358,7 +3526,12 @@
           }
         }
       },
-      "failsInTypeScript": ["renames the table", "renames a table column"]
+      "failsInTypeScript": ["renames the table", "renames a table column"],
+      "impossibleAfter": [
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
+      ]
     },
     {
       "name": "a formula that reads a table cleared",
@@ -3451,7 +3624,12 @@
           }
         }
       },
-      "failsInTypeScript": ["renames the table", "renames a table column"]
+      "failsInTypeScript": ["renames the table", "renames a table column"],
+      "impossibleAfter": [
+        "moves row 3 down",
+        "moves rows 8 and 9 up",
+        "moves column C to the front"
+      ]
     }
   ]
 }

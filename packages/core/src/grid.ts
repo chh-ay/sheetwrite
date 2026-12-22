@@ -59,7 +59,9 @@ import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
 import { datasourceRequestError } from "./datasource-failures.js";
+import { assertDatePicker } from "./date-entry.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
+import { deleteRowsOperations } from "./delete-rows.js";
 import type { DialogHost } from "./dialog-host.js";
 import type { DialogSurface } from "./dialog.js";
 import { DISPOSE } from "./dispose.js";
@@ -1070,6 +1072,7 @@ export class GridImpl implements Grid {
     }
 
     assertRibbonConfig(opts.config?.ribbon);
+    assertDatePicker(opts.datePicker);
     this.keymap = new Keymap(opts.config);
     this.transaction_resource_limits = resolveTransactionResourceLimits(
       opts.transactionResourceLimits,
@@ -5261,15 +5264,10 @@ export class GridImpl implements Grid {
   removeRows(at: number, count = 1): void {
     const sheet = this.sheet();
     if (count <= 0 || at >= sheet.rowCount) return;
+
+    const first = Math.max(0, at);
     this.document.commit(
-      [
-        {
-          op: "removeRows",
-          sheet: this.active_sheet,
-          at: Math.max(0, at),
-          count: Math.min(count, sheet.rowCount - Math.max(0, at)),
-        },
-      ],
+      deleteRowsOperations(sheet, first, Math.min(count, sheet.rowCount - first)),
       "structure",
     );
   }

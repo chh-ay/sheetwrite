@@ -80,6 +80,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/cell.ts",
     "../types/coordinates.ts",
     "../types/document.ts",
+    "applied-rows.ts",
     "autofilter.ts",
     "engine-hidden-rows.ts",
     "sheet-registry.ts",

@@ -1,3 +1,5 @@
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError } from "./errors.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import type { CellFormat, Column } from "./types/cell.js";
 import type { CellEditor, DatePickerOptions } from "./types/grid.js";
@@ -55,6 +57,25 @@ function date_entry_of(
     seconds: /s/i.test(visible) || (format !== undefined && /\[s+\]/i.test(format)),
     twelveHour: /AM\/PM|A\/P/i.test(visible),
   };
+}
+
+/**
+ * Reject a way to count weeks that the picker does not know, such as `"ISO"`,
+ * which would otherwise show wrong numbers without a word.
+ */
+export function assertDatePicker(
+  option: boolean | DatePickerOptions | CellEditor | undefined,
+): void {
+  if (typeof option !== "object" || "mount" in option) return;
+
+  const { weekNumbers: week_numbers } = option;
+  if (week_numbers === undefined || week_numbers === "iso" || week_numbers === "locale") return;
+
+  throw new SheetwriteError(
+    "invalid-argument",
+    "create-grid",
+    errorMessage("date-picker-week-numbers-invalid", 'datePicker.weekNumbers is "iso" or "locale"'),
+  );
 }
 
 /**

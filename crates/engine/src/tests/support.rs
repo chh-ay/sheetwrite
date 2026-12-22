@@ -6,8 +6,11 @@ use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
 
 const TEST_SEED: u64 = 0x5EED_5EED_5EED_5EED;
 
+/// Always 2026-07-01 15:06.
+pub(crate) static TEST_CLOCK: Clock = Clock::new(|| 1_782_918_360_000.0);
+
 pub(crate) fn test_clock() -> ChosenClock {
-    ChosenClock::choose(&SYSTEM_CLOCK).expect("no test chooses another clock")
+    ChosenClock::choose(&TEST_CLOCK).expect("no test chooses another clock")
 }
 
 impl CellStore {
@@ -420,4 +423,16 @@ fn shift(
             edited_sheet,
         },
     )
+}
+
+/// Runs `test` with half the stack of the browser build.
+pub(crate) fn on_a_small_stack(test: fn()) {
+    const STACK_BYTES: usize = 512 * 1024;
+
+    std::thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(test)
+        .expect("create the test thread")
+        .join()
+        .expect("the test must finish on a small stack");
 }

@@ -61,7 +61,7 @@ again in WebKit at 390, for Safari's phone layout, with
 `SWEEP_CHECKS_ONLY=1`, which records the checks without images. Then
 `gate.mjs` fails the job on any finding, failed step or state not reached
 that `known-findings.json` does not list. A page of the `checks` phase that
-gives no result within 60 seconds gets a second try in a new browser page,
+gives no result within 60 seconds gets a second try in a new browser,
 which the job's log and a warning name with the step it was stuck in. A second
 time it is recorded as failed, and the phase goes on with the next page. Run
 the same on a machine:
