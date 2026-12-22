@@ -10,9 +10,13 @@ use crate::formula::{EndFromCell, ReferenceFromCell};
 use crate::ids::{ObjectScope, SheetId};
 use crate::sheet_area::SheetArea;
 
-/// An edit cuts each area into a few pieces. More of them take a formula with
-/// thousands of references.
-const PIECE_COUNT_MAX: usize = 16_384;
+/// An edit cuts a rule into a few pieces, but one more for each reference that
+/// it touches, and writes every reference again in each. A rule with 1,000 of
+/// them on 1,000 rows takes seconds.
+const REFERENCES_WRITTEN_MAX: usize = 1 << 20;
+
+/// What a piece costs when its formulas have few references.
+const REFERENCES_PER_PIECE_MIN: usize = 64;
 
 /// For each formula, its references; `None` for one that is gone.
 type ReferencesOfFormulas = Vec<Vec<Option<ReferenceFromCell>>>;
@@ -139,12 +143,15 @@ impl Follower<'_> {
     fn pieces_moved_alike(&self, areas: &Areas) -> Result<Vec<Area>, MoveRefusal> {
         let row_starts = self.starts_of_change(Axis::Row);
         let column_starts = self.starts_of_change(Axis::Column);
+        let reference_count = self.references.iter().map(Vec::len).sum::<usize>();
+        let piece_count_max =
+            REFERENCES_WRITTEN_MAX / reference_count.max(REFERENCES_PER_PIECE_MIN);
 
         let mut pieces = Vec::new();
         for area in areas.as_slice() {
             let rows = cut_at(area.lines(Axis::Row), &row_starts);
             let columns = cut_at(area.lines(Axis::Column), &column_starts);
-            if pieces.len() + rows.len() * columns.len() > PIECE_COUNT_MAX {
+            if pieces.len() + rows.len() * columns.len() > piece_count_max {
                 return Err(MoveRefusal::TooManyAreas);
             }
 

@@ -9,6 +9,7 @@ use crate::formula::a1_text::A1Text;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
 use crate::object::change::{ObjectChange, ObjectChanges};
+use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
 use crate::record::from_json;
 
@@ -318,6 +319,24 @@ const RECORDED: &[Recorded] = &[
         &[("s1", "A5:A6,A9,A2", "=$B2>4"), ("s1", "A7:A8", "=$B3>4")],
     ),
     (
+        "cut_plain_cells_onto_rule",
+        &[("s1", "A2:A5", "=$B2>0")],
+        &["cut A6:A7 to A2"],
+        &[("s1", "A2:A5", "=$B2>0")],
+    ),
+    (
+        "cut_rule_and_plain_cell_onto_rule",
+        &[("s1", "A2:A5", "=$B2>0")],
+        &["cut A5:A6 to A2"],
+        &[("s1", "A2", "=$B5>0"), ("s1", "A4", "=$B4>0")],
+    ),
+    (
+        "cut_rule_and_plain_cells_onto_rule",
+        &[("s1", "A2:A6", "=A2>0")],
+        &["cut A6:A8 to A2"],
+        &[("s1", "A5,A2", "=A2>0")],
+    ),
+    (
         "cut_rule_onto_other",
         &[("s1", "A2:A9", "=$B2>4"), ("Other", "A2:A9", "=$B2>7")],
         &["cut A3:A4 to Other!A5"],
@@ -588,6 +607,23 @@ fn rules_follow_moved_cells_as_in_excel() {
     }
 
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_rule_that_would_take_minutes_to_follow_is_refused() {
+    let references: Vec<_> = (1..=1_500).map(|row| format!("B{row}")).collect();
+    let formula = String::leak(format!("={}", references.join("+")));
+    let mut document = with_rules(
+        ObjectType::ConditionalFormat,
+        &[("s1", "A2:A5000", &*formula)],
+    );
+    let before = objects(&document);
+
+    assert!(matches!(
+        edit(&mut document, "insert rows 3000:3000"),
+        Err(ObjectRefusal::TooManyAreas(_))
+    ));
+    assert_eq!(objects(&document), before);
 }
 
 #[test]
