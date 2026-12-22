@@ -77,6 +77,10 @@ fn closed_problem(
             ProblemCode::NotLoaded,
             format!("Whether {named} locks {reference} depends on cells that aren't loaded yet."),
         ),
+        ClosedBy::LockOfUnknownCells => locked("doesn't name each cell that it reads").with_hint(
+            "Write the cells in the formula, as in =$H2=\"Done\", without a table, a name or \
+                 a function such as INDIRECT or ROW.",
+        ),
         ClosedBy::LockOfOtherLines => locked("reads another row or column than that of the cell")
             .with_hint("Write a $ before the column that all cells of a row read, as in $H2."),
     };

@@ -22,6 +22,9 @@ pub(super) enum ClosedBy {
     /// The range has no lock, so it closes all its cells.
     Range,
     Lock(LockState),
+    /// Nobody can tell which cells the lock reads, so an edit could part a cell
+    /// from what locks it.
+    LockOfUnknownCells,
     /// The lock reads other rows or columns than those of the cell. What it says
     /// for one row could then be about another.
     LockOfOtherLines,
@@ -63,6 +66,10 @@ pub(super) fn closed_cells(
     let Some(lock) = &range.locked_when else {
         return places.map(all_closed_by(ClosedBy::Range)).collect();
     };
+    if !workbook.names_all_it_reads(lock) {
+        let reason = ClosedBy::LockOfUnknownCells;
+        return places.map(all_closed_by(reason)).collect();
+    }
     if lock_references(workbook, range, lock)
         .iter()
         .any(reads_other_lines)
@@ -99,7 +106,8 @@ pub(super) fn closed_cells(
         .collect()
 }
 
-/// What the lock reads, as seen from each cell.
+/// What the lock reads, as seen from each cell. Not all of it when the workbook
+/// says that the lock doesn't name all.
 pub(super) fn lock_references(
     workbook: &dyn EditedWorkbook,
     range: &ProtectedRange,

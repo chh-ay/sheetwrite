@@ -252,6 +252,10 @@ impl EditedWorkbook for Huge {
         self.0.formula_references()
     }
 
+    fn names_all_it_reads(&self, formula: &Formula) -> bool {
+        self.0.names_all_it_reads(formula)
+    }
+
     fn is_same_across_row(&self, formula: &Formula) -> bool {
         self.0.is_same_across_row(formula)
     }

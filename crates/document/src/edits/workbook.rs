@@ -93,6 +93,13 @@ pub trait EditedWorkbook {
 
     fn formula_references(&self) -> &dyn FormulaReferences;
 
+    /// Whether the references in the formula are all that it reads, and nothing else
+    /// in it depends on the cell it is in. `false` for a name, a table, several
+    /// sheets, another workbook, a formula that can't be read, and functions such
+    /// as `INDIRECT`, `OFFSET`, `ROW` and `COLUMN`. When in doubt, it is `false`:
+    /// a lock then closes all cells of its range.
+    fn names_all_it_reads(&self, formula: &Formula) -> bool;
+
     /// Whether the formula says the same for all cells of a row. `false` is right
     /// for any formula, and slower.
     fn is_same_across_row(&self, formula: &Formula) -> bool;

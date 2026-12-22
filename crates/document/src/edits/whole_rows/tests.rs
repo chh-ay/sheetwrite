@@ -5,7 +5,9 @@ use super::{check_cut, check_removal, check_sort};
 use crate::address::A1Reference;
 use crate::document::tests::Random;
 use crate::edits::apply::EditOptions;
-use crate::edits::plan::tests::model::{area, position, Model, COLUMN_COUNT, ROW_COUNT};
+use crate::edits::plan::tests::model::{
+    area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
+};
 use crate::edits::result::Problems;
 use crate::edits::target::cells_of;
 use crate::formula::a1_text::A1Text;
@@ -65,6 +67,42 @@ fn says_which_rows_and_columns_have_to_stay_together() {
 
     let removal = check_removal(&on_data("A3:A5"), &model, &options);
     assert_eq!(removal.as_slice()[0].location, Some(on_data("A4")));
+}
+
+/// A table, a name and a function can read any cell, so nobody could say which
+/// cells have to stay together.
+#[test]
+fn a_range_whose_lock_does_not_name_its_cells_stays_as_it_is() {
+    let options = EditOptions::default();
+    let no_lock = ORDERS.replace(r#","lockedWhen":"=$E2=1""#, "");
+    let with_lock = |lock: &str| ORDERS.replace("=$E2=1", lock);
+
+    for range in [
+        no_lock,
+        with_lock("=$E3=1"),
+        with_lock("=[@Status]=1"),
+        with_lock("=IsDone"),
+        with_lock("=INDIRECT($F$1)=1"),
+        with_lock(READS_BY_ROW),
+    ] {
+        let model = Model::default().protect(&range);
+        let cut = |cells: &str| check_cut(&on_data(cells), &on_data("A8"), &model, &options);
+
+        for (problems, name) in [
+            (cut("A2:C3"), "a part of the rows"),
+            (cut("A2:F3"), "whole rows"),
+            (
+                check_sort(&on_data("A2:F6"), &model, &options),
+                "a sort of whole rows",
+            ),
+            (
+                check_removal(&on_data("B4"), &model, &options),
+                "one deleted cell",
+            ),
+        ] {
+            assert!(!problems.as_slice().is_empty(), "{range}: {name}");
+        }
+    }
 }
 
 fn random_model(random: &mut Random) -> Model {

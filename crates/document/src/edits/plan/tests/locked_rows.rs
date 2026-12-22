@@ -188,7 +188,12 @@ fn a_lock_without_a_clear_answer_stays_closed_and_says_why() {
         not_loaded: BTreeSet::from([("s1".to_owned(), 1, 5)]),
         ..Model::default().protect(ROWS)
     };
+    let text = Model::default()
+        .with("s1", (1, 5), "Text(\"no\")")
+        .protect(ROWS);
     let next_row = Model::default().protect(&ROWS.replace("$F1", "$F2"));
+    let two_rows = Model::default().protect(&ROWS.replace("$F1", "$F1:$F2"));
+    let table = Model::default().protect(&ROWS.replace("$F1", "[@Status]"));
 
     for (model, code, at, message) in [
         (
@@ -208,6 +213,24 @@ fn a_lock_without_a_clear_answer_stays_closed_and_says_why() {
             ProblemCode::NotLoaded,
             "Data!A2",
             "Whether the protected range Orders locks Data!A2 depends on cells that aren't loaded yet.",
+        ),
+        (
+            text,
+            ProblemCode::Protected,
+            "Data!A2",
+            "Data!A2 is locked by the protected range Orders, because =$F2=1 gives a text and not TRUE or FALSE.",
+        ),
+        (
+            two_rows,
+            ProblemCode::Protected,
+            "Data!A1:A2",
+            "Data!A1:A2 is locked by the protected range Orders, because =$F1:$F2=1 reads another row or column than that of the cell.",
+        ),
+        (
+            table,
+            ProblemCode::Protected,
+            "Data!A1:A2",
+            "Data!A1:A2 is locked by the protected range Orders, because =[@Status]=1 doesn't name each cell that it reads.",
         ),
         (
             next_row,
@@ -257,4 +280,18 @@ fn a_check_of_a_clear_names_the_closed_cells_of_a_selection() {
         .filter_map(|problem| Some(problem.location.as_ref()?.to_string()))
         .collect();
     assert_eq!(closed, ["Data!A2", "Data!A4"]);
+}
+
+#[test]
+fn a_cell_without_an_answer_stays_locked() {
+    let mut model = Model {
+        lock_answer_count_max: 2,
+        ..with_locked_rows(&[]).protect(ROWS)
+    };
+
+    let result = model.apply_json(&format!("[{}]", clear("Data!A1:A5")), &skipping());
+    assert_eq!(
+        problems(&result),
+        [(ProblemCode::Protected, Some(0), "Data!A3:A5".to_owned())]
+    );
 }

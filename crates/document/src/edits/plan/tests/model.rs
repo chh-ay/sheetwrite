@@ -21,6 +21,9 @@ use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
 
+/// A lock that names a range and still depends on the row it is in.
+pub(in crate::edits) const READS_BY_ROW: &str = "=INDEX($A:$A,ROW())=1";
+
 /// A lock for ranges that start in the first row.
 pub(in crate::edits) const READS_THE_NEXT_ROW: &str = "=$A2=1";
 
@@ -47,6 +50,8 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) permissions: Permissions,
     /// Whether locks are asked once for each row.
     pub(in crate::edits) knows_same_rows: bool,
+    /// Only so many cells get an answer about their lock.
+    pub(in crate::edits) lock_answer_count_max: usize,
 }
 
 impl Default for Model {
@@ -63,6 +68,7 @@ impl Default for Model {
             has_memory: true,
             permissions: Permissions::new(Vec::new()).unwrap(),
             knows_same_rows: true,
+            lock_answer_count_max: usize::MAX,
         }
     }
 }
@@ -124,6 +130,7 @@ impl Model {
         let held = self.cells.get(&read_place).map(String::as_str);
         match held {
             Some("Error(Na)") => LockState::Error(CellError::Na),
+            Some(text) if text.starts_with("Text(") => LockState::Text,
             Some(number) if number == format!("Number({wanted}.0)") => LockState::Locked,
             _ => LockState::Open,
         }
@@ -174,6 +181,7 @@ impl Model {
 
         own.any(|range| match &range.locked_when {
             None => true,
+            Some(lock) if lock.as_str() == READS_BY_ROW => true,
             Some(lock)
                 if lock.as_str() == READS_THE_NEXT_ROW
                     && range.areas.first_cell().row.index() == 0 =>
@@ -228,6 +236,19 @@ impl EditedWorkbook for Model {
         &A1Text
     }
 
+    fn names_all_it_reads(&self, formula: &Formula) -> bool {
+        let text = formula.as_str();
+        let reads_nothing = self
+            .formula_references()
+            .references_from(formula, CellPos::A1)
+            .is_empty();
+
+        !reads_nothing
+            && !["[", "ROW(", "INDIRECT("]
+                .iter()
+                .any(|part| text.contains(part))
+    }
+
     fn is_same_across_row(&self, formula: &Formula) -> bool {
         let references = self
             .formula_references()
@@ -249,6 +270,7 @@ impl EditedWorkbook for Model {
     ) -> Vec<LockState> {
         cells_of(area)
             .map(|at| self.lock_state(sheet_id, lock, written_at, at))
+            .take(self.lock_answer_count_max)
             .collect()
     }
 

@@ -268,3 +268,19 @@ fn each_cell_keeps_the_cells_that_lock_it_or_the_edit_is_refused() {
         "{made} made, {refused} refused"
     );
 }
+
+/// All cells would read another line then, and one formula could say so.
+#[test]
+fn a_lock_never_reads_another_line_than_that_of_its_cell() {
+    for (lock, words) in [
+        ("=B$1=1", "insert B1:D1 right"),
+        ("=$F2=1", "insert F2:F7 down"),
+    ] {
+        let mut document = document_with(&locked_range("B2:D7", lock));
+        let outcome = edit(&mut document, words);
+        assert!(
+            matches!(outcome, Err(ObjectRefusal::PartsCellsFromLock(_))),
+            "{lock}, {words}: {outcome:?}"
+        );
+    }
+}

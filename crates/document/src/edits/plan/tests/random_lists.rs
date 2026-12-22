@@ -7,8 +7,8 @@ use sheetwrite_base::{Area, CellPos};
 
 use super::super::cells_of;
 use super::model::{
-    area, clear, place, skipping, write, Cells, Model, Place, COLUMN_COUNT, READS_THE_NEXT_ROW,
-    ROW_COUNT, TOTALS,
+    area, clear, place, skipping, write, Cells, Model, Place, COLUMN_COUNT, READS_BY_ROW,
+    READS_THE_NEXT_ROW, ROW_COUNT, TOTALS,
 };
 use crate::address::A1Reference;
 use crate::document::tests::Random;
@@ -200,8 +200,8 @@ fn random_model(random: &mut Random) -> Model {
 
     if random.below(3) > 0 {
         // Locks by row, by column, and one that can't be trusted.
-        let locks = ["", "=$A1=1", "=C$1=1", READS_THE_NEXT_ROW];
-        let lock = match locks[usize_from_u32(random.below(4))] {
+        let locks = ["", "=$A1=1", "=C$1=1", READS_THE_NEXT_ROW, READS_BY_ROW];
+        let lock = match locks[usize_from_u32(random.below(5))] {
             "" => String::new(),
             formula => format!(r#","lockedWhen":"{formula}""#),
         };
