@@ -152,3 +152,72 @@ fn a_paged_sheet_rejects_a_chunk_size_it_cannot_round() {
         .is_err());
     assert!(store.sheets.is_empty());
 }
+
+#[test]
+fn a_resize_at_the_end_keeps_every_reference() {
+    let (mut store, sheet, reader) = sheet_with_reference();
+    let formulas = ["=COUNTBLANK(A1:A100)", "=A50", "=SUM(A1:F1)", "=SUM(A:A)"];
+    for (row, formula) in formulas.iter().enumerate() {
+        store.set_formula(
+            reader,
+            row,
+            1,
+            &formula.replace('A', "Grid!A").replace(":Grid!A", ":A"),
+            0,
+        );
+        store.set_formula(sheet, row, 1, formula, 0);
+    }
+    store.recompute(sheet);
+    let texts = |store: &CellStore| -> Vec<Option<String>> {
+        [sheet, reader]
+            .into_iter()
+            .flat_map(|owner| (0..ROWS).map(move |row| (owner, row)))
+            .map(|(owner, row)| store.formula_source(owner, row, 1))
+            .collect()
+    };
+    let written = texts(&store);
+
+    for (columns, length, original) in [(false, 14, ROWS), (true, 5, COLS)] {
+        assert!(store.resize_sheet(sheet, columns, length));
+        assert_eq!(texts(&store), written, "after growing");
+        store.set_formula(sheet, 3, 0, "=1+1", 0);
+        assert!(store.resize_sheet(sheet, columns, original));
+        assert_eq!(texts(&store), written, "after shrinking back");
+    }
+    assert_eq!(
+        (store.row_count(sheet), store.row_count(reader)),
+        (ROWS, ROWS)
+    );
+}
+
+#[test]
+fn a_shrink_removes_what_lies_past_the_end() {
+    let (mut store, sheet, reader) = sheet_with_reference();
+    store.set_number(sheet, 3, 0, 5.0, 0);
+    store.set_formula(sheet, 3, 1, "=A4*2", 0);
+    store.set_formula(reader, 1, 0, "=Grid!A4+Grid!B4", 0);
+    assert!(store.set_named_range("Last", -1, sheet, 3, 0, 3, 1));
+    assert!(store.set_named_range("Whole", -1, sheet, 0, 0, 3, 1));
+    store.set_formula(reader, 2, 0, "=ROWS(Whole)", 0);
+    store.set_formula(reader, 3, 0, "=SUM(Last)", 0);
+    store.begin_mutation();
+    assert!(store.resize_sheet(sheet, false, 3));
+    store.commit_sources();
+
+    assert_eq!(store.get_cell(reader, 1, 0).num(), 0.0);
+    assert_eq!(
+        store.formula_source(reader, 1, 0).as_deref(),
+        Some("=Grid!A4+Grid!B4")
+    );
+    assert_eq!(store.get_cell(reader, 2, 0).num(), 3.0);
+    assert_eq!(
+        store.get_cell(reader, 3, 0).string().as_deref(),
+        Some("#NAME?")
+    );
+
+    store.begin_mutation();
+    assert!(store.resize_sheet(sheet, false, 4));
+    store.commit_sources();
+    assert_eq!(store.formula_source(sheet, 3, 1), None);
+    assert_eq!(store.get_cell(reader, 1, 0).num(), 0.0);
+}

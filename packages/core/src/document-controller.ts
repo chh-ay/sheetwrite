@@ -692,7 +692,7 @@ export class DocumentController {
       }
 
       case "addRows":
-        return [{ op: "removeRows", sheet: patch.sheet, at: patch.at, count: patch.count }];
+        return [{ ...patch, op: "removeRows" }];
 
       case "removeRows": {
         const sheet = this.sheet_by_id(patch.sheet);
@@ -708,13 +708,13 @@ export class DocumentController {
         const charts = this.chart_restores(patch.sheet, { includeOwned: true });
         return compact
           ? [
-              { op: "addRows", sheet: patch.sheet, at: patch.at, count: patch.count },
+              { ...patch, op: "addRows" },
               compact,
               ...charts,
               ...this.auto_filter_restore(patch.sheet),
             ]
           : [
-              { op: "addRows", sheet: patch.sheet, at: patch.at, count: patch.count },
+              { ...patch, op: "addRows" },
               ...this.snapshot_rows(patch.sheet, patch.at, patch.count),
               ...charts,
               ...this.auto_filter_restore(patch.sheet),
@@ -745,6 +745,7 @@ export class DocumentController {
             sheet: patch.sheet,
             at: patch.at,
             count: patch.columns.length,
+            ...(patch.atEnd ? { atEnd: true } : {}),
           },
         ];
 
@@ -769,6 +770,7 @@ export class DocumentController {
                 sheet: patch.sheet,
                 at: patch.at,
                 columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
+                ...(patch.atEnd ? { atEnd: true } : {}),
               },
               compact,
               ...charts,
@@ -780,6 +782,7 @@ export class DocumentController {
                 sheet: patch.sheet,
                 at: patch.at,
                 columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
+                ...(patch.atEnd ? { atEnd: true } : {}),
               },
               ...this.snapshot_column_cells(patch.sheet, patch.at, patch.count),
               ...charts,

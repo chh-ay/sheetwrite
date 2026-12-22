@@ -138,6 +138,39 @@ impl CellStore {
         true
     }
 
+    /// Sets the number of rows (or `columns`) at the sheet's end. Unlike `addRows`
+    /// and `removeRows` there, it changes no reference.
+    #[wasm_bindgen(js_name = resizeSheet)]
+    pub fn resize_sheet(&mut self, sheet: u32, columns: bool, length: usize) -> bool {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
+            return false;
+        };
+        let size = (data.cells.row_count(), data.cells.n_cols());
+        let (old_length, new_size) = if columns {
+            (size.1, (size.0, length))
+        } else {
+            (size.0, (length, size.1))
+        };
+        if length == old_length {
+            return true;
+        }
+        if !self.begin_structural_edit(handle, new_size.0, new_size.1)
+            || !self.finish_cell_edit(handle, |data, slots, _| data.resize(columns, length, slots))
+        {
+            return false;
+        }
+
+        for data in &mut self.sheets {
+            data.formulas.mark_all_dirty();
+        }
+        if length < old_length {
+            self.cut_items_at_end(handle, columns, (length, old_length));
+        }
+        self.graph.invalidate();
+        true
+    }
+
     /// Checks that the sheet can take its new size, and moves a dense sheet
     /// to local pages when the new size passes the dense-cell limit. Then
     /// detaches spills and drops calculated values, which the edit moves.
@@ -165,6 +198,21 @@ impl CellStore {
 }
 
 impl CellStore {
+    fn cut_items_at_end(&mut self, sheet: SheetHandle, columns: bool, (new, old): (usize, usize)) {
+        let (at, delta) = (new as u32, new as i64 - old as i64);
+        let axis = if columns {
+            self.rebase_table_cols(sheet, at, delta);
+            pivot_output::ShiftAxis::Cols
+        } else {
+            self.rebase_table_rows(sheet, at, delta);
+            pivot_output::ShiftAxis::Rows
+        };
+        let mut changed = Vec::new();
+        self.rebase_named_ranges(sheet, (at, delta), columns, &mut changed);
+        self.rebind_name_users(changed);
+        self.shift_pivots(sheet, axis, at, delta);
+    }
+
     fn rewrite_formula_rows(&mut self, edited_sheet: SheetHandle, at: u32, delta: i64) {
         let shift = |entry: &mut FormulaEntry, names| {
             entry.shift_rows(at, delta, names, edited_sheet);

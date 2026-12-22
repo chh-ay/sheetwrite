@@ -208,6 +208,41 @@ impl SheetData {
         Ok(())
     }
 
+    /// On error nothing changes.
+    pub(crate) fn resize(
+        &mut self,
+        columns: bool,
+        length: usize,
+        slots: &mut FormulaStore,
+    ) -> Result<(), String> {
+        let old = if columns {
+            self.cells.n_cols()
+        } else {
+            self.cells.row_count()
+        };
+        match (columns, length.checked_sub(old)) {
+            (false, Some(added)) => return self.cells.insert_rows(old, added),
+            (true, Some(added)) => return self.cells.insert_cols(old, added),
+            (false, None) => self.cells.delete_rows(length, old - length)?,
+            (true, None) => self.cells.delete_cols(length, old - length)?,
+        }
+
+        let removed: Vec<_> = self
+            .formulas
+            .iter(slots)
+            .map(|(key, _)| key)
+            .filter(|&(row, column)| (if columns { column } else { row }) as usize >= length)
+            .collect();
+        for key in removed {
+            self.formulas.remove(key, slots);
+        }
+        if !columns {
+            self.visibility
+                .delete_rows(length as u32, (old - length) as u32);
+        }
+        Ok(())
+    }
+
     pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
         self.cells.add_memory_stats(stats);
         self.formulas.add_memory_stats(stats);

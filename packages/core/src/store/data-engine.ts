@@ -4190,9 +4190,17 @@ export class StoreDataEngine {
         }
 
         // The engine refuses a grid it cannot hold; the patch then changes nothing.
-        if (!this.wasm.addRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count))
-          return false;
+        const handle = this.sheets.handleOf(patch.sheet);
+        const grows = patch.atEnd === true && patch.at === meta.rowCount;
+        const applied = grows
+          ? this.wasm.resizeSheet(handle, false, meta.rowCount + patch.count)
+          : this.wasm.addRows(handle, patch.at, patch.count);
+        if (!applied) return false;
         meta.rowCount += patch.count;
+        if (grows) {
+          this.view.rowsChanged(patch.sheet);
+          return true;
+        }
         this.rebase_sheet_axis(patch.sheet, "row", insertRemap(patch.at, patch.count), {
           at: patch.at,
           delta: patch.count,
@@ -4219,12 +4227,16 @@ export class StoreDataEngine {
           return false;
         }
 
-        if (!this.wasm.removeRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count))
-          return false;
+        const handle = this.sheets.handleOf(patch.sheet);
+        const shrinks = patch.atEnd === true && patch.at + patch.count === meta.rowCount;
+        const applied = shrinks
+          ? this.wasm.resizeSheet(handle, false, patch.at)
+          : this.wasm.removeRows(handle, patch.at, patch.count);
+        if (!applied) return false;
         meta.rowCount -= patch.count;
         this.rebase_sheet_axis(patch.sheet, "row", deleteRemap(patch.at, patch.count), {
           at: patch.at,
-          delta: -patch.count,
+          delta: shrinks ? 0 : -patch.count,
         });
         this.rebase_charts({
           kind: "delete",
@@ -4258,13 +4270,19 @@ export class StoreDataEngine {
           return false;
         }
 
-        if (
-          !this.wasm.insertCols(this.sheets.handleOf(patch.sheet), patch.at, patch.columns.length)
-        ) {
-          return false;
-        }
+        const handle = this.sheets.handleOf(patch.sheet);
+        const count = patch.columns.length;
+        const grows = patch.atEnd === true && patch.at === meta.columns.length;
+        const applied = grows
+          ? this.wasm.resizeSheet(handle, true, patch.at + count)
+          : this.wasm.insertCols(handle, patch.at, count);
+        if (!applied) return false;
 
         meta.columns.splice(patch.at, 0, ...patch.columns);
+        if (grows) {
+          this.view.columnsChanged(patch.sheet, insertRemap(patch.at, count));
+          return true;
+        }
         this.rebase_sheet_axis(patch.sheet, "column", insertRemap(patch.at, patch.columns.length), {
           at: patch.at,
           delta: patch.columns.length,
@@ -4292,12 +4310,16 @@ export class StoreDataEngine {
           return false;
         }
 
-        if (!this.wasm.removeCols(this.sheets.handleOf(patch.sheet), patch.at, patch.count))
-          return false;
+        const handle = this.sheets.handleOf(patch.sheet);
+        const shrinks = patch.atEnd === true && patch.at + patch.count === meta.columns.length;
+        const applied = shrinks
+          ? this.wasm.resizeSheet(handle, true, patch.at)
+          : this.wasm.removeCols(handle, patch.at, patch.count);
+        if (!applied) return false;
         meta.columns.splice(patch.at, patch.count);
         this.rebase_sheet_axis(patch.sheet, "column", deleteRemap(patch.at, patch.count), {
           at: patch.at,
-          delta: -patch.count,
+          delta: shrinks ? 0 : -patch.count,
         });
         this.rebase_charts({
           kind: "delete",
