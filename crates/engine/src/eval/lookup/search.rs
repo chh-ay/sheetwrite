@@ -200,7 +200,8 @@ pub(super) fn find_match<L: SearchList>(
                         .filter(|&last| list.entry(last).same_type(key))
                 }
                 Err(LongWalk) => {
-                    let filled_len = shared.map_or(list.len(), |state| state.filled_len(list));
+                    let filled_len =
+                        shared.map_or_else(|| list.len(), |state| state.filled_len(list));
                     last_not_above(list, key, filled_len, usize::MAX).unwrap_or(None)
                 }
             }
