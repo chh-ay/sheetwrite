@@ -6,8 +6,9 @@
 
 import { DEFAULT_COL_WIDTH } from "./column-width.js";
 import { h } from "./dom.js";
-import { adaptiveRowHeaderWidth, DEFAULT_THEME, isStore } from "./grid.js";
+import { adaptiveRowHeaderWidth, DEFAULT_THEME } from "./grid.js";
 import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";
+import { isStore } from "./store/engine-registry.js";
 import { resolveActiveSheet } from "./store/ranges.js";
 import type { GridOptions } from "./types/grid.js";
 

@@ -97,9 +97,11 @@ enum Stage {
     /// The names read so far.
     Header(Vec<String>),
 
-    /// For each field of a record, its place among the declared columns.
-    Rows(Vec<Option<usize>>),
+    Rows(FieldPlaces),
 }
+
+/// For each field of a record, its place among the declared columns.
+type FieldPlaces = Vec<Option<usize>>;
 
 /// Declared columns fix the width, as in Power Query's `Csv.Document`: a record
 /// with fewer fields has null in the missing columns, and fields past the
@@ -175,21 +177,21 @@ impl FileSink for TypedRows<'_> {
 }
 
 /// Each declared column is the one field with its name in the header.
-fn column_places(
-    names: &[String],
-    columns: &[ColumnSpec],
-) -> Result<Vec<Option<usize>>, Diagnostic> {
-    let mut places = vec![None; names.len()];
-    for (place, column) in columns.iter().enumerate() {
-        let mut matches = (0..names.len()).filter(|&index| names[index] == column.name);
-        let index = matches
-            .next()
-            .ok_or_else(|| Diagnostic::column(&column.id))?;
-        if matches.next().is_some() {
-            return Err(Diagnostic::new("duplicate-column"));
-        }
+fn column_places(names: &[String], columns: &[ColumnSpec]) -> Result<FieldPlaces, Diagnostic> {
+    let place_of = |name: &String| columns.iter().position(|column| column.name == *name);
+    let places: FieldPlaces = names.iter().map(place_of).collect();
 
-        places[index] = Some(place);
+    for (place, column) in columns.iter().enumerate() {
+        match places
+            .iter()
+            .flatten()
+            .filter(|&&found| found == place)
+            .count()
+        {
+            0 => return Err(Diagnostic::column(&column.id)),
+            1 => {}
+            _ => return Err(Diagnostic::new("duplicate-column")),
+        }
     }
 
     Ok(places)

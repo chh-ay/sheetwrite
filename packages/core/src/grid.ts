@@ -52,6 +52,7 @@ import {
 } from "./circular-references.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { DEFAULT_COL_WIDTH } from "./column-width.js";
+import { omittedByViewNotice } from "./csv/omitted-by-view.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -182,7 +183,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
@@ -736,10 +737,6 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
   return isStore(workbook)
     ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
     : new GridImpl(host, { ...opts, workbook });
-}
-
-export function isStore(workbook: Workbook | Store): workbook is Store {
-  return "getWorkbook" in workbook;
 }
 
 /** Options once the store, when the caller gave one, is apart from its workbook. */
@@ -6910,14 +6907,8 @@ export class GridImpl implements Grid {
     try {
       if (format === "csv") {
         const { omittedByView: omitted_by_view } = await this.downloadCsv(filename);
-        const { rowCount: rows, columnCount: columns } = omitted_by_view;
-        const left_out = [
-          rows > 0 ? `${rows.toLocaleString("en-US")} hidden ${rows === 1 ? "row" : "rows"}` : "",
-          columns > 0 ? `${columns} hidden ${columns === 1 ? "column" : "columns"}` : "",
-        ].filter(Boolean);
-        if (left_out.length > 0) {
-          this.action_feedback.show(`Exported ${filename} without ${left_out.join(" and ")}.`);
-        }
+        const notice = omittedByViewNotice(filename, omitted_by_view);
+        if (notice) this.action_feedback.show(notice);
       } else await this.exportXlsx(filename);
     } catch (error) {
       if (this.lifetime.closed) return;
