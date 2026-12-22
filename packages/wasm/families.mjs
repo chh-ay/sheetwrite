@@ -23,6 +23,12 @@ export function familyNames(mask) {
 
 /** `names` and every family they require; loading one loads the other with it. @param {readonly string[]} names */
 function with_requirements(names) {
+  const unknown = names.find((name) => !Object.hasOwn(FAMILY_BITS, name));
+  if (unknown !== undefined) {
+    throw new Error(
+      `Sheetwrite: there is no engine family "${unknown}". Remove it from the list that names it, such as an add-on's engineFamilies. The families are ${FAMILY_NAMES.join(", ")}.`,
+    );
+  }
   return [...new Set(names.flatMap((name) => [name, ...(FAMILY_REQUIRES[name] ?? [])]))];
 }
 

@@ -560,7 +560,7 @@ fn a_measure_as_long_as_excel_allows_is_a_value_or_an_error() {
     let formulas: Vec<&str> = cases.iter().map(|(text, _)| text.as_str()).collect();
     fixture.set_measures(&formulas);
     fixture.install(&[REGION], &[], ROW_TOTALS);
-    let top = fixture.store.pivot_status(fixture.output)[7] as usize;
+    let top = crate::convert::usize_from_u32(fixture.store.pivot_status(fixture.output)[7]);
     for (column, (text, expected)) in cases.iter().enumerate() {
         let shown = settled(&fixture.store, fixture.output, top + 2, column + 1);
         assert_eq!(&shown, expected, "{}", &text[..12]);
@@ -576,7 +576,7 @@ fn long_measures_that_use_one_another_calculate() {
     let mut fixture = MeasureFixture::new(5);
     fixture.set_measures(&formulas.iter().map(String::as_str).collect::<Vec<_>>());
     fixture.install(&[REGION], &[], ROW_TOTALS);
-    let top = fixture.store.pivot_status(fixture.output)[7] as usize;
+    let top = crate::convert::usize_from_u32(fixture.store.pivot_status(fixture.output)[7]);
     assert_eq!(
         settled(&fixture.store, fixture.output, top + 2, 20),
         Value::Number(20_000.0)

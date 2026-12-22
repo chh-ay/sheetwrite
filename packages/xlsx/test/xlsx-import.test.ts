@@ -96,7 +96,7 @@ function round_trip_workbook(): WorkbookSnapshot {
               helpText: "Enter an amount from 0 to 10",
             },
           ],
-          protectedRanges: [{ id: "locked-date", range: range("inputs", 0, 0, 1, 0) }],
+          protectedRanges: [{ id: "locked-date", ranges: [range("inputs", 0, 0, 1, 0)] }],
           notes: [
             { addr: { sheet: "inputs", row: 1, col: 0 }, text: "Imported source date" },
             // Shown with Show/Hide Note: Excel's `<x:Visible/>` carries it.

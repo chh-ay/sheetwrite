@@ -2,7 +2,9 @@ use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, Axis};
 
+use crate::active_filter::has_condition;
 use crate::address::parse_area;
+use crate::defined_names::DefinedName;
 use crate::error::{PackageFault, Result, SheetFault, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
@@ -23,6 +25,8 @@ pub struct Table {
     pub area: Area,
     pub has_header_row: bool,
     pub has_totals_row: bool,
+    /// Whether its filter hides rows.
+    pub is_filtered: bool,
     /// One for each column of `area`, in that order.
     pub columns: Vec<TableColumn>,
 }
@@ -90,6 +94,9 @@ impl Table {
                     table.columns.push(column);
                 }
                 Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
+                Token::Start(tag) if tag.local_name() == b"autoFilter" => {
+                    table.is_filtered = has_condition(&mut xml)?;
+                }
                 Token::Start(_) => xml.skip_element()?,
                 Token::Finish if table.has_fitting_columns() => return Ok(table),
                 Token::Finish => return Err(xml.locate(SheetFault::Table)),
@@ -114,12 +121,13 @@ impl Table {
             area: parse_area(tag.attribute(b"ref")?.bytes())?,
             has_header_row: has_row(b"headerRowCount", true)?,
             has_totals_row: has_row(b"totalsRowCount", false)?,
+            is_filtered: false,
             columns: Vec::new(),
         })
     }
 
     /// Excel doesn't open a workbook where they don't fit.
-    fn has_fitting_columns(&self) -> bool {
+    pub(crate) fn has_fitting_columns(&self) -> bool {
         let mut names = FxHashSet::default();
         let are_unique = self
             .columns
@@ -127,6 +135,26 @@ impl Table {
             .all(|column| names.insert(column.name.to_lowercase()));
 
         are_unique && u32_from_usize(self.columns.len()) == self.area.lines(Axis::Column).count()
+    }
+}
+
+/// The names that no further table can have, in lower case: those of the whole workbook and of the
+/// tables so far.
+pub(crate) struct TakenNames(FxHashSet<String>);
+
+impl TakenNames {
+    pub(crate) fn of(names: &[DefinedName]) -> Self {
+        let of_workbook = names.iter().filter(|defined| defined.sheet.is_none());
+        Self(
+            of_workbook
+                .map(|defined| defined.name.to_lowercase())
+                .collect(),
+        )
+    }
+
+    /// Gives `false` for a table without a name of its own, with which Excel opens no workbook.
+    pub(crate) fn take(&mut self, table: &Table) -> bool {
+        !table.name.is_empty() && self.0.insert(table.name.to_lowercase())
     }
 }
 

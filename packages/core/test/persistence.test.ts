@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import {
   createGridFromSnapshot,
+  type DocumentOp,
   initSheetwrite,
   MemoryPersistenceAdapter,
   PersistenceError,
@@ -170,6 +171,91 @@ describe("snapshot persistence boundary", () => {
     expect("calculation" in restored.exportSnapshot().workbook).toBe(false);
     store.dispose();
     restored.dispose();
+  });
+
+  it("opens a file with a merge of one cell and an empty note, and leaves them out", () => {
+    const store = new SheetwriteStore({
+      activeSheet: "s",
+      sheets: [
+        {
+          id: "s",
+          name: "Data",
+          rowCount: 4,
+          columns: [{ key: "a", header: "A", width: 80, type: "general" }],
+          merges: [
+            { r0: 0, c0: 0, r1: 0, c1: 0 },
+            { r0: 1, c0: 0, r1: 2, c1: 0 },
+          ],
+          notes: [
+            { addr: { sheet: "s", row: 0, col: 0 }, text: "" },
+            { addr: { sheet: "s", row: 1, col: 0 }, text: "kept" },
+          ],
+        },
+      ],
+    });
+
+    const [sheet] = store.getWorkbook().sheets;
+    expect(sheet!.merges).toEqual([{ r0: 1, c0: 0, r1: 2, c1: 0 }]);
+    expect(sheet!.notes!.map(({ text }) => text)).toEqual(["kept"]);
+  });
+
+  it("opens texts that a person can't type, keeps them, and brings them back with undo", () => {
+    const long = "x".repeat(40_000);
+    const id = "s1 ";
+    const row_1 = { sheet: id, start: { row: 1, col: 0 }, end: { row: 1, col: 0 } };
+    const name = "A/B: a name of more than 31 characters";
+    const source: WorkbookSnapshot = {
+      schemaVersion: 1,
+      documentId: "old",
+      version: 0,
+      workbook: { activeSheet: id },
+      sheets: [
+        {
+          id,
+          name,
+          order: 0,
+          rowCount: 5,
+          columns: [{ key: "a", header: "A", width: 80, type: "general" }],
+          cells: [],
+          notes: [{ addr: { sheet: id, row: 1, col: 0 }, text: long }],
+          protectedRanges: [{ id: " p", ranges: [row_1], label: `two\nlines ${long}` }],
+        },
+      ],
+    };
+
+    const grid = createGridFromSnapshot(document.createElement("div"), source, {
+      protectionResolver: () => "allow",
+    });
+    const kept = () => {
+      const {
+        name,
+        notes,
+        protectedRanges: protected_ranges,
+      } = grid.store.getWorkbook().sheets[0]!;
+      return structuredClone({ name, notes, protectedRanges: protected_ranges });
+    };
+    const before = kept();
+    expect(before.name).toBe(name);
+    expect(before.notes![0]!.text).toBe(long);
+    expect(before.protectedRanges![0]!.label).toStartWith("two\nlines");
+
+    const edit = (patch: DocumentOp) => grid.applyTransaction({ patches: [patch] }).status;
+    expect(edit({ op: "removeRows", sheet: id, at: 1, count: 1 })).toBe("applied");
+    grid.undo();
+    expect(kept()).toEqual(before);
+
+    const addr = { sheet: id, row: 2, col: 0 };
+    expect(edit({ op: "setNote", addr, text: long })).toBe("rejected");
+    const protected_range = before.protectedRanges![0]!;
+    expect(
+      edit({
+        op: "setProtectedRange",
+        sheet: id,
+        protectedRange: { ...protected_range, id: "new" },
+      }),
+    ).toBe("rejected");
+    expect(kept()).toEqual(before);
+    grid.destroy();
   });
 
   it("mounts without a user change or undo entry and rejects invalid input cleanly", () => {

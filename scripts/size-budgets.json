@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: CI's sizes of #2194 merged with develop at 440d060b2 (first load 486,177 B, primary 472,323 B), plus the fixed headroom of 2,048 B that pull requests share. The growth since c5cc8fb42 is lookups and positions that follow Excel for lists (#2201), number formats, undo and PivotCharts (#2207), and formula chains as long as the sheet (#2194). The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 109,354 B with #2206, which gives a collapsed item a line for each value, plus about 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
+  "reason": "First load and primary: #2196's build in CI (547,035 B and 532,513 B) plus what #2222 adds to it (5,742 B and 5,639 B, the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. #2222 brings more formulas to Excel's result, names that can't hang the engine, undo that leaves other people's cells alone, and an app's own functions in the primary module. The objects budget is #2196's. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 110,500 B with #2196, plus 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 488225,
+    "firstLoadBrotliBytes": 554825,
     "modules": {
-      "primary": 474371,
+      "primary": 540200,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,
@@ -13,13 +13,13 @@
       "text": 70798,
       "dates": 4903,
       "database": 5508,
-      "pivot": 109850,
+      "pivot": 111000,
       "xlsx": 17931,
-      "memory": 27705,
-      "functions": 4260,
+      "memory": 31881,
       "dax": 55536,
       "forecast": 22219,
-      "csv": 35450
+      "csv": 35450,
+      "objects": 117031
     }
   }
 }

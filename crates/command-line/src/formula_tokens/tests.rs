@@ -9,11 +9,9 @@ fn a_formula_says_which_functions_and_names_it_needs() {
         ("=\"MACRO(Rate)\"&'My Rate'!A1", "", ""),
         ("=LET(x,1,rate,x*2,rate+Rate2+Other)", "LET", "Rate2 Other"),
         ("=LAMBDA(a,b,a+b+c)(1,2)", "LAMBDA", "c"),
-        (
-            "=LET(double,LAMBDA(n,n*2),double(4))",
-            "LET LAMBDA double",
-            "",
-        ),
+        ("=LET(double,LAMBDA(n,n*2),double(4))", "LET LAMBDA", ""),
+        ("=IFERROR(LET(zz,1,zz)+zz,0)", "IFERROR LET", "zz"),
+        ("=LET(f,LAMBDA(n,n),f(1))+f(2)", "LET LAMBDA f", ""),
         ("=SUM(Sales[Price])", "SUM", "Sales"),
         ("=LOG10(A1)+ü", "LOG10", "ü"),
         ("=SUM({1,2;3,4})", "SUM", ""),
@@ -77,10 +75,30 @@ fn a_formula_says_which_cells_it_reads() {
 }
 
 #[test]
+fn a_formula_says_which_workbooks_it_links_to_in_quotes() {
+    let tokens = FormulaTokens::of("='[1]My data'!A1+'C:\\[Old.xlsx]A'!B2+'plain'!C3+[2]Data!D4");
+
+    let found: Vec<_> = tokens.quoted_workbooks().collect();
+
+    assert_eq!(found, ["[1]", "[Old.xlsx]"]);
+}
+
+#[test]
 fn a_formula_says_which_text_a_function_gets() {
     let tokens = FormulaTokens::of("=CELL(\"width\",A1)&cell(B1)&CELL(\"row\")&CELL(\"a\"&\"b\")");
 
-    let texts: Vec<_> = tokens.texts_given_to("CELL").collect();
+    let found: Vec<_> = tokens
+        .texts_given_to("CELL")
+        .map(|first| (first.text, first.has_another))
+        .collect();
 
-    assert_eq!(texts, [Some("width"), None, Some("row"), None]);
+    assert_eq!(
+        found,
+        [
+            (Some("width"), true),
+            (None, false),
+            (Some("row"), false),
+            (None, false)
+        ]
+    );
 }

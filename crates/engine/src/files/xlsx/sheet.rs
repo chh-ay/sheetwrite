@@ -1,0 +1,233 @@
+use sheetwrite_document::{BlockCell, BlockFormula};
+use sheetwrite_xlsx::{Input, PlacedBlock, SheetReader, Table};
+
+use super::date_shift::DateShift;
+use super::formulas::{FormulaReader, SheetFormulas};
+use super::hidden_rows::HiddenRows;
+use super::linked_workbooks::LinkedWorkbooks;
+use super::sheet_size::SheetSize;
+use super::{cell_values, ImportError};
+use crate::cells::StyledCell;
+use crate::convert::usize_from_u32;
+use crate::sheet_handle::SheetHandle;
+use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
+use crate::store::CellStore;
+use crate::types::{CellKey, KIND_EMPTY, KIND_STRING};
+
+pub(super) struct LoadedSheet {
+    name: String,
+    load: SheetLoad<PlacedCells>,
+    formulas: SheetFormulas,
+    /// What formulas and tables need, even where the cells are blank.
+    room: SheetSize,
+    last_set_column: Option<u32>,
+    hidden: HiddenRows,
+}
+
+impl std::fmt::Debug for LoadedSheet {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LoadedSheet")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LoadedSheet {
+    pub(super) fn new(name: String, cells_max: usize) -> Self {
+        Self {
+            name,
+            load: SheetLoad::new(cells_max),
+            formulas: SheetFormulas::default(),
+            room: SheetSize::ONE_CELL,
+            last_set_column: None,
+            hidden: HiddenRows::default(),
+        }
+    }
+
+    pub(super) fn read(
+        &mut self,
+        reader: &mut SheetReader<'_, impl Input>,
+        links: &LinkedWorkbooks,
+        dates: &DateShift,
+    ) -> Result<(), ImportError> {
+        while let Some(placed) =
+            reader.next_block(&mut FormulaReader::new(&mut self.formulas, links))?
+        {
+            let cells = self.convert(&placed, dates);
+            self.load
+                .place(cells)
+                .map_err(|refusal| ImportError::Sheet(self.name.clone(), refusal))?;
+        }
+
+        let set_columns = reader.columns().iter();
+        self.last_set_column = set_columns.map(|run| run.columns.last()).max();
+        self.hidden.rows = reader.hidden_rows().to_vec();
+        self.hidden.filtered_areas.extend(reader.filtered_area());
+        Ok(())
+    }
+
+    /// The last column with a width or format of its own.
+    pub(super) const fn last_set_column(&self) -> Option<u32> {
+        self.last_set_column
+    }
+
+    pub(super) fn add_table(&mut self, table: &Table) {
+        let last = table.area.last();
+        self.room.reach(last.row.index(), last.col.index());
+        if table.is_filtered {
+            self.hidden.filtered_areas.push(table.area);
+        }
+    }
+
+    pub(super) fn check_size(&self, cells_max: usize) -> Result<(), ImportError> {
+        let size = self.size();
+        if size.cells() > cells_max {
+            let refusal = LoadRefusal::TooManyCells {
+                rows_that_fit: cells_max.div_euclid(size.columns),
+            };
+            return Err(ImportError::Sheet(self.name.clone(), refusal));
+        }
+
+        Ok(())
+    }
+
+    fn convert(&mut self, placed: &PlacedBlock, dates: &DateShift) -> PlacedCells {
+        let size = placed.block.size();
+        let first = (placed.first.row.index(), placed.first.col.index());
+        let mut cells = Vec::with_capacity(usize_from_u32(size.rows.get() * size.columns.get()));
+
+        let contents = placed.block.content().into_iter();
+        let columns = contents.flat_map(|content| content.columns());
+        let formats = placed.block.styles().into_iter();
+        let format_columns = formats.flat_map(|styles| styles.columns());
+        for ((column, column_formats), column_index) in columns.zip(format_columns).zip(first.1..) {
+            for ((cell, style), row) in column.zip(column_formats).zip(first.0..) {
+                let shifted = shift(cell, *style, dates);
+                let (kind, payload) = self.value(shifted, (row, column_index), *style, dates);
+                cells.push(StyledCell {
+                    kind,
+                    payload,
+                    style: *style,
+                });
+            }
+        }
+
+        PlacedCells {
+            first_row: usize_from_u32(first.0),
+            first_column: usize_from_u32(first.1),
+            row_count: usize_from_u32(size.rows.get()),
+            cells,
+        }
+    }
+
+    fn value(
+        &mut self,
+        cell: BlockCell<'_>,
+        at: CellKey,
+        style: u32,
+        dates: &DateShift,
+    ) -> (u8, u64) {
+        match cell {
+            BlockCell::Formula(formula) => {
+                self.add_formula(formula, at, style, dates);
+                (KIND_EMPTY, 0)
+            }
+            BlockCell::Text(text) => (KIND_STRING, self.load.text(text)),
+            BlockCell::Number(_)
+            | BlockCell::Bool(_)
+            | BlockCell::Error(_)
+            | BlockCell::Blank
+            | BlockCell::NotLoaded => plain(cell),
+        }
+    }
+
+    fn add_formula(
+        &mut self,
+        formula: BlockFormula<'_>,
+        at: CellKey,
+        style: u32,
+        dates: &DateShift,
+    ) {
+        let result = formula
+            .saved()
+            .filter(|value| !matches!(value, BlockCell::Blank));
+        let saved = result.map(|value| {
+            if let BlockCell::Text(text) = value {
+                SavedResult::Text(text.to_owned())
+            } else {
+                plain(shift(value, style, dates)).into()
+            }
+        });
+        self.formulas.save(at, style, saved);
+
+        self.room.reach(at.0, at.1);
+        if let Some(filled) = formula.held_spill() {
+            let last_row = at.0 + filled.rows.get() - 1;
+            self.room.reach(last_row, at.1 + filled.columns.get() - 1);
+        }
+    }
+
+    pub(super) fn add_to(
+        &self,
+        store: &mut CellStore,
+        index: usize,
+    ) -> Result<SheetHandle, ImportError> {
+        let size = self.size();
+        let handle = store
+            .try_add_sheet(size.columns, size.rows)
+            .map_err(ImportError::Store)?;
+        if !store.set_sheet_name(handle.raw(), &format!("sheet-{}", index + 1), &self.name) {
+            return Err(ImportError::Store(format!(
+                "the name of the sheet \"{}\" is taken",
+                self.name
+            )));
+        }
+
+        Ok(handle)
+    }
+
+    fn size(&self) -> SheetSize {
+        self.room.covering(self.load.rows(), self.load.columns())
+    }
+
+    /// Everything but the formulas, which need the other sheets first.
+    pub(super) fn into_parts(self) -> (SheetContent, SheetFormulas) {
+        let content = SheetContent {
+            load: self.load,
+            hidden: self.hidden,
+        };
+        (content, self.formulas)
+    }
+}
+
+pub(super) struct SheetContent {
+    load: SheetLoad<PlacedCells>,
+    hidden: HiddenRows,
+}
+
+impl SheetContent {
+    pub(super) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
+        self.load.attach(store, sheet, styles);
+        self.hidden.attach(store, sheet);
+    }
+}
+
+fn shift<'a>(value: BlockCell<'a>, format: u32, dates: &DateShift) -> BlockCell<'a> {
+    if let BlockCell::Number(number) = value {
+        BlockCell::Number(dates.apply(number, format))
+    } else {
+        value
+    }
+}
+
+fn plain(value: BlockCell<'_>) -> (u8, u64) {
+    match value {
+        BlockCell::Number(number) => cell_values::number(number),
+        BlockCell::Bool(is_true) => cell_values::boolean(is_true),
+        BlockCell::Error(error) => cell_values::error(error),
+        BlockCell::Blank | BlockCell::NotLoaded | BlockCell::Text(_) | BlockCell::Formula(_) => {
+            (KIND_EMPTY, 0)
+        }
+    }
+}

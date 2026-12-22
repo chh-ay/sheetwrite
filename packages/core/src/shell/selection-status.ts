@@ -9,7 +9,7 @@
 import { colToA1 } from "../a1.js";
 import { h } from "../dom.js";
 import { iconNode } from "../icons/resolve.js";
-import { formatNumber } from "../number-format.js";
+import { formatNumber } from "../number-texts.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
 import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -124,11 +124,15 @@ function circular_mark(cell_a1: string): HTMLElement {
 
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
 function describe_history_step(event: GridEvents["history-step"]): string {
-  const { direction, step, range, shortened } = event;
+  const { direction, step, range, shortened, spared } = event;
   const name = `${direction === "undo" ? "Undo" : "Redo"}: ${step}`;
+  if (!range && spared > 0) return `${name} skipped, because someone else has changed its cells`;
   if (!range && shortened) return `${name} skipped, because someone else deleted its cells`;
+
   const place = range ? ` in ${range_a1(range)}` : "";
-  return `${name}${place}${shortened ? ", without the cells someone else deleted" : ""}`;
+  const cells = spared === 1 ? "1 cell" : `${spared} cells`;
+  const except = spared > 0 ? `, except ${cells} someone else has changed since` : "";
+  return `${name}${place}${shortened ? ", without the cells someone else deleted" : ""}${except}`;
 }
 
 /**

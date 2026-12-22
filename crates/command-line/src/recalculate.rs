@@ -2,17 +2,28 @@ use std::io::{self, Write};
 
 use serde::Serialize;
 
-use crate::arguments::CalculationArguments;
+use crate::arguments::RecalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
 use crate::cell_content::CellContent;
 use crate::report::{write_json_line, ExitStatus, Failure, Outcome, Report};
+use crate::saved_workbook::SaveTarget;
 use crate::workbook_file::WorkbookFile;
 
-/// What a recalculation would change in the file.
+/// What a recalculation changes in the file.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RecalculationReport {
     file: String,
+    /// `null` when nothing was saved.
+    saved_to: Option<String>,
+    #[serde(flatten)]
+    results: ChangedResults,
+}
+
+/// The results that differ from those in the file.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChangedResults {
     now: String,
     seed: u64,
     formula_count: usize,
@@ -33,34 +44,21 @@ struct ChangedResult {
     calculated: CellContent,
 }
 
-pub(crate) fn run(asked: &CalculationArguments) -> Result<Outcome, Failure> {
-    let workbook = WorkbookFile::open(&asked.source)?;
-    let calculation = Calculation::of(&workbook, asked)
+pub(crate) fn run(asked: &RecalculationArguments) -> Result<Outcome, Failure> {
+    let source = &asked.calculation.source;
+    let target = SaveTarget::of(source, &asked.save)?;
+    let workbook = WorkbookFile::open(source)?;
+    let calculation = Calculation::of(&workbook, &asked.calculation)
         .map_err(|problems| Failure::new(ExitStatus::Refused, problems))?;
 
-    let count_of = |kind| {
-        let formulas = calculation.formulas.iter();
-        formulas.filter(|formula| formula.kind == kind).count()
+    let saved_to = match target {
+        Some(place) => Some(place.save(&workbook, &calculation)?),
+        None => None,
     };
-    let changed_count = count_of(ResultKind::Different) + count_of(ResultKind::NeverSaved);
-    let changes: Vec<ChangedResult> = calculation
-        .formulas
-        .iter()
-        .filter(|formula| matches!(formula.kind, ResultKind::Different | ResultKind::NeverSaved))
-        .take(asked.limit)
-        .map(ChangedResult::of)
-        .collect();
-
     let report = RecalculationReport {
         file: workbook.name.clone(),
-        now: calculation.moment.to_string(),
-        seed: calculation.seed,
-        formula_count: calculation.formulas.len(),
-        changed_count,
-        changes_by_itself_count: count_of(ResultKind::ChangesByItself),
-        circular_count: count_of(ResultKind::Circular),
-        omitted_count: changed_count - changes.len(),
-        changes,
+        saved_to,
+        results: ChangedResults::of(&calculation, asked.calculation.limit),
     };
 
     Ok(Outcome {
@@ -69,19 +67,32 @@ pub(crate) fn run(asked: &CalculationArguments) -> Result<Outcome, Failure> {
     })
 }
 
-impl ChangedResult {
-    fn of(formula: &CalculatedFormula<'_>) -> Self {
+impl ChangedResults {
+    pub(crate) fn of(calculation: &Calculation<'_>, limit: usize) -> Self {
+        let count_of = |kind| {
+            let formulas = calculation.formulas.iter();
+            formulas.filter(|formula| formula.kind == kind).count()
+        };
+        let changed_count = count_of(ResultKind::Different) + count_of(ResultKind::NeverSaved);
+        let is_changed = |formula: &&CalculatedFormula<'_>| {
+            matches!(formula.kind, ResultKind::Different | ResultKind::NeverSaved)
+        };
+        let changed = calculation.formulas.iter().filter(is_changed);
+        let changes: Vec<ChangedResult> = changed.take(limit).map(ChangedResult::of).collect();
+
         Self {
-            cell: formula.location().to_string(),
-            formula: formula.text.to_owned(),
-            saved: formula.saved.clone(),
-            calculated: formula.calculated.clone(),
+            now: calculation.moment.to_string(),
+            seed: calculation.seed,
+            formula_count: calculation.formulas.len(),
+            changed_count,
+            changes_by_itself_count: count_of(ResultKind::ChangesByItself),
+            circular_count: count_of(ResultKind::Circular),
+            omitted_count: changed_count - changes.len(),
+            changes,
         }
     }
-}
 
-impl Report for RecalculationReport {
-    fn write_text(&self, output: &mut dyn Write) -> io::Result<()> {
+    pub(crate) fn write_text(&self, output: &mut dyn Write) -> io::Result<()> {
         for change in &self.changes {
             let ChangedResult {
                 cell,
@@ -101,7 +112,7 @@ impl Report for RecalculationReport {
 
         writeln!(
             output,
-            "{} of {} results would change.",
+            "{} of {} results differ from the file.",
             self.changed_count, self.formula_count
         )?;
 
@@ -116,12 +127,33 @@ impl Report for RecalculationReport {
         if self.circular_count > 0 {
             writeln!(
                 output,
-                "{} are part of a circular reference; validate shows them.",
+                "{} are part of a circular reference and stay as they are; validate shows them.",
                 self.circular_count
             )?;
         }
 
         Ok(())
+    }
+}
+
+impl ChangedResult {
+    fn of(formula: &CalculatedFormula<'_>) -> Self {
+        Self {
+            cell: formula.location().to_string(),
+            formula: formula.text.to_owned(),
+            saved: formula.saved.clone(),
+            calculated: formula.calculated.clone(),
+        }
+    }
+}
+
+impl Report for RecalculationReport {
+    fn write_text(&self, output: &mut dyn Write) -> io::Result<()> {
+        self.results.write_text(output)?;
+        match &self.saved_to {
+            Some(path) => writeln!(output, "Saved to {path}."),
+            None => Ok(()),
+        }
     }
 
     fn write_json(&self, output: &mut dyn Write) -> io::Result<()> {

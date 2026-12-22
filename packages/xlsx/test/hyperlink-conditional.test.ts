@@ -50,14 +50,13 @@ function source_snapshot(): WorkbookSnapshot {
         hyperlinks: [
           {
             id: "external-link",
-            range: range("source", 0, 0),
+            ranges: [range("source", 0, 0)],
             target: { kind: "external", url: "https://example.com/report?q=1" },
             display: "Report",
-            style: { color: "#123456", underline: true },
           },
           {
             id: "internal-link",
-            range: range("source", 1, 0),
+            ranges: [range("source", 1, 0)],
             target: { kind: "internal", range: range("destination", 1, 1) },
             display: "Destination",
           },
@@ -82,14 +81,17 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     const first = sheetAt(source);
     const [column] = first.columns;
     const cells = first.cells[0];
-    const internal_cell = cells?.cells[1];
-    if (!column || !cells || !internal_cell) throw new Error("the source sheet lost its cells");
+    const [external_cell, internal_cell] = cells?.cells ?? [];
+    if (!column || !cells || !external_cell || !internal_cell) {
+      throw new Error("the source sheet lost its cells");
+    }
     column.cellStyle = { bold: true, color: "#ABCDEF" };
+    external_cell.style = { color: "#123456", underline: true };
     internal_cell.style = { color: "#654321", underline: false };
     cells.cells.push({ rowOffset: 0, colOffset: 1, value: { kind: "literal", value: "Default" } });
     first.hyperlinks?.push({
       id: "default-link",
-      range: range("source", 0, 1),
+      ranges: [range("source", 0, 1)],
       target: { kind: "external", url: "https://example.com/default" },
     });
     const bytes = await backend.toXlsxWorkbook(source);
@@ -170,7 +172,7 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     expect(warnings.filter((warning) => warning.code === "hyperlink")).toEqual([]);
     expect(sheetAt(imported).hyperlinks).toEqual([
       expect.objectContaining({
-        range: range("source", 0, 0),
+        ranges: [range("source", 0, 0)],
         target: { kind: "external", url: "http://example.com/report?q=1" },
         display: "Report",
       }),
@@ -183,6 +185,34 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     expect(sheetAt(await backend.fromXlsxWorkbook(bytes)).hyperlinks).toEqual(
       sheetAt(imported).hyperlinks,
     );
+  });
+
+  it("writes an element for each range of a link and reads them back as one link", async () => {
+    const source = source_snapshot();
+    const [link] = sheetAt(source).hyperlinks!;
+    link!.ranges = [range("source", 0, 0), range("source", 1, 1)];
+
+    const bytes = await backend.toXlsxWorkbook(source);
+    const sheet_xml = partText(bytes, "xl/worksheets/sheet1.xml");
+    expect(
+      sheet_xml.match(/<hyperlink ref="(?:A1|B2)" r:id="rId\d+" display="Report"\/>/g),
+    ).toHaveLength(2);
+    expect(sheetAt(await backend.fromXlsxWorkbook(bytes)).hyperlinks).toEqual(
+      sheetAt(source).hyperlinks,
+    );
+  });
+
+  it("reads a link to deleted cells as broken and writes it back", async () => {
+    const imported = await backend.fromXlsxWorkbook(
+      authored_vector({
+        worksheetExtra: '<hyperlinks><hyperlink ref="A1" location="#REF!"/></hyperlinks>',
+        target: "https://example.com/",
+      }),
+    );
+    expect(sheetAt(imported).hyperlinks?.map(({ target }) => target)).toEqual([{ kind: "broken" }]);
+
+    const bytes = await backend.toXlsxWorkbook(imported);
+    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain('location="#REF!"');
   });
 
   it("drops unsafe external schemes with a warning and rejects traversing internal targets", async () => {

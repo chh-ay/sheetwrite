@@ -107,10 +107,10 @@ export type EngineFamily =
   | "pivot"
   | "xlsx"
   | "memory"
-  | "functions"
   | "dax"
   | "forecast"
-  | "csv";
+  | "csv"
+  | "objects";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];

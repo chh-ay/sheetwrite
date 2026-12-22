@@ -1,4 +1,4 @@
-import { sliceBlock } from "./atomic-batch.js";
+import { lineEditNumbers } from "./a1.js";
 import {
   type AxisChange,
   type AxisResize,
@@ -15,6 +15,7 @@ import {
   type LineOperation,
 } from "./axis-resize.js";
 import {
+  formulaEdit,
   addChange,
   type FormulaChange,
   linesChange,
@@ -22,15 +23,25 @@ import {
 } from "./history-formulas.js";
 import { type PeerItems, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
 import { editedCells, isAxisEdit, movedBlock, movedCellBounds } from "./operation-facts.js";
+import { areasAfter, CellAreas, reachOf } from "./others-cells.js";
 import { pivotAxisPlan, pivotSpanAfterMove, rebasePivot } from "./pivot.js";
-import { cellCount, piecesAfterChange, type RangePiece, wholeRange } from "./range-pieces.js";
+import {
+  blockPiece,
+  cellCount,
+  columnCount,
+  operationPieces,
+  piecesAfterChange,
+  type RangePiece,
+  wholeRange,
+} from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
 import { rowOrderAfter } from "./row-order.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
-import { normalizedRange } from "./store/ranges.js";
+import { objectOperationAfterEdit } from "./store/object-changes.js";
+import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
-import type { CommitReason, DocumentOp, SnapshotCell } from "./types/document.js";
+import type { CommitReason, DocumentOp } from "./types/document.js";
 import type { PivotDefinition } from "./types/pivot.js";
 
 export type HistoryPart =
@@ -61,6 +72,12 @@ interface UndoEntry {
   shortened?: boolean;
   /** A peer moved the same lines or took cells that the step moved apart, so nothing can apply it. */
   given_up?: boolean;
+  /** A peer edited the document since `undo` and `redo` were read from it. */
+  others_wrote?: boolean;
+  /** The cells where peers wrote since, on the sheet that the step applies to next. */
+  others_cells?: CellAreas;
+  /** Why the last undo of the step was refused. */
+  refusal?: string;
 }
 
 /** An entry undo or redo applies: the parts to apply and the step's name. */
@@ -70,6 +87,14 @@ export interface HistoryStep {
   readonly shortened: boolean;
   /** Nothing can apply the step any more, nor the ones behind it, which are gone. */
   readonly givenUp?: boolean;
+  /** A peer edited since: see {@link UndoManager.replaceOpposite}. */
+  readonly othersWrote?: boolean | undefined;
+  /** See {@link spareOthersCells}. */
+  readonly othersCells?: readonly Range[] | undefined;
+  /** How many cells it left alone, because someone else has written them since. */
+  readonly spared?: number;
+  /** Why the last undo of the step was refused. */
+  readonly refusal?: string | undefined;
 }
 
 /** Excel's undo-list names for the commits that say what they did. */
@@ -379,6 +404,11 @@ export class UndoManager {
     for (let index = entries.length - 1; index >= 0 && change.edits.length > 0; index--) {
       const entry = entries[index];
       if (!entry) continue;
+      if (entry.others_cells) {
+        const { edits } = change;
+        const pieces = pieces_after(entry.others_cells.list().map(wholeRange), edits);
+        entry.others_cells = new CellAreas(pieces.map(({ range }) => range));
+      }
       const size = entry_size(entry);
       const passed = rebase(entry, change);
       if (!passed) {
@@ -514,14 +544,103 @@ export class UndoManager {
 
     if (entry.given_up) return given_up_step(entry);
 
+    // It counts for this undo only: a later one may be refused anew.
+    const { refusal } = entry;
+    delete entry.refusal;
+
     this.redo_stack.push(entry);
-    return { action: entry.undo, name: entry.name, shortened: entry.shortened === true };
+    return {
+      action: entry.undo,
+      name: entry.name,
+      shortened: entry.shortened === true,
+      othersWrote: entry.others_wrote,
+      othersCells: entry.others_cells?.list(),
+      refusal,
+    };
   }
 
   /** Restore the most recently moved undo entry after its transaction was rejected. */
   restoreUndo(): void {
     const entry = this.redo_stack.pop();
     if (entry) this.push_undo(entry);
+  }
+
+  /**
+   * Someone else wrote these cells. Each step keeps them where they are on the
+   * sheet that it applies to, so they go back from step to step.
+   */
+  keepOthersCells(written: readonly Range[]): void {
+    for (const entries of [this.undo_stack, this.redo_stack]) {
+      let areas = written;
+
+      for (const entry of [...entries].reverse()) {
+        if (areas.length === 0) break;
+        for (const area of areas) {
+          if (!can_reach(entry, area)) continue;
+          entry.others_cells ??= new CellAreas();
+          entry.others_cells.add(area);
+        }
+
+        const lists =
+          entries === this.undo_stack
+            ? entry.undo.flatMap((part) => (part.kind === "patches" ? [part.patches] : []))
+            : [entry.redo];
+        for (const list of lists) areas = reachOf(list).moving.reduce(areasAfter, areas);
+      }
+    }
+  }
+
+  /** The step that undo or redo just applied left out what others wrote, for good. */
+  spare(direction: "undo" | "redo", action: HistoryAction): void {
+    if (direction === "undo") {
+      const entry = this.redo_stack.at(-1);
+      if (!entry) return;
+      entry.undo = action;
+      if (action.length === 0) entry.redo = [];
+      return;
+    }
+
+    const entry = this.pop_undo();
+    if (!entry) return;
+    const redo = materializeHistoryAction(action);
+    if (redo.length === 0) dispose_entry(entry);
+    this.push_undo({ ...entry, redo, undo: redo.length === 0 ? [] : entry.undo });
+  }
+
+  /** Undo of the step was refused; it stays on the undo stack, with the reason. */
+  refuseUndo(reason: string): void {
+    this.restoreUndo();
+    const entry = this.undo_stack.at(-1);
+    if (entry) entry.refusal = reason;
+  }
+
+  /** Someone else's edit applied. */
+  othersWrote(): void {
+    for (const entry of [...this.undo_stack, ...this.redo_stack]) entry.others_wrote = true;
+  }
+
+  /**
+   * Replaces what brings the step back that undo or redo just applied, so that
+   * the two always lead back to the same document: the step may have replaced
+   * or deleted what others wrote since.
+   */
+  replaceOpposite(direction: "undo" | "redo", opposite: HistoryAction): void {
+    if (direction === "undo") {
+      const entry = this.redo_stack.at(-1);
+      if (entry) {
+        entry.redo = materializeHistoryAction(opposite);
+        delete entry.others_wrote;
+        delete entry.others_cells;
+      }
+      dispose_parts(opposite);
+      return;
+    }
+
+    const entry = this.pop_undo();
+    if (!entry) return;
+    dispose_entry(entry);
+    const { others_wrote: _wrote, others_cells: _cells, ...own } = entry;
+    this.push_undo({ ...own, undo: opposite });
   }
 
   /** Whether the step taken last from the undo stack put cells in other places. */
@@ -559,6 +678,8 @@ export class UndoManager {
       action: entry.redo.length > 0 ? [{ kind: "patches", patches: entry.redo }] : [],
       name: entry.name,
       shortened: entry.shortened === true,
+      othersWrote: entry.others_wrote,
+      othersCells: entry.others_cells?.list(),
     };
   }
 
@@ -690,15 +811,7 @@ function snapshot_patches(
   }
 
   const whole = part.toPatch(part.range);
-  return [first, ...others].map((piece) => followed(block_piece(whole, piece)));
-}
-
-function block_piece(
-  operation: Extract<DocumentOp, { op: "setBlock" }>,
-  { range, rowOffset: row_offset, colOffset: col_offset }: RangePiece,
-): DocumentOp {
-  const rows = range.end.row - range.start.row + 1;
-  return { ...sliceBlock(operation, row_offset, rows, col_offset, column_count(range)), range };
+  return [first, ...others].map((piece) => followed(blockPiece(whole, piece)));
 }
 
 function entry_snapshot_bytes(entry: UndoEntry): number {
@@ -718,22 +831,47 @@ export function materializeHistoryAction(
   return patches;
 }
 
+/** Whether an operation changes on which row or column cells lie. */
+function moves_cells_on_sheet(operation: DocumentOp): boolean {
+  return isAxisEdit(operation) || operation.op === "moveCells" || operation.op === "permuteRows";
+}
+
 /** Whether an operation changes on which row, column or sheet cells lie. */
 function moves_cells(operation: DocumentOp): boolean {
   return (
-    isAxisEdit(operation) ||
-    operation.op === "moveCells" ||
-    operation.op === "permuteRows" ||
+    moves_cells_on_sheet(operation) ||
     operation.op === "addSheet" ||
     operation.op === "removeSheet" ||
     operation.op === "renameSheet"
   );
 }
 
-function dispose_entry(entry: UndoEntry): void {
-  for (const part of entry.undo) {
+/** Whether undo or redo of `entry` can write, move or delete cells of `area`. */
+function can_reach(entry: UndoEntry, area: Range): boolean {
+  const reached = (operations: readonly DocumentOp[]): boolean => {
+    const { written } = reachOf(operations);
+    const range = written?.get(area.sheet);
+    return written === null || (range !== undefined && rangesIntersect(range, area));
+  };
+
+  return (
+    reached(entry.redo) ||
+    entry.undo.some((part) =>
+      part.kind === "patches"
+        ? reached(part.patches)
+        : snapshot_pieces(part).some(({ range }) => rangesIntersect(range, area)),
+    )
+  );
+}
+
+function dispose_parts(action: HistoryAction): void {
+  for (const part of action) {
     if (part.kind === "rangeSnapshot") part.dispose();
   }
+}
+
+function dispose_entry(entry: UndoEntry): void {
+  dispose_parts(entry.undo);
 }
 
 /** For the half of a step that applies to the sheet as it is now. */
@@ -829,23 +967,10 @@ function rebase_patches(
       }
 
       case "setRange":
-        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
-          const cells = cells_in(patch.cells, piece);
-          if (cells.length > 0) out.push({ ...patch, range: piece.range, cells });
-        }
-        break;
-
       case "setBlock":
-        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
-          out.push(block_piece(patch, piece));
-        }
-        break;
-
       case "setRangeStyle":
       case "clearRange":
-        for (const { range } of piecesAfterChange(wholeRange(patch.range), edit)) {
-          out.push({ ...patch, range });
-        }
+        out.push(...operationPieces(patch, piecesAfterChange(wholeRange(patch.range), edit)));
         break;
 
       case "permuteRows":
@@ -867,7 +992,7 @@ function rebase_patches(
 
       case "addTable": {
         const range = rebase_range(patch.table.range, edit);
-        if (range && column_count(range) === patch.table.columns.length) {
+        if (range && columnCount(range) === patch.table.columns.length) {
           out.push({ ...patch, table: { ...patch.table, range } });
         }
         break;
@@ -880,7 +1005,7 @@ function rebase_patches(
         }
         const range = rebase_range(patch.patch.range, edit);
         const { columns } = patch.patch;
-        if (range && (columns === undefined || column_count(range) === columns.length)) {
+        if (range && (columns === undefined || columnCount(range) === columns.length)) {
           out.push({ ...patch, patch: { ...patch.patch, range } });
         }
         break;
@@ -890,6 +1015,18 @@ function rebase_patches(
         out.push({ ...patch, pivot: map_pivot(patch.pivot, patch.sheet) });
         break;
 
+      case "setNote":
+      case "addMerge":
+      case "removeMerge":
+      case "setHyperlink":
+      case "setProtectedRange": {
+        const axis = edit.axis === "row" ? "row" : "column";
+        const numbers = Uint32Array.from(lineEditNumbers(axis, formulaEdit(edit)));
+        const moved = objectOperationAfterEdit(patch, edit.sheet, numbers);
+        if (moved) out.push(moved);
+        break;
+      }
+
       default: {
         const kept = withoutMovedItems(patch, edit);
         if (kept) out.push(kept);
@@ -898,22 +1035,6 @@ function rebase_patches(
   }
 
   return out;
-}
-
-function cells_in(cells: readonly SnapshotCell[], piece: RangePiece): SnapshotCell[] {
-  const { range, rowOffset: row_offset, colOffset: col_offset } = piece;
-  const rows = range.end.row - range.start.row + 1;
-  const cols = column_count(range);
-  return cells.flatMap((cell) => {
-    const row = cell.rowOffset - row_offset;
-    const col = cell.colOffset - col_offset;
-    if (row < 0 || row >= rows || col < 0 || col >= cols) return [];
-    return [{ ...cell, rowOffset: row, colOffset: col }];
-  });
-}
-
-function column_count(range: Range): number {
-  return range.end.col - range.start.col + 1;
 }
 
 function rebase_addr(

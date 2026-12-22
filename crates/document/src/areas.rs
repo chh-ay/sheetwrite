@@ -16,6 +16,13 @@ impl Areas {
         is_valid.then_some(Self(areas))
     }
 
+    /// Moves the only area; several stay as they are.
+    pub(crate) const fn move_only(&mut self, to: Area) {
+        if let [only] = self.0.as_mut_slice() {
+            *only = to;
+        }
+    }
+
     #[must_use]
     pub fn as_slice(&self) -> &[Area] {
         &self.0

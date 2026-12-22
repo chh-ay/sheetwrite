@@ -238,6 +238,9 @@ grid.applyTransaction({
 });
 ```
 
+A parameter in brackets is optional: `=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)`
+is 1.
+
 Named `LAMBDA` calls load the engine's `lambda` family, and show `#GETTING_DATA`
 until it arrives.
 Recursive named functions return `#NUM!` past about 226 nested calls with one
@@ -248,7 +251,7 @@ XLSX keeps formula names in native `definedName` elements. Cells and names use
 the same engine conversion rule: import removes Excel's future-function,
 parameter and eta prefixes; export writes `_xlfn.` for future functions,
 `_xlfn._xlws.` for `FILTER` and `SORT`, `_xlpm.` for `LET` bindings and `LAMBDA`
-parameters, and `_xleta.` for a function passed by its name, such as `SUM` in
+parameters, `_xlop.` where a `LAMBDA` declares an optional parameter, and `_xleta.` for a function passed by its name, such as `SUM` in
 `=GROUPBY(A2:A9,B2:B9,SUM)`, which Excel otherwise reads as an undefined name.
 The converter also maps `A1#` to `_xlfn.ANCHORARRAY(A1)`. Text literals, sheet
 names, and table column names are not changed.

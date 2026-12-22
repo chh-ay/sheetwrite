@@ -62,6 +62,49 @@ impl<F: Read + Seek> Archive<F> {
         self.entries.iter().map(|entry| entry.name.as_str())
     }
 
+    /// All entries with their raw bytes, in the order in which they lie in the file.
+    pub(crate) fn raw_entries(&mut self) -> Result<Vec<RawEntry>> {
+        let end = EndRecord::find(&mut self.file)?;
+        let mut directory = vec![0; usize_from_u32(end.directory_bytes)];
+        read_at(&mut self.file, self.directory_offset, &mut directory)?;
+
+        let mut raw_entries = Vec::with_capacity(usize::from(end.entry_count));
+        let mut fields = Fields(&directory);
+        for _ in 0..end.entry_count {
+            let unread = fields.0;
+            let Record { entry, raw_name } = parse_record(&mut fields)?;
+            let is_folder = raw_name.ends_with(b"/");
+
+            raw_entries.push(RawEntry {
+                name: if is_folder {
+                    None
+                } else {
+                    Some(decode_part_name(raw_name)?)
+                },
+                encoded_name: String::from_utf8_lossy(raw_name).into_owned(),
+                record: unread[..unread.len() - fields.0.len()].to_vec(),
+                header_offset: u64::from(entry.local_offset),
+                bytes: 0..self.directory_offset,
+            });
+        }
+
+        // What lies between two entries, such as a descriptor, belongs to the one before.
+        raw_entries.sort_unstable_by_key(|entry| entry.header_offset);
+        for index in 1..raw_entries.len() {
+            let start = raw_entries[index].header_offset;
+            raw_entries[index].bytes.start = start;
+            raw_entries[index - 1].bytes.end = start;
+        }
+
+        Ok(raw_entries)
+    }
+
+    /// Gives the file at the start of the entry's bytes.
+    pub(crate) fn file_at(&mut self, entry: &RawEntry) -> Result<&mut F> {
+        self.file.seek(SeekFrom::Start(entry.bytes.start))?;
+        Ok(&mut self.file)
+    }
+
     pub(crate) fn part(&mut self, name: &str) -> Result<Option<PartReader<'_, F>>> {
         let found = self
             .entries
@@ -94,6 +137,17 @@ impl<F: Read + Seek> Archive<F> {
             read_bytes: 0,
         }))
     }
+}
+
+/// An entry as it lies in the file.
+pub(crate) struct RawEntry {
+    /// `None` for a folder.
+    pub(crate) name: Option<String>,
+    /// As the archive spells it, percent-encoded.
+    pub(crate) encoded_name: String,
+    pub(crate) record: Vec<u8>,
+    pub(crate) header_offset: u64,
+    pub(crate) bytes: Range<u64>,
 }
 
 /// The bytes of one part. Reading fails at the end unless size and checksum are what the archive
@@ -290,11 +344,17 @@ fn parse_directory(directory: &[u8], end: &EndRecord, limits: &Limits) -> Result
     Ok(entries)
 }
 
+/// A part up to this size does no harm, and one long text of equal characters compresses as well as
+/// a bomb. `Limits::inflated_bytes_max` holds for all parts together.
+const HARMLESS_BYTES: u64 = 1024 * 1024;
+
 /// Refuses an entry that expands too far for its size, as a ZIP bomb does.
 fn check_ratio(entry: &Entry, limits: &Limits) -> Result<()> {
     let compressed_bytes = u64::from(entry.compressed_bytes);
     let inflated_bytes = u64::from(entry.inflated_bytes);
-    if inflated_bytes > compressed_bytes.saturating_mul(limits.compression_ratio_max) {
+    if inflated_bytes > HARMLESS_BYTES
+        && inflated_bytes > compressed_bytes.saturating_mul(limits.compression_ratio_max)
+    {
         return Err(Excess {
             limit: Limit::CompressionRatio,
             max: limits.compression_ratio_max,

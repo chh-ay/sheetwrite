@@ -23,6 +23,20 @@ pub struct DefinedName {
 }
 
 impl DefinedName {
+    pub(crate) const fn has_formula(&self) -> bool {
+        !self.formula.is_empty()
+    }
+
+    /// Whether the sheet it belongs to exists.
+    pub(crate) fn has_sheet(&self, sheet_count: usize) -> bool {
+        self.sheet.is_none_or(|place| place < sheet_count)
+    }
+
+    /// Another one for each name that Excel tells apart.
+    pub(crate) fn key(&self) -> NameKey {
+        (self.sheet, self.name.to_lowercase())
+    }
+
     /// Reads the start tag; the formula follows it.
     pub(crate) fn parse(tag: StartTag<'_>, problems: &mut Problems) -> Option<Self> {
         let flag = |name: &[u8]| {
@@ -50,7 +64,7 @@ impl DefinedName {
 }
 
 /// A name's sheet, and the name in lower case.
-type NameKey = (Option<usize>, String);
+pub(crate) type NameKey = (Option<usize>, String);
 
 /// A name that comes twice counts once, with its last formula, as in Excel.
 #[derive(Debug, Default)]
@@ -67,11 +81,11 @@ impl DefinedNames {
         xml: &mut XmlReader<impl Input>,
     ) -> Result<()> {
         read_text(xml, &mut defined.formula)?;
-        if defined.formula.is_empty() {
+        if !defined.has_formula() {
             return Err(xml.locate(SheetFault::Name));
         }
 
-        let key = (defined.sheet, defined.name.to_lowercase());
+        let key = defined.key();
         if let Some(place) = self.places.get(&key) {
             self.names[*place] = defined;
         } else {
@@ -84,7 +98,9 @@ impl DefinedNames {
 
     /// The names, or `None` if one belongs to a sheet that doesn't exist.
     pub(crate) fn finish(self, sheet_count: usize) -> Option<Vec<DefinedName>> {
-        let exists = |defined: &DefinedName| defined.sheet.is_none_or(|place| place < sheet_count);
-        self.names.iter().all(exists).then_some(self.names)
+        let mut names = self.names.iter();
+        names
+            .all(|defined| defined.has_sheet(sheet_count))
+            .then_some(self.names)
     }
 }

@@ -1,12 +1,6 @@
+pub(crate) mod changed_cells;
 mod filled_columns;
 mod tiles;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the writer and changes inside a file are built on it next"
-    )
-)]
 mod written_cell;
 
 use std::fmt;
@@ -14,10 +8,20 @@ use std::fmt;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
 use sheetwrite_document::BlockSize;
 
+pub use self::changed_cells::CellChange;
+pub use self::changed_cells::NewContent;
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
+pub(crate) use self::written_cell::push_number;
+pub(crate) use self::written_cell::write_cell;
+pub(crate) use self::written_cell::write_value;
+pub use self::written_cell::WrittenCell;
+pub use self::written_cell::WrittenFormula;
+pub use self::written_cell::WrittenValue;
+use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
+use crate::columns::{read_columns, ColumnSettings};
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;
 use crate::error::{Result, SheetFault};
@@ -25,9 +29,10 @@ use crate::escaped_text::decode_escapes;
 use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{Problem, ProblemKind, Problems};
+use crate::rich_errors::RichErrors;
 use crate::shared_strings::SharedStrings;
 use crate::skipped::{Skipped, SkippedList};
-use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
+use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, Rich};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -61,6 +66,7 @@ pub enum FormulaKind {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Shared<'a> {
     pub(crate) strings: &'a SharedStrings,
+    pub(crate) rich_errors: &'a RichErrors,
     pub(crate) date_system: DateSystem,
     pub(crate) cell_format_count: u32,
 }
@@ -76,6 +82,9 @@ pub struct SheetReader<'a, I> {
     value: String,
     formula: String,
     kept_formula: String,
+    columns: Vec<ColumnSettings>,
+    hidden_rows: Vec<[u32; 2]>,
+    filtered_area: Option<Area>,
     problems: Problems,
     skipped: SkippedList,
 }
@@ -94,8 +103,8 @@ struct CellTag {
     style: u32,
     kind: CellType,
     is_marked: bool,
-    /// Its value is not in the cell but in a part of its own (`vm`).
-    has_rich_value: bool,
+    /// Its value is not in the cell but in a part of its own (`vm`). 0 for a usual cell.
+    rich_value: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,6 +117,12 @@ enum CellType {
     Text,
     Date,
     Inline,
+}
+
+fn is_hidden_row(tag: StartTag<'_>) -> bool {
+    let height = tag.attribute(b"ht");
+    has_flag(tag, b"hidden")
+        || height.is_some_and(|written| parse_number(written.bytes()) == Some(0.0))
 }
 
 /// What an `<f>` says about its formula.
@@ -132,6 +147,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
             value: String::new(),
             formula: String::new(),
             kept_formula: String::new(),
+            columns: Vec::new(),
+            hidden_rows: Vec::new(),
+            filtered_area: None,
             problems: Problems::default(),
             skipped: SkippedList::default(),
         })
@@ -153,6 +171,22 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
+    /// The settings of columns, which come before the cells. Where two overlap, the later counts.
+    pub fn columns(&self) -> &[ColumnSettings] {
+        &self.columns
+    }
+
+    /// The first and last row of each run of hidden rows so far, hidden by a person or a filter.
+    pub fn hidden_rows(&self) -> &[[u32; 2]] {
+        &self.hidden_rows
+    }
+
+    /// Where the sheet's own filter hides rows, if it does. It is known once [`Self::next_block`]
+    /// gave `None`. Tables have filters of their own.
+    pub const fn filtered_area(&self) -> Option<Area> {
+        self.filtered_area
+    }
+
     /// What was read but not kept as the file has it, so far.
     pub fn problems(&self) -> &[Problem] {
         self.problems.as_slice()
@@ -171,6 +205,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.phase = Phase::InCells;
                     return Ok(());
                 }
+                Token::Start(tag) if tag.local_name() == b"cols" => {
+                    let format_count = self.shared.cell_format_count;
+                    read_columns(&mut self.xml, format_count, &mut self.columns)?;
+                }
                 Token::Start(tag) => {
                     let rest = self.skipped.add_sheet_element(tag);
                     self.skipped.skip(rest, &mut self.xml)?;
@@ -187,8 +225,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
     fn read_next_row(&mut self, formulas: &mut impl FormulaText) -> Result<()> {
         match self.xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"row" => {
-                self.skipped.add_row(tag);
+                let is_hidden = is_hidden_row(tag);
                 let row = parse_row(tag, self.next_row).map_err(|fault| self.xml.locate(fault))?;
+                if is_hidden {
+                    self.hide(row.index());
+                }
+
                 self.read_row(row, formulas)
             }
             Token::Start(tag) => {
@@ -200,10 +242,21 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
+    fn hide(&mut self, row: u32) {
+        match self.hidden_rows.last_mut() {
+            Some([_, last]) if *last + 1 == row => *last = row,
+            _ => self.hidden_rows.push([row, row]),
+        }
+    }
+
     /// Reads what follows the cells, because the part's checksum comes at its end.
     fn finish(&mut self) -> Result<()> {
         loop {
             match self.xml.next_token()? {
+                Token::Start(tag) if tag.local_name() == b"autoFilter" => {
+                    let area = filter_area(tag);
+                    self.read_filter(area)?;
+                }
                 Token::Start(tag) => {
                     let rest = self.skipped.add_sheet_element(tag);
                     self.skipped.skip(rest, &mut self.xml)?;
@@ -215,6 +268,15 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
         self.tiles.finish();
         self.phase = Phase::Finished;
+        Ok(())
+    }
+
+    fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
+        self.skipped.add_filter_settings();
+        if has_condition(&mut self.xml)? {
+            self.filtered_area = area;
+        }
+
         Ok(())
     }
 
@@ -305,7 +367,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
-        if tag.is_none() && cell.has_rich_value {
+        let rich_error = self.shared.rich_errors.get(cell.rich_value).filter(|_| {
+            cell.kind == CellType::Error && self.value == CellError::Value.shown_text()
+        });
+        if tag.is_none() && cell.rich_value > 0 && rich_error.is_none() {
             self.skipped.add_rich_value();
         }
 
@@ -319,9 +384,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
             None
         };
 
-        let value = match date {
-            Some(number) => Value::Number(number),
-            None => parse_value(cell, &self.value, self.shared.strings, &mut self.problems)
+        let value = match (rich_error, date) {
+            (Some(error), _) => Value::Error(error),
+            (None, Some(number)) => Value::Number(number),
+            (None, None) => parse_value(cell, &self.value, self.shared.strings, &mut self.problems)
                 .map_err(|fault| self.xml.locate(fault))?,
         };
         let Some(kind) = formula else {
@@ -393,7 +459,7 @@ impl CellTag {
         let mut cell_type = CellType::Number;
         let mut style = 0;
         let mut is_marked = false;
-        let mut has_rich_value = false;
+        let mut rich_value = 0;
 
         for attribute in tag.attributes() {
             let value = attribute.value.bytes();
@@ -402,7 +468,7 @@ impl CellTag {
                 b"s" => style = parse_index(value).ok_or(SheetFault::Style)?,
                 b"t" => cell_type = CellType::parse(value),
                 b"cm" => is_marked = parse_index(value).is_some_and(|index| index > 0),
-                b"vm" => has_rich_value = parse_index(value).is_some_and(|index| index > 0),
+                b"vm" => rich_value = parse_index(value).unwrap_or(0),
                 _ => {}
             }
         }
@@ -421,7 +487,7 @@ impl CellTag {
             style,
             kind: cell_type,
             is_marked,
-            has_rich_value,
+            rich_value,
         })
     }
 }
@@ -440,6 +506,12 @@ impl CellType {
     }
 }
 
+/// Whether the formula in `at` may fill the area. Excel takes no formula that fills one it doesn't
+/// start.
+pub(crate) fn fills_from(area: Area, at: CellPos) -> bool {
+    area.first() == at
+}
+
 impl FormulaTag {
     fn parse(tag: StartTag<'_>, at: CellPos) -> Result<Self, SheetFault> {
         let attribute = |name: &[u8]| tag.attribute(name).map(|value| value.bytes());
@@ -452,7 +524,7 @@ impl FormulaTag {
             Some(b"array") => {
                 area = Some(match attribute(b"ref") {
                     Some(written) => parse_area(written)
-                        .filter(|filled| filled.first() == at)
+                        .filter(|filled| fills_from(*filled, at))
                         .ok_or(SheetFault::Formula)?,
                     None => Area::new(at, at),
                 });

@@ -245,10 +245,9 @@ interface CellGradientStop
 interface CellHyperlink
   export interface CellHyperlink {
     id: string;
-    range: Range;
+    ranges: Range[];
     target: HyperlinkTarget;
     display?: string;
-    style?: CellStyle;
   }
 
 interface CellInputSnapshot
@@ -2457,6 +2456,7 @@ interface GridEvents
       step: string;
       range: Range | null;
       shortened: boolean;
+      spared: number;
     };
     "hyperlink-activate": HyperlinkActivationEvent;
     "theme-change": {
@@ -2575,6 +2575,9 @@ type HyperlinkTarget
     | {
     kind: "internal";
     range: Range
+  }
+    | {
+    kind: "broken"
   };
 
 variable ICON_NAMES
@@ -3665,7 +3668,7 @@ type ProblemCode
 interface ProtectedRange
   export interface ProtectedRange {
     id: string;
-    range: Range;
+    ranges: Range[];
     label?: string;
     permissionKey?: string;
   }

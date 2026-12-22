@@ -1,5 +1,6 @@
 //! Formulas as text: checking, colouring, rewriting and converting them for Excel files.
 
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -83,6 +84,52 @@ pub fn range_after_cell_move(
     shift: bool,
 ) -> Option<Vec<u32>> {
     sheetwrite_engine::range_after_cell_move(range, block, shift)
+}
+
+/// The cells of a range outside other ranges of the same sheet: what undo
+/// still writes of a range when someone else has written in it since.
+#[wasm_bindgen(
+    js_name = rangeWithout,
+    return_description = "First row, first column, last row and last column of each part that is left, one after the other."
+)]
+#[must_use]
+pub fn range_without(
+    #[wasm_bindgen(param_description = "First row, first column, last row and last column.")]
+    range: &[u32],
+    #[wasm_bindgen(param_description = "The same four numbers for each range to leave out.")]
+    holes: &[u32],
+) -> Vec<u32> {
+    let mut left = Vec::new();
+    for area in areas_of(range) {
+        for piece in area.without_all(&areas_of(holes)) {
+            let (first, last) = (piece.first(), piece.last());
+            left.extend_from_slice(&[
+                first.row.index(),
+                first.col.index(),
+                last.row.index(),
+                last.col.index(),
+            ]);
+        }
+    }
+    left
+}
+
+fn areas_of(corners: &[u32]) -> Vec<Area> {
+    let ranges = corners.as_chunks().0;
+    let mut areas = Vec::with_capacity(ranges.len());
+    for &[top, left, bottom, right] in ranges {
+        if let (Some(first), Some(last)) = (cell_at(top, left), cell_at(bottom, right)) {
+            areas.push(Area::new(first, last));
+        }
+    }
+    areas
+}
+
+fn cell_at(row: u32, column: u32) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(row)?,
+        col: Col::new(column)?,
+    })
 }
 
 /// Follow edits of one sheet in every reference to that sheet, as the

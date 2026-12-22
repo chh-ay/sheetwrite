@@ -1,4 +1,5 @@
 import type { WorkbookSnapshot, XlsxWorkbookBackend } from "@sheetwrite/core";
+import { borrowEngine } from "@sheetwrite/core/codec";
 
 import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
@@ -57,6 +58,16 @@ async function write_hook(
   };
 }
 
+/** `import_workbook` with an engine for the texts of a filter's numbers. */
+async function with_engine<T>(import_workbook: () => Promise<T>): Promise<T> {
+  const release = await borrowEngine();
+  try {
+    return await import_workbook();
+  } finally {
+    release();
+  }
+}
+
 /** Deterministic optional OOXML workbook backend implemented by Sheetwrite. */
 export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
   Required<
@@ -67,40 +78,48 @@ export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
     return admitPreserved(snapshot, createCodecContext("import"));
   },
   async toXlsxWorkbook(snapshot, options, export_context) {
+    const release = await borrowEngine();
     try {
       const context = createCodecContext("export", options);
       const hook = await write_hook(snapshot, context, export_context?.sourceTracked === true);
       return await writeWorkbook(snapshot, context, hook, export_context);
     } catch (error) {
       throw xlsxFailure(error, "export", "sheetwrite-ooxml", options?.signal);
+    } finally {
+      release();
     }
   },
   async *toXlsxWorkbookStream(snapshot, options, export_context) {
+    const release = await borrowEngine();
     try {
       const context = createCodecContext("export", options);
       const hook = await write_hook(snapshot, context, export_context?.sourceTracked === true);
       yield* streamWorkbook(snapshot, context, hook, export_context);
     } catch (error) {
       throw xlsxFailure(error, "export", "sheetwrite-ooxml", options?.signal);
+    } finally {
+      release();
     }
   },
   async fromXlsxWorkbookFile(file, options) {
     try {
-      return await readWorkbook(file, createCodecContext("import", options));
+      return await with_engine(() => readWorkbook(file, createCodecContext("import", options)));
     } catch (error) {
       throw xlsxFailure(error, "import", "sheetwrite-ooxml", options?.signal);
     }
   },
   async fromXlsxWorkbook(data, options) {
     try {
-      return await readWorkbook(data, createCodecContext("import", options));
+      return await with_engine(() => readWorkbook(data, createCodecContext("import", options)));
     } catch (error) {
       throw xlsxFailure(error, "import", "sheetwrite-ooxml", options?.signal);
     }
   },
   async readCheckedFile(file, options) {
     try {
-      const check = await readCheckedWorkbook(file, createCodecContext("import", options));
+      const check = await with_engine(() =>
+        readCheckedWorkbook(file, createCodecContext("import", options)),
+      );
       return () => {
         try {
           return check();

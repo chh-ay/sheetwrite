@@ -288,7 +288,7 @@ describe("undo and redo step by step", () => {
 
     controller.undo();
     expect(values()).toEqual(left);
-    expect(reported).toEqual([{ direction: "undo", name: "Change", shortened: true }]);
+    expect(reported).toEqual([{ direction: "undo", name: "Change", shortened: true, spared: 0 }]);
     controller.redo();
     expect(values()).toEqual(left);
     controller.undo();

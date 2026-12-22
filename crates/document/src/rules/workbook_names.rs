@@ -5,8 +5,9 @@
 use super::names::{check_names, folded, NamedObject};
 use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 
 const NAMED_TYPES: [ObjectType; 2] = [ObjectType::Table, ObjectType::DefinedName];
 
@@ -28,9 +29,9 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
             object,
         };
 
-        if let DocumentObject::Table(table) = object {
+        if let Some(OnDemandObject::Table(table)) = object.on_demand() {
             tables.push(named(table.name.as_str()));
-        } else if let DocumentObject::DefinedName(defined) = object {
+        } else if let Some(OnDemandObject::DefinedName(defined)) = object.on_demand() {
             names.push(named(defined.name.as_str()));
         } else {
             // Only the two types are asked for.

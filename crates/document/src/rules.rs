@@ -3,16 +3,15 @@
 
 mod dashboard_items;
 mod data_model;
-mod merges;
 mod named_views;
 mod names;
-mod notes;
+mod overlap;
 mod pictures;
 mod pivots;
 mod saved_queries;
 mod slicers;
 mod sparklines;
-pub(crate) mod tables;
+mod tables;
 mod workbook_names;
 
 use crate::ids::ObjectScope;
@@ -20,7 +19,9 @@ use crate::images::Images;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use overlap::object_in_the_way;
 
 /// `previous` holds the changed objects as they were before.
 pub(crate) fn check(
@@ -28,9 +29,48 @@ pub(crate) fn check(
     images: &Images,
     previous: &ObjectChanges,
 ) -> Result<(), ObjectRefusal> {
-    notes::check(objects, previous)?;
-    merges::check(objects, previous)?;
-    tables::check(objects, previous)?;
+    if let Some(note) = object_in_the_way(objects, previous, ObjectType::Note) {
+        return Err(ObjectRefusal::CellHasNote(note));
+    }
+
+    if let Some(merge) = object_in_the_way(objects, previous, ObjectType::Merge) {
+        return Err(ObjectRefusal::OverlapsMerge(merge));
+    }
+
+    // An object of these types was read, so their code is there.
+    if previous
+        .iter()
+        .any(|(key, _)| key.object_type.is_on_demand())
+    {
+        check_on_demand_family(objects, images, previous)?;
+    }
+
+    check_tables(objects, previous)
+}
+
+/// No merge is put on a table, and no table on another one.
+pub(crate) fn check_tables(
+    objects: &Objects,
+    previous: &ObjectChanges,
+) -> Result<(), ObjectRefusal> {
+    if objects.has(ObjectType::Table) {
+        check_tables_family(objects, previous)
+    } else {
+        Ok(())
+    }
+}
+
+#[inline(never)]
+fn check_tables_family(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+    tables::check(objects, previous)
+}
+
+#[inline(never)]
+fn check_on_demand_family(
+    objects: &Objects,
+    images: &Images,
+    previous: &ObjectChanges,
+) -> Result<(), ObjectRefusal> {
     workbook_names::check(objects, previous)?;
     pictures::check(objects, images, previous)?;
     named_views::check(objects, previous)?;
@@ -48,7 +88,7 @@ fn workbook_key(object: &DocumentObject) -> ObjectKey {
 
 /// Which of two objects that exclude each other was there before.
 fn other_than_changed(previous: &ObjectChanges, one: ObjectKey, other: ObjectKey) -> ObjectKey {
-    if previous.0.contains_key(&one) {
+    if previous.get(&one).is_some() {
         other
     } else {
         one

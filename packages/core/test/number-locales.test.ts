@@ -1,9 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { formulaBarText } from "../src/cell-input.js";
-import { formatNumber } from "../src/number-format.js";
+import { initSheetwrite } from "../src/index.js";
 import { numberLocale } from "../src/number-locales.js";
+import { formatNumber } from "../src/number-texts.js";
 
 // The engine's locale formatter reads the same table (number_locale_tests.rs).
 const fixture = JSON.parse(
@@ -30,6 +31,8 @@ const fixture = JSON.parse(
   cases: [string, number, string, string][];
 };
 
+beforeAll(() => initSheetwrite());
+
 describe("number locales", () => {
   it("carries the separators, short date, long time and names Excel shows in each locale", () => {
     for (const [
@@ -45,7 +48,9 @@ describe("number locales", () => {
       day_abbreviations,
       whole_date_shows_time,
     ] of fixture.locales) {
-      expect(numberLocale(tag), tag).toEqual({
+      // The long date is `Intl`'s, not read off in Excel.
+      const { longDate: _long_date, ...excel_parts } = numberLocale(tag);
+      expect(excel_parts, tag).toEqual({
         decimal,
         group,
         dateSeparator: date_separator,

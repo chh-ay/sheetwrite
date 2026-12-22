@@ -10,8 +10,9 @@ use std::borrow::Cow;
 use crate::date_system::DateSystem;
 use crate::error::Result;
 use crate::input::Input;
-use crate::number::{parse_flag, parse_number};
+use crate::number::parse_flag;
 use crate::package::CONTENT_TYPES_ENTRY;
+use crate::spreadsheet::has_flag;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -45,6 +46,8 @@ pub(crate) enum Content {
 }
 
 const HIDDEN_ROWS: Content = Content::ChangesFunctions("hidden rows", &["SUBTOTAL", "AGGREGATE"]);
+/// The rows that a filter hides are read, but not its conditions.
+const FILTER_SETTINGS: Content = Content::Kept("filter and sort settings");
 const PIVOT_TABLES: Content = Content::ChangesFunctions("pivot tables", &["GETPIVOTDATA"]);
 
 /// What is left to pass over after an element's start tag.
@@ -89,13 +92,8 @@ impl SkippedList {
         self.add(Content::ChangesResults("pictures and data types in cells"));
     }
 
-    pub(crate) fn add_row(&mut self, tag: StartTag<'_>) {
-        let height = tag.attribute(b"ht");
-        let has_no_height =
-            height.is_some_and(|written| parse_number(written.bytes()) == Some(0.0));
-        if has_flag(tag, b"hidden") || has_no_height {
-            self.add(HIDDEN_ROWS);
-        }
+    pub(crate) fn add_filter_settings(&mut self) {
+        self.add(FILTER_SETTINGS);
     }
 
     pub(crate) fn add_workbook_element(&mut self, tag: StartTag<'_>) -> Rest {
@@ -238,11 +236,6 @@ impl SkippedList {
     }
 }
 
-fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
-    tag.attribute(name)
-        .is_some_and(|flag| parse_flag(flag.bytes()))
-}
-
 const fn workbook_content(element: &[u8]) -> Option<Content> {
     Some(match element {
         // The parts of a pivot cache are counted.
@@ -264,10 +257,8 @@ const fn sheet_content(element: &[u8]) -> Option<Content> {
         | b"legacyDrawing" | b"legacyDrawingHF" | b"drawingHF" | b"picture" => Content::Ignored,
         b"sheetPr" => Content::Kept("sheet settings"),
         b"sheetViews" | b"customSheetViews" => Content::Kept("sheet views"),
-        b"cols" => Content::Kept("column widths and styles"),
         b"sheetProtection" => Content::Kept("sheet protection"),
-        // The rows it hides are counted.
-        b"autoFilter" | b"sortState" => Content::Kept("filter and sort settings"),
+        b"autoFilter" | b"sortState" => FILTER_SETTINGS,
         b"conditionalFormatting" => Content::Kept("conditional formats"),
         b"printOptions" | b"pageMargins" | b"pageSetup" | b"headerFooter" | b"rowBreaks"
         | b"colBreaks" => Content::Kept("print settings"),
