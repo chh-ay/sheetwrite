@@ -169,6 +169,17 @@ pub fn write_area(area: Area, out: &mut String) {
     }
 }
 
+/// Reads what [`write_area`] writes, and no other spelling of the same cells.
+#[must_use]
+pub fn read_written_area(text: &str) -> Option<Area> {
+    let (start, end) = text.split_once(':').unwrap_or((text, text));
+    let area = AreaEnd::read(start)?.area_to(AreaEnd::read(end)?)?;
+
+    let mut written = String::with_capacity(text.len());
+    write_area(area, &mut written);
+    (written == text).then_some(area)
+}
+
 /// Whether a formula must quote the sheet `name`, as in `'Q1 Sales'!A1`.
 #[must_use]
 pub fn sheet_name_needs_quotes(name: &str) -> bool {

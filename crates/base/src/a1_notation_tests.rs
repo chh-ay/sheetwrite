@@ -1,4 +1,4 @@
-use crate::a1_notation::{sheet_name_needs_quotes, write_area, AreaEnd};
+use crate::a1_notation::{read_written_area, sheet_name_needs_quotes, write_area, AreaEnd};
 use crate::Area;
 
 fn area(text: &str) -> Option<Area> {
@@ -27,7 +27,8 @@ fn an_area_is_written_in_its_one_short_form() {
         let mut out = String::new();
         write_area(area(text).unwrap(), &mut out);
         assert_eq!(out, written, "{text}");
-        assert_eq!(area(&out), area(text), "{text}");
+        assert_eq!(read_written_area(&out), area(text), "{text}");
+        assert_eq!(read_written_area(text).is_some(), text == written, "{text}");
     }
 }
 
