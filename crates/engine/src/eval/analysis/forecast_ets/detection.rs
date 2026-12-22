@@ -16,6 +16,7 @@
 use super::model::slope;
 use crate::convert::{div_floor, excel_integer, f64_from_usize};
 use core::f64::consts::PI;
+use core::ops::RangeInclusive;
 
 /// The longest window analysed, and the length from which it is cut to a
 /// power of two.
@@ -165,9 +166,9 @@ struct Complex {
     imaginary: f64,
 }
 
-/// The discrete Fourier transform of `values`: radix 2 for powers of two,
-/// directly otherwise.
-fn transform(values: &[f64]) -> Vec<Complex> {
+/// The `bins` of the discrete Fourier transform of `values`: radix 2 for
+/// powers of two, which computes them all, directly otherwise.
+fn transform(values: &[f64], bins: RangeInclusive<usize>) -> Vec<Complex> {
     let count = values.len();
     if count.is_power_of_two() {
         let mut data: Vec<Complex> = values
@@ -178,22 +179,26 @@ fn transform(values: &[f64]) -> Vec<Complex> {
             })
             .collect();
         fast_transform(&mut data);
+        data.truncate(bins.end() + 1);
+        data.drain(..*bins.start());
         return data;
     }
-    (0..count)
-        .map(|step| {
-            let increment = 2.0 * PI * f64_from_usize(step) / f64_from_usize(count);
-            let mut angle: f64 = 0.0;
-            let mut real = 0.0;
-            let mut imaginary = 0.0;
-            for value in values {
-                real += value * angle.cos();
-                imaginary -= value * angle.sin();
-                angle += increment;
-            }
-            Complex { real, imaginary }
-        })
-        .collect()
+
+    bins.map(|step| {
+        let increment = 2.0 * PI * f64_from_usize(step) / f64_from_usize(count);
+        let mut angle: f64 = 0.0;
+        let mut real = 0.0;
+        let mut imaginary = 0.0;
+
+        for value in values {
+            real += value * angle.cos();
+            imaginary -= value * angle.sin();
+            angle += increment;
+        }
+
+        Complex { real, imaginary }
+    })
+    .collect()
 }
 
 /// An in-place radix-2 decimation-in-time transform (forward, unscaled) of
@@ -287,11 +292,8 @@ impl Periodogram {
             levelled[index] *= weight;
             levelled[count - 1 - index] *= weight;
         }
-        let spectrum = transform(&levelled);
-        let powers: Vec<f64> = spectrum
+        let powers: Vec<f64> = transform(&levelled, 1..=div_floor(count, 2))
             .iter()
-            .skip(1)
-            .take(div_floor(count, 2))
             .map(|bin| {
                 let magnitude = bin.real * bin.real + bin.imaginary * bin.imaginary;
                 magnitude / (POWER_SCALE * size)

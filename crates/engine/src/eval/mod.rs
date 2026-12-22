@@ -36,6 +36,7 @@ pub(crate) mod number_locale;
 #[cfg(test)]
 mod number_locale_tests;
 mod operators;
+mod paired_sums;
 #[cfg(test)]
 mod pass_rule_tests;
 pub(crate) mod place;
@@ -130,9 +131,6 @@ pub(crate) use value::text_entry;
 pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
-
-const LET_BINDING_LIMIT: usize = 126;
-const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
 
 #[cfg(test)]
 thread_local! {
