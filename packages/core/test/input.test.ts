@@ -138,9 +138,11 @@ function fill_drag(
 
 describe("presses on the headers", () => {
   const { headerHeight: header, rowHeaderWidth: gutter, rowHeight: row_height } = DEFAULT_THEME;
-  const tap = (scroller: HTMLElement, clientX: number, clientY: number): void => {
+  const tap = (scroller: HTMLElement, client_x: number, client_y: number): void => {
     for (const type of ["pointerdown", "pointerup"])
-      scroller.dispatchEvent(pointer(type, { clientX, clientY, pointerType: "touch" }));
+      scroller.dispatchEvent(
+        pointer(type, { clientX: client_x, clientY: client_y, pointerType: "touch" }),
+      );
   };
 
   it("a tap on the edge between two headers selects one and resizes nothing", () => {
@@ -158,7 +160,11 @@ describe("presses on the headers", () => {
   it("a finger that drags the edge between two headers still resizes", () => {
     const { scroller, workbook } = make_grid();
     const width = workbook.sheets[0]?.columns[0]?.width ?? 0;
-    const at = (clientX: number) => ({ clientX, clientY: header / 2, pointerType: "touch" });
+    const at = (client_x: number) => ({
+      clientX: client_x,
+      clientY: header / 2,
+      pointerType: "touch",
+    });
 
     scroller.dispatchEvent(pointer("pointerdown", at(gutter + width)));
     scroller.dispatchEvent(pointer("pointermove", at(gutter + width + 15)));
