@@ -1,8 +1,9 @@
 # Rust code
 
-These rules cover the Rust crates: what they all share (`crates/base`), the
-engine (`crates/engine`), the version-history kernel (`crates/history`) and the
-query steps (`crates/queries`). They all compile to WebAssembly and run on one
+These rules cover the Rust crates: what they all share (`crates/base`), what a
+workbook contains (`crates/document`), the engine (`crates/engine`), the
+version-history kernel (`crates/history`) and the query steps
+(`crates/queries`). They all compile to WebAssembly and run on one
 thread inside a page or a Node process. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
