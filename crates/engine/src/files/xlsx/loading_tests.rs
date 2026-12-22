@@ -464,6 +464,18 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
 }
 
 #[test]
+fn a_spill_saved_as_one_cell_fills_the_blank_cells_beside_it() {
+    let rows = "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1\">\
+         _xlfn.MAKEARRAY(2,2,_xlfn.LAMBDA(_xlpm.r,_xlpm.c,_xlpm.r*_xlpm.c))</f><v>1</v></c></row>\
+         <row r=\"9\"><c r=\"F9\"><v>1</v></c></row>";
+
+    let (store, attached) = load(write_workbook(&[rows]));
+    let places = [(0, 0), (0, 1), (1, 0), (1, 1)];
+    let filled = places.map(|(row, column)| shown(&store, attached.sheets[0], row, column));
+    assert_eq!(filled, ["1", "2", "2", "4"]);
+}
+
+#[test]
 fn an_unread_sheet_of_a_linked_workbook_is_no_blank_one() {
     let link = "<sheetNames><sheetName val=\"List\"/></sheetNames>\
          <sheetDataSet><sheetData sheetId=\"0\" refreshError=\"1\"/></sheetDataSet>";

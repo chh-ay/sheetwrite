@@ -17,7 +17,7 @@ fn shown_text(store: &CellStore, sheet: SheetHandle, row: usize, column: usize) 
 }
 
 /// A block with a text and a number in each of `rows` rows.
-fn block(load: &mut SheetLoad, start: usize, rows: usize) -> RowBlock {
+fn block(load: &mut SheetLoad<RowBlock>, start: usize, rows: usize) -> RowBlock {
     let mut rows_block = RowBlock::default();
     for row in start..start + rows {
         let payload = load.text(&format!("text {row}"));

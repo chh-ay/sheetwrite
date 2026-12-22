@@ -15,7 +15,7 @@ use crate::types::{CellKey, KIND_EMPTY, KIND_STRING};
 
 pub(super) struct LoadedSheet {
     name: String,
-    load: SheetLoad,
+    load: SheetLoad<PlacedCells>,
     formulas: SheetFormulas,
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
@@ -73,7 +73,7 @@ impl LoadedSheet {
         let size = self.size();
         if size.cells() > cells_max {
             let refusal = LoadRefusal::TooManyCells {
-                rows_that_fit: cells_max / size.columns,
+                rows_that_fit: cells_max.div_euclid(size.columns),
             };
             return Err(ImportError::Sheet(self.name.clone(), refusal));
         }
@@ -178,7 +178,7 @@ impl LoadedSheet {
 }
 
 pub(super) struct SheetContent {
-    load: SheetLoad,
+    load: SheetLoad<PlacedCells>,
     hidden: HiddenRows,
 }
 

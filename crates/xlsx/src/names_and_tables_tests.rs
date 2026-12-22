@@ -250,7 +250,7 @@ fn reads_a_linked_workbook() {
     let workbook = Parts {
         after_sheets: LINK_LIST,
         link: "<externalBook r:id=\"rId1\"><sheetNames><sheetName val=\"Q &amp; A\"/>\
-               <sheetName val=\"Empty\"/></sheetNames>\
+               <sheetName val=\"Unread\"/><sheetName val=\"Unlisted\"/></sheetNames>\
                <definedNames><definedName name=\"Rate\" refersTo=\"='Q'!$A$1\"/></definedNames>\
                <sheetDataSet><sheetData sheetId=\"0\"><row r=\"2\"><cell r=\"B2\"><v>7.5</v></cell>\
                <cell r=\"C2\" t=\"str\"><v>x</v></cell><cell r=\"D2\" t=\"b\"><v>1</v></cell>\
@@ -282,7 +282,12 @@ fn reads_a_linked_workbook() {
                 is_unread: false,
             },
             LinkedSheet {
-                name: "Empty".to_owned(),
+                name: "Unread".to_owned(),
+                cells: Vec::new(),
+                is_unread: true,
+            },
+            LinkedSheet {
+                name: "Unlisted".to_owned(),
                 cells: Vec::new(),
                 is_unread: true,
             },

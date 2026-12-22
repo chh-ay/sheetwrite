@@ -38,7 +38,7 @@ pub struct LinkedSheet {
     pub name: String,
     /// The cells that formulas refer to, as far as they weren't blank.
     pub cells: Vec<LinkedCell>,
-    /// Excel couldn't read the sheet, so its cells are `#REF!` and not blank.
+    /// The file has nothing about its cells, so they are `#REF!` and not blank.
     pub is_unread: bool,
 }
 
@@ -95,7 +95,7 @@ impl LinkedWorkbook {
                             .map(|name| name.decode().into_owned())
                             .unwrap_or_default(),
                         cells: Vec::new(),
-                        is_unread: false,
+                        is_unread: true,
                     }),
                     b"sheetData" => current = open_sheet(&mut sheets, tag),
                     b"cell" => {
