@@ -5,9 +5,8 @@ use std::io::Cursor;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_engine::files::xlsx::{
-    FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
+    FoundValue, ImportError, ImportOptions, Limits, LoadProblem, LoadedWorkbook, ProblemKind,
 };
-use sheetwrite_xlsx::{Limits, ProblemKind};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -81,18 +80,21 @@ pub struct XlsxValues {
 impl XlsxValues {
     /// Four numbers for each cell: its row, its column, its cell format in the file, and its kind:
     /// 0 for a number, 1 for TRUE or FALSE, 2 for a text, 3 for an error.
+    #[wasm_bindgen(js_name = places)]
     #[must_use]
     pub fn places(&self) -> Vec<u32> {
         self.places.clone()
     }
 
     /// The number of each cell; 1 for TRUE, and 0 for texts and errors.
+    #[wasm_bindgen(js_name = numbers)]
     #[must_use]
     pub fn numbers(&self) -> Vec<f64> {
         self.numbers.clone()
     }
 
     /// The text of each cell of kind 2 or 3, in order.
+    #[wasm_bindgen(js_name = texts)]
     #[must_use]
     pub fn texts(&self) -> Vec<String> {
         self.texts.clone()
@@ -133,7 +135,7 @@ impl XlsxImport {
     pub fn sheet_sizes(&self) -> Vec<u32> {
         let sizes = self.workbook.sheet_sizes();
         sizes
-            .flat_map(|(rows, columns)| [rows, columns].map(u32_from_usize))
+            .flat_map(|size| <[usize; 2]>::from(size).map(u32_from_usize))
             .collect()
     }
 
@@ -183,6 +185,7 @@ impl XlsxImport {
     }
 
     /// Leaves an area blank, for what draws its cells itself, such as a pivot table.
+    #[wasm_bindgen(js_name = clear)]
     pub fn clear(&mut self, sheet: usize, area: &[u32]) -> Result<(), JsError> {
         self.workbook.clear(sheet, parse_area(area)?);
         Ok(())
@@ -209,17 +212,18 @@ impl XlsxImport {
     /// What was read but couldn't be kept as the file has it, five numbers each: the sheet, what it
     /// is (see `problem_code`), the row and column of the first cell with it, and how often. The
     /// largest number stands for no sheet and no cell.
+    #[wasm_bindgen(js_name = problems)]
     #[must_use]
     pub fn problems(&self) -> Vec<u32> {
         let problems = self.workbook.problems();
         problems
             .flat_map(|(sheet, problem)| {
-                let cell = problem.cell;
+                let first = problem.cell;
                 [
                     sheet.map_or(NONE, u32_from_usize),
                     problem_code(problem.kind),
-                    cell.map_or(NONE, |cell| cell.row.index()),
-                    cell.map_or(NONE, |cell| cell.col.index()),
+                    first.map_or(NONE, |cell| cell.row.index()),
+                    first.map_or(NONE, |cell| cell.col.index()),
                     problem.count,
                 ]
             })
@@ -231,9 +235,7 @@ impl XlsxImport {
     #[must_use]
     pub fn column_formats(&self, sheet: usize) -> Vec<u32> {
         let formats = self.workbook.column_formats(sheet);
-        formats
-            .flat_map(|(column, format)| [column, format])
-            .collect()
+        formats.flat_map(<[u32; 2]>::from).collect()
     }
 
     /// Gives the cells to `sheets` of `store`, which hold nothing yet; the largest number leaves

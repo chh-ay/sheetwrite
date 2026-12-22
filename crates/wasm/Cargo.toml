@@ -13,7 +13,6 @@ name = "sheetwrite_wasm"
 [dependencies]
 sheetwrite-base = { path = "../base" }
 sheetwrite-delimited = { path = "../delimited" }
-sheetwrite-xlsx = { path = "../xlsx" }
 sheetwrite-engine = { path = "../engine" }
 js-sys = "=0.3.107"
 wasm-bindgen = "0.2"

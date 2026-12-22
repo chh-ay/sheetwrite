@@ -393,7 +393,6 @@ dependencies = [
  "sheetwrite-base",
  "sheetwrite-delimited",
  "sheetwrite-engine",
- "sheetwrite-xlsx",
  "wasm-bindgen",
 ]
 

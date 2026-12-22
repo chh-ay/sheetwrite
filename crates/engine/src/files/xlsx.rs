@@ -24,7 +24,8 @@ use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_column_letters, write_sheet_name,
 };
 use sheetwrite_base::Area;
-use sheetwrite_xlsx::{DefinedName, Limits, Problem, RowSettings, Table, WorkbookReader};
+use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
+pub use sheetwrite_xlsx::{Limits, Problem, ProblemKind};
 
 use self::date_shift::DateShift;
 use self::linked_workbooks::LinkedWorkbooks;
@@ -188,8 +189,8 @@ impl LoadedWorkbook {
 
     /// Each column of a sheet with each cell format that its cells have, in no fixed order.
     pub fn column_formats(&self, sheet: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let loaded = self.sheets.get(sheet).into_iter();
-        loaded.flat_map(LoadedSheet::column_formats)
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(LoadedSheet::column_formats)
     }
 
     /// The settings of a sheet's rows; none if there is no such sheet.
@@ -201,8 +202,8 @@ impl LoadedWorkbook {
     /// The values in an area of a sheet, in no fixed order.
     #[must_use]
     pub fn values_in(&self, sheet: usize, area: Area) -> Vec<FoundCell> {
-        let loaded = self.sheets.get(sheet);
-        loaded.map_or_else(Vec::new, |loaded| loaded.values_in(area))
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(|loaded| loaded.values_in(area)).collect()
     }
 
     /// Leaves an area of a sheet blank, for what draws its cells itself, such as a pivot table.
