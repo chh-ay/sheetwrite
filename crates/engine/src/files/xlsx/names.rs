@@ -1,0 +1,145 @@
+use sheetwrite_xlsx::DefinedName;
+
+use super::linked_workbooks::LinkedWorkbooks;
+use super::LoadProblem;
+use crate::calc::{parse, Ast, RangeFlags, RefFlags};
+use crate::convert::usize_from_u32;
+use crate::formula_xlsx::formula_from_file;
+use crate::sheet_handle::SheetHandle;
+use crate::store::CellStore;
+
+const BUILT_IN: &str = "_xlnm.";
+
+enum Reading<'a> {
+    Name(&'a str),
+    /// Belongs to something else that the file holds too.
+    Derived,
+    Unsupported,
+}
+
+fn read_name(name: &DefinedName) -> Reading<'_> {
+    let Some(built_in) = name.name.strip_prefix(BUILT_IN) else {
+        let is_of_query = name.is_hidden && is_query_name(&name.name);
+        return if is_of_query {
+            Reading::Derived
+        } else {
+            Reading::Name(&name.name)
+        };
+    };
+
+    // The Name Manager shows these two without the prefix.
+    match built_in {
+        "Print_Area" | "Print_Titles" if name.sheet.is_some() => Reading::Name(built_in),
+        "_FilterDatabase" => Reading::Derived,
+        _ => Reading::Unsupported,
+    }
+}
+
+/// Excel makes these itself for each query table and each connection of the data model.
+fn is_query_name(name: &str) -> bool {
+    let number = name.strip_prefix("ExternalData_");
+    name.starts_with("_xlcn.")
+        || number.is_some_and(|digits| {
+            !digits.is_empty() && digits.bytes().all(|digit| digit.is_ascii_digit())
+        })
+}
+
+/// Inserts the names, and returns the keys to bind them by.
+pub(super) fn attach(
+    names: &[DefinedName],
+    store: &mut CellStore,
+    sheets: &[SheetHandle],
+    links: &LinkedWorkbooks,
+    problems: &mut Vec<LoadProblem>,
+) -> Vec<String> {
+    let mut keys = Vec::with_capacity(names.len());
+    for name in names {
+        let inserted = match read_name(name) {
+            Reading::Name(shown) => insert(shown, name, store, sheets, links),
+            Reading::Derived => continue,
+            Reading::Unsupported => None,
+        };
+        match inserted {
+            Some(key) => keys.push(key),
+            None => problems.push(LoadProblem::Name(name.name.clone())),
+        }
+    }
+
+    keys
+}
+
+fn insert(
+    shown: &str,
+    name: &DefinedName,
+    store: &mut CellStore,
+    sheets: &[SheetHandle],
+    links: &LinkedWorkbooks,
+) -> Option<String> {
+    let scope = match name.sheet {
+        None => -1,
+        Some(index) => sheets.get(index)?.raw().cast_signed(),
+    };
+
+    let range = parse(&name.formula).ok().and_then(|ast| fixed_range(&ast));
+    if let Some(FixedRange { sheet, corners }) = range {
+        // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
+        // larger.
+        let handle = store.sheet_called(&sheet);
+        let key = handle.and_then(|on| store.insert_named_range(shown, scope, on, corners));
+        if key.is_some() {
+            return key;
+        }
+    }
+
+    let linked = links.spell(&name.formula);
+    if linked.has_unread_link {
+        return None;
+    }
+
+    let text = &*linked.text;
+    let spelled = formula_from_file(text, true);
+    store.insert_named_formula(
+        shown,
+        scope,
+        &format!("={}", spelled.as_deref().unwrap_or(text)),
+    )
+}
+
+/// A reference such as `Sheet1!$A$1:$B$2`.
+pub(super) struct FixedRange {
+    pub(super) sheet: String,
+    /// The first row and column, then the last ones.
+    pub(super) corners: [usize; 4],
+}
+
+pub(super) fn fixed_range(ast: &Ast) -> Option<FixedRange> {
+    let (sheet, corners) = if let Ast::SheetCell(cell) = ast {
+        let flags = RangeFlags {
+            start: cell.flags,
+            end: cell.flags,
+        };
+        let corners = [cell.row, cell.column, cell.row, cell.column];
+        is_fixed(flags).then_some((&cell.sheet, corners))?
+    } else if let Ast::SheetRange(range) = ast {
+        let corners = [
+            range.row_start,
+            range.col_start,
+            range.row_end,
+            range.col_end,
+        ];
+        is_fixed(range.flags).then_some((&range.sheet, corners))?
+    } else {
+        return None;
+    };
+
+    Some(FixedRange {
+        sheet: sheet.name.clone(),
+        corners: corners.map(usize_from_u32),
+    })
+}
+
+fn is_fixed(flags: RangeFlags) -> bool {
+    [flags.start, flags.end]
+        .iter()
+        .all(|corner| corner.with_quoted(false) == RefFlags::ABSOLUTE)
+}
