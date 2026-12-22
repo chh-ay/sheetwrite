@@ -1,8 +1,5 @@
-//! Pivot output, placed as spill state owned by the anchor.
-//!
-//! The engine computes output from its caches (`pivots.rs`). It is spill
-//! state, so source cells, formulas and other spills block it with `#SPILL!`
-//! at the anchor, and clearing the blocker places it again.
+//! Pivot output is spill state owned by the anchor: other cells and spills
+//! block it with `#SPILL!`, and clearing the blocker places it again.
 
 use std::borrow::Borrow;
 

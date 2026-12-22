@@ -694,9 +694,7 @@ impl CellStore {
         }
     }
 
-    /// The shape of an array expression before it is evaluated. `pass` is the
-    /// pass that asks: a LET name reads its binding from the pass's LET frame,
-    /// and the shape hooks share its compiled regex programs.
+    /// The shape before evaluation. A LET name reads its binding from `pass`.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node takes its shape from the rules below"

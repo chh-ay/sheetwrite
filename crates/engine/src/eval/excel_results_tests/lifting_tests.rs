@@ -190,11 +190,8 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=RANK.EQ(Data!B1:B2,Data!B1:B3)", 1, &["3", "2"]),
 ];
 
-/// The analysis functions under the same rule; each family declares
-/// which of its arguments take one value. Microsoft Support, "TEXTBEFORE
-/// function": an array of delimiters means any of them, so that argument is
-/// not lifted (documented). Every other row applies the same rule and is not
-/// yet checked in Excel.
+/// TEXTBEFORE's delimiters aren't lifted: Microsoft documents an array there
+/// as "any of them". The other rows are not yet checked in Excel.
 const LIFTED_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=TEXTBEFORE(\"a-b;c\",{\"-\",\";\"})", 1, &["a", ""]),
     // Unverified: the rule above, for functions Microsoft doesn't show.
@@ -260,7 +257,6 @@ const TOOLPAK_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=NETWORKDAYS(Data!A1:A2,10)", 1, &["#VALUE!", ""]),
 ];
 
-/// The Analysis ToolPak functions under the same rule.
 const TOOLPAK_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=IMABS(Data!A1:A2)", 1, &["#VALUE!", ""]),
     ("=IMABS({3;4})", 1, &["3", "4"]),

@@ -117,13 +117,10 @@ pub struct CellStore {
     pub(crate) recalculation: Option<Box<recalculation::Recalculation>>,
     pub(crate) graph: FormulaGraph,
     pub(crate) conditional_rules: ConditionalRules,
-    /// Host functions of this store. `None` until the host registers one, so
-    /// stores without host functions pay one pointer.
+    /// Boxed: a store without host functions pays one pointer.
     pub(crate) custom_functions: Option<Box<crate::eval::custom::CustomFunctions>>,
-    /// Weak index of the literal REGEX patterns this store's formulas share.
-    /// `None` until a formula uses one. A
-    /// `Cell` keeps the field one pointer wide and lets readers that hold
-    /// `&self` take the index out and put it back.
+    /// Weak index of the literal REGEX patterns the formulas share. A `Cell`,
+    /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     /// Count of open page loads. A `u16` lets `remote_load` share its word.
     loading_page: u16,
@@ -162,12 +159,7 @@ pub struct CellStore {
     /// instead of showing 0: a load, which keeps the values the file saved,
     /// and a recalculation that no edit started, as in Excel.
     pub(crate) keep_circular_values: bool,
-    /// Pivot tables: definitions and caches. `None` until a sheet gets a
-    /// pivot, so a workbook without
-    /// pivots pays one pointer and no pivot work.
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
-    /// Table relationships and measures. `None` until the host
-    /// sends one, so a workbook without relationships pays one pointer.
     #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: most workbooks have no model"

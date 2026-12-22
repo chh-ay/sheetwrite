@@ -765,8 +765,6 @@ impl CellStore {
         }
 
         match ast {
-            // LAMBDA parameters and values, and REGEX patterns, take one call
-            // out of line, so `eval_ast` holds none of their code.
             Ast::Parameter { .. } | Ast::RegexPattern(_) | Ast::Lambda(_) => {
                 self.eval_analysis_node_family(ast, pass)
             }
@@ -884,9 +882,7 @@ impl CellStore {
         }
     }
 
-    /// The value of a LAMBDA parameter, a LAMBDA (not a value until it is
-    /// called) or a REGEX pattern. Out of line, so
-    /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func_family`].
+    /// Out of line; see [`Self::eval_func_family`].
     #[inline(never)]
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -902,9 +898,8 @@ impl CellStore {
         }
     }
 
-    /// A call of a name that is no built-in: a LAMBDA called on its value
-    /// (`LAMBDA(x,x)(1)`, or a name holding one), else a
-    /// host function. Out of line; see [`Self::eval_func_family`].
+    /// A called LAMBDA value (`LAMBDA(x,x)(1)`), else a host function. Out of
+    /// line; see [`Self::eval_func_family`].
     #[inline(never)]
     fn eval_unknown_call_family(
         &self,

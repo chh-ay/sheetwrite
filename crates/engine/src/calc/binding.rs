@@ -214,11 +214,8 @@ fn refresh_span(span: &mut SheetSpanRef, order: &[SheetHandle], names: &[String]
 /// called (`MYFN(A1)`). `None` leaves the name as written.
 pub(crate) type NameBinder<'a> = dyn FnMut(&str, bool) -> Option<Ast> + 'a;
 
-/// Bind the defined names of a parsed formula in place, after its sheet
-/// references have stable handles: each name becomes what `resolve` gives
-/// it, and a call of a name that `resolve` binds becomes
-/// a call of the name's value. A LET or LAMBDA name shadows a defined name
-/// in its scope and stays as written.
+/// Needs sheet references with stable handles. A LET or LAMBDA name shadows a
+/// defined name in its scope and stays as written.
 pub(crate) fn bind_defined_names(mut ast: Ast, resolve: &mut NameBinder<'_>) -> Ast {
     bind_names_in(&mut ast, resolve, &mut Vec::new());
     ast

@@ -719,8 +719,7 @@ impl CellStore {
         self.recompute_at_volatile_serial(seeds);
     }
 
-    /// Recalculates the formulas of `seeds`, then the pivot tables whose
-    /// sources or outputs the pass changed. A workbook without pivots skips the pivot step entirely.
+    /// Recalculates `seeds`, then the pivots whose sources or outputs changed.
     fn recompute_at_volatile_serial(&mut self, seeds: &[SheetHandle]) {
         self.recompute_formulas(seeds);
 

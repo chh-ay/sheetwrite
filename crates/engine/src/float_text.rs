@@ -1,12 +1,7 @@
 //! Decimal digits of a double without the float formatting of `core::fmt`.
 //!
-//! The engine needs these decimal views of a number: its leading digits
-//! rounded to a fixed count (Excel's 15 significant digits), the shortest
-//! digits that read back as the same double (formula text and search), and,
-//! a fixed number of decimals (BAHTTEXT). Each gives
-//! exactly what `format!("{:.14e}")`, `f64::to_string` and
-//! `format!("{:.2}")` give, without linking the Grisu and Dragon code that
-//! `core` uses for them.
+//! Gives exactly what `format!("{:.14e}")`, `f64::to_string` and
+//! `format!("{:.2}")` give, without linking `core`'s Grisu and Dragon code.
 //!
 //! Every result comes from exact integer arithmetic: the number is
 //! `mantissa × 2^binary_exponent`, and scaling it by `10^places` gives an

@@ -71,8 +71,7 @@ thread_local! {
 /// - every binding of every LET in it is a scalar computation
 ///   ([`scalar_binding`]);
 /// - nothing in it resolves references at run time (`OFFSET`, `INDIRECT`),
-///   and it calls no analysis function, so `LAMBDA`
-///   capture and calls through bindings keep the expanding path.
+///   and it calls no analysis function, `LAMBDA` included.
 pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
     expand_let_ast(arguments).is_ok()
         && arguments
@@ -185,8 +184,7 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
 ///   `ANCHORARRAY` (spill references) and `LET`;
 /// - calls that produce an array ([`ast_produces_array`]): the array
 ///   functions and anything over them;
-/// - analysis functions, whose array hooks decide their
-///   shape;
+/// - analysis functions, whose array hooks decide their shape;
 /// - calls whose arguments hold a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
     let Ast::Func(func, arguments, _) = call else {
