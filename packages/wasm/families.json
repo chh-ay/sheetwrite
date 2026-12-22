@@ -119,10 +119,11 @@
       "warnings::",
       "calc::relative::MovedCopy",
       "calc::relative::is_moved_copy",
-      "eval::value::text_value::is_number_text",
       "eval::value::text_value::has_short_year"
     ],
-    "entries": ["CellStore>::warnings_family$"],
+    "entries": [
+      "CellStore>::(warnings|repaired_content|numbers_as_text|ignored_after|obstructing_cells)_family$"
+    ],
     "bit": 17
   },
   "xlsx": {

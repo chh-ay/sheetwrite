@@ -52,13 +52,6 @@ pub(in crate::eval) fn read_date_time(text: &str) -> Option<f64> {
     date_and_time(&folded, DateOrder::MonthDayYear).map(|entry| entry.number)
 }
 
-/// Whether `text` reads as a number that isn't a date or a time.
-pub(crate) fn is_number_text(text: &str) -> bool {
-    let trimmed = text.trim_matches(' ');
-
-    decimal(trimmed).is_some() || dressed_number(&folded_digits(trimmed)).is_some()
-}
-
 /// Whether `text` is a date with a day and a year of one or two digits. Excel
 /// is stricter here than when it reads a date: no space may follow it or stand
 /// beside a `/` or `-`.

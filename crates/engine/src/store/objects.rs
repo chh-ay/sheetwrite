@@ -23,6 +23,8 @@ pub(crate) struct WorkbookObjects {
     /// The frozen rows and columns by sheet handle.
     frozen: Vec<(u32, u32)>,
     last_move: LastMove,
+    /// The objects that lost cells to new content, as they were before.
+    ended_ignoring: ObjectChanges,
 }
 
 fn on_demand_code() -> OnDemandCode {
@@ -68,6 +70,7 @@ impl CellStore {
     /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
     /// again when the family `objects` is there.
     pub fn change_objects(&mut self, changes: &str) -> String {
+        self.end_ignoring_in_written_cells();
         let changed = self
             .objects
             .document
@@ -108,9 +111,8 @@ impl CellStore {
         frozen[index] = (rows, columns);
     }
 
-    /// What the last edit that moved cells, or that `commitSources` ended, did, as
-    /// [`Self::change_objects`] answers, with `afterMovingBack`; `None` when it
-    /// touched no object.
+    /// What the last edit that moved cells did, as [`Self::change_objects`]
+    /// answers, with `afterMovingBack`; `None` when it touched no object.
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
@@ -131,6 +133,7 @@ impl CellStore {
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
     ) -> bool {
+        self.end_ignoring_in_written_cells();
         self.objects.follow(sheets, cells)
     }
 
@@ -145,28 +148,35 @@ impl CellStore {
         }
     }
 
-    /// Ends the ignoring of warnings on the cells that the edit wrote. A page
-    /// that loads brings the content the warnings were ignored for.
-    pub(crate) fn objects_follow_writes(&mut self, is_page_load: bool) {
+    /// Ends the ignoring of warnings on the cells written so far.
+    /// [`Self::take_ended_ignoring`] gives the undo. Each edit of objects or of
+    /// where cells are comes after this, because the list names cells by place.
+    pub(crate) fn end_ignoring_in_written_cells(&mut self) {
         let mut is_changed = false;
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             let written = data.written.take();
-            if is_page_load || written.is_empty() {
-                continue;
+            if !written.is_empty() {
+                is_changed |= self.objects.end_ignoring(sheet, &written);
             }
-
-            let Some(sheet_id) = self.objects.sheet_id(sheet).cloned() else {
-                continue;
-            };
-
-            let undo = self.objects.document.cells_written(&sheet_id, &written);
-            is_changed |= !undo.is_empty();
-            self.objects.add_to_last_move(undo);
         }
 
         if is_changed {
             self.list_written_cells();
         }
+    }
+
+    /// A page that loads brings the content the warnings were ignored for.
+    pub(crate) fn forget_written_cells(&mut self) {
+        for data in self.sheets.iter_mut() {
+            data.written.take();
+        }
+    }
+
+    /// Where the edits since the last call ended the ignoring of warnings, as
+    /// [`Self::change_objects`] answers; `None` for nowhere.
+    pub fn take_ended_ignoring(&mut self) -> Option<String> {
+        let undo = std::mem::take(&mut self.objects.ended_ignoring);
+        (!undo.is_empty()).then(|| change_answer(&undo))
     }
 
     /// Puts the objects back when their cells couldn't move after all.
@@ -308,17 +318,18 @@ impl WorkbookObjects {
             .cloned()
     }
 
-    fn add_to_last_move(&mut self, undo: ObjectChanges) {
-        if undo.is_empty() {
-            return;
-        }
-
-        let mut objects = match std::mem::take(&mut self.last_move) {
-            LastMove::Moved(moved) => moved,
-            LastMove::Untouched | LastMove::Refused(_) => MovedObjects::default(),
+    /// Returns whether there was any on these cells.
+    fn end_ignoring(&mut self, sheet: SheetHandle, written: &[Area]) -> bool {
+        let Some(sheet_id) = self.sheet_id(sheet).cloned() else {
+            return false;
         };
-        objects.add_unmoved(undo, self.document.objects());
-        self.last_move = LastMove::Moved(objects);
+
+        let undo = self.document.cells_written(&sheet_id, written);
+        let is_changed = !undo.is_empty();
+
+        // The oldest state of an object is the one to go back to.
+        self.ended_ignoring = std::mem::take(&mut self.ended_ignoring).joined_with(undo);
+        is_changed
     }
 
     /// The areas of a sheet where the user ignores the warnings of a rule.

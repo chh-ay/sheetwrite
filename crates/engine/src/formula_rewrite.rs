@@ -358,10 +358,10 @@ const TOKEN_SLACK: usize = 4;
 const TOKENS_PER_REFERENCE: usize = 4;
 
 /// One token of the source and its byte span.
-struct Lexeme<'a> {
-    tok: Tok<'a>,
-    start: usize,
-    end: usize,
+pub(crate) struct Lexeme<'a> {
+    pub(crate) tok: Tok<'a>,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 /// One reference in the source text, as the parser reads it: a cell, range
@@ -740,7 +740,7 @@ fn is_deleted(reference: &Ast) -> bool {
     }
 }
 
-fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
+pub(crate) fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
     // A token is about two bytes of a formula on average, so one
     // allocation holds the tokens of most formulas.
     let mut lexemes: Vec<Lexeme<'_>> = Vec::with_capacity(source.len().div_euclid(2) + TOKEN_SLACK);

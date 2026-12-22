@@ -16,6 +16,18 @@ impl Areas {
         is_valid.then_some(Self(areas))
     }
 
+    /// [`Self::new`] with neighbours made one area. The time grows with the square
+    /// of the count.
+    #[must_use]
+    pub fn joined(areas: impl Iterator<Item = Area>) -> Option<Self> {
+        let mut joined = Vec::new();
+        for area in areas {
+            add_joined(&mut joined, area);
+        }
+
+        Self::new(joined)
+    }
+
     #[must_use]
     pub fn as_slice(&self) -> &[Area] {
         &self.0
@@ -23,12 +35,7 @@ impl Areas {
 
     /// `None` when they overlap.
     pub(crate) fn joined_with(&self, other: &Self) -> Option<Self> {
-        let mut joined = Vec::with_capacity(self.0.len() + other.0.len());
-        for area in self.0.iter().chain(&other.0) {
-            add_joined(&mut joined, *area);
-        }
-
-        Self::new(joined)
+        Self::joined(self.0.iter().chain(&other.0).copied())
     }
 
     /// The cells that `pieces` makes of each area, in as few areas as joining

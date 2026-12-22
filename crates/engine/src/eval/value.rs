@@ -20,7 +20,7 @@ pub(super) use text_value::read_number;
 
 pub(crate) mod text_entry;
 mod text_value;
-pub(crate) use text_value::{has_short_year, is_number_text};
+pub(crate) use text_value::has_short_year;
 
 /// The calculated-slot encoding of a result value; text joins the pool.
 pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {

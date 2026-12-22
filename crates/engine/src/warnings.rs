@@ -4,6 +4,8 @@
 mod empty_reference;
 mod omitted_cells;
 mod references;
+mod repairs;
+mod selection;
 
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::WarningRule;
@@ -11,7 +13,8 @@ use sheetwrite_document::WarningRule;
 use crate::calc::{is_moved_copy, Ast, Func, NodeTest};
 use crate::cells::payload_str_id;
 use crate::convert::usize_from_u32;
-use crate::eval::{has_short_year, is_number_text};
+use crate::eval::has_short_year;
+use crate::eval::text_entry::read_number_entry;
 use crate::families::{is_resident, Module};
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_with_entry, SheetData};
@@ -47,15 +50,19 @@ impl Warning {
         1 << self.number()
     }
 
-    fn is_ignored_at(self, (row, column): CellKey, ignored: &[(WarningRule, Area)]) -> bool {
-        let rule = match self {
+    const fn rule(self) -> WarningRule {
+        match self {
             Self::ErrorValue => WarningRule::ErrorValue,
             Self::ShortYear => WarningRule::ShortYear,
             Self::NumberAsText => WarningRule::NumberAsText,
             Self::InconsistentFormula => WarningRule::InconsistentFormula,
             Self::OmittedCells => WarningRule::OmittedCells,
             Self::EmptyReference => WarningRule::EmptyReference,
-        };
+        }
+    }
+
+    fn is_ignored_at(self, (row, column): CellKey, ignored: &[(WarningRule, Area)]) -> bool {
+        let rule = self.rule();
 
         ignored
             .iter()
@@ -100,22 +107,56 @@ impl CellStore {
         columns: &[u32],
         rules: u32,
     ) -> Vec<u8> {
-        let cells = CheckedCells::new(self);
-        let ignored = self.objects.ignored_warnings(handle);
+        let shown = ShownWarnings::new(self, handle, rules);
 
         rows.iter()
             .flat_map(|&row| columns.iter().map(move |&column| (row, column)))
-            .map(|key| {
-                let place = Place { sheet: handle, key };
-                let is_shown = |warning: Warning| {
-                    rules & warning.bit() != 0 && !warning.is_ignored_at(key, &ignored)
-                };
-
-                cells
-                    .first_warning(place, &is_shown)
-                    .map_or(0, Warning::number)
-            })
+            .map(|key| shown.at(key).map_or(0, Warning::number))
             .collect()
+    }
+}
+
+/// The warnings of a sheet without the rules that are off and the cells where
+/// the user ignores one.
+struct ShownWarnings<'a> {
+    cells: CheckedCells<'a>,
+    ignored: Vec<(WarningRule, Area)>,
+    sheet: SheetHandle,
+    rules: u32,
+}
+
+impl<'a> ShownWarnings<'a> {
+    fn new(store: &'a CellStore, sheet: SheetHandle, rules: u32) -> Self {
+        Self {
+            cells: CheckedCells::new(store),
+            ignored: store.objects.ignored_warnings(sheet),
+            sheet,
+            rules,
+        }
+    }
+
+    fn at(&self, key: CellKey) -> Option<Warning> {
+        let is_shown = |warning: Warning| {
+            self.rules & warning.bit() != 0 && !warning.is_ignored_at(key, &self.ignored)
+        };
+        let place = Place {
+            sheet: self.sheet,
+            key,
+        };
+
+        self.cells.first_warning(place, &is_shown)
+    }
+
+    fn content(&self, key: CellKey) -> Content<'a> {
+        self.cells.content(Place {
+            sheet: self.sheet,
+            key,
+        })
+    }
+
+    fn ignored_by(&self, rule: WarningRule) -> Vec<Area> {
+        let of_rule = self.ignored.iter().filter(|(ignored, _)| *ignored == rule);
+        of_rule.map(|(_, area)| *area).collect()
     }
 }
 
@@ -206,7 +247,7 @@ impl<'a> CheckedCells<'a> {
         match self.content(place) {
             Content::Text(text) => first(&TEXT_WARNINGS, &|warning| match warning {
                 Warning::ShortYear => has_short_year(text),
-                Warning::NumberAsText => is_number_text(text),
+                Warning::NumberAsText => read_number_entry(text).is_some(),
                 Warning::ErrorValue
                 | Warning::InconsistentFormula
                 | Warning::OmittedCells
@@ -238,9 +279,15 @@ impl<'a> CheckedCells<'a> {
         }
     }
 
-    /// The cells on both sides hold the same formula, and this one another.
     fn is_inconsistent(&self, place: Place, formula: &Ast) -> bool {
-        let formula_beside = |axis: Axis, by: i32| match self.content(place.moved(axis, by)?) {
+        [Axis::Row, Axis::Column]
+            .into_iter()
+            .any(|axis| self.is_inconsistent_along(axis, place, formula))
+    }
+
+    /// The cells on both sides hold the same formula, and this one another.
+    fn is_inconsistent_along(&self, axis: Axis, place: Place, formula: &Ast) -> bool {
+        let formula_beside = |by: i32| match self.content(place.moved(axis, by)?) {
             Content::Formula(entry) => entry.ast.as_ref(),
             Content::NotLoaded
             | Content::Blank
@@ -249,17 +296,17 @@ impl<'a> CheckedCells<'a> {
             | Content::Other => None,
         };
 
-        [(Axis::Row, (1, 0)), (Axis::Column, (0, 1))]
-            .into_iter()
-            .any(|(axis, step)| {
-                let Some((before, after)) = formula_beside(axis, -1).zip(formula_beside(axis, 1))
-                else {
-                    return false;
-                };
+        let Some((before, after)) = formula_beside(-1).zip(formula_beside(1)) else {
+            return false;
+        };
 
-                !is_moved_copy(before, formula, step, place.sheet)
-                    && is_moved_copy(before, after, (step.0 * 2, step.1 * 2), place.sheet)
-            })
+        let step = |count: i64| match axis {
+            Axis::Row => (count, 0),
+            Axis::Column => (0, count),
+        };
+
+        !is_moved_copy(before, formula, step(1), place.sheet)
+            && is_moved_copy(before, after, step(2), place.sheet)
     }
 }
 

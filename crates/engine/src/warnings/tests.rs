@@ -6,12 +6,12 @@ use crate::calc::parse_a1;
 
 type Case = (&'static str, &'static str);
 
-fn cell_at(address: &str) -> (usize, usize) {
+pub(super) fn cell_at(address: &str) -> (usize, usize) {
     let place = parse_a1(address).unwrap();
     (usize_from_u32(place.row), usize_from_u32(place.column))
 }
 
-fn store_of(description: &str) -> CellStore {
+pub(super) fn store_of(description: &str) -> CellStore {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(26, 120);
     let other = store.add_sheet(26, 120);

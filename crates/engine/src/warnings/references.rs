@@ -69,7 +69,7 @@ pub(super) fn written_references(formula: &Ast, sheet: SheetHandle) -> Vec<Refer
     clippy::wildcard_enum_match_arm,
     reason = "picks the reference kinds of many; the others name no cells of this workbook"
 )]
-fn written_reference(node: &Ast, own_sheet: SheetHandle) -> Option<Reference> {
+pub(super) fn written_reference(node: &Ast, own_sheet: SheetHandle) -> Option<Reference> {
     match *node {
         Ast::Cell(row, column, flags) => {
             let both = RangeFlags {

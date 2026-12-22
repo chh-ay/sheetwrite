@@ -96,8 +96,24 @@ impl MovedCopy {
             (Ast::Lambda(one), Ast::Lambda(other)) => {
                 one.parameters == other.parameters && is_same(&one.body, &other.body)
             }
-            // The other kinds hold no reference, so equal means the same.
-            (one, other) => one == other,
+            (Ast::Chain(one, _), Ast::Chain(other, _)) => {
+                let kinds_match = one.steps.len() == other.steps.len()
+                    && one.steps.iter().zip(&other.steps).all(|steps| match steps {
+                        (ChainStep::Binary(operator, _), ChainStep::Binary(copy_operator, _)) => {
+                            operator == copy_operator
+                        }
+                        (step, copy_step) => step == copy_step,
+                    });
+
+                kinds_match
+                    && one
+                        .operands()
+                        .zip(other.operands())
+                        .all(|(operand, copy_operand)| is_same(operand, copy_operand))
+            }
+            // Equal means the same for a leaf. A kind with operands belongs above:
+            // its references move.
+            (one, other) => !one.any_child(&mut |_| true) && one == other,
         }
     }
 

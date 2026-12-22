@@ -237,25 +237,33 @@ const fn is_space(sign: char) -> bool {
     matches!(sign, ' ' | '\u{A0}' | '\u{202F}')
 }
 
+/// The number of a text in en-US signs that is no date or time. Spaces may surround it.
+pub(crate) fn read_number_entry(text: &str) -> Option<Entry> {
+    us_number_entry(&folded_digits(text.trim_matches(' ')))
+}
+
+fn us_number_entry(text: &str) -> Option<Entry> {
+    let Some(number) = decimal(text) else {
+        return dressed_number(text);
+    };
+
+    let is_scientific = text.contains(['e', 'E']);
+    Some(Entry {
+        number,
+        format: if is_scientific {
+            EntryFormat::Scientific
+        } else {
+            EntryFormat::General
+        },
+    })
+}
+
 /// Spaces may surround a number and not a date, as in a file that Excel opens.
 pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry> {
     let folded = folded_digits(text.trim_matches(' '));
-    if let Some(number) = conventions.us_number(&folded) {
-        if let Some(value) = decimal(&number) {
-            let is_scientific = number.contains(['e', 'E']);
-            return Some(Entry {
-                number: value,
-                format: if is_scientific {
-                    EntryFormat::Scientific
-                } else {
-                    EntryFormat::General
-                },
-            });
-        }
-
-        if let Some(entry) = dressed_number(&number) {
-            return Some(entry);
-        }
+    let number = conventions.us_number(&folded);
+    if let Some(entry) = number.and_then(|number| us_number_entry(&number)) {
+        return Some(entry);
     }
 
     if folded.len() != text.len() && text.is_ascii() {

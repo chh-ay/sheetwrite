@@ -993,21 +993,25 @@ impl CellStore {
 
     pub fn commit_sources(&mut self) -> i32 {
         let was_page_load = self.loading_page > 0;
-        // A load keeps the values the file saved for circular formulas; a
-        // peer's edit is an edit.
-        let keeps_circular_values = was_page_load && !self.remote_load;
+        // A peer's edit comes as a load too, but it is an edit.
+        let is_page = was_page_load && !self.remote_load;
         self.loading_page = self.loading_page.saturating_sub(1);
         if self.loading_page == 0 {
             self.remote_load = false;
         }
 
-        if keeps_circular_values {
+        if is_page {
+            // The values the file saved for circular formulas.
             self.keeping_circular_values(Self::recompute_changed);
         } else {
             self.recompute_changed();
         }
         self.active_mutation_revision = None;
-        self.objects_follow_writes(was_page_load);
+        if is_page {
+            self.forget_written_cells();
+        } else {
+            self.end_ignoring_in_written_cells();
+        }
 
         if !was_page_load {
             self.maybe_collect_strings();

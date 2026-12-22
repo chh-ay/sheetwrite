@@ -67,25 +67,6 @@ pub struct MovedObjects {
     pub after_moving_back: ObjectChanges,
 }
 
-impl MovedObjects {
-    /// The same edit also changed objects without moving cells, which `undo`
-    /// takes back.
-    pub fn add_unmoved(&mut self, undo: ObjectChanges, now: &Objects) {
-        let previous = std::mem::take(&mut self.previous).joined_with(undo.clone());
-        let mut original = ObjectChanges::default();
-        let mut changed = ObjectChanges::default();
-        for (key, _) in undo.iter() {
-            original.push(key.clone(), previous.get(key).cloned().flatten());
-            changed.push(key.clone(), now.shared(key).cloned());
-        }
-
-        self.previous = previous;
-        self.not_restored_by_moving_back =
-            original.joined_with(std::mem::take(&mut self.not_restored_by_moving_back));
-        self.after_moving_back = changed.joined_with(std::mem::take(&mut self.after_moving_back));
-    }
-}
-
 /// The tabs change before the objects, as in [`DocumentChanges`].
 pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 

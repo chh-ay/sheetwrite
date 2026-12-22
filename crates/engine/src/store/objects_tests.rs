@@ -243,23 +243,44 @@ fn a_warning_is_ignored_until_its_cell_gets_content() {
     assert_eq!(marks(&scattered), "33..33");
 }
 
-#[test]
-fn new_content_and_moved_cells_have_one_undo() {
-    let mut store = edited(|store| {
-        assert!(store.add_rows(0, 0, 1).is_some());
-        store.set_string(0, 3, 0, "6", 0);
-    });
-    assert_eq!(marks(&store), ".3.3..");
+/// The changes in an answer about ended ignoring.
+fn undo_of(answer: &str) -> &str {
+    let (_, undo) = answer.split_once(r#""undo":"#).unwrap();
+    undo.strip_suffix('}').unwrap()
+}
 
-    let answer = store.take_moved_objects().unwrap();
-    let (_, undo_and_rest) = answer.split_once(r#""undo":"#).unwrap();
-    let (undo, after_moving_back) = undo_and_rest.split_once(r#","afterMovingBack":"#).unwrap();
-    assert!(after_moving_back.contains(r#""id":"numberAsText""#));
+#[test]
+fn undo_ignores_again_what_new_content_ended() {
+    let mut store = edited(|store| {
+        store.set_string(0, 1, 0, "6", 0);
+        assert!(store.add_rows(0, 0, 1).is_some());
+        store.set_string(0, 5, 0, "6", 0);
+    });
+    assert_eq!(
+        marks(&store),
+        ".33..3",
+        "each cell counts where it was when it was written"
+    );
+
+    let answer = store.take_ended_ignoring().unwrap();
+    assert_eq!(store.take_ended_ignoring(), None);
+
+    store.begin_mutation();
+    store.set_string(0, 5, 0, "5", 0);
     assert!(store.remove_rows(0, 0, 1).is_some());
+    store.set_string(0, 1, 0, "5", 0);
+    store.change_objects(undo_of(&answer));
+    store.commit_sources();
+    assert_eq!(marks(&store), "3....3");
+}
+
+#[test]
+fn the_edit_of_another_person_ends_the_ignoring() {
+    let mut store = store_with_ignored_warnings();
+    store.begin_remote_load();
     store.set_string(0, 2, 0, "5", 0);
     store.commit_sources();
-    store.change_objects(undo);
-    assert_eq!(marks(&store), "3....3");
+    assert_eq!(marks(&store), "3.3..3");
 }
 
 #[test]
