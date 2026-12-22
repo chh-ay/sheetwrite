@@ -420,3 +420,30 @@ fn array_sizes_read_from_cells_still_spend_the_pass_budget() {
         ["#SPILL!", "#SPILL!", "#NUM!"].map(|error| Some(error.to_owned()))
     );
 }
+
+#[test]
+fn a_spill_goes_when_its_source_on_another_sheet_is_deleted() {
+    let mut store = CellStore::new();
+    let source = store.add_sheet(3, 6);
+    let reader = store.add_sheet(3, 6);
+    store.set_sheet_name(source, "source", "Source");
+    store.set_sheet_name(reader, "reader", "Reader");
+    store.set_number(source, 1, 1, 7.0, 0);
+    store.set_formula(reader, 1, 1, "=Source!B2:B4*2", 0);
+    store.set_formula(reader, 0, 0, "=SUM(B3:B4)+COUNT(B3:B4)", 0);
+    store.recompute(reader);
+    assert_eq!(store.get_cell(reader, 1, 1).num(), 14.0);
+    assert_eq!(store.get_cell(reader, 0, 0).num(), 2.0);
+
+    assert!(store.remove_cols(source, 1, 1).is_some());
+    store.recompute_changed();
+
+    assert_eq!(
+        store.get_cell(reader, 1, 1).string().as_deref(),
+        Some("#REF!")
+    );
+    for row in 2..4 {
+        assert_eq!(store.get_cell(reader, row, 1).kind(), 0, "row {row}");
+    }
+    assert_eq!(store.get_cell(reader, 0, 0).num(), 0.0);
+}

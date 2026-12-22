@@ -14,11 +14,13 @@ use crate::calc::{
     translate_relative_refs, write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, AxisEdit,
     CellRef, Func, NodeVisit, Tok, WrittenNames,
 };
-use crate::cell_move::{area_between, move_cell_refs, BlockAt, CellMove, Fate};
+use crate::cell_move::{
+    area_at, area_between, move_cell_refs, shifted_cells, BlockAt, CellMove, Fate,
+};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::{LineMove, LineShift};
+use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
 
 /// Move the relative references of a copied formula by the distance from
 /// its source cell to its target cell. Absolute parts stay; a reference
@@ -52,8 +54,8 @@ pub fn translate_formula(
 /// so a reference to the same row stays on that row. Absolute parts, columns
 /// and references with a sheet name, also of the formula's own sheet, stay.
 pub(crate) fn sort_formula(source: &str, row_delta: i32) -> String {
-    rewrite_references(source, |reference, qualified| {
-        if !qualified {
+    rewrite_references(source, |reference, on_sheet| {
+        if on_sheet == OnSheet::OfFormula {
             translate_relative_refs(reference, i64::from(row_delta), 0);
         }
     })
@@ -164,8 +166,8 @@ pub fn move_formula_cells(
     else {
         return source.to_owned();
     };
-    rewrite_references(source, |reference, qualified| {
-        if !qualified {
+    rewrite_references(source, |reference, on_sheet| {
+        if on_sheet == OnSheet::OfFormula {
             move_cell_refs(reference, own_sheet, &edit);
         }
     })
@@ -225,6 +227,112 @@ pub fn range_after_cell_move(
     }
 }
 
+/// Follow an edit of one sheet in every reference to that sheet, as the
+/// formulas in cells do. For a formula text that is kept outside the cells: in
+/// an undo step, a rule or a name. References to other sheets stay.
+#[wasm_bindgen(
+    js_name = formulaAfterEdit,
+    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
+)]
+#[expect(
+    unreachable_pub,
+    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
+)]
+pub fn formula_after_edit(
+    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
+    #[wasm_bindgen(param_description = "Name of the edited sheet.")] edited_sheet: &str,
+    #[wasm_bindgen(param_description = "`true` when the formula is on the edited sheet.")]
+    on_edited_sheet: bool,
+    #[wasm_bindgen(
+        param_description = "The edit, zero-based. Rows: `[0, first, count]` inserted, `[1, first, count]` deleted, `[2, first, count, to]` moved, where `to` is the first of them afterwards. Columns: the same with 3, 4 and 5. Cells: `[6, row, column, rows, columns, toRow, toColumn]` cut and pasted, and with 7 for Insert or Delete with Shift cells."
+    )]
+    edit: &[u32],
+) -> String {
+    let Some(shift) = shift_from(edit) else {
+        return source.to_owned();
+    };
+
+    let edited_key = sheet_name_key(edited_sheet);
+
+    rewrite_references(source, |reference, on_sheet| {
+        let follows = match on_sheet {
+            OnSheet::OfFormula => on_edited_sheet,
+            OnSheet::Named(name) => sheet_name_key(name) == edited_key,
+            OnSheet::Elsewhere => false,
+        };
+
+        if follows {
+            follow_shift(reference, shift);
+        }
+    })
+}
+
+/// The edit that [`formula_after_edit`] gets as numbers; `None` for lines or
+/// cells that can't exist.
+fn shift_from(edit: &[u32]) -> Option<Shift> {
+    match *edit {
+        [kind @ 0..=5, first, count, ref landing @ ..] => {
+            let axis = if kind < 3 { Axis::Row } else { Axis::Column };
+
+            let lines = Lines::new(axis, first, count)?;
+            let shift = match (kind % 3, landing) {
+                (0, []) => LineShift::Insert(lines),
+                (1, []) => LineShift::Remove(lines),
+                (2, &[to]) => LineShift::Move(LineMove::new(lines, to)?),
+                _ => return None,
+            };
+
+            Some(Shift::Lines(shift))
+        }
+        [kind @ 6..=7, row, column, rows, columns, to_row, to_column] => {
+            let source = area_at((row, column), (rows, columns))?;
+            let landing = area_at((to_row, to_column), (rows, columns))?.first();
+
+            if kind == 7 {
+                shifted_cells(source, landing)
+            } else {
+                Cut::new(source, landing).map(Shift::Cut)
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Follows `shift` in a cell or range, also inside `A1#`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node is walked through its children"
+)]
+fn follow_shift(node: &mut Ast, shift: Shift) -> bool {
+    let area = match node {
+        Ast::Cell(row, column, _) => area_between((*row, *column), (*row, *column)),
+        Ast::Range(r0, c0, r1, c1, _) => area_between((*r0, *c0), (*r1, *c1)),
+        _ => return node.fold_children_mut(&mut |child| follow_shift(child, shift)),
+    };
+
+    let after = match area.map(|before| shift.carry(before)) {
+        None | Some(Carried::Same) => return false,
+        Some(Carried::Gone) => {
+            *node = Ast::InvalidRef;
+            return true;
+        }
+        Some(Carried::At(after)) => after,
+    };
+
+    let (first, last) = (after.first(), after.last());
+
+    match node {
+        Ast::Cell(row, column, _) => (*row, *column) = (first.row.index(), first.col.index()),
+        Ast::Range(r0, c0, r1, c1, _) => {
+            (*r0, *c0) = (first.row.index(), first.col.index());
+            (*r1, *c1) = (last.row.index(), last.col.index());
+        }
+        _ => return false,
+    }
+
+    true
+}
+
 /// A structural edit moves cells, so absolute and relative parts both follow
 /// it. A reference qualified by a sheet name is left to that sheet's edit.
 fn rewrite_own_sheet(source: &str, shift: LineShift) -> String {
@@ -234,8 +342,8 @@ fn rewrite_own_sheet(source: &str, shift: LineShift) -> String {
         formula_sheet: own_sheet,
         edited_sheet: own_sheet,
     };
-    rewrite_references(source, |reference, qualified| {
-        if !qualified {
+    rewrite_references(source, |reference, on_sheet| {
+        if on_sheet == OnSheet::OfFormula {
             rewrite_axis(reference, edit);
         }
     })
@@ -329,13 +437,7 @@ pub fn remove_formula_sheet(
     let mut out = String::with_capacity(source.len());
     let mut copied = 0;
     for reference in references(&lexemes) {
-        // A reference to a sheet starts with that sheet's name and a `!`.
-        let first = lexemes.partition_point(|lexeme| lexeme.start < reference.start);
-        let qualifier = (
-            lexemes.get(first).map(|lexeme| &lexeme.tok),
-            lexemes.get(first + 1).map(|lexeme| &lexeme.tok),
-        );
-        if matches!(qualifier, (Some(Tok::Ident(name, _)), Some(Tok::Bang)) if sheet_name_key(name) == deleted)
+        if matches!(sheet_of(&reference, &lexemes), OnSheet::Named(name) if sheet_name_key(name) == deleted)
         {
             out.push_str(&source[copied..reference.start]);
             out.push_str(FormulaError::Ref.shown_text());
@@ -454,10 +556,38 @@ const fn corners(ast: &Ast) -> Option<[u32; 4]> {
     }
 }
 
+/// The sheet that a reference in a formula's text is on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OnSheet<'a> {
+    /// No sheet is written: the sheet of the formula.
+    OfFormula,
+    Named(&'a str),
+    /// A span of sheets, or a sheet of another workbook.
+    Elsewhere,
+}
+
+fn sheet_of<'a>(reference: &Reference, lexemes: &'a [Lexeme<'_>]) -> OnSheet<'a> {
+    if !reference.qualified && !reference.name {
+        return OnSheet::OfFormula;
+    }
+
+    // One sheet is written as its name and a `!`.
+    let first = lexemes.partition_point(|lexeme| lexeme.start < reference.start);
+    match lexemes.get(first..first + 2) {
+        Some(
+            [Lexeme {
+                tok: Tok::Ident(name, _),
+                ..
+            }, Lexeme { tok: Tok::Bang, .. }],
+        ) => OnSheet::Named(name),
+        _ => OnSheet::Elsewhere,
+    }
+}
+
 /// Rewrite each reference through `rewrite` and replace the text of the
 /// ones that change. A source that does not lex is not a formula the engine
 /// accepts, so it is returned unchanged.
-fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, bool)) -> String {
+fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, OnSheet<'_>)) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };
@@ -469,7 +599,7 @@ fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, bool)) -> 
             continue;
         };
         let mut rewritten = original.clone();
-        rewrite(&mut rewritten, reference.qualified);
+        rewrite(&mut rewritten, sheet_of(&reference, &lexemes));
         if rewritten == *original {
             continue;
         }

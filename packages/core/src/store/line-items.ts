@@ -95,18 +95,16 @@ export function rebaseRowMeta(meta: Sheet, remap: (row: number) => number | null
     .filter((group): group is RowGroup => group !== null);
 }
 
-export function rebaseMerge(
-  merge: MergeRange,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): MergeRange | null {
-  if (axis === "row") {
-    const span = remapSpan(merge.r0, merge.r1, remap);
-    return span ? { ...merge, r0: span[0], r1: span[1] } : null;
-  }
+/** `merge` after the edit; null when none of its cells, or only one, is left. */
+export function rebaseMerge(merge: MergeRange, axis: SheetAxis, remap: Remap): MergeRange | null {
+  const rows = axis === "row" ? remapSpan(merge.r0, merge.r1, remap) : [merge.r0, merge.r1];
+  const columns = axis === "column" ? remapSpan(merge.c0, merge.c1, remap) : [merge.c0, merge.c1];
+  if (!rows || !columns) return null;
 
-  const span = remapSpan(merge.c0, merge.c1, remap);
-  return span ? { ...merge, c0: span[0], c1: span[1] } : null;
+  const [r0, r1] = [rows[0]!, rows[1]!];
+  const [c0, c1] = [columns[0]!, columns[1]!];
+
+  return r0 === r1 && c0 === c1 ? null : { ...merge, r0, c0, r1, c1 };
 }
 
 /** Frozen rows or columns after an axis edit: up to the last frozen index that survives. */

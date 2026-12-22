@@ -11,12 +11,13 @@ import {
   type CellStore,
   type EngineInstance,
   FAMILY_BITS,
+  type LostFormulas,
   packTexts,
   type PivotOutput,
   type RangeSnapshot,
 } from "@sheetwrite/wasm";
 
-import { type FormulaAxisEdit, remapFormulaA1Refs } from "../a1.js";
+import type { FormulaAxisEdit } from "../a1.js";
 import { cellErrorCode } from "../cell-error.js";
 import { parseCellLiteralInput } from "../cell-input.js";
 import {
@@ -32,11 +33,7 @@ import {
 } from "../chart-definition.js";
 import { circularLoopsFromPacked } from "../circular-references.js";
 import { capturedClearCells } from "../clear-capture.js";
-import {
-  preloadConditionalModules,
-  ruleThroughEdit,
-  validConditionalRules,
-} from "../conditional-format.js";
+import { preloadConditionalModules, validConditionalRules } from "../conditional-format.js";
 import {
   dashboardFields,
   dashboardPivotAllowed,
@@ -251,7 +248,7 @@ import type {
 } from "../types/store.js";
 import type { WorkbookTable, WorkbookTableColumn } from "../types/table.js";
 import type { ChangeEvent } from "../types/transaction.js";
-import { mapValidationFormulas, type ValidationReads } from "../validation-rule.js";
+import type { ValidationReads } from "../validation-rule.js";
 import {
   assertWorkbookTables,
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
@@ -312,12 +309,10 @@ import {
   rangeBounds,
   rangeInSheet,
   rangesIntersect,
-  rebaseRangeAxis,
   rebaseMovedRange,
   rebaseRangeItems,
   rebaseRangeSpan,
   rebaseSheetAutoFilter,
-  remapSpan,
   type SheetAxis,
   sameMerge,
   staysWholeAfterMove,

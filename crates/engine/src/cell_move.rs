@@ -81,7 +81,7 @@ pub(crate) const fn area_between(first: (u32, u32), last: (u32, u32)) -> Option<
 
 /// `rows` by `columns` cells from (`row`, `column`); `None` for none and for
 /// cells past Excel's sheet.
-fn area_at((row, column): (u32, u32), (rows, columns): (u32, u32)) -> Option<Area> {
+pub(crate) fn area_at((row, column): (u32, u32), (rows, columns): (u32, u32)) -> Option<Area> {
     let last_row = Lines::new(Axis::Row, row, rows)?.last();
     let last_column = Lines::new(Axis::Column, column, columns)?.last();
     area_between((row, column), (last_row, last_column))
@@ -89,7 +89,7 @@ fn area_at((row, column): (u32, u32), (rows, columns): (u32, u32)) -> Option<Are
 
 /// How references follow a block that Excel's Insert or Delete with Shift
 /// cells moves: as inserted or removed lines, but only beside the block.
-fn shifted_cells(source: Area, to: CellPos) -> Option<Shift> {
+pub(crate) fn shifted_cells(source: Area, to: CellPos) -> Option<Shift> {
     let from = source.first();
     let (axis, start, landing) = if from.col == to.col {
         (Axis::Row, from.row.index(), to.row.index())
