@@ -575,6 +575,11 @@ export class EditController {
     return this.textarea?.value ?? "";
   }
 
+  /** Where the next typed character goes; null while the editor is closed. */
+  get caret(): number | null {
+    return this.textarea?.selectionEnd ?? null;
+  }
+
   /**
    * Insert (or, while dragging, replace) an A1 reference at the caret — the
    * "point mode" a spreadsheet enters after you type `=`. A formula bar that

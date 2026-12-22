@@ -96,7 +96,7 @@ async function open_showcase(page, path, ready) {
 }
 
 async function name_box(page, reference) {
-  const box = page.getByRole("textbox", { name: "Cell reference" }).first();
+  const box = page.getByRole("combobox", { name: "Cell reference" }).first();
   await box.fill(reference);
   await box.press("Enter");
   await next_frames(page);

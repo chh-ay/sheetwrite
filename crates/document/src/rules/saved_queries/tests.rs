@@ -36,7 +36,7 @@ fn query(id: &str, joins: &[&str]) -> ObjectChange {
 
 fn query_into(id: &str, table: &str) -> ObjectChange {
     let output = format!(
-        r#","output":{{"tableId":"{table}","tableName":"T","startCell":{{"sheetId":"s1","cell":{{"rowIndex":0,"columnIndex":0}}}}}}"#
+        r#","output":{{"tableId":"{table}","tableName":"T","startCell":{{"sheetId":"s1","cell":"A1"}}}}"#
     );
     query_with(id, id, &[], &output)
 }

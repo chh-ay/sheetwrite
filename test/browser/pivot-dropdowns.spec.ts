@@ -49,7 +49,7 @@ test("opens a pivot field's dropdown from its header button and with Alt+Down, a
   ).toHaveCount(1);
 
   // Alt+Down on Column Labels opens the Region dropdown; Escape closes it.
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill("B1");
   await name_box.press("Enter");
   await page.keyboard.press("Alt+ArrowDown");

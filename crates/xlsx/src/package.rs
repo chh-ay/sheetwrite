@@ -1,0 +1,219 @@
+pub(crate) mod relationships;
+
+use std::fmt;
+use std::io::{Read, Seek, Write};
+
+use self::relationships::{
+    parse_relationships, relationships_part_name, NewRelationships, Relationship, Target,
+};
+use crate::error::{Error, PackageFault, Result, ZipFault};
+use crate::limits::Limits;
+use crate::part_name::{check_part_name, encode_part_name};
+use crate::xml::reader::XmlReader;
+use crate::xml::text::push_escaped;
+use crate::xml::XML_DECLARATION;
+use crate::zip::reader::{Archive, PartReader};
+use crate::zip::writer::{ArchiveWriter, EntryWriter};
+
+/// Not a part, so its brackets are not percent-encoded.
+const CONTENT_TYPES_ENTRY: &str = "[Content_Types].xml";
+const CONTENT_TYPES_NAMESPACE: &str =
+    "http://schemas.openxmlformats.org/package/2006/content-types";
+const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
+
+/// An open `.xlsx` file. It holds the archive's directory, never the file.
+pub struct PackageReader<F> {
+    archive: Archive<F>,
+}
+
+impl<F: Read + Seek> PackageReader<F> {
+    pub fn open(file: F, limits: &Limits) -> Result<Self> {
+        Ok(Self {
+            archive: Archive::open(file, limits)?,
+        })
+    }
+
+    /// The names of all parts, sorted.
+    pub fn part_names(&self) -> impl Iterator<Item = &str> {
+        self.archive.part_names()
+    }
+
+    /// Reads the bytes of a part. Names compare without regard to ASCII case.
+    pub fn part(&mut self, name: &str) -> Result<PartReader<'_, F>> {
+        self.archive
+            .part(name)?
+            .ok_or_else(|| Error::from(PackageFault::MissingPart).at(name, None))
+    }
+
+    pub fn xml(&mut self, name: &str) -> Result<XmlReader<PartReader<'_, F>>> {
+        Ok(XmlReader::new(self.part(name)?, name))
+    }
+
+    /// What the part `source` refers to; an empty name stands for the package itself.
+    pub fn relationships(&mut self, source: &str) -> Result<Vec<Relationship>> {
+        let name = relationships_part_name(source);
+        match self.archive.part(&name)? {
+            Some(part) => parse_relationships(XmlReader::new(part, &name), source),
+            None => Ok(Vec::new()),
+        }
+    }
+}
+
+impl<F> fmt::Debug for PackageReader<F> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PackageReader")
+            .finish_non_exhaustive()
+    }
+}
+
+/// An `.xlsx` file between two parts. It is written front to back, so `W` can be a stream.
+pub struct PackageWriter<W> {
+    archive: ArchiveWriter<W>,
+    contents: Contents,
+}
+
+struct Contents {
+    types: Vec<PartType>,
+    relationships: NewRelationships,
+}
+
+struct PartType {
+    part: String,
+    content_type: String,
+}
+
+/// A part being written. It holds the package until [`Self::finish`] gives it back.
+pub struct NewPart<W> {
+    entry: EntryWriter<W>,
+    name: String,
+    relationships: NewRelationships,
+    contents: Contents,
+}
+
+impl<W: Write> PackageWriter<W> {
+    pub fn new(output: W) -> Self {
+        Self {
+            archive: ArchiveWriter::new(output),
+            contents: Contents {
+                types: Vec::new(),
+                relationships: NewRelationships::default(),
+            },
+        }
+    }
+
+    /// Relates the package itself to `target`, as it is to its workbook. `kind` is a URI.
+    pub fn relate(&mut self, kind: &str, target: Target) -> Result<()> {
+        self.contents.relationships.add(kind, target)?;
+        Ok(())
+    }
+
+    /// Excel opens no file with a part name outside ASCII, so such a name is refused.
+    pub fn start_part(mut self, name: &str, content_type: &str) -> Result<NewPart<W>> {
+        check_part_name(name).map_err(|error| error.at(name, None))?;
+        if !name.is_ascii() {
+            return Err(Error::from(ZipFault::Name).at(name, None));
+        }
+
+        self.contents.types.push(PartType {
+            part: name.to_owned(),
+            content_type: content_type.to_owned(),
+        });
+
+        Ok(NewPart {
+            entry: self.archive.start(encode_part_name(name))?,
+            name: name.to_owned(),
+            relationships: NewRelationships::default(),
+            contents: self.contents,
+        })
+    }
+
+    pub fn finish(self) -> Result<W> {
+        let types = self.contents.types_xml();
+        write_relationships(self.archive, "", &self.contents.relationships)
+            .and_then(|archive| write_entry(archive, CONTENT_TYPES_ENTRY.to_owned(), &types))?
+            .finish()
+    }
+}
+
+impl<W: Write> NewPart<W> {
+    pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        self.entry.write(bytes)
+    }
+
+    /// Relates this part to `target` and gives the id by which its XML refers to it. `kind` is a
+    /// URI.
+    pub fn relate(&mut self, kind: &str, target: Target) -> Result<String> {
+        self.relationships.add(kind, target)
+    }
+
+    pub fn finish(self) -> Result<PackageWriter<W>> {
+        let archive = self.entry.finish()?;
+        Ok(PackageWriter {
+            archive: write_relationships(archive, &self.name, &self.relationships)?,
+            contents: self.contents,
+        })
+    }
+}
+
+impl Contents {
+    fn types_xml(&self) -> String {
+        let mut xml = format!(
+            "{XML_DECLARATION}<Types xmlns=\"{CONTENT_TYPES_NAMESPACE}\">\
+             <Default Extension=\"rels\" ContentType=\"{RELATIONSHIPS_CONTENT_TYPE}\"/>\
+             <Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+        );
+
+        for part_type in &self.types {
+            xml.push_str("<Override PartName=\"/");
+            push_escaped(&mut xml, &encode_part_name(&part_type.part));
+            xml.push_str("\" ContentType=\"");
+            push_escaped(&mut xml, &part_type.content_type);
+            xml.push_str("\"/>");
+        }
+
+        xml.push_str("</Types>");
+        xml
+    }
+}
+
+fn write_relationships<W: Write>(
+    archive: ArchiveWriter<W>,
+    source: &str,
+    relationships: &NewRelationships,
+) -> Result<ArchiveWriter<W>> {
+    match relationships.xml() {
+        Some(xml) => {
+            let name = encode_part_name(&relationships_part_name(source));
+            write_entry(archive, name, &xml)
+        }
+        None => Ok(archive),
+    }
+}
+
+fn write_entry<W: Write>(
+    archive: ArchiveWriter<W>,
+    name: String,
+    xml: &str,
+) -> Result<ArchiveWriter<W>> {
+    let mut entry = archive.start(name)?;
+    entry.write(xml.as_bytes())?;
+    entry.finish()
+}
+
+impl<W> fmt::Debug for PackageWriter<W> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PackageWriter")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<W> fmt::Debug for NewPart<W> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("NewPart")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
