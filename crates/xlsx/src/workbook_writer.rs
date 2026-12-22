@@ -42,6 +42,8 @@ const OFFICE_RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const SPREADSHEET_TYPES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 
+const MACRO_WORKBOOK_TYPE: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
+
 /// XML goes to the output once there is this much of it.
 const BUFFER_BYTES: usize = 64 * 1024;
 
@@ -75,6 +77,8 @@ pub struct NewWorkbook {
     pub linked_workbooks: Vec<Option<LinkedWorkbook>>,
     /// Whether Excel calculates all formulas when it opens the file.
     pub recalculates_on_open: bool,
+    /// Whether one of its parts has macros. Excel opens such a file only as what it is.
+    pub has_macros: bool,
     pub pieces: WorkbookPieces,
 }
 
@@ -153,6 +157,17 @@ impl<W: Write> WorkbookWriter<W> {
         SheetWriter::start(part, self.workbook, self.contents, index)
     }
 
+    /// Replaces the elements beside the sheets, which are written last. What a workbook refers to is
+    /// sometimes known only once its cells are written.
+    pub fn set_pieces(&mut self, pieces: WorkbookPieces) {
+        self.workbook.pieces = pieces;
+    }
+
+    /// Replaces the formats, which are written last. The cells written so far must fit them.
+    pub fn set_formats_part(&mut self, xml: String) {
+        self.workbook.cell_formats = CellFormats::Part(xml);
+    }
+
     /// Writes a part that isn't this crate's own. Everything that refers to it may come later.
     pub fn add_part(mut self, part: ExtraPart, bytes: &[u8]) -> Result<Self> {
         let mut new_part = self.package.start_part(&part.name, &part.content_type)?;
@@ -221,7 +236,12 @@ impl<W: Write> WorkbookWriter<W> {
             package.relate(&relationship.kind, relationship.target)?;
         }
 
-        let mut part = package.start_part(main_part, &content_type("sheet.main"))?;
+        let main_type = if workbook.has_macros {
+            MACRO_WORKBOOK_TYPE.to_owned()
+        } else {
+            content_type("sheet.main")
+        };
+        let mut part = package.start_part(main_part, &main_type)?;
         for side_part in side_parts {
             let target = Target::Part(side_part.name.to_owned());
             part.relate(&relationship(side_part.relationship), target)?;

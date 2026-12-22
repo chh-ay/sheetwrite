@@ -96,6 +96,36 @@ fn pieces_of_a_sheet_stand_in_the_order_of_the_format() {
     assert_eq!(part(&file, DRAWING), "<xdr/>");
 }
 
+/// Cells can name a linked workbook that nothing else does, so its number is known only after them.
+#[test]
+fn what_stands_beside_the_sheets_can_come_after_them() {
+    let workbook = NewWorkbook {
+        sheets: vec![plain_sheet()],
+        has_macros: true,
+        ..NewWorkbook::default()
+    };
+    let sheet = workbook
+        .write_to(Vec::new())
+        .unwrap()
+        .start_sheet()
+        .unwrap();
+    let mut writer = sheet.finish().unwrap();
+    writer.set_formats_part("<styleSheet a=\"1\"/>".to_owned());
+    writer.set_pieces(WorkbookPieces {
+        names: "<definedName name=\"Late\">1</definedName>".to_owned(),
+        ..WorkbookPieces::default()
+    });
+    let file = writer.finish().unwrap();
+
+    assert_eq!(part(&file, "xl/styles.xml"), "<styleSheet a=\"1\"/>");
+    assert!(part(&file, "xl/workbook.xml").contains("name=\"Late\""));
+    let types = part(&file, "[Content_Types].xml");
+    assert!(
+        types.contains("PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.ms-excel.sheet.macroEnabled.main+xml\""),
+        "{types}"
+    );
+}
+
 /// A part kept from another file has its ids already.
 #[test]
 fn new_ids_leave_room_for_kept_ones() {

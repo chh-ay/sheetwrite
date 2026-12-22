@@ -8,10 +8,10 @@ use js_sys::Function;
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
 use sheetwrite_engine::files::xlsx::export::{
-    column_styles, written_value, CellFormats, DateSystem, Error, ExportWarning, ExtraPart,
-    HostSpelling, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell,
-    ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter,
-    Target, Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+    column_styles, written_value, CellFormats, Error, ExportWarning, ExtraPart, HostSpelling,
+    NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell, ReplacedValue, RowHeight,
+    RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter, Target, Visibility,
+    WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 use wasm_bindgen::prelude::*;
 
@@ -180,17 +180,13 @@ pub struct XlsxExport {
 
 #[wasm_bindgen]
 impl XlsxExport {
-    /// `formats` is the whole of `xl/styles.xml`.
+    /// `has_macros` is true when a part with macros will be added.
     #[wasm_bindgen(constructor)]
     #[must_use]
-    pub fn new(formats: String, is_from_1904: bool) -> Self {
+    pub fn new(has_macros: bool) -> Self {
         let workbook = NewWorkbook {
-            cell_formats: CellFormats::Part(formats),
-            date_system: if is_from_1904 {
-                DateSystem::From1904
-            } else {
-                DateSystem::default()
-            },
+            cell_formats: CellFormats::Part(String::new()),
+            has_macros,
             ..NewWorkbook::default()
         };
         Self {
@@ -198,36 +194,6 @@ impl XlsxExport {
             output: Output::default(),
             warnings: Vec::new(),
         }
-    }
-
-    /// Elements of `workbook.xml`: the views, more linked workbooks, names, the attributes of
-    /// `<calcPr>`, and what follows it. In them, `\u{1}name\u{1}` becomes the id of the
-    /// relationship of that name. `of_package` has the relationships of the package itself.
-    #[wasm_bindgen(js_name = setWorkbookPieces)]
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "a WebAssembly export: a list of texts comes as a `Vec`"
-    )]
-    pub fn set_workbook_pieces(
-        &mut self,
-        mut pieces: Vec<String>,
-        relationship_fields: Vec<String>,
-        of_package: Vec<String>,
-    ) -> Result<(), JsValue> {
-        let Stage::Description(workbook) = &mut self.stage else {
-            return Err(misuse("no description"));
-        };
-
-        workbook.pieces = WorkbookPieces {
-            views: piece(&mut pieces, 0),
-            external_references: piece(&mut pieces, 1),
-            names: piece(&mut pieces, 2),
-            calculation: piece(&mut pieces, 3),
-            after_calculation: piece(&mut pieces, 4),
-            relationships: relationships(&relationship_fields)?,
-            of_package: relationships(&of_package)?,
-        };
-        Ok(())
     }
 
     /// Adds a sheet to the description. `visibility` is 0 for a visible sheet, 1 for a hidden one,
@@ -419,7 +385,7 @@ impl XlsxExport {
     }
 
     /// Adds a part that was made elsewhere, such as a chart. Its relationships are those of
-    /// `setWorkbookPieces`; those of `kept` have their id for a name, because the part has it
+    /// `finish`; those of `kept` have their id for a name, because the part has it
     /// already.
     #[wasm_bindgen(js_name = addPart)]
     #[expect(
@@ -473,13 +439,37 @@ impl XlsxExport {
         std::mem::take(&mut self.warnings)
     }
 
-    /// Ends the file. Its last bytes are there for `take`.
+    /// Ends the file. Its last bytes are there for `take`. `formats` is the whole of `xl/styles.xml`.
+    /// `pieces` are elements of `workbook.xml`: the views, linked workbooks, names, the attributes of
+    /// `<calcPr>`, and what follows it. In them, `\u{1}name\u{1}` becomes the id of the relationship
+    /// of that name. `of_package` has the relationships of the package itself.
     #[wasm_bindgen(js_name = finish)]
-    pub fn finish(&mut self) -> Result<(), JsValue> {
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a WebAssembly export: a list of texts comes as a `Vec`"
+    )]
+    pub fn finish(
+        &mut self,
+        formats: String,
+        mut pieces: Vec<String>,
+        relationship_fields: Vec<String>,
+        of_package: Vec<String>,
+    ) -> Result<(), JsValue> {
         self.start()?;
-        let Stage::BetweenSheets(workbook) = self.take_stage() else {
+        let Stage::BetweenSheets(mut workbook) = self.take_stage() else {
             return Err(misuse("no open sheet"));
         };
+
+        workbook.set_formats_part(formats);
+        workbook.set_pieces(WorkbookPieces {
+            views: piece(&mut pieces, 0),
+            external_references: piece(&mut pieces, 1),
+            names: piece(&mut pieces, 2),
+            calculation: piece(&mut pieces, 3),
+            after_calculation: piece(&mut pieces, 4),
+            relationships: relationships(&relationship_fields)?,
+            of_package: relationships(&of_package)?,
+        });
         workbook.finish().map_err(failure)?;
         Ok(())
     }
