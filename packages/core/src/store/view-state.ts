@@ -491,8 +491,8 @@ export class StoreViewState {
   }
 
   /** Whether the sheet still has the filters and the sort that gave the rows shown. */
-  private is_applied({ filters, sortKeys, applied }: ViewState, meta: Sheet): boolean {
-    const now = [filters_of(active_scopes(meta, filters)), sortKeys];
+  private is_applied({ filters, sortKeys: sort_keys, applied }: ViewState, meta: Sheet): boolean {
+    const now = [filters_of(active_scopes(meta, filters)), sort_keys];
     return JSON.stringify(now) === JSON.stringify([applied.filters, applied.sortKeys]);
   }
 
