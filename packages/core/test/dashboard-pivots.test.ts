@@ -14,6 +14,7 @@ import {
 } from "../src/index.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
+import { dashboardShown } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [dashboardsAddon()] });
@@ -156,8 +157,7 @@ it("computes a dashboard pivot without cells, equal to the same pivot on a works
 it("shows the pivot result as a table in the dashboard view", async () => {
   const grid = mount();
   grid.setActiveSheet("dash");
-  await import("../src/dashboard/dashboard-view.js");
-  await Promise.resolve();
+  await dashboardShown();
 
   const rows = [...document.querySelectorAll(".sheetwrite-dashboard-pivot tr")].map((row) =>
     [...row.children].map((cell) => cell.textContent),
@@ -303,8 +303,7 @@ for (const { name, value, shown } of [
     const grid = createGridFromSnapshot(host, input);
     grids.push(grid);
     grid.setActiveSheet("dash");
-    await import("../src/dashboard/dashboard-view.js");
-    await Promise.resolve();
+    await dashboardShown();
 
     const values = [...document.querySelectorAll(".sheetwrite-dashboard-pivot td")].map(
       (cell) => cell.textContent,
@@ -335,8 +334,8 @@ async function with_slicer(read_only = false) {
   const grid = createGridFromSnapshot(host, input, { readOnly: read_only });
   grids.push(grid);
   grid.setActiveSheet("dash");
-  await import("../src/dashboard/dashboard-view.js");
-  await Promise.resolve();
+  await dashboardShown();
+
   const press = (label: string) => {
     const button = [
       ...host.querySelectorAll<HTMLElement>(".sheetwrite-dashboard-slicer-value"),
@@ -423,8 +422,8 @@ it("dims the slicer values that no row has under the other slicers, or hides the
   const grid = createGridFromSnapshot(host, input);
   grids.push(grid);
   grid.setActiveSheet("dash");
-  await import("../src/dashboard/dashboard-view.js");
-  await Promise.resolve();
+  await dashboardShown();
+
   const region_values = () =>
     [
       ...host.querySelectorAll<HTMLElement>(
@@ -516,8 +515,8 @@ it("shows a measure on a KPI card in the slicers' filter context", async () => {
   const grid = createGridFromSnapshot(host, input);
   grids.push(grid);
   grid.setActiveSheet("dash");
-  await import("../src/dashboard/dashboard-view.js");
-  await Promise.resolve();
+  await dashboardShown();
+
   const card = () => host.querySelector(".sheetwrite-dashboard-kpi")?.textContent;
 
   // Twice the sum of Amount: 2 × (1 + 2 + 3).

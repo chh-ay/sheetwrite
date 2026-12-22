@@ -19,7 +19,7 @@ import {
   findModelTable,
 } from "./data-model.js";
 import { DISPOSE } from "./dispose.js";
-import { DocumentController, type RollbackCapture } from "./document-controller.js";
+import { DocumentController } from "./document-controller.js";
 import {
   assertWorkbookAllocationLimits,
   isEngineBuiltTransaction,
@@ -92,6 +92,7 @@ import {
 } from "./store/view-patches.js";
 import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
+import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
 import { preparedRestore, TransactionPreparation } from "./transaction-preparation.js";
 import { rollbackPrefix } from "./transaction-rollback.js";
 import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
@@ -1087,7 +1088,11 @@ export class SheetwriteStore implements Store {
 
   applyTransaction(
     tx: Transaction,
-    reasonOrOptions: CommitReason | TransactionApplicationOptions = {},
+    reasonOrOptions?: CommitReason | TransactionApplicationOptions,
+  ): ApplyTransactionResult;
+  applyTransaction(
+    tx: Transaction,
+    reasonOrOptions: CommitReason | InverseApplicationOptions = {},
   ): ApplyTransactionResult {
     this.assert_engine_running();
     // Each setBlock's `values` and `styleIds` are read once into private
@@ -1113,7 +1118,7 @@ export class SheetwriteStore implements Store {
   /** Admission, policy, application and notification for one transaction, in that order. */
   private apply_prepared_transaction(
     tx: Transaction,
-    reason_or_options: CommitReason | TransactionApplicationOptions,
+    reason_or_options: CommitReason | InverseApplicationOptions,
     preparation: TransactionPreparation,
   ): ApplyTransactionResult {
     // A transaction built and measured by an engine layer carries its resource
@@ -1135,6 +1140,7 @@ export class SheetwriteStore implements Store {
       typeof reason_or_options === "string"
         ? { commitReason: reason_or_options }
         : reason_or_options;
+    const requested_inverses = options.inverses;
     const commit_reason = options.commitReason ?? "api";
     const source = options.source ?? "local";
     if (tx.epoch !== undefined && tx.epoch !== this.epoch) {
@@ -1162,13 +1168,11 @@ export class SheetwriteStore implements Store {
 
     const has_listeners = this.listeners.size > 0;
     const remote_load = source === "remote" && options.localReplay !== true;
-    // All or nothing: when the engine refuses an operation, the ones before it
-    // are rolled back from state captured here, before any of them applied.
+    // All or nothing: when the engine refuses an operation, the ones before it are rolled back.
     const prefix = rollbackPrefix(effective_tx.patches);
-    const capture =
-      prefix > 0
-        ? this.rollback_controller().captureRollback(effective_tx.patches.slice(0, prefix))
-        : undefined;
+    const inverses =
+      requested_inverses ??
+      (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
     let effects: ReturnType<StoreDataEngine["applyPatches"]>;
     try {
       effects = this.engine.applyPatches(effective_tx.patches, {
@@ -1181,32 +1185,29 @@ export class SheetwriteStore implements Store {
           !this.protection_resolver,
         replayPivotSources:
           source === "remote" || commit_reason === "undo" || commit_reason === "redo",
+        beforeApply:
+          inverses &&
+          ((operations, index) =>
+            requested_inverses || index < prefix ? inverses.before(operations, index) : null),
       });
     } catch (error) {
-      if (capture) this.rollback_controller().disposeRollback(capture);
+      inverses?.dispose();
       throw error;
     }
     // Listeners and the result hand the operations to callers.
     releaseOwnedArrays();
 
     if (effects.refused) {
-      this.roll_back(effects.appliedPatches, remote_load, capture);
-      const refused = effective_tx.patches[effects.refused.operationIndex];
-      const index = refused ? tx.patches.indexOf(refused) : -1;
+      this.roll_back(effects.appliedPatches, remote_load, inverses);
+      const { refused } = effects;
+      const index = tx.patches.indexOf(effective_tx.patches[refused.operationIndex]!);
       return {
         status: "rejected",
         epoch: this.epoch,
-        issues: [
-          {
-            kind: "invalid-operation",
-            severity: "error",
-            operationIndex: index < 0 ? effects.refused.operationIndex : index,
-            message: effects.refused.message,
-          },
-        ],
+        issues: [index < 0 ? refused : { ...refused, operationIndex: index }],
       };
     }
-    if (capture) this.rollback_controller().disposeRollback(capture);
+    if (!requested_inverses) inverses?.dispose();
 
     if (effects.appliedPatches.length === 0) {
       return {
@@ -1256,15 +1257,14 @@ export class SheetwriteStore implements Store {
   private roll_back(
     applied: readonly DocumentOp[],
     remote_load: boolean,
-    capture: RollbackCapture | undefined,
+    inverses: TransactionInverses | undefined,
   ): void {
-    if (!capture) {
-      // Only the operations before the last refusable one are captured, and
-      // a refusal of the first one leaves nothing applied.
+    if (!inverses) {
+      // A refusal of the first operation leaves nothing applied.
       if (applied.length > 0) throw new Error("A refused transaction has no rollback");
       return;
     }
-    this.rollback_controller().rollBack(capture, applied, (patches, unread) => {
+    this.rollback_controller().rollBack(inverses, applied, (patches, unread) => {
       const effects = this.engine.applyPatches(patches, {
         remoteLoad: remote_load,
         captureChanges: false,

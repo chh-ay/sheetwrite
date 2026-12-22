@@ -483,7 +483,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         };
         let slots = ids
             .iter()
-            .map(|id| Slot::Value(self.scalar(*id, context)))
+            .map(|id| Slot::Value(self.scalar(*id, context), None))
             .collect();
         let store = self.model.store();
         let mut results = FormulaResults::default();
