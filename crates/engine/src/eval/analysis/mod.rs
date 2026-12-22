@@ -693,6 +693,7 @@ const STDEV_ID: u16 = known_id("STDEV");
 const STDEVP_ID: u16 = known_id("STDEVP");
 const VAR_ID: u16 = known_id("VAR");
 const VARP_ID: u16 = known_id("VARP");
+const COVAR_ID: u16 = known_id("COVAR");
 const FORECAST_ID: u16 = known_id("FORECAST");
 const FORECAST_LINEAR_ID: u16 = known_id("FORECAST.LINEAR");
 const INTERCEPT_ID: u16 = known_id("INTERCEPT");
@@ -794,7 +795,8 @@ pub(super) fn keeps_errors(id: u16) -> bool {
     matches!(family(id).module, Module::Forecast)
         || matches!(
             id,
-            SUMX2MY2_ID
+            COVAR_ID
+                | SUMX2MY2_ID
                 | SUMX2PY2_ID
                 | SUMXMY2_ID
                 | FORECAST_ID

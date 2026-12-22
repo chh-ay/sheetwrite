@@ -52,6 +52,9 @@ export function piecesWithout(piece: RangePiece, holes: readonly Range[]): Range
   const met = holes.filter((hole) => rangesIntersect(piece.range, hole));
   if (met.length === 0) return [piece];
 
+  // The engine inserts each hole in its place, which is fast from top to bottom only.
+  met.sort((left, right) => left.start.row - right.start.row);
+
   const corners = ({ start, end }: Range) => [start.row, start.col, end.row, end.col];
   const left = getEngine().rangeWithout(
     Uint32Array.from(corners(piece.range)),

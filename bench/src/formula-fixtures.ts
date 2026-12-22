@@ -1958,13 +1958,13 @@ function sort_formula_column_fixture(count: number): TimedFixture {
   return {
     store,
     run: () => {
-      assert(store.permuteRows(sheet, 0, 0, 2, order) === 0, "rows sorted");
+      assert(store.permuteRows(sheet, 0, 0, 2, order, false) === 0, "rows sorted");
       store.recompute(sheet);
     },
     check: () => number_at(store, sheet, count - 1, 1),
     dispose: () => store.free(),
     restore: () => {
-      assert(store.permuteRows(sheet, 0, 0, 2, inverse) === 0, "rows unsorted");
+      assert(store.permuteRows(sheet, 0, 0, 2, inverse, false) === 0, "rows unsorted");
       store.recompute(sheet);
     },
   };

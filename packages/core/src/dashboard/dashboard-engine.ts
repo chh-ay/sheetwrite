@@ -5,7 +5,6 @@
 import { isDashboard } from "../dashboard.js";
 import { scanColumnValues } from "../data-window-reads.js";
 import { findPivot } from "../find-pivot.js";
-import { compareScalars } from "../panels/pivot-model.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
@@ -18,6 +17,7 @@ import {
   KIND_NUMBER,
   KIND_STRING,
 } from "../store/wire-tags.js";
+import { sortScalars } from "../text-order.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -255,7 +255,7 @@ export function slicerValuesOf(store: Store, item: DashboardSlicerItem): CellSca
     seen.add(value === "" ? null : value);
     return seen.size < MAX_SLICER_VALUES;
   });
-  return [...seen].sort(compareScalars);
+  return sortScalars(seen);
 }
 
 /** One button of a worksheet slicer. */

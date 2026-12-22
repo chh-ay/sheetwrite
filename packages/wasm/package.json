@@ -61,6 +61,7 @@
     "./history.wasm": "./pkg-history/sheetwrite_history_bg.wasm"
   },
   "files": [
+    "UNICODE-LICENSE.txt",
     "loader.mjs",
     "loader-browser.mjs",
     "loader-node.mjs",

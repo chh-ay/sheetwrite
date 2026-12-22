@@ -11,6 +11,7 @@ import { EntryList } from "./pick-list.js";
 import type { SheetwriteStore } from "./store.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { sortTexts } from "./text-order.js";
 import type { CellScalar } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Theme } from "./types/render.js";
@@ -29,9 +30,6 @@ const AUTOCOMPLETE_ROWS = 100_000;
  * until typing narrows them, and the scan stops counting there.
  */
 const LIST_ENTRIES = 50;
-
-/** Entries sort A to Z ignoring letter case and accents, as Excel's lists do. */
-const ENTRY_ORDER = new Intl.Collator(undefined, { sensitivity: "base" });
 
 /** What the entries of a column make of a typed text. */
 export interface CompletionLookup {
@@ -106,7 +104,7 @@ class ColumnCompletions {
       spellings.set(key, entry);
     }
     if (spellings.size > 1) {
-      return { entry: null, matches: [...spellings.values()].sort(ENTRY_ORDER.compare) };
+      return { entry: null, matches: sortTexts([...spellings.values()]) };
     }
     for (const [key, entry] of spellings) {
       return { entry: key.length > prefix.length ? entry : null, matches: [] };
@@ -238,7 +236,7 @@ export function pickListEntries(host: CompletionHost, row: number, col: number):
     const key = value.toLowerCase();
     if (!entries.has(key)) entries.set(key, value);
   }
-  return [...entries.values()].sort(ENTRY_ORDER.compare);
+  return sortTexts([...entries.values()]);
 }
 
 /**
