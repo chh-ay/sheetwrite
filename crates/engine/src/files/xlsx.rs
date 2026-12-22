@@ -21,9 +21,7 @@ mod test_workbook;
 use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
-use sheetwrite_base::a1_notation::{
-    sheet_name_needs_quotes, write_column_letters, write_sheet_name,
-};
+use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::Area;
 pub use sheetwrite_xlsx::Limits;
 pub use sheetwrite_xlsx::Problem;
@@ -35,6 +33,7 @@ use self::formulas::SheetTable;
 use self::linked_workbooks::LinkedWorkbooks;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::CellKey;
