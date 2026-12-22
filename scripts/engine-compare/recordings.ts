@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { parseFormula } from "./formula-tree.js";
 import { calledFunctions } from "./formulas.js";
 import { cellAddress, cellName, numberFact, textFact } from "./observe.js";
-import type { CellInput, NameTarget, Rect, Step } from "./types.js";
+import type { CellInput, Rect, Step } from "./types.js";
 
 /** Formulas entered in one case, so that one crash costs few of them. */
 const FORMULAS_PER_CASE = 100;
@@ -33,6 +33,8 @@ interface RecordedAnswer {
   refused?: string;
   hung?: unknown;
   failed?: unknown;
+  /** The cell wasn't there when the file was opened. */
+  missing?: boolean;
 }
 
 interface RecordedReading {
@@ -131,9 +133,16 @@ function cell_input(input: RecordedInput): CellInput {
 
 function rect_of(range: string): Rect {
   const [first = "", last = first] = range.replaceAll("$", "").split(":");
-  const [row, col] = cellAddress(first);
+  const [top, left] = cellAddress(first);
   const [bottom, right] = cellAddress(last);
-  return { row, col, rows: bottom - row + 1, cols: right - col + 1 };
+
+  // Excel takes the corners in any order.
+  return {
+    row: Math.min(top, bottom),
+    col: Math.min(left, right),
+    rows: Math.abs(bottom - top) + 1,
+    cols: Math.abs(right - left) + 1,
+  };
 }
 
 /** `2:3` or `B:C` as a position and a count. */
@@ -261,13 +270,12 @@ class GroupSteps {
     this.steps.push({ op: "write", sheet, row, col, how: "cells", cells });
   }
 
+  /**
+   * Defines a name by its formula, also for a plain range: the engine then moves
+   * it with its cells, and it may reach past a sheet that is smaller than Excel's.
+   */
   private define(name: string, scope: number | null, refers_to: string): void {
-    const [, quoted, plain, range] =
-      /^=(?:'([^']+)'|(\w+))!(\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?)$/.exec(refers_to) ?? [];
-    const sheet = this.sheets.lastIndexOf(quoted ?? plain ?? "");
-    const target: NameTarget =
-      range !== undefined && sheet >= 0 ? { sheet, rect: rect_of(range) } : { formula: refers_to };
-    this.steps.push({ op: "name", name, scope, target });
+    this.steps.push({ op: "name", name, scope, target: { formula: refers_to } });
   }
 
   private add_table(table: NonNullable<RecordedGroup["tables"]>[number]): void {
@@ -430,6 +438,11 @@ function subject_of(formula: string): string {
   return (tree && calledFunctions(tree)[0]) ?? "operators";
 }
 
+function has_answer({ hung, failed, missing, values }: RecordedAnswer): boolean {
+  if (hung !== undefined || failed !== undefined || missing) return false;
+  return values === undefined || values.flat().length > 0;
+}
+
 function formula_cases(
   file: string,
   group: RecordedGroup,
@@ -447,8 +460,7 @@ function formula_cases(
     if (formula === undefined) skip("a formula entered with Ctrl+Shift+Enter");
     else if (spill !== undefined && row + rect_of(spill).rows > height) {
       skip("a spill longer than a sheet in memory can be");
-    } else if (answer.hung !== undefined || answer.failed !== undefined)
-      skip("no answer from Excel");
+    } else if (!has_answer(answer)) skip("no answer from Excel");
     else {
       entered.push({
         step: {
@@ -504,7 +516,7 @@ function edit_case(
     try {
       if (step && reason === undefined && reading.refused === undefined) made.edit(step);
       for (const { range, sheet, values } of reading.watched ?? []) {
-        if (reason !== undefined || values === undefined) {
+        if (reason !== undefined || values === undefined || values.flat().length === 0) {
           skip(reason ?? "a range on a sheet that is gone");
           continue;
         }
