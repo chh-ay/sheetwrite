@@ -163,7 +163,6 @@ enum Phase {
 pub enum TakenStep<'s> {
     Parts {
         id: StepId,
-        name: &'s str,
         parts: &'s [StepPart],
         is_shortened: bool,
         /// Undo and redo leave these alone.
@@ -172,7 +171,7 @@ pub enum TakenStep<'s> {
         is_others_after: bool,
     },
     /// It is gone now, and so are the ones behind it.
-    GivenUp { name: Rc<str> },
+    GivenUp,
 }
 
 /// A step in the list, for an edit of someone else that goes past it.
@@ -330,6 +329,12 @@ impl UndoSteps {
         }
     }
 
+    /// What the person did in the step, as Excel's undo list names it.
+    #[must_use]
+    pub fn name(&self, id: StepId) -> Option<&str> {
+        self.step(id).map(|step| &*step.work.name)
+    }
+
     /// The step that the next edit can still join.
     #[must_use]
     pub fn open_step(&self) -> Option<StepId> {
@@ -356,9 +361,8 @@ impl UndoSteps {
         let step = self.list_mut(direction).pop()?;
         self.phase = Phase::Closed;
         if matches!(step.state, StepState::GivenUp) {
-            let name = Rc::clone(&step.work.name);
             self.drop_step(step);
-            return Some(TakenStep::GivenUp { name });
+            return Some(TakenStep::GivenUp);
         }
 
         self.phase = Phase::Applying(direction);
@@ -367,7 +371,6 @@ impl UndoSteps {
 
         opposite.last().map(|taken| TakenStep::Parts {
             id: taken.id,
-            name: &taken.work.name,
             parts: taken.parts(direction),
             is_shortened: taken.is_shortened,
             others_cells: &taken.others_cells,

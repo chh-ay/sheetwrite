@@ -104,6 +104,9 @@ const NEXT_TRY: Record<StepRefusal["nextTry"], number> = {
   "never-works": 2,
 };
 
+/** What `UndoSteps.take` says about a step. */
+const [GIVEN_UP, SHORTENED, OTHERS_AFTER] = [1, 2, 4];
+
 /** What {@link StepHistory.refused} does with the step. */
 export type AfterRefusal = "kept" | "given-up" | "given-up-with-steps-before";
 
@@ -563,26 +566,29 @@ export class StepHistory implements MovedWithEngine {
    */
   take(direction: HistoryDirection): HistoryStep | null {
     const { steps } = this;
-    const taken = steps?.take(direction === "undo");
-    if (!steps || !taken) return null;
+    const step = steps && this.step_lists(steps)[direction][0];
+    if (!step) return null;
+
+    const { number, first } = step;
+    const name = steps.nameOf(number);
+    const state = steps.take(direction === "undo");
+    if (state === undefined) return null;
 
     this.lists = null;
 
-    const { id, name, actions, isShortened: shortened, isOthersAfter: others_wrote } = taken;
-    taken.free();
-    if (id === undefined) {
+    if (state & GIVEN_UP) {
       this.steps_changed();
-      return { action: [], name, shortened, givenUp: true };
+      return { action: [], name, shortened: true, givenUp: true };
     }
 
     const others_cells = steps
-      .othersSheets(id)
-      .flatMap((sheet) => ranges_from(sheet, steps.othersCells(id, sheet)));
+      .othersSheets(number)
+      .flatMap((sheet) => ranges_from(sheet, steps.othersCells(number, sheet)));
     return {
-      action: this.parts_of(actions),
+      action: [...first],
       name,
-      shortened,
-      othersWrote: others_wrote,
+      shortened: (state & SHORTENED) !== 0,
+      othersWrote: (state & OTHERS_AFTER) !== 0,
       othersCells: others_cells,
     };
   }
@@ -625,7 +631,8 @@ export class StepHistory implements MovedWithEngine {
     const reached = new Map<SheetId, number[]>();
 
     // The engine keeps them from the top, and adds them fastest in that order.
-    this.walk(written.toSorted(from_top), ({ number, first, second }, areas) => {
+    const from_the_top: readonly Range[] = written.toSorted(from_top);
+    this.walk(from_the_top, ({ number, first, second }, areas) => {
       if (areas.length === 0) return null;
 
       const parts = [...first, ...second];

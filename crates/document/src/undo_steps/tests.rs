@@ -48,7 +48,7 @@ fn numbers(parts: &[StepPart]) -> Vec<u32> {
 fn take(steps: &mut UndoSteps, direction: Direction) -> Option<Vec<u32>> {
     match steps.take(direction)? {
         TakenStep::Parts { parts, .. } => Some(numbers(parts)),
-        TakenStep::GivenUp { .. } => None,
+        TakenStep::GivenUp => None,
     }
 }
 
@@ -246,7 +246,7 @@ fn a_step_that_others_moved_apart_says_so_once() {
     assert_eq!(dropped(&mut steps), [10, 11, 20, 21]);
     assert!(matches!(
         steps.take(Direction::Undo),
-        Some(TakenStep::GivenUp { .. })
+        Some(TakenStep::GivenUp)
     ));
     assert!(steps.take(Direction::Undo).is_none());
     assert_eq!(apply(&mut steps, Direction::Redo), Some(vec![31]));
