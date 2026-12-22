@@ -94,7 +94,7 @@ impl DirtyRect {
             && other.col_start <= self.col_end
     }
 
-    fn union(self, other: Self) -> Self {
+    pub(crate) fn union(self, other: Self) -> Self {
         Self {
             row_start: self.row_start.min(other.row_start),
             col_start: self.col_start.min(other.col_start),

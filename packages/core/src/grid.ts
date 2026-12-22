@@ -2055,14 +2055,16 @@ export class GridImpl implements Grid {
     const window_changed = this.transaction_affects_window(event.transaction.patches);
     if (window_changed) this.window_content_revision += 1;
 
-    const effects = this.classify_patches(event.transaction.patches);
+    const effects = this.classify_patches(event);
     const view_changed = (effects & VIEW_EFFECTS) !== 0;
     this.follow_session_sheets(event.transaction.patches);
 
     const had_view = this.displayed_has_view;
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
-    if (effects & RESET_DATASOURCE) {
+    if (effects & (RESET_DATASOURCE | REFETCH_MOVED_CELLS)) {
       this.datasource_controller.reset(this.sheet().rowCount);
+    }
+    if (effects & RESET_DATASOURCE) {
       this.mutation_revisions.clear();
       this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     }
@@ -2149,17 +2151,19 @@ export class GridImpl implements Grid {
    * edits also update `displayed_hidden_rows`, whose difference from the store
    * decides whether the view must be rebuilt.
    */
-  private classify_patches(patches: readonly DocumentOp[]): number {
+  private classify_patches({ source, transaction }: ChangeEvent): number {
     let effects = 0;
 
-    for (const patch of patches) {
+    for (const patch of transaction.patches) {
       if (changesSheetTabs(patch)) effects |= SHEETS_CHANGED;
-      // A block move carries merged cells along.
       if (
-        patch.op === "moveCells" &&
-        (patch.range.sheet === this.active_sheet || patch.to.sheet === this.active_sheet)
+        (patch.op === "permuteRows" || patch.op === "moveCells") &&
+        (patch.range.sheet === this.active_sheet ||
+          (patch.op === "moveCells" && patch.to.sheet === this.active_sheet))
       ) {
-        effects |= APPLY_LAYOUT;
+        // A block move carries merged cells along.
+        if (patch.op === "moveCells") effects |= APPLY_LAYOUT;
+        if (source === "remote") effects |= REFETCH_MOVED_CELLS;
       }
       if (!("sheet" in patch) || patch.sheet !== this.active_sheet) continue;
 
@@ -7191,6 +7195,8 @@ const SHEETS_CHANGED = 32;
 const RESET_DATASOURCE = 64;
 /** Row heights changed without moving, hiding or showing rows. */
 const RESIZE_ROWS = 128;
+/** A page still on its way has the cells another client moved at their old places. */
+const REFETCH_MOVED_CELLS = 256;
 
 /** Effects that change which cells the view shows or where they sit. */
 const VIEW_EFFECTS = REBUILD_ROWS | RESIZE_ROWS | RECONCILE_VIEW | REBUILD_COLUMNS | APPLY_LAYOUT;
