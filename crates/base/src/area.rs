@@ -1,20 +1,22 @@
-/// A row, counted from 0. It may lie past the end of its sheet, or of Excel's.
+use crate::lines::{Axis, Lines};
+
+/// A row of Excel's sheet, counted from 0. A sheet can have fewer rows.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Row(u32);
 
-/// A column, counted from 0. It may lie past the end of its sheet, or of Excel's.
+/// A column of Excel's sheet, counted from 0. A sheet can have fewer columns.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Col(u32);
 
 impl Row {
-    /// `None` for `u32::MAX`, so that the row after any row still has a number.
+    /// `None` past Excel's last row.
     #[inline]
     #[must_use]
     pub const fn new(index: u32) -> Option<Self> {
-        if index == u32::MAX {
-            None
-        } else {
+        if index < Axis::Row.length() {
             Some(Self(index))
+        } else {
+            None
         }
     }
 
@@ -26,14 +28,14 @@ impl Row {
 }
 
 impl Col {
-    /// `None` for `u32::MAX`, as for a [`Row`].
+    /// `None` past Excel's last column.
     #[inline]
     #[must_use]
     pub const fn new(index: u32) -> Option<Self> {
-        if index == u32::MAX {
-            None
-        } else {
+        if index < Axis::Column.length() {
             Some(Self(index))
+        } else {
+            None
         }
     }
 
@@ -49,97 +51,6 @@ impl Col {
 pub struct CellPos {
     pub row: Row,
     pub col: Col,
-}
-
-impl CellPos {
-    #[inline]
-    #[must_use]
-    pub const fn along(self, axis: Axis) -> u32 {
-        match axis {
-            Axis::Row => self.row.0,
-            Axis::Column => self.col.0,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Axis {
-    Row,
-    Column,
-}
-
-impl Axis {
-    #[must_use]
-    pub const fn other(self) -> Self {
-        match self {
-            Self::Row => Self::Column,
-            Self::Column => Self::Row,
-        }
-    }
-}
-
-/// The last number that a [`Row`] or a [`Col`] can have.
-pub(crate) const LAST_LINE: u32 = u32::MAX - 1;
-
-/// Neighbouring rows or neighbouring columns; the last one belongs to it.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Span {
-    pub(crate) first: u32,
-    pub(crate) last: u32,
-}
-
-impl Span {
-    /// `None` when `last` comes before `first` or is no row or column.
-    #[inline]
-    #[must_use]
-    pub const fn new(first: u32, last: u32) -> Option<Self> {
-        if first <= last && last <= LAST_LINE {
-            Some(Self { first, last })
-        } else {
-            None
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    pub const fn first(self) -> u32 {
-        self.first
-    }
-
-    #[inline]
-    #[must_use]
-    pub const fn last(self) -> u32 {
-        self.last
-    }
-
-    pub(crate) const fn covers(self, other: Self) -> bool {
-        self.first <= other.first && other.last <= self.last
-    }
-
-    pub(crate) const fn meets(self, other: Self) -> bool {
-        self.first <= other.last && other.first <= self.last
-    }
-
-    pub(crate) fn intersection(self, other: Self) -> Option<Self> {
-        self.meets(other).then(|| Self {
-            first: self.first.max(other.first),
-            last: self.last.min(other.last),
-        })
-    }
-
-    pub(crate) fn before(self, line: u32) -> Option<Self> {
-        (self.first < line).then(|| Self {
-            last: self.last.min(line - 1),
-            ..self
-        })
-    }
-
-    pub(crate) fn from(self, line: u32) -> Option<Self> {
-        (line <= self.last).then(|| Self {
-            first: self.first.max(line),
-            ..self
-        })
-    }
 }
 
 /// A rectangle of at least one cell; its last row and column belong to it.
@@ -182,7 +93,7 @@ impl Area {
     #[inline]
     #[must_use]
     pub const fn contains(self, cell: CellPos) -> bool {
-        self.intersects(Self {
+        self.covers(Self {
             first: cell,
             last: cell,
         })
@@ -191,42 +102,35 @@ impl Area {
     #[inline]
     #[must_use]
     pub const fn intersects(self, other: Self) -> bool {
-        self.span(Axis::Row).meets(other.span(Axis::Row))
-            && self.span(Axis::Column).meets(other.span(Axis::Column))
+        self.lines(Axis::Row).meets(other.lines(Axis::Row))
+            && self.lines(Axis::Column).meets(other.lines(Axis::Column))
     }
 
     #[inline]
     #[must_use]
     pub const fn covers(self, other: Self) -> bool {
-        self.span(Axis::Row).covers(other.span(Axis::Row))
-            && self.span(Axis::Column).covers(other.span(Axis::Column))
+        self.lines(Axis::Row).covers(other.lines(Axis::Row))
+            && self.lines(Axis::Column).covers(other.lines(Axis::Column))
     }
 
+    /// The rows or the columns of the area.
     #[inline]
     #[must_use]
-    pub const fn span(self, axis: Axis) -> Span {
-        match axis {
-            Axis::Row => Span {
-                first: self.first.row.0,
-                last: self.last.row.0,
-            },
-            Axis::Column => Span {
-                first: self.first.col.0,
-                last: self.last.col.0,
-            },
-        }
+    pub const fn lines(self, axis: Axis) -> Lines {
+        let (first, last) = match axis {
+            Axis::Row => (self.first.row.0, self.last.row.0),
+            Axis::Column => (self.first.col.0, self.last.col.0),
+        };
+        Lines { axis, first, last }
     }
 
     #[must_use]
     pub fn intersection(self, other: Self) -> Option<Self> {
-        let rows = self.span(Axis::Row).intersection(other.span(Axis::Row))?;
+        let rows = self.lines(Axis::Row).intersection(other.lines(Axis::Row))?;
         let columns = self
-            .span(Axis::Column)
-            .intersection(other.span(Axis::Column))?;
-        Some(
-            self.with_span(Axis::Row, rows)
-                .with_span(Axis::Column, columns),
-        )
+            .lines(Axis::Column)
+            .intersection(other.lines(Axis::Column))?;
+        Some(self.with_lines(rows).with_lines(columns))
     }
 
     /// Up to four areas that together hold the cells outside `hole`.
@@ -238,30 +142,32 @@ impl Area {
         let mut pieces = Vec::new();
         let mut middle = self;
         for axis in [Axis::Row, Axis::Column] {
-            let (span, inner) = (middle.span(axis), removed.span(axis));
-            let around = [span.before(inner.first), span.from(inner.last + 1)];
+            let inner = removed.lines(axis);
+            let outer = middle.lines(axis);
+            let around = [outer.before(inner.first), outer.from(inner.last + 1)];
             pieces.extend(
                 around
                     .into_iter()
                     .flatten()
-                    .map(|rest| middle.with_span(axis, rest)),
+                    .map(|rest| middle.with_lines(rest)),
             );
-            middle = middle.with_span(axis, inner);
+            middle = middle.with_lines(inner);
         }
         pieces
     }
 
+    /// The area with other rows, or other columns.
     #[inline]
     #[must_use]
-    pub(crate) const fn with_span(mut self, axis: Axis, span: Span) -> Self {
-        match axis {
+    pub(crate) const fn with_lines(mut self, lines: Lines) -> Self {
+        match lines.axis {
             Axis::Row => {
-                self.first.row = Row(span.first);
-                self.last.row = Row(span.last);
+                self.first.row = Row(lines.first);
+                self.last.row = Row(lines.last);
             }
             Axis::Column => {
-                self.first.col = Col(span.first);
-                self.last.col = Col(span.last);
+                self.first.col = Col(lines.first);
+                self.last.col = Col(lines.last);
             }
         }
         self
