@@ -10,9 +10,13 @@ import type { ResourceOwnerBytes } from "../types/store.js";
 import {
   keptAfterEdit,
   keptWithRestored,
+  type RemovedRows,
+  removedRows,
   type RowEdit,
+  rowsCarried,
   sortedAfterEdit,
   sortedWithRestored,
+  withRowsBack,
 } from "./applied-rows.js";
 import {
   conditionCriterion,
@@ -46,6 +50,22 @@ const ABSENT_VIEW_ROW = 0xffff_ffff;
 /** The sheet's filter scopes that filter a column, with `filters` as the worksheet's. */
 function active_scopes(meta: Sheet, filters: ReadonlyMap<number, ColumnFilter>): FilterScope[] {
   return filterScopes(meta, filters).filter((scope) => scope.filters.size > 0);
+}
+
+/** More removals than this are undone by applying the view to the rows that come back. */
+const MAX_REMOVED = 100;
+
+/**
+ * Takes the record of the rows that an undo inserts. Undo goes back step by
+ * step, so the rows have the numbers from right after their removal, and later
+ * records are used up. An edit by someone else can leave no match.
+ */
+function take_removed(
+  removed: RemovedRows[],
+  { at, count }: { readonly at: number; readonly count: number },
+): RemovedRows | undefined {
+  const index = removed.findLastIndex((rows) => rows.at === at && rows.count === count);
+  return index < 0 ? undefined : removed.splice(index)[0];
 }
 
 function filters_of(scopes: readonly FilterScope[]): AppliedView["filters"] {
@@ -119,6 +139,9 @@ interface ViewState {
   hiddenRows: Set<number>;
   groups: RowGroup[];
   applied: AppliedView;
+
+  /** Rows removed since the view was applied, the latest last, for an undo to put back. */
+  removed: RemovedRows[];
 }
 
 /** Owns the mutable view permutation and its query configuration. */
@@ -302,14 +325,26 @@ export class StoreViewState {
 
     this.take_hidden_rows(state, this.sheets.sheetMeta(sheet));
     const { kept, sorted } = state.applied;
-    state.applied = {
-      ...state.applied,
-      kept: kept && keptAfterEdit(kept, edit),
-      sorted: sorted && sortedAfterEdit(sorted, edit),
-    };
-
     const undone = this.rows_undone;
-    undone?.set(sheet, keptAfterEdit(undone.get(sheet) ?? EMPTY_U32, edit));
+    const removed =
+      undone && edit.kind === "insert" ? take_removed(state.removed, edit) : undefined;
+    if (removed) {
+      state.applied = { ...state.applied, ...withRowsBack(kept, sorted, removed) };
+      undone!.set(sheet, rowsCarried(undone!.get(sheet) ?? EMPTY_U32, edit));
+    } else {
+      // An undo takes records in turn; one of its own would stand in the way.
+      if (edit.kind === "remove" && !undone && (kept || sorted)) {
+        state.removed.push(removedRows(kept, sorted, edit.at, edit.count));
+        if (state.removed.length > MAX_REMOVED) state.removed.shift();
+      }
+
+      state.applied = {
+        ...state.applied,
+        kept: kept && keptAfterEdit(kept, edit),
+        sorted: sorted && sortedAfterEdit(sorted, edit),
+      };
+      undone?.set(sheet, keptAfterEdit(undone.get(sheet) ?? EMPTY_U32, edit));
+    }
 
     this.show_or_apply(sheet, state);
   }
@@ -510,6 +545,7 @@ export class StoreViewState {
 
   private apply(sheet: SheetId, state: ViewState): void {
     state.applied = this.run_view(sheet, state);
+    state.removed = [];
     this.show(sheet, state);
   }
 
@@ -749,6 +785,7 @@ export class StoreViewState {
         hiddenRows: new Set(meta.hiddenRows ?? []),
         groups: meta.rowGroups?.map((group) => ({ ...group })) ?? [],
         applied: NOTHING_APPLIED,
+        removed: [],
       };
       this.state_by_sheet.set(sheet, state);
     }

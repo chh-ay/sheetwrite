@@ -201,6 +201,11 @@ describe("AutoFilter", () => {
     const with_new_row = ["Title", "Item", "Apricot", null, "banana", "grape", "Total"];
     expect(shown(store)).toEqual(with_new_row);
 
+    // The changed row itself comes back visible, as in Excel.
+    grid.removeRows(5);
+    grid.undo();
+    expect(shown(store)).toEqual(with_new_row);
+
     // Of apple and Apricot, undo brings back only the one that was shown.
     grid.removeRows(2, 2);
     expect(shown(store)).toEqual(["Title", "Item", null, "banana", "grape", "Total"]);
@@ -276,39 +281,49 @@ describe("AutoFilter", () => {
     grid.undo();
     expect(shown(store)).toEqual(["four", "three", null, "two", "one"]);
 
+    // Now "three" has the highest value, but undo puts it back in its place.
+    grid.removeRows(2);
+    grid.undo();
+    expect(shown(store)).toEqual(["four", "three", null, "two", "one"]);
+
     // The same keys again sort by the values as they are now.
     grid.setViewSort([{ col: 1, ascending: false }]);
     expect(shown(store)).toEqual(["three", "four", "two", "one", null]);
   });
 
-  it("sorts and filters a restored row by what its formula gives", () => {
+  it("sorts and filters a restored row again after someone else's edit", () => {
     const { grid, store } = mount(
       snapshot([
-        ["two and a half", null],
         ["four", 4],
+        ["two and a half", null],
         ["three", 3],
         ["two", 2],
       ]),
     );
+    const remote_row = () =>
+      grid.applyRemoteOperations([{ op: "addRows", sheet: "s1", at: 0, count: 1 }]);
     grid.applyTransaction({
       patches: [
         {
           op: "set",
-          addr: { sheet: "s1", row: 0, col: 1 },
-          value: { kind: "formula", src: "=B2-1.5" },
+          addr: { sheet: "s1", row: 1, col: 1 },
+          value: { kind: "formula", src: "=B1-1.5" },
         },
       ],
     });
+
     grid.setViewSort([{ col: 1, ascending: false }]);
-    grid.removeRows(0);
+    grid.removeRows(1);
+    remote_row();
     grid.undo();
-    expect(shown(store)).toEqual(["four", "three", "two and a half", "two"]);
+    expect(shown(store)).toEqual([null, "four", "three", "two and a half", "two"]);
 
     grid.setViewSort([]);
     grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 2.2 });
-    grid.removeRows(0);
+    grid.removeRows(2);
+    remote_row();
     grid.undo();
-    expect(shown(store)).toEqual(["two and a half", "four", "three"]);
+    expect(shown(store)).toEqual([null, "four", "two and a half", "three"]);
   });
 
   it("moves with inserted rows and columns, and goes with its header row", () => {

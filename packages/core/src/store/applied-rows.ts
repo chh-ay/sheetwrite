@@ -8,9 +8,81 @@ export type RowEdit =
   /** `remap` gives each row its new place. */
   | { readonly kind: "move"; readonly remap: (row: number) => number | null };
 
+/** A block of removed rows: which of them showed, and where. */
+export interface RemovedRows {
+  /** The first row's place right after it was removed. */
+  readonly at: number;
+  readonly count: number;
+
+  /** The rows that the filters kept, counted from the first; `null` without a filter. */
+  readonly kept: Uint32Array | null;
+
+  /** The rows in the order of the sort, each with its place in the view; `null` without one. */
+  readonly sorted: readonly (readonly [offset: number, place: number])[] | null;
+}
+
+/** What {@link withRowsBack} needs to undo the removal of `count` rows from `at` on. */
+export function removedRows(
+  kept: Uint32Array | null,
+  sorted: Uint32Array | null,
+  at: number,
+  count: number,
+): RemovedRows {
+  const is_removed = (row: number): boolean => row >= at && row < at + count;
+  let places: [number, number][] | null = null;
+  if (sorted) {
+    places = [];
+    for (const [place, row] of sorted.entries())
+      if (is_removed(row)) places.push([row - at, place]);
+  }
+
+  return {
+    at,
+    count,
+    kept: kept && kept.filter(is_removed).map((row) => row - at),
+    sorted: places,
+  };
+}
+
+/** The view with `removed` back in it, as it was before the removal. */
+export function withRowsBack(
+  kept: Uint32Array | null,
+  sorted: Uint32Array | null,
+  { at, count, kept: kept_offsets, sorted: places }: RemovedRows,
+): { kept: Uint32Array | null; sorted: Uint32Array | null } {
+  const edit = { kind: "insert", at, count } as const;
+  const rows_back = { kept, sorted };
+  if (kept && kept_offsets) {
+    const after = rowsCarried(kept, edit);
+    rows_back.kept = spliced(
+      after,
+      first_from(after, at),
+      kept_offsets.map((offset) => at + offset),
+    );
+  }
+
+  if (sorted && places) {
+    const others = rowsCarried(sorted, edit);
+    const after = new Uint32Array(others.length + places.length);
+    let next = 0;
+    for (const [index, [offset, place]] of places.entries()) {
+      // Each place counts the rows put back before it.
+      const until = Math.min(place - index, others.length);
+      after.set(others.subarray(next, until), next + index);
+      after[until + index] = at + offset;
+      next = until;
+    }
+
+    after.set(others.subarray(next), next + places.length);
+    rows_back.sorted = after;
+  }
+
+  return rows_back;
+}
+
 /** The rows that the filters keep, ascending, after `edit`. Inserted rows show. */
 export function keptAfterEdit(kept: Uint32Array, edit: RowEdit): Uint32Array {
-  const after = carried(kept, edit);
+  const after = rowsCarried(kept, edit);
   // Moved rows change their order; the others keep it.
   if (edit.kind === "move") return after.sort();
   if (edit.kind === "remove") return after;
@@ -20,7 +92,7 @@ export function keptAfterEdit(kept: Uint32Array, edit: RowEdit): Uint32Array {
 
 /** The rows in the order of the sort after `edit`; see {@link place_of_new_rows}. */
 export function sortedAfterEdit(sorted: Uint32Array, edit: RowEdit): Uint32Array {
-  const after = carried(sorted, edit);
+  const after = rowsCarried(sorted, edit);
   if (edit.kind !== "insert") return after;
 
   return with_new_rows(after, place_of_new_rows(after, edit), edit);
@@ -100,8 +172,8 @@ function row_states(shown: Uint32Array, restored: Uint32Array, row_count: number
   return states;
 }
 
-/** Every row in its place, with its new number; removed ones drop out. */
-function carried(rows: Uint32Array, edit: RowEdit): Uint32Array {
+/** Every row in its place, with its new number; removed ones drop out, new ones don't show. */
+export function rowsCarried(rows: Uint32Array, edit: RowEdit): Uint32Array {
   const after = new Uint32Array(rows.length);
   let length = 0;
   if (edit.kind === "move") {
@@ -157,10 +229,18 @@ function with_new_rows(
   place: number,
   { at, count }: { readonly at: number; readonly count: number },
 ): Uint32Array {
-  const after = new Uint32Array(rows.length + count);
+  return spliced(
+    rows,
+    place,
+    Uint32Array.from({ length: count }, (_unused, offset) => at + offset),
+  );
+}
+
+function spliced(rows: Uint32Array, place: number, added: Uint32Array): Uint32Array {
+  const after = new Uint32Array(rows.length + added.length);
   after.set(rows.subarray(0, place));
-  for (let offset = 0; offset < count; offset++) after[place + offset] = at + offset;
-  after.set(rows.subarray(place), place + count);
+  after.set(added, place);
+  after.set(rows.subarray(place), place + added.length);
 
   return after;
 }
