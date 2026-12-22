@@ -510,7 +510,9 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ResolvedCell",
       "Store",
       "ResourceOwnerBytes",
+      "PaintedWindow",
       "VisibleWindowView",
+      "WindowNumbers",
     ],
   },
   render: {

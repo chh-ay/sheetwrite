@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
-import { formatNumber } from "@sheetwrite/core";
+import { formatNumber, initSheetwrite } from "@sheetwrite/core";
 
 import { colToA1 } from "../../packages/core/src/a1.js";
 import { formatTokens, renderGridResults } from "../src/lib/grid-result.js";
@@ -12,6 +12,8 @@ type Node = {
   properties?: Record<string, unknown>;
   children?: Node[];
 };
+
+beforeAll(() => initSheetwrite());
 
 const text = (value: string): Node => ({ type: "text", value });
 const cell = (tag_name: string, ...children: Node[]): Node => ({

@@ -121,7 +121,7 @@ export {
 
 export { ICON_NAMES, type IconName } from "./icons/icon-names.js";
 
-export { formatNumber } from "./number-format.js";
+export { formatNumber } from "./number-texts.js";
 
 export {
   createGridFromSnapshot,
