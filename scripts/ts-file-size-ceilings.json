@@ -7,7 +7,7 @@
     "packages/core/src/datasource-controller.ts": 1849,
     "packages/core/src/document-controller.ts": 1589,
     "packages/core/src/document-protocol.ts": 4173,
-    "packages/core/src/grid.ts": 7302,
+    "packages/core/src/grid.ts": 7306,
     "packages/core/src/history-archive.ts": 1518,
     "packages/core/src/interaction-sessions.ts": 2927,
     "packages/core/src/overlay-painter.ts": 2212,
