@@ -506,8 +506,13 @@ const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
 }
 
 /// Whether a call's body produces an array with these arguments: each
-/// parameter is an array exactly when its argument is.
-pub(crate) fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
+/// parameter is an array exactly when its argument is and `one_value` doesn't
+/// say otherwise.
+pub(in crate::eval) fn call_produces_array<'a>(
+    arguments: &'a [Ast],
+    one_value: &[bool],
+    shapes: Shapes<'a>,
+) -> bool {
     if shapes.nesting >= CALL_DEPTH_LIMIT {
         return false;
     }
@@ -533,8 +538,9 @@ pub(crate) fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) 
     }
     let kinds: Vec<Kind<'a>> = supplied
         .iter()
-        .map(|argument| {
-            if matches!(argument, Ast::Missing) {
+        .enumerate()
+        .map(|(index, argument)| {
+            if matches!(argument, Ast::Missing) || one_value.get(index) == Some(&true) {
                 Kind::Scalar
             } else {
                 shapes.argument_kind(argument)

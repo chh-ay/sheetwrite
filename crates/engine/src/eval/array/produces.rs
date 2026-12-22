@@ -104,7 +104,7 @@ fn lambda_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
     use crate::eval::analysis::lambda::{call_produces_array, reduce_produces_array, CALL};
     match ast {
         Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
-        Ast::UnknownFunc(call) if call.name == CALL => call_produces_array(&call.args, shapes),
+        Ast::UnknownFunc(call) if call.name == CALL => call_produces_array(&call.args, &[], shapes),
         Ast::Func(func, arguments, _) => {
             reduce_produces_array(arguments, shapes)
                 || crate::eval::lift::lifts(*func, arguments, shapes)
