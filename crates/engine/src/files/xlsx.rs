@@ -2,6 +2,7 @@
 //! then does the store change, all at once.
 
 mod cell_values;
+mod date_shift;
 mod formulas;
 mod hidden_rows;
 mod linked_workbooks;
@@ -22,6 +23,7 @@ use sheetwrite_base::a1_notation::{
 };
 use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
 
+use self::date_shift::DateShift;
 use self::linked_workbooks::LinkedWorkbooks;
 use self::reach::Reach;
 use self::sheet::LoadedSheet;
@@ -103,12 +105,13 @@ impl LoadedWorkbook {
             .map(|sheet| sheet.name.clone())
             .collect();
 
+        let dates = DateShift::of(&workbook);
         let links = LinkedWorkbooks::new(workbook.linked_workbooks());
         let mut sheets = Vec::with_capacity(names.len());
         for (index, name) in names.into_iter().enumerate() {
             let mut sheet = LoadedSheet::new(name, options.cells_max);
             if let Some(mut reader) = workbook.sheet(index)? {
-                sheet.read(&mut reader, &links)?;
+                sheet.read(&mut reader, &links, &dates)?;
             }
 
             let tables = workbook.tables().iter();

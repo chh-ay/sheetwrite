@@ -488,6 +488,27 @@ fn a_sheet_is_as_wide_as_its_column_settings() {
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "0");
 }
 
+/// Day 0 of such a workbook is 1 January 1904. Style 1 is a date, 2 elapsed hours, 0 no format.
+#[test]
+fn dates_that_count_from_1904_move_to_1900() {
+    let rows = "<row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c><c r=\"B1\" s=\"2\"><v>1.5</v></c>\
+         <c r=\"C1\"><v>1</v></c><c r=\"D1\" s=\"1\"><f>A1+30</f><v>31</v></c>\
+         <c r=\"E1\"><f>A1=DATE(1904,1,2)</f><v>1</v></c><c r=\"F1\"><f>YEAR(Start)</f><v>1904</v></c>\
+         <c r=\"G1\" s=\"1\"><f>G1</f><v>7</v></c></row>";
+    let extras = Extras {
+        settings: "date1904=\"1\"",
+        names: "<definedName name=\"Start\">Sheet1!$A$1</definedName>",
+        cell_formats: "<numFmts><numFmt numFmtId=\"200\" formatCode=\"[h]:mm\"/></numFmts>\
+             <cellXfs><xf/><xf numFmtId=\"14\"/><xf numFmtId=\"200\"/></cellXfs>",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows], &extras));
+    let shown_cells = (0..7).map(|column| shown(&store, attached.sheets[0], 0, column));
+    let expected = ["1463", "1.5", "1", "1493", "true", "1904", "1469"];
+    assert_eq!(shown_cells.collect::<Vec<_>>(), expected);
+}
+
 /// A sheet of 16,384 columns and 100,000 rows would have too many cells.
 #[test]
 fn settings_for_all_columns_leave_the_room_that_formulas_need() {

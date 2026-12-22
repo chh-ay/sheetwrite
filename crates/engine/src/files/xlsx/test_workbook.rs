@@ -13,6 +13,8 @@ pub(super) struct Extras<'a> {
     /// What every sheet has after its cells.
     pub(super) after_cells: &'a str,
     pub(super) names: &'a str,
+    /// The attributes of `workbookPr`.
+    pub(super) settings: &'a str,
     /// A table of the first sheet.
     pub(super) table: Option<&'a str>,
     /// The content of a link to `Budget 2024.xlsx`.
@@ -45,8 +47,9 @@ pub(super) fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u
         })
         .collect();
     let workbook = format!(
-        "<sheets>{list}</sheets><externalReferences><externalReference r:id=\"rId2\"/>{}\
+        "<workbookPr {}/><sheets>{list}</sheets><externalReferences><externalReference r:id=\"rId2\"/>{}\
          </externalReferences><definedNames>{}</definedNames>",
+        extras.settings,
         if extras.second_link.is_empty() {
             ""
         } else {
