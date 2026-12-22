@@ -87,6 +87,10 @@ mod template;
 mod tests;
 mod write;
 
+pub(crate) use sheetwrite_base::a1_notation::sheet_name_needs_quotes;
+pub(crate) use sheetwrite_base::a1_notation::write_column_letters;
+pub(crate) use sheetwrite_base::a1_notation::write_sheet_name;
+
 pub(crate) use address::*;
 pub(crate) use ast::*;
 pub(crate) use binding::*;

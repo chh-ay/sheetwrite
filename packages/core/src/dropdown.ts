@@ -5,12 +5,10 @@
 // away, as Excel's drop-down lists do.
 
 import { h } from "./dom.js";
+import { floatUnder } from "./float-under.js";
 import { listStep } from "./list-step.js";
-import { fitPopup, type PopupPlacement, popupPosition, showInSurface } from "./menu-surface.js";
-import { leave, setMotionOrigin, stay } from "./motion.js";
-
-/** The list opens under its field, as a native select's does. */
-const PLACEMENT: PopupPlacement = { side: "below", gap: 2 };
+import { showInSurface } from "./menu-surface.js";
+import { leave } from "./motion.js";
 
 /** Where the list mounts: the nearest surface that owns focus and dismissal, else the grid. */
 const LIST_HOST = "dialog, .sheetwrite-menu, .sheetwrite-popover, .sheetwrite-shell, .sheetwrite";
@@ -63,7 +61,6 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   let typed = "";
   let typed_at = Number.NEGATIVE_INFINITY;
   let listening: AbortController | null = null;
-  let anchor = { left: 0, top: 0 };
 
   const show = (next: string): void => {
     const index = rows.findIndex((row) => row.dataset.value === next);
@@ -154,59 +151,13 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
     trigger.dispatchEvent(new Event("change", { bubbles: true }));
   };
 
-  /**
-   * Fixed under the trigger, flipped above or narrowed to stay on screen, as
-   * `RibbonPopup.place` does: a transformed or contained host moves "fixed"
-   * (0, 0), so measure where it lands and subtract it.
-   */
-  const place = (): void => {
-    const rect = trigger.getBoundingClientRect();
-    anchor = { left: rect.left, top: rect.top };
-    list.style.minWidth = `${rect.width}px`;
-    list.style.left = "0px";
-    list.style.top = "0px";
-    const origin = fitPopup(list, rect, PLACEMENT);
-    const { left, top } = popupPosition(rect, origin, PLACEMENT);
-    list.style.left = `${left - origin.left}px`;
-    list.style.top = `${top - origin.top}px`;
-    setMotionOrigin(list, rect, list.getBoundingClientRect());
-  };
-
-  const trigger_moved = (): boolean => {
-    const rect = trigger.getBoundingClientRect();
-    return Math.abs(rect.left - anchor.left) >= 0.5 || Math.abs(rect.top - anchor.top) >= 0.5;
-  };
-
   const open = (start: number): void => {
     if (is_open() || trigger.disabled) return;
-    const host = trigger.closest(LIST_HOST) ?? document.body;
-    stay(list);
+    const host = trigger.closest<HTMLElement>(LIST_HOST) ?? document.body;
     list.dataset.density = trigger.dataset.density ?? "";
-    host.appendChild(list);
     trigger.setAttribute("aria-expanded", "true");
-    place();
+    listening = floatUnder(trigger, list, host, close);
     set_active(start);
-
-    listening = new AbortController();
-    const signal = listening.signal;
-    document.addEventListener(
-      "pointerdown",
-      (event) => {
-        const target = event.target;
-        if (target instanceof Node && (trigger.contains(target) || list.contains(target))) return;
-        close();
-      },
-      { capture: true, signal },
-    );
-    // A scroll inside the list keeps it; one that carries the trigger away closes it.
-    document.addEventListener(
-      "scroll",
-      (event) => {
-        if (event.target !== list && trigger_moved()) close();
-      },
-      { capture: true, signal },
-    );
-    window.addEventListener("resize", close, { signal });
   };
 
   const selected_index = (): number =>

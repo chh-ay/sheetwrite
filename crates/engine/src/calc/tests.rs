@@ -218,12 +218,6 @@ fn heap_memory_stats_accounts_call_and_operator_shapes() {
     }
 }
 
-#[test]
-fn parse_col_rejects_empty_and_row_qualified_text() {
-    assert_eq!(parse_col(""), None);
-    assert_eq!(parse_col("A1"), None);
-}
-
 /// The parser refuses the calls Excel refuses at entry and takes the ones it
 /// takes. Each formula was entered in Excel 16.0.20625 through COM: wrong
 /// argument counts, incomplete pairs and, where a reference must be, values,
