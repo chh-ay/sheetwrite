@@ -1709,6 +1709,30 @@ export class StoreDataEngine {
     }
   }
 
+  /** Before a transaction that may have to be rolled back. */
+  keepUnsavedCells(): void {
+    if (this.storage_options.storage === "paged") this.wasm.keepUnsavedCells();
+  }
+
+  forgetUnsavedCells(): void {
+    if (this.storage_options.storage === "paged") this.wasm.forgetUnsavedCells();
+  }
+
+  /**
+   * No limit on unsaved cells stops `restore`. After it, exactly the cells of
+   * `keepUnsavedCells` wait to be saved.
+   */
+  rollBack(restore: () => void): void {
+    if (this.storage_options.storage !== "paged") {
+      restore();
+      return;
+    }
+
+    this.wasm.beginRollback();
+    restore();
+    this.wasm.endRollback();
+  }
+
   pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
     if (this.storage_options.storage !== "paged") return null;
     const limit = this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT;
@@ -3620,8 +3644,16 @@ export class StoreDataEngine {
             : null;
         if (run && run.patches.length > 1) {
           operation_index += run.patches.length - 1;
-          // The engine writes all of a run or nothing.
-          if (!this.write_set_run(run, changes)) continue;
+          // The engine writes all of a run or nothing, and its room was counted before.
+          if (!this.write_set_run(run, changes)) {
+            refused = {
+              kind: "invalid-operation",
+              severity: "error",
+              operationIndex: operation_index + 1 - run.patches.length,
+              message: "The engine has no room for these cells.",
+            };
+            break;
+          }
           applied_patches.push(...run.patches);
           for (const written of run.patches) this.loads.follow(written);
           touched_sheets.add(run.bounds.sheet);

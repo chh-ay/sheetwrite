@@ -101,6 +101,7 @@ mod transfer;
 #[cfg(test)]
 mod undo_tests;
 mod unloaded_cells;
+mod unsaved_before;
 
 use crate::cell_area::area_between;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
@@ -108,7 +109,8 @@ pub use cell_reads::CellOut;
 pub use cell_reads::CellSnapshot;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
-use edits::undo_record::{EditedCells, UndoRecord};
+use edits::room::EditedCells;
+use edits::undo_record::UndoRecorder;
 use range_transfer::RangeSnapshot;
 use sheetwrite_base::Area;
 use sheetwrite_document::BlockParts;
@@ -136,7 +138,8 @@ pub struct CellStore {
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
     /// `None` unless someone wants the undo of the edits.
-    undo_record: Option<Box<UndoRecord>>,
+    undo_record: Option<Box<UndoRecorder>>,
+    unsaved_before: unsaved_before::UnsavedBefore,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
     _formula_templates: crate::calc::FormulaTemplatesHold,
@@ -194,6 +197,7 @@ impl CellStore {
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
             undo_record: None,
+            unsaved_before: unsaved_before::UnsavedBefore::default(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
             volatile_serial: 0.0,

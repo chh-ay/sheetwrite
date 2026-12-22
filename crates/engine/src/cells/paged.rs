@@ -21,6 +21,7 @@ mod directory;
 mod rows;
 mod styles;
 mod transfer;
+mod unsaved;
 
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::convert::u32_from_usize;
@@ -34,6 +35,7 @@ use crate::slab_id::{allocate, sort_dedup, SlabId};
 use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
 use sheetwrite_base::{Col, Row};
+pub(crate) use unsaved::UnsavedCell;
 
 pub(super) const BITS_PER_WORD: usize = 64;
 

@@ -2,10 +2,14 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
-use sheetwrite_document::{CellBlock, CellStep, NoRoom, SheetId};
+use sheetwrite_document::{BlockParts, CellBlock, CellStep, NoRoom, SheetId};
 
 use super::held_cells::{cells_of, Place};
+use crate::cell_area::area_between;
 use crate::convert::usize_from_u32;
+use crate::graph::DirtyRect;
+use crate::sheet_handle::SheetHandle;
+use crate::store::edit_state::WriteMode;
 use crate::store::CellStore;
 
 /// A cell counts once, however often the list writes it.
@@ -107,5 +111,97 @@ impl CellStore {
                     .reserve_unsaved(unsaved.new.len(), unsaved.written_count, revision)
             })
         })
+    }
+}
+
+/// The cells that an edit is about to write.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::store) enum EditedCells<'p> {
+    Area(Area),
+    Places(&'p [(usize, usize)]),
+    /// All that are loaded. Those that hold nothing need no undo.
+    Cleared(Area),
+}
+
+/// The cells of a block that starts at a cell. `None` for a block without cells.
+pub(in crate::store) fn block_cells<'p>(
+    start: (usize, usize),
+    (rows, columns): (usize, usize),
+) -> Option<EditedCells<'p>> {
+    let index = |line: usize| u32::try_from(line).ok();
+    let last = (
+        index((start.0 + rows).checked_sub(1)?)?,
+        index((start.1 + columns).checked_sub(1)?)?,
+    );
+    let area = area_between((index(start.0)?, index(start.1)?), last)?;
+
+    (rows > 0 && columns > 0).then_some(EditedCells::Area(area))
+}
+
+impl CellStore {
+    /// Makes room for an edit and records its undo. After it, none of the writes can
+    /// fail. `parts` are those that the edit writes.
+    pub(in crate::store) fn prepare_edit(
+        &mut self,
+        sheet: SheetHandle,
+        cells: EditedCells<'_>,
+        parts: BlockParts,
+        mode: WriteMode,
+    ) -> Result<(), NoRoom> {
+        if let WriteMode::Edit {
+            revision: Some(revision),
+        }
+        | WriteMode::RangeEdit {
+            revision: Some(revision),
+        } = mode
+        {
+            let storage = &mut self.sheets[sheet].cells;
+            let has_room = match cells {
+                EditedCells::Places(places) => storage.prepare_dirty_cells(places, revision),
+                EditedCells::Area(area) => storage.prepare_dirty_rect(rect_of(area), revision),
+                EditedCells::Cleared(area) => {
+                    let [r0, c0, r1, c1] = corners(area);
+                    storage.prepare_dirty_writes(
+                        (r0, c0),
+                        (r1, c1),
+                        revision,
+                        |own, row, column| own.is_loaded(row, column),
+                    )
+                }
+            };
+            if !has_room {
+                return Err(match self.sheets[sheet].cells.unsaved_cells_max() {
+                    Some(count_max) => NoRoom::UnsavedCells { count_max },
+                    None => NoRoom::Memory,
+                });
+            }
+        }
+
+        if mode == WriteMode::Load {
+            Ok(())
+        } else {
+            self.record_before(sheet, cells, parts)
+        }
+    }
+}
+
+pub(super) fn corners(area: Area) -> [usize; 4] {
+    let (first, last) = (area.first(), area.last());
+    [
+        first.row.index(),
+        first.col.index(),
+        last.row.index(),
+        last.col.index(),
+    ]
+    .map(usize_from_u32)
+}
+
+const fn rect_of(area: Area) -> DirtyRect {
+    let (first, last) = (area.first(), area.last());
+    DirtyRect {
+        row_start: first.row.index(),
+        col_start: first.col.index(),
+        row_end: last.row.index(),
+        col_end: last.col.index(),
     }
 }

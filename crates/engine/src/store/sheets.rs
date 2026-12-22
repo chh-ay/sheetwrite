@@ -34,7 +34,12 @@ impl CellStore {
             row_count,
             chunk_rows,
             byte_budget,
-            max_dirty_cells,
+            // `end_rollback` gives a restored sheet its limit.
+            max_dirty_cells: if self.is_rolling_back() {
+                usize::MAX
+            } else {
+                max_dirty_cells
+            },
         };
         let sheet = self.try_add_paged_sheet(shape)?;
         self.recompute_with_volatile_sheets(Vec::new());

@@ -1197,6 +1197,9 @@ export class SheetwriteStore implements Store {
     const inverses =
       requested_inverses ??
       (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
+    const may_roll_back = inverses !== undefined && effective_tx.patches.length > 1;
+    if (may_roll_back) this.engine.keepUnsavedCells();
+
     let effects: ReturnType<StoreDataEngine["applyPatches"]>;
     try {
       effects = this.engine.applyPatches(effective_tx.patches, {
@@ -1234,6 +1237,7 @@ export class SheetwriteStore implements Store {
         issues: [index < 0 ? refused : { ...refused, operationIndex: index }],
       };
     }
+    if (may_roll_back) this.engine.forgetUnsavedCells();
     if (!requested_inverses) inverses?.dispose();
 
     if (effects.appliedPatches.length === 0) {
@@ -1281,27 +1285,33 @@ export class SheetwriteStore implements Store {
     };
   }
 
+  /** When it fails, the engine holds half a transaction that nobody was told of, so it stops. */
   private roll_back(
     applied: readonly DocumentOp[],
     remote_load: boolean,
     inverses: TransactionInverses | undefined,
   ): void {
-    if (!inverses) {
-      // A refusal of the first operation leaves nothing applied.
-      if (applied.length > 0) throw new Error("A refused transaction has no rollback");
-      return;
-    }
-    this.rollback_controller().rollBack(inverses, applied, (patches, unread) => {
-      const effects = this.engine.applyPatches(patches, {
-        remoteLoad: remote_load,
-        captureChanges: false,
-        origin: "undo",
+    // A refusal of the first operation leaves nothing applied.
+    if (!inverses && applied.length === 0) return;
+
+    try {
+      if (!inverses) throw new Error("A refused transaction has no rollback");
+      this.engine.rollBack(() => {
+        this.rollback_controller().rollBack(inverses, applied, (patches, unread) => {
+          const effects = this.engine.applyPatches(patches, {
+            remoteLoad: remote_load,
+            captureChanges: false,
+            origin: "undo",
+          });
+          if (effects.refused || effects.appliedPatches.length !== patches.length) {
+            throw new Error("Transaction rollback failed");
+          }
+          this.engine.forgetCells(unread);
+        });
       });
-      if (effects.refused || effects.appliedPatches.length !== patches.length) {
-        throw new Error("Transaction rollback failed");
-      }
-      this.engine.forgetCells(unread);
-    });
+    } catch (error) {
+      throw stopEngine(error, this.generation);
+    }
   }
 
   /** Captures and restores a transaction's state, as undo does, without history of its own. */

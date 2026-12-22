@@ -495,7 +495,9 @@ impl CellStore {
     fn can_dirty(&self, edit: &CellMove) -> bool {
         let (from, to) = (edit.block(edit.from), edit.block(edit.to));
         let cells = &self.sheets[edit.from.sheet].cells;
-        if edit.is_shift() {
+        // Cells that move back empty the gap they leave; others keep what lies between.
+        let moves_back = edit.to.row < edit.from.row || edit.to.column < edit.from.column;
+        if edit.is_shift() && moves_back {
             return cells.can_dirty_rects(&[from.union(to)]);
         }
         if edit.from.sheet == edit.to.sheet {

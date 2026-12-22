@@ -4,7 +4,7 @@
 mod cells_before;
 mod held_cells;
 pub(crate) mod made_changes;
-mod room;
+pub(super) mod room;
 pub(crate) mod rule_formulas;
 mod tried_values;
 pub(crate) mod undo_record;

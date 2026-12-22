@@ -10,6 +10,7 @@ use crate::types::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub(crate) use paged::UnsavedCell;
 use paged::{PagedCell, PagedStorage};
 
 mod paged;
@@ -917,6 +918,26 @@ impl CellStorage {
     pub(crate) fn unsaved_cells_max(&self) -> Option<usize> {
         let paged = self.paged.as_ref()?;
         (!paged.local).then_some(paged.max_dirty_cells)
+    }
+
+    /// The cells that a data source hasn't saved yet, in no order.
+    pub(crate) fn unsaved_cells(&self) -> Vec<UnsavedCell> {
+        self.paged
+            .as_ref()
+            .map_or_else(Vec::new, |own| own.unsaved_cells())
+    }
+
+    /// Without effect on a sheet that has no data source.
+    pub(crate) fn set_unsaved_cells_max(&mut self, count_max: usize) {
+        if let Some(own) = &mut self.paged {
+            own.max_dirty_cells = count_max;
+        }
+    }
+
+    pub(crate) fn restore_unsaved(&mut self, before: &[UnsavedCell]) {
+        if let Some(own) = &mut self.paged {
+            own.restore_unsaved(before);
+        }
     }
 
     /// The cells that a data source hasn't saved yet, in no order.
