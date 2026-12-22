@@ -592,6 +592,8 @@ fn hide_failing(items: &mut [RankedItem<'_>], rule: ValueRule, hidden: &mut [boo
         }
         return;
     };
+    let splits_ties = matches!(by, TopBy::Percent | TopBy::Sum);
+
     items.sort_by(|first, second| {
         first
             .parent
@@ -601,8 +603,17 @@ fn hide_failing(items: &mut [RankedItem<'_>], rule: ValueRule, hidden: &mut [boo
                 (Some(low), Some(high)) => high.total_cmp(&low),
                 (low, high) => high.is_some().cmp(&low.is_some()),
             })
-            .then_with(|| compare_group_values(first.label, second.label))
+            // Comparing labels is slow, so only where their order decides
+            // which tied item stays.
+            .then_with(|| {
+                if splits_ties {
+                    compare_group_values(first.label, second.label)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
     });
+
     for siblings in items.chunk_by(|left, right| left.parent == right.parent) {
         keep_top(siblings, by, count, hidden);
     }
@@ -632,6 +643,7 @@ fn keep_top(siblings: &[RankedItem<'_>], by: TopBy, count: f64, hidden: &mut [bo
         if keeps {
             last_kept = Some(number);
         }
+
         reached += number.abs();
         hidden[item.group as usize] |= !keeps;
     }
