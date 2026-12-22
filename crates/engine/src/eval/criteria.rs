@@ -5,19 +5,19 @@ use std::rc::Rc;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::RawCells;
-use crate::convert::excel_decimal;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
 };
 
+use super::info::{error_from_text, error_number};
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::range_criteria::{CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
 use super::value::{compare_text_case_insensitive, read_number, NumberBand};
 use super::wildcard::Wildcard;
-use super::{ast_produces_array, EvalAt, EvalPass};
+use super::{EvalAt, EvalPass};
 
 #[derive(Debug)]
 pub(super) enum CriterionOperand {
@@ -82,7 +82,9 @@ impl Criterion {
             CriterionOperand::Pattern(_) => return Ok(criterion),
             _ if criterion.op != CmpOp::Eq => return Ok(criterion),
             // A date or a percentage is only its text here.
-            CriterionOperand::Number(_) if excel_decimal(written).is_none() => None,
+            CriterionOperand::Number(_) if sheetwrite_base::excel_decimal(written).is_none() => {
+                None
+            }
             typed @ (CriterionOperand::Number(_)
             | CriterionOperand::Bool(_)
             | CriterionOperand::Error(_)) => Some(Box::new(typed)),
@@ -130,7 +132,7 @@ impl Criterion {
                 ordering_matches(flag.cmp(operand), self.op)
             }
             (Value::Error(error), CriterionOperand::Error(operand)) => {
-                let ordering = error.excel_number().cmp(&operand.excel_number());
+                let ordering = error_number(*error).cmp(&error_number(*operand));
                 ordering_matches(ordering, self.op)
             }
             (Value::Bool(_) | Value::Error(_), _) => self.matches_other_type(),
@@ -268,7 +270,7 @@ pub(super) fn typed_operand(written: &str) -> Option<CriterionOperand> {
     if let Some(number) = criteria_number(written) {
         return Some(CriterionOperand::Number(NumberBand::around(number)));
     }
-    FormulaError::from_sentinel(written).map(CriterionOperand::Error)
+    error_from_text(written).map(CriterionOperand::Error)
 }
 
 /// Every form of a number has a digit, so most text skips the reader.
@@ -510,16 +512,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Criterion, FormulaError> {
-        let criterion = self.eval_ast(ast, sheet, pass, depth + 1);
-
-        // An array of criteria is refused; it must not count cells that hold `#VALUE!`.
-        if matches!(criterion, Value::Error(FormulaError::Value))
-            && ast_produces_array(ast, pass.shapes(self.name_scope(sheet)))
-        {
-            return Err(FormulaError::Value);
-        }
-
-        Criterion::parse_argument(criterion)
+        Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
     /// Walks the criteria functions over their ranges instead of

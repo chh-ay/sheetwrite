@@ -6,7 +6,8 @@
 // cells to the painted window with its `PaintedWindowTransform`.
 
 import type { AriaMirror } from "./aria-mirror.js";
-import { intersectingMerges, LOADING_VALUE, prepareMergeIndex } from "./canvas-paint.js";
+import { intersectingMerges, prepareMergeIndex } from "./canvas-paint.js";
+import { LOADING_VALUE } from "./cell-error.js";
 import type { DatasourceController } from "./datasource-controller.js";
 import type { DomMergeAnchorRequest, DomOverlay } from "./dom-overlay.js";
 import { isEngineTrap } from "./engine.js";

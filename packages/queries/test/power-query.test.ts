@@ -72,6 +72,28 @@ test("saved queries round-trip through Power Query M", () => {
   });
 });
 
+test("an import names the queries that Excel runs differently", () => {
+  const section = `section Section1;
+
+shared Orders = let
+    Source = Excel.CurrentWorkbook(){[Name="Orders"]}[Content],
+    Typed = Table.TransformColumnTypes(Source, {{"Paid", type logical}, {"Tax", type text}}),
+    Rounded = Table.TransformColumnTypes(Typed, {{"Tax", Currency.Type}}),
+    Open = Table.SelectRows(Rounded, each not [Paid])
+in
+    Open;
+`;
+  const imported = codec.decode(section);
+
+  expect(imported.unsupported).toEqual([]);
+  expect(imported.losses).toEqual([{ query: "Orders", step: 0, code: "number-type" }]);
+  expect(imported.queries[0]?.steps).toEqual([
+    { kind: "changeType", column: "Tax", type: "number", onError: "error" },
+    { kind: "filter", predicate: { kind: "not", predicate: { kind: "isTrue", column: "Paid" } } },
+  ]);
+  expect(codec.encode(imported.queries).section).toContain('not ([#"Paid"])');
+});
+
 test("unsupported members keep their original text and reason", () => {
   const section = 'section Section1;\n\nshared Files = Folder.Files("C:\\\\data");\n';
   const imported = codec.decode(section);

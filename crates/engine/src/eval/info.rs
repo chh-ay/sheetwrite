@@ -549,6 +549,33 @@ fn position_argument(func: Func, arguments: &[Ast]) -> Option<usize> {
     }
 }
 
+/// `None` for an error Excel does not number.
+pub(super) const fn error_number(error: FormulaError) -> Option<u8> {
+    match error {
+        FormulaError::Null => Some(1),
+        FormulaError::DivZero => Some(2),
+        FormulaError::Value => Some(3),
+        FormulaError::Ref => Some(4),
+        FormulaError::Name => Some(5),
+        FormulaError::Num => Some(6),
+        FormulaError::Na => Some(7),
+        FormulaError::Loading => Some(8),
+        FormulaError::Spill => Some(9),
+        FormulaError::Calc => Some(14),
+        FormulaError::Busy | FormulaError::Circular => None,
+    }
+}
+
+pub(super) fn error_from_text(text: &str) -> Option<FormulaError> {
+    if !text.starts_with('#') {
+        return None;
+    }
+
+    (0..FormulaError::COUNT as u64)
+        .filter_map(FormulaError::from_stored)
+        .find(|error| error.shown_text().eq_ignore_ascii_case(text))
+}
+
 /// ERROR.TYPE and ISNONTEXT read error values instead of passing them on.
 /// ERROR.TYPE numbers errors as Excel does; a value that is not an error,
 /// or an error Excel does not number, is `#N/A`.
@@ -558,12 +585,13 @@ fn value_information(func: Func, value: Value) -> Value {
     }
 
     let number = match value {
-        Value::Error(error) => error.excel_number(),
-        Value::Text(text) if super::text::is_long_text(&text) => FormulaError::Value.excel_number(),
+        Value::Error(error) => error_number(error),
+        Value::Text(text) if super::text::is_long_text(&text) => error_number(FormulaError::Value),
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
     };
+
     number.map_or(Value::Error(FormulaError::Na), |code| {
-        Value::number(f64::from(code))
+        Value::Number(f64::from(code))
     })
 }
 

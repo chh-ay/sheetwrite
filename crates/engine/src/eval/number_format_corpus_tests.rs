@@ -186,7 +186,7 @@ fn text_outputs(numbers: &[f64], code: &str) -> Vec<String> {
         .map(
             |&number| match format_basic_text(&Value::Number(number), code) {
                 Ok(text) => text,
-                Err(error) => error.sentinel().to_owned(),
+                Err(error) => error.shown_text().to_owned(),
             },
         )
         .collect()

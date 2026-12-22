@@ -17,7 +17,8 @@ export function engineModulesOf(source) {
   const { engine, families } = /** @type {{ engine?: unknown, families?: unknown }} */ (source);
   const given = typeof families === "object" && families !== null ? families : {};
   const missing = FAMILY_NAMES.filter(
-    (name) => !(/** @type {Record<string, unknown>} */ (given)[name] instanceof WebAssembly.Module),
+    (name) =>
+      !((/** @type {Record<string, unknown>} */ (given)[name] instanceof WebAssembly.Module)),
   );
   if (!(engine instanceof WebAssembly.Module)) missing.unshift("engine");
   if (missing.length > 0) {

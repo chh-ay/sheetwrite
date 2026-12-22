@@ -1,4 +1,4 @@
-import { LOADING_VALUE } from "./canvas-paint.js";
+import { LOADING_VALUE } from "./cell-error.js";
 import { nextTurn, type Scope } from "./scope.js";
 import type { SelRect } from "./selection.js";
 import type { SheetId } from "./types/coordinates.js";

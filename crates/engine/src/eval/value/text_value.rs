@@ -7,7 +7,9 @@
 
 use std::borrow::Cow;
 
-use crate::convert::{excel_decimal_unflushed, flush_subnormal};
+use sheetwrite_base::ExcelDecimal;
+
+use crate::convert::flush_subnormal;
 
 use super::super::date::{exact_date, excel_date_parts, host_clock_serial};
 
@@ -51,15 +53,11 @@ fn read_dressed(trimmed: &str) -> Option<f64> {
 /// A decimal in Rust float syntax, kept to 15 significant digits, within
 /// the range Excel reads from text.
 fn decimal(text: &str) -> Option<f64> {
-    let number = excel_decimal_unflushed(text)?;
-    let magnitude = number.abs();
-    if magnitude.is_nan() || magnitude >= MAGNITUDE_LIMIT {
-        return None;
+    match ExcelDecimal::read(text)? {
+        ExcelDecimal::Zero => zero_exponent_fits(text).then_some(0.0),
+        ExcelDecimal::TooSmall(number) => (number.abs() >= MAGNITUDE_SMALLEST).then_some(0.0),
+        ExcelDecimal::Number(number) => (number.abs() < MAGNITUDE_LIMIT).then_some(number),
     }
-    if magnitude == 0.0 {
-        return zero_exponent_fits(text).then_some(0.0);
-    }
-    (magnitude >= MAGNITUDE_SMALLEST).then(|| flush_subnormal(number))
 }
 
 fn zero_exponent_fits(text: &str) -> bool {

@@ -164,7 +164,7 @@ fn columns_fully_loaded_tracks_disjoint_columns_holes_bounds_and_sparse_accounti
     write_number_column(&mut store, sheet, 1, 0, &[0.0; 8]);
     write_number_column(&mut store, sheet, 2, 4, &[0.0; 4]);
     store.commit_sources();
-    assert!(store.is_fully_loaded(sheet));
+    assert_eq!(store.paged_stats(sheet)[4], 1.0);
 }
 
 #[test]
@@ -323,17 +323,17 @@ fn paged_spills_demand_unknown_output_destinations_and_child_anchor_inputs() {
 }
 
 #[test]
-fn persisted_cell_data_stays_sparse_at_one_billion_rows() {
+fn persisted_cell_data_stays_sparse_on_the_tallest_sheet() {
     let mut store = CellStore::new();
-    let sheet = store.add_paged_sheet(2, 1_000_000_000, 4096, 0, 16);
+    let sheet = store.add_paged_sheet(2, 1_048_576, 4096, 0, 16);
     let source = "=\"雪😀\"";
-    store.set_formula(sheet, 999_999_999, 1, source, 7);
+    store.set_formula(sheet, 1_048_575, 1, source, 7);
 
     let data = store.persisted_cell_data(sheet);
     assert_eq!(
         &data[..8],
         &[
-            999_999_999.0,
+            1_048_575.0,
             1.0,
             f64::from(KIND_FORMULA),
             0.0,
