@@ -355,7 +355,7 @@ describe("exportCsv", () => {
       // Blank cells at the end are not in the file.
       rows[11] = ["end", 1, 2, 3, "end"];
       using store = store_of(rows);
-      const options = { ...variants[round % variants.length], escapeFormulas: false };
+      const options = variants[round % variants.length]!;
       const { stream } = exportCsv(store, options);
       const { workbook } = await openCsv(stream, {
         delimiter: options.delimiter ?? ",",
@@ -392,16 +392,20 @@ describe("exportCsv", () => {
     }
   });
 
-  it("names the cell of text that starts like a formula, not its place in the file", async () => {
+  it("writes text that starts like a formula as it is, names its cell, and escapes it on request", async () => {
     using store = store_of([
       ["x", "ok"],
       ["y", "=1+1"],
     ]);
-    const file = exportCsv(store, {
+    const options: CsvWriteOptions = {
       header: ["B"],
       range: { sheet: "s", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
-    });
-    expect(await file.text()).toBe("B\r\n'=1+1\r\n");
+    };
+    const file = exportCsv(store, options);
+    expect(await file.text()).toBe('B\r\n"=1+1"\r\n');
+    expect(await exportCsv(store, { ...options, escapeFormulas: true }).text()).toBe(
+      "B\r\n'=1+1\r\n",
+    );
     const { problems } = await file.report;
     expect(problems).toMatchObject([{ code: "formula-like-text", at: "Data!B2" }]);
   });

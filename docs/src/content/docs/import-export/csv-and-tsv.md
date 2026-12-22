@@ -112,13 +112,19 @@ async function tsvOf(workbook: Store): Promise<string> {
 | `delimiter`, `lineEnd` | `","` and `"crlf"`. |
 | `encoding`, `byteOrderMark` | `"utf-8"` with a byte order mark, which Excel needs to recognize UTF-8. |
 | `header` | None. A list of texts is written as the first row. A data grid's own export writes the column names it shows. |
-| `escapeFormulas` | `true`: puts `'` before formula-like text, so that a spreadsheet doesn't run it. |
+| `escapeFormulas` | `false`: text is written exactly as it is. See [Text that looks like a formula](#text-that-looks-like-a-formula). |
 
 If the workbook changes while the file is written, the export fails with the code `export-failed` instead of mixing old and new cells. It is safe to try again.
 
+## Text that looks like a formula
+
+A spreadsheet app may run text such as `=1+1` as a formula when it opens the file. Set `escapeFormulas: true` when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. It puts `'` before text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so the file no longer holds the exact text. Numbers stay as they are, negative ones too.
+
+With or without the option, `problems` in the report has a `formula-like-text` entry with the number of these cells and the first one.
+
 ## Export, then import
 
-Write with `escapeFormulas: false` and read with `quotedText: "text"`, and a file comes back as the same values and types, with these exceptions:
+Read an exported file with `quotedText: "text"`, and it comes back as the same values and types, with these exceptions:
 
 - Formulas come back as their values, unless you write with `values: "formulas"` and read with `convert: "excel"`.
 - Blank rows and columns after the last used cell are not in the file.

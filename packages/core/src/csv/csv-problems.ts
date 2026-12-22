@@ -137,13 +137,13 @@ export function writeProblems(
               code: "formula-like-text",
               severity: "warning",
               message: "Texts that start like a formula were written with a leading '.",
-              hint: "Set `escapeFormulas: false` if the file must hold the exact text.",
+              hint: "Leave out `escapeFormulas` if the file must hold the exact text.",
             }
           : {
               code: "formula-like-text",
               severity: "warning",
               message: "Texts start like a formula, and a spreadsheet may run them.",
-              hint: "Set `escapeFormulas: true` if someone else wrote these texts.",
+              hint: "Set `escapeFormulas: true` if people you don't trust typed these texts.",
             },
         formula_like,
         nameCell,

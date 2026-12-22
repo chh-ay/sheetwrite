@@ -76,7 +76,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/frameworks/lifecycle/": [{ after: "when-the-grid-is-ready", picture: "generations" }],
   "/docs/import-export/": [{ after: AFTER_LEAD, picture: "xlsx" }],
   "/docs/import-export/csv-and-tsv/": [
-    { after: "output-and-injection-safety", picture: "csv-injection" },
+    { after: "text-that-looks-like-a-formula", picture: "csv-injection" },
   ],
   "/docs/import-export/large-files-and-streaming/": [
     { after: "streaming-functions", picture: "streaming-import" },

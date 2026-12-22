@@ -146,7 +146,9 @@ export interface CsvWriteOptions {
   /**
    * Puts `'` before text that starts with `=`, `+`, `-`, `@`, a tab or a
    * carriage return, which a spreadsheet may run as a formula when it opens
-   * the file. The file then no longer holds the exact text. `true` by default.
+   * the file. The file then no longer holds the exact text. `false` by default;
+   * set it when the file holds text typed by people you don't trust and will be
+   * opened in a spreadsheet app.
    */
   escapeFormulas?: boolean;
   /** Stops the export; the stream fails with the signal's reason. */

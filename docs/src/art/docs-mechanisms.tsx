@@ -161,11 +161,11 @@ export function GenerationsDiagram() {
   );
 }
 
-/** CSV and TSV › Output and injection safety. */
+/** CSV and TSV › Text that looks like a formula. */
 export function CsvInjectionDiagram() {
   return (
     <PairsFigure
-      note="A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading quote."
+      note="With `escapeFormulas: true`, text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading quote."
       pairs={[
         {
           from: { eyebrow: "Cell, text", title: "=1+1" },
@@ -181,9 +181,9 @@ export function CsvInjectionDiagram() {
         },
       ]}
       text={{
-        title: "How CSV export keeps text from running as a formula",
+        title: "How escapeFormulas keeps text from running as a formula",
         description:
-          "For text values, a leading =, +, -, @, tab or carriage return is prefixed with a single quote, so the text =1+1 exports as '=1+1 and cannot reopen as a formula. A real formula cell exports its resolved value, so =1+1 exports as 2. CSV is UTF-8 with a byte-order mark and CRLF line endings.",
+          "By default, text is exported as it is. With escapeFormulas set to true, text that starts with =, +, -, @, a tab or a carriage return gets a leading single quote, so the text =1+1 exports as '=1+1 and does not reopen as a formula. A real formula cell exports its value either way, so =1+1 exports as 2.",
       }}
     />
   );

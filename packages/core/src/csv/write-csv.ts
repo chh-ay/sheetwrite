@@ -91,7 +91,7 @@ function resolve_settings(options: CsvWriteOptions): CsvExportSettings {
     hasLineFeedOnly: choiceNumber("csv-export", "lineEnd", lineEnd, LINE_ENDS) === 1,
     hasMark: options.byteOrderMark ?? true,
     values: choiceNumber("csv-export", "values", values, VALUES),
-    escapeFormulas: options.escapeFormulas ?? true,
+    escapeFormulas: options.escapeFormulas ?? false,
   };
 }
 
@@ -183,7 +183,7 @@ class CsvFileWriter {
       problems: writeProblems(
         formula_like,
         missing,
-        options.escapeFormulas ?? true,
+        options.escapeFormulas ?? false,
         (row, column) =>
           row < header_rows
             ? undefined
@@ -208,6 +208,10 @@ class CsvFileWriter {
  * Writes a sheet as a CSV or TSV file. The bytes are made while the stream is
  * read, so a sheet of any size needs little memory. By default the file reads
  * back as the same values; `values: "shown"` writes what the cells show.
+ *
+ * Text is written exactly as it is. Set `escapeFormulas: true` when the file
+ * holds text typed by people you don't trust and will be opened in a
+ * spreadsheet app, which may run text such as `=1+1` as a formula.
  *
  * @example
  * ```ts
