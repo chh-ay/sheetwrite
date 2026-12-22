@@ -438,6 +438,26 @@ impl SheetFormulas {
         }
     }
 
+    /// The formulas inside `rect`, in the order of [`Self::iter`]. It passes over the
+    /// index pages outside `rect` without reading their formulas.
+    pub(crate) fn iter_in<'a>(
+        &'a self,
+        rect: DirtyRect,
+        slots: &'a FormulaStore,
+    ) -> impl Iterator<Item = (CellKey, &'a FormulaEntry)> {
+        let bands = rect.row_start.div_euclid(FORMULA_INDEX_PAGE_ROWS)
+            ..=rect.row_end.div_euclid(FORMULA_INDEX_PAGE_ROWS);
+        let columns = self.columns.iter();
+
+        columns
+            .filter(move |entry| (rect.col_start..=rect.col_end).contains(&entry.column))
+            .flat_map(|entry| entry.pages.iter().map(move |page| (entry.column, page)))
+            .filter(move |(_, page)| bands.contains(&page.band))
+            .flat_map(|(column, page)| page.cells.iter().map(move |&(row, id)| ((row, column), id)))
+            .filter(move |&(key, _)| rect.contains(key))
+            .filter_map(|(key, id)| Some((key, slots.get(id)?)))
+    }
+
     /// The id of every formula of the sheet, without building its address.
     pub(crate) fn ids(&self) -> impl Iterator<Item = FormulaId> + '_ {
         FormulaAddresses::new(&self.columns).map(|(_, id)| id)
@@ -1082,7 +1102,7 @@ impl FormulaGraph {
 
 #[cfg(test)]
 mod tests {
-    use super::DirtyCells;
+    use super::{DirtyCells, DirtyRect};
     use crate::store::CellStore;
     use crate::tests::support::test_clock;
     use sheetwrite_document::MadeBy;
@@ -1171,6 +1191,43 @@ mod tests {
         cells.sort_unstable();
         cells.dedup();
         cells
+    }
+
+    /// The formulas of a rectangle are those a walk of the whole sheet finds in
+    /// it, in the same order, also where it starts or ends inside an index page.
+    #[test]
+    fn formulas_in_a_rectangle_match_a_walk_of_the_sheet() {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(12, 1_100);
+        for row in (0..1_100).step_by(3) {
+            for column in [1, 2, 5, 11] {
+                store.set_formula(sheet, row, column, "=1", 0);
+            }
+        }
+
+        let formulas = &store.sheets[crate::sheet_handle::SheetHandle::from_raw(sheet)].formulas;
+        let keys_in = |rect: DirtyRect| -> Vec<(u32, u32)> {
+            formulas
+                .iter_in(rect, &store.formula_slots)
+                .map(|(key, _)| key)
+                .collect()
+        };
+        for (row_start, row_end) in [(0, 0), (1, 2), (3, 3), (250, 260), (256, 511), (700, 1_099)] {
+            for (col_start, col_end) in [(0, 0), (1, 1), (2, 5), (3, 4), (0, 11)] {
+                let rect = DirtyRect {
+                    row_start,
+                    col_start,
+                    row_end,
+                    col_end,
+                };
+                let walked: Vec<_> = formulas.keys().filter(|&key| rect.contains(key)).collect();
+                assert_eq!(
+                    keys_in(rect),
+                    walked,
+                    "rows {row_start}..={row_end}, columns {col_start}..={col_end}"
+                );
+            }
+        }
     }
 
     /// Scattered repeated writes keep every cell and fold duplicates, so the
