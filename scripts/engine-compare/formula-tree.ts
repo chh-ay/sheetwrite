@@ -15,6 +15,9 @@ export interface FormulaNode {
 const OPERATORS = ["<>", "<=", ">=", "+", "-", "*", "/", "^", "&", "=", "<", ">", ":"];
 const WORD = /[\p{L}\p{N}_.$!?\\#]/u;
 
+/** Text whose structure the reader does not follow. */
+class UnreadableFormula extends Error {}
+
 class Reader {
   at = 0;
 
@@ -80,7 +83,7 @@ class Reader {
         this.at += 1;
       } else break;
     }
-    if (this.at === start) throw new Error(`no operand at ${start}`);
+    if (this.at === start) throw new UnreadableFormula(`no operand at ${start}`);
     if (this.char !== "(") return atom(start, this.at);
     const name = this.text.slice(start, this.at).toUpperCase();
     return this.called(this.arguments(start, name, "call"));
@@ -107,7 +110,7 @@ class Reader {
         children.push(this.chain());
       }
     }
-    if (this.char !== ")") throw new Error(`no closing bracket at ${this.at}`);
+    if (this.char !== ")") throw new UnreadableFormula(`no closing bracket at ${this.at}`);
     this.at += 1;
     return { kind, name, children, start, end: this.at };
   }
@@ -127,14 +130,14 @@ class Reader {
 
   private skip_until(end: string): void {
     const found = this.text.indexOf(end, this.at);
-    if (found === -1) throw new Error(`no ${end} after ${this.at}`);
+    if (found === -1) throw new UnreadableFormula(`no ${end} after ${this.at}`);
     this.at = found + 1;
   }
 
   private skip_brackets(): void {
     let depth = 0;
     do {
-      if (this.char === "") throw new Error("no closing bracket");
+      if (this.char === "") throw new UnreadableFormula("no closing bracket");
       if (this.char === "[") depth += 1;
       if (this.char === "]") depth -= 1;
       this.at += 1;
@@ -157,8 +160,9 @@ export function parseFormula(formula: string): FormulaNode | undefined {
   try {
     const tree = reader.chain();
     return reader.at === formula.length ? tree : undefined;
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (error instanceof UnreadableFormula) return undefined;
+    throw error;
   }
 }
 

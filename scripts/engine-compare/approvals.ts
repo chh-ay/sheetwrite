@@ -1,10 +1,12 @@
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 
-import type { FindingGroup } from "./findings.js";
-import { caseFormulas } from "./findings.js";
+import { caseFormulas, type FindingGroup } from "./findings.js";
 
 /** A difference that may stay, because Excel shows that the older build was wrong. */
 export interface Approval {
+  /** The name of its file. */
   id: string;
   /** Why the results differ, for the people who read the report. */
   reason: string;
@@ -24,27 +26,34 @@ export interface Approval {
 
 function text_at(value: unknown, path: string): string {
   if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(`approved differences: ${path} must be a text`);
+    throw new Error(`approved difference ${path} must be a text`);
   }
   return value;
 }
 
-/** Reads the approved differences; each needs a reason, an Excel result and something to match. */
-export async function readApprovals(path: string): Promise<Approval[]> {
-  const { approved } = JSON.parse(await readFile(path, "utf8")) as { approved: Approval[] };
-  for (const [index, { id, reason, excel, match }] of approved.entries()) {
-    const at = `approved[${index}]`;
-    text_at(id, `${at}.id`);
-    text_at(reason, `${at}.reason`);
-    text_at(excel?.input, `${at}.excel.input`);
-    text_at(excel?.result, `${at}.excel.result`);
-    text_at(excel?.source, `${at}.excel.source`);
-    text_at(match?.aspect, `${at}.match.aspect`);
-    if (!match.functions?.length && match.formula === undefined) {
-      throw new Error(`approved differences: ${at}.match needs functions or a formula`);
-    }
-  }
-  return approved;
+/**
+ * Reads the approved differences, one in each JSON file of `folder`, so that
+ * changes that approve something never edit the same file. Each needs a
+ * reason, an Excel result and something to match.
+ */
+export async function readApprovals(folder: string): Promise<Approval[]> {
+  if (!existsSync(folder)) return [];
+  const files = (await readdir(folder)).filter((file) => file.endsWith(".json")).sort();
+  return Promise.all(
+    files.map(async (file) => {
+      const approval = JSON.parse(await readFile(join(folder, file), "utf8")) as Approval;
+      const { reason, excel, match } = approval;
+      text_at(reason, `${file}: reason`);
+      text_at(excel?.input, `${file}: excel.input`);
+      text_at(excel?.result, `${file}: excel.result`);
+      text_at(excel?.source, `${file}: excel.source`);
+      text_at(match?.aspect, `${file}: match.aspect`);
+      if (!match.functions?.length && match.formula === undefined) {
+        throw new Error(`approved difference ${file}: match needs functions or a formula`);
+      }
+      return { ...approval, id: basename(file, ".json") };
+    }),
+  );
 }
 
 export function approvalFor(

@@ -80,6 +80,15 @@ export class Definitions {
     this.names.delete(name_key(name, scope));
   }
 
+  /** Takes over what the engine made of each name's formula, which it rewrites with the sheets. */
+  refreshFormulas(source: (entry: DefinedName) => string | undefined): void {
+    for (const [key, entry] of this.names) {
+      if (!("formula" in entry.target)) continue;
+      const formula = source(entry);
+      if (formula !== undefined) this.names.set(key, { ...entry, target: { formula } });
+    }
+  }
+
   private range_names(): [string, DefinedName & { target: { range: Range } }][] {
     return [...this.names].filter(
       (entry): entry is [string, DefinedName & { target: { range: Range } }] =>
@@ -200,13 +209,12 @@ export class Definitions {
     });
   }
 
-  /** Drops what a removed sheet held; a workbook name that refers to it stays, as `#REF!`. */
+  /** Drops what a removed sheet held, and the names of its ranges. */
   dropSheet(sheet: number): void {
     const id = sheetId(sheet);
-    for (const [key, { name, scope, target }] of [...this.names]) {
-      if (scope === sheet) this.names.delete(key);
-      else if ("range" in target && target.range.sheet === id) {
-        this.names.set(key, { name, scope, target: { formula: "=#REF!" } });
+    for (const [key, { scope, target }] of [...this.names]) {
+      if (scope === sheet || ("range" in target && target.range.sheet === id)) {
+        this.names.delete(key);
       }
     }
     for (const table of [...this.tables.values()]) {

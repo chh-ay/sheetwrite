@@ -3,9 +3,9 @@ import { pathToFileURL } from "node:url";
 
 import { decodePackedWindow } from "../../packages/core/src/store/window-reader.js";
 import type * as Engine from "../../packages/wasm/loader.js";
-import type { EngineInstance } from "../../packages/wasm/loader.js";
+import type { CellStore, EngineInstance } from "../../packages/wasm/loader.js";
 import { CaseRunner } from "./run-case.js";
-import { type CaseRun, PROTOCOL, type Step, type Surface } from "./types.js";
+import { type CaseRun, type CheckName, PROTOCOL, type Step, type Surface } from "./types.js";
 
 /**
  * One build of the engine in its own process: `bun worker.ts <packages/wasm>`.
@@ -18,6 +18,8 @@ export interface CaseRequest {
   /** The steps whose full observation the reply holds. */
   details: number[];
   window: boolean;
+  /** The checks of the build against itself to make. */
+  checks: CheckName[];
 }
 
 export type WorkerReply = { surface: Surface } | { run: CaseRun };
@@ -67,15 +69,22 @@ function note_calls(holder: Record<string, unknown>, prefix: string): void {
   }
 }
 
+/** Whether core's window reader knows the layout this build packs a window in. */
+function reads_window(store: CellStore): boolean {
+  const packed = store.getWindow(0, 0, 1, Uint32Array.of(0)).takePacked();
+  try {
+    decodePackedWindow(packed);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("packed window")) return false;
+    throw error;
+  }
+}
+
 function surface(): Surface {
   const store = new first.CellStore();
   store.addSheet(1, 1);
-  let window = true;
-  try {
-    decodePackedWindow(store.getWindow(0, 0, 1, Uint32Array.of(0)).takePacked());
-  } catch {
-    window = false;
-  }
+  const window = reads_window(store);
   store.free();
   return {
     protocol: PROTOCOL,
@@ -99,8 +108,7 @@ async function run(request: CaseRequest): Promise<CaseRun> {
     module,
     engine,
     request.steps,
-    new Set(request.details),
-    request.window,
+    { details: new Set(request.details), checks: new Set(request.checks), window: request.window },
   );
   const result = runner.runAll();
   if (result.failure && panic !== "") result.failure.message += ` (${panic.split("\n")[0]})`;

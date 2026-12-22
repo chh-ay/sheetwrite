@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type CaseRun, PROTOCOL, type Step, type Surface } from "./types.js";
+import { type CaseRun, PROTOCOL, type Surface } from "./types.js";
 import type { CaseRequest, WorkerReply } from "./worker.js";
 
 const WORKER = "scripts/engine-compare/worker.ts";
@@ -36,17 +36,10 @@ export class EngineProcess {
     private readonly timeout_ms: number,
   ) {}
 
-  /** Runs a case, with the full observations of the steps in `details`. */
-  async run(
-    steps: Step[],
-    details: number[],
-    window: boolean,
-    timeout_ms = this.timeout_ms,
-  ): Promise<CaseRun> {
+  async run(request: CaseRequest, timeout_ms = this.timeout_ms): Promise<CaseRun> {
     if (this.cases >= CASES_PER_PROCESS) this.stop();
     if (!this.child) await this.start();
     this.cases += 1;
-    const request: CaseRequest = { steps, details, window };
     const answer = this.answer(timeout_ms);
     this.child?.send(request);
     const reply = await answer;

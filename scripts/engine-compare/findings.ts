@@ -16,7 +16,7 @@ export type Runs = Record<Side, CaseRun>;
 
 /**
  * One thing a case shows: the builds differ, a build stops or hangs, or a
- * build contradicts itself. Two symptoms with the same `key` look the same.
+ * build contradicts itself.
  */
 export interface Symptom {
   kind: "difference" | "failure" | "inconsistency";
@@ -58,8 +58,9 @@ const LAST_DIGITS = 1e-11;
 /** Steps every case has, which say nothing about the cause. */
 const SETUP: ReadonlySet<StepOp> = new Set(["sheet", "write", "text"]);
 
-export function symptomKey({ kind, what, change, sides }: Symptom): string {
-  return [kind, what, change, kind === "difference" ? "" : sides.join("+")].join(" | ");
+/** What a symptom looks like, whichever build shows it. */
+export function symptomKey({ kind, what, change }: Symptom): string {
+  return [kind, what, change].join(" | ");
 }
 
 /** What kind of value a fact is, with an error's own name. */
@@ -204,7 +205,8 @@ export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
   for (const { caseId, steps, symptom } of findings) {
     const functions = case_functions(steps);
     const edits = [...new Set(steps.map(({ op }) => op))].filter((op) => !SETUP.has(op)).sort();
-    const key = [symptomKey(symptom), functions.join(","), edits.join(",")].join(" | ");
+    const sides = symptom.sides.join("+");
+    const key = [symptomKey(symptom), sides, functions.join(","), edits.join(",")].join(" | ");
     const group = groups.get(key);
     if (!group) {
       groups.set(key, {
@@ -240,6 +242,7 @@ function merge_supersets(groups: FindingGroup[]): FindingGroup[] {
       (other) =>
         size(other) > 0 &&
         symptomKey(other.symptom) === symptomKey(group.symptom) &&
+        String(other.symptom.sides) === String(group.symptom.sides) &&
         other.functions.every((name) => group.functions.includes(name)) &&
         other.edits.every((op) => group.edits.includes(op)),
     );

@@ -1,13 +1,15 @@
 import { installExternalLinks } from "../../packages/core/src/external-link.js";
-import { encodePivotPayload } from "../../packages/core/src/pivot.js";
+import { encodePivotPayload, pivotRewrites, planPivotEdit } from "../../packages/core/src/pivot.js";
 import { modelRecords } from "../../packages/core/src/store/model-records.js";
 import {
+  CELL_STATE_UNLOADED,
   KIND_BOOL,
   KIND_EMPTY,
   KIND_ERROR,
   KIND_NUMBER,
   KIND_STRING,
 } from "../../packages/core/src/store/wire-tags.js";
+import type { DocumentOp, Sheet } from "../../packages/core/src/types/document.js";
 import type * as Engine from "../../packages/wasm/loader.js";
 import type { CellStore, EngineInstance } from "../../packages/wasm/loader.js";
 import { Definitions, rangeOf, sheetId, sheetIndex } from "./definitions.js";
@@ -32,6 +34,10 @@ const PAGED_CHUNK_ROWS = 8;
 const PREVIEW_FIELDS = 5;
 const QUERY_LIMIT = 1_000;
 const FILTER_CUSTOM = 5;
+/** Past this many rows, an undo does not load a paged sheet's empty cells again. */
+const LOADED_ROWS_LIMIT = 1_000;
+/** A column as the pivot planner needs it, which only counts them. */
+const BLANK_COLUMN = { key: "", header: "", width: 0, type: "general" as const };
 /** The handle of a sheet that a rebuilt workbook leaves out; the engine gives out none so high. */
 const NO_HANDLE = 0xffff_ffff;
 
@@ -47,6 +53,8 @@ interface SheetState extends ReadableSheet {
 interface Image {
   cells: Map<number, SavedCell[]>;
   sizes: Map<number, [rows: number, cols: number]>;
+  /** The loaded row runs of each column of a paged sheet, as `loadedSpans` gives them. */
+  loaded: Map<number, Uint32Array[]>;
   order: number[];
   names: string[];
   definitions: Definitions;
@@ -152,6 +160,9 @@ export class CaseDriver {
 
   private commit(): void {
     const count = this.store.commitSources();
+    this.definitions.refreshFormulas(({ name, scope }) =>
+      this.store.namedFormulaSource(name, this.scope(scope)),
+    );
     const packed = count > 0 ? this.store.recalculatedRects() : new Uint32Array();
     this.report = new ChangeReport(count < 0, packed, this.index_of);
   }
@@ -284,15 +295,6 @@ export class CaseDriver {
     const { handle } = this.sheet(step.sheet);
     const rows = step.cells.length;
     const cols = step.cells[0]?.length ?? 0;
-    const admitted = this.store.admitSourceRange(
-      handle,
-      step.row,
-      step.col,
-      step.row + rows - 1,
-      step.col + cols - 1,
-    );
-    this.note(admitted);
-    if (!admitted) return undefined;
     const before = this.store.captureRange(handle, step.row, step.col, rows, cols);
     const style = step.style ?? 0;
     const cells = step.cells.flatMap((inputs, row) =>
@@ -392,7 +394,8 @@ export class CaseDriver {
     const { row, col, rows, cols } = step.rect;
     const admitted = this.store.admitSourceRange(handle, row, col, row + rows - 1, col + cols - 1);
     this.note(admitted);
-    if (!admitted) return undefined;
+    // Clearing part of a spill leaves the array as it is.
+    if (step.contents && !admitted) return undefined;
     const before = this.store.captureRange(handle, row, col, rows, cols);
     const cleared = this.store.clearRange(
       handle,
@@ -428,14 +431,29 @@ export class CaseDriver {
 
   private resize(step: Extract<Step, { op: "insert" | "delete" }>): (() => void) | undefined {
     const sheet = this.sheet(step.sheet);
-    const delta = step.op === "insert" ? step.count : -step.count;
+    const { axis, at, count } = step;
+    const size = axis === "rows" ? this.store.rowCount(sheet.handle) : this.store.colCount(sheet.handle);
+    if (at + (step.op === "delete" ? count : 0) > size) {
+      this.note("refused: the edit runs past the sheet");
+      return undefined;
+    }
+    const delta = step.op === "insert" ? count : -count;
+    const id = sheetId(step.sheet);
+    const pivots = this.pivot_edit(
+      axis === "rows"
+        ? { op: delta > 0 ? "addRows" : "removeRows", sheet: id, at, count }
+        : delta > 0
+          ? { op: "addColumns", sheet: id, at, columns: new Array(count).fill(BLANK_COLUMN) }
+          : { op: "removeColumns", sheet: id, at, count },
+    );
     const before = this.image();
     const changed = this.change_axis(sheet, step.axis, step.at, delta);
     this.note(changed);
     if (!changed) return undefined;
     const { sent, gone } = this.definitions.shift(step.axis, step.sheet, step.at, delta);
-    for (const id of gone) this.note(this.store.removeTable(id));
-    for (const id of sent) this.send_table(id);
+    for (const table of gone) this.note(this.store.removeTable(table));
+    for (const table of sent) this.send_table(table);
+    pivots();
     return () => {
       this.note(this.change_axis(sheet, step.axis, step.at, -delta));
       this.restore(before);
@@ -462,16 +480,24 @@ export class CaseDriver {
     );
     const lost = this.capture_triples(losses);
     const before = this.definitions;
+    const pivots = this.pivot_edit({
+      op: step.axis === "rows" ? "moveRows" : "moveColumns",
+      sheet: sheetId(step.sheet),
+      from: step.from,
+      count: step.count,
+      to: step.to,
+    });
     const status = move(step.from, step.to);
     this.note(status);
     if (status !== 0) return undefined;
     this.definitions = next;
     this.send_ranges();
+    pivots();
     return () => {
       this.note(move(step.to, step.from));
       this.write_captured(lost);
       this.definitions = before;
-      this.send_ranges();
+      this.send_definitions();
     };
   }
 
@@ -506,7 +532,7 @@ export class CaseDriver {
   private sort(step: Extract<Step, { op: "sort" }>): (() => void) | undefined {
     const { handle } = this.sheet(step.sheet);
     const { row, col, rows, cols } = step.rect;
-    if (this.definitions.refusesSort(step.rect)) {
+    if (this.definitions.refusesSort(rangeOf(step.sheet, step.rect))) {
       this.note("refused: the sort cuts a table");
       return undefined;
     }
@@ -575,9 +601,59 @@ export class CaseDriver {
     return readSaved(this.store, handle, this.index_of);
   }
 
+  /** The spans of loaded rows in each column of the paged sheets, for an undo to load again. */
+  private loaded_rows(): Map<number, Uint32Array[]> {
+    const loaded = new Map<number, Uint32Array[]>();
+    for (const { index, handle, storage } of this.liveSheets()) {
+      const rows = this.store.rowCount(handle);
+      if (storage !== "paged" || rows > LOADED_ROWS_LIMIT) continue;
+      loaded.set(
+        index,
+        Array.from({ length: this.store.colCount(handle) }, (_, col) =>
+          this.store.loadedSpans(handle, 0, rows, col),
+        ),
+      );
+    }
+    return loaded;
+  }
+
+  /**
+   * Plans what `operation` does to the pivots, as core does before it applies
+   * the operation; the result sends the changed pivots.
+   */
+  private pivot_edit(operation: DocumentOp): () => void {
+    const sheets = this.liveSheets().map(({ index, handle, name }) => {
+      const id = sheetId(index);
+      return {
+        id,
+        name,
+        rowCount: this.store.rowCount(handle),
+        columns: new Array(this.store.colCount(handle)).fill(BLANK_COLUMN),
+        tables: [...this.definitions.tables.values()].filter(({ range }) => range.sheet === id),
+        pivots: this.definitions.pivots.get(index) ?? [],
+      } as unknown as Sheet;
+    });
+    const plan = planPivotEdit(operation, sheets);
+    const rewrites = plan ? pivotRewrites(sheets, plan) : [];
+    return () => {
+      for (const { owner, before, after } of rewrites) {
+        const sheet = sheetIndex(owner);
+        const pivots = this.definitions.pivots.get(sheet) ?? [];
+        this.definitions.pivots.set(
+          sheet,
+          pivots.map((pivot) => (pivot.id === before.id ? after : pivot)),
+        );
+      }
+      for (const owner of new Set(rewrites.map((rewrite) => rewrite.owner))) {
+        this.note(this.send_pivots(sheetIndex(owner)));
+      }
+    };
+  }
+
   image(): Image {
     const live = this.liveSheets();
     return {
+      loaded: this.loaded_rows(),
       cells: new Map(live.map(({ index, handle }) => [index, this.saved(handle)])),
       sizes: new Map(
         live.map(({ index, handle }) => [
@@ -605,12 +681,27 @@ export class CaseDriver {
       for (const cell of cells) current.delete(position(cell));
       for (const { row, col } of current.values()) this.store.clearCell(handle, row, col, 0);
       this.write_saved(handle, changed);
+      this.load_again(handle, image.loaded.get(index) ?? []);
+    }
+  }
+
+  /** Clears each cell that was loaded and is not any more, which loads it as an empty cell. */
+  private load_again(handle: number, columns: readonly Uint32Array[]): void {
+    for (const [col, spans] of columns.entries()) {
+      for (let at = 0; at < spans.length; at += 2) {
+        for (let row = spans[at] ?? 0; row < (spans[at + 1] ?? 0); row++) {
+          if (this.store.cellState(handle, row, col) === CELL_STATE_UNLOADED) {
+            this.store.clearCell(handle, row, col, 0);
+          }
+        }
+      }
     }
   }
 
   private remove_sheet(index: number): (() => void) | undefined {
     const sheet = this.sheet(index);
     if (!sheet.live) return undefined;
+    const pivots = this.pivot_edit({ op: "removeSheet", sheet: sheetId(index) });
     const before = this.image();
     const removed = this.store.removeSheet(sheet.handle);
     this.note(removed);
@@ -619,6 +710,7 @@ export class CaseDriver {
     sheet.removed = before;
     this.order = this.order.filter((other) => other !== index);
     this.definitions.dropSheet(index);
+    pivots();
     return () => this.revive(sheet, before);
   }
 
@@ -716,8 +808,15 @@ export class CaseDriver {
       if (!accepted && previous) definitions.tables.set(step.id, previous);
       else if (!accepted) definitions.tables.delete(step.id);
     } else if (step.op === "removeTable") {
+      const table = definitions.tables.get(step.id);
+      const pivots = this.pivot_edit({
+        op: "removeTable",
+        sheet: table?.range.sheet ?? "",
+        tableId: step.id,
+      });
       accepted = this.store.removeTable(step.id);
       definitions.tables.delete(step.id);
+      pivots();
     } else if (step.op === "pivots") {
       definitions.pivots.set(step.sheet, step.pivots);
       accepted = this.send_pivots(step.sheet);
@@ -828,7 +927,12 @@ export class CaseDriver {
     this.store.free();
     this.store = next;
     this.store.setRecalculationTracking(true);
-    this.report = new ChangeReport(false, new Uint32Array(), this.index_of);
+    // The memory state leaves out the data model and the pivots; the host sends them again.
+    if (this.definitions.model) this.note(this.send_model());
+    for (const [sheet, pivots] of this.definitions.pivots) {
+      if (pivots.length > 0) this.note(this.send_pivots(sheet));
+    }
+    this.commit();
     // A range snapshot belongs to the store that made it.
     this.undo_stack = [];
     this.redo_stack = [];
@@ -934,16 +1038,22 @@ export class CaseDriver {
       observation.saved[`${index}!${cellName(cell.row, cell.col)}`] =
         inputFact(cell.input) + style;
     }
-    observation.saved[`${index}`] = `${store.rowCount(handle)} rows, ${store.colCount(handle)} columns`;
+    const loaded = store.isFullyLoaded(handle) ? "" : `, ${store.pagedStats(handle)[1]} cells loaded`;
+    observation.saved[`${index}`] =
+      `${store.rowCount(handle)} rows, ${store.colCount(handle)} columns${loaded}`;
     const filled = readRanges(store.spillRanges(handle), sheet, observation.spills);
     readRanges(store.blockedSpillRanges(handle), sheet, observation.blocked);
     if (this.definitions.pivots.has(index)) {
       filled.push(...this.observe_pivots(sheet, observation.pivots));
     }
     readValues(store, sheet, saved, filled, this.window, observation.values);
+    // A cell of a page that is not loaded shows an error nobody entered; `saved` counts those cells.
+    for (const [label, value] of Object.entries(observation.values)) {
+      if (value === "#GETTING_DATA" && !(label in observation.saved)) delete observation.values[label];
+    }
   }
 
-  private observe_pivots(sheet: SheetState, facts: Facts): Rect[] {
+  private observe_pivots(sheet: ReadableSheet, facts: Facts): Rect[] {
     const status = this.store.pivotStatus(sheet.handle);
     const extents = this.store.pivotExtents(sheet.handle);
     const outputs: Rect[] = [];

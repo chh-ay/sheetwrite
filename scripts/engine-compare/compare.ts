@@ -19,10 +19,19 @@ import {
 import { cellName } from "./observe.js";
 import type { Plan } from "./plan.js";
 import { shrinkCase } from "./shrink.js";
-import type { EngineCase, ExcelResult, Step, Surface } from "./types.js";
+import {
+  CHECKS,
+  type CheckName,
+  type EngineCase,
+  type ExcelResult,
+  type Step,
+  type Surface,
+} from "./types.js";
 
 export interface CompareSettings {
   directories: Record<Side, string>;
+  /** The fingerprint of each engine, for the report. */
+  engines: Record<Side, string>;
   jobs: number;
   timeoutMs: number;
   /** Findings of one symptom made small; the rest only count, unless the first are all approved. */
@@ -40,6 +49,7 @@ export interface ExcelTally {
 }
 
 export interface CompareResult {
+  engines: Record<Side, string>;
   cases: number;
   steps: number;
   surfaces: Record<Side, Surface>;
@@ -53,6 +63,18 @@ export interface CompareResult {
 
 const PROGRESS_MS = 15_000;
 const HANG_SHRINK_TIMEOUT_MS = 2_000;
+
+interface RunWishes {
+  /** The steps to get the full observations of. */
+  details?: number[];
+  /** The checks of a build against itself; left out, all of them. */
+  checks?: CheckName[];
+  /** Runs this build only, and gives its run for both. */
+  only?: Side;
+  timeoutMs?: number;
+}
+
+const ALL_CHECKS = Object.keys(CHECKS) as CheckName[];
 
 /** The two builds, each in a process of its own. */
 class BuildPair {
@@ -76,11 +98,17 @@ class BuildPair {
     return { before, after };
   }
 
-  async run(steps: Step[], details: number[], timeout_ms?: number): Promise<Runs> {
-    const [before, after] = await Promise.all(
-      SIDES.map((side) => this.builds[side].run(steps, details, this.window, timeout_ms)),
-    );
-    if (!before || !after) throw new Error("a build gave no run");
+  async run(steps: Step[], wishes: RunWishes = {}): Promise<Runs> {
+    const { details = [], checks = ALL_CHECKS, only, timeoutMs: timeout_ms } = wishes;
+    const request = { steps, details, checks, window: this.window };
+    if (only) {
+      const run = await this.builds[only].run(request, timeout_ms);
+      return { before: run, after: run };
+    }
+    const [before, after] = await Promise.all([
+      this.builds.before.run(request, timeout_ms),
+      this.builds.after.run(request, timeout_ms),
+    ]);
     return { before, after };
   }
 
@@ -115,6 +143,7 @@ class Comparison {
       const found = await this.each("cases", makers, (pair, maker) => this.scan(pair, maker.make()));
       const { groups, not_examined } = await this.examine(found.flat());
       return {
+        engines: this.settings.engines,
         cases: makers.length,
         steps: this.steps,
         surfaces,
@@ -157,7 +186,7 @@ class Comparison {
 
   private async scan(pair: BuildPair, made: EngineCase): Promise<Finding[]> {
     const { steps, excel } = made;
-    const runs = await pair.run(steps, excel ? [excel.step] : []);
+    const runs = await pair.run(steps, { details: excel ? [excel.step] : [] });
     if (excel) this.tally_excel(made, excel, runs);
     for (const side of SIDES) this.coverage.addCalled(runs[side].called);
     const ran = Math.min(...SIDES.map((side) => runs[side].hashes.length));
@@ -179,7 +208,7 @@ class Comparison {
     const differing = differingSteps(runs);
     // After the first difference the workbooks are no longer the same.
     const steps = made.setup === undefined ? differing.slice(0, 1) : differing;
-    const detailed = steps.length === 0 ? runs : await pair.run(made.steps, steps);
+    const detailed = steps.length === 0 ? runs : await pair.run(made.steps, { details: steps, checks: [] });
     return [...differences(detailed, steps), ...failures(runs), ...inconsistencies(runs)];
   }
 
@@ -271,24 +300,27 @@ class Comparison {
   }
 
   private async shrink(pair: BuildPair, finding: Finding): Promise<Finding> {
+    const { kind, what, sides } = finding.symptom;
     const wanted = symptomKey(finding.symptom);
-    const timeout_ms = finding.symptom.what === "hang" ? HANG_SHRINK_TIMEOUT_MS : undefined;
-    let latest = finding.symptom;
-    const shows = async (steps: Step[]): Promise<boolean> => {
-      const every = steps.map((_, step) => step);
-      const runs = await pair.run(steps, every, timeout_ms);
-      const symptom = [
+    const wishes: RunWishes = {
+      checks: kind === "inconsistency" ? [what as CheckName] : kind === "failure" ? ALL_CHECKS : [],
+      ...(kind === "difference" ? {} : { only: sides.at(-1) }),
+      ...(what === "hang" ? { timeoutMs: HANG_SHRINK_TIMEOUT_MS } : {}),
+    };
+    const shown = async (steps: Step[], more: RunWishes = {}): Promise<Symptom | undefined> => {
+      const details = kind === "difference" ? steps.map((_, step) => step) : [];
+      const runs = await pair.run(steps, { ...wishes, details, ...more });
+      return [
         ...differences(runs, differingSteps(runs)),
         ...failures(runs),
         ...inconsistencies(runs),
       ].find((candidate) => symptomKey(candidate) === wanted);
-      if (symptom) latest = symptom;
-      return symptom !== undefined;
     };
     for (const steps of [finding.steps, finding.history]) {
-      if (await shows(steps)) {
-        return { ...finding, steps: await shrinkCase(steps, shows), symptom: latest };
-      }
+      if (!(await shown(steps))) continue;
+      const small = await shrinkCase(steps, async (smaller) => Boolean(await shown(smaller)));
+      const symptom = (await shown(small, { only: undefined })) ?? finding.symptom;
+      return { ...finding, steps: small, symptom };
     }
     const change = `${finding.symptom.change}, not every time`;
     return { ...finding, symptom: { ...finding.symptom, change } };

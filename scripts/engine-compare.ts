@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 
 import { readApprovals } from "./engine-compare/approvals.js";
 import { compareBuilds } from "./engine-compare/compare.js";
+import { engineFingerprint } from "./engine-compare/fingerprint.js";
 import { planRun, RUN_SIZES } from "./engine-compare/plan.js";
 import { isClean, reportText } from "./engine-compare/report.js";
 
@@ -16,16 +17,18 @@ import { isClean, reportText } from "./engine-compare/report.js";
  *   bun scripts/engine-compare.ts <before> <after> [options]
  *
  * `before` and `after` are `packages/wasm` folders with a built `pkg`: of
- * another checkout, or of a release unpacked from npm. Give one folder twice
- * to check a build against itself.
+ * another checkout, or of a release unpacked from npm. Two folders with the
+ * same engine end the run, because comparing them proves nothing; `--same`
+ * says that is meant, to check one build against itself.
  *
+ *   --same               the two folders hold the same engine
  *   --run short|long     how many cases (default short)
  *   --seed <n>           the same seed gives the same cases (default 1)
  *   --only <pattern>     only the cases whose id matches, such as `^edit\\.`
  *   --jobs <n>           pairs of processes (default half the CPU threads)
  *   --timeout <seconds>  a case that takes longer hangs (default 20)
  *   --examine <n>        findings of one symptom to make small (default 4)
- *   --approved <file>    the approved differences
+ *   --approved <folder>  the approved differences, one in each file
  *   --out <folder>       where report.md and report.json go
  *
  * Exits 1 when the newer build shows a difference that is not approved, or a
@@ -34,6 +37,7 @@ import { isClean, reportText } from "./engine-compare/report.js";
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    same: { type: "boolean", default: false },
     run: { type: "string", default: "short" },
     seed: { type: "string", default: "1" },
     only: { type: "string" },
@@ -42,7 +46,7 @@ const { values: options, positionals } = parseArgs({
     examine: { type: "string", default: "4" },
     approved: {
       type: "string",
-      default: fileURLToPath(new URL("engine-compare/approved.json", import.meta.url)),
+      default: fileURLToPath(new URL("engine-compare/approved", import.meta.url)),
     },
     out: { type: "string", default: "test-results/engine-compare" },
   },
@@ -60,6 +64,20 @@ if (before === undefined || after === undefined || positionals.length > 2) {
 }
 if (options.run !== "short" && options.run !== "long") throw new Error("--run is short or long");
 
+const directories = { before: resolve(before), after: resolve(after) };
+const engines = {
+  before: await engineFingerprint(directories.before),
+  after: await engineFingerprint(directories.after),
+};
+console.log(`before: engine ${engines.before}, after: engine ${engines.after}`);
+if ((engines.before === engines.after) !== options.same) {
+  throw new Error(
+    options.same
+      ? "--same was given for two different engines"
+      : "both folders hold the same engine; give --same to check a build against itself",
+  );
+}
+
 const plan = await planRun(whole_number("seed", options.seed), RUN_SIZES[options.run]);
 if (options.only !== undefined) {
   const pattern = new RegExp(options.only);
@@ -68,7 +86,8 @@ if (options.only !== undefined) {
 for (const refused of plan.refused) console.log(`not opened: ${refused}`);
 
 const result = await compareBuilds(plan, {
-  directories: { before: resolve(before), after: resolve(after) },
+  directories,
+  engines,
   jobs:
     options.jobs === undefined
       ? Math.max(1, Math.floor(availableParallelism() / 2))

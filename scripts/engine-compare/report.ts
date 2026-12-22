@@ -107,6 +107,7 @@ export function reportText(result: CompareResult): string {
     "",
     `${isClean(result) ? "Clean" : "Not clean"}: ${result.cases} cases, ${result.steps} steps compared.`,
     "",
+    `- Engines: ${result.engines.before} before, ${result.engines.after} after`,
     `- Exports only in the older build: ${only(before.exports, after.exports)}; only in the newer: ${only(after.exports, before.exports)}`,
     `- Formula functions only in the older build: ${only(before.formulas, after.formulas)}; only in the newer: ${only(after.formulas, before.formulas)}`,
     `- Recorded Excel results: ${excel.checks}; the older build gives ${excel.agree.before} of them, the newer ${excel.agree.after}`,

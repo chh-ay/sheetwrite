@@ -108,8 +108,22 @@ class Shrinker {
     return (await this.shrink_cells(index)) || changed;
   }
 
+  /** Empties runs of cells, long runs first, then makes the formulas that stay shorter. */
   private async shrink_cells(index: number): Promise<boolean> {
     let changed = false;
+    const filled = this.write_at(index).cells.flatMap((inputs, row) =>
+      inputs.flatMap((input, col) => (input === null ? [] : [`${row},${col}`])),
+    );
+    for (let size = Math.ceil(filled.length / 2); size > 1; size = Math.floor(size / 2)) {
+      for (let at = 0; at < filled.length; at += size) {
+        const emptied = new Set(filled.slice(at, at + size));
+        const step = this.write_at(index);
+        const cells = step.cells.map((inputs, row) =>
+          inputs.map((input, col) => (emptied.has(`${row},${col}`) ? null : input)),
+        );
+        if (await this.replace(index, { ...step, cells })) changed = true;
+      }
+    }
     const { cells } = this.write_at(index);
     for (const [row, inputs] of cells.entries()) {
       for (let col = 0; col < inputs.length; col++) {

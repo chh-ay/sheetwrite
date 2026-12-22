@@ -35,6 +35,7 @@ const OUTSIDE_HISTORY: ReadonlySet<StepOp> = new Set([
 const SHOWN_PER_CHECK = 5;
 const SINGLE_READS = 40;
 const RANDOM_FUNCTION = /\bRAND(?:BETWEEN|ARRAY)?\(/i;
+const CLOCK_FUNCTION = /\b(?:NOW|TODAY)\(/i;
 const PREVIEW_OK = "0";
 const ITERATIONS = 100;
 const ITERATION_CHANGE = 0.001;
@@ -73,6 +74,15 @@ interface Edit {
   after: Observation;
 }
 
+/** What a run records beyond the hashes. */
+export interface CaseWishes {
+  /** The steps to give the full observation of. */
+  details: ReadonlySet<number>;
+  checks: ReadonlySet<CheckName>;
+  /** Whether the values may come from a window read. */
+  window: boolean;
+}
+
 /** Runs one case on one engine instance and records what it shows after each step. */
 export class CaseRunner {
   private readonly driver: CaseDriver;
@@ -81,18 +91,18 @@ export class CaseRunner {
   private readonly repeatable: boolean;
   private current = EMPTY;
   private step = 0;
-  private undone: Edit[] = [];
-  private done: Edit[] = [];
+  /** The states around each edit in the history; undefined once another step changed them. */
+  private undone: (Edit | undefined)[] = [];
+  private done: (Edit | undefined)[] = [];
 
   constructor(
     private readonly module: typeof Engine,
     private readonly engine: EngineInstance,
     private readonly steps: readonly Step[],
-    private readonly wanted: ReadonlySet<number>,
-    window: boolean,
+    private readonly wanted: CaseWishes,
   ) {
-    this.driver = new CaseDriver(module, engine, window);
-    this.repeatable = !RANDOM_FUNCTION.test(JSON.stringify(steps));
+    this.driver = new CaseDriver(module, engine, wanted.window);
+    this.repeatable = is_repeatable(steps);
   }
 
   runAll(): CaseRun {
@@ -112,41 +122,47 @@ export class CaseRunner {
 
   private apply(step: Step): void {
     const before = this.current;
-    const preview = this.repeatable ? this.preview_of(step) : undefined;
+    const preview = this.repeatable && this.checks("preview") ? this.preview_of(step) : undefined;
     const depth = this.driver.undoDepth;
     this.driver.apply(step);
     this.current = this.driver.observe();
     this.run.hashes.push(hashObservation(this.current));
-    if (this.wanted.has(this.step)) this.run.details[this.step] = this.current;
+    if (this.wanted.details.has(this.step)) this.run.details[this.step] = this.current;
     if (preview !== undefined) this.check_preview(step, preview);
-    if (IN_PLACE.has(step.op)) this.check_report(step, before);
+    if (this.checks("report") && IN_PLACE.has(step.op)) this.check_report(step, before);
     this.track_history(step, before, depth);
-    if (this.is_settled()) this.check_rebuilt("reload");
+    if (this.checks("reload") && this.is_settled()) this.check_rebuilt("reload");
+  }
+
+  private checks(check: CheckName): boolean {
+    return this.wanted.checks.has(check);
   }
 
   private track_history(step: Step, before: Observation, depth: number): void {
     if (step.op === "undo") {
+      if (this.done.length === 0) return;
       const edit = this.done.pop();
-      if (!edit) return;
       this.undone.push(edit);
-      this.compare("undo", edit.before, RESTORED);
+      if (edit && this.is_loaded()) this.compare("undo", edit.before, RESTORED);
     } else if (step.op === "redo") {
+      if (this.undone.length === 0) return;
       const edit = this.undone.pop();
-      if (!edit) return;
       this.done.push(edit);
-      this.compare("redo", edit.after, RESTORED);
+      if (edit && this.is_loaded()) this.compare("redo", edit.after, RESTORED);
     } else if (this.driver.undoDepth > depth) {
       this.done.push({ before, after: this.current });
       this.undone = [];
     } else if (OUTSIDE_HISTORY.has(step.op)) {
-      // The states recorded so far no longer say what an undo must show.
-      this.done = [];
-      this.undone = [];
+      // The states recorded so far no longer say what an undo must show. A new
+      // store has no history.
+      const count = step.op === "transfer" ? 0 : undefined;
+      this.done = new Array(count ?? this.done.length).fill(undefined);
+      this.undone = new Array(count ?? this.undone.length).fill(undefined);
     }
   }
 
   private compare(check: CheckName, expected: Observation, aspects: readonly Aspect[]): void {
-    if (!this.repeatable) return;
+    if (!this.repeatable || !this.checks(check)) return;
     for (const aspect of aspects) this.compare_facts(check, expected[aspect], this.current[aspect]);
   }
 
@@ -197,6 +213,8 @@ export class CaseRunner {
     const label = `${step.sheet}!${cellName(step.row, step.col)}`;
     // A blocked spill or a loop depends on the cells around the formula, which a preview leaves out.
     if (this.current.blocked[label] || Object.keys(this.current.circular).length > 0) return;
+    // The engine refuses a formula outside the sheet, or on one that is gone.
+    if (!(label in this.current.saved)) return;
     const [status, kind, number] = preview.split(" ");
     if (status !== PREVIEW_OK || kind !== "1") return;
     this.compare_facts(
@@ -207,17 +225,17 @@ export class CaseRunner {
   }
 
   private check_end_state(): void {
-    this.check_reads();
-    this.check_xlsx_spelling();
+    if (this.checks("reads")) this.check_reads();
+    if (this.checks("xlsx")) this.check_xlsx_spelling();
     const settled = this.is_settled();
-    if (settled) this.check_rebuilt("storage");
+    if (settled && this.checks("storage")) this.check_rebuilt("storage");
     const shown = this.current;
-    if (this.repeatable) {
+    if (this.repeatable && this.checks("transfer")) {
       this.driver.apply({ op: "transfer" });
       this.current = this.driver.observe();
       this.compare("transfer", shown, [...RESTORED, "circular"]);
     }
-    if (settled) {
+    if (settled && this.checks("recalculate")) {
       // Turning iteration on and off calculates every formula of the workbook.
       for (const enabled of [true, false]) {
         this.driver.apply({
@@ -241,10 +259,15 @@ export class CaseRunner {
     return (
       this.repeatable &&
       this.driver.rebuildable &&
-      this.driver.liveSheets().every(({ handle }) => this.driver.store.isFullyLoaded(handle)) &&
+      this.is_loaded() &&
       Object.keys(this.current.circular).length === 0 &&
       Object.keys(this.current.blocked).length === 0
     );
+  }
+
+  private is_loaded(): boolean {
+    const { store } = this.driver;
+    return this.driver.liveSheets().every(({ handle }) => store.isFullyLoaded(handle));
   }
 
   private check_rebuilt(check: "reload" | "storage"): void {
@@ -290,6 +313,18 @@ export class CaseRunner {
       this.compare_facts("xlsx", { [label]: formula }, { [label]: read });
     }
   }
+}
+
+/**
+ * Whether the workbook alone decides its values, so that two calculations of
+ * it agree: no random numbers, no clock that moves, and no iteration, which
+ * goes on from the values of the last calculation.
+ */
+function is_repeatable(steps: readonly Step[]): boolean {
+  const text = JSON.stringify(steps);
+  const clock_moves = steps.some(({ op }) => op === "tick") && CLOCK_FUNCTION.test(text);
+  const iterates = steps.some((step) => step.op === "iterate" && step.enabled);
+  return !RANDOM_FUNCTION.test(text) && !clock_moves && !iterates;
 }
 
 function writes_cell(step: Step, sheet: number, row: number, col: number): boolean {
