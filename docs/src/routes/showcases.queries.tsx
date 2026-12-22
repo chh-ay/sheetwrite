@@ -1,10 +1,8 @@
 import { pageMeta } from "@docs/lib/seo.js";
 import {
   FEED_BATCH_ROWS,
-  FEED_START_ROWS,
   LARGE_ORDER_AMOUNT,
   REGION_TOTALS_NAME,
-  SAVED_QUERY_COUNT,
 } from "@docs/showcases/scenarios/queries.js";
 import QueriesSnippet from "@docs/showcases/snippets/queries.mdx";
 import QueriesSnippetSource from "@docs/showcases/snippets/queries.mdx?source";
@@ -80,12 +78,6 @@ function QueriesShowcase() {
           Snippet: QueriesSnippet,
           source: QueriesSnippetSource,
         }}
-        eyebrow="Queries"
-        facts={[
-          { label: "Orders in the feed", value: FEED_START_ROWS.toLocaleString("en") },
-          { label: "Saved queries", value: String(SAVED_QUERY_COUNT) },
-          { label: "Package", value: "@sheetwrite/queries", code: true },
-        ]}
         guide={{
           href: "/docs/features/data/data-operations/#saved-queries-and-refresh",
           label: "Read the queries guide",
@@ -118,7 +110,6 @@ function QueriesShowcase() {
             New orders show up only after a refresh.
           </>
         }
-        title="Queries that refresh your tables"
       ></ShowcasePage>
     </NoHydration>
   );

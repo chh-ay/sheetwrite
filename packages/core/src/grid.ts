@@ -45,8 +45,12 @@ import {
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
+import {
+  CIRCULAR_REFERENCE_TITLE,
+  CIRCULAR_REFERENCE_WARNING,
+  CircularReferences,
+} from "./circular-references.js";
 import { ClipboardController } from "./clipboard-controller.js";
-import { fadeOutCover } from "./cover.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -131,6 +135,7 @@ import {
   showChartElements,
   showFormatChart,
 } from "./panels/panel-loader.js";
+import { patchColumnReach } from "./patch-columns.js";
 import type { PictureInput } from "./picture-input.js";
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
@@ -498,15 +503,20 @@ function scale_font_px(font: string, zoom: number): string {
   );
 }
 
-/** `theme` with its row, header and font sizes scaled by `zoom`. */
+/**
+ * `theme` with its row, header and font sizes scaled by `zoom`. The column
+ * header and the row gutter stay whole pixels: they stay put while the cells
+ * scroll past their edge, and a scroll shifts the cells' pixels, so an edge
+ * inside a pixel would leave that pixel half header, half shifted cell.
+ */
 function zoomed_theme(theme: Theme, zoom: number): Theme {
   return zoom === 1
     ? theme
     : {
         ...theme,
         rowHeight: theme.rowHeight * zoom,
-        headerHeight: theme.headerHeight * zoom,
-        rowHeaderWidth: theme.rowHeaderWidth * zoom,
+        headerHeight: Math.round(theme.headerHeight * zoom),
+        rowHeaderWidth: Math.round(theme.rowHeaderWidth * zoom),
         font: scale_font_px(theme.font, zoom),
       };
 }
@@ -901,7 +911,10 @@ export class GridImpl implements Grid {
     "key-bindings-change": new Set(),
     "custom-lists-change": new Set(),
     "row-selection-change": new Set(),
+    "circular-reference": new Set(),
   };
+  /** The loops the store reports and the cell the status bar names. */
+  private readonly circular: CircularReferences;
   /** `GridOptions.rowSelection`, which widens the gutter, and its column once made. */
   private readonly row_selection_option: GridOptions["rowSelection"];
   private row_selection: RowSelection | null = null;
@@ -1951,6 +1964,7 @@ export class GridImpl implements Grid {
     if (config?.tabs !== false) this.build_tab_bar();
 
     this.dispose_store = this.store.on("change", (event) => this.on_store_change(event));
+    this.circular = new CircularReferences(this.store.circularReferences());
 
     this.apply_layout();
     this.scroller.addEventListener("scroll", this.on_scroll, {
@@ -2137,8 +2151,18 @@ export class GridImpl implements Grid {
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
+    this.follow_circular_references(event);
     for (const fn of this.listeners.change) fn(event);
     this.queue_command_state_change();
+  }
+
+  /** Reports a loop `event` closed, and warns of the first one, as Excel does. */
+  private follow_circular_references(event: ChangeEvent): void {
+    const closed = this.circular.follow(this.store.circularReferences(), event);
+    if (closed === null) return;
+    const { cell, loops } = closed;
+    for (const fn of this.listeners["circular-reference"]) fn({ cell, loops });
+    if (closed.warn) this.alert(CIRCULAR_REFERENCE_TITLE, CIRCULAR_REFERENCE_WARNING);
   }
 
   /**
@@ -2415,7 +2439,8 @@ export class GridImpl implements Grid {
 
   /**
    * The first frame is on screen: release the adapters waiting for it, and
-   * fade the skeleton off the host.
+   * take the skeleton off the host at once, so the sheet looks ready as soon
+   * as its values show.
    */
   private first_frame_painted(): void {
     this.is_first_frame_drawn = true;
@@ -2424,8 +2449,7 @@ export class GridImpl implements Grid {
     if (!waiters) return;
 
     first_frame_waiters.delete(this);
-    const skeleton = this.skeleton;
-    if (skeleton) fadeOutCover(skeleton, () => this.remove_skeleton());
+    this.remove_skeleton();
     for (const waiter of waiters) waiter();
   }
 
@@ -2502,6 +2526,24 @@ export class GridImpl implements Grid {
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
+    const sheet_count = this.store.getWorkbook().sheets.length;
+    if (
+      sheetTabsModule.loaded &&
+      !this.is_first_frame_drawn &&
+      !tabsShowAtOnce(sheet_count, this.config?.tabs)
+    ) {
+      // A single sheet's tabs may follow its cells (`tabsShowAtOnce`), and
+      // building them took 8 of the 38 ms `createGrid` spent on a 2,000-row
+      // sheet, so they fill the bar right after the first frame. The empty
+      // bar keeps their height, so nothing moves, and a pointer or focus that
+      // reaches the grid sooner fills it at once, so nobody reaches it empty.
+      this.sync_tab_bar_theme();
+      schedulePreload(this.host, this.lifetime.signal, () => this.mount_lazy_ui(), {
+        idle: false,
+      });
+      return;
+    }
+
     const tabs = sheetTabsModule.loaded;
     if (tabs) this.mount_tabs(tabs.SheetTabs);
     this.sync_tab_bar_theme();
@@ -2882,9 +2924,11 @@ export class GridImpl implements Grid {
   /** The zoomed theme, its gutter fitting the digit count and the row selection column. */
   private with_adaptive_gutter(row_count: number): Theme {
     const theme = zoomed_theme(this.content_theme, this.zoom);
-    const row_header_width =
+    // Whole pixels, as `zoomed_theme` keeps the gutter.
+    const row_header_width = Math.round(
       adaptiveRowHeaderWidth(theme, row_count) +
-      rowCheckWidth(this.row_selection_option, this.zoom);
+        rowCheckWidth(this.row_selection_option, this.zoom),
+    );
     return row_header_width === theme.rowHeaderWidth
       ? theme
       : { ...theme, rowHeaderWidth: row_header_width };
@@ -4303,6 +4347,10 @@ export class GridImpl implements Grid {
 
   getCellMode(): CellMode {
     return this.interactions.cellMode;
+  }
+
+  getCircularReference(): CellAddress | null {
+    return this.circular.cell;
   }
 
   notify(options: NoticeOptions): Notice {
@@ -5803,38 +5851,21 @@ export class GridImpl implements Grid {
     };
 
     for (const patch of patches) {
-      let sheet: SheetId | null = null;
-      let col = -1;
       if (patch.op === "addColumns" || patch.op === "removeColumns") {
         const width = width_of(patch.sheet);
         if (width !== null) {
           const delta = patch.op === "addColumns" ? patch.columns.length : -patch.count;
           width_by_sheet.set(patch.sheet, width + delta);
         }
-      } else if (patch.op === "set") {
-        sheet = patch.addr.sheet;
-        col = patch.addr.col;
-      } else if (
-        patch.op === "setRange" ||
-        patch.op === "setBlock" ||
-        patch.op === "restoreBlock" ||
-        patch.op === "setRangeStyle" ||
-        patch.op === "clearRange"
-      ) {
-        sheet = patch.range.sheet;
-        col = Math.max(patch.range.start.col, patch.range.end.col);
-      } else if (patch.op === "setColumn") {
-        sheet = patch.sheet;
-        col = patch.col;
-      } else if (patch.op === "addMerge" || patch.op === "removeMerge") {
-        sheet = patch.sheet;
-        col = Math.max(patch.merge.c0, patch.merge.c1);
+        continue;
       }
-      if (sheet === null) continue;
+      const reach = patchColumnReach(patch);
+      if (reach === null) continue;
 
-      const width = width_of(sheet);
+      const width = width_of(reach.sheet);
       if (width === null) continue;
-      missing_by_sheet.set(sheet, Math.max(missing_by_sheet.get(sheet) ?? 0, col + 1 - width));
+      const missing = Math.max(missing_by_sheet.get(reach.sheet) ?? 0, reach.col + 1 - width);
+      missing_by_sheet.set(reach.sheet, missing);
     }
 
     const additions: DocumentOp[] = [];

@@ -156,7 +156,6 @@ impl PagedStorage {
         Ok(paged)
     }
 
-    /// Reads the page records and their free list.
     #[cfg(any(target_arch = "wasm32", test))]
     fn read_page_records(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         for _ in 0..input.count()? {

@@ -103,6 +103,28 @@ describe("SheetTabs", () => {
     expect(menu?.getAttribute("aria-label")).toBe("Summary sheet options");
   });
 
+  it("highlights no row on a mouse open and the first on a keyboard open, as Excel does", () => {
+    remount({ onActivate: (id) => tabs.update(SHEETS, id), onRename: (id) => applied(id) });
+
+    const tab = tab_buttons(host)[0]!;
+    tab.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
+    );
+    let menu = host.querySelector<HTMLElement>('[role="menu"]')!;
+    expectSame(document.activeElement, menu);
+    key(menu, "ArrowDown");
+    const first = menu.querySelector<HTMLElement>('[role="menuitem"]')!;
+    expectSame(document.activeElement, first);
+    key(first, "Escape");
+
+    // Shift+F10 and the menu key raise a contextmenu with no pressed button.
+    tab_buttons(host)[0]!.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 0 }),
+    );
+    menu = host.querySelector<HTMLElement>('[role="menu"]')!;
+    expectSame(document.activeElement, menu.querySelector('[role="menuitem"]'));
+  });
+
   it("gives the new sheet the keys after +, not the tab that last had focus", () => {
     const focused: string[] = [];
     let sheets = SHEETS;

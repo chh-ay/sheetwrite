@@ -6,7 +6,6 @@
 /// A line with no earlier position: it was inserted after the earlier version.
 pub(crate) const NONE: u32 = u32::MAX;
 
-/// One structural change on an axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AxisOp {
     Insert {

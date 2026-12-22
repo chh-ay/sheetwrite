@@ -32,7 +32,9 @@
   color: var(--sw-fg-muted);
 }
 
-.sw-landing-footer::before {
+/* An accent line along the border, in the dark theme only: on a light page it
+   reads as a glow. */
+:root[data-theme="dark"] .sw-landing-footer::before {
   position: absolute;
   top: calc(-1 * var(--sw-hairline));
   left: 50%;
@@ -46,7 +48,7 @@
 .sw-landing-footer__inner {
   display: grid;
   grid-template-columns: minmax(var(--sw-card-min), 1fr) minmax(0, 2fr);
-  gap: var(--sw-space-10) clamp(var(--sw-space-8), 6vw, var(--sw-space-20));
+  gap: var(--sw-space-group) clamp(var(--sw-space-8), 6vw, var(--sw-space-16));
   width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
   margin-inline: auto;
   padding-block: var(--sw-space-12) var(--sw-space-12);

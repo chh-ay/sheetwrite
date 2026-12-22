@@ -3,6 +3,7 @@ import type {
   ConformanceCorpus,
   ConformanceManifest,
   ConformanceObservation,
+  ExcelAgreementCounts,
   KnownDivergence,
   OfflineConformanceResult,
   ReviewedObservation,
@@ -90,6 +91,8 @@ export interface CompatibilityResults {
     readonly excelRecordedChecks: number;
     /** Of those, the checks whose Excel result differs from the expected value. */
     readonly excelDifferences: number;
+    /** Sheetwrite's results against Excel's recorded ones, bit for bit. */
+    readonly excelAgreement: ExcelAgreementCounts;
     /**
      * Checks that apply but have no Excel result to record: the edit-sequence
      * and workbook checks run Sheetwrite's own operations and count its own
@@ -376,6 +379,7 @@ export function buildCompatibilityResults({
       excelDifferences: excel_recorded.filter((observations) =>
         observations.some((observation) => observation.differences.length > 0),
       ).length,
+      excelAgreement: offline.excelAgreement,
       excelUnrecordable: {
         sheetwriteFeatureChecks: corpus.cases.filter(
           (entry) => entry.unsupported !== true && entry.kind !== "formula",

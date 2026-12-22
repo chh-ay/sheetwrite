@@ -32,7 +32,6 @@ use super::EvalPass;
 
 /// The cells of the arguments, in argument order.
 enum Cells {
-    /// The numbers each argument contributes.
     Numbers(Vec<f64>),
     /// Every cell, for a statistic that pairs cells by position.
     Paired(Vec<PairedCell>),
@@ -137,7 +136,6 @@ pub(super) struct StatisticArgs {
     args: Vec<Arg>,
     /// Cells across all arguments, against the accumulator's cell limit.
     total_cells: usize,
-    /// The current argument while it is read.
     current: Option<Arg>,
     /// The sorted numbers of the argument a shared range stood for; its
     /// numbers are not in `cells`.
@@ -255,7 +253,6 @@ impl StatisticArgs {
             .is_some_and(|argument| argument.missing)
     }
 
-    /// The first value of argument `index`.
     pub(super) fn arg_value(&self, index: usize) -> Option<&Value> {
         self.args.get(index).map(|argument| &argument.first)
     }
@@ -324,7 +321,6 @@ impl StatisticArgs {
         self.ordered.as_deref().map(|sorted| &*sorted.numbers)
     }
 
-    /// The cells of argument `index` of a paired statistic.
     pub(super) fn paired(&self, index: usize) -> &[PairedCell] {
         let Cells::Paired(cells) = &self.cells else {
             return &[];

@@ -13,7 +13,6 @@ use crate::convert::u32_from_usize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodeId(pub(crate) u32);
 
-/// An operator that takes one operand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UnaryOperator {
     Negate,
@@ -36,7 +35,6 @@ pub(crate) struct Definition {
     pub(crate) value: NodeId,
 }
 
-/// One node of a parsed DAX formula.
 #[derive(Debug)]
 pub(crate) enum Node {
     Number(f64),

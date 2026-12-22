@@ -30,6 +30,7 @@ import {
   sanitizeChartDefinition,
   sheetChartsFit,
 } from "../chart-definition.js";
+import { circularLoopsFromPacked } from "../circular-references.js";
 import { capturedClearCells } from "../clear-capture.js";
 import {
   preloadConditionalModules,
@@ -260,6 +261,7 @@ import {
 } from "../workbook-table.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
+import { ListDrafts } from "./list-drafts.js";
 import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
 import {
   cellBlockMove,
@@ -286,7 +288,6 @@ import {
 } from "./permute-rows.js";
 import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
 import {
-  cellRange,
   deleteRemap,
   insertRemap,
   integerAt,
@@ -297,6 +298,7 @@ import {
   normalizedRange,
   normalizeMerge,
   positiveCount,
+  rangeBounds,
   rangeInSheet,
   rangesIntersect,
   rebaseRangeAxis,
@@ -316,6 +318,7 @@ import {
   validValidationRules,
   visibleSheetNeighbor,
 } from "./ranges.js";
+import { type SetRun, setRunAt } from "./set-runs.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
@@ -765,6 +768,8 @@ export class StoreDataEngine {
   private wasm: CellStore;
   private readonly workbook: Workbook;
   private readonly storage_options: SheetwriteStoreOptions;
+  /** The lists of rules and protected ranges this transaction changed; see `ListDrafts`. */
+  private list_drafts = new ListDrafts();
   /** Sheets and engine handles, shared with the store parts and the public store. */
   readonly sheets: SheetRegistry;
   private readonly styles = new StyleDictionary();
@@ -811,6 +816,10 @@ export class StoreDataEngine {
   private chart_recalculation_tracked = false;
   /** Rectangles the last engine commit reported; -1 asks for a conservative refresh. */
   private recalculated_rect_count = -1;
+  /** The engine and revision `circular_loops` was read at. */
+  private circular_engine: unknown = null;
+  private circular_revision = 0;
+  private circular_loops: readonly (readonly CellAddress[])[] = [];
   /** Epoch of the commit whose report {@link chart_recalculation} holds. */
   private chart_recalculation_epoch: number | undefined;
   /** That commit's rectangles; null when it must refresh conservatively. */
@@ -1152,19 +1161,18 @@ export class StoreDataEngine {
   }
 
   private sync_spill_blockers(sheet: Sheet): void {
-    const bounds: number[] = [];
-    for (const merge of sheet.merges ?? []) {
-      bounds.push(merge.r0, merge.c0, merge.r1, merge.c1);
-    }
-    for (const protected_range of sheet.protectedRanges ?? []) {
-      const range = normalizedRange(protected_range.range);
-      bounds.push(range.start.row, range.start.col, range.end.row, range.end.col);
-    }
-    for (const validation_rule of sheet.validationRules ?? []) {
-      const range = normalizedRange(validation_rule.range);
-      bounds.push(range.start.row, range.start.col, range.end.row, range.end.col);
-    }
-    if (!this.wasm.setSpillBlockers(this.sheets.handleOf(sheet.id), Uint32Array.from(bounds))) {
+    const merges = sheet.merges ?? [];
+    const protected_bounds = rangeBounds(sheet.protectedRanges ?? []);
+    const rule_bounds = rangeBounds(sheet.validationRules ?? []);
+    const bounds = new Uint32Array(
+      merges.length * 4 + protected_bounds.length + rule_bounds.length,
+    );
+    merges.forEach((merge, index) =>
+      bounds.set([merge.r0, merge.c0, merge.r1, merge.c1], index * 4),
+    );
+    bounds.set(protected_bounds, merges.length * 4);
+    bounds.set(rule_bounds, merges.length * 4 + protected_bounds.length);
+    if (!this.wasm.setSpillBlockers(this.sheets.handleOf(sheet.id), bounds)) {
       throw store_failure(
         "resource-limit",
         errorMessage(
@@ -2659,6 +2667,23 @@ export class StoreDataEngine {
     return cells;
   }
 
+  /**
+   * Each circular reference's cells, in row-major order, while iteration is
+   * off. Read again from the engine only after a formula started or stopped
+   * showing one.
+   */
+  circularReferences(): readonly (readonly CellAddress[])[] {
+    const revision = this.wasm.circularRevision();
+    if (revision === this.circular_revision && this.circular_engine === this.wasm) {
+      return this.circular_loops;
+    }
+    this.circular_revision = revision;
+    this.circular_engine = this.wasm;
+    const loops = circularLoopsFromPacked(this.wasm.circularReferences(), this.sheets.idsByHandle);
+    this.circular_loops = loops;
+    return loops;
+  }
+
   /** Plain-reference target at `addr`, or null when the cell is not a ref. */
   getRefTarget(addr: CellAddress): CellAddress | null {
     return referenceTargetFromPacked(
@@ -3667,7 +3692,14 @@ export class StoreDataEngine {
 
   private write_sparse_block(
     bounds: Range,
-    cells: readonly { offset: number; value: CellValue; style?: CellStyle; styleId?: number }[],
+    cells: readonly {
+      offset: number;
+      value: CellValue;
+      style?: CellStyle;
+      styleId?: number;
+      /** A loaded formula's saved value, which the engine shows until it calculates the formula. */
+      saved?: SnapshotCell["saved"];
+    }[],
   ): boolean {
     const offsets = new Uint32Array(cells.length);
     const kinds = new Uint8Array(cells.length);
@@ -3687,6 +3719,12 @@ export class StoreDataEngine {
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);
         formula_sources.push(cell.value.src);
+        const saved = cell.saved;
+        if (saved?.kind === "error") write_error_wire(kinds, numbers, index, saved.error);
+        else if (saved !== undefined) {
+          write_scalar_wire(kinds, numbers, index, saved.value);
+          if (typeof saved.value === "string") literal_texts.push(saved.value);
+        }
       } else if (cell.value.kind === "ref") {
         const target_handle = this.sheets.handles.get(cell.value.target.sheet);
         if (target_handle === undefined || !this.is_cell_in_bounds(cell.value.target)) return false;
@@ -3725,6 +3763,35 @@ export class StoreDataEngine {
         Uint32Array.from(reference_targets),
       ) === 0
     );
+  }
+
+  /** Writes `run` with one engine call; see `setRunAt`. */
+  private write_set_run(run: SetRun, changes: ChangeEvent["changes"] | null): boolean {
+    const handle = this.sheets.handleOf(run.bounds.sheet);
+    const befores = changes ? run.patches.map((patch) => this.getCell(patch.addr)) : null;
+    // A write without a style keeps the cell's own, as entering a value or
+    // formula does in Excel, by its id; `{}` removes it.
+    const cells = run.patches.map((patch, index) => ({
+      offset: run.offsets[index]!,
+      value: patch.value,
+      styleId: patch.style
+        ? this.styles.intern(patch.style)
+        : this.wasm.cellStyleId(handle, patch.addr.row, patch.addr.col),
+    }));
+    if (!this.write_sparse_block(run.bounds, cells)) return false;
+
+    run.patches.forEach((patch, index) => {
+      const before = befores?.[index];
+      if (!changes || !before) return;
+      changes.push({
+        addr: patch.addr,
+        oldValue: literal_of(before.resolved),
+        newValue: patch.value,
+        oldStyle: before.style,
+        newStyle: patch.style ?? before.style,
+      });
+    });
+    return true;
   }
 
   /**
@@ -3789,6 +3856,7 @@ export class StoreDataEngine {
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
     this.validation_reads_cache?.invalidate();
+    this.list_drafts = new ListDrafts();
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
     let refused: StoreDataEngineEffects["refused"];
@@ -3801,9 +3869,31 @@ export class StoreDataEngine {
     if (remoteLoad) this.wasm.beginRemoteLoad();
     try {
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
+      // Consecutive `set` operations make one engine write. A run the engine
+      // refuses, which writes nothing, falls back to a write per operation.
+      // A paged sheet can refuse a block midway, once its dirty cells run out.
+      const writes_runs = this.storage_options.storage !== "paged";
+      let single_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
+        const run =
+          patch.op === "set" &&
+          writes_runs &&
+          operation_index >= single_until &&
+          this.sheet_takes(patch)
+            ? setRunAt(patches, operation_index, (addr) => this.is_cell_in_bounds(addr))
+            : null;
+        if (run && run.patches.length > 1) {
+          if (this.write_set_run(run, changes)) {
+            applied_patches.push(...run.patches);
+            touched_sheets.add(run.bounds.sheet);
+            operation_index += run.patches.length - 1;
+            continue;
+          }
+          single_until = operation_index + run.patches.length;
+        }
+
         // Planned before the edit, from the same rule the undo inverse uses.
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
@@ -3889,28 +3979,8 @@ export class StoreDataEngine {
 
     switch (patch.op) {
       case "set": {
-        if (!this.is_cell_in_bounds(patch.addr)) return false;
-        const before = changes ? this.getCell(patch.addr) : null;
-        // A write without a style keeps the cell's own, as entering a value or
-        // formula does in Excel, by its id; `{}` removes it.
-        const { sheet, row, col } = patch.addr;
-        const style_id = patch.style
-          ? this.styles.intern(patch.style)
-          : this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col);
-        const cell = { offset: 0, value: patch.value, styleId: style_id };
-        if (!this.write_sparse_block(cellRange(patch.addr), [cell])) return false;
-
-        if (changes && before) {
-          changes.push({
-            addr: patch.addr,
-            oldValue: literal_of(before.resolved),
-            newValue: patch.value,
-            oldStyle: before.style,
-            newStyle: patch.style ?? before.style,
-          });
-        }
-
-        return true;
+        const run = setRunAt([patch], 0, (addr) => this.is_cell_in_bounds(addr));
+        return run !== null && this.write_set_run(run, changes);
       }
 
       case "setRange": {
@@ -4430,7 +4500,11 @@ export class StoreDataEngine {
         };
 
         if (!validValidationRules(sheet, [rule]) || rule.range.sheet !== patch.sheet) return false;
-        const rules = upsertById(sheet.validationRules ?? [], rule, MAX_VALIDATION_RULES);
+        const rules = this.list_drafts.upsert(
+          sheet.validationRules ?? [],
+          rule,
+          MAX_VALIDATION_RULES,
+        );
         if (!rules) return false;
         sheet.validationRules = rules;
 
@@ -4461,7 +4535,10 @@ export class StoreDataEngine {
           return false;
         }
 
-        sheet.protectedRanges = upsertById(sheet.protectedRanges ?? [], protected_range);
+        sheet.protectedRanges = this.list_drafts.upsert(
+          sheet.protectedRanges ?? [],
+          protected_range,
+        );
 
         this.spill_blockers_dirty.add(patch.sheet);
         return true;
@@ -6208,6 +6285,7 @@ export class StoreDataEngine {
             offset: cell.rowOffset * block.colCount + cell.colOffset,
             value: cell.value,
             style: cell.style,
+            saved: cell.saved,
           }));
 
           if (!this.write_sparse_block(bounds, cells)) {

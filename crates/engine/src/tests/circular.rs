@@ -1,0 +1,179 @@
+//! Circular references while iteration is off, step by step as recorded in
+//! Excel 16.0.20625: a formula on a loop, and every formula that reads one,
+//! shows 0. Where Excel keeps a value it calculated before the loop closed,
+//! these steps show 0, the documented difference.
+
+use super::*;
+
+/// A1-style cell name as (row, column).
+fn cell(name: &str) -> (usize, usize) {
+    let column = usize::from(name.as_bytes()[0] - b'A');
+    let row: usize = name[1..].parse().unwrap_or(1);
+    (row - 1, column)
+}
+
+fn shown(store: &CellStore, sheet: u32, names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|name| {
+            let (row, column) = cell(name);
+            let value = store.get_cell(sheet, row, column);
+            value.string().map_or_else(
+                || format!("{name}={}", value.num()),
+                |text| format!("{name}={text}"),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A cell, the number or formula entered in it, and the cells shown after.
+type Step<'a> = (&'a str, &'a str, &'a str);
+
+/// Enters each step's number or formula and commits it, as the grid does,
+/// then compares the cells read with the expected text of that step.
+fn check_steps(sheet_cells: &[&str], steps: &[Step<'_>]) {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(10, 10);
+    for &(target, source, expected) in steps {
+        let (row, column) = cell(target);
+        match source.parse::<f64>() {
+            Ok(number) => store.set_number(sheet, row, column, number, 0),
+            Err(_) => {
+                store.set_formula(sheet, row, column, source, 0);
+            }
+        }
+        store.commit_sources();
+        assert_eq!(
+            shown(&store, sheet, sheet_cells),
+            expected,
+            "after {target} {source}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_and_its_readers_show_0_until_an_edit_breaks_it() {
+    // Excel keeps D1 at 10 and E1 at FALSE after the loop closes.
+    check_steps(
+        &["A1", "D1", "E1"],
+        &[
+            ("A1", "5", "A1=5 D1=0 E1=0"),
+            ("D1", "=A1*2", "A1=5 D1=10 E1=0"),
+            ("E1", "=ISERROR(A1)", "A1=5 D1=10 E1=0"),
+            ("A1", "=A1+1", "A1=0 D1=0 E1=0"),
+            ("A1", "=5", "A1=5 D1=10 E1=0"),
+        ],
+    );
+    check_steps(
+        &["A1", "A2", "A3"],
+        &[
+            ("A1", "2", "A1=2 A2=0 A3=0"),
+            ("A2", "3", "A1=2 A2=3 A3=0"),
+            ("A3", "=SUM(A1:A3)", "A1=2 A2=3 A3=0"),
+        ],
+    );
+    // Formulas entered after the loop read it as circular, as in Excel:
+    // LEN(A1) and ISNUMBER(A1) show 0, not 1 and TRUE.
+    check_steps(
+        &["A1", "B1", "C1", "D1", "E1", "F1"],
+        &[
+            ("A1", "=A1+1", "A1=0 B1=0 C1=0 D1=0 E1=0 F1=0"),
+            ("B1", "=A1+100", "A1=0 B1=0 C1=0 D1=0 E1=0 F1=0"),
+            ("C1", "=LEN(A1)", "A1=0 B1=0 C1=0 D1=0 E1=0 F1=0"),
+            ("D1", "=ISNUMBER(A1)", "A1=0 B1=0 C1=0 D1=0 E1=0 F1=0"),
+            ("E1", "=7", "A1=0 B1=0 C1=0 D1=0 E1=7 F1=0"),
+            ("F1", "=E1*2", "A1=0 B1=0 C1=0 D1=0 E1=7 F1=14"),
+            ("A1", "=5", "A1=5 B1=105 C1=1 D1=1 E1=7 F1=14"),
+        ],
+    );
+    check_steps(
+        &["A1", "B1"],
+        &[
+            ("A1", "=A1&\"x\"", "A1=0 B1=0"),
+            ("B1", "=LEN(A1)", "A1=0 B1=0"),
+        ],
+    );
+    // Excel keeps A1 at 1 when B1 closes the loop.
+    check_steps(
+        &["A1", "B1", "C1"],
+        &[
+            ("A1", "=B1+1", "A1=1 B1=0 C1=0"),
+            ("B1", "=A1+1", "A1=0 B1=0 C1=0"),
+            ("C1", "=B1", "A1=0 B1=0 C1=0"),
+            ("B1", "=10", "A1=11 B1=10 C1=10"),
+        ],
+    );
+}
+
+/// Each loop's cells, sheet-qualified, in row-major order; a formula that
+/// only reads a loop is in none.
+#[test]
+fn circular_references_list_each_loop() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(10, 10);
+    assert!(store.circular_references().is_empty());
+    store.set_formula(sheet, 2, 2, "=C3+1", 0);
+    store.set_formula(sheet, 0, 0, "=B1", 0);
+    store.set_formula(sheet, 0, 1, "=A1", 0);
+    store.set_formula(sheet, 3, 3, "=A1+C3", 0);
+    store.commit_sources();
+    assert_eq!(
+        store.circular_references(),
+        vec![2, sheet, 0, 0, sheet, 0, 1, 1, sheet, 2, 2]
+    );
+    let revision = store.circular_revision();
+    store.set_number(sheet, 0, 1, 4.0, 0);
+    store.commit_sources();
+    assert_eq!(store.circular_references(), vec![1, sheet, 2, 2]);
+    assert_ne!(store.circular_revision(), revision);
+}
+
+/// A loaded file's loop keeps the values the file saved, as Excel shows
+/// them on open, through a recalculation no edit started (here the clock's,
+/// which the loop reads); an edit that reaches the loop shows 0.
+#[test]
+fn a_loaded_loop_keeps_its_saved_values_until_an_edit_reaches_it() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(10, 10);
+    store.begin_page_load();
+    // A1 =B1 and B1 =C1+A1 saved as 3, C1 3, D1 =A1*2 saved as 6.
+    assert_eq!(
+        store.set_sparse_block(
+            sheet,
+            0,
+            0,
+            1,
+            4,
+            &[0, 1, 2, 3],
+            &[KIND_NUMBER, KIND_NUMBER, KIND_NUMBER, KIND_NUMBER],
+            &[3.0, 3.0, 3.0, 6.0],
+            &[],
+            &[0],
+            &[0, 0, 0, 0],
+            &[0, 1, 3],
+            vec![
+                "=B1".to_owned(),
+                "=C1+A1+NOW()*0".to_owned(),
+                "=A1*2".to_owned(),
+            ],
+            &[],
+            &[],
+        ),
+        0
+    );
+    store.commit_sources();
+    let row = |store: &CellStore| -> Vec<f64> {
+        (0..4)
+            .map(|column| number(store, sheet, 0, column))
+            .collect()
+    };
+    assert_eq!(row(&store), [3.0, 3.0, 3.0, 6.0]);
+
+    assert!(store.recompute_volatile(46_000.0));
+    assert_eq!(row(&store), [3.0, 3.0, 3.0, 6.0]);
+
+    store.set_number(sheet, 0, 2, 5.0, 0);
+    store.commit_sources();
+    assert_eq!(row(&store), [0.0, 0.0, 5.0, 0.0]);
+}

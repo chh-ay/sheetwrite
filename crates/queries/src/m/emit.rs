@@ -8,8 +8,9 @@
 //! then by added row-index columns, and groups sort by their keys, which gives
 //! the engine's order.
 
-use super::text::{field, identifier, member_name, number, text};
+use super::text::{field, identifier, member_name, text};
 use super::{MQuery, MSourceKind};
+use crate::column::number_text_family;
 use crate::name_key::{nfc, same_lower};
 use crate::plan::{
     Aggregate, AggregateOp, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal, Predicate, Step,
@@ -83,7 +84,6 @@ struct MemberSchema {
     query: String,
 }
 
-/// A join step's right input, key pairs and kind.
 struct JoinStep<'s> {
     other: &'s str,
     keys: &'s [(String, String)],
@@ -134,7 +134,7 @@ impl Writer<'_> {
             Literal::Null => out.push_str("null"),
             Literal::Logical(true) => out.push_str("true"),
             Literal::Logical(false) => out.push_str("false"),
-            Literal::Number(value) => number(out, *value),
+            Literal::Number(value) => number_text_family(out, *value),
             Literal::Text(value) => text(out, value),
         }
     }

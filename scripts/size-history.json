@@ -1806,6 +1806,121 @@
           "unit": "count"
         }
       }
+    },
+    {
+      "version": "0.8.1",
+      "capturedAt": "2026-12-19T03:03:49.101Z",
+      "source": "npm registry published artifacts",
+      "metrics": {
+        "package.@sheetwrite/wasm.tarballBytes": {
+          "actual": 1119428,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/wasm.unpackedBytes": {
+          "actual": 2881870,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/wasm.fileCount": {
+          "actual": 44,
+          "unit": "count"
+        },
+        "package.@sheetwrite/core.tarballBytes": {
+          "actual": 1971524,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/core.unpackedBytes": {
+          "actual": 9268317,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/core.fileCount": {
+          "actual": 694,
+          "unit": "count"
+        },
+        "package.@sheetwrite/xlsx.tarballBytes": {
+          "actual": 320268,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/xlsx.unpackedBytes": {
+          "actual": 1196267,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/xlsx.fileCount": {
+          "actual": 95,
+          "unit": "count"
+        },
+        "package.@sheetwrite/queries.tarballBytes": {
+          "actual": 167724,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/queries.unpackedBytes": {
+          "actual": 460601,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/queries.fileCount": {
+          "actual": 24,
+          "unit": "count"
+        },
+        "package.@sheetwrite/charts.tarballBytes": {
+          "actual": 41118,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/charts.unpackedBytes": {
+          "actual": 143473,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/charts.fileCount": {
+          "actual": 23,
+          "unit": "count"
+        },
+        "package.@sheetwrite/formula-assist.tarballBytes": {
+          "actual": 19654,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/formula-assist.unpackedBytes": {
+          "actual": 82907,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/formula-assist.fileCount": {
+          "actual": 14,
+          "unit": "count"
+        },
+        "package.@sheetwrite/react.tarballBytes": {
+          "actual": 7832,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/react.unpackedBytes": {
+          "actual": 22826,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/react.fileCount": {
+          "actual": 17,
+          "unit": "count"
+        },
+        "package.@sheetwrite/vue.tarballBytes": {
+          "actual": 9134,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/vue.unpackedBytes": {
+          "actual": 27740,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/vue.fileCount": {
+          "actual": 17,
+          "unit": "count"
+        },
+        "package.@sheetwrite/svelte.tarballBytes": {
+          "actual": 8130,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/svelte.unpackedBytes": {
+          "actual": 21734,
+          "unit": "bytes"
+        },
+        "package.@sheetwrite/svelte.fileCount": {
+          "actual": 21,
+          "unit": "count"
+        }
+      }
     }
   ]
 }

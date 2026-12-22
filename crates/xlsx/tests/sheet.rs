@@ -282,7 +282,12 @@ fn formulas_read_with_kind_and_range() {
         })
     };
     let with = |text, kind, range, base: Cell<'static>| Cell {
-        formula: Some(Formula { text, kind, range }),
+        formula: Some(Formula {
+            text,
+            kind,
+            range,
+            always: false,
+        }),
         ..base
     };
     let array = Cell {

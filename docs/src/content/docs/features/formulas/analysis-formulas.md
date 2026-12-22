@@ -171,9 +171,10 @@ for each value, row, or column.
 `LET` can name a `LAMBDA` and call it later. Save a reusable `LAMBDA` in
 **Formulas › Defined Names › Name Manager** and call it by name, such as
 `=MYFN(A1)`. An uncalled `LAMBDA` returns `#CALC!`, and a call
-with the wrong number of arguments returns `#VALUE!`. Calls nest up to 64 deep,
-then return `#NUM!`. This is lower than Excel's parameter-dependent recursion
-allowance (about 1024 divided by parameters plus one).
+with the wrong number of arguments returns `#VALUE!`. A recursive `LAMBDA` can
+call itself about 226 times with one parameter and 255 times with two, fewer
+when each call nests deeper expressions, then returns `#NUM!`. Excel allows
+5,460 calls with one parameter and 5,459 with two.
 
 ## Describe: statistics and ranking
 
@@ -310,6 +311,10 @@ constant, an operator such as `K1:L4+0`, or a function such as `VSTACK` or
 | `=MDETERM({4,7;2,6})` | 10 |
 | `=SUMSQ(C1:C3)` | 152 |
 
+`MMULT`, `MINVERSE` and `MDETERM` work on matrices up to 1,024 × 1,024, the
+largest square one array holds. A larger matrix returns `#NUM!`, where Excel
+still computes it (Excel was checked up to 3,000 × 3,000).
+
 ## Aggregates that skip rows
 
 `AGGREGATE` applies one of 19 functions and can skip values as its options
@@ -361,7 +366,7 @@ The [formula analysis showcase](/showcases/formulas/) runs thirteen panels of th
 
 Limits of these functions:
 
-- `LAMBDA` parameters bind lexically, and `LET` can bind a `LAMBDA`. An uncalled `LAMBDA` returns `#CALC!`. A call with the wrong number of arguments returns `#VALUE!`. Calls nest at most 64 deep, and one outer helper or call makes at most 2,000,000 `LAMBDA` calls; more returns `#NUM!`. The size of a `LAMBDA`'s body does not count against either limit.
+- `LAMBDA` parameters bind lexically, and `LET` can bind a `LAMBDA`. An uncalled `LAMBDA` returns `#CALC!`. A call with the wrong number of arguments returns `#VALUE!`. Calls nested inside one another count the levels of every body they evaluate, up to 2,048 levels in all: a one-parameter recursion goes about 226 calls deep. One outer helper or call makes at most 2,000,000 `LAMBDA` calls. Past either limit, or where the engine's stack would run out first, the call returns `#NUM!`.
 - `GROUPBY` and `PIVOTBY` accept one built-in function name, such as `SUM`, or a `LAMBDA` with one or two parameters. A vector of functions, such as `HSTACK(SUM,AVERAGE)`, returns `#VALUE!`.
 - `GROUPBY` and `PIVOTBY` read every source row of a full worksheet. The source rows do not count against the 2,000,000-operation limit; the groups, the sorting, the result cells and the rows passed to each `LAMBDA` or other function do. Each source value also counts once for every group, subtotal and total it belongs to, up to 16,777,216 in all (with two row fields, one column field and one value column, a source row counts 11). Past either limit, or past the 1,000,000-cell result limit, they return `#NUM!`.
 - Regex functions do not support lookaround, backreferences, or Unicode classes. Such patterns return `#VALUE!`, never a wrong match.

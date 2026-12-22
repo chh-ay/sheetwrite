@@ -38,7 +38,6 @@ pub(super) const BITS_PER_WORD: usize = 64;
 /// An absent page, block, slab entry or list link.
 const NONE: u32 = u32::MAX;
 
-/// The read window pins the page.
 const READ_PIN: u8 = 1 << 0;
 /// A rendered viewport band pins the page.
 const VIEWPORT_PIN: u8 = 1 << 1;
@@ -67,7 +66,6 @@ enum DirtyEntry {
     None,
     /// The block holds one edit: the edit's slot.
     Single(SlabId<DirtySlot>),
-    /// The block has row lists.
     Rows(SlabId<DirtyBlock>),
 }
 
@@ -216,7 +214,6 @@ impl CleanPage {
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 enum PageState {
-    /// On the free list.
     Free,
     /// Holds pins and no clean page.
     Pinned,
@@ -289,7 +286,6 @@ impl PageRecord {
         self.state == PageState::Resident && self.pins == 0
     }
 
-    /// The clock value of the last access.
     #[inline]
     const fn access(&self) -> u64 {
         self.last_access.get() >> 1
@@ -460,7 +456,6 @@ pub(crate) struct DirtyView<'a> {
 }
 
 impl<'a> DirtyView<'a> {
-    /// The edit at `offset` rows into the block.
     #[inline]
     pub(super) fn get(&self, offset: usize) -> Option<&'a DirtySlot> {
         let slots = self.slots;
@@ -613,7 +608,6 @@ impl PagedStorage {
         Ok(storage)
     }
 
-    /// The page index and the row offset inside it.
     #[inline]
     pub(super) const fn split(&self, row: usize) -> (usize, usize) {
         (row >> self.page_shift, row & (self.chunk_rows - 1))
@@ -699,7 +693,6 @@ impl PagedStorage {
         self.slots.iter().filter(|slot| slot.revision != FREE_SLOT)
     }
 
-    /// The (row, col) of a dirty slot.
     fn slot_cell(&self, slot: &DirtySlot) -> (usize, usize) {
         let (column, block) = match slot.block() {
             SlotBlock::Rows(id) => {
@@ -1471,8 +1464,9 @@ impl PagedStorage {
         self.scratch = touched.into_iter().map(SlabId::from_raw).collect();
     }
 
-    /// Appends the page record of (`column`, `page`) to `next`. The pin
-    /// replacement removes duplicates.
+    /// Appends the page record of (`column`, `page`) to `next`; replacing the
+    /// pins removes duplicates. One out-of-line copy of the record lookup for
+    /// the pin loops: inlined into each, `pinReadWindow` grew by 686 bytes.
     fn collect_pin(&mut self, column: usize, page: usize, next: &mut Vec<SlabId<PageRecord>>) {
         next.push(self.record_or_insert(column, page));
     }
@@ -1594,7 +1588,6 @@ impl PagedStorage {
         self.calculated_blocks.len() > self.free_calculated_blocks.len()
     }
 
-    /// The calculated block index of `row` and the row offset inside it.
     #[inline]
     const fn calculated_split(&self, row: usize) -> (usize, usize) {
         let rows = self.calculated_rows();
@@ -1993,16 +1986,13 @@ mod tests {
     /// Where a source cell's value lives, as `read` reports it.
     #[derive(Clone, Copy)]
     pub(super) enum Residency {
-        /// Its page is not loaded.
         Unloaded,
         /// Its loaded page holds it, with no edit over it.
         Loaded,
-        /// An edit holds it.
         Edited,
     }
 
     impl Residency {
-        /// `Edited` for a cell an edit holds, else `Loaded`.
         pub(super) const fn loaded(edited: bool) -> Self {
             if edited {
                 Self::Edited
@@ -2267,7 +2257,6 @@ mod tests {
         }
     }
 
-    /// One page of the eviction model.
     #[derive(Clone, Copy, Default)]
     struct ModelPage {
         resident: bool,

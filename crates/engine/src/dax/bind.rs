@@ -41,7 +41,6 @@ pub(crate) enum Function {
     MaxX,
     CountX,
     Calculate,
-    /// A function that returns a table.
     Table(TableFunction),
     Related,
     Divide,
@@ -55,16 +54,13 @@ pub(crate) enum Function {
     And,
     Or,
     Not,
-    /// Two-argument `MIN`: the smaller scalar.
     MinPair,
-    /// Two-argument `MAX`: the larger scalar.
     MaxPair,
     /// `USERELATIONSHIP(column, column)`: a `CALCULATE` modifier that
     /// turns on the relationship between the two columns.
     UseRelationship,
 }
 
-/// The DAX functions that return a table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TableFunction {
     Filter,
@@ -89,7 +85,6 @@ pub(crate) enum DatesFunction {
     Next(Period),
 }
 
-/// A calendar period of the time-intelligence functions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Period {
     Month,
@@ -114,7 +109,6 @@ const INTERVALS: [(&str, f64); 4] = [
     ("YEAR", 12.0),
 ];
 
-/// What a function's arguments must be.
 struct Signature {
     name: &'static str,
     function: Function,
@@ -317,7 +311,6 @@ pub(crate) fn function_names() -> std::collections::BTreeSet<&'static str> {
     every_function_name().collect()
 }
 
-/// One bound expression.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Expr {
     Number(f64),
@@ -353,7 +346,6 @@ pub(crate) enum Expr {
 
 assert_size!(Expr, 16);
 
-/// A measure's place in the program.
 #[derive(Debug)]
 enum MeasureState {
     Unbound,
@@ -376,7 +368,6 @@ pub(crate) struct Program {
     pub(crate) texts: Vec<Rc<str>>,
     /// Worksheet calls whose arguments are parameters `0..n`.
     pub(crate) worksheet: Vec<Ast>,
-    /// The number of `VAR` slots.
     pub(crate) variables: u32,
     sources: Vec<MeasureSource>,
     measures: Vec<MeasureState>,
@@ -410,7 +401,6 @@ impl Program {
         self.expressions[usize_from_u32(id.0)]
     }
 
-    /// The expressions of a call's arguments.
     pub(crate) fn arguments(&self, arguments: Arguments) -> &[ExprId] {
         let start = usize_from_u32(arguments.start);
         &self.arguments[start..start + usize_from_u32(arguments.count)]
@@ -802,7 +792,6 @@ pub(crate) const fn swapped(operator: Operator) -> Operator {
     }
 }
 
-/// `left op right` as a comparison operator, if it is one.
 pub(crate) const fn comparison(operator: BinaryOperator) -> Option<Operator> {
     match operator {
         BinaryOperator::Operator(

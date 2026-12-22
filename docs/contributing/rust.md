@@ -197,8 +197,10 @@ What the lint set asks for, and how to satisfy it here.
   `allow` attributes are denied. When the reason is speed or code size, say
   what was measured.
 - **Numbers convert through `convert.rs`.** An `as` cast can truncate, wrap,
-  drop a sign or round, and says none of it. `as` and the lossy cast lints
-  are denied outside `crates/engine/src/convert.rs`, whose functions name
+  drop a sign or round, and says none of it. New code converts through
+  `crates/engine/src/convert.rs`, the one home of `as`. The engine still has
+  older casts, so `as` and the lossy cast lints are `warn` and the baseline
+  holds their count, which only goes down. `convert.rs`'s functions name
   their rule: `usize_from_u32` widens losslessly (a compile-time assertion
   proves `usize` holds every `u32`), `u32_from_usize` stops debug builds on a
   value that does not fit and saturates in release, `f64_from_usize` widens a
@@ -210,10 +212,12 @@ What the lint set asks for, and how to satisfy it here.
   have no `FormulaError`, they build as separate modules, and an unused
   function is a compiler warning, so sharing one file would mean dead code
   in two of the three crates.
-- **Integer division names its rounding.** `/` and `%` on integers are
-  denied. Use `div_floor` and `rem_floor` from `convert.rs`, or `div_ceil`
-  from the standard library; add a helper there when a new rounding is
-  needed. Floating-point division is unaffected.
+- **Integer division names its rounding.** Integer `/` is counted in the
+  baseline and `%` is denied; Clippy lets a remainder compared with zero
+  through (`year % 4 == 0`), where the sign rule cannot matter. Use
+  `div_floor` and `rem_floor` from `convert.rs`, or `div_ceil` from the
+  standard library; add a helper there when a new rounding is needed.
+  Floating-point division is unaffected.
 - **`else if` ends in `else`.** The last `else` handles or asserts the case
   that every branch above it left.
 - **Names are words.** No one-letter names except `i`, `j` and `k` as
@@ -234,11 +238,16 @@ What the lint set asks for, and how to satisfy it here.
   `clippy::or_fun_call` catches fallbacks that are computed eagerly.
 - **List enum arms.** A `_ =>` arm on one of our enums hides the new variant
   that should have been handled. Name the variants, even when several share a
-  body: `Value::Number(_) | Value::Bool(_) | Value::Blank => ...`.
+  body: `Value::Number(_) | Value::Bool(_) | Value::Blank => ...`. The
+  exception is a match that picks a few of the hundreds of `Func` or DAX
+  `Function` variants and passes the rest on: it takes `_` with
+  `#[expect(clippy::wildcard_enum_match_arm, reason = "...")]`.
 - **No shadowing that reuses a value.** `let range = range.clamp(..)` hides the
   unclamped value from the next reader; give the new value its own name.
-- **Document what is shared.** Every item visible outside its module has a doc
-  comment that says what it is for and what it expects.
+- **Document what is shared, when the name can't.** An item visible outside
+  its module has a doc comment that says what it is for and what it expects,
+  unless its name says both: a variant `Lt` or a field `name` needs none.
+  `missing_docs` is off for that reason. See [Comments](#comments).
 - **Short functions, few arguments.** At most 75 lines, five arguments and a
   cognitive complexity of 15. Group arguments that travel together into a
   struct (`EvalPass` is one). For a hot function, splitting can change what
@@ -377,10 +386,49 @@ policy and the performance conventions above, which still apply.
     compile time.
   - Release code never panics: these checks are debug-only or compile-time,
     and errors stay `Result` or `FormulaError`.
-- **Comments say why.** Code says what. Every `expect` gives its reason, and
-  every test opens with a doc comment that states its goal and its method.
+- **Comments give the reason.** [Comments](#comments) has the rule. Every
+  `expect` gives its reason. A test's name says what it checks; a doc comment
+  on a test says only what the name can't, such as where its expected values
+  come from.
 - **Every dependency names its user.** Each entry in a `Cargo.toml`
   dependency table has a comment naming the module that uses it.
+
+## Comments
+
+The [comment rule](../../CONTRIBUTING.md#comments) covers every language in the
+repo: a comment gives the reason for the approach, its payoff and tradeoff, the
+alternative rejected, the invariant relied on, or the measurement behind it.
+It never narrates the code, tells its history or a bug's story, or justifies
+something else. In Rust it also covers `#[expect]` reasons and the `// SAFETY:`
+argument of an `unsafe` block.
+
+Good: the choice is not obvious, and the comment gives the alternative and the
+measurement that rejected it (`StringStorage::intern` in `types.rs`):
+
+```rust
+/// Interns `text`. It repeats the lookup of [`Self::find`] instead of
+/// calling a shared helper: a shared helper made a 100,000-row sparse
+/// page write 10% slower in WASM (36.7 to 40.4 ms).
+pub(crate) fn intern(&mut self, text: &str) -> u32 {
+```
+
+Bad: "as before" points at code that no longer exists. Say what the order is
+for: "Columns are read in the order the host asks for, which is the order
+paged storage loads them in."
+
+```rust
+/// … Columns are read in the order asked for, as before, so paged storage
+/// sees the same page accesses.
+```
+
+Bad: each doc restates the variant's name. Leave them out.
+
+```rust
+/// Not equal to.
+Neq,
+/// Less than.
+Lt,
+```
 
 ## Measuring
 

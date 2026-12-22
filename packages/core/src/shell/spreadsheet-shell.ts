@@ -174,7 +174,15 @@ function least_tabs_width(strip: HTMLElement): number {
   const add_width = strip.querySelector<HTMLElement>(".sheetwrite-tab-add")?.offsetWidth ?? 0;
   const end_gap = Number.parseFloat(getComputedStyle(end).columnGap) || 0;
   const hidden_arrows = previous.hidden ? 2 * add_width + end_gap : 0;
-  return strip.scrollWidth - list.offsetWidth + active.offsetWidth + hidden_arrows;
+  // The active tab's whole name, not the one an ellipsis shortened to the
+  // room the strip has now; otherwise a squeezed tab would keep itself squeezed.
+  const label = active.querySelector(".sheetwrite-tab-active")?.firstElementChild;
+  const shortened_by = label ? label.scrollWidth - label.clientWidth : 0;
+  // The widths read round to whole pixels and tabs are fractional pixels
+  // wide, so one pixel more keeps the active tab's name whole.
+  return (
+    strip.scrollWidth - list.offsetWidth + active.offsetWidth + shortened_by + hidden_arrows + 1
+  );
 }
 
 /** On the shell while tabs that show with its first frame load; shell.css hides the shell meanwhile. */

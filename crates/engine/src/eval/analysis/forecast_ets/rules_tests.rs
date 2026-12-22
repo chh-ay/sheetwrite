@@ -2,16 +2,19 @@
 //! Excel's answer for it pinned bit for bit (the rules are numbered as in
 //! the experiment log on #384).
 
-use super::recorded_tests::{assert_series, NOISY, ONE_TO_13};
+use super::recorded_tests::{
+    assert_series, assert_series_table, SeriesCase, Timeline, NOISY, ONE_TO_13,
+};
 
-/// R2 and R5: three points are extended to seven along their least-squares
-/// line, and the weights are scored on the extension.
-#[test]
-fn three_points_extend_to_seven() {
-    assert_series(
-        &["1", "2", "3"],
-        &["3", "7", "5"],
-        &[
+/// One designed case per rule, named after the rule it shows.
+const RULE_CASES: &[SeriesCase] = &[
+    // R2 and R5: three points are extended to seven along their least-squares line, and
+    // the weights are scored on the extension.
+    SeriesCase {
+        name: "three_points_extend_to_seven",
+        timeline: Timeline::Cells(&["1", "2", "3"]),
+        values: &["3", "7", "5"],
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B3,A1:A3,1)", "0.1"),
             ("=FORECAST.ETS.STAT(B1:B3,A1:A3,2)", "0.099"),
             (
@@ -26,16 +29,13 @@ fn three_points_extend_to_seven() {
             ("=FORECAST.ETS(4,B1:B3,A1:A3)", "6.775197"),
             ("=FORECAST.ETS(5,B1:B3,A1:A3)", "8.013094"),
         ],
-    );
-}
-
-/// R2: the extension of a short series alternates between its first and second points.
-#[test]
-fn six_points_extend_from_first_and_second() {
-    assert_series(
-        &["1", "2", "3", "4", "5", "6"],
-        &["50", "45.236", "42.139", "42.862", "42.152", "40.349"],
-        &[
+    },
+    // R2: the extension of a short series alternates between its first and second points.
+    SeriesCase {
+        name: "six_points_extend_from_first_and_second",
+        timeline: Timeline::Cells(&["1", "2", "3", "4", "5", "6"]),
+        values: &["50", "45.236", "42.139", "42.862", "42.152", "40.349"],
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B6,A1:A6,1,0)", "0.9"),
             ("=FORECAST.ETS.STAT(B1:B6,A1:A6,2,0)", "0.001"),
             ("=FORECAST.ETS.STAT(B1:B6,A1:A6,4,0)", "0.6402322332496129"),
@@ -43,21 +43,18 @@ fn six_points_extend_from_first_and_second() {
             ("=FORECAST.ETS.STAT(B1:B6,A1:A6,7,0)", "1.8291583139881673"),
             ("=FORECAST.ETS(7,B1:B6,A1:A6,0)", "38.98659476543085"),
         ],
-    );
-}
-
-/// R3: the seasonal start of 13 points with a season of 2.
-#[test]
-fn seasonal_start_from_two_period_slopes() {
-    assert_series(
-        &[
+    },
+    // R3: the seasonal start of 13 points with a season of 2.
+    SeriesCase {
+        name: "seasonal_start_from_two_period_slopes",
+        timeline: Timeline::Cells(&[
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13",
-        ],
-        &[
+        ]),
+        values: &[
             "9.71", "19.36", "10.55", "10.79", "10.05", "14.52", "6.11", "11.07", "10.78", "15.76",
             "5.56", "9.82", "7.54",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,1,2)", "0.126"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,2,2)", "0.001"),
             ("=FORECAST.ETS.STAT(B1:B13,A1:A13,3,2)", "0.001"),
@@ -70,17 +67,14 @@ fn seasonal_start_from_two_period_slopes() {
             ("=FORECAST.ETS(15,B1:B13,A1:A13,2)", "5.4535396122880035"),
             ("=FORECAST.ETS(16,B1:B13,A1:A13,2)", "10.154212359620622"),
         ],
-    );
-}
-
-/// R6: on a perfect line every candidate scores 0, and Excel keeps its
-/// first, α = 0.9 and β = 0.001.
-#[test]
-fn perfect_line_keeps_first_candidate() {
-    assert_series(
-        &["1", "2", "3", "4", "5", "6", "7", "8"],
-        &["10", "12", "14", "16", "18", "20", "22", "24"],
-        &[
+    },
+    // R6: on a perfect line every candidate scores 0, and Excel keeps its first, α = 0.9
+    // and β = 0.001.
+    SeriesCase {
+        name: "perfect_line_keeps_first_candidate",
+        timeline: Timeline::Cells(&["1", "2", "3", "4", "5", "6", "7", "8"]),
+        values: &["10", "12", "14", "16", "18", "20", "22", "24"],
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,1,0)", "0.9"),
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,2,0)", "0.001"),
             (
@@ -92,47 +86,38 @@ fn perfect_line_keeps_first_candidate() {
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,7,0)", "0"),
             ("=FORECAST.ETS(9,B1:B8,A1:A8,0)", "26"),
         ],
-    );
-}
-
-/// R7: a season of 2 needs 10·3 ≤ 7·n, so four points fit no seasons.
-#[test]
-fn four_points_too_short_for_seasons() {
-    assert_series(
-        &["1", "2", "3", "4"],
-        &["11.1", "11.83", "7.67", "12.39"],
-        &[
+    },
+    // R7: a season of 2 needs 10·3 ≤ 7·n, so four points fit no seasons.
+    SeriesCase {
+        name: "four_points_too_short_for_seasons",
+        timeline: Timeline::Cells(&["1", "2", "3", "4"]),
+        values: &["11.1", "11.83", "7.67", "12.39"],
+        cases: &[
             (
                 "=FORECAST.ETS.STAT(B1:B4,A1:A4,3,2)",
                 "0.0000000000000002220446049250313",
             ),
             ("=FORECAST.ETS.STAT(B1:B4,A1:A4,1,2)", "0.002"),
         ],
-    );
-}
-
-/// R7: five points fit a season of 2.
-#[test]
-fn five_points_fit_a_season_of_two() {
-    assert_series(
-        &["1", "2", "3", "4", "5"],
-        &["11.55", "11.88", "11.44", "14.97", "7.82"],
-        &[
+    },
+    // R7: five points fit a season of 2.
+    SeriesCase {
+        name: "five_points_fit_a_season_of_two",
+        timeline: Timeline::Cells(&["1", "2", "3", "4", "5"]),
+        values: &["11.55", "11.88", "11.44", "14.97", "7.82"],
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B5,A1:A5,3,2)", "0.125"),
             ("=FORECAST.ETS.STAT(B1:B5,A1:A5,1,2)", "0.002"),
         ],
-    );
-}
-
-/// R9 and R12: a timeline in steps of 3, forecast at whole and fractional steps.
-#[test]
-fn timeline_in_steps_of_three() {
-    assert_series(
-        &["0", "3", "6", "9", "12", "15", "18", "21"],
-        &[
+    },
+    // R9 and R12: a timeline in steps of 3, forecast at whole and fractional steps.
+    SeriesCase {
+        name: "timeline_in_steps_of_three",
+        timeline: Timeline::Cells(&["0", "3", "6", "9", "12", "15", "18", "21"]),
+        values: &[
             "19.33", "23.08", "21.94", "18.89", "19.46", "22.63", "26.37", "23.66",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,8,0)", "3"),
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,1,0)", "0.002"),
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,2,0)", "0.001"),
@@ -142,21 +127,18 @@ fn timeline_in_steps_of_three() {
             ("=FORECAST.ETS(24,B1:B8,A1:A8,0)", "24.061958071331226"),
             ("=FORECAST.ETS(28,B1:B8,A1:A8,0)", "24.851641413220918"),
         ],
-    );
-}
-
-/// R9: a timeline in steps of 0.5.
-#[test]
-fn timeline_in_halves() {
-    assert_series(
-        &[
+    },
+    // R9: a timeline in steps of 0.5.
+    SeriesCase {
+        name: "timeline_in_halves",
+        timeline: Timeline::Cells(&[
             "10", "10.5", "11", "11.5", "12", "12.5", "13", "13.5", "14", "14.5", "15", "15.5",
-        ],
-        &[
+        ]),
+        values: &[
             "20.38", "23.36", "21.44", "19.26", "19.25", "23.27", "24.81", "24.41", "21.47",
             "20.94", "25.56", "28.15",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B12,A1:A12,8,0)", "0.5"),
             ("=FORECAST.ETS.STAT(B1:B12,A1:A12,1,0)", "0.002"),
             ("=FORECAST.ETS.STAT(B1:B12,A1:A12,2,0)", "0.001"),
@@ -166,23 +148,20 @@ fn timeline_in_halves() {
             ("=FORECAST.ETS(18.5,B1:B12,A1:A12,0)", "28.067861759646384"),
             ("=FORECAST.ETS(22.5,B1:B12,A1:A12,0)", "31.682201638772952"),
         ],
-    );
-}
-
-/// R13: missing steps are filled on the line between their neighbors, or with zeros.
-#[test]
-fn missing_steps_interpolated_or_zero() {
-    assert_series(
-        &[
+    },
+    // R13: missing steps are filled on the line between their neighbors, or with zeros.
+    SeriesCase {
+        name: "missing_steps_interpolated_or_zero",
+        timeline: Timeline::Cells(&[
             "1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
             "18", "19", "20",
-        ],
-        &[
+        ]),
+        values: &[
             "20.95", "23.64", "22.66", "19.39", "18.48", "21.98", "23.12", "20.22", "22.27",
             "25.64", "27.4", "25.45", "22.39", "24.15", "27.25", "28.71", "25.95", "23.33",
             "26.64",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS(21,B1:B19,A1:A19,0)", "27.24814345511486"),
             ("=FORECAST.ETS.STAT(B1:B19,A1:A19,1,0)", "0.002"),
             ("=FORECAST.ETS.STAT(B1:B19,A1:A19,2,0)", "0.001"),
@@ -190,41 +169,35 @@ fn missing_steps_interpolated_or_zero() {
             ("=FORECAST.ETS.STAT(B1:B19,A1:A19,1,0,0)", "0.1"),
             ("=FORECAST.ETS.STAT(B1:B19,A1:A19,2,0,0)", "0.001"),
         ],
-    );
-}
-
-/// R10: a clean season of 2 is detected.
-#[test]
-fn detects_a_season_of_two() {
-    assert_series(
-        &[
+    },
+    // R10: a clean season of 2 is detected.
+    SeriesCase {
+        name: "detects_a_season_of_two",
+        timeline: Timeline::Cells(&[
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
-        ],
-        &[
+        ]),
+        values: &[
             "21.4383", "18.5617", "21.4383", "18.5617", "21.4383", "18.5617", "21.4383", "18.5617",
             "21.4383", "18.5617", "21.4383", "18.5617",
         ],
-        &[("=FORECAST.ETS.SEASONALITY(B1:B12,A1:A12)", "2")],
-    );
-}
-
-/// R9: month-end dates step by calendar months, each landing on the last
-/// date's day as DATE carries an overflowing day; a target between steps
-/// is a share of that month's days.
-#[test]
-fn month_ends_follow_date_overflow() {
-    assert_series(
-        &[
+        cases: &[("=FORECAST.ETS.SEASONALITY(B1:B12,A1:A12)", "2")],
+    },
+    // R9: month-end dates step by calendar months, each landing on the last date's day as
+    // DATE carries an overflowing day; a target between steps is a share of that month's
+    // days.
+    SeriesCase {
+        name: "month_ends_follow_date_overflow",
+        timeline: Timeline::Cells(&[
             "44957", "44985", "45016", "45046", "45077", "45107", "45138", "45169", "45199",
             "45230", "45260", "45291", "45322", "45351", "45382", "45412", "45443", "45473",
             "45504", "45535", "45565", "45596", "45626", "45657",
-        ],
-        &[
+        ]),
+        values: &[
             "20.22", "22.88", "22.52", "19.55", "20", "22.41", "25.42", "23.01", "20.32", "20.26",
             "25.34", "27.76", "24.48", "22.91", "23.87", "27.51", "29.17", "25.73", "24.24",
             "26.36", "29.44", "30.88", "27.42", "25.76",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,8,0)", "31"),
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,1,0)", "0.002"),
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,2,0)", "0.001"),
@@ -235,24 +208,21 @@ fn month_ends_follow_date_overflow() {
             ("=FORECAST.ETS(45664,B1:B24,A1:A24,0)", "28.253745760261065"),
             ("=FORECAST.ETS(45667,B1:B24,A1:A24,0)", "28.2874785847601"),
         ],
-    );
-}
-
-/// R9: dates on the 15th step by calendar months.
-#[test]
-fn mid_month_dates() {
-    assert_series(
-        &[
+    },
+    // R9: dates on the 15th step by calendar months.
+    SeriesCase {
+        name: "mid_month_dates",
+        timeline: Timeline::Cells(&[
             "44941", "44972", "45000", "45031", "45061", "45092", "45122", "45153", "45184",
             "45214", "45245", "45275", "45306", "45337", "45366", "45397", "45427", "45458",
             "45488", "45519", "45550", "45580", "45611", "45641",
-        ],
-        &[
+        ]),
+        values: &[
             "19.29", "23.21", "21.78", "20", "19.04", "22.49", "26.25", "24.62", "20.65", "20.51",
             "25.83", "27.03", "25.41", "21.76", "23.47", "27.57", "28.6", "25.78", "24.69",
             "26.03", "30.9", "31.15", "27.85", "26.44",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,8,0)", "31"),
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,1,0)", "0.1"),
             ("=FORECAST.ETS.STAT(B1:B24,A1:A24,2,0)", "0.001"),
@@ -261,24 +231,21 @@ fn mid_month_dates() {
             ("=FORECAST.ETS(45643,B1:B24,A1:A24,0)", "28.789082575365384"),
             ("=FORECAST.ETS(45644,B1:B24,A1:A24,0)", "28.801145503697473"),
         ],
-    );
-}
-
-/// R9: weekly dates are a plain step of 7 days.
-#[test]
-fn weekly_dates() {
-    assert_series(
-        &[
+    },
+    // R9: weekly dates are a plain step of 7 days.
+    SeriesCase {
+        name: "weekly_dates",
+        timeline: Timeline::Cells(&[
             "45292", "45299", "45306", "45313", "45320", "45327", "45334", "45341", "45348",
             "45355", "45362", "45369", "45376", "45383", "45390", "45397", "45404", "45411",
             "45418", "45425",
-        ],
-        &[
+        ]),
+        values: &[
             "19.45", "23.99", "22.89", "18.95", "19.11", "22.74", "25.73", "23.69", "20.83",
             "21.01", "25.31", "27.65", "25.21", "22.21", "22.89", "27.98", "29.12", "26.46",
             "25.18", "26.44",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B20,A1:A20,8,0)", "7"),
             ("=FORECAST.ETS.STAT(B1:B20,A1:A20,1,0)", "0.1"),
             ("=FORECAST.ETS.STAT(B1:B20,A1:A20,2,0)", "0.001"),
@@ -286,22 +253,19 @@ fn weekly_dates() {
             ("=FORECAST.ETS(45426,B1:B20,A1:A20,0)", "26.9855463489875"),
             ("=FORECAST.ETS(45427,B1:B20,A1:A20,0)", "27.034806498690276"),
         ],
-    );
-}
-
-/// R9: yearly dates step by 12 months; the step shown is the most common gap, 365.
-#[test]
-fn yearly_dates() {
-    assert_series(
-        &[
+    },
+    // R9: yearly dates step by 12 months; the step shown is the most common gap, 365.
+    SeriesCase {
+        name: "yearly_dates",
+        timeline: Timeline::Cells(&[
             "36526", "36892", "37257", "37622", "37987", "38353", "38718", "39083", "39448",
             "39814", "40179", "40544", "40909", "41275", "41640",
-        ],
-        &[
+        ]),
+        values: &[
             "20.18", "24.19", "22", "18.95", "19", "22.89", "25.37", "23.11", "20.69", "21.76",
             "24.68", "26.88", "24.76", "23.33", "23.66",
         ],
-        &[
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B15,A1:A15,8,0)", "365"),
             ("=FORECAST.ETS.STAT(B1:B15,A1:A15,1,0)", "0.002"),
             ("=FORECAST.ETS.STAT(B1:B15,A1:A15,2,0)", "0.001"),
@@ -309,17 +273,14 @@ fn yearly_dates() {
             ("=FORECAST.ETS(41641,B1:B15,A1:A15,0)", "24.014890205020013"),
             ("=FORECAST.ETS(41642,B1:B15,A1:A15,0)", "24.01565011496879"),
         ],
-    );
-}
-
-/// R8: the interval is z·σ·√V(h), with V summing the squared weights
-/// α + jβ (+γ each whole period).
-#[test]
-fn intervals_on_eight_points() {
-    assert_series(
-        &["1", "2", "3", "4", "5", "6", "7", "8"],
-        &["2.7", "16.9", "15.3", "5.1", "9.9", "9", "13", "15.8"],
-        &[
+    },
+    // R8: the interval is z·σ·√V(h), with V summing the squared weights α + jβ (+γ each
+    // whole period).
+    SeriesCase {
+        name: "intervals_on_eight_points",
+        timeline: Timeline::Cells(&["1", "2", "3", "4", "5", "6", "7", "8"]),
+        values: &["2.7", "16.9", "15.3", "5.1", "9.9", "9", "13", "15.8"],
+        cases: &[
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,1)", "0.25"),
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,2)", "0.001"),
             (
@@ -336,17 +297,14 @@ fn intervals_on_eight_points() {
             ("=FORECAST.ETS(11,B1:B8,A1:A8)", "15.098878490207742"),
             ("=FORECAST.ETS(12,B1:B8,A1:A8)", "15.811816968014028"),
         ],
-    );
-}
-
-/// R15: seasonality, completion, aggregation and statistic codes are not
-/// truncated; the target and confidence level coerce as numbers.
-#[test]
-fn codes_must_be_whole_numbers_in_range() {
-    assert_series(
-        &ONE_TO_13,
-        &NOISY,
-        &[
+    },
+    // R15: seasonality, completion, aggregation and statistic codes are not truncated; the
+    // target and confidence level coerce as numbers.
+    SeriesCase {
+        name: "codes_must_be_whole_numbers_in_range",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS(14,B1:B13,A1:A13,8785)", "#NUM!"),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,1,-1)", "#NUM!"),
             (
@@ -371,16 +329,13 @@ fn codes_must_be_whole_numbers_in_range() {
             ),
             ("=FORECAST.ETS(14,B1:B13,A1:A13,,1)", "13.799388542229378"),
         ],
-    );
-}
-
-/// R14: a target 0.999 steps or more before the first point is #NUM!.
-#[test]
-fn targets_before_the_first_step() {
-    assert_series(
-        &ONE_TO_13,
-        &NOISY,
-        &[
+    },
+    // R14: a target 0.999 steps or more before the first point is #NUM!.
+    SeriesCase {
+        name: "targets_before_the_first_step",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS(0,B1:B13,A1:A13)", "#NUM!"),
             ("=FORECAST.ETS(-1,B1:B13,A1:A13)", "#NUM!"),
             ("=FORECAST.ETS(-1000,B1:B13,A1:A13)", "#NUM!"),
@@ -403,17 +358,14 @@ fn targets_before_the_first_step() {
             ("=FORECAST.ETS(0.0009999,B1:B13,A1:A13)", "#NUM!"),
             ("=FORECAST.ETS(0.0015,B1:B13,A1:A13)", "-1.9314578784356353"),
         ],
-    );
-}
-
-/// R14: FORECAST.ETS takes horizons below 2^31 steps, and CONFINT up to
-/// 2^31 − 1; far horizons keep Excel's trend and interval.
-#[test]
-fn horizon_limits() {
-    assert_series(
-        &ONE_TO_13,
-        &NOISY,
-        &[
+    },
+    // R14: FORECAST.ETS takes horizons below 2^31 steps, and CONFINT up to 2^31 − 1; far
+    // horizons keep Excel's trend and interval.
+    SeriesCase {
+        name: "horizon_limits",
+        timeline: Timeline::Cells(&ONE_TO_13),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS(1000000,B1:B13,A1:A13)", "539418.2488419113"),
             (
                 "=FORECAST.ETS.CONFINT(1000000,B1:B13,A1:A13)",
@@ -452,18 +404,15 @@ fn horizon_limits() {
             ("=FORECAST.ETS(1E10,B1:B13,A1:A13)", "#NUM!"),
             ("=FORECAST.ETS.CONFINT(1E10,B1:B13,A1:A13)", "#NUM!"),
         ],
-    );
-}
-
-/// R14: on a timeline from −10, the earliest target is −10.999 steps on.
-#[test]
-fn targets_on_a_negative_timeline() {
-    assert_series(
-        &[
+    },
+    // R14: on a timeline from −10, the earliest target is −10.999 steps on.
+    SeriesCase {
+        name: "targets_on_a_negative_timeline",
+        timeline: Timeline::Cells(&[
             "-10", "-9", "-8", "-7", "-6", "-5", "-4", "-3", "-2", "-1", "0", "1", "2",
-        ],
-        &NOISY,
-        &[
+        ]),
+        values: &NOISY,
+        cases: &[
             ("=FORECAST.ETS(0,B1:B13,A1:A13)", "8.088139017640808"),
             ("=FORECAST.ETS(-5,B1:B13,A1:A13)", "9.484092532458288"),
             ("=FORECAST.ETS(3,B1:B13,A1:A13)", "13.799388542229378"),
@@ -486,7 +435,12 @@ fn targets_on_a_negative_timeline() {
                 "-1.9152443891081212",
             ),
         ],
-    );
+    },
+];
+
+#[test]
+fn each_rule_matches_excel() {
+    assert_series_table(RULE_CASES);
 }
 
 /// R14: the earliest target follows the first point and the step.

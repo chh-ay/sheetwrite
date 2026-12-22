@@ -86,24 +86,27 @@
   outline-offset: calc(-1 * var(--sheetwrite-focus-width));
 }
 
-/* The close button sits space-2 from the header's top and end: concentric. */
+/* The title starts on the body's inset; the close button sits the small
+   space from the header's top and end. On the panel's own surface, one
+   divider separates the header from the body. With no fill to mark it, the
+   title takes a dialog title's size and weight in the full text colour, so
+   it is the strongest text in the pane. */
 .sheetwrite-panel-header {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--sheetwrite-gap);
   padding: var(--sheetwrite-space-sm);
-  padding-inline-start: var(--sheetwrite-space-lg);
+  padding-inline-start: var(--sheetwrite-space-inset);
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
-  background: var(--sheetwrite-toolbar-bg, var(--sheetwrite-color-surface-subtle));
-  color: var(--sheetwrite-toolbar-fg, var(--sheetwrite-color-text));
 }
 
 .sheetwrite-panel-title {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: var(--sheetwrite-text-subtitle);
+  color: var(--sheetwrite-color-text);
+  font-size: var(--sheetwrite-text-title);
   font-weight: var(--sheetwrite-weight-strong);
   overflow-wrap: anywhere;
 }
@@ -120,31 +123,27 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-group);
   min-height: 0;
-  padding: var(--sheetwrite-space-lg);
+  padding: var(--sheetwrite-space-inset);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  scroll-padding-block: var(--sheetwrite-space-lg);
+  scroll-padding-block: var(--sheetwrite-space-inset);
 }
 
 .sheetwrite-panel-body > * {
   flex: none;
 }
 
-/* A section: a title over its parts. A line separates it from the one before. */
+/* A section: a title over its parts, the related space apart. The body's
+   group space, twice that, separates sections, with no line between. */
 .sheetwrite-panel-section,
 .sheetwrite-panel-form {
   display: grid;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-related);
   min-width: 0;
   margin: 0;
-}
-
-.sheetwrite-panel-section + .sheetwrite-panel-section {
-  padding-top: var(--sheetwrite-space-lg);
-  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
 /* A panel's fields start at its edge, so its section headings do too; the
@@ -164,10 +163,9 @@
 
 .sheetwrite-explain-formula {
   display: block;
-  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
-  background: var(--sheetwrite-color-surface-subtle);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -177,7 +175,7 @@
   display: grid;
   gap: var(--sheetwrite-space-xs);
   margin: 0;
-  padding-inline-start: var(--sheetwrite-space-lg);
+  padding-inline-start: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-explain-reference {
@@ -232,12 +230,30 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
    is in the flow. */
 .sheetwrite-panel-body > .sheetwrite-panel-form > .sheetwrite-panel-actions:last-child {
   position: sticky;
-  bottom: calc(-1 * var(--sheetwrite-space-lg));
+  bottom: calc(-1 * var(--sheetwrite-space-inset));
   z-index: var(--sheetwrite-z-overlay);
-  margin-inline: calc(-1 * var(--sheetwrite-space-lg));
-  margin-block-end: calc(-1 * var(--sheetwrite-space-lg));
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg) var(--sheetwrite-space-lg);
+  margin-inline: calc(-1 * var(--sheetwrite-space-inset));
+  margin-block-end: calc(-1 * var(--sheetwrite-space-inset));
+  padding: var(--sheetwrite-space-related) var(--sheetwrite-space-inset)
+    var(--sheetwrite-space-inset);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  background-color: var(--sheetwrite-color-surface);
+}
+
+/* Version history's Changes heading and Compare field stay at the top of the
+   panel while the change cards scroll under them, so the comparison in view
+   is always named: a band across the panel on its surface, over a divider,
+   that covers the body's padding as it sticks. In the flow it fills the
+   section's top padding, so it sits where the heading would. */
+.sheetwrite-history-compare {
+  position: sticky;
+  top: calc(-1 * var(--sheetwrite-space-md));
+  z-index: var(--sheetwrite-z-overlay);
+  display: grid;
+  gap: var(--sheetwrite-space-sm);
+  margin: calc(-1 * var(--sheetwrite-space-md)) calc(-1 * var(--sheetwrite-space-md)) 0;
+  padding: var(--sheetwrite-space-md) var(--sheetwrite-space-md) var(--sheetwrite-space-sm);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background-color: var(--sheetwrite-color-surface);
 }
 
@@ -264,7 +280,7 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
 /* A list of cards: versions, changes, queries, relationships. */
 .sheetwrite-panel-list {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -302,21 +318,21 @@ button.sheetwrite-panel-card {
   box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
 }
 
-/* A change card marks its kind with its start edge; its text names it too. */
-.sheetwrite-panel-card[data-change] {
-  border-inline-start: var(--sheetwrite-tone-width) solid var(--sheetwrite-color-accent);
-}
-
-.sheetwrite-panel-card[data-change="added"] {
-  border-inline-start-color: var(--sheetwrite-color-success);
-}
-
-.sheetwrite-panel-card[data-change="removed"] {
-  border-inline-start-color: var(--sheetwrite-color-danger);
-}
-
 .sheetwrite-panel-card-title {
   font-weight: var(--sheetwrite-weight-strong);
+}
+
+/* A change card's title, which names the kind, takes its state's colour. */
+.sheetwrite-panel-card[data-change] > .sheetwrite-panel-card-title {
+  color: var(--sheetwrite-color-text-accent);
+}
+
+.sheetwrite-panel-card[data-change="added"] > .sheetwrite-panel-card-title {
+  color: var(--sheetwrite-color-text-success);
+}
+
+.sheetwrite-panel-card[data-change="removed"] > .sheetwrite-panel-card-title {
+  color: var(--sheetwrite-color-text-danger);
 }
 
 .sheetwrite-panel-meta {
@@ -334,12 +350,12 @@ button.sheetwrite-panel-card {
   margin: var(--sheetwrite-space-xs) 0 0;
 }
 
-/* An inline question before a step that needs a second click. */
+/* An inline question before a step that needs a second click: the selection
+   tint marks it, with no edge besides. */
 .sheetwrite-panel-confirm {
   display: grid;
-  gap: var(--sheetwrite-space-md);
-  padding: var(--sheetwrite-space-md);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-accent);
+  gap: var(--sheetwrite-space-related);
+  padding: var(--sheetwrite-space-related);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   background: var(--sheetwrite-color-fill-selected);
 }
@@ -412,9 +428,9 @@ button.sheetwrite-panel-card {
 
 .sheetwrite-panel-series {
   display: grid;
-  gap: var(--sheetwrite-space-sm);
+  gap: var(--sheetwrite-space-related);
   margin: 0;
-  padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md) var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-related);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
 }
@@ -427,7 +443,7 @@ button.sheetwrite-panel-card {
 .sheetwrite-panel-area {
   display: grid;
   align-content: start;
-  gap: var(--sheetwrite-hairline);
+  gap: var(--sheetwrite-space-xs);
   margin: 0;
   padding: var(--sheetwrite-space-xs);
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
@@ -441,7 +457,7 @@ button.sheetwrite-panel-card {
   /* Each list keeps its rows; the pane scrolls instead of shrinking a list to its border. */
   grid-auto-rows: max-content;
   align-content: start;
-  gap: var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-md);
   min-height: calc(var(--sheetwrite-size-control) * 4);
   overflow: auto;
   overscroll-behavior: contain;
@@ -486,10 +502,8 @@ button.sheetwrite-panel-card {
   overflow-wrap: anywhere;
 }
 
+/* A measure's kind beside its name: secondary text, not a boxed label. */
 .sheetwrite-panel-badge {
-  padding: 0 var(--sheetwrite-space-xs);
-  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
-  background: var(--sheetwrite-color-fill-hover);
   color: var(--sheetwrite-color-text-tertiary);
   font-size: var(--sheetwrite-text-label);
 }
@@ -505,13 +519,13 @@ button.sheetwrite-panel-card {
 }
 
 /* Filters and Columns beside each other above Rows and Values, as Excel
-   shows the four areas; a phone stacks them. */
+   shows the four areas; a phone stacks them. The space over them parts them
+   from the framed field list; a rule as well would part them twice. */
 .sheetwrite-pivot-areas {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sheetwrite-space-md);
-  padding-top: var(--sheetwrite-space-lg);
-  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  gap: var(--sheetwrite-space-related);
+  margin-top: calc(var(--sheetwrite-space-group) - var(--sheetwrite-space-md));
 }
 
 .sheetwrite-pivot-area {
@@ -536,9 +550,9 @@ button.sheetwrite-panel-card {
   background: var(--sheetwrite-color-fill-selected);
 }
 
-/* An area entry is a chip with its own ▾, as in Excel. */
+/* An area entry is a chip with its own ▾, as in Excel: a fill in the area's
+   frame, with no border of its own, so one thing marks it. */
 .sheetwrite-panel-area-item {
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background: var(--sheetwrite-color-surface-subtle);
 }
 
@@ -642,7 +656,7 @@ button.sheetwrite-panel-card {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm);
   min-height: 0;
 }
 
@@ -650,7 +664,7 @@ button.sheetwrite-panel-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-lg);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
 }
 
 .sheetwrite-keys-search {
@@ -744,15 +758,12 @@ button.sheetwrite-panel-card {
   font-weight: var(--sheetwrite-weight-strong);
 }
 
-/* Each binding is one key chip (.sheetwrite-kbd), drawn as a pill: its keys
-   (a .sheetwrite-label) and its round remove icon (a .sheetwrite-icon-slot)
-   take the edge rules in primitives.css, the label's edge a pill's. The
-   keys button reaches over the whole chip and the control height, so the
-   compact chip is a full target, and the chip carries its focus ring. */
+/* Each binding is one key chip (.sheetwrite-kbd): its keys (a
+   .sheetwrite-label) and its remove icon (a .sheetwrite-icon-slot) take the
+   edge rules in primitives.css. The keys button reaches over the whole chip
+   and the control height, so the compact chip is a full target, and the
+   chip carries its focus ring. */
 .sheetwrite-keys-chip {
-  --sheetwrite-radius-control: var(--sheetwrite-pill);
-  --sheetwrite-radius-mark: 50%;
-  --sheetwrite-edge-label: calc(var(--sheetwrite-pill) * 0.2146);
   /* The keys button's and the remove icon's target: the control height, and
      at least the pointer's target (44 px on a touch screen). */
   --sheetwrite-keys-hit: max(var(--sheetwrite-size-control), var(--sheetwrite-target, 0px));
@@ -777,7 +788,7 @@ button.sheetwrite-panel-card {
   inset-block: calc(
     var(--sheetwrite-pill) - var(--sheetwrite-hairline) - var(--sheetwrite-keys-hit) / 2
   );
-  border-radius: var(--sheetwrite-pill);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
 }
 
 .sheetwrite-keys-change:focus-visible {
@@ -861,12 +872,10 @@ button.sheetwrite-panel-card {
   color: var(--sheetwrite-color-text);
 }
 
-/* Keys the browser keeps never reach the page: struck through, with the
-   reason under the keys, in the secondary ink, which keeps 4.5:1 on the
-   chip's fill. */
+/* Keys the browser keeps never reach the page: in the secondary ink, which
+   keeps 4.5:1 on the chip's fill, with the reason under the keys. */
 .sheetwrite-keys-chip[data-unavailable] .sheetwrite-label {
   color: var(--sheetwrite-color-text-secondary);
-  text-decoration: line-through;
 }
 
 .sheetwrite-keys-warning {
@@ -932,7 +941,7 @@ button.sheetwrite-panel-card {
     grid-template-columns: 1fr auto;
     align-items: center;
     gap: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
-    padding: var(--sheetwrite-space-md) var(--sheetwrite-list-cell-inline);
+    padding: var(--sheetwrite-space-sm) var(--sheetwrite-list-cell-inline);
     border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   }
 
@@ -965,6 +974,6 @@ button.sheetwrite-panel-card {
   height: calc(var(--sheetwrite-size-control) * 6);
   background: repeating-linear-gradient(
     var(--sheetwrite-skeleton) 0 var(--sheetwrite-size-compact),
-    transparent 0 calc(var(--sheetwrite-size-compact) + var(--sheetwrite-space-lg))
+    transparent 0 calc(var(--sheetwrite-size-compact) + var(--sheetwrite-space-md))
   );
 }

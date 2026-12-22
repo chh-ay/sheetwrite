@@ -74,6 +74,7 @@ struct Pending {
     has_formula: bool,
     formula_kind: FormulaKind,
     formula_range: Option<CellRange>,
+    formula_always: bool,
     rich: bool,
     phonetic: bool,
 }
@@ -94,6 +95,7 @@ impl Pending {
             has_formula: false,
             formula_kind: FormulaKind::Normal,
             formula_range: None,
+            formula_always: false,
             rich: false,
             phonetic: false,
         }
@@ -568,6 +570,7 @@ impl<I: Input> SheetReader<I> {
             text: &self.formula_text,
             kind: pending.formula_kind,
             range: pending.formula_range,
+            always: pending.formula_always,
         });
         Cell {
             address: pending.address,
@@ -772,6 +775,7 @@ fn parse_formula_tag(
     const TYPE: u8 = 1;
     const RANGE: u8 = 2;
     const SHARED: u8 = 4;
+    const ALWAYS: u8 = 8;
     let mut met = Met::default();
     let mut shared_index = None;
     for attribute in attributes {
@@ -788,6 +792,7 @@ fn parse_formula_tag(
             }
             b"ref" if met.first(RANGE) => pending.formula_range = parse_range(value),
             b"si" if met.first(SHARED) => shared_index = parse_index(value),
+            b"ca" if met.first(ALWAYS) => pending.formula_always = xml_true(value),
             _ => {}
         }
     }

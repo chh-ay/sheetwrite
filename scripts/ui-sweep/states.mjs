@@ -1,5 +1,6 @@
 // Captures the 0.8.0 surfaces in their interactive states, at each width and
 // theme in one engine. Usage: node states.mjs <engine> <width> [flow…]
+// `SWEEP_STATE_BROWSERS=N` runs the flows in N browsers at once (1 unset).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -27,6 +28,7 @@ const SETTLE_MS = 350;
 const SHOWCASE_PRELOAD_MARGIN_PX = 200;
 /** Overlays a capture crops to and checks on their own, topmost first. */
 const OVERLAYS = [
+  "[role=alertdialog]:not([hidden])",
   "[role=dialog]:not([hidden])",
   "[role=menu]:not([hidden])",
   "[role=listbox]:not([hidden])",
@@ -159,7 +161,14 @@ async function escape(page, times = 1) {
   await page.waitForTimeout(150);
 }
 
-function spreadsheet_grid_eval(page, body, argument) {
+/**
+ * A showcase draws its canvas before its scenario is ready, and publishes its
+ * grid on the window only then: wait for the grid, not the canvas.
+ */
+async function spreadsheet_grid_eval(page, body, argument) {
+  await page.waitForFunction(() => window.__sheetwriteSpreadsheetGrid !== undefined, null, {
+    timeout: READY_TIMEOUT_MS,
+  });
   return page.evaluate(
     ([source, value]) => {
       const grid = window.__sheetwriteSpreadsheetGrid;
@@ -170,7 +179,10 @@ function spreadsheet_grid_eval(page, body, argument) {
   );
 }
 
-function analysis_grid_eval(page, body, argument) {
+async function analysis_grid_eval(page, body, argument) {
+  await page.waitForFunction(() => window.__sheetwriteAnalysisGrid !== undefined, null, {
+    timeout: READY_TIMEOUT_MS,
+  });
   return page.evaluate(
     ([source, value]) => {
       const grid = window.__sheetwriteAnalysisGrid;
@@ -377,6 +389,35 @@ const NOTICES_AND_PROGRESS = `
 `;
 
 const FLOWS = {
+  /** The site's own overlays: the menu (where the header has one) and search. */
+  async site(info, page) {
+    await page.goto("/docs/start/first-grid/");
+    const menu = page.locator("button[aria-controls=sw-docs-navigation]").locator("visible=true");
+    const dialog = page.locator(".sw-nav-dialog[open]");
+    const steps = [];
+    if ((await menu.count()) > 0)
+      steps.push(
+        [
+          "menu",
+          () => press(menu.first()),
+          // The drawer is in place once its slide has ended.
+          () =>
+            dialog.evaluate((element) =>
+              Promise.all(element.getAnimations().map((animation) => animation.finished)),
+            ),
+        ],
+        ["menu-closed", () => escape(page), () => dialog.waitFor({ state: "detached" })],
+      );
+    steps.push([
+      "search",
+      async () => {
+        await press(page.locator(".sw-search-button").locator("visible=true").first());
+        await page.keyboard.type("sum");
+      },
+      () => page.locator(".sw-search-results a").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+    ]);
+    await flow(info, page, "site", steps);
+  },
   async notices(info, page) {
     await open_showcase(page, ...SPREADSHEET);
     await flow(info, page, "notices", [
@@ -393,15 +434,13 @@ const FLOWS = {
     // A grid without the shell shows its running task as a pill over the cells.
     await page.goto("/showcases/formatting/");
     // The grid starts when it nears the viewport, below the fold on a phone.
-    await page.waitForFunction(
-      () => {
-        if (window.__sheetwriteFormattingGrid !== undefined) return true;
-        window.scrollBy(0, window.innerHeight / 2);
-        return false;
-      },
-      null,
-      { timeout: READY_TIMEOUT_MS, polling: 250 },
-    );
+    // Bring its host on screen and keep it there: scrolling on past it while
+    // the browser holds frames back (a WebKit that has just launched) passes
+    // the host before its observer ever sees it, and the grid never starts.
+    await page.locator(".sw-showcase__grid").first().scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => window.__sheetwriteFormattingGrid !== undefined, null, {
+      timeout: READY_TIMEOUT_MS,
+    });
     await page.locator(".sheetwrite canvas").first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(SETTLE_MS);
     await flow(info, page, "notices", [
@@ -413,6 +452,51 @@ const FLOWS = {
           }, NOTICES_AND_PROGRESS),
         () =>
           page.locator(".sheetwrite-progress-pill").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+  /** Excel's circular-reference warning after an edit closes a loop, then the status bar naming it. */
+  async "circular-reference"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await name_box(page, "M2");
+    await flow(info, page, "circular-reference", [
+      [
+        "warning",
+        async () => {
+          await page.keyboard.type("=M2+1");
+          await page.keyboard.press("Enter");
+        },
+        () =>
+          page
+            .getByRole("alertdialog", { name: "Circular Reference Warning" })
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "status-bar",
+        async () => {
+          await press(page.getByRole("alertdialog").getByRole("button", { name: "OK" }));
+          // The status bar is at the bottom of the spreadsheet.
+          await page.locator(".sheetwrite-shell-status").first().scrollIntoViewIfNeeded();
+        },
+        () =>
+          page
+            .locator(".sheetwrite-shell-status", { hasText: "Circular References: M2" })
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        // The active sheet tab keeps a long name whole ahead of the status.
+        "status-bar-long-sheet-name",
+        () =>
+          spreadsheet_grid_eval(
+            page,
+            `grid.renameSheet(grid.getActiveSheet(), "Quarterly sales by region");`,
+          ),
+        () =>
+          page
+            .getByRole("tab", { name: /Quarterly sales by region/ })
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
       ],
     ]);
   },
@@ -1328,30 +1412,42 @@ const FLOWS = {
   },
 };
 
-const selected = only.length ? only : Object.keys(FLOWS);
-const browser = await launch(engine);
-for (const theme of THEMES) {
-  for (const name of selected) {
-    const context = await open_context(browser, width, theme);
-    const page = await context.newPage();
-    page.setDefaultTimeout(STEP_TIMEOUT_MS);
-    const errors = watch_errors(page);
-    try {
-      await FLOWS[name]({ theme, errors }, page);
-    } catch (error) {
-      record("states", {
-        phase: "states",
-        surface: name,
-        state: "setup",
-        theme,
-        width: Number(width),
-        engine,
-        status: "failed",
-        error: error.message.split("\n")[0],
-        errors: errors.take(),
-      });
-    }
-    await context.close();
+/** Runs one flow in one theme in a context of its own. */
+async function run_flow(browser, theme, name) {
+  const context = await open_context(browser, width, theme);
+  const page = await context.newPage();
+  page.setDefaultTimeout(STEP_TIMEOUT_MS);
+  const errors = watch_errors(page);
+  try {
+    await FLOWS[name]({ theme, errors }, page);
+  } catch (error) {
+    record("states", {
+      phase: "states",
+      surface: name,
+      state: "setup",
+      theme,
+      width: Number(width),
+      engine,
+      status: "failed",
+      error: error.message.split("\n")[0],
+      errors: errors.take(),
+    });
   }
+  await context.close();
 }
-await browser.close();
+
+const selected = only.length ? only : Object.keys(FLOWS);
+const pending = THEMES.flatMap((theme) => selected.map((name) => ({ theme, name })));
+// Each browser takes the next flow when it finishes one, so a long flow does
+// not hold up the others. A browser of its own keeps a flow's focus and input
+// apart from the flows beside it.
+const browser_count = Math.min(Number(process.env.SWEEP_STATE_BROWSERS ?? 1), pending.length);
+await Promise.all(
+  Array.from({ length: browser_count }, async () => {
+    const browser = await launch(engine);
+    for (let next = pending.shift(); next; next = pending.shift()) {
+      await run_flow(browser, next.theme, next.name);
+    }
+    await browser.close();
+  }),
+);

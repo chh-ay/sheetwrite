@@ -3,6 +3,7 @@ import { CHART_KIND_LABELS } from "./chart-definition.js";
 import { h } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
+import { ChartTools, keepFieldButtonsShown } from "./object-tools.js";
 import { type PictureMenuActions, pictureMenuItems } from "./picture-menu.js";
 import { PictureImages } from "./picture-view.js";
 import { type MountedSlicer, mountSlicer, type SlicerSelection } from "./slicer-view.js";
@@ -202,6 +203,8 @@ interface ObjectEntry {
   readonly slicer: MountedSlicer | null;
   /** A PivotChart's field buttons; null for any other object. */
   readonly fields: HTMLDivElement | null;
+  /** A chart's Chart Elements and Edit chart buttons; null without the charts add-on or for another object. */
+  tools: ChartTools | null;
   label: string;
   /** Last box written to the DOM; `null` until the first placement. */
   box: PlacedBox | null;
@@ -453,9 +456,15 @@ export class ObjectLayer {
     const next_key = entry ? object_key(entry.object) : null;
     if (next_key !== this.selected_key) {
       const previous = this.selected_key === null ? undefined : this.entries.get(this.selected_key);
-      if (previous) show_selected(previous, false);
+      if (previous) {
+        show_selected(previous, false);
+        if (previous.tools?.clear()) reserve_field_buttons(previous);
+      }
       this.selected_key = next_key;
-      if (entry) show_selected(entry, true);
+      if (entry) {
+        show_selected(entry, true);
+        this.place_tools(entry);
+      }
       this.options.onSelect(this.selected);
       this.options.onSelectSlicer(
         entry !== undefined && is_slicer(entry.object) ? entry.object : null,
@@ -556,6 +565,7 @@ export class ObjectLayer {
       ...drawn,
       slicer,
       fields,
+      tools: null,
       label: "",
       box: null,
       preview: null,
@@ -597,14 +607,18 @@ export class ObjectLayer {
       },
       iconNode("chartElements", this.options.icons()),
     );
-    frame.append(edit, elements);
+    const tools = h("div", "sheetwrite-object-tools", edit, elements);
+    frame.append(tools);
+    entry.tools = new ChartTools(frame, tools);
 
     // A press on a button is not a move of the chart or a tap on it.
     edit.addEventListener("pointerdown", (event) => event.stopPropagation());
-    edit.addEventListener("click", () => this.activate(entry));
+    edit.addEventListener("click", (event) => {
+      if (entry.tools?.isOwnClick(event)) this.activate(entry);
+    });
     elements.addEventListener("pointerdown", (event) => event.stopPropagation());
-    elements.addEventListener("click", () => {
-      if (this.options.readOnly()) return;
+    elements.addEventListener("click", (event) => {
+      if (this.options.readOnly() || !entry.tools?.isOwnClick(event)) return;
       this.options.onElements(this.ref_of(entry), elements);
     });
   }
@@ -870,7 +884,16 @@ export class ObjectLayer {
     // The first placement uses the size that `mount` received.
     if (is_resized && previous) entry.mounted?.resize(box.width, box.height);
     // Buttons that wrap at a new width, or a frame placed for the first time, take new room.
-    if (is_resized || previous?.pane !== box.pane) reserve_field_buttons(entry);
+    if (entry.fields !== null) {
+      keepFieldButtonsShown(entry.fields, box, this.pane_extents);
+      if (is_resized || previous?.pane !== box.pane) reserve_field_buttons(entry);
+    }
+    if (this.selected_key === object_key(entry.object)) this.place_tools(entry);
+  }
+
+  /** Put a selected chart's buttons on the first side of it that its pane shows. */
+  private place_tools(entry: ObjectEntry): void {
+    if (entry.box && entry.tools?.place(entry.box, this.pane_extents)) reserve_field_buttons(entry);
   }
 
   /** The view row and visible column of an anchor; hidden rows and columns collapse forward. */
@@ -1357,16 +1380,18 @@ function show_selected(entry: ObjectEntry, is_selected: boolean): void {
 }
 
 /**
- * Tell a PivotChart how much of its top and bottom its field buttons cover,
- * so its legend, title and plot sit clear of them, as Excel lays them out.
+ * Tell a chart how much of its top and bottom its PivotChart field buttons,
+ * and its own buttons while they sit inside it, cover, so its legend, title
+ * and plot sit clear of them, as Excel lays them out.
  * Reads the buttons' layout, so it runs only once the frame is in the page.
  */
 function reserve_field_buttons(entry: ObjectEntry): void {
-  const fields = entry.fields;
-  if (fields === null || !entry.frame.isConnected || entry.mounted?.reserve === undefined) return;
-  let top = 0;
+  const { fields, tools } = entry;
+  if (fields === null && tools === null) return;
+  if (!entry.frame.isConnected || entry.mounted?.reserve === undefined) return;
+  let top = tools?.insideBottom() ?? 0;
   let bottom = 0;
-  for (const zone of fields.children) {
+  for (const zone of fields?.children ?? []) {
     if (!(zone instanceof HTMLElement) || zone.childElementCount === 0) continue;
     if (zone.dataset.zone === "legend") top = Math.max(top, zone.offsetTop + zone.offsetHeight);
     else bottom = Math.max(bottom, entry.frame.clientHeight - zone.offsetTop);

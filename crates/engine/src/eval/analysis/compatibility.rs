@@ -4,12 +4,13 @@
 //! A name whose contract is the same as its newer function evaluates with
 //! that function. The other names keep their own argument order or tail.
 
+use super::super::functions::ensure;
 use super::super::functions::{apply_func, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use super::discrete;
 use super::distributions::{
-    self, beta_probability, binomial_inverse, degrees_arg, ensure, normal_cdf, student_tail,
+    self, beta_probability, binomial_inverse, degrees_arg, normal_cdf, student_tail,
 };
 use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};

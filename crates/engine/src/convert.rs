@@ -1,4 +1,5 @@
-//! Number conversions and integer division, the one home of `as` in the crate.
+//! Number conversions and integer division, the one home of `as` in the crate,
+//! and the way Excel reads a decimal number from text.
 //!
 //! An `as` cast can truncate, wrap, drop a sign or round without saying so,
 //! and the engine must never panic in release builds. Each function here
@@ -113,6 +114,79 @@ pub(crate) fn excel_integer(number: f64) -> Result<i64, FormulaError> {
     )]
     let integer = number.trunc() as i64;
     Ok(integer)
+}
+
+/// Excel keeps 15 significant digits of a number it reads from text or a
+/// formula, and reads the digits after them as zeros (checked in Excel 16):
+/// `0.30000000000000004` is 0.3 and `9007199254740993` is 9007199254740990.
+const EXCEL_SIGNIFICANT_DIGITS: usize = 15;
+
+/// Excel calculates with subnormal numbers flushed to zero and has no
+/// negative zero: `=2^-1030`, `=1E-307/100` and `=-(2^-1074)` are 0 in
+/// Excel 16, so such a result is 0 here too.
+#[inline(always)]
+pub(crate) const fn flush_subnormal(number: f64) -> f64 {
+    if number.abs() < f64::MIN_POSITIVE {
+        0.0
+    } else {
+        number
+    }
+}
+
+/// A decimal number read as Excel reads it: 15 significant digits, the rest
+/// zeros, and a subnormal result flushed to zero. `text` is Rust float syntax;
+/// `None` when it is not. The result may be infinite or NaN (`inf`, `1E400`):
+/// each caller decides what those mean. Only text with more than 15
+/// significant digits allocates.
+pub(crate) fn excel_decimal(text: &str) -> Option<f64> {
+    excel_decimal_unflushed(text).map(flush_subnormal)
+}
+
+/// [`excel_decimal`] before a subnormal result is flushed, for a caller
+/// that tells a tiny number from zero.
+pub(crate) fn excel_decimal_unflushed(text: &str) -> Option<f64> {
+    let parsed = match digits_past_fifteenth(text) {
+        None => text.parse::<f64>(),
+        Some(cut) => truncated_digits(text, cut).parse::<f64>(),
+    };
+    parsed.ok()
+}
+
+/// Where the 16th significant digit of `text`'s mantissa starts, if it has one.
+fn digits_past_fifteenth(text: &str) -> Option<usize> {
+    let mut significant = 0;
+    for (index, byte) in text.bytes().enumerate() {
+        let counts = match byte {
+            b'1'..=b'9' => true,
+            b'0' => significant > 0,
+            b'e' | b'E' => return None,
+            _ => false,
+        };
+        if counts {
+            if significant == EXCEL_SIGNIFICANT_DIGITS {
+                return Some(index);
+            }
+            significant += 1;
+        }
+    }
+    None
+}
+
+/// `text` with every mantissa digit from byte `cut` on read as `0`.
+#[cold]
+#[inline(never)]
+fn truncated_digits(text: &str, cut: usize) -> String {
+    let mut in_mantissa = true;
+    text.char_indices()
+        .map(|(index, character)| {
+            in_mantissa &= !matches!(character, 'e' | 'E');
+            if in_mantissa && index >= cut && character.is_ascii_digit() {
+                '0'
+            } else {
+                character
+            }
+        })
+        .collect()
 }
 
 /// Unsigned division rounded down, as for a word index in a bitset.

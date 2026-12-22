@@ -5764,6 +5764,106 @@
         }
       ],
       "returns": "scalar"
+    },
+    "random-array": {
+      "arguments": [
+        {
+          "name": "rows",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "columns",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "min",
+          "required": false,
+          "default": 0,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "max",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "wholeNumber",
+          "required": false,
+          "default": false,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "array"
+    },
+    "filter-xml": {
+      "arguments": [
+        {
+          "name": "xml",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "xpath",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "array"
+    },
+    "euro-convert": {
+      "entryChecked": false,
+      "arguments": [
+        {
+          "name": "number",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "source",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "target",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "fullPrecision",
+          "required": false,
+          "default": false,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "triangulationPrecision",
+          "required": false,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "scalar"
     }
   },
   "semanticsProfiles": {
@@ -7026,6 +7126,51 @@
         "collaboration": "formula-source",
         "xlsxSource": "rewrite-on-structural-edit"
       }
+    },
+    "volatile-random-array": {
+      "shape": {
+        "scalar": "accepted",
+        "range": "contextual",
+        "array": "contextual",
+        "broadcast": "function-defined",
+        "result": "array"
+      },
+      "coercion": {
+        "blank": "zero",
+        "text": "number-if-parseable",
+        "boolean": "number",
+        "error": "propagate"
+      },
+      "text": {
+        "case": "not-applicable",
+        "wildcard": "not-applicable"
+      },
+      "environment": {
+        "locale": "invariant",
+        "dateSystem": "not-applicable"
+      },
+      "numeric": {
+        "tolerance": "function-defined",
+        "domain": "bounded",
+        "iteration": {
+          "kind": "none",
+          "maximum": null
+        }
+      },
+      "calculation": {
+        "dependencies": "tracked",
+        "lazy": "eager",
+        "spill": "array",
+        "fill": "relative-reference-rewrite",
+        "copy": "relative-reference-rewrite",
+        "structuralRewrite": "ast-reference-rewrite"
+      },
+      "persistence": {
+        "snapshot": "formula-source",
+        "history": "formula-source",
+        "collaboration": "formula-source",
+        "xlsxSource": "rewrite-on-structural-edit"
+      }
     }
   },
   "dialectProfiles": {
@@ -7037,7 +7182,7 @@
         "REGEXTEST, REGEXEXTRACT and REGEXREPLACE support a smaller regular-expression syntax than Excel, which uses PCRE2. Lookahead and lookbehind, backreferences such as \\1, atomic groups, Unicode classes such as \\p{L}, and other patterns outside that syntax return #VALUE!.",
         "\\d, \\s, and \\w use ASCII character classes. \\b uses ASCII word boundaries.",
         "As in Excel, case_sensitivity is 0 (match case, the default) or 1 (ignore case). Ignoring case, with 1 or with (?i) in the pattern, works for ASCII letters only: a pattern that then contains a non-ASCII letter with a case, such as é, or an \\x, \\u or \\U escape returns #VALUE!.",
-        "A pattern that compiles to more than 2 MiB returns #VALUE!, as does a text argument or result longer than 32,767 characters."
+        "A pattern that compiles to more than 2 MiB returns #VALUE!, as does a text argument or result longer than 32,767 characters. Excel returns a REGEXREPLACE result of that length, such as REGEXREPLACE(REPT(\"a\",20000),\"a\",\"bb\") with 40,000 characters."
       ]
     },
     "excel-documented": {
@@ -7045,6 +7190,14 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": []
+    },
+    "excel-text-length": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "As in Excel, & and CONCATENATE cut text at 32,767 UTF-16 units, where an emoji counts two, and CONCAT returns #CALC! past it. When the cut falls inside an emoji, Excel keeps half of it and Sheetwrite drops it."
+      ]
     },
     "analysis-distributions": {
       "excel": "documented",
@@ -7096,7 +7249,8 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "Criteria columns must be headed by a column name of the database. Conditions in one criteria row must all match; a record matches if any row matches. Excel also accepts a formula criterion under a blank header or a header that is not a column name, such as =B2>6; Sheetwrite returns #VALUE! for it."
+        "As in Excel, conditions in one criteria row must all match, and a record matches if any row matches. A criterion under a blank header or a header that is not a column name tests each record: a formula such as =B2>6 reads the record's cells, and a constant passes every record when it is TRUE or a number other than 0.",
+        "Criteria given as an array constant, such as {\"Age\";\">6\"}, return one #VALUE!; Excel returns #VALUE! for each element of the array."
       ]
     },
     "analysis-lambda": {
@@ -7122,7 +7276,7 @@
       "divergences": [
         "INDIRECT returns #REF! for a reference to another workbook; Excel reads it while that workbook is open.",
         "A sheet can have fewer rows and columns than Excel's grid. A reference to a cell past its last row or column returns #REF!; in Excel every sheet has 1,048,576 rows and 16,384 columns.",
-        "A circular reference made through OFFSET or INDIRECT returns #CYCLE!; Excel shows a circular-reference warning instead."
+        "A circular reference made through OFFSET or INDIRECT shows 0, as in Excel, but the formulas that read it in the same recalculation calculate from that 0, where Excel shows 0 in them too."
       ]
     },
     "excel-reference-result": {
@@ -7141,7 +7295,7 @@
         "A space between two references is the intersection operator. An empty intersection, or references on different sheets, return #NULL!. A non-reference operand returns #VALUE!. Spaces around other operators, after commas, before a closing parenthesis and between a function name and its parenthesis are not operators.",
         "A comma inside parentheses that are not a function call is the union operator, as in (A1:A2,C1:C2). Aggregate functions that read their arguments as a list of values accept a union. INDEX picks area area_num of a union, and an area_num past the last area returns #REF!. A union in any other position returns #VALUE!.",
         "AREAS counts the areas of a reference: the members of a union, or 1 for a cell, range or intersection. A non-reference argument returns #VALUE!.",
-        "A 3-D reference such as Sheet1:Sheet3!A1:B2 or 'Sheet 1:Sheet 3'!A1 covers the sheets between its two end sheets in tab order. Every function Excel lists for 3-D references accepts it except HSTACK and VSTACK, which return #VALUE!; STDEV.S, STDEV.P, VAR.S and VAR.P also accept it. Any other use returns #VALUE!.",
+        "A 3-D reference such as Sheet1:Sheet3!A1:B2 or 'Sheet 1:Sheet 3'!A1 covers the sheets between its two end sheets in tab order. Every function Excel lists for 3-D references accepts it, and HSTACK and VSTACK stack its range from each sheet in tab order; STDEV.S, STDEV.P, VAR.S and VAR.P also accept it. Any other use returns #VALUE!.",
         "In a 3-D reference, cells past a smaller sheet's last row or column read as blank."
       ]
     },
@@ -7152,7 +7306,8 @@
       "divergences": [
         "CELL supports the info types address, col, contents, row and type. Other info types return #VALUE!.",
         "CELL without a reference describes the cell that holds the formula. Excel describes the cell that is selected when it calculates.",
-        "A formula that reads its own cell with FORMULATEXT, ISFORMULA or CELL returns #CYCLE!. Excel allows it: FORMULATEXT of its own cell returns its formula.",
+        "As in Excel, FORMULATEXT, ISFORMULA, ROW, ROWS, COLUMN, COLUMNS, ISREF and CELL(\"address\"), CELL(\"row\") or CELL(\"col\") can read the formula's own cell. A formula that reads its own cell's value, as CELL(\"contents\") does, is a circular reference and shows 0, as in Excel.",
+        "A formula that reaches its own cell through a LET name, a defined name, INDEX or an IF branch it does not take is a circular reference and shows 0, and so do two formulas that read each other's formula text; Excel calculates them.",
         "Cells filled by a spill, and cells whose value the host app links to another cell, hold no formula: FORMULATEXT returns #N/A and ISFORMULA returns FALSE for them."
       ]
     },
@@ -7224,9 +7379,90 @@
       "excel": "divergent",
       "googleSheets": "unverified",
       "openFormula": "unverified",
+      "divergences": ["OLAP item names, such as [Region].[East], return #REF!."]
+    },
+    "analysis-distributions-excel-digits": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
       "divergences": [
-        "Field and item pairs can name only row and column fields, starting from the outermost field on each side: with Region then Product on rows, \"Product\",\"X\" alone returns #REF!.",
-        "Report filter fields and OLAP item names return #REF!. An item list in braces, such as {\"East\",\"West\"}, uses only its first item; Excel accepts several items in braces."
+        "Excel and Sheetwrite compute this distribution with different approximations and, for an inverse, different iterations, so the last digits differ; far in a tail, or with huge degrees of freedom or shape parameters, the gap grows.",
+        "Measured against Excel 16 on edge inputs, in units in the last place: BETA.DIST 9,500; BETA.INV 7,898; BETAINV 1; BINOMDIST 20; CHIDIST 16; CHIINV 3; CHISQ.DIST 13; CHISQ.DIST.RT 23; CHISQ.INV 3,234; CHISQ.INV.RT 3; F.DIST.RT 49; F.INV.RT 493; FDIST 15; FINV 11; GAMMA 1,769; GAMMA.INV 1,801; GAMMADIST 19; GAMMAINV 3; GAMMALN 5; LOGINV 1; LOGNORM.DIST 5; LOGNORMDIST 3; NORM.DIST 1; NORM.INV 2; NORM.S.DIST 918; NORM.S.INV 7; NORMDIST 1; NORMSDIST 15; T.DIST.RT 5; TDIST 13; TINV 3.",
+        "With a billion trials or a million degrees of freedom the gap reaches a share of the value: BINOM.DIST 3E-6 (BINOM.DIST(1,1E9,1E-9,FALSE)), BINOM.DIST.RANGE 8E-10, F.DIST 8E-10, F.INV 2E-5, GAMMA.DIST 1E-10, T.DIST 2E-7, T.DIST.2T 2E-10, T.INV 2E-6 and T.INV.2T 2E-10.",
+        "GAMMALN(1) is -8.9E-16 where Excel's is 0, and T.INV.2T(1E-300,1) is 1.34E+154 where Excel's is 6.37E+299: Sheetwrite's t quantile stops growing near 1E154.",
+        "Excel returns #NUM! where Sheetwrite returns a value for BETA.INV(1E-10,0.001,0.001), CHISQ.INV.RT(1E-300,1), GAMMA.DIST(0,1,1,FALSE), GAMMA.INV(0.99,0.01,1) and NORM.DIST(1,0,1E-300,FALSE)."
+      ]
+    },
+    "analysis-regression-excel-digits": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Sheetwrite solves the least-squares fit with a different decomposition and summation order from Excel's, so the last digits of the coefficients and statistics differ; with values near 1E300 the intercept differs entirely.",
+        "Measured against Excel 16, in units in the last place: GROWTH 52, LINEST 48, LOGEST 4 and TREND 1. LINEST({1E300,2E300,3E300},{1,2,3}) has an intercept of 5.9E+284 where Excel's is -3.0E+284, and the statistics of LOGEST({1,2,4,8,16},{1,2,3,4,5},TRUE,TRUE), an exact fit, differ in their rounding noise (standard errors near 1E-16)."
+      ]
+    },
+    "analysis-correlation-excel-digits": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "As in Excel, regression functions such as SLOPE skip a pair when either value is not a number.",
+        "Sheetwrite sums the deviations in a different order from Excel, so the last digit can differ. Measured against Excel 16: CORREL and PEARSON 1 unit in the last place."
+      ]
+    },
+    "excel-financial-iteration": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
+        "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ; with one coupon period left and basis 2 it counts the period in actual days, and the results differ by about 2E-5.",
+        "Measured against Excel 16: IRR differs by up to 2E-12 (IRR({-100,0,0,0,0,0,0,0,0,0,101})), RATE by up to 7E-9 where the rate is 0, XIRR by up to 6E-8 of the rate, and YIELD by up to 2E-11 apart from the basis 2 case.",
+        "IRR({-100,230,-132},0.15) is 0.2 in Excel, the root nearest the guess, and 0.1 in Sheetwrite. Excel returns #NUM! where Sheetwrite finds a root for IRR({-1E6,1,1,1}), IRR({-100,1E10}), RATE(1E4,-1,9000), RATE(48,-200,8000,0,0,-0.9) and XIRR({-100,230,-132},{45000,45365,45730})."
+      ]
+    },
+    "excel-math-library": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place. Measured against Excel 16: ACOS, ACOTH, COS, SEC, SINH, TAN and TANH 1 unit in the last place at most.",
+        "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2."
+      ]
+    },
+    "excel-random-array": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "RANDARRAY returns #NUM! for more than 1,000,000 cells; Excel spills it as far as the sheet goes.",
+        "Between bounds closer than Excel's generator can split, Excel returns the lower bound: RANDARRAY(1,1,0,1E-300) is 0, and RANDARRAY(1000,1,0,1E-300) stops Excel responding. Sheetwrite returns numbers between the bounds."
+      ]
+    },
+    "excel-web": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "FILTERXML of one node returns a one-cell array, so TYPE of it is 64; in Excel it is the node's value.",
+        "An XPath expression that visits more than 10,000,000 nodes returns #NUM!."
+      ]
+    },
+    "excel-euro-tools": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "EUROCONVERT needs no add-in. In Excel it comes from the Euro Currency Tools add-in, and without the add-in the cell shows #NAME?."
+      ]
+    },
+    "excel-phonetic": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Cells hold no furigana, so PHONETIC returns #N/A for every reference, as Excel does for cells without furigana, and #VALUE! for a 3-D reference. Japanese editions of Excel return the furigana of text typed with a Japanese input method."
       ]
     }
   },
@@ -7777,33 +8013,95 @@
         "status": "source-linked",
         "paths": ["crates/engine/src/store/pivot_tests.rs"]
       }
+    },
+    "analysis-random-array": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": [
+          "crates/engine/src/eval/analysis/random_array.rs",
+          "crates/engine/src/eval/random.rs"
+        ]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
+    },
+    "analysis-web": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": [
+          "crates/engine/src/eval/analysis/web.rs",
+          "crates/engine/src/eval/analysis/web/xml.rs",
+          "crates/engine/src/eval/analysis/web/xpath.rs",
+          "crates/engine/src/eval/analysis/web/evaluate.rs"
+        ]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
+    },
+    "analysis-phonetic": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/phonetic.rs"]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
+    },
+    "analysis-euro": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/mod.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": ["crates/engine/src/eval/analysis/euro.rs"]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": ["crates/engine/src/eval/excel_results_tests.rs"]
+      }
     }
   },
   "unsupportedCategories": [
-    {
-      "id": "volatile",
-      "title": "Volatile arrays",
-      "status": "unsupported",
-      "scope": "RANDARRAY returns a volatile array and is outside the supported contract.",
-      "examples": ["RANDARRAY"],
-      "source": "microsoft-excel-functions",
-      "section": "Math and trigonometry functions",
-      "implementation": {
-        "status": "missing",
-        "paths": []
-      },
-      "evidence": {
-        "status": "registration-tested",
-        "paths": ["scripts/formula-contract.test.ts"]
-      },
-      "version": 1
-    },
     {
       "id": "network",
       "title": "Network functions",
       "status": "unsupported",
       "scope": "Formula evaluation never performs network requests.",
-      "examples": ["ENCODEURL", "FILTERXML", "IMAGE", "WEBSERVICE"],
+      "examples": ["IMAGE", "WEBSERVICE"],
       "source": "microsoft-excel-functions",
       "section": "Web functions",
       "implementation": {
@@ -7874,8 +8172,8 @@
       "id": "language-services",
       "title": "Language services",
       "status": "unsupported",
-      "scope": "DETECTLANGUAGE and TRANSLATE call a translation service, and PHONETIC reads furigana that cells do not store. Formula evaluation calls no service and stores no phonetic text.",
-      "examples": ["DETECTLANGUAGE", "PHONETIC", "TRANSLATE"],
+      "scope": "DETECTLANGUAGE and TRANSLATE call a translation service. Formula evaluation calls no service.",
+      "examples": ["DETECTLANGUAGE", "TRANSLATE"],
       "source": "microsoft-excel-functions",
       "section": "Text functions",
       "implementation": {
@@ -7903,7 +8201,7 @@
     },
     {
       "canonical": "DOLLAR",
-      "aliases": [],
+      "aliases": ["USDOLLAR"],
       "family": "text",
       "contractStatus": "supported",
       "signature": "text-dollar",
@@ -8469,7 +8767,7 @@
       "contractStatus": "supported",
       "signature": "variadic-values",
       "semantics": "text",
-      "dialects": "excel-documented",
+      "dialects": "excel-text-length",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9426,7 +9724,7 @@
       "contractStatus": "required-supported",
       "signature": "pair-arrays",
       "semantics": "aggregate",
-      "dialects": "excel-documented",
+      "dialects": "analysis-correlation-excel-digits",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9745,7 +10043,7 @@
       "contractStatus": "required-supported",
       "signature": "irr",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9756,7 +10054,7 @@
       "contractStatus": "required-supported",
       "signature": "rate",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9789,7 +10087,7 @@
       "contractStatus": "supported",
       "signature": "norm-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9800,7 +10098,7 @@
       "contractStatus": "supported",
       "signature": "norm-inv",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9811,7 +10109,7 @@
       "contractStatus": "supported",
       "signature": "norm-s-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9822,7 +10120,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9833,7 +10131,7 @@
       "contractStatus": "supported",
       "signature": "t-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9844,7 +10142,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9855,7 +10153,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9866,7 +10164,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9877,7 +10175,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9888,7 +10186,7 @@
       "contractStatus": "supported",
       "signature": "t-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9899,7 +10197,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9910,7 +10208,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9921,7 +10219,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9932,7 +10230,7 @@
       "contractStatus": "supported",
       "signature": "f-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9943,7 +10241,7 @@
       "contractStatus": "supported",
       "signature": "f-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9954,7 +10252,7 @@
       "contractStatus": "supported",
       "signature": "f-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9965,7 +10263,7 @@
       "contractStatus": "supported",
       "signature": "f-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -9976,7 +10274,7 @@
       "contractStatus": "supported",
       "signature": "binom-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10009,7 +10307,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10020,7 +10318,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10031,7 +10329,7 @@
       "contractStatus": "supported",
       "signature": "gamma-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10042,7 +10340,7 @@
       "contractStatus": "supported",
       "signature": "gamma-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10053,7 +10351,7 @@
       "contractStatus": "supported",
       "signature": "beta-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10064,7 +10362,7 @@
       "contractStatus": "supported",
       "signature": "beta-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10075,7 +10373,7 @@
       "contractStatus": "supported",
       "signature": "lognorm-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-distributions",
       "version": 1
     },
@@ -10317,7 +10615,7 @@
       "contractStatus": "supported",
       "signature": "pair-arrays",
       "semantics": "analysis-descriptive",
-      "dialects": "analysis-descriptive",
+      "dialects": "analysis-correlation-excel-digits",
       "implementation": "analysis-descriptive",
       "version": 1
     },
@@ -10614,7 +10912,7 @@
       "contractStatus": "supported",
       "signature": "xirr",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "analysis-finance",
       "version": 1
     },
@@ -10658,7 +10956,7 @@
       "contractStatus": "supported",
       "signature": "regression-predict",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -10669,7 +10967,7 @@
       "contractStatus": "supported",
       "signature": "regression-fit",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -10680,7 +10978,7 @@
       "contractStatus": "supported",
       "signature": "regression-fit",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -10746,7 +11044,7 @@
       "contractStatus": "supported",
       "signature": "regression-predict",
       "semantics": "analysis-regression",
-      "dialects": "analysis-regression",
+      "dialects": "analysis-regression-excel-digits",
       "implementation": "analysis-regression",
       "version": 1
     },
@@ -11329,7 +11627,7 @@
       "contractStatus": "supported",
       "signature": "beta-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11340,7 +11638,7 @@
       "contractStatus": "supported",
       "signature": "binom-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11351,7 +11649,7 @@
       "contractStatus": "supported",
       "signature": "distribution-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11362,7 +11660,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11428,7 +11726,7 @@
       "contractStatus": "supported",
       "signature": "f-tail",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11439,7 +11737,7 @@
       "contractStatus": "supported",
       "signature": "f-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11461,7 +11759,7 @@
       "contractStatus": "supported",
       "signature": "gamma-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11472,7 +11770,7 @@
       "contractStatus": "supported",
       "signature": "gamma-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11494,7 +11792,7 @@
       "contractStatus": "supported",
       "signature": "lognorm-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11505,7 +11803,7 @@
       "contractStatus": "supported",
       "signature": "standardize",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11538,7 +11836,7 @@
       "contractStatus": "supported",
       "signature": "norm-dist",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11560,7 +11858,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11615,7 +11913,7 @@
       "contractStatus": "supported",
       "signature": "t-dist-tails",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -11626,7 +11924,7 @@
       "contractStatus": "supported",
       "signature": "distribution-inverse",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-compatibility",
       "version": 1
     },
@@ -12605,7 +12903,7 @@
       "contractStatus": "supported",
       "signature": "bond-yield",
       "semantics": "financial-iterative",
-      "dialects": "excel-documented",
+      "dialects": "excel-financial-iteration",
       "implementation": "analysis-securities",
       "version": 1
     },
@@ -12638,7 +12936,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12671,7 +12969,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12726,7 +13024,7 @@
       "contractStatus": "supported",
       "signature": "point-angle",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12770,7 +13068,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12902,7 +13200,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12935,7 +13233,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12946,7 +13244,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -12957,7 +13255,7 @@
       "contractStatus": "supported",
       "signature": "unary-number",
       "semantics": "scalar",
-      "dialects": "excel-documented",
+      "dialects": "excel-math-library",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -13133,7 +13431,7 @@
       "contractStatus": "supported",
       "signature": "binom-dist-range",
       "semantics": "analysis-distributions",
-      "dialects": "analysis-distributions",
+      "dialects": "analysis-distributions-excel-digits",
       "implementation": "analysis-discrete",
       "version": 1
     },
@@ -13366,6 +13664,61 @@
       "semantics": "information",
       "dialects": "analysis-pivot-data",
       "implementation": "analysis-pivot-data",
+      "version": 1
+    },
+    {
+      "canonical": "RANDARRAY",
+      "aliases": [],
+      "family": "math",
+      "contractStatus": "supported",
+      "signature": "random-array",
+      "semantics": "volatile-random-array",
+      "dialects": "excel-random-array",
+      "implementation": "analysis-random-array",
+      "version": 1
+    },
+    {
+      "canonical": "ENCODEURL",
+      "aliases": [],
+      "family": "text",
+      "contractStatus": "supported",
+      "signature": "roman-text",
+      "semantics": "text",
+      "dialects": "excel-documented",
+      "implementation": "analysis-web",
+      "version": 1
+    },
+    {
+      "canonical": "FILTERXML",
+      "aliases": [],
+      "family": "text",
+      "contractStatus": "supported",
+      "signature": "filter-xml",
+      "semantics": "array",
+      "dialects": "excel-web",
+      "implementation": "analysis-web",
+      "version": 1
+    },
+    {
+      "canonical": "PHONETIC",
+      "aliases": [],
+      "family": "text",
+      "contractStatus": "supported",
+      "signature": "required-reference",
+      "semantics": "text",
+      "dialects": "excel-phonetic",
+      "implementation": "analysis-phonetic",
+      "version": 1
+    },
+    {
+      "canonical": "EUROCONVERT",
+      "aliases": [],
+      "family": "financial",
+      "contractStatus": "supported",
+      "signature": "euro-convert",
+      "semantics": "financial",
+      "dialects": "excel-euro-tools",
+      "implementation": "analysis-euro",
       "version": 1
     }
   ],

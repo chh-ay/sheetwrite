@@ -212,12 +212,14 @@ impl CellStore {
                             first: address,
                             last,
                         }),
+                        always: false,
                     }
                 } else {
                     Formula {
                         text,
                         kind: FormulaKind::Normal,
                         range: None,
+                        always: false,
                     }
                 };
                 (self.formula_result(data, key, index), Some(formula))

@@ -52,7 +52,6 @@ const REFERENCE_RESULTS: [&str; 22] = [
 /// The arguments one built-in function takes, as Excel checks them at entry.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Signature {
-    /// Fewest arguments.
     min: u8,
     /// Most arguments, or [`UNBOUNDED`].
     max: u8,
@@ -114,7 +113,6 @@ pub(crate) const fn profile_of(name: &str) -> u8 {
 }
 
 impl Signature {
-    /// Whether argument `index` must be a reference.
     fn refuses_value(self, index: usize) -> bool {
         let repeat_from = usize::from(self.repeat_from);
         if self.repeat_from == NO_INDEX || index < repeat_from {

@@ -4,11 +4,6 @@ import { BoundarySeam } from "../../art/diagrams.js";
 import { ShowcaseSection } from "./ShowcaseLayout.js";
 import type { ShowcaseCode, ShowcaseTab } from "./ShowcasePage.js";
 
-export interface ProofFact {
-  label: string;
-  value: string;
-}
-
 export interface VerificationPoint {
   title: string;
   detail: string;
@@ -28,13 +23,11 @@ export interface ProofPageContent {
   boundaryInterfaces: readonly (readonly [name: string, methods: readonly string[]])[];
   boundaryLede: string;
   description: string;
-  facts: readonly ProofFact[];
   guideHref: string;
   guideLabel: string;
   slug: "database" | "collaboration";
   /** The tab's name on the sync and storage page. */
   tabLabel: string;
-  title: string;
   verification: readonly VerificationPoint[];
 }
 
@@ -61,11 +54,9 @@ export function proofTab(props: Readonly<ProofTabProps>): ShowcaseTab {
     label: content.tabLabel,
     code: props.code,
     explain: props.explain,
-    facts: content.facts,
     guide: { href: content.guideHref, label: content.guideLabel },
     stage: props.stage,
     task: content.description,
-    title: content.title,
     children: (
       <>
         <ShowcaseSection id={`${content.slug}-proof-points`} title="What the scenario proves">

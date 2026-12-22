@@ -12,7 +12,6 @@ use super::scalar::order;
 use crate::convert::f64_from_usize;
 use crate::types::{FormulaError, Value};
 
-/// What an aggregate or iterator computes over its values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum FoldKind {
     Sum,
@@ -69,7 +68,6 @@ pub(super) struct Fold {
 }
 
 impl Fold {
-    /// A fold of no values yet.
     pub(super) fn new(kind: FoldKind) -> Self {
         Self {
             kind,
@@ -134,7 +132,6 @@ impl Fold {
     }
 }
 
-/// The aggregate `kind` of the values of `rows` in `cells`.
 pub(super) fn fold_rows(cells: &ColumnCells<'_>, rows: &RowSet, kind: FoldKind) -> Value {
     let mut fold = Fold::new(kind);
     let scanned = match rows.scan_rows() {
@@ -174,7 +171,7 @@ fn fold_column(
 
 /// The aggregate `kind` of the values `read` gives at `rows`: a calculated
 /// column's or a stored table's. Out of line, so the fold of worksheet
-/// columns stays as small as before.
+/// columns, the hot one, does not grow.
 #[inline(never)]
 pub(super) fn fold_read_rows(read: impl Fn(u32) -> Value, rows: &RowSet, kind: FoldKind) -> Value {
     let mut fold = Fold::new(kind);

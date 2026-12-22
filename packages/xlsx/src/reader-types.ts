@@ -42,6 +42,11 @@ export interface SavedFormulaValue {
   readonly style: ParsedCellStyle;
   /** The cell's A1 reference as the file wrote it, for warnings; the cell's place without one. */
   readonly address: string | undefined;
+  /**
+   * Whether Excel calculates the formula always (`ca="1"`), as it marks a
+   * circular reference and the formulas that read one.
+   */
+  readonly always: boolean;
 }
 
 /** Columns' style records, gathered as rows stream past. */

@@ -39,14 +39,19 @@ const MAX_SELECTOR_CHARS = 160;
 
 /** The narrowest phone: the `checks` phase checks it, and no phase captures it. */
 export const NARROW_PHONE = "320";
+/** A small phone's width, for a run that asks for it (`--widths 375`): no default run takes it. */
+const SMALL_PHONE = "375";
 export const WIDTHS = {
   [NARROW_PHONE]: { viewport: { width: 320, height: 693 }, hasTouch: true, isMobile: true },
+  [SMALL_PHONE]: { viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true },
   390: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
   768: { viewport: { width: 768, height: 1024 } },
   1440: { viewport: { width: 1440, height: 900 } },
 };
 /** The widths the `pages` and `states` phases capture. */
-export const CAPTURE_WIDTHS = Object.keys(WIDTHS).filter((width) => width !== NARROW_PHONE);
+export const CAPTURE_WIDTHS = Object.keys(WIDTHS).filter(
+  (width) => width !== NARROW_PHONE && width !== SMALL_PHONE,
+);
 /** Whether `width` is a phone's, with a touch screen's coarse pointer. */
 export const is_touch = (width) => WIDTHS[width].hasTouch === true;
 export const THEMES = ["light", "dark"];
@@ -62,6 +67,8 @@ export async function open_context(browser, width, theme) {
   const context = await browser.newContext({
     ...options,
     colorScheme: theme,
+    // Captures and checks see surfaces where they rest, never mid-motion.
+    reducedMotion: "reduce",
     baseURL: SITE,
     deviceScaleFactor: Number(process.env.SWEEP_DPR ?? 1),
   });
@@ -175,25 +182,63 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
     element.closest("[hidden], [aria-hidden='true'], [inert], template, noscript") !== null;
 
   /**
+   * Whether `style` makes its box the containing block of fixed-position
+   * descendants (CSS Transforms, Filter Effects, Containment): only then does
+   * its overflow, or an ancestor's, clip them.
+   */
+  const holds_fixed = (style) =>
+    style.transform !== "none" ||
+    style.translate !== "none" ||
+    style.rotate !== "none" ||
+    style.scale !== "none" ||
+    style.perspective !== "none" ||
+    style.filter !== "none" ||
+    (style.backdropFilter ?? "none") !== "none" ||
+    /layout|paint|strict|content/.test(style.contain) ||
+    /size/.test(style.containerType ?? "") ||
+    style.contentVisibility === "auto" ||
+    /transform|translate|rotate|scale|perspective|filter|contain/.test(style.willChange);
+
+  /**
    * Whether an ancestor that clips its overflow hides `box` entirely, whether
    * one scrolls sideways, and the left and right of what the clipping
    * ancestors leave of `box` (a chart's control half out of the grid shows
    * only its part inside).
    */
-  const ancestry = (element, box) => {
+  const ancestry = (element, box, { page_clips = true } = {}) => {
     let in_scroller = false;
+    let in_scroller_y = false;
     let shown_left = box.left;
     let shown_right = box.right;
     let shown_top = box.top;
     let shown_bottom = box.bottom;
+    // A fixed box escapes every ancestor's clip up to the one that holds it.
+    let escaped = getComputedStyle(element).position === "fixed";
     for (let node = element.parentElement; node && node !== html; node = node.parentElement) {
       const style = getComputedStyle(node);
-      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const free = escaped && !holds_fixed(style);
+      if (!free) escaped = false;
+      if (style.position === "fixed") escaped = true;
+      if (free) continue;
+      // A modal dialog or an open popover is in the top layer, which its
+      // ancestors' overflow does not clip; its own overflow still does.
+      const top_layer = node.matches(":modal, :popover-open");
+      // The page's own clip (`body { overflow-x: clip }`) hides what crosses
+      // the window's edge rather than keeping it inside a part of the page.
+      if (!page_clips && node === document.body) continue;
+      if (style.overflowX === "visible" && style.overflowY === "visible") {
+        if (top_layer) break;
+        continue;
+      }
       if (/auto|scroll/.test(style.overflowX)) in_scroller = true;
+      if (/auto|scroll/.test(style.overflowY)) in_scroller_y = true;
       const clip = node.getBoundingClientRect();
       const width = Math.min(clip.right, box.right) - Math.max(clip.left, box.left);
       const height = Math.min(clip.bottom, box.bottom) - Math.max(clip.top, box.top);
-      if (width <= 1 || height <= 1) return { clipped: true, in_scroller };
+      // A sliver under 2 px at a clipping ancestor's edge counts as clipped: Chromium
+      // hit-tests it against what lies past the edge (a dialog's button row
+      // 0.6 px below a 1.25 px sliver of a field).
+      if (width < 2 || height < 2) return { clipped: true, in_scroller, in_scroller_y };
       if (style.overflowX !== "visible") {
         shown_left = Math.max(shown_left, clip.left);
         shown_right = Math.min(shown_right, clip.right);
@@ -202,11 +247,17 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         shown_top = Math.max(shown_top, clip.top);
         shown_bottom = Math.min(shown_bottom, clip.bottom);
       }
-      // A modal dialog or an open popover is in the top layer, which its
-      // ancestors' overflow does not clip.
-      if (node.matches(":modal, :popover-open")) break;
+      if (top_layer) break;
     }
-    return { clipped: false, in_scroller, shown_left, shown_right, shown_top, shown_bottom };
+    return {
+      clipped: false,
+      in_scroller,
+      in_scroller_y,
+      shown_left,
+      shown_right,
+      shown_top,
+      shown_bottom,
+    };
   };
 
   const is_shown = (element, box) => {
@@ -343,6 +394,30 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
   const INK_MIN_PX = 0.5;
   /** A one-line control this tall holds far more room than its label needs. */
   const TALL_CONTROL_PX = 72;
+  /**
+   * An overlay as tall as the window that leaves less than this share of its
+   * width beside itself shows a sliver of page, not a backdrop.
+   */
+  const SLIVER_SHARE = 0.25;
+  /** How far, in ems, a font's content area may run past the glyphs it holds. */
+  const CONTENT_OVERHANG = 0.2;
+  /**
+   * A selected tab (the active sheet's) shows at least this many characters
+   * of its name, or all of it when shorter.
+   */
+  const TAB_NAME_MIN_CHARS = 8;
+  /** Headings, labels, buttons and menu items: text a reader needs whole. */
+  const LABELS = `${CONTROLS}, th, label, legend, summary, [role=columnheader], [role=heading], h1, h2, h3, h4, h5, h6`;
+  /** Rows of user data, which may be longer than any row can show. */
+  const USER_DATA = "td, [role=gridcell], [role=option], .sheetwrite-row";
+  /** Whether `element` is laid out in a fixed layer: the window, not the page, holds it. */
+  const in_fixed_layer = (element) => {
+    for (let node = element; node && node !== html; node = node.parentElement) {
+      if (node.matches(":modal, :popover-open") || getComputedStyle(node).position === "fixed")
+        return true;
+    }
+    return false;
+  };
 
   /** The shown text nodes under `element` that lay out in its flow, each with its line boxes. */
   const flow_texts = (element) => {
@@ -437,6 +512,72 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
           check: "clipped-text-vertical",
           element: describe(element),
           detail: `${element.scrollHeight} > ${element.clientHeight}`,
+        });
+      // A heading, label, button or menu item cut short by a line clamp.
+      if (
+        !is_field &&
+        taller &&
+        style.webkitLineClamp !== "none" &&
+        element.matches(LABELS) &&
+        !element.closest(USER_DATA)
+      )
+        findings.push({
+          check: "clamped-label",
+          element: describe(element),
+          detail: `${style.webkitLineClamp} lines, ${element.scrollHeight} > ${element.clientHeight}`,
+        });
+      // A heading, label, button or menu item whose text a clipping ancestor
+      // cuts: part of it shows, part does not. Its own overflow is the checks
+      // above; a scroller's edge cuts what scrolls by design, and text hidden
+      // whole (a skip link until it has focus) is not cut.
+      if (!is_field && element.matches(LABELS) && !element.closest(USER_DATA)) {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const ink = range.getBoundingClientRect();
+        const shows =
+          Math.min(ink.right, lineage.shown_right, innerWidth) >
+            Math.max(ink.left, lineage.shown_left, 0) &&
+          Math.min(ink.bottom, lineage.shown_bottom, innerHeight) >
+            Math.max(ink.top, lineage.shown_top, 0);
+        const cut_across =
+          !lineage.in_scroller &&
+          (ink.left < lineage.shown_left - OVERFLOW_SLACK_PX ||
+            ink.right > lineage.shown_right + OVERFLOW_SLACK_PX);
+        // A text range spans the font's whole ascent and descent, which a
+        // tight line height (a display heading's) runs past; the glyphs sit
+        // inside it, so that much may fall under a clip without cutting them.
+        const slack_y = Math.max(OVERFLOW_SLACK_PX, CONTENT_OVERHANG * parseFloat(style.fontSize));
+        const cut_down =
+          !lineage.in_scroller_y &&
+          (ink.top < lineage.shown_top - slack_y || ink.bottom > lineage.shown_bottom + slack_y);
+        if (ink.width > INK_MIN_PX && shows && (cut_across || cut_down))
+          findings.push({
+            check: "label-clipped",
+            element: describe(element),
+            detail: `${Math.round(ink.left)}..${Math.round(ink.right)} x ${Math.round(ink.top)}..${Math.round(ink.bottom)} shown ${Math.round(lineage.shown_left)}..${Math.round(lineage.shown_right)} x ${Math.round(lineage.shown_top)}..${Math.round(lineage.shown_bottom)}`,
+          });
+      }
+    }
+
+    // Text, a picture or a drawing that the window's edge cuts: part of it is
+    // on screen, part past the edge, and no scroller says more follows.
+    // Controls have their own check (control-off-screen). Past the top or
+    // bottom counts only in a fixed layer; the page scrolls there otherwise.
+    if ((text || element.matches("img, svg, canvas, video")) && !element.matches(CONTROLS)) {
+      const page = ancestry(element, box, { page_clips: false });
+      const fixed = in_fixed_layer(element);
+      const on_screen =
+        page.shown_right > 0 &&
+        page.shown_left < innerWidth &&
+        page.shown_bottom > 0 &&
+        page.shown_top < innerHeight;
+      const past_side = page.shown_left < -1 || page.shown_right > innerWidth + 1;
+      const past_end = fixed && (page.shown_top < -1 || page.shown_bottom > innerHeight + 1);
+      if (!page.clipped && !page.in_scroller && on_screen && (past_side || past_end))
+        findings.push({
+          check: "cut-by-window",
+          element: describe(element),
+          detail: `${Math.round(page.shown_left)}..${Math.round(page.shown_right)} x ${Math.round(page.shown_top)}..${Math.round(page.shown_bottom)} of ${innerWidth}x${innerHeight}`,
         });
     }
 
@@ -727,6 +868,64 @@ function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch
         seen_controls.push({ element, parts, sticky: sticky_of(element) });
       }
     }
+  }
+
+  // A selected tab's name is user text, so the truncation checks above pass
+  // over it, yet the reader needs it to know where they are: a row may cut it
+  // only when it is truly out of room, never to make space for status text
+  // or progress beside it, so it never shows less than its first characters.
+  for (const tab of root.querySelectorAll("[role=tab][aria-selected=true]")) {
+    const tab_box = tab.getBoundingClientRect();
+    if (!is_shown(tab, tab_box) || ancestry(tab, tab_box).clipped) continue;
+    const holder = [tab, ...tab.querySelectorAll("*")].find(
+      (node) =>
+        /hidden|clip/.test(getComputedStyle(node).overflowX) &&
+        node.scrollWidth > node.clientWidth + 1,
+    );
+    if (!holder) continue;
+    const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
+    let name = walker.nextNode();
+    while (name && !name.textContent?.trim()) name = walker.nextNode();
+    if (!name) continue;
+    const start = name.textContent.length - name.textContent.trimStart().length;
+    const range = document.createRange();
+    range.setStart(name, start);
+    range.setEnd(name, Math.min(name.textContent.length, start + TAB_NAME_MIN_CHARS));
+    const needed = range.getBoundingClientRect().width;
+    const holder_style = getComputedStyle(holder);
+    const room =
+      holder.clientWidth -
+      parseFloat(holder_style.paddingLeft) -
+      parseFloat(holder_style.paddingRight);
+    if (room + OVERFLOW_SLACK_PX < needed)
+      findings.push({
+        check: "active-tab-cut",
+        element: describe(tab),
+        detail: `${Math.round(room)} of ${Math.round(needed)} px for "${range.toString()}"`,
+      });
+  }
+
+  // An open overlay as tall as the window (a drawer, a side panel) covers
+  // its width or leaves a backdrop a reader takes for one; a strip of dimmed
+  // page beside it, words cut at its edge, reads as broken. A sheet from the
+  // bottom that leaves the page's top above it is a known shape, not this.
+  for (const overlay of document.querySelectorAll("dialog, [popover], [aria-modal=true]")) {
+    if (!overlay.matches(":modal, :popover-open, [aria-modal=true]")) continue;
+    const frame = overlay.getBoundingClientRect();
+    if (!is_shown(overlay, frame)) continue;
+    const full_height = frame.top <= EDGE_GAP_PX && frame.bottom >= innerHeight - EDGE_GAP_PX;
+    if (!full_height) continue;
+    const strips = [
+      ["left", frame.left],
+      ["right", innerWidth - frame.right],
+    ];
+    for (const [side, strip] of strips)
+      if (strip > EDGE_GAP_PX && strip < SLIVER_SHARE * innerWidth)
+        findings.push({
+          check: "overlay-sliver",
+          element: describe(overlay),
+          detail: `${Math.round(strip)} px of page on the ${side} of ${innerWidth}`,
+        });
   }
 
   for (let first = 0; first < seen_controls.length; first++) {

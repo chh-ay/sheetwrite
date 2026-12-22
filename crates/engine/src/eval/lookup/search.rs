@@ -3,6 +3,8 @@
 //! pass keeps per range, and the scans of a paged range.
 
 use super::*;
+use crate::eval::value::fold_case_into;
+use crate::sorting::number_key;
 
 /// A paged sheet's range as a search list: entry `i` is the cell
 /// `first + i * step`, and the range is known to be loaded literal sources.
@@ -114,7 +116,7 @@ pub(super) fn find_match<L: SearchList>(
     }
 
     let search_reverse = search_mode < 0;
-    if match_mode == 2 {
+    if match_mode == WILDCARD_MATCH {
         return wildcard_scan(list, key, search_reverse);
     }
     if let Some(found) = exact_match(list, key, search_reverse, use_index.then_some(&mut *state))? {
@@ -498,7 +500,9 @@ impl ExactIndex {
     /// scan order must decide.
     fn build<L: SearchList>(list: &L) -> Option<Self> {
         let mut entries = Vec::with_capacity(list.len());
-        // Folded texts end to end, in list order, with their positions.
+        // Folded texts end to end, in list order, with their positions. They
+        // compare by bytes as `compare_text_case_insensitive` compares their
+        // sources.
         let mut folded = String::new();
         let mut folded_ends: Vec<u32> = Vec::new();
         let mut text_positions: Vec<u32> = Vec::new();
@@ -507,7 +511,7 @@ impl ExactIndex {
                 Entry::Error(_) => return None,
                 Entry::Number(number) if number.is_nan() => return None,
                 Entry::Blank => (CLASS_BLANK, 0),
-                Entry::Number(number) => (CLASS_NUMBER, number_value(number)),
+                Entry::Number(number) => (CLASS_NUMBER, number_key(number)),
                 Entry::Text("") => (CLASS_EMPTY_TEXT, 0),
                 Entry::Text(text) => {
                     fold_case_into(text, &mut folded);
@@ -636,7 +640,7 @@ impl ExactIndex {
                 }
             }
             Entry::Number(number) if !number.is_nan() => {
-                consider(CLASS_NUMBER, number_value(number));
+                consider(CLASS_NUMBER, number_key(number));
                 if number == 0.0 {
                     consider(CLASS_BLANK, 0);
                 }
@@ -655,28 +659,6 @@ impl ExactIndex {
 
 /// A lookup key the exact-match index does not classify: an error or NaN.
 struct Unclassified;
-
-/// Appends `text` case-folded to `folded`, with the fast path for ASCII.
-/// Folded texts compare by bytes exactly as `compare_text_case_insensitive`
-/// compares their sources.
-fn fold_case_into(text: &str, folded: &mut String) {
-    if text.is_ascii() {
-        let start = folded.len();
-        folded.push_str(text);
-        folded[start..].make_ascii_lowercase();
-    } else {
-        folded.push_str(&text.to_lowercase());
-    }
-}
-
-/// A number's index value: its bits, with `-0` folded into `0`.
-fn number_value(number: f64) -> u64 {
-    if number == 0.0 {
-        0
-    } else {
-        number.to_bits()
-    }
-}
 
 /// A stable bottom-up merge sort. One copy serves every comparator, so the
 /// index adds no generic sort to the module.

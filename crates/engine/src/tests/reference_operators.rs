@@ -119,7 +119,7 @@ fn a_comma_inside_parentheses_unites_references_for_the_functions_that_take_them
         ("=LARGE((A1:A2,C1:C2),1)", "23"),
         ("=(A1,B1)", "#VALUE!"),
         ("=VLOOKUP(11,(A1:B2,D1:E2),2)", "#VALUE!"),
-        ("=ROWS((A1:A2,C1:C2))", "#VALUE!"),
+        ("=ROWS((A1:A2,C1:C2))", "#REF!"),
         ("=SUM((A1,1))", "#VALUE!"),
         ("=SUMPRODUCT((A1:A2,C1:C2))", "#VALUE!"),
         ("=CORREL((A1:A2,C1:C2),A1:B2)", "#VALUE!"),
@@ -188,7 +188,7 @@ fn assert_range_cases(store: &mut CellStore, sheet: u32, cases: &[(&str, &str)])
 
 /// `:` between references that are not the two ends of one written range
 /// covers the smallest range around them, whatever gives each reference,
-/// as Excel 16.0.20625 does.
+/// as Excel does.
 #[test]
 fn a_colon_between_any_references_covers_the_range_around_them() {
     let cases = [
@@ -258,7 +258,7 @@ fn a_colon_between_any_references_covers_the_range_around_them() {
 }
 
 /// A LAMBDA call on either side of `:` gives the reference its body gives,
-/// as in Excel 16.0.20625.
+/// as in Excel.
 #[cfg(feature = "analysis")]
 #[test]
 fn a_colon_takes_the_reference_a_lambda_call_gives() {
@@ -275,7 +275,7 @@ fn a_colon_takes_the_reference_a_lambda_call_gives() {
 }
 
 /// `:.`, `.:` and `.:.` leave the blank rows and columns after, before or
-/// around the values out of a written range, as Excel 16.0.20625 does. Only
+/// around the values out of a written range, as Excel does. Only
 /// an empty cell is blank there: a formula that returns "" is not.
 #[test]
 fn a_trim_reference_leaves_out_the_blank_edges_of_its_range() {
@@ -411,6 +411,14 @@ fn a_three_d_reference_aggregates_the_same_cells_on_every_sheet_of_the_span() {
         let actual = string(&store, summary, row, column)
             .unwrap_or_else(|| number(&store, summary, row, column).to_string());
         assert_eq!(&actual, expected, "{formula}");
+    }
+    #[cfg(feature = "analysis")]
+    {
+        store.set_formula(summary, 1, 2, "=INDEX(HSTACK(First:Last!A1:B1),1,5)", 0);
+        store.set_formula(summary, 2, 2, "=ROWS(VSTACK(First:Last!A1:B2))", 0);
+        store.recompute(summary);
+        assert_close(number(&store, summary, 1, 2), 100.0);
+        assert_close(number(&store, summary, 2, 2), 6.0);
     }
 
     store.set_number(middle, 0, 0, 20.0, 0);

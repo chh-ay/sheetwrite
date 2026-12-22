@@ -63,7 +63,14 @@ fn every_value_reads_back_as_written() {
         first: CellAddress { row: 2, column: 0 },
         last: CellAddress { row: 3, column: 1 },
     };
-    let formula = |text, kind, range| Some(Formula { text, kind, range });
+    let formula = |text, kind, range| {
+        Some(Formula {
+            text,
+            kind,
+            range,
+            always: kind == FormulaKind::Array,
+        })
+    };
     let numbers = [
         0.1,
         -2.5,

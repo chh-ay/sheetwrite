@@ -56,7 +56,6 @@ const MAX_FIXED_PLACES: u32 = 3;
 /// Whole numbers below this convert to `u64` exactly.
 #[cfg(feature = "analysis")]
 const U64_LIMIT: f64 = u64::MAX as f64;
-/// Decimal digits of the largest `u64`.
 #[cfg(feature = "analysis")]
 const U64_DIGITS: usize = u64::MAX.ilog10() as usize + 1;
 

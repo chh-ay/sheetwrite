@@ -18,6 +18,13 @@ interface ActionGuard {
    * start was ignored or the action failed.
    */
   run(action: () => unknown, failure: (cause: unknown) => string): Promise<boolean>;
+  /**
+   * Runs `action` as a choice: one made while another action runs waits for
+   * it and then runs, so a pick from a list is never lost. A later choice
+   * replaces one still waiting, whose promise resolves to false. A repeated
+   * click stays a `run`, which a running action ignores.
+   */
+  runLatest(action: () => unknown, failure: (cause: unknown) => string): Promise<boolean>;
   clearError(): void;
 }
 
@@ -25,27 +32,41 @@ const IDLE: ActionState = { pending: false, error: null };
 
 function createActionGuard(on_change: (state: ActionState) => void): ActionGuard {
   let state = IDLE;
+  /** The choice made while an action ran, started once that action ends. */
+  let waiting: { readonly start: () => void; readonly drop: () => void } | null = null;
   const set = (next: ActionState): void => {
     state = next;
     on_change(next);
+  };
+  const run: ActionGuard["run"] = async (action, failure) => {
+    // The flag lives outside framework state, so two clicks in one frame
+    // cannot both pass before a re-render disables the button.
+    if (state.pending) return false;
+    set({ pending: true, error: null });
+    try {
+      await action();
+      set(IDLE);
+      return true;
+    } catch (cause) {
+      set({ pending: false, error: failure(cause) });
+      return false;
+    } finally {
+      const next = waiting;
+      waiting = null;
+      next?.start();
+    }
   };
   return {
     get state() {
       return state;
     },
-    async run(action, failure) {
-      // The flag lives outside framework state, so two clicks in one frame
-      // cannot both pass before a re-render disables the button.
-      if (state.pending) return false;
-      set({ pending: true, error: null });
-      try {
-        await action();
-        set(IDLE);
-        return true;
-      } catch (cause) {
-        set({ pending: false, error: failure(cause) });
-        return false;
-      }
+    run,
+    runLatest(action, failure) {
+      if (!state.pending) return run(action, failure);
+      waiting?.drop();
+      return new Promise<boolean>((resolve) => {
+        waiting = { start: () => resolve(run(action, failure)), drop: () => resolve(false) };
+      });
     },
     clearError() {
       if (state.error !== null) set({ ...state, error: null });

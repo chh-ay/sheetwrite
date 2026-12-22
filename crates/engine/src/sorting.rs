@@ -73,10 +73,19 @@ const fn from_total_order_key(key: u64) -> f64 {
     })
 }
 
-/// Sorts `indices` by `compare`, stably.
 #[inline(never)]
 pub(crate) fn sort_indices_by(indices: &mut [u32], compare: &mut dyn FnMut(u32, u32) -> Ordering) {
     indices.sort_by(|&left, &right| compare(left, right));
+}
+
+/// A number's equality key: its bits, with `-0` folded into `0`, so equal
+/// numbers share one key.
+pub(crate) fn number_key(number: f64) -> u64 {
+    if number == 0.0 {
+        0
+    } else {
+        number.to_bits()
+    }
 }
 
 /// The index a packed key carries in its low 32 bits.

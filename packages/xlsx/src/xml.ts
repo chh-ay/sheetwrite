@@ -314,6 +314,15 @@ function parse_start_tag(
   return { name, attributes, selfClosing: self_closing };
 }
 
+/**
+ * XML's line-end handling: a raw CR LF, or a CR alone, is a line feed. Excel
+ * writes a line break in a cell as a raw CR LF, and a CR the text holds as
+ * `_x000D_`, which this leaves alone, as it does `&#13;`.
+ */
+function normalize_line_ends(text: string): string {
+  return text.includes("\r") ? text.replace(/\r\n?/gu, "\n") : text;
+}
+
 /** Parse a bounded XML part without DTDs, custom entities, or network-capable constructs. */
 export function parseXml(
   bytes: Uint8Array,
@@ -324,7 +333,7 @@ export function parseXml(
   assertResource(context, "maxEntryUncompressedBytes", bytes.byteLength);
   let xml: string;
   try {
-    xml = UTF8.decode(bytes);
+    xml = normalize_line_ends(UTF8.decode(bytes));
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     return xml_failure(part, "content is not valid UTF-8", error);
@@ -697,13 +706,19 @@ export async function parseXmlChunks(
     }
     pending = pending.slice(cursor);
   };
+  // A CR at a chunk's end waits for the next chunk, which may start with its LF.
+  let held_cr = false;
   const decode = (bytes?: Uint8Array): string => {
+    let text: string;
     try {
-      return bytes ? decoder.decode(bytes, { stream: true }) : decoder.decode();
+      text = bytes ? decoder.decode(bytes, { stream: true }) : decoder.decode();
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
       return xml_failure(part, "content is not valid UTF-8", error);
     }
+    if (held_cr) text = `\r${text}`;
+    held_cr = bytes !== undefined && text.endsWith("\r");
+    return normalize_line_ends(held_cr ? text.slice(0, -1) : text);
   };
   const accept = (text: string, final: boolean): void => {
     // Match the tree parser's prohibition even inside comments/CDATA and when

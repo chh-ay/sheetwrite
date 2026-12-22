@@ -86,11 +86,11 @@ impl<'a> ValueSet<'a> {
         let slots = &store.formula_slots;
         match self {
             ValueSet::Linear => match kind {
-                1 => numeric_cell_value(data, index, slots)
+                CLASS_NUMBER => numeric_cell_value(data, index, slots)
                     .is_some_and(|value| numbers.contains(&value)),
-                2 => resolved_text(data, &store.strings, index, slots)
+                CLASS_TEXT => resolved_text(data, &store.strings, index, slots)
                     .is_some_and(|text| texts.iter().any(|picked| picked == text)),
-                3 => boolean_cell_value(data, index, slots).is_some_and(|value| {
+                CLASS_BOOL => boolean_cell_value(data, index, slots).is_some_and(|value| {
                     let expected = if value {
                         VALUE_SET_TRUE
                     } else {
@@ -106,16 +106,18 @@ impl<'a> ValueSet<'a> {
                 bools,
                 ..
             } => match kind {
-                1 => numeric_cell_value(data, index, slots).is_some_and(|value| {
+                CLASS_NUMBER => numeric_cell_value(data, index, slots).is_some_and(|value| {
                     let normalized = if value == 0.0 { 0.0 } else { value };
                     picked_numbers.binary_search(&normalized.to_bits()).is_ok()
                 }),
-                2 => resolved_text(data, &store.strings, index, slots).is_some_and(|text| {
-                    picked_texts
-                        .get_or_init(|| texts.iter().map(String::as_str).collect())
-                        .contains(text)
-                }),
-                3 => boolean_cell_value(data, index, slots)
+                CLASS_TEXT => {
+                    resolved_text(data, &store.strings, index, slots).is_some_and(|text| {
+                        picked_texts
+                            .get_or_init(|| texts.iter().map(String::as_str).collect())
+                            .contains(text)
+                    })
+                }
+                CLASS_BOOL => boolean_cell_value(data, index, slots)
                     .is_some_and(|value| bools & boolean_bit(value) != 0),
                 _ => false,
             },
@@ -275,7 +277,7 @@ impl FilterRule<'_> {
                 texts,
             } => {
                 let kind = resolved_kind(data, index, slots);
-                (kind == 0 && *keeps_blank) || set.holds(cell, kind, numbers, texts)
+                (kind == CLASS_EMPTY && *keeps_blank) || set.holds(cell, kind, numbers, texts)
             }
             FilterRule::Contains {
                 needle,
@@ -292,8 +294,8 @@ impl FilterRule<'_> {
             ),
             FilterRule::Compare { op, value } => numeric_cell_value(data, index, slots)
                 .is_some_and(|number| compare_number(*op, number, *value)),
-            FilterRule::Empty => resolved_kind(data, index, slots) == 0,
-            FilterRule::NonEmpty => resolved_kind(data, index, slots) != 0,
+            FilterRule::Empty => resolved_kind(data, index, slots) == CLASS_EMPTY,
+            FilterRule::NonEmpty => resolved_kind(data, index, slots) != CLASS_EMPTY,
             FilterRule::Custom { any, criteria } => {
                 let kind = resolved_kind(data, index, slots);
                 let test = |criterion: &Criterion| {

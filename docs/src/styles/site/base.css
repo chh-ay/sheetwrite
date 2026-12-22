@@ -230,7 +230,12 @@ a {
   font-size: var(--sw-text-body);
 }
 
-/* Esc: a dense control. */
+/* The close button is the dialog's one control beside the field: no clear button. */
+.sw-search-dialog input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+/* Esc: a dense key cap. */
 .sw-search-dialog form > button {
   --sw-target-fine: var(--sw-target-dense);
   border-color: var(--sw-border);
@@ -238,6 +243,28 @@ a {
   background: var(--sw-surface-2);
   font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / var(--sw-leading-control)
     var(--sw-font-mono);
+}
+
+.sw-search-dialog form > button > .sw-icon {
+  display: none;
+}
+
+/* A touch screen has no Esc key: a bare close glyph at the target's size. */
+@media (pointer: coarse) {
+  .sw-search-dialog form > button {
+    min-width: var(--sw-target-coarse);
+    border-color: transparent;
+    background: transparent;
+  }
+  .sw-search-dialog input {
+    min-height: var(--sw-target-coarse);
+  }
+  .sw-search-dialog form > button > .sw-icon {
+    display: block;
+  }
+  .sw-search-dialog__key {
+    display: none;
+  }
 }
 
 .sw-search-results {
@@ -293,11 +320,7 @@ a {
 .sw-search-results a strong code {
   overflow: hidden;
   flex: 0 1 auto;
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-inner);
-  padding: var(--sw-space-0-5) var(--sw-space-1-5);
   color: var(--sw-fg-muted);
-  background: var(--sw-surface-2);
   font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sw-leading-control)
     var(--sw-font-mono);
   text-overflow: ellipsis;
@@ -312,6 +335,7 @@ a {
 }
 
 .sw-prose {
+  --sw-code-copy-size: var(--sw-control-min);
   color: var(--sw-fg);
 }
 
@@ -341,7 +365,7 @@ a {
 }
 
 .sw-prose h3 {
-  margin: var(--sw-space-10) 0 var(--sw-space-3);
+  margin: var(--sw-space-group) 0 var(--sw-space-3);
   font-size: var(--sw-text-h3);
 }
 
@@ -369,7 +393,7 @@ a {
 }
 
 .sw-prose li {
-  margin-block: var(--sw-space-1-5);
+  margin-block: var(--sw-space-inside);
 }
 
 .sw-prose li::marker {
@@ -436,7 +460,7 @@ a {
    covers scroll with the content, the shadows stay with the frame. The covers
    take the colour behind the table, `--sw-table-cover`, the docs column's by default. */
 .sw-prose .sw-table-frame {
-  margin: var(--sw-space-8) calc(var(--sw-space-3) * -1) var(--sw-space-10);
+  margin: var(--sw-space-8) calc(var(--sw-space-3) * -1) var(--sw-space-group);
   overflow-x: auto;
   background:
     linear-gradient(to right, var(--sw-table-cover, var(--sw-surface-1)) 40%, transparent) left /
@@ -564,8 +588,8 @@ a {
    at rest, a little muted, so touch and keyboard readers find it, and in
    full with keyboard focus or, where there is a pointer, on hover. */
 .sw-prose .expressive-code .copy button {
-  width: var(--sw-control-height);
-  height: var(--sw-control-height);
+  width: var(--sw-code-copy-size);
+  height: var(--sw-code-copy-size);
   opacity: 0.8;
   transition:
     opacity var(--sw-motion-fast) var(--sw-motion-standard),
@@ -586,15 +610,29 @@ a {
   }
 }
 
-/* On a touch phone the Copy button, always shown, would lie over the first
-   line of code, where a linked name under it could not be tapped. It takes
-   the end of the title strip instead, or a strip of its own above untitled
-   code, on the code's surface. */
-@media (max-width: 48rem) and (hover: none) {
-  .sw-prose .expressive-code .frame.has-title .copy {
-    inset-block-start: 0;
-  }
+/* A title and its copy button share a row, even when the title wraps. */
+.sw-prose .expressive-code figure.frame.has-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 
+.sw-prose .expressive-code .frame.has-title .copy {
+  position: relative;
+  inset: auto;
+  z-index: var(--sw-z-raised);
+  grid-area: 1 / 1;
+  place-self: center end;
+  margin-inline-end: var(--sw-space-2);
+}
+
+.sw-prose .expressive-code .frame.has-title .copy button,
+.sw-prose .sw-compare .expressive-code .copy button {
+  background: transparent;
+}
+
+/* Untitled code on touch screens needs a separate row so Copy cannot
+   cover a link on the first line. */
+@media (max-width: 48rem) and (hover: none) {
   .sw-prose .expressive-code .frame:not(.has-title) {
     display: flex;
     flex-direction: column;
@@ -624,8 +662,21 @@ a {
   mask-size: 100%;
 }
 
+/* Announce the result without laying a tooltip over the title or code. */
+.expressive-code .frame .copy [aria-live] {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.expressive-code .frame .copy:has(.feedback.show) button::after {
+  background-color: var(--sw-accent-strong);
+  -webkit-mask-image: var(--sw-icon-mask-check);
+  mask-image: var(--sw-icon-mask-check);
+}
+
 .sw-tabs {
-  margin: var(--sw-space-6) 0 var(--sw-space-10);
+  margin: var(--sw-space-6) 0 var(--sw-space-group);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -644,7 +695,7 @@ a {
 .sw-document__footer {
   display: grid;
   gap: var(--sw-space-6);
-  margin-top: var(--sw-space-20);
+  margin-top: var(--sw-space-16);
   padding-top: var(--sw-space-6);
   border-top: var(--sw-hairline) solid var(--sw-border);
   color: var(--sw-fg-muted);
@@ -673,15 +724,16 @@ a {
   box-shadow: none;
 }
 
-/* The code sits one step below the page surface in both themes, and the title
-   strip shares that surface so the frame reads as one object. */
+/* Reserve the same space for Copy as in a comparison's version bar. */
 .sw-prose .expressive-code figure.frame.has-title > figcaption.header {
-  min-height: var(--sw-control-height);
+  grid-area: 1 / 1;
+  min-height: calc(var(--sw-code-copy-size) + var(--sw-space-2));
   align-items: center;
   justify-content: flex-start;
-  padding-inline: var(--sw-space-4);
+  padding: var(--sw-space-1) calc(var(--sw-code-copy-size) + var(--sw-space-4)) var(--sw-space-1)
+    var(--sw-space-4);
   border-bottom: var(--sw-hairline) solid var(--sw-border);
-  background: var(--sw-surface-0);
+  background: var(--sw-surface-2);
 }
 
 .sw-prose .expressive-code figure.frame.has-title > figcaption.header::before,
@@ -692,14 +744,15 @@ a {
 
 .sw-prose .expressive-code figure.frame.has-title > figcaption.header > span.title {
   position: static;
-  display: inline-flex;
+  display: block;
   height: auto;
+  overflow-wrap: anywhere;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1.2 var(--sw-font-body);
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
   letter-spacing: var(--sw-tracking-code);
 }
 

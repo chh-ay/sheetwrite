@@ -139,7 +139,7 @@
 
   .sw-lp-ledger li {
     grid-template-columns: 2rem minmax(0, 1fr);
-    row-gap: var(--sw-space-5);
+    row-gap: var(--sw-space-related);
   }
 
   .sw-lp-ledger__proof {
@@ -196,11 +196,6 @@
 
   .sw-lp-ledger__proof dl {
     grid-auto-flow: row;
-  }
-
-  .sw-lp-ledger__proof dl > div + div {
-    border-top: 1px solid var(--sw-border);
-    border-left: 0;
   }
 }
 

@@ -13,6 +13,7 @@ pub(crate) mod support;
 use support::*;
 
 mod cell_shift;
+mod circular;
 mod external_reference;
 mod formula_syntax;
 mod formula_text;

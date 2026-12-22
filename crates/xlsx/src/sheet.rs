@@ -106,6 +106,9 @@ pub struct Formula<'a> {
     pub kind: FormulaKind,
     /// The cells an array or a shared formula covers (`ref`).
     pub range: Option<CellRange>,
+    /// Whether Excel calculates the formula always (`ca`), as it does a
+    /// volatile one, a circular one and every formula that reads one.
+    pub always: bool,
 }
 
 /// How a formula applies to cells (`t` of `<f>`).

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, nextFrames, test } from "./fixtures.js";
+import { expect, nextFrames, spreadsheetShowcaseReady, test } from "./fixtures.js";
 
 // The + and ⋯ icons of the sheet-tab bar sit on the tab labels' optical
 // centre: the middle of the x-height, which reads as the line's centre.
@@ -62,7 +62,7 @@ for (const device_scale_factor of [1, 2]) {
     test.use({ deviceScaleFactor: device_scale_factor });
 
     for (const [path, ready] of [
-      ["/showcases/spreadsheet/", "Narrow"],
+      ["/showcases/spreadsheet/", spreadsheetShowcaseReady],
       ["/react/", null],
     ] as const) {
       test(`the + and ⋯ icons sit on the tab labels' optical centre on ${path} @portability`, async ({
@@ -70,7 +70,7 @@ for (const device_scale_factor of [1, 2]) {
       }) => {
         await page.setViewportSize({ width: 1_440, height: 900 });
         await page.goto(path);
-        if (ready !== null) await expect(page.getByRole("button", { name: ready })).toBeEnabled();
+        if (ready !== null) await ready(page);
         await expect(page.locator(".sheetwrite-tab-add").first()).toBeVisible({ timeout: 20_000 });
         const misaligned: string[] = [];
         for (const width of WIDTHS) {

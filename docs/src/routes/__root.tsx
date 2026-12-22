@@ -36,7 +36,7 @@ const THEME_SCRIPT =
 
 const SITE_DESCRIPTION = siteDescription(excelRecordedChecks);
 const SOCIAL_IMAGE_ALT =
-  "Sheetwrite: a real spreadsheet, inside your app, beside a sheet of revenue by region with its total formula and a column chart";
+  "Sheetwrite: a spreadsheet, inside your app, beside a sheet of revenue by region with its total formula and a column chart";
 const STRUCTURED_DATA = siteStructuredData({
   description: SITE_DESCRIPTION,
   version: corePackage.version,

@@ -5,7 +5,7 @@ import VueSnippet from "@docs/components/landing/snippets/vue.mdx";
 // Named imports, so only these numbers are read.
 import {
   editSequenceTests,
-  excelDifferences,
+  excelAgreement,
   excelRecordedChecks,
   formulaTests,
   workbookTests,
@@ -152,7 +152,7 @@ function FactsRow(props: { readonly bench: LandingBenchData }) {
   const facts: Fact[] = [
     {
       value: count(excelRecordedChecks),
-      label: `results checked against Excel, ${count(excelDifferences)} differ`,
+      label: `results recorded in Excel, ${count(excelAgreement.identical)} identical`,
     },
     { value: count(functionCount), label: "Excel functions" },
   ];
@@ -160,7 +160,7 @@ function FactsRow(props: { readonly bench: LandingBenchData }) {
   if (props.bench.available && hero_stats !== undefined) {
     facts.push({
       value: `${hero_stats.millionRowMedianMs} ms`,
-      label: "median response with 1,000,000 rows, Linux x86-64",
+      label: "to respond with a million rows",
     });
   }
   if (downloads !== undefined) {
@@ -229,7 +229,7 @@ interface Claim {
 function claims(evidence: LandingEvidence | undefined): Claim[] {
   const rows: Claim[] = [
     {
-      claim: "It calculates what Excel calculates.",
+      claim: "It calculates what Excel calculates",
       detail:
         "Each result is recorded in Excel itself, then compared. What Sheetwrite does not do is listed, with the reason.",
       href: "/docs/reference/compatibility-results/",
@@ -239,10 +239,10 @@ function claims(evidence: LandingEvidence | undefined): Claim[] {
         { value: count(editSequenceTests), label: "edit sequences" },
         { value: count(workbookTests), label: "whole workbooks" },
       ],
-      source: `${count(excelRecordedChecks)} of them recorded from Excel, with ${count(excelDifferences)} differences.`,
+      source: `${count(excelRecordedChecks)} of them recorded in Excel: ${count(excelAgreement.identical)} identical, ${count(excelAgreement.close)} within ${excelAgreement.closeUlps} units in the last place and ${count(excelAgreement.different)} different.`,
     },
     {
-      claim: "It opens your Excel file.",
+      claim: "It opens your Excel file",
       detail:
         "Formulas, styles, tables, charts and pivot tables come in and go back out. If something cannot be kept, a warning names it.",
       href: "/showcases/interoperability/",
@@ -262,7 +262,7 @@ function claims(evidence: LandingEvidence | undefined): Claim[] {
   ];
   if (evidence !== undefined) {
     rows.push({
-      claim: "It stays fast at a million rows.",
+      claim: "It stays fast at a million rows",
       detail:
         "The grid draws only what is on screen. The engine recalculates only what changed. The method and the failed runs are published with the numbers.",
       href: "/showcases/performance/",
@@ -288,8 +288,7 @@ function ClaimsLedger(props: { readonly evidence: LandingEvidence | undefined })
   return (
     <section aria-labelledby="landing-claims" class="sw-lp-ledger">
       <header class="sw-lp-head">
-        <p class="sw-lp-eyebrow">Check it yourself</p>
-        <h2 id="landing-claims">Each claim beside its proof.</h2>
+        <h2 id="landing-claims">Checked and measured</h2>
       </header>
       <ol>
         <For each={rows}>
@@ -353,10 +352,10 @@ function Landing() {
       <main class="sw-sheet" id="main-content">
         <section aria-labelledby="landing-title" class="sw-lp-hero">
           <div class="sw-cell sw-lp-hero__copy">
-            <p class="sw-lp-eyebrow">Open-source spreadsheet library</p>
+            <p class="sw-lp-eyebrow">Spreadsheet library</p>
             <h1 id="landing-title">
-              A real spreadsheet, <br />
-              inside your app.
+              A spreadsheet, <br />
+              inside your app
             </h1>
             <p class="sw-lp-hero__lede">
               Excel’s formulas, pivot tables, charts and .xlsx files, in a grid you add to your app.
@@ -390,8 +389,7 @@ function Landing() {
 
         <section aria-labelledby="landing-index" class="sw-lp-index">
           <header class="sw-cell sw-lp-index__head">
-            <p class="sw-lp-eyebrow">What it does</p>
-            <h2 id="landing-index">Everything a workbook needs, running live.</h2>
+            <h2 id="landing-index">What it does</h2>
           </header>
           <For each={CAPABILITY_INDEX}>{(group) => <CapabilityRows group={group} />}</For>
         </section>
@@ -401,8 +399,7 @@ function Landing() {
 
           <section aria-labelledby="landing-how" class="sw-lp-section">
             <header class="sw-lp-head">
-              <p class="sw-lp-eyebrow">How it works</p>
-              <h2 id="landing-how">Three parts, each with one job.</h2>
+              <h2 id="landing-how">How it works</h2>
               <p>
                 The grid takes input and draws the cells. The engine stores the cells and
                 recalculates. Your app decides what to save, and where.
@@ -421,24 +418,16 @@ function Landing() {
 
           <section aria-labelledby="landing-stories" class="sw-lp-section">
             <header class="sw-lp-head">
-              <p class="sw-lp-eyebrow">See it happen</p>
-              <h2 id="landing-stories">The hard parts of a spreadsheet, handled.</h2>
-              <p>
-                Work that a table component leaves to you, shown step by step. Each story links to a
-                live example.
-              </p>
+              <h2 id="landing-stories">Step by step</h2>
+              <p>Each story links to a live example.</p>
             </header>
             <Island component={StoryReel} hydrate="visible" name="landing-stories" props={{}} />
           </section>
 
           <section aria-labelledby="landing-code" class="sw-lp-section sw-lp-split">
             <header class="sw-lp-head">
-              <p class="sw-lp-eyebrow">Start in minutes</p>
-              <h2 id="landing-code">Add a grid in the framework you already use.</h2>
-              <p>
-                The same grid in React, Vue, Svelte or plain TypeScript. Each one creates it on
-                mount, updates its options live and removes it on unmount.
-              </p>
+              <h2 id="landing-code">Add it to your framework</h2>
+              <p>The same grid in React, Vue, Svelte or plain TypeScript.</p>
               <div class="sw-lp-split__install">
                 <PackageCommand packages="@sheetwrite/core" />
               </div>
@@ -483,8 +472,7 @@ function Landing() {
 
           <section aria-labelledby="landing-engine" class="sw-lp-section sw-lp-engines">
             <header class="sw-lp-head">
-              <p class="sw-lp-eyebrow">Formula engine</p>
-              <h2 id="landing-engine">Every function, loaded when a formula needs it.</h2>
+              <h2 id="landing-engine">Every function, loaded when a formula needs it</h2>
             </header>
             <div class="sw-lp-engines__choices">
               <article>
@@ -545,16 +533,13 @@ function Landing() {
 
           <section aria-labelledby="landing-bench" class="sw-lp-section" id="benchmarks">
             <header class="sw-lp-head">
-              <p class="sw-lp-eyebrow">Results you can check</p>
-              <h2 id="landing-bench">Measured, not promised.</h2>
+              <h2 id="landing-bench">Speed beside Handsontable</h2>
               <p>
                 Median times of Sheetwrite and Handsontable
                 {evidence ? ` ${evidence.capture.engineVersions.handsontable}` : ""} for the same
-                interactions, with the lowest and highest round, measured in real browsers on each
-                machine. Every interaction must give the correct result, and a failed run is shown
-                as failed. Handsontable 19.0 is not compared, because it needs a licence key to try.
-                Its release notes report faster text sorting and faster undo of removed rows, and
-                new XLSX import and export, a formula bar and multiple sheets.
+                interactions in real browsers, with the lowest and highest round. Every interaction
+                must give the correct result; a failed run shows as failed. Handsontable 19.0 needs
+                a licence key to try, so it is not compared.
               </p>
             </header>
             <Show
@@ -581,7 +566,7 @@ function Landing() {
 
           <section aria-labelledby="landing-close" class="sw-lp-close">
             <div>
-              <h2 id="landing-close">Put a real spreadsheet in your product.</h2>
+              <h2 id="landing-close">Add a spreadsheet to your product</h2>
               <p>
                 Start with the core package. Add every formula, or Excel file support, when you need
                 them.

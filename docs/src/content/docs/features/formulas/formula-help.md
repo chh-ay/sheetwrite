@@ -26,7 +26,7 @@ When a cell editor or the formula bar holds a formula (text that starts with `=`
 The preview evaluates the formula as if it were in the cell you are editing, so `ROW()` and relative references read that cell. It does not change the workbook: referenced formulas give their current results, nothing recalculates, and no undo step or change event follows.
 
 - Functions that only read are previewed, the volatile ones too, such as `TODAY`, `NOW`, `OFFSET`, `INDIRECT` and `INFO`. `CELL` is previewed as well.
-- `RAND`, `RANDBETWEEN` and [custom functions](/docs/features/formulas/custom-functions/) are never run for a preview, even in a branch that would not be chosen. The line says that the formula has no preview.
+- `RAND`, `RANDBETWEEN`, `RANDARRAY` and [custom functions](/docs/features/formulas/custom-functions/) are never run for a preview, even in a branch that would not be chosen. The line says that the formula has no preview.
 - A formula that reads more than 1,000,000 cells in fast range scans or 50,000 cells one by one, builds an array of more than 10,000 cells, makes more than 50,000 `LAMBDA` calls or builds and reads more than about 1 MB of text in total has no preview. The cell still calculates it in full when you commit.
 - A formula that reads cells that are not loaded yet shows that the preview waits for them.
 

@@ -23,11 +23,9 @@ struct RowRun {
 struct HiddenRuns {
     /// Rows hidden by the user or by a collapsed row group.
     manual: Vec<RowRun>,
-    /// Rows that a filter hides.
     filtered: Vec<RowRun>,
 }
 
-/// Which hidden rows a function skips.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SkippedRows {
     /// Rows that a filter hides (SUBTOTAL 1 to 11).

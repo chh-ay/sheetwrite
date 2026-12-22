@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
-import { expect, nextFrames, test } from "./fixtures.js";
+import { expect, nextFrames, spreadsheetShowcaseReady, test } from "./fixtures.js";
 
 declare global {
   interface Window {
@@ -230,7 +230,7 @@ test("on a desktop the ribbon's split arrows and its font, size and number boxes
 }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
-  await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+  await spreadsheetShowcaseReady(page);
   const arrows = await targets(page, ".sheetwrite-ribbon .sheetwrite-ribbon-split-arrow");
   const boxes = await targets(page, ".sheetwrite-ribbon input[role=combobox]");
   const lists = await targets(page, ".sheetwrite-ribbon-combo > .sheetwrite-icon-slot");
@@ -248,7 +248,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
 
     // A phone leaves `:hover` on a button after a tap, until the next tap elsewhere.
@@ -267,7 +267,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
 
     // The tab row's controls paint less than a tab; a tap still reaches 44 px.
@@ -314,7 +314,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const grid = page.locator(".sheetwrite").first();
     const button = page
       .getByRole("region", { name: "Ribbon" })
@@ -339,7 +339,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.openKeyboardSettings());
     const shortcuts = page.getByRole("dialog", { name: /Keyboard shortcuts/ });
     await expect(shortcuts).toBeVisible();
@@ -402,7 +402,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     await page
       .getByRole("region", { name: "Ribbon" })
       .getByRole("button", { name: "More groups" })
@@ -431,7 +431,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const ribbon = page.getByRole("region", { name: "Ribbon" });
     const more = page.getByRole("group", { name: "More groups" });
     for (const tab_name of ["Home", "Insert", "Data"]) {
@@ -494,7 +494,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const grid = page.getByRole("group", { name: "Spreadsheet grid" });
     await grid.focus();
     await grid.press("ControlOrMeta+f");
@@ -599,7 +599,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     await page.evaluate(() => {
       const grid = window.__sheetwriteSpreadsheetGrid;
       if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
@@ -681,7 +681,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const grid = page.getByRole("group", { name: "Spreadsheet grid" });
     await grid.focus();
     await grid.press("ControlOrMeta+Shift+L");
@@ -713,7 +713,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const scroller = page.locator(".sheetwrite-scroller").first();
     await scroller.scrollIntoViewIfNeeded();
     const box = await scroller.boundingBox();
@@ -761,7 +761,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const trigger = page.locator(".sheetwrite-tab-options-button").first();
     await trigger.scrollIntoViewIfNeeded();
     await trigger.tap();
@@ -802,7 +802,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const name_box = page.getByRole("textbox", { name: "Cell reference" });
     // Scroll the name box to just under the site header, where a sticky bar would sit.
     await name_box.evaluate((box) => {
@@ -891,7 +891,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     await page.locator(".sheetwrite-scroller").first().scrollIntoViewIfNeeded();
     // B2, found through the grid's hit-testing, then its note editor.
     const cell = await page.evaluate(() => {
@@ -945,7 +945,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const ribbon = page.locator(".sheetwrite-ribbon");
     const review = ribbon.getByRole("tab", { name: "Review" });
     if (await review.isVisible()) await review.tap();
@@ -976,7 +976,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     const ribbon = page.getByRole("region", { name: "Ribbon" });
     const more = ribbon.getByRole("button", { name: "More tabs" });
     // The tab row just under the site's sticky header, where a reader who
@@ -1023,7 +1023,7 @@ test.describe("on a touch screen", () => {
     page,
   }) => {
     await page.goto("/showcases/spreadsheet/");
-    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await spreadsheetShowcaseReady(page);
     // A 12-hour date and time in the last column, whose editor text is wider
     // than the cell; the name box scrolls the cell to the screen's right edge.
     await page.evaluate(() => {

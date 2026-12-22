@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { loadFormulaContractInventory, renderExcelCoveragePage } from "./formula-docs.js";
 
 const ROOT = resolve(import.meta.dir, "..");
+const AGREEMENT = { identical: 1, close: 0, different: 0, closeUlps: 4 };
 
 function catalog(names: readonly string[]): unknown {
   return {
@@ -28,7 +29,8 @@ describe("Excel function coverage", () => {
     const inventory = await loadFormulaContractInventory(ROOT);
     const page = renderExcelCoveragePage(
       inventory,
-      catalog(["SUM", "FORECAST", "REGEXTEST", "CELL", "FORECAST.ETS", "EUROCONVERT", "CUBEVALUE"]),
+      catalog(["SUM", "FORECAST", "REGEXTEST", "CELL", "FORECAST.ETS", "REGISTER.ID", "CUBEVALUE"]),
+      AGREEMENT,
     );
     const rows = page.content.split("\n").filter((line) => line.startsWith("| [`"));
 
@@ -44,7 +46,7 @@ describe("Excel function coverage", () => {
     expect(cell).toContain("Other info types return #VALUE!");
     const ets = rows.find((row) => row.startsWith("| [`FORECAST.ETS`]"));
     expect(ets).toContain("| Partly supported |");
-    expect(rows.find((row) => row.startsWith("| [`EUROCONVERT`]"))).toContain(
+    expect(rows.find((row) => row.startsWith("| [`REGISTER.ID`]"))).toContain(
       "| Not supported | Not registered.",
     );
     expect(rows.find((row) => row.startsWith("| [`CUBEVALUE`]"))).toContain(
@@ -58,7 +60,7 @@ describe("Excel function coverage", () => {
   test("rejects duplicate catalog rows instead of inflating coverage", async () => {
     const inventory = await loadFormulaContractInventory(ROOT);
 
-    expect(() => renderExcelCoveragePage(inventory, catalog(["SUM", "SUM"]))).toThrow(
+    expect(() => renderExcelCoveragePage(inventory, catalog(["SUM", "SUM"]), AGREEMENT)).toThrow(
       "duplicate Excel function: SUM",
     );
   });
@@ -68,7 +70,7 @@ describe("Excel function coverage", () => {
     const source = JSON.parse(
       await readFile(resolve(ROOT, "scripts/excel-functions.json"), "utf8"),
     ) as { families: { functions: { name: string }[] }[] };
-    const page = renderExcelCoveragePage(inventory, source);
+    const page = renderExcelCoveragePage(inventory, source, AGREEMENT);
     const rows = page.content.split("\n").filter((line) => line.startsWith("| [`"));
 
     const catalog_names = source.families.flatMap((family) => family.functions.map((f) => f.name));

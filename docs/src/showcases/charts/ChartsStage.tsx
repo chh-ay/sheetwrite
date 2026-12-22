@@ -84,9 +84,10 @@ export function ChartsStage(props: ChartsStageProps) {
         >
           <ShowcaseAction
             disabled={action.disabled()}
-            hint={<>Or type over any number in the table.</>}
             label={`Add ${props.edit.step} to ${props.edit.label}`}
+            marks={() => live.scenario()?.markEdit()}
             onClick={() => void action.run("Edit", (current) => current.editSales())}
+            primary
             result={
               <Show fallback={`${props.edit.cell} feeds the chart`} when={snapshot().edit}>
                 {(edit) => (
@@ -97,14 +98,18 @@ export function ChartsStage(props: ChartsStageProps) {
               </Show>
             }
             testId="charts-edit-button"
+            title="Edit a number the chart reads"
           />
-          <ShowcaseAction label="Change the chart type" result={`In Excel: ${type()?.excel ?? ""}`}>
+          <ShowcaseAction result={`In Excel: ${type()?.excel ?? ""}`} title="Change the chart type">
             <div class="sw-showcase__try-form">
               <Select
+                disabled={live.scenario() === null}
                 id="charts-type"
                 label="Chart type"
                 onChange={(value) =>
-                  void action.run("Chart type", (current) => current.setType(value as ChartTypeId))
+                  void action.choose("Chart type", (current) =>
+                    current.setType(value as ChartTypeId),
+                  )
                 }
                 options={props.types}
                 value={snapshot().type}
@@ -113,12 +118,11 @@ export function ChartsStage(props: ChartsStageProps) {
           </ShowcaseAction>
           <ShowcaseAction
             hint={has_axes() ? undefined : "A radar chart has no data table."}
-            label="Add chart elements"
+            title="Add chart elements"
           >
             <div aria-label="Chart elements" class="sw-showcase__try-form" role="group">
               <Button
                 aria-pressed={snapshot().labels}
-                data-size="sm"
                 data-testid="charts-labels"
                 disabled={action.disabled()}
                 onClick={() =>
@@ -129,7 +133,6 @@ export function ChartsStage(props: ChartsStageProps) {
               </Button>
               <Button
                 aria-pressed={snapshot().table && has_axes()}
-                data-size="sm"
                 data-testid="charts-table"
                 disabled={action.disabled() || !has_axes()}
                 onClick={() =>
@@ -140,13 +143,14 @@ export function ChartsStage(props: ChartsStageProps) {
               </Button>
             </div>
           </ShowcaseAction>
-          <ShowcaseAction label="Move the legend">
+          <ShowcaseAction title="Move the legend">
             <div class="sw-showcase__try-form">
               <Select
+                disabled={live.scenario() === null}
                 id="charts-legend"
                 label="Legend"
                 onChange={(value) =>
-                  void action.run("Legend", (current) => current.setLegend(value as LegendId))
+                  void action.choose("Legend", (current) => current.setLegend(value as LegendId))
                 }
                 options={props.legends}
                 value={snapshot().legend}
@@ -154,13 +158,6 @@ export function ChartsStage(props: ChartsStageProps) {
             </div>
           </ShowcaseAction>
           <ShowcaseAction
-            hint={
-              <>
-                Or select the chart, then <b>Chart Design › Add Chart Element</b>, or double-click
-                it to format any part.
-              </>
-            }
-            label="Set the axis bounds"
             result={
               fixed_axis_applies()
                 ? snapshot().fixedAxis
@@ -168,11 +165,11 @@ export function ChartsStage(props: ChartsStageProps) {
                   : "Value axis: automatic"
                 : "This type keeps its own axis"
             }
+            title="Set the axis bounds"
           >
             <div class="sw-showcase__try-form">
               <Button
                 aria-pressed={snapshot().fixedAxis && fixed_axis_applies()}
-                data-size="sm"
                 data-testid="charts-axis"
                 disabled={action.disabled() || !fixed_axis_applies()}
                 onClick={() =>
@@ -185,13 +182,13 @@ export function ChartsStage(props: ChartsStageProps) {
           </ShowcaseAction>
           <ShowcaseAction
             disabled={action.disabled()}
-            hint="The file is written and read here, in your browser."
             label="Save as .xlsx and open it again"
             onClick={() => void action.run("Save and open", (current) => current.roundTrip())}
             result={
               <span data-testid="charts-round-trip">{round_trip_text(snapshot().roundTrip)}</span>
             }
             testId="charts-round-trip-button"
+            title="Save the file and reopen it"
           />
         </ShowcaseActions>
       }

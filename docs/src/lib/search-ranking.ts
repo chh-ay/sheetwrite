@@ -176,17 +176,55 @@ function phrase_section(data: PagefindResultData, query: string): SearchEntry | 
   return undefined;
 }
 
+const TAG = /<[^>]*>/gu;
+
+/** The HTML without its first `count` characters of text; its tags stay. */
+function drop_text(html: string, count: number): string {
+  let left = count;
+  let kept = "";
+  for (const part of html.split(/(<[^>]*>)/u)) {
+    if (part.startsWith("<") || left === 0) {
+      kept += part;
+      continue;
+    }
+    const cut = Math.min(left, part.length);
+    kept += part.slice(cut);
+    left -= cut;
+  }
+  return kept.replaceAll(/<mark><\/mark>/gu, "").trimStart();
+}
+
+/**
+ * The excerpt without the heading Pagefind starts it with ("SUM. Adds…"), or
+ * the heading's end when its window opens inside it ("with Excel. SUM…"):
+ * the result shows the heading as its title already.
+ */
+function excerpt_after_title(excerpt: string, title: string): string {
+  const text = excerpt.replaceAll(TAG, "");
+  const words = title.trim().split(/\s+/u);
+  for (let first = 0; first < words.length; first++) {
+    const heading = `${words.slice(first).join(" ")}.`;
+    if (text.startsWith(heading)) return drop_text(excerpt, heading.length);
+  }
+  return excerpt;
+}
+
 function entries_for(data: PagefindResultData, exact: SearchEntry | undefined): SearchEntry[] {
+  const title = data.meta.title ?? data.url;
   const page: SearchEntry = {
     url: data.url,
-    title: data.meta.title ?? data.url,
+    title,
     package: data.meta.package,
-    excerpt: data.excerpt,
+    excerpt: excerpt_after_title(data.excerpt, title),
   };
   const anchored = (data.sub_results ?? [])
     .filter((sub) => sub.url.includes("#") && !GENERIC_SECTIONS.has(sub.title.trim()))
     .slice(0, SECTIONS_PER_PAGE)
-    .map((sub) => ({ url: sub.url, title: sub.title, excerpt: sub.excerpt }));
+    .map((sub) => ({
+      url: sub.url,
+      title: sub.title,
+      excerpt: excerpt_after_title(sub.excerpt, sub.title),
+    }));
   return exact === undefined ? [page, ...anchored] : [exact, page, ...anchored];
 }
 

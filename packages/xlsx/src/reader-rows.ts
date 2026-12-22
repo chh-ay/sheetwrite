@@ -124,6 +124,8 @@ export interface FormulaSource {
   readonly hasRef: boolean;
   /** Its `si`. */
   readonly sharedIndex: string | undefined;
+  /** Its `ca`: whether Excel calculates it always. */
+  readonly always: boolean;
 }
 
 /** What a reader gives of a cell besides its place, its style and its formula. */
@@ -308,6 +310,7 @@ export class WorksheetCellSink {
         cell: source.saved(),
         style: style_record,
         address: address_text,
+        always: formula?.always === true,
       });
       if (shared_formula) {
         const { row, col } = address;
@@ -473,7 +476,7 @@ class XmlCellSource implements CellSource {
     readonly sharedStrings: readonly string[],
     readonly sheet: string,
     readonly date1904: boolean,
-  ) {}
+  ) { }
 
   /** Moves on to `cell`, at `address`. */
   at(cell: SheetCell, address: string): this {
@@ -581,6 +584,7 @@ export async function ingestWorksheetRows(
           area: parseCellRect(cell_formula.ref ?? ""),
           hasRef: cell_formula.ref !== undefined,
           sharedIndex: cell_formula.si,
+          always: cell_formula.ca === "1" || cell_formula.ca === "true",
         },
         source.at(sheet_cell, address_text),
       );

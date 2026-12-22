@@ -120,7 +120,7 @@ impl CellStore {
                 seeds.push(handle);
             }
         }
-        self.recompute_seed_sheets(&seeds);
+        self.keeping_circular_values(|store| store.recompute_seed_sheets(&seeds));
         if mask & Module::Dax.bit() != 0 && self.invalidate_model_pivots() {
             self.settle_pivots();
         }

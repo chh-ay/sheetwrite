@@ -55,6 +55,7 @@ fn file_with_link(formulas: &[&str]) -> Vec<u8> {
             style: None,
             value: Value::Blank,
             formula: Some(Formula {
+                always: false,
                 text,
                 kind: FormulaKind::Normal,
                 range: None,

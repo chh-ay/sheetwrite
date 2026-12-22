@@ -196,17 +196,52 @@ function drop_refused_formulas(
           kept === undefined
             ? null
             : literalFromSaved(
-                kept.cell,
-                kept.style,
-                {
-                  sharedStrings: saved.sharedStrings,
-                  context,
-                  sheet: sheet.name,
-                  date1904: saved.date1904,
-                },
-                address,
-              );
+              kept.cell,
+              kept.style,
+              {
+                sharedStrings: saved.sharedStrings,
+                context,
+                sheet: sheet.name,
+                date1904: saved.date1904,
+              },
+              address,
+            );
         cell.value = value ?? { kind: "literal", value: null };
+      }
+    }
+  }
+}
+
+/**
+ * Keeps the value the file saved for each formula Excel calculates always,
+ * the `ca="1"` formulas, among them every circular reference and every
+ * formula that reads one. A formula a circular reference keeps from
+ * calculating shows it, as Excel does when it opens the file; any other
+ * formula's result replaces it.
+ */
+function keep_saved_values(
+  snapshot: WorkbookSnapshot,
+  saved: SavedFormulaCells,
+  context: XlsxCodecContext,
+): void {
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula") continue;
+        const kept = saved.values.get(cell);
+        if (!kept?.always) continue;
+        const value = literalFromSaved(
+          kept.cell,
+          kept.style,
+          {
+            sharedStrings: saved.sharedStrings,
+            context,
+            sheet: sheet.name,
+            date1904: saved.date1904,
+          },
+          kept.address ?? cellA1(block.startRow + cell.rowOffset, block.startCol + cell.colOffset),
+        );
+        if (value?.kind === "literal" || value?.kind === "error") cell.saved = value;
       }
     }
   }
@@ -241,6 +276,7 @@ async function import_workbook_formulas(
     drop_refused_formulas(engine, snapshot, saved, context);
     return engine.refusedNames(snapshot);
   });
+  keep_saved_values(snapshot, saved, context);
   if (refused.size === 0) return;
 
   for (const [named, reason] of refused) {
@@ -291,8 +327,8 @@ async function workbook_data_model(
   // The worksheet tables a model fills are named by connections to the model.
   const filled = connections
     ? await import("./model/model-keep.js").then(({ modelFilledTables: filled_tables }) =>
-        filled_tables(loaded, connections, context),
-      )
+      filled_tables(loaded, connections, context),
+    )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
   const stored = with_stored_tables ? await stored_tables(excel_part?.bytes, tables, context) : [];

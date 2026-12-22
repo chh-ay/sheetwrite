@@ -89,9 +89,7 @@ test("the landing paints its workbook before the engine, runs it after the page 
   });
   expect(engine_before_load).toEqual([]);
   const status = sheet.locator("figcaption");
-  await expect(status).toHaveText(
-    /^Engine ready in [\d.,]+ ms on this device\. Change a number\.$/,
-  );
+  await expect(status).toHaveText("Change a number.");
   // West's units are selected: a new number recalculates its revenue, both
   // totals and the chart, and the status line says what the engine did.
   const selected = await sheet.locator(".sw-hero-sheet__live").boundingBox();
@@ -175,6 +173,21 @@ test("on the narrowest phone the landing's workbook shows its revenue total, not
   const drawn = await page.evaluate(() => window.__sheetwriteDrawnText ?? []);
   expect(drawn).toContain(HERO_TOTAL);
   expect(drawn.filter((text) => /^#+$/.test(text))).toEqual([]);
+});
+
+test("on a phone the story reel's tab row fades the end that hides tabs, before and after it starts", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: NARROW_PHONE_PX, height: NARROW_PHONE_HEIGHT_PX });
+  await page.goto("/");
+  const row = page.getByRole("tablist", { name: "Stories" });
+  const fades = () => row.evaluate((element) => getComputedStyle(element).maskImage !== "none");
+  // Below the fold the reel has not started, and nothing has measured the row.
+  expect(await fades()).toBe(true);
+  await row.scrollIntoViewIfNeeded();
+  await expect(page.locator(".sw-reel__timer")).toHaveCount(1);
+  await expect(row).toHaveAttribute("data-more", "end");
+  expect(await fades()).toBe(true);
 });
 
 const NARROW_PHONE_PX = 320;
@@ -266,8 +279,8 @@ test("every page starts with a skip link, and a phone's one-row header reaches e
     "aria-current",
     "page",
   );
-  await expect(menu.getByRole("link", { name: /^Version .* releases$/ })).toBeVisible();
-  await expect(menu.getByRole("link", { name: "Source GitHub", exact: true })).toBeVisible();
+  await expect(menu.getByRole("link", { name: /^Release notes v\d/ })).toBeVisible();
+  await expect(menu.getByRole("link", { name: /^Source code on GitHub/ })).toBeVisible();
   await expect(menu.getByRole("button", { name: /theme/i })).toBeVisible();
   await sections.getByRole("link", { name: "Showcases", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/showcases/"));

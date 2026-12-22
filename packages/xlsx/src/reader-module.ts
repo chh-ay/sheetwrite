@@ -42,6 +42,8 @@ const ROW_COLLAPSED = 8;
 const ROW_OUTLINE_UNIT = 16;
 const FORMULA_FIELDS = 5;
 const FORMULA_TYPES = ["normal", "array", "shared", "dataTable", "unknown"] as const;
+/** The flag beside a formula's type: Excel calculates it always. */
+const FORMULA_ALWAYS = 8;
 const NO_RANGE = 0xffff_ffff;
 const U32_MAX = 0xffff_ffff;
 const SHARED_STRINGS_RICH_TEXT = 1;
@@ -294,6 +296,7 @@ class ModuleFormulaSource implements FormulaSource {
   area: { r0: number; c0: number; r1: number; c1: number } | undefined;
   hasRef = false;
   sharedIndex: string | undefined;
+  always = false;
 }
 
 /** Hands one batch's rows and cells to `sink`. */
@@ -361,17 +364,19 @@ function ingest_batch(
         (kind & MODULE_VALUE_MASK) >= MODULE_VALUE_INLINE_STRING ? next_text() : "";
       if (kind & MODULE_CELL_FORMULA) {
         const fields = FORMULA_FIELDS * formula;
-        formula_source.type = FORMULA_TYPES[formula_kinds[formula]!]!;
+        const formula_kind = formula_kinds[formula] ?? 0;
+        formula_source.always = (formula_kind & FORMULA_ALWAYS) !== 0;
+        formula_source.type = FORMULA_TYPES[formula_kind & ~FORMULA_ALWAYS] ?? "unknown";
         formula_source.sharedIndex = String(formula_fields[fields]);
         const r0 = formula_fields[fields + 1]!;
         formula_source.hasRef = r0 !== NO_RANGE;
         formula_source.area = formula_source.hasRef
           ? {
-              r0,
-              c0: formula_fields[fields + 2]!,
-              r1: formula_fields[fields + 3]!,
-              c1: formula_fields[fields + 4]!,
-            }
+            r0,
+            c0: formula_fields[fields + 2]!,
+            r1: formula_fields[fields + 3]!,
+            c1: formula_fields[fields + 4]!,
+          }
           : undefined;
         formula_source.text = next_text();
         formula++;

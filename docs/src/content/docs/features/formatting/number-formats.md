@@ -233,7 +233,7 @@ A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day name
 ## Edge cases and limits
 
 - A color in the text section, such as `[Red]@`, does not color text.
-- Formula errors are explicit values such as `#DIV/0!` and `#CYCLE!`. They are not non-finite numbers that the formatter hides. See [Formulas](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors).
+- Formula errors are explicit values such as `#DIV/0!` and `#N/A`. They are not non-finite numbers that the formatter hides. See [Formulas](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors).
 - Native boolean values use the normal cell style model and render as uppercase `TRUE` or `FALSE`. They are centered unless `CellStyle.align` overrides it.
 
 ## See also

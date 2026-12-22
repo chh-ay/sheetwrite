@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
 import { expect, fitsViewport, nextFrames, test } from "./fixtures.js";
@@ -82,6 +82,16 @@ test("formatting controls change the live budget and XLSX preserves the edited s
   expect(await fitsViewport(page)).toBe(true);
 });
 
+/**
+ * The showcase opens zoomed out until its sheet fits; the scroll tests' pixel
+ * geometry is for 100%. A press in the grid ends the fitting, as it does for
+ * a reader.
+ */
+async function hold_at_full_size(page: Page): Promise<void> {
+  await page.locator(".sw-showcase__demo .sheetwrite-scroller").first().click();
+  await page.evaluate(() => window.__sheetwriteFormattingGrid?.setZoom(1));
+}
+
 // A sideways scroll shifts the last frame and paints only the strip it
 // exposed, grown past the seam where the shift cut border strokes in half.
 // What it leaves on the canvas must be what a full repaint paints.
@@ -91,6 +101,7 @@ test("a sideways scroll over bordered cells paints what a full repaint paints", 
   await page.setViewportSize({ width: 900, height: 700 });
   await page.goto("/showcases/formatting/");
   await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await hold_at_full_size(page);
   await page.evaluate(() => {
     const grid = window.__sheetwriteFormattingGrid;
     if (!grid) throw new Error("Formatting grid missing");
@@ -166,6 +177,129 @@ test("a sideways scroll over bordered cells paints what a full repaint paints", 
   }
 });
 
+/**
+ * The grid canvas's own pixels, as a PNG data URL: what the grid painted,
+ * without the selection and other page layers over it.
+ */
+function canvas_pixels(canvas: Locator): Promise<string> {
+  return canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL());
+}
+
+// At a zoom other than 100% the column edges fall between pixels; the frame a
+// sideways scroll shifts must still be the frame a full repaint draws. At 95%
+// a scroll back left also shifts a glyph across the canvas's right edge.
+for (const zoom of [0.67, 0.75, 0.9, 0.95, 1, 1.25, 1.3]) {
+  test(`a sideways scroll at ${zoom * 100}% paints what a full repaint paints`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await page.goto("/showcases/formatting/");
+    await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+    await hold_at_full_size(page);
+    await page.evaluate((scale) => {
+      const grid = window.__sheetwriteFormattingGrid;
+      if (!grid) throw new Error("Formatting grid missing");
+      const sheet = grid.store.getWorkbook().sheets[0];
+      if (!sheet) throw new Error("Formatting sheet missing");
+      grid.applyTransaction({
+        patches: [
+          ...sheet.columns.map((_, col) => ({
+            op: "setColumn" as const,
+            sheet: sheet.id,
+            col,
+            patch: { width: col % 2 === 0 ? 157 : 131 },
+          })),
+          ...Array.from({ length: sheet.rowCount }, (_, row) => row).flatMap((row) =>
+            sheet.columns.map((_, col) => ({
+              op: "set" as const,
+              addr: { sheet: sheet.id, row, col },
+              value: { kind: "literal" as const, value: row * 10 + col },
+            })),
+          ),
+        ],
+      });
+      grid.setSelection({ kind: "cell", addr: { sheet: sheet.id, row: 0, col: 0 } });
+      grid.setFrozen(0, 0);
+      grid.setZoom(scale);
+    }, zoom);
+    const canvas = page.locator(".sw-showcase__demo canvas").first();
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("Grid canvas missing");
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await nextFrames(page);
+    for (const step of [3, -3]) {
+      for (let count = 0; count < 50; count++) {
+        await page.mouse.wheel(step, 0);
+        await nextFrames(page);
+      }
+      const shifted = await canvas_pixels(canvas);
+      await page.evaluate(() => {
+        const grid = window.__sheetwriteFormattingGrid;
+        if (!grid) throw new Error("Formatting grid missing");
+        grid.replaceTheme(grid.getTheme());
+      });
+      await nextFrames(page);
+      expect((await canvas_pixels(canvas)) === shifted, `after steps of ${step} px`).toBe(true);
+    }
+  });
+}
+
+// A scroll shifts a glyph drawn whole across the canvas's bottom edge or the
+// column headers' edge, where a full repaint draws it cut.
+for (const zoom of [0.67, 0.95, 1.3]) {
+  test(`a scroll down and back up at ${zoom * 100}% paints what a full repaint paints`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await page.goto("/showcases/formatting/");
+    await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+    await hold_at_full_size(page);
+    await page.evaluate((scale) => {
+      const grid = window.__sheetwriteFormattingGrid;
+      if (!grid) throw new Error("Formatting grid missing");
+      const sheet = grid.store.getWorkbook().sheets[0];
+      if (!sheet) throw new Error("Formatting sheet missing");
+      grid.setFrozen(0, 0);
+      // Enough rows to scroll 150 px at any of the zooms.
+      grid.insertRows(sheet.rowCount, 40);
+      const row_count = grid.store.getWorkbook().sheets[0]!.rowCount;
+      // A number in every cell, so no text spills and every scroll shifts.
+      grid.applyTransaction({
+        patches: Array.from({ length: row_count }, (_, row) => row).flatMap((row) =>
+          sheet.columns.map((_, col) => ({
+            op: "set" as const,
+            addr: { sheet: sheet.id, row, col },
+            value: { kind: "literal" as const, value: row * 10 + col },
+          })),
+        ),
+      });
+      grid.setSelection({ kind: "cell", addr: { sheet: sheet.id, row: 0, col: 0 } });
+      grid.setZoom(scale);
+    }, zoom);
+    const canvas = page.locator(".sw-showcase__demo canvas").first();
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("Grid canvas missing");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await nextFrames(page);
+    for (const step of [3, -3]) {
+      for (let count = 0; count < 50; count++) {
+        await page.mouse.wheel(0, step);
+        await nextFrames(page);
+      }
+      const shifted = await canvas_pixels(canvas);
+      await page.evaluate(() => {
+        const grid = window.__sheetwriteFormattingGrid;
+        if (!grid) throw new Error("Formatting grid missing");
+        grid.replaceTheme(grid.getTheme());
+      });
+      await nextFrames(page);
+      expect((await canvas_pixels(canvas)) === shifted, `after steps of ${step} px`).toBe(true);
+    }
+  });
+}
+
 // Where a sideways scroll leaves a number's last glyph ending on the row
 // gutter's edge, the shifted frame keeps the faint edge of its ink that
 // subpixel text rendering leaves on the body's first pixel; a full repaint
@@ -176,6 +310,7 @@ test("a sideways scroll that leaves a number's ink on the row gutter's edge pain
   await page.setViewportSize({ width: 900, height: 700 });
   await page.goto("/showcases/formatting/");
   await expect(page.getByTestId("formatting-status")).toContainText("Ready");
+  await hold_at_full_size(page);
   // Column A's width puts the ink's right edge of a bold, right-aligned "10"
   // in A2 within the pixel left of the gutter's edge at a whole scroll offset.
   const scroll_to = await page.evaluate(() => {

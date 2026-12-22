@@ -7,8 +7,8 @@
 //! refuses it as always.
 
 use super::{
-    parse_cell, parse_cell_type, parse_index, parse_range, parse_scalar, CellType, Emit, Pending,
-    SheetReader,
+    parse_cell, parse_cell_type, parse_index, parse_range, parse_scalar, xml_true, CellType, Emit,
+    Pending, SheetReader,
 };
 use crate::convert::u64_from_usize;
 use crate::io::Input;
@@ -19,7 +19,7 @@ use crate::xml::text::decode_escapes;
 
 /// Attributes of `<c>` and `<f>` the reader uses, in slot order.
 const CELL_ATTRIBUTES: [&[u8]; 5] = [b"r", b"s", b"t", b"cm", b"vm"];
-const FORMULA_ATTRIBUTES: [&[u8]; 3] = [b"t", b"ref", b"si"];
+const FORMULA_ATTRIBUTES: [&[u8]; 4] = [b"t", b"ref", b"si", b"ca"];
 
 /// A byte range of the bytes the scan read.
 type Bytes = (usize, usize);
@@ -47,7 +47,7 @@ struct Tally {
 }
 
 struct PlainFormula {
-    attributes: [Option<Bytes>; 3],
+    attributes: [Option<Bytes>; 4],
     /// The formula's text; none for `<f/>`.
     text: Option<Bytes>,
 }
@@ -162,7 +162,7 @@ fn opens(bytes: &[u8], index: usize, name: &[u8]) -> bool {
 /// The `<f>` at `index`, and where it ends.
 fn plain_formula(bytes: &[u8], index: usize, tally: &mut Tally) -> Option<(PlainFormula, usize)> {
     let mut formula = PlainFormula {
-        attributes: [None; 3],
+        attributes: [None; 4],
         text: None,
     };
     let (after_tag, self_closing) = plain_attributes(
@@ -271,10 +271,11 @@ impl<I: Input> SheetReader<I> {
             return None;
         }
         if let Some(formula) = &found.formula {
-            let [formula_kind, range, shared_index] = formula.attributes.map(bytes);
+            let [formula_kind, range, shared_index, always] = formula.attributes.map(bytes);
             pending.has_formula = true;
             pending.formula_kind = formula_kind_of(formula_kind, shared_index)?;
             pending.formula_range = range.and_then(parse_range);
+            pending.formula_always = always.is_some_and(xml_true);
         }
         let value = bytes(found.value);
         if pending.scalar() {

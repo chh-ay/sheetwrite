@@ -29,7 +29,6 @@ const SOURCE_HOST: u32 = 3;
 pub enum MSourceKind {
     /// Delimited text, read with these options.
     Csv {
-        /// Field separator byte.
         delimiter: u8,
         /// Whether the first record names the columns.
         headers: bool,
@@ -65,7 +64,6 @@ pub struct MQuery {
     pub id: String,
     /// Display name, written as the M member name.
     pub name: String,
-    /// Where the query reads its rows.
     pub source: MSource,
     /// Steps applied to the source rows, in order.
     pub steps: Plan,

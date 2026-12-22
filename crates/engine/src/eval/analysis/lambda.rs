@@ -34,10 +34,15 @@ use crate::types::{
     CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT,
 };
 
+mod accumulate;
 mod resolve;
+mod shape;
 
+use accumulate::{reduce, reduce_produces_array, scan};
 pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
+pub(crate) use shape::bound;
+pub(in crate::eval) use shape::shape;
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -63,15 +68,32 @@ pub(crate) enum Invocation {
 }
 
 impl Invocation {
-    /// The helper a registry id of this family names.
     pub(crate) fn of(id: u16) -> Self {
         Self::Helper(Function::of(id))
     }
 }
 
 const PARAMETER_LIMIT: usize = 253;
-/// Helper and call evaluations nested inside one another.
+/// Shape checks of calls nested inside one another.
 const CALL_DEPTH_LIMIT: usize = 64;
+/// Evaluation levels in all, through the helper and call evaluations nested
+/// inside one another, as a recursive LAMBDA makes them: 226 calls of a
+/// one-parameter recursion. Excel goes 5,460 calls deep; here the host's
+/// stack is the limit, and the bodies that use the most stack per level
+/// measured need 53% of Node's and Chromium's at this many levels.
+const LAMBDA_LEVEL_LIMIT: usize = 2048;
+/// The levels a helper or call evaluation counts for itself, on top of the
+/// level it was reached at: its own frames take about as much stack as four
+/// expression levels.
+const ENTRY_LEVELS: usize = 4;
+/// The levels a shape check counts for itself. It has no level to start
+/// from, and between two of its calls it runs the body's array functions and
+/// shape checks: about ten expression levels of stack, measured with `SORT`.
+const SHAPE_LEVELS: usize = 6;
+/// The level a call's body starts at: the calls nested inside one another
+/// are bounded by [`LAMBDA_LEVEL_LIMIT`] and the stack, not by the levels of
+/// one expression.
+const BODY_DEPTH: usize = 1;
 /// LAMBDA calls under one outermost helper or call.
 const CALL_WORK_LIMIT: usize = 2_000_000;
 /// The call record of no call: a LAMBDA created outside every call.
@@ -146,6 +168,12 @@ pub(crate) struct CallFrame {
     nesting: usize,
     /// Calls made since the outermost of them began.
     work: usize,
+    /// The evaluation levels the helper and call evaluations in progress
+    /// were reached at, summed: a call's body starts again at
+    /// [`BODY_DEPTH`], so this is how deep the evaluation is.
+    levels: usize,
+    /// The stack's address where the outermost of them began.
+    stack_base: usize,
 }
 
 impl CallFrame {
@@ -183,20 +211,35 @@ impl CallFrame {
         }
     }
 
-    /// Enters a helper or call evaluation; the outermost one starts a new
-    /// work budget.
-    const fn enter(&mut self) -> Result<(), FormulaError> {
-        if self.nesting >= CALL_DEPTH_LIMIT || self.work >= CALL_WORK_LIMIT {
+    /// Enters a helper or call evaluation reached at evaluation level
+    /// `depth`; the outermost one starts a new work budget. [`Self::exit`]
+    /// takes the same `depth`.
+    fn enter(&mut self, depth: usize) -> Result<(), FormulaError> {
+        let levels = self.levels + depth + ENTRY_LEVELS;
+        if levels > LAMBDA_LEVEL_LIMIT || self.work >= CALL_WORK_LIMIT {
             return Err(FormulaError::Num);
         }
         if self.nesting == 0 {
             self.work = 0;
+            self.stack_base = crate::stack::address();
+        }
+        if crate::stack::low(self.stack_base) {
+            return Err(FormulaError::Num);
         }
         self.nesting += 1;
+        self.levels = levels;
         Ok(())
     }
 
-    const fn exit(&mut self) {
+    /// Whether a helper or call evaluation is in progress with too little
+    /// stack left to go deeper.
+    #[inline(always)]
+    pub(in crate::eval) fn stack_low(&self) -> bool {
+        self.nesting > 0 && crate::stack::low(self.stack_base)
+    }
+
+    const fn exit(&mut self, depth: usize) {
+        self.levels -= depth + ENTRY_LEVELS;
         self.nesting -= 1;
         if self.nesting == 0 {
             self.work = 0;
@@ -485,7 +528,8 @@ pub(crate) fn produces_array(
             | Function::MAKEARRAY,
         ) => true,
         Invocation::Call => call_produces_array(arguments, shapes),
-        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => false,
+        Invocation::Helper(Function::REDUCE) => reduce_produces_array(arguments, shapes),
+        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA) => false,
     }
 }
 
@@ -512,8 +556,7 @@ fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
         }
         deciding = scope.caller;
     }
-    let LambdaDefinition { parameters, body } = callee;
-    if parameters.len() != supplied.len() {
+    if callee.parameters.len() != supplied.len() {
         return false;
     }
     let kinds: Vec<Kind<'a>> = supplied
@@ -526,14 +569,24 @@ fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
             }
         })
         .collect();
+    body_produces_array(callee, created, &kinds, shapes)
+}
+
+/// Whether `callee`'s body produces an array with parameters of `kinds`.
+fn body_produces_array<'a>(
+    callee: &'a LambdaDefinition,
+    created: Shapes<'a>,
+    kinds: &[Kind<'a>],
+    shapes: Shapes<'a>,
+) -> bool {
     let scope = ShapeScope {
-        kinds: &kinds,
+        kinds,
         outer: created,
         callee,
         caller: shapes.scope,
     };
     ast_produces_array(
-        body,
+        &callee.body,
         Shapes {
             frame: shapes.frame,
             call: shapes.call,
@@ -542,168 +595,6 @@ fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
             names: shapes.names,
         },
     )
-}
-
-fn source_shape(context: &mut Context<'_, '_>, expression: &Ast) -> FormulaResult<ArrayShape> {
-    if ast_produces_array(expression, context.shapes()) {
-        context
-            .store
-            .matrix_shape(expression, context.sheet, context.pass)
-    } else {
-        Ok(ArrayShape::CELL)
-    }
-}
-
-/// The shape of a LAMBDA call; `#GETTING_DATA` while the lambda family is not
-/// resident.
-pub(in crate::eval) fn shape(
-    store: &CellStore,
-    invocation: Invocation,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    if !crate::families::is_resident(Module::Lambda) {
-        return Err(FormulaError::Loading);
-    }
-    shape_family(store, invocation, arguments, sheet, pass)
-}
-
-/// [`shape`] once the family is resident; the suffix keeps it out of line.
-#[inline(never)]
-fn shape_family(
-    store: &CellStore,
-    invocation: Invocation,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    pass.results.call_frame_mut().enter()?;
-    let mut context = Context {
-        store,
-        sheet,
-        pass,
-        depth: 0,
-    };
-    let result = helper_shape(&mut context, invocation, arguments);
-    context.pass.results.call_frame_mut().exit();
-    result
-}
-
-fn helper_shape(
-    context: &mut Context<'_, '_>,
-    invocation: Invocation,
-    arguments: &[Ast],
-) -> FormulaResult<ArrayShape> {
-    let (rows, columns) = match invocation {
-        // The body's shape with each parameter's shape and no values. A
-        // shape that needs a value, such as `SEQUENCE(x)`, comes from the
-        // evaluation instead: this is the only place that evaluates a call
-        // to size it, for an operator that needs both shapes first.
-        Invocation::Call => {
-            if let Some(shape) = context.static_call_shape(arguments)? {
-                return Ok(shape);
-            }
-            let matrix = context.call_matrix(arguments)?;
-            return ArrayShape::of(matrix.rows, matrix.columns);
-        }
-        Invocation::Helper(Function::MAKEARRAY) => {
-            if arguments.len() != 3 {
-                return Err(FormulaError::Value);
-            }
-            let affected = FormulaWork::default();
-            let mut results = FormulaResults::default();
-            let mut dimensions = EvalPass {
-                affected: &affected,
-                results: &mut results,
-            };
-            let mut sizes = Context {
-                store: context.store,
-                sheet: context.sheet,
-                pass: &mut dimensions,
-                depth: 0,
-            };
-            (
-                sizes.dimension(&arguments[0])?,
-                sizes.dimension(&arguments[1])?,
-            )
-        }
-        Invocation::Helper(Function::MAP) => {
-            if arguments.len() < 2 {
-                return Err(FormulaError::Value);
-            }
-            let ArrayShape { rows, columns, .. } = source_shape(context, &arguments[0])?;
-            (rows, columns)
-        }
-        Invocation::Helper(Function::SCAN) => {
-            if arguments.len() != 3 {
-                return Err(FormulaError::Value);
-            }
-            let ArrayShape { rows, columns, .. } = source_shape(context, &arguments[1])?;
-            (rows, columns)
-        }
-        Invocation::Helper(helper @ (Function::BYROW | Function::BYCOL)) => {
-            if arguments.len() != 2 {
-                return Err(FormulaError::Value);
-            }
-            let ArrayShape { rows, columns, .. } = source_shape(context, &arguments[0])?;
-            if helper == Function::BYROW {
-                (rows, 1)
-            } else {
-                (1, columns)
-            }
-        }
-        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => {
-            return Err(FormulaError::Value)
-        }
-    };
-    Ok(ArrayShape {
-        rows,
-        columns,
-        cells: EvalMatrix::validate_shape(rows, columns, 2, 0)?,
-    })
-}
-
-/// The cell bound of a LAMBDA call; `#GETTING_DATA` while the lambda family is
-/// not resident.
-pub(crate) fn bound(
-    store: &CellStore,
-    invocation: Invocation,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    if !crate::families::is_resident(Module::Lambda) {
-        return Err(FormulaError::Loading);
-    }
-    bound_family(store, invocation, arguments, sheet, pass)
-}
-
-/// [`bound`] once the family is resident; the suffix keeps it out of line.
-#[inline(never)]
-fn bound_family(
-    store: &CellStore,
-    invocation: Invocation,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    if invocation == Invocation::Call {
-        // A call is sized from its parameters' shapes when that is enough;
-        // otherwise the spill is charged for what the call's own evaluation
-        // produces, so the body runs once.
-        pass.results.call_frame_mut().enter()?;
-        let mut context = Context {
-            store,
-            sheet,
-            pass,
-            depth: 0,
-        };
-        let shape = context.static_call_shape(arguments);
-        context.pass.results.call_frame_mut().exit();
-        return Ok(shape?.map_or(UNKNOWN_SIZE_PRECHARGE, |known| known.cells));
-    }
-    shape(store, invocation, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 /// How a call binds its arguments: as values ([`Context::bind`]), or keeping
@@ -790,6 +681,15 @@ impl<'a, 'p> Context<'a, 'p> {
     fn scalar(&mut self, expression: &Ast) -> Value {
         self.store
             .eval_ast(expression, self.sheet, self.pass, self.depth + 1)
+    }
+
+    fn body_scalar(&mut self, body: &Ast) -> Value {
+        self.store.eval_ast(body, self.sheet, self.pass, BODY_DEPTH)
+    }
+
+    fn body_matrix(&mut self, body: &Ast) -> Result<EvalMatrix, FormulaError> {
+        self.store
+            .eval_matrix_arg(body, self.sheet, self.pass, BODY_DEPTH)
     }
 
     fn matrix(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
@@ -886,10 +786,6 @@ impl<'a, 'p> Context<'a, 'p> {
             slots.clear();
             return Err(error);
         }
-        if self.depth >= FORMULA_RECURSION_LIMIT {
-            slots.clear();
-            return Err(FormulaError::Num);
-        }
         frame.push(callee.link, slots);
         Ok(())
     }
@@ -936,14 +832,14 @@ impl<'a, 'p> Context<'a, 'p> {
 
     fn call_value(&mut self, arguments: &[Ast]) -> Result<Value, FormulaError> {
         let callee = self.enter_arguments(arguments, Binding::Values)?;
-        let value = self.scalar(&callee.definition.body);
+        let value = self.body_scalar(&callee.definition.body);
         self.leave_call();
         Ok(value)
     }
 
     fn call_matrix(&mut self, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
         let callee = self.enter_arguments(arguments, Binding::Values)?;
-        let matrix = self.matrix(&callee.definition.body);
+        let matrix = self.body_matrix(&callee.definition.body);
         self.leave_call();
         matrix
     }
@@ -963,13 +859,13 @@ impl<'a, 'p> Context<'a, 'p> {
     /// The one value of a body: an array body must produce one cell.
     fn single_value(&mut self, body: &Ast) -> Result<Value, FormulaError> {
         if ast_produces_array(body, self.shapes()) {
-            let matrix = self.matrix(body)?;
+            let matrix = self.body_matrix(body)?;
             if matrix.values.len() != 1 {
                 return Err(CalcReason::NestedArray.error());
             }
             Ok(matrix.into_first())
         } else {
-            match self.scalar(body) {
+            match self.body_scalar(body) {
                 Value::Error(error) => Err(error),
                 value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
                     Ok(value)
@@ -1009,7 +905,7 @@ fn reference_family(
     pass: &mut EvalPass<'_>,
     reference: &mut ReadReference<'_>,
 ) -> Result<CellRange, FormulaError> {
-    pass.results.call_frame_mut().enter()?;
+    pass.results.call_frame_mut().enter(at.depth)?;
     let mut context = Context {
         store,
         sheet: at.sheet,
@@ -1023,7 +919,7 @@ fn reference_family(
             context.leave_call();
             range
         });
-    context.pass.results.call_frame_mut().exit();
+    context.pass.results.call_frame_mut().exit(at.depth);
     range
 }
 
@@ -1058,7 +954,7 @@ fn evaluate_call_family(
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
-    if let Err(error) = pass.results.call_frame_mut().enter() {
+    if let Err(error) = pass.results.call_frame_mut().enter(at.depth) {
         return Value::Error(error);
     }
     let mut context = Context {
@@ -1068,7 +964,7 @@ fn evaluate_call_family(
         depth: at.depth,
     };
     let result = context.call_value(arguments);
-    context.pass.results.call_frame_mut().exit();
+    context.pass.results.call_frame_mut().exit(at.depth);
     result.unwrap_or_else(Value::Error)
 }
 
@@ -1082,7 +978,7 @@ fn evaluate_family(
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
-    if let Err(error) = pass.results.call_frame_mut().enter() {
+    if let Err(error) = pass.results.call_frame_mut().enter(at.depth) {
         return Value::Error(error);
     }
     let mut context = Context {
@@ -1100,7 +996,7 @@ fn evaluate_family(
             Ok(Value::Bool(context.is_omitted(&arguments[0])))
         }
         Function::ISOMITTED => Err(FormulaError::Value),
-        Function::REDUCE => reduce(&mut context, arguments, false).map(EvalMatrix::into_first),
+        Function::REDUCE => reduce(&mut context, arguments).map(EvalMatrix::into_first),
         Function::BYCOL
         | Function::BYROW
         | Function::MAKEARRAY
@@ -1110,7 +1006,7 @@ fn evaluate_family(
                 .map(EvalMatrix::into_first)
         }
     };
-    context.pass.results.call_frame_mut().exit();
+    context.pass.results.call_frame_mut().exit(at.depth);
     result.unwrap_or_else(Value::Error)
 }
 
@@ -1142,7 +1038,7 @@ fn evaluate_matrix_family(
     if at.depth > FORMULA_RECURSION_LIMIT {
         return Err(FormulaError::Num);
     }
-    pass.results.call_frame_mut().enter()?;
+    pass.results.call_frame_mut().enter(at.depth)?;
     let mut context = Context {
         store,
         sheet: at.sheet,
@@ -1150,36 +1046,8 @@ fn evaluate_matrix_family(
         depth: at.depth,
     };
     let result = evaluate_with_context(&mut context, invocation, arguments);
-    context.pass.results.call_frame_mut().exit();
+    context.pass.results.call_frame_mut().exit(at.depth);
     result
-}
-
-fn reduce(
-    context: &mut Context<'_, '_>,
-    arguments: &[Ast],
-    scan: bool,
-) -> Result<EvalMatrix, FormulaError> {
-    if arguments.len() != 3 {
-        return Err(FormulaError::Value);
-    }
-    let array = context.source(&arguments[1])?;
-    let mut accumulator = context.scalar(&arguments[0]);
-    let callee = context.callee(&arguments[2])?;
-    let mut results = Vec::with_capacity(if scan { array.values.len() } else { 0 });
-    let mut slots = Vec::with_capacity(2);
-    for value in &array.values {
-        slots.push(Slot::element(accumulator));
-        slots.push(Slot::element(value.clone()));
-        accumulator = context.invoke(&callee, &mut slots)?;
-        if scan {
-            results.push(accumulator.clone());
-        }
-    }
-    if scan {
-        Ok(EvalMatrix::new(array.rows, array.columns, results))
-    } else {
-        Ok(EvalMatrix::new(1, 1, vec![accumulator]))
-    }
 }
 
 fn evaluate_with_context(
@@ -1189,15 +1057,14 @@ fn evaluate_with_context(
 ) -> Result<EvalMatrix, FormulaError> {
     match invocation {
         Invocation::Call => context.call_matrix(arguments),
-        Invocation::Helper(Function::SCAN) => reduce(context, arguments, true),
+        Invocation::Helper(Function::SCAN) => scan(context, arguments),
+        Invocation::Helper(Function::REDUCE) => reduce(context, arguments),
         Invocation::Helper(Function::MAKEARRAY) => make_array(context, arguments),
         Invocation::Helper(Function::MAP) => map(context, arguments),
         Invocation::Helper(helper @ (Function::BYROW | Function::BYCOL)) => {
             by_line(context, arguments, helper == Function::BYROW)
         }
-        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => {
-            Err(FormulaError::Value)
-        }
+        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA) => Err(FormulaError::Value),
     }
 }
 
@@ -1434,7 +1301,8 @@ pub(in crate::eval) fn call_with_slots(
     function: &Ast,
     mut slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
-    context.pass.results.call_frame_mut().enter()?;
+    let depth = context.depth;
+    context.pass.results.call_frame_mut().enter(depth)?;
     let result = context.callee(function).and_then(|callee| {
         if callee.definition.parameters.len() != slots.len() {
             return Err(FormulaError::Value);
@@ -1444,7 +1312,7 @@ pub(in crate::eval) fn call_with_slots(
         context.leave_call();
         value
     });
-    context.pass.results.call_frame_mut().exit();
+    context.pass.results.call_frame_mut().exit(depth);
     result
 }
 
@@ -1576,7 +1444,7 @@ mod tests {
             ("=BYROW(A1:C2,LAMBDA(a,a))", "#CALC!"),
             ("=MAKEARRAY(0,3,LAMBDA(r,c,r*c))", "#VALUE!"),
             ("=MAKEARRAY(3,3,LAMBDA(r,r))", "#VALUE!"),
-            ("=MAKEARRAY(1001,1000,LAMBDA(r,c,r*c))", "#NUM!"),
+            ("=MAKEARRAY(1025,1024,LAMBDA(r,c,r*c))", "#NUM!"),
             ("=ISOMITTED()", "#VALUE!"),
             ("=LAMBDA(x,x)()", "#VALUE!"),
             ("=LAMBDA(f,f)(LAMBDA(x,x))", "#CALC!"),

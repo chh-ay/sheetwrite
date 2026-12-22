@@ -41,6 +41,7 @@ a:not([class]) > .sw-icon:last-child {
    (details summaries, link arrows). Each URL is the symbol's own path data;
    test/icons.test.ts keeps them in step with the sprite. */
 :root {
+  --sw-icon-mask-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 12.5 4.75 4.75L19.5 7'/%3E%3C/svg%3E");
   --sw-icon-mask-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9.5 6 6 6-6 6'/%3E%3C/svg%3E");
   --sw-icon-mask-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E");
   --sw-icon-mask-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12h15M13.5 6l6 6-6 6'/%3E%3C/svg%3E");
@@ -250,7 +251,7 @@ body {
 /* ── Links ──────────────────────────────────────────────────────────────── */
 .sw-link-arrow {
   display: inline-flex;
-  gap: var(--sw-space-1-5);
+  gap: var(--sw-space-inside);
   align-items: center;
   color: var(--sw-accent);
   font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
@@ -271,55 +272,43 @@ body {
 
 @media (hover: hover) {
   .sw-link-arrow:hover .sw-icon:last-child {
-    transform: translateX(var(--sw-space-0-5));
+    transform: translateX(var(--sw-nudge));
   }
 }
 
-/* ── Badges: a pill sized by its own text ─────────────────────────────────
-   The padding inputs are the badge's; its pill and gap derive from them. */
+/* ── Badges: a short status word ("New", "Latest") in its tone's colour ──
+   Plain text, never a pill: the colour and weight mark it. */
 .sw-badge {
-  --sw-py: 0.15em;
-  --sw-px: 0.6em;
   display: inline-flex;
-  gap: var(--sw-gap);
+  gap: var(--sw-space-1);
   align-items: center;
-  padding: var(--sw-py) var(--sw-px);
-  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2);
-  background: var(--sw-surface-2);
-  color: var(--sw-fg);
+  color: var(--sw-fg-muted);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-control)
     var(--sw-font-body);
   white-space: nowrap;
 }
 
 .sw-badge[data-tone="accent"] {
-  background: var(--sw-accent-soft);
   color: var(--sw-accent-strong);
 }
 
 .sw-badge[data-tone="info"] {
-  background: var(--sw-info-soft);
   color: var(--sw-info);
 }
 
 .sw-badge[data-tone="warning"] {
-  background: var(--sw-warning-soft);
   color: var(--sw-warning);
 }
 
 .sw-badge[data-tone="danger"] {
-  background: var(--sw-danger-soft);
   color: var(--sw-danger);
 }
 
 .sw-badge[data-tone="violet"] {
-  background: var(--sw-violet-soft);
   color: var(--sw-violet);
 }
 
 .sw-badge[data-size="sm"] {
-  --sw-py: 0.1em;
-  --sw-px: 0.5em;
   font-size: var(--sw-text-eyebrow);
 }
 
@@ -328,7 +317,7 @@ body {
   display: grid;
   gap: var(--sw-space-3);
   align-content: start;
-  padding: var(--sw-space-5);
+  padding: var(--sw-space-card);
   border: var(--sw-hairline) solid var(--sw-border);
   border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
@@ -347,7 +336,7 @@ a.sw-card {
   a.sw-card:hover {
     border-color: var(--sw-accent);
     box-shadow: var(--sw-shadow-md);
-    transform: translateY(calc(var(--sw-space-0-5) * -1));
+    transform: translateY(calc(var(--sw-nudge) * -1));
   }
 }
 

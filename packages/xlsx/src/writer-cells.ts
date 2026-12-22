@@ -71,8 +71,6 @@ export interface SheetDynamicArrays {
   written: boolean;
 }
 
-/** Sheetwrite's circular-reference error, which Excel shows as 0 with a warning. */
-const CYCLE_ERROR = "#CYCLE!";
 /** A value still loading from a datasource page; it has no result to cache yet. */
 const LOADING_ERROR = "#GETTING_DATA";
 /** The error Excel 365 saves for a typed `#GETTING_DATA`, which a file cannot hold. */
@@ -137,8 +135,8 @@ function formula_error(
 }
 
 /**
- * A formula's cached value, as Excel writes it. A circular reference is
- * cached as Excel shows it, 0 with no error; a loading or busy value is left
+ * A formula's cached value, as Excel writes it: a circular reference shows
+ * 0 or its kept value, which is cached as it is; a loading or busy value is left
  * uncached, and Excel calculates it on load. `formula` is the formula's
  * current value from core, which says why it shows `#SPILL!` or `#CALC!`.
  */
@@ -151,7 +149,6 @@ function cached_value(
   if (value === undefined || value === null || value === LOADING_ERROR || value === BUSY_ERROR) {
     return UNCACHED;
   }
-  if (value === CYCLE_ERROR) return { type: "", metadata: "", element: "<v>0</v>" };
   if (typeof value === "number") return { type: "", metadata: "", element: `<v>${value}</v>` };
   if (typeof value === "boolean") {
     return { type: ' t="b"', metadata: "", element: `<v>${value ? 1 : 0}</v>` };

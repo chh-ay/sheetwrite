@@ -172,6 +172,7 @@ impl SheetSource for Saving<'_> {
             text: &store.formulas[formula_start..stored.formula_end],
             kind: FormulaKind::Normal,
             range: None,
+            always: false,
         });
         Ok(Some(SheetEvent::Cell(Cell {
             address: stored.address,

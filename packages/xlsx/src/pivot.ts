@@ -6,6 +6,7 @@ import type {
   DashboardItemExport,
   PivotAggregation,
   PivotCalculatedField,
+  PivotDateGroupBy,
   PivotDefinition,
   PivotFieldGroup,
   PivotFieldSettings,
@@ -27,10 +28,14 @@ import type {
 } from "@sheetwrite/core";
 import {
   cellA1,
+  type GroupItem,
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
   pivotValueCaption,
   pivotValueNumberFormat,
+  type RangeRule,
+  rangeBounds,
+  rangeGroupItems,
   sheetNameKey,
   workbookTableNameKey,
 } from "@sheetwrite/core/codec";
@@ -50,11 +55,7 @@ import {
 } from "./opc.js";
 import {
   comparePivotItems as compare_scalars,
-  type GroupItem,
   itemGroupItems,
-  type RangeRule,
-  rangeBounds,
-  rangeGroupItems,
   rangePrXml,
   readItemGroups,
   readRangePr,
@@ -118,6 +119,16 @@ const PIVOT_APP_VERSION = 8;
 export const PAGE_FILTER_GAP_ROWS = 1;
 /** Most rendered cells kept as one pivot's saved output; core's output bound. */
 const MAX_SAVED_OUTPUT_CELLS = 1_000_000;
+/** Date parts from finest to coarsest, the order Excel links a date field's levels in. */
+const DATE_PART_FINENESS: readonly PivotDateGroupBy[] = [
+  "seconds",
+  "minutes",
+  "hours",
+  "days",
+  "months",
+  "quarters",
+  "years",
+];
 /** Each page filter column is a label cell, a value cell and a blank separator. */
 export const PAGE_FILTER_COLUMN_WIDTH = 3;
 export const PAGE_FILTER_SEPARATOR = 1;
@@ -1914,9 +1925,14 @@ function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLa
   for (const field of pivot.calculatedFields ?? []) add_name(field.name);
 
   // Each source field's groupings chain from it, as Excel links a field to the one it groups into.
+  // Date levels chain from finer to coarser whatever their order in the definition: Excel
+  // 16.0.20625 repairs a file whose Months field has Days as its parent.
+  const fineness = (group: PivotFieldGroup) =>
+    "dates" in group ? DATE_PART_FINENESS.indexOf(group.dates.by) : -1;
+  const chained = [...written].sort((left, right) => fineness(left.group) - fineness(right.group));
   const parents = new Map<number, number>();
   const chain_ends = new Map<number, number>();
-  for (const { group, index } of written) {
+  for (const { group, index } of chained) {
     if (index === group.field) continue;
     parents.set(chain_ends.get(group.field) ?? group.field, index);
     chain_ends.set(group.field, index);

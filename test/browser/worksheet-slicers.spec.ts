@@ -148,7 +148,10 @@ test("Slicer › Buttons › Width shows the buttons' width while the width is a
     .locator(".sheetwrite-slicer-item")
     .first()
     .evaluate((button) => button.getBoundingClientRect().width);
-  await expect(width).toHaveValue((drawn / 96).toFixed(2));
+  // The showcase opens zoomed out to fit its sheet, and the box shows the
+  // width at 100%.
+  const zoom = await page.evaluate(() => window.__sheetwriteAnalysisGrid?.getZoom() ?? 1);
+  await expect(width).toHaveValue((drawn / zoom / 96).toFixed(2));
   const saved = await page.evaluate(
     (sheet) =>
       window.__sheetwriteAnalysisGrid?.getSlicers(sheet).find((slicer) => slicer.kind === "slicer"),

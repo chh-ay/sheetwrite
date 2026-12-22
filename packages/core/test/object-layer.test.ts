@@ -165,6 +165,21 @@ describe("object layer editing", () => {
     expect(anchor_of(grid, "c1")).toEqual(chart("c1").anchor);
   });
 
+  it("drops a chart past the sheet's stored columns where it was released", () => {
+    const grid = mount_grid();
+    grid.setChart(chart("c1"), "s1");
+    const stored = grid.store.getWorkbook().sheets[0]?.columns.length ?? 0;
+
+    drag(frame_of(grid, "c1"), 400, 0);
+    const moved = anchor_of(grid, "c1");
+    expect(moved?.col).toBeGreaterThanOrEqual(stored);
+    expect(placement(frame_of(grid, "c1")).x).toBe(NAME_WIDTH + 10 + 400);
+
+    grid.undo();
+    expect(anchor_of(grid, "c1")).toEqual(chart("c1").anchor);
+    expect(grid.store.getWorkbook().sheets[0]?.columns).toHaveLength(stored);
+  });
+
   it("resizes from a corner handle as one undo step", () => {
     const grid = mount_grid();
     grid.setChart(chart("c1"), "s1");

@@ -63,22 +63,25 @@ export function QueriesStage(props: QueriesStageProps) {
             disabled={busy()}
             label={`Open the ${props.queryName} query`}
             onClick={() => void action.run("Open", (current) => current.openRegionTotals())}
+            primary
             result={
               live.snapshot()?.editing
                 ? `Editing ${live.snapshot()?.editing}: source and steps in the panel`
                 : "Opens it in Queries & Connections, or press Edit there"
             }
             testId="queries-open"
+            title="Open a saved query"
           />
           <ShowcaseAction
             disabled={busy() || live.snapshot()?.shippedOnly === false}
-            hint="Remove the Filter rows step, then Save"
+            hint="Or remove the Filter rows step, then Save."
             label="Change a step: show all statuses"
             onClick={() =>
               void action.run("The step change", (current) => current.showAllStatuses())
             }
             result={statuses_text(live.snapshot())}
             testId="queries-all-statuses"
+            title="Edit its steps"
           />
           <ShowcaseAction
             disabled={busy()}
@@ -90,6 +93,7 @@ export function QueriesStage(props: QueriesStageProps) {
               </span>
             }
             testId="queries-refresh"
+            title="Refresh the results"
           />
           <ShowcaseAction
             disabled={busy()}
@@ -106,6 +110,7 @@ export function QueriesStage(props: QueriesStageProps) {
               </span>
             }
             testId="queries-new-orders"
+            title="Feed it new data"
           />
         </ShowcaseActions>
       }

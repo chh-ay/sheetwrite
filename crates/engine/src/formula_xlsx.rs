@@ -670,7 +670,11 @@ impl LegacyWalk<'_, '_> {
             self.expression(first, last, argument_position(name, func, index, position))?;
         }
 
-        if position == Position::Value && self.intersects(start, end) {
+        // Legacy evaluation keeps only the first node of FILTERXML, even
+        // where arrays are taken: TYPE(FILTERXML(x,"//a")) of two nodes
+        // reads back as 1, though dynamic-array Excel computes 64.
+        let first_node = name == "FILTERXML" && position == Position::Reference;
+        if (position == Position::Value || first_node) && self.intersects(start, end) {
             self.record(start, end, false);
         }
         Some(())
@@ -1616,6 +1620,23 @@ mod tests {
             ] {
                 assert!(is_dynamic_array(formula, shapes), "{formula}");
             }
+        });
+    }
+
+    #[cfg(feature = "analysis")]
+    #[test]
+    fn filterxml_where_arrays_are_taken_is_saved_as_a_dynamic_array() {
+        let xlsx = "=TYPE(_xlfn.FILTERXML(\"<r><a>1</a><a>2</a></r>\",\"//a\"))";
+        let shown = "=TYPE(@FILTERXML(\"<r><a>1</a><a>2</a></r>\",\"//a\"))";
+        without_workbook(|shapes| {
+            assert_eq!(
+                changed_formula_from_legacy_xlsx(xlsx, shapes).as_deref(),
+                Some(shown)
+            );
+            assert!(is_dynamic_array(
+                "=TYPE(FILTERXML(\"<r><a>1</a><a>2</a></r>\",\"//a\"))",
+                shapes
+            ));
         });
     }
     #[test]

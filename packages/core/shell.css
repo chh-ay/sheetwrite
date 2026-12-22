@@ -106,6 +106,7 @@
 /* The sheet tabs and the status share the tab bar's inputs and type
    (tabs.css), so the row is a tab bar's height. */
 .sheetwrite-shell-bottom-row {
+  position: relative;
   justify-content: space-between;
   min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
   padding: 0 var(--sheetwrite-space-sm);
@@ -170,10 +171,83 @@
   margin-inline-end: var(--sheetwrite-space-xs);
 }
 
+/* Ready on a phone's row takes no room, so a narrowing line never shows it
+   cut; screen readers still read it. The circular reference in its place
+   stays. */
+.sheetwrite-shell-status[data-narrow][data-ready]:not(:focus-visible)
+  > .sheetwrite-shell-mode:not(:has(> .sheetwrite-shell-circular)) {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The circular reference in the mode's place is a glyph and a cell. It needs
+   no padding: the + button's hit area spaces it from the tabs and the row's
+   padding from the edge, and the 8 px saved keep a short active sheet name
+   whole beside it on a 320 px row. */
+.sheetwrite-shell-status[data-narrow]:has(> .sheetwrite-shell-mode > .sheetwrite-shell-circular) {
+  padding-inline: 0;
+}
+
+/* Centred in the line's box, so the glyph alone sits on the tabs' centre line
+   as the glyph and cell do. */
+.sheetwrite-shell-status[data-narrow] > .sheetwrite-shell-mode:has(> .sheetwrite-shell-circular) {
+  display: flex;
+  align-items: center;
+}
+
+.sheetwrite-shell-circular {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-shell-circular-icon {
+  display: inline-flex;
+  color: color-mix(in srgb, var(--sheetwrite-color-warning) 72%, var(--sheetwrite-color-text));
+}
+
+/* Smaller than the notices' icon, so the glyph sits within the text's line
+   and a 320 px row keeps room for a short active sheet name. */
+.sheetwrite-shell-circular-icon > * {
+  width: calc(var(--sheetwrite-unit-length) * 3.5);
+  height: calc(var(--sheetwrite-unit-length) * 3.5);
+}
+
 .sheetwrite-shell-status[data-narrow][data-idle]:not(:focus-visible) {
   flex: none;
   width: 0;
   padding-inline: 0;
+}
+
+/* On a phone's row the running task's track moves out of the row to a thin
+   bar along its top edge, as a phone browser shows a page loading, so the
+   sheet tabs keep the row: beside them it would leave a short sheet name
+   cut. Its words stay for screen readers. */
+.sheetwrite-progress:has(+ .sheetwrite-shell-status[data-narrow]) {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  margin: 0;
+}
+
+.sheetwrite-progress:has(+ .sheetwrite-shell-status[data-narrow]) .sheetwrite-progress-label {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sheetwrite-progress:has(+ .sheetwrite-shell-status[data-narrow]) .sheetwrite-progress-track {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: calc(3 * var(--sheetwrite-hairline));
+  border-radius: 0;
 }
 
 /* A block, so the last part left after selection-status.ts drops the others

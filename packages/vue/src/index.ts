@@ -115,7 +115,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   /**
    * `false` shows nothing instead of the built-in skeleton while the grid
    * loads. A `#fallback` slot replaces the skeleton; either covers the grid
-   * until the grid's first frame is painted, then fades out.
+   * until the grid's first frame is painted, then removed.
    */
   skeleton?: boolean;
 }

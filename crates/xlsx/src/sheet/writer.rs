@@ -222,6 +222,9 @@ fn push_formula(xml: &mut Vec<u8>, formula: &Formula<'_>) {
     if let FormulaKind::Shared(index) = formula.kind {
         push_attribute(xml, b" si=\"", index);
     }
+    if formula.always {
+        xml.extend_from_slice(b" ca=\"1\"");
+    }
     if formula.text.is_empty() {
         xml.extend_from_slice(b"/>");
     } else {

@@ -1,7 +1,7 @@
 //! Depreciation by variable declining balance (`VDB`) and by the French
 //! accounting system (`AMORDEGRC`, `AMORLINC`).
 
-use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::arguments::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
@@ -52,14 +52,6 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
         Ok(number) if number.is_finite() => Value::number(number),
         Ok(_) => Value::Error(FormulaError::Num),
         Err(error) => Value::Error(error),
-    }
-}
-
-const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
-    if is_valid {
-        Ok(())
-    } else {
-        Err(FormulaError::Num)
     }
 }
 

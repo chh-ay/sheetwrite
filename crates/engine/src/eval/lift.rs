@@ -70,6 +70,16 @@ impl ValueArgs {
         Self::of(bits)
     }
 
+    /// The same arguments but the one at `index`, which is below
+    /// [`LAST_ARGUMENT_BIT`].
+    #[cfg(feature = "analysis")]
+    pub(super) const fn without(self, index: usize) -> Self {
+        Self {
+            positions: self.positions & !(1 << index),
+            refuses_ranges: self.refuses_ranges,
+        }
+    }
+
     /// The same arguments for an Analysis ToolPak function: a reference to
     /// more than one cell in one of them makes the call `#VALUE!`.
     pub(super) const fn refusing_ranges(self) -> Self {
@@ -326,20 +336,25 @@ fn literal(value: &Value) -> Ast {
 }
 
 /// The arguments of the call for the element at `row`, `column`: each lifted
-/// argument's element as a literal, every other argument as written. `None`
-/// when the element lies outside a smaller lifted argument.
+/// argument's element as a literal, every other argument as written. Outside
+/// a smaller lifted argument the call gets `#N/A` there, as the operators
+/// give, and handles it as it handles any error: GETPIVOTDATA's
+/// `"Product",{"A","B","A"}` beside two regions is `#REF!` in the third
+/// element (verified in Excel 16.0.20625).
 fn element_args(
     arguments: &[Ast],
     operands: &[Option<Operand>],
     row: usize,
     column: usize,
-) -> Option<Box<[Ast]>> {
+) -> Box<[Ast]> {
     arguments
         .iter()
         .zip(operands)
         .map(|(argument, operand)| match operand {
-            Some(lifted) => lifted.at(row, column).map(literal),
-            None => Some(argument.clone()),
+            Some(lifted) => lifted
+                .at(row, column)
+                .map_or_else(|| literal(&Value::Error(FormulaError::Na)), literal),
+            None => argument.clone(),
         })
         .collect()
 }
@@ -460,11 +475,8 @@ impl CellStore {
         let mut values = Vec::with_capacity(cells);
         let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
         for (row, column) in positions {
-            let value = match element_args(arguments, &operands, row, column) {
-                Some(element) => self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1),
-                // Outside a smaller argument, as the operators give.
-                None => Value::Error(FormulaError::Na),
-            };
+            let element = element_args(arguments, &operands, row, column);
+            let value = self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1);
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }

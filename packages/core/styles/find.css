@@ -18,15 +18,15 @@
    phone, src/find-bar.ts stacks the bar (data-layout="stacked", below). */
 .sheetwrite-find {
   position: absolute;
-  inset-block-start: var(--sheetwrite-space-md);
-  inset-inline-end: var(--sheetwrite-space-md);
+  inset-block-start: var(--sheetwrite-space-sm);
+  inset-inline-end: var(--sheetwrite-space-sm);
   z-index: var(--sheetwrite-z-menu);
   display: grid;
   grid-template-columns: minmax(calc(4 * var(--sheetwrite-size-control)), 1fr) auto;
   gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-xs);
   /* The field stays beside the first row of buttons when they wrap. */
   align-items: start;
-  max-inline-size: calc(100% - 2 * var(--sheetwrite-space-md));
+  max-inline-size: calc(100% - 2 * var(--sheetwrite-space-sm));
   padding: var(--sheetwrite-space-sm);
   border-radius: var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg));
   font: var(--sheetwrite-widget-font);
@@ -34,6 +34,15 @@
 
 .sheetwrite-find[hidden] {
   display: none;
+}
+
+/* It grows out of the corner it sits in. */
+.sheetwrite-find[data-motion] {
+  transform-origin: top right;
+}
+
+.sheetwrite-find[data-motion]:dir(rtl) {
+  transform-origin: top left;
 }
 
 .sheetwrite-find-row,
@@ -66,7 +75,7 @@
    button of the search row in one row. Grid items follow `order`; the rows
    are `display: contents`, so their children are the items. */
 .sheetwrite-find[data-layout="stacked"] {
-  inset-inline-start: var(--sheetwrite-space-md);
+  inset-inline-start: var(--sheetwrite-space-sm);
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -134,7 +143,7 @@
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-sm);
   align-items: center;
 }
 
@@ -146,7 +155,7 @@
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  column-gap: var(--sheetwrite-space-lg);
+  column-gap: var(--sheetwrite-space-md);
 }
 
 /* Find All and the Replace all preview: a table whose header sticks to the
@@ -200,15 +209,15 @@
 }
 
 /* Eight dense rows under the header before it scrolls (the list is a dense
-   scope), framed as the list anatomy's lists (primitives.css): no inset,
-   the rows full width at the list cell padding. */
+   scope). No frame of its own: the list runs to the bar's edges under a
+   divider, its rows full width at the list cell padding, so the bar holds
+   no box inside its box. */
 .sheetwrite-find-results-list {
   max-block-size: calc(9 * var(--sheetwrite-size-row));
+  margin-inline: calc(-1 * var(--sheetwrite-space-sm));
+  border-width: var(--sheetwrite-hairline) 0 0;
   border-color: var(--sheetwrite-color-divider);
-  border-radius: var(
-    --sheetwrite-list-radius,
-    var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md))
-  );
+  border-radius: 0;
   box-shadow: none;
 }
 
@@ -258,7 +267,7 @@
 
 .sheetwrite-find-results-list:focus-visible {
   outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
-  outline-offset: var(--sheetwrite-focus-offset);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
 }
 
 .sheetwrite-find-results-status {

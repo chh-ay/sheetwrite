@@ -38,7 +38,7 @@ import { sheetwriteWorkbookBackend } from "../../packages/xlsx/src/workbook.js";
 import { childOf, type FileCell, textOf, XlsxPackage } from "../excel-checks/ooxml.js";
 import { runSheetwriteCase } from "./adapters/sheetwrite.js";
 import { checkSha256 } from "./capture.js";
-import { compareResults } from "./compare.js";
+import { CLOSE_ULPS, compareResults, excelAgreement } from "./compare.js";
 import { sha256Bytes } from "./normalize.js";
 import { validateResult } from "./schema.js";
 import type {
@@ -48,6 +48,7 @@ import type {
   ConformanceCase,
   ConformanceCorpus,
   ConformanceResult,
+  ExcelAgreementCounts,
 } from "./types.js";
 
 export const EXCEL_WORKBOOK_NAME = "excel-formula-checks.xlsx";
@@ -461,17 +462,31 @@ export interface ExcelDifference {
   readonly fromExpectation: readonly string[];
 }
 
+/** The recorded Excel results against Sheetwrite's and the generated expectations. */
+export interface ExcelComparison {
+  readonly differences: readonly ExcelDifference[];
+  /** Sheetwrite's results against Excel's bit for bit, whatever tolerance a check allows. */
+  readonly agreement: ExcelAgreementCounts;
+}
+
 /** Compare each recorded Excel result with Sheetwrite's and with the generated expectation. */
 export async function excelDifferences(
   corpus: ConformanceCorpus,
   artifact: CaptureArtifact,
-): Promise<ExcelDifference[]> {
+): Promise<ExcelComparison> {
   const by_id = new Map(corpus.cases.map((entry) => [entry.id, entry]));
   const differences: ExcelDifference[] = [];
+  const agreement: ExcelAgreementCounts = {
+    identical: 0,
+    close: 0,
+    different: 0,
+    closeUlps: CLOSE_ULPS,
+  };
   for (const { caseId: case_id, result: excel } of artifact.observations) {
     const entry = by_id.get(case_id);
     if (entry === undefined) throw new Error(`${case_id}: not in the test set`);
     const sheetwrite = await runSheetwriteCase(entry);
+    agreement[excelAgreement(excel, sheetwrite).kind] += 1;
     // Excel's result is the reference, within the tolerance the check allows.
     const reference =
       excel.type === "number" && entry.expected.type === "number" && entry.expected.tolerance
@@ -489,5 +504,5 @@ export async function excelDifferences(
       });
     }
   }
-  return differences;
+  return { differences, agreement };
 }

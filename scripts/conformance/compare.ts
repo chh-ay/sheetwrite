@@ -23,6 +23,65 @@ function ordered_float(value: number): bigint {
   return bits & SIGN_BIT ? SIGN_BIT - magnitude : SIGN_BIT + magnitude;
 }
 
+/** How far apart two floats are, in units in the last place: 0 when they are the same float. */
+export function ulpDistance(left: number, right: number): number {
+  const left_bits = ordered_float(left);
+  const right_bits = ordered_float(right);
+  return Number(left_bits < right_bits ? right_bits - left_bits : left_bits - right_bits);
+}
+
+/**
+ * Most units in the last place between a result and Excel's that still count
+ * as close: a few roundings of a long computation, not a different method.
+ */
+export const CLOSE_ULPS = 4;
+
+export type ExcelAgreementKind = "identical" | "close" | "different";
+
+/** How a result compares with Excel's own, number for number, ignoring any tolerance. */
+export interface ExcelAgreement {
+  readonly kind: ExcelAgreementKind;
+  /** The largest gap between numbers, in units in the last place, when every other part is the same. */
+  readonly ulps?: number;
+}
+
+function agreement_of(ulps: number): ExcelAgreement {
+  return { kind: ulps === 0 ? "identical" : ulps <= CLOSE_ULPS ? "close" : "different", ulps };
+}
+
+/**
+ * Sheetwrite's result against Excel's: the same bits, within `CLOSE_ULPS`, or
+ * different. An array compares cell by cell and takes its widest gap.
+ */
+export function excelAgreement(
+  excel: ConformanceResult,
+  actual: ConformanceResult,
+): ExcelAgreement {
+  if (excel.type === "number" && actual.type === "number") {
+    if (excel.displayedText !== undefined && excel.displayedText !== actual.displayedText) {
+      return { kind: "different" };
+    }
+    return agreement_of(ulpDistance(excel.value, actual.value));
+  }
+  if (excel.type === "array" && actual.type === "array") {
+    if (excel.rows !== actual.rows || excel.columns !== actual.columns)
+      return { kind: "different" };
+    let widest = 0;
+    for (const [row_index, excel_row] of excel.value.entries()) {
+      for (const [column_index, excel_cell] of excel_row.entries()) {
+        const actual_cell = actual.value[row_index]?.[column_index];
+        if (typeof excel_cell === "number" && typeof actual_cell === "number") {
+          widest = Math.max(widest, ulpDistance(excel_cell, actual_cell));
+        } else if (canonicalJson(excel_cell) !== canonicalJson(actual_cell)) {
+          return { kind: "different" };
+        }
+      }
+    }
+    return agreement_of(widest);
+  }
+  return { kind: compareResults(excel, actual).length === 0 ? "identical" : "different" };
+}
+
 /** Optional fields compared whenever the expectation states them. */
 interface ComparedFields {
   rows?: number;
@@ -53,14 +112,7 @@ function numbers_match(
     return Math.abs(left - right) <= tolerance.value * Math.max(1, Math.abs(left));
   }
 
-  if (tolerance?.kind === "ulp") {
-    const left_bits = ordered_float(left);
-    const right_bits = ordered_float(right);
-    return (
-      Number(left_bits < right_bits ? right_bits - left_bits : left_bits - right_bits) <=
-      tolerance.value
-    );
-  }
+  if (tolerance?.kind === "ulp") return ulpDistance(left, right) <= tolerance.value;
 
   return Object.is(left, right);
 }

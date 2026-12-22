@@ -44,6 +44,8 @@ const FORMULA_ARRAY: u8 = 1;
 const FORMULA_SHARED: u8 = 2;
 const FORMULA_DATA_TABLE: u8 = 3;
 const FORMULA_UNKNOWN: u8 = 4;
+/// Set beside the kind of a formula Excel calculates always.
+const FORMULA_ALWAYS: u8 = 8;
 /// Where a formula has no range, in place of each of its four corners.
 const NO_RANGE: u32 = u32::MAX;
 
@@ -187,7 +189,7 @@ impl WorksheetBatches {
         mem::take(&mut self.batch.metadata)
     }
 
-    /// Each formula's kind.
+    /// Each formula's kind, with a flag for one Excel calculates always.
     #[wasm_bindgen(js_name = takeFormulaKinds)]
     pub fn take_formula_kinds(&mut self) -> Vec<u8> {
         mem::take(&mut self.batch.formula_kinds)
@@ -325,7 +327,8 @@ impl Batch {
                 range.last.column,
             ]
         });
-        self.formula_kinds.push(kind);
+        let always = if formula.always { FORMULA_ALWAYS } else { 0 };
+        self.formula_kinds.push(kind | always);
         self.formula_fields.push(shared_group);
         self.formula_fields.extend_from_slice(&corners);
         self.push_text(formula.text);

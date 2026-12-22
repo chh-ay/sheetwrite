@@ -38,12 +38,14 @@ formula and its cell and range reads stay the same, for example a new constant,
 the index stays valid.
 
 A formula that reads its own result, directly or through other formulas, is a
-circular reference and shows `#CYCLE!`. When the workbook turns on
+circular reference and shows 0, as in Excel, and so does every formula that
+reads it. When the workbook turns on
 [iterative calculation](/docs/features/formulas/iterative-calculation/), the engine
 calculates each cycle until every value changes by at most the configured tolerance
 or the iteration limit is reached. A cycle that does not converge keeps its last
 values. Iteration defaults to off, with 100 iterations and a maximum change of
-0.001. Multi-cell spilling formulas inside a cycle still show `#CYCLE!`.
+0.001. Multi-cell spilling formulas inside a cycle still show 0. See
+[While iteration is off](/docs/features/formulas/iterative-calculation/#while-iteration-is-off).
 
 ### Reading a range
 
@@ -91,7 +93,7 @@ the anchor shows `#SPILL!` and no partial result appears.
 `A1#` refers to the current spill of `A1` and follows it when it grows or
 shrinks. When one spill reads another, the engine calculates them in dependency
 order, so the reader always sees current values. Spills that read each other
-show `#CYCLE!`. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
+are a circular reference and show 0. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
 
 ## Paged data and values still loading
 
@@ -115,7 +117,7 @@ and the formula calculates again when it arrives.
 ## Errors are values
 
 A formula error is a result, not an exception: `#DIV/0!`, `#N/A`, `#NAME?`,
-`#NULL!`, `#REF!`, `#VALUE!`, `#NUM!`, `#SPILL!`, `#CALC!`, `#CYCLE!`, and `#GETTING_DATA`.
+`#NULL!`, `#REF!`, `#VALUE!`, `#NUM!`, `#SPILL!`, `#CALC!`, and `#GETTING_DATA`.
 Errors flow to dependent formulas, and `IFERROR` can replace them. An unknown
 function returns `#NAME?`, and its source stays in the document, so a later
 engine version can calculate it. See [Values, type conversion and errors](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors).
@@ -129,7 +131,7 @@ it returns an error, usually `#NUM!`, and never a partial result:
   4,194,304 cells, four whole columns at Excel's 1,048,576-row limit. `SUM`,
   `COUNT`, `COUNTIF`, `SUMIFS` and the other aggregates read cells in place
   and, as in Excel, have no range limit;
-- one spill can hold at most 1,000,000 cells and 64 MiB;
+- one spill can hold at most 1,048,576 cells, one full column, and 64 MiB;
 - one dynamic-array calculation can do at most 2,000,000 cell operations;
 - dependencies and nested expressions can be at most 256 levels deep.
 
@@ -149,7 +151,7 @@ recalculation, so every formula in one recalculation sees the same time.
 
 ## Volatile functions
 
-`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile.
+`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `RANDARRAY`, `TODAY`, `NOW`, `SHEET`, `SHEETS` and `INFO` are volatile.
 Each transaction that changes cell inputs recalculates them and their dependents,
 as in Excel. A transaction without cell changes recalculates nothing. Other
 formulas recalculate only when a cell they read changes. Workbooks without
@@ -160,7 +162,7 @@ See [Volatile functions](/docs/features/formulas/volatile-functions/).
 `OFFSET` and `INDIRECT` choose references during calculation rather than relying
 only on references visible in the formula source. Their results can feed
 reference-taking functions or spill multiple cells. Volatile recalculation keeps
-their runtime-selected targets current; a runtime dependency cycle returns
-`#CYCLE!` when iteration is off. See
+their runtime-selected targets current; a runtime dependency cycle shows 0
+when iteration is off. See
 [OFFSET and INDIRECT](/docs/features/formulas/offset-and-indirect/)
 for notation, bounds, and reference-text rewrite rules.

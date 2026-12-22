@@ -2,13 +2,7 @@
 
 use super::*;
 use crate::convert::f64_from_usize;
-
-/// Formula evaluations that `recalculate` runs.
-fn evaluations(recalculate: impl FnOnce()) -> usize {
-    crate::eval::FORMULA_EVALUATIONS.with(|count| count.set(0));
-    recalculate();
-    crate::eval::FORMULA_EVALUATIONS.with(std::cell::Cell::get)
-}
+use crate::tests::support::evaluations;
 
 /// One sheet of 100 rows whose column B doubles column A.
 fn doubling_sheet() -> (CellStore, u32) {

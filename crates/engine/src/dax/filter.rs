@@ -56,7 +56,6 @@ impl RowSet {
         }
     }
 
-    /// The same rows with the blank row when `blank_row` holds.
     #[must_use]
     pub(crate) const fn with_blank_row(mut self, blank_row: bool) -> Self {
         self.blank_row = blank_row;
@@ -81,7 +80,6 @@ impl RowSet {
         }
     }
 
-    /// Whether the table's blank row is among the rows.
     pub(crate) const fn has_blank_row(&self) -> bool {
         self.blank_row
     }
@@ -187,14 +185,15 @@ pub(crate) enum Filter {
         columns: Rc<[ColumnId]>,
         keys: Rc<KeySet>,
     },
-    /// The listed rows of `table`.
-    Rows { table: TableIndex, rows: RowSet },
+    Rows {
+        table: TableIndex,
+        rows: RowSet,
+    },
 }
 
 assert_size!(Filter, wasm32: 32, native: 40);
 
 impl Filter {
-    /// The table whose columns the filter is on.
     pub(crate) fn table(&self) -> TableIndex {
         match self {
             Self::Compare { column, .. } => column.table,
@@ -254,7 +253,6 @@ impl Filter {
 /// takes it as a type parameter, not a trait object, so no function table
 /// entry pulls the evaluator out of the pivot family.
 pub(crate) trait CellFilter {
-    /// Every level's bit.
     fn all_levels(&self) -> u64;
 
     /// The bits of the levels whose column `removed` names.
@@ -286,7 +284,6 @@ pub(crate) struct CellIdentity {
     pub(crate) keys: Box<[ValueKey]>,
 }
 
-/// A filter context.
 #[derive(Clone, Debug)]
 pub(crate) struct Context {
     /// The cell levels still in force.
@@ -318,7 +315,6 @@ impl Context {
             .retain(|filter| !filter.covered_by(model, &removed));
     }
 
-    /// Removes every filter.
     pub(crate) fn clear(&mut self) {
         self.kept = 0;
         self.filters.clear();
@@ -364,7 +360,6 @@ impl Context {
     }
 }
 
-/// The rows of `table` visible in `context`.
 pub(crate) fn visible_rows(
     model: &Model<'_>,
     cell: &impl CellFilter,
@@ -380,7 +375,6 @@ pub(crate) fn visible_rows(
     Ok(rows)
 }
 
-/// Whether the blank row of `table` exists and is visible in `context`.
 pub(crate) fn blank_row_visible(
     model: &Model<'_>,
     cell: &impl CellFilter,
@@ -420,7 +414,6 @@ pub(crate) fn blank_row_visible(
     Ok(true)
 }
 
-/// `rows` of `table` that pass `filter`.
 fn apply(
     model: &Model<'_>,
     table: TableIndex,

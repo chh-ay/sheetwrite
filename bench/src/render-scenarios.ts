@@ -22,6 +22,14 @@ import {
 import { summarizeFinite } from "./stats.js";
 
 const SCROLL_STEP = 50;
+/**
+ * Scroll steps start at offsets spread over whole rows of both grids (23 × 28 px):
+ * from one fixed start, a few pixels of layout decide whether a 50 px step
+ * brings one new row into view or two, which moved a scroll row by 12%.
+ */
+const SCROLL_START_SPAN_PX = 644;
+/** The golden ratio's fraction: `index × it mod 1` spreads evenly over [0, 1) for any count. */
+const GOLDEN_FRACTION = 0.618_033_988_749_895;
 const EDIT_VALUE = "Benchmark edit";
 const ALTER_COUNT = 5;
 const FRACTIONAL_SCROLL_STEP = 1;
@@ -127,7 +135,8 @@ export interface RenderBenchAdapter {
   setCellValue(row: number, col: number, value: string | number | null): void;
   selection(): CellSelection | null;
   editorOpen(): boolean;
-  prepareScroll(axis: "top" | "left", startMiddle: boolean): void;
+  /** Scroll to the start (top-left or middle), plus `offsetPx` along `axis`. */
+  prepareScroll(axis: "top" | "left", startMiddle: boolean, offsetPx?: number): void;
   scrollBy(axis: "top" | "left", pixels: number): void;
   scrollObservation(): ScrollObservation;
   selectAndReveal(row: number, col: number): void;
@@ -1199,7 +1208,17 @@ function scenario_actions(
   ) {
     const axis = scenario_id === "scroll-right.top-left" ? "left" : "top";
     const start_middle = scenario_id === "scroll-down.middle";
-    const prepare = (): void => adapter.prepareScroll(axis, start_middle);
+    adapter.prepareScroll(axis, start_middle);
+    const start = adapter.scrollObservation();
+    // Keep every step clear of the far edge, where it would scroll less.
+    const room = axis === "top" ? start.maximumTop - start.top : start.maximumLeft - start.left;
+    const span = Math.max(1, Math.min(SCROLL_START_SPAN_PX, room - SCROLL_STEP));
+    let start_index = 0;
+    const prepare = (): void => {
+      start_index++;
+      const offset = Math.floor(((start_index * GOLDEN_FRACTION) % 1) * span);
+      adapter.prepareScroll(axis, start_middle, offset);
+    };
     const action = (): void => adapter.scrollBy(axis, SCROLL_STEP);
     return {
       prepare,
