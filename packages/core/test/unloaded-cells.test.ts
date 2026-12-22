@@ -286,7 +286,8 @@ describe.each(["paged", "dense"] as const)(
       expect(grid.applyRemoteOperations([patch]).status).toBe("applied");
       flush_frames();
 
-      const shown = SERVER_CELLS.map((cells, row) =>
+      const after = server_after([patch]);
+      const shown: unknown[][] = after.map((cells, row) =>
         cells.map((_cell, col) => {
           const addr = { sheet: "s", row, col };
           return store.getCellLoadState(addr) === "unloaded"
@@ -297,7 +298,7 @@ describe.each(["paged", "dense"] as const)(
       const unread = shown.flat().filter((cell) => cell === "unread");
       expect(unread.length).toBeGreaterThanOrEqual(ROWS * KEYS.length - LOADED_ROWS * 2 - 4);
       expect(shown).toEqual(
-        server_after([patch]).map((cells, row) =>
+        after.map((cells, row) =>
           cells.map((cell, col) => (shown[row]?.[col] === "unread" ? "unread" : cell)),
         ),
       );

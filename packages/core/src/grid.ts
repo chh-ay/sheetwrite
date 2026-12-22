@@ -125,7 +125,7 @@ import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "
 import { attachNoticeCenter } from "./notices.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
-import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
+import { editedCells, isAxisEdit, movedBlock, movedCellSheets } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
@@ -2146,21 +2146,13 @@ export class GridImpl implements Grid {
     if (closed.warn) this.alert(CIRCULAR_REFERENCE_TITLE, CIRCULAR_REFERENCE_WARNING);
   }
 
-  /**
-   * Effect bits a committed change requires of the active sheet's view. Row metadata
-   * edits also update `displayed_hidden_rows`, whose difference from the store
-   * decides whether the view must be rebuilt.
-   */
+  /** Row metadata edits also update `displayed_hidden_rows`, which decides whether the view is rebuilt. */
   private classify_patches({ source, transaction }: ChangeEvent): number {
     let effects = 0;
 
     for (const patch of transaction.patches) {
       if (changesSheetTabs(patch)) effects |= SHEETS_CHANGED;
-      if (
-        (patch.op === "permuteRows" || patch.op === "moveCells") &&
-        (patch.range.sheet === this.active_sheet ||
-          (patch.op === "moveCells" && patch.to.sheet === this.active_sheet))
-      ) {
+      if (movedCellSheets(patch).includes(this.active_sheet)) {
         // A block move carries merged cells along.
         if (patch.op === "moveCells") effects |= APPLY_LAYOUT;
         if (source === "remote") effects |= REFETCH_MOVED_CELLS;
@@ -2194,8 +2186,7 @@ export class GridImpl implements Grid {
 
       if (isAxisEdit(patch)) {
         effects |= RESET_DATASOURCE;
-        // Structure edits can clear query state as well as shift columns/rows.
-        // Keep the previous view state: the store has already removed that query.
+        // The store has already removed a query that the edit cleared.
         if (
           (effects & RECONCILE_VIEW) === 0 &&
           (this.displayed_has_view || (this.loadable?.hasView(this.active_sheet) ?? false))
