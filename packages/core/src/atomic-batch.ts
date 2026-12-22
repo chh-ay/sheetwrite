@@ -2,7 +2,7 @@ import { errorMessage } from "./error-text.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { preparedHistoryBlock } from "./transaction-preparation.js";
 import type { CellErrorCode, CellStyle } from "./types/cell.js";
-import type { CellAddress, Range } from "./types/coordinates.js";
+import type { Range } from "./types/coordinates.js";
 import type { DocumentOp, PackedCellBlock } from "./types/document.js";
 import type { TransactionResourceLimits } from "./types/transaction.js";
 
@@ -332,12 +332,6 @@ export function sliceBlock(
     if (target !== null) formulas.push([target, source]);
   }
 
-  const refs: Array<[number, CellAddress]> = [];
-  for (const [offset, address] of block.refs ?? []) {
-    const target = in_band(offset);
-    if (target !== null) refs.push([target, address]);
-  }
-
   const errors: Array<[number, CellErrorCode]> = [];
   for (const [offset, error] of block.errors ?? []) {
     const target = in_band(offset);
@@ -358,7 +352,6 @@ export function sliceBlock(
       colCount: col_count,
       values,
       ...(formulas.length > 0 ? { formulas } : {}),
-      ...(refs.length > 0 ? { refs } : {}),
       ...(errors.length > 0 ? { errors } : {}),
       ...(style_ids ? { styleTable: style_table, styleIds: style_ids } : {}),
     },

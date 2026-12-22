@@ -111,8 +111,7 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
   const input = (value: CellValue): CellInput => {
     if (value.kind === "formula") return { f: value.src };
     if (value.kind === "error") return { e: ERROR_SENTINELS.indexOf(value.error) };
-    if (value.kind === "literal") return value.value;
-    return { r: [position(value.target.sheet), value.target.row, value.target.col] };
+    return value.value;
   };
 
   const steps: Step[] = sheets.map(({ name, rowCount: row_count, columns }) => ({

@@ -31,7 +31,7 @@
         "store",
         "types"
       ],
-      "families": ["calc", "eval", "store", "types"],
+      "families": ["eval", "store"],
       "formula_rewrite": ["calc", "cell_move", "store", "types"],
       "formula_slots": ["calc", "eval", "sheet", "types"],
       "graph": ["eval", "formula_slots", "sheet", "store", "transfer", "types"],

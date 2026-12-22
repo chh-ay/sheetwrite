@@ -803,13 +803,7 @@ function holds_literals_only(
       .some((pivot) => sheet !== own.sheet || pivot.id !== own.id);
     if (other_pivot) return false;
     const sources = engine.captureSheetSources(sheet);
-    if (
-      sources === null ||
-      sources.formulaOffsets.length > 0 ||
-      sources.referenceOffsets.length > 0
-    ) {
-      return false;
-    }
+    if (sources === null || sources.formulaOffsets.length > 0) return false;
   }
   return true;
 }

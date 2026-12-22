@@ -7,8 +7,6 @@ import {
   KIND_NUMBER,
   KIND_STRING,
   NO_STRING,
-  PERSISTED_SOURCE_FORMULA,
-  PERSISTED_SOURCE_REFERENCE,
 } from "../../packages/core/src/store/wire-tags.js";
 import type { CellStore } from "../../packages/wasm/loader.js";
 import type { CellInput, Facts, Rect } from "./types.js";
@@ -167,35 +165,29 @@ export function readCells(
   }
 }
 
-/** The sheet's saved cells; `sheetIndex` turns the handle in a reference into a sheet's position. */
-export function readSaved(
-  store: CellStore,
-  handle: number,
-  sheetIndex: (handle: number) => number,
-): SavedCell[] {
+/**
+ * The sheet's saved cells. A build with `referenceTarget`, as 0.8 has, puts one
+ * more field before the length of a cell's formula.
+ */
+export function readSaved(store: CellStore, handle: number): SavedCell[] {
   const packed = store.persistedCellData(handle);
+  const length_at = "referenceTarget" in store ? 7 : 6;
   const cells: SavedCell[] = [];
   const texts: [cell: SavedCell, id: number][] = [];
   let at = 0;
 
   while (at < packed.length) {
-    const [row = 0, col = 0, kind = 0, number = 0, style = 0, text = -1, source = 0, length = 0] =
-      packed.subarray(at, at + 8);
-    at += 8;
+    const [row = 0, col = 0, kind = 0, number = 0, style = 0, text = -1] = packed.subarray(at);
+    const length = packed[at + length_at] ?? 0;
+    at += length_at + 1;
     const cell: SavedCell = { row, col, input: null, style };
     cells.push(cell);
 
-    if (source === PERSISTED_SOURCE_FORMULA) {
+    if (length > 0) {
       const words = Math.ceil(length / 4);
       const bytes = Uint32Array.from(packed.subarray(at, at + words));
       at += words;
       cell.input = { f: UTF8_DECODER.decode(new Uint8Array(bytes.buffer, 0, length)) };
-    } else if (source === PERSISTED_SOURCE_REFERENCE) {
-      cell.input = {
-        r: [sheetIndex(packed[at] ?? 0), packed[at + 1] ?? 0, packed[at + 2] ?? 0],
-      };
-
-      at += length;
     } else if (kind === KIND_STRING) texts.push([cell, text]);
     else if (kind === KIND_ERROR) cell.input = { e: number };
     else if (kind === KIND_BOOL) cell.input = number !== 0;
@@ -215,9 +207,7 @@ export function inputFact(input: CellInput): string {
   if (typeof input === "boolean") return input ? "TRUE" : "FALSE";
   if ("f" in input) return input.f;
   if ("e" in input) return error_fact(input.e);
-  if ("n" in input) return input.n;
-  const [sheet, row, col] = input.r;
-  return `ref ${sheet}!${cellName(row, col)}`;
+  return input.n;
 }
 
 export function readRanges(ranges: Uint32Array, sheet: ReadableSheet, facts: Facts): Rect[] {

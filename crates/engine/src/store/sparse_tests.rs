@@ -35,8 +35,6 @@ fn a_remote_number_recalculates_only_its_reader() {
             &[0],
             &[],
             Vec::new(),
-            &[],
-            &[],
         );
         store.commit_sources();
         assert_eq!(status, BLOCK_OK);
@@ -64,8 +62,6 @@ fn a_remote_formula_recalculates_only_itself() {
             &[0],
             &[0],
             vec!["=A8*3".into()],
-            &[],
-            &[],
         );
         store.commit_sources();
         assert_eq!(status, BLOCK_OK);
@@ -98,8 +94,6 @@ fn a_wide_remote_write_recalculates_each_formula_once() {
             &[0; 100],
             &[],
             Vec::new(),
-            &[],
-            &[],
         );
         store.commit_sources();
         assert_eq!(status, BLOCK_OK);
@@ -135,9 +129,7 @@ fn sparse_dense_columns_retire_covered_formulas_and_recompute_readers() {
             &[0, 3],
             &[4, 6, 5],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         BLOCK_OK
     );
@@ -173,9 +165,7 @@ fn sparse_dense_columns_retire_covered_formulas_and_recompute_readers() {
             &[0],
             &[0; 4],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         BLOCK_OK
     );
@@ -207,9 +197,7 @@ fn sparse_invalid_offsets_reject_the_entire_dense_write() {
                 &[0],
                 &[8; 3],
                 &[],
-                Vec::new(),
-                &[],
-                &[],
+                Vec::new()
             ),
             BLOCK_INVALID
         );
@@ -239,9 +227,7 @@ fn sparse_paged_preflight_rejects_without_overwriting_existing_edits() {
             &[0],
             &[8; 2],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         BLOCK_RESOURCE_LIMIT
     );
@@ -276,10 +262,8 @@ fn sparse_page_load_skips_dirty_sources_and_keeps_mixed_entry_sources() {
             "雪".as_bytes(),
             &[0, 3],
             &[9; 5],
-            &[2],
-            vec!["=B1*2".into()],
-            &[3],
-            &[sheet, 1, 0],
+            &[2, 3],
+            vec!["=B1*2".into(), "=A2".into()],
         ),
         BLOCK_OK
     );
@@ -288,7 +272,6 @@ fn sparse_page_load_skips_dirty_sources_and_keeps_mixed_entry_sources() {
     assert_eq!(store.get_cell(sheet, 0, 0).num(), 17.0);
     assert_eq!(store.get_cell(sheet, 0, 0).style(), 5);
     assert_eq!(store.formula_source(sheet, 1, 0).as_deref(), Some("=B1*2"));
-    assert_eq!(store.reference_target(sheet, 1, 1), Some(vec![sheet, 1, 0]));
     assert_eq!(store.get_cell(sheet, 1, 0).num(), 12.0);
     assert_eq!(store.get_cell(sheet, 1, 1).num(), 12.0);
     assert_eq!(store.get_cell(sheet, 2, 0).string().as_deref(), Some("雪"));
@@ -322,8 +305,6 @@ fn sparse_literal_page_load_writes_paged_columns_and_keeps_edited_cells() {
             &vec![9; offsets.len()],
             &[],
             Vec::new(),
-            &[],
-            &[],
         );
         store.commit_sources();
         status
@@ -368,8 +349,6 @@ fn packed_page_load_writes_paged_columns_and_updates_edited_cells() {
         &vec![9; cells],
         &[],
         Vec::new(),
-        &[],
-        &[],
     );
     store.commit_sources();
     assert_eq!(status, BLOCK_OK);

@@ -30,11 +30,11 @@ mod update;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
-use std::ops::Range;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
 
+use crate::convert::usize_from_u32;
 use crate::eval::analysis::grouping::{
     compare_group_values, key_part, range_number, same_group_value, KeyPart, TOTAL_LABEL,
 };
@@ -59,8 +59,12 @@ pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
 pub(crate) use layout::Form;
-use layout::{page_words, report_filters};
+use layout::{page_words, report_filters, Siblings};
 pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
+pub(crate) use update::Changes;
+pub(crate) use update::MustRebuild;
+pub(crate) use update::SourceChange;
+pub(crate) use update::UpdatedCache;
 
 /// Row and column groups one pivot may hold; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
@@ -77,10 +81,15 @@ const IN_PLACE_VALUES: usize = 8;
 /// one column field, a move cost about 1.5 times a build's row.
 const MOVE_COST: usize = 2;
 /// A cache whose filters keep fewer than one source row in this many is
-/// built again rather than refiltered: the refilter pass tests every source
+/// built again rather than given new filters: that pass tests every source
 /// row, and on 100,000 rows a build of the tenth a slicer click keeps cost
 /// less than that pass and the build after it.
 const FEW_GROUPED_ROWS_DIVISOR: usize = 4;
+/// New filters are first tried on this many blocks of neighbouring rows,
+/// spread over the source. Spread, so sorted sources give a fair sample;
+/// neighbours, so items that repeat every few rows do too.
+const SAMPLE_BLOCKS: usize = 32;
+const SAMPLE_BLOCK_ROWS: usize = 32;
 /// Between the aggregation and the field in a value field's caption.
 const CAPTION_JOIN: &str = " of ";
 /// Group 0 of each axis is the grand total.
@@ -575,15 +584,23 @@ struct RankedField {
 
 /// Marks in `hidden` the groups of `items` that `rule` leaves out. A Top 10
 /// rule ranks each item among its siblings under one parent. An item
-/// without a number never stays.
-fn hide_failing(items: &mut [RankedItem], rule: ValueRule, hidden: &mut [bool]) {
+/// without a number never stays. `groups` are those of the items' axis.
+fn hide_failing(
+    items: &mut [RankedItem],
+    rule: ValueRule,
+    groups: &[AxisGroup],
+    hidden: &mut [bool],
+) {
     let ValueRule::Top { bottom, by, count } = rule else {
         for item in items.iter() {
             hidden[item.group as usize] |= !item.number.is_some_and(|number| rule.compares(number));
         }
         return;
     };
-    items.sort_by(|first, second| {
+    let splits_ties = matches!(by, TopBy::Percent | TopBy::Sum);
+    let label = |item: &RankedItem| &groups[usize_from_u32(item.group)].label;
+
+    items.sort_unstable_by(|first, second| {
         first
             .parent
             .cmp(&second.parent)
@@ -592,15 +609,25 @@ fn hide_failing(items: &mut [RankedItem], rule: ValueRule, hidden: &mut [bool]) 
                 (Some(low), Some(high)) => high.total_cmp(&low),
                 (low, high) => high.is_some().cmp(&low.is_some()),
             })
+            // Comparing labels is slow, so only where their order decides
+            // which tied item stays.
+            .then_with(|| {
+                if splits_ties {
+                    compare_group_values(label(first), label(second))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
     });
+
     for siblings in items.chunk_by(|left, right| left.parent == right.parent) {
         keep_top(siblings, by, count, hidden);
     }
 }
 
-/// Marks in `hidden` the ranked `siblings` a Top 10 rule leaves out: all
-/// but the first `count` items, or the items after the running total
-/// reaches `count` (a sum) or `count` percent of the siblings' total.
+/// Marks in `hidden` the ranked `siblings` a Top 10 rule leaves out. By
+/// count, every item tied with the last one kept stays; by percent or sum,
+/// Excel stops at the item that reaches the limit and splits a tie.
 fn keep_top(siblings: &[RankedItem], by: TopBy, count: f64, hidden: &mut [bool]) {
     let total: f64 = siblings.iter().filter_map(|item| item.number).sum();
     let limit = match by {
@@ -609,15 +636,20 @@ fn keep_top(siblings: &[RankedItem], by: TopBy, count: f64, hidden: &mut [bool])
         TopBy::Sum => count,
     };
     let mut reached = 0.0;
+    let mut last_kept = None;
     for (rank, item) in siblings.iter().enumerate() {
         let Some(number) = item.number else {
             hidden[item.group as usize] = true;
             continue;
         };
         let keeps = match by {
-            TopBy::Items => (rank as f64) < limit,
+            TopBy::Items => (rank as f64) < limit || last_kept == Some(number),
             TopBy::Percent | TopBy::Sum => reached < limit,
         };
+        if keeps {
+            last_kept = Some(number);
+        }
+
         reached += number.abs();
         hidden[item.group as usize] |= !keeps;
     }
@@ -692,7 +724,7 @@ impl PivotDefinition {
     }
 
     /// Whether `other` differs from this definition in its row filters
-    /// alone: keep-lists, date ranges and label filters.
+    /// alone, which [`PivotCache::update`] takes.
     pub(crate) fn same_but_row_filters(&self, other: &Self) -> bool {
         // Named field by field, so a new field must say which side it is on.
         let Self {
@@ -1153,54 +1185,6 @@ impl Axis {
         false
     }
 
-    /// Every group with rows in output order, each subtotal before its
-    /// children, as compact rows show them; an axis without fields has only
-    /// the root. Siblings sort by key in the level's direction, or by value
-    /// on a level `order` sorts by value.
-    fn ordered(&self, order: &AxisOrder<'_>) -> Vec<u32> {
-        if self.width == 0 {
-            return vec![ROOT];
-        }
-
-        let mut children: Vec<u32> = (1..self.groups.len() as u32)
-            .filter(|&group| self.groups[group as usize].rows > 0)
-            .collect();
-        sort_indices_by(&mut children, &mut |left, right| {
-            let (left_group, right_group) =
-                (&self.groups[left as usize], &self.groups[right as usize]);
-            left_group
-                .parent
-                .cmp(&right_group.parent)
-                .then_with(|| order.compare(left, right, left_group, right_group))
-        });
-
-        // Children of one parent are adjacent after the sort.
-        let mut spans: FxHashMap<u32, Range<u32>> = FxHashMap::default();
-        for (position, &group) in children.iter().enumerate() {
-            let parent = self.groups[group as usize].parent;
-            spans
-                .entry(parent)
-                .and_modify(|span| span.end = position as u32 + 1)
-                .or_insert(position as u32..position as u32 + 1);
-        }
-
-        let mut order = Vec::with_capacity(children.len());
-        let mut stack: Vec<(u32, u32)> =
-            vec![(ROOT, spans.get(&ROOT).map_or(0, |span| span.start))];
-        while let Some(&mut (group, ref mut cursor)) = stack.last_mut() {
-            let end = spans.get(&group).map_or(0, |span| span.end);
-            if *cursor < end {
-                let child = children[*cursor as usize];
-                *cursor += 1;
-                order.push(child);
-                stack.push((child, spans.get(&child).map_or(0, |span| span.start)));
-                continue;
-            }
-            stack.pop();
-        }
-        order
-    }
-
     fn retained_bytes(&self) -> usize {
         self.groups.capacity() * size_of::<AxisGroup>()
             + self.by_hash.capacity() * (size_of::<u64>() + size_of::<u32>() + 1)
@@ -1555,7 +1539,8 @@ struct AxisOrder<'a> {
 }
 
 impl AxisOrder<'_> {
-    /// The order of sibling groups `left` and `right`.
+    /// The order of two siblings. "(blank)" is the largest label and has no
+    /// place of its own: descending, it comes first, as in Excel.
     fn compare(
         &self,
         left: u32,
@@ -1721,11 +1706,6 @@ pub(crate) struct PivotCache {
     pair_rows: Vec<u32>,
     free_pairs: Vec<u32>,
     partials: Vec<Partial>,
-    /// Pairs whose aggregates changed since the last [`Self::take_changes`].
-    changed_pairs: Vec<(u32, u32)>,
-    /// A group appeared or disappeared, a group label changed, or a header
-    /// changed: the output needs a new layout.
-    relayout: bool,
     /// Scratch buffers for one row's keys, group paths and text case fold,
     /// kept between rows so a row update does not allocate.
     keys: Vec<Value>,
@@ -1733,8 +1713,7 @@ pub(crate) struct PivotCache {
     col_path: Vec<u32>,
     folded: String,
     /// Source rows a value filter leaves out, by row; empty without value
-    /// filters. A value filter ranks aggregates, so a cache with one is
-    /// built again for every source change instead of updated.
+    /// filters.
     value_filtered: Vec<bool>,
     /// Whether the definition has keep-lists, date ranges or label filters;
     /// without them the filter test passes every row at once.
@@ -2328,7 +2307,7 @@ impl PivotCache {
     /// ranks the items, and the cache leaves out
     /// the rows of the items they hide, so totals count only the items
     /// shown, as in Excel. The twin stays, so an edit re-ranks the items
-    /// instead of building both again (see [`Self::update_rows`]).
+    /// instead of building both again (see [`Self::update`]).
     pub(crate) fn build(
         definition: &PivotDefinition,
         source: &impl PivotSource,
@@ -2421,8 +2400,6 @@ impl PivotCache {
             pair_rows: Vec::new(),
             free_pairs: Vec::new(),
             partials: Vec::new(),
-            changed_pairs: Vec::new(),
-            relayout: true,
             keys: Vec::with_capacity(definition.rows.len().max(definition.columns.len())),
             row_path: Vec::new(),
             col_path: Vec::new(),
@@ -2454,9 +2431,11 @@ impl PivotCache {
                 cache.track_pages(row, source);
             }
         }
+        // The first layout reads every pair, so a build records none.
+        let mut changes = Changes::Layout;
         for row in 0..rows {
-            if cache.enter_row(row, source, false) {
-                cache.apply_row(row, true, update::PairLevels::Leaf);
+            if cache.enter_row(row, source, false, &mut changes) {
+                cache.apply_row(row, true, update::PairLevels::Leaf, &mut changes);
             }
             if cache.group_count() > MAX_PIVOT_GROUPS {
                 return Err(FormulaError::Num);
@@ -2484,8 +2463,9 @@ impl PivotCache {
             } else {
                 &mut hidden.columns
             };
+            let groups = &self.axis(ranked.on_rows).groups;
             let mut items = ranked.items;
-            hide_failing(&mut items, filter.rule, on_axis);
+            hide_failing(&mut items, filter.rule, groups, on_axis);
         }
         hidden
     }
@@ -2729,13 +2709,13 @@ impl PivotCache {
         &self,
         rows: &[u32],
         columns: &[u32],
-        orders: &[AxisOrder<'_>; 2],
+        siblings: [&Siblings; 2],
     ) -> Vec<Vec<Value>> {
         if self.outputs.iter().all(|value| value.show_as.is_none()) {
             return Vec::new();
         }
-        let row_axis = self.show_as_axis(true, &orders[0]);
-        let col_axis = self.show_as_axis(false, &orders[1]);
+        let row_axis = self.show_as_axis(true, siblings[0]);
+        let col_axis = self.show_as_axis(false, siblings[1]);
         (0..self.outputs.len())
             .map(|slot| {
                 let Some(show) = self.outputs[slot].show_as.as_deref() else {
@@ -2755,15 +2735,15 @@ impl PivotCache {
     }
 
     /// The tree of the row (`on_rows`) or column axis for Show Values As:
-    /// every group with rows, in output order, keyed by its item as the
-    /// output shows it, so a base item names a grouped field's item by text.
-    fn show_as_axis(&self, on_rows: bool, order: &AxisOrder<'_>) -> ShowAsAxis {
+    /// every group the layout lists, `siblings` in its order, keyed by its
+    /// item as the output shows it, so a base item names a grouped field's
+    /// item by text.
+    fn show_as_axis(&self, on_rows: bool, siblings: &Siblings) -> ShowAsAxis {
         let axis = self.axis(on_rows);
-        let groups: Vec<_> = axis
-            .ordered(order)
-            .into_iter()
-            .filter(|&group| group != ROOT)
-            .map(|group| {
+        let groups: Vec<_> = siblings
+            .groups
+            .iter()
+            .map(|&group| {
                 let entry = &axis.groups[group as usize];
                 let label =
                     self.shown_label(on_rows, entry.depth as usize - 1, entry.label.clone());
@@ -2815,13 +2795,6 @@ impl PivotCache {
             && end.eq_ignore_ascii_case(&field)
     }
 
-    /// Forgets the changes since the last call, for a caller that lays the
-    /// whole output out again anyway.
-    pub(crate) fn clear_changes(&mut self) {
-        self.changed_pairs.clear();
-        self.relayout = false;
-    }
-
     pub(crate) fn retained_bytes(&self) -> usize {
         size_of::<Self>()
             + self.row_axis.retained_bytes()
@@ -2839,7 +2812,6 @@ impl PivotCache {
                 .iter()
                 .map(Partial::retained_bytes)
                 .sum::<usize>()
-            + self.changed_pairs.capacity() * size_of::<(u32, u32)>()
             + self.headers.capacity() * size_of::<Value>()
             + text_bytes(&self.headers)
             + self.definition.retained_bytes()
@@ -2923,20 +2895,26 @@ mod tests {
             reads: Cell::new(0),
             changed: false,
         };
-        let mut cache = PivotCache::build(&definition(), &source).expect("valid pivot");
+        let cache = PivotCache::build(&definition(), &source).expect("valid pivot");
         let layout = cache.layout().expect("bounded layout");
-        cache.clear_changes();
 
         source.reads.set(0);
         source.changed = true;
-        cache.update_rows(&[0], &source);
+        let change = SourceChange {
+            definition: &definition(),
+            filters_changed: false,
+            headers_changed: false,
+            rows: &mut vec![0],
+        };
+        let updated = cache.update(change, &source).expect("a kept cache");
 
-        let offsets = cache
-            .take_changes(&layout)
+        let offsets = updated
+            .cache
+            .changed_offsets(&layout, &updated.changes)
             .expect("unchanged axes retain layout");
         assert!(offsets
             .iter()
-            .any(|&offset| cache.cell(&layout, offset) == Value::number(99.0)));
+            .any(|&offset| updated.cache.cell(&layout, offset) == Value::number(99.0)));
         source.reads.get()
     }
 

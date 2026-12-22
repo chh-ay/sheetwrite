@@ -540,7 +540,7 @@ describe("chart identities and resolution", () => {
       {
         op: "set",
         addr: { sheet: "other", row: 0, col: 2 },
-        value: { kind: "ref", target: { sheet: "data", row: 0, col: 1 } },
+        value: { kind: "formula", src: "=Data!B1" },
       },
       formula("other", 1, 2, "=TODAY()"),
       { op: "setChart", sheet: "other", chart: chart("reference", range("other", 0, 2, 0, 2)) },
