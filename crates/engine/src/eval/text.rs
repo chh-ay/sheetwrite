@@ -338,11 +338,9 @@ fn text_join(values: &FuncAccumulator) -> Value {
         return Value::Error(error);
     }
     // A missing delimiter is empty and a missing ignore_empty is TRUE:
-    // `TEXTJOIN(,,"a","","b")` is "ab" in Excel 16.0.
-    let delimiter = match text_arg(values, 0, Some("")) {
-        Ok(value) => value,
-        Err(error) => return Value::Error(error),
-    };
+    // `TEXTJOIN(,,"a","","b")` is "ab" in Excel 16.0. Several delimiters take
+    // turns: `TEXTJOIN({",",";"},TRUE,"a","b","c")` is "a,b;c".
+    let mut delimiters = values.arg(0).unwrap_or_default().iter().cycle();
     let ignore_empty = match bool_arg(values, 1, Some(true)) {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
@@ -358,7 +356,10 @@ fn text_join(values: &FuncAccumulator) -> Value {
             continue;
         }
         if wrote {
-            if let Err(error) = checked_push(&mut output, &delimiter) {
+            let pushed = delimiters.next().map_or(Ok(()), |delimiter| {
+                checked_push(&mut output, &text_from_value(&delimiter.value)?)
+            });
+            if let Err(error) = pushed {
                 return Value::Error(error);
             }
         }

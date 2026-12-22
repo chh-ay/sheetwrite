@@ -17,6 +17,7 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
+use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
@@ -25,12 +26,14 @@ use super::value::{compare_text_case_insensitive, number_from_value};
 
 mod search;
 
-use search::{find_match, find_stored_number, Occurrence, PagedList, Search, SearchState};
+use search::{
+    find_match, find_stored_number, Fallback, Occurrence, PagedList, Search, SearchState,
+};
 
-/// A position or count argument. Excel truncates its fraction, so
-/// `CHOOSE(1.5,…)` picks the first choice.
+/// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
+/// picks the first choice and a row of -0.1 is as wrong as one of -1.
 pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
-    let number = number_from_value(value)?.trunc();
+    let number = number_from_value(value)?.floor();
     if number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
         return Err(FormulaError::Value);
     }
@@ -42,11 +45,15 @@ const SHORT_OF_WHOLE: f64 = 1.0 / 4_194_304.0;
 /// The same for zero.
 const SHORT_OF_ZERO: f64 = 1.0 / 8_388_608.0;
 
-/// The position or size that INDEX, VLOOKUP, HLOOKUP and SEQUENCE read: it
-/// rounds down, so -0.5 is negative, but a sum such as 2.9999999 is still 3.
-/// CHOOSE and OFFSET cut exactly, with [`integer_arg`].
+/// The position or size that INDEX, VLOOKUP, HLOOKUP and SEQUENCE read
+/// ([`almost_whole`]). CHOOSE and OFFSET cut exactly, with [`integer_arg`].
 pub(super) fn position_arg(value: &Value) -> Result<i32, FormulaError> {
-    let number = number_from_value(value)?;
+    integer_arg(&Value::Number(almost_whole(number_from_value(value)?)))
+}
+
+/// `number` rounded down, so -0.5 is -1, but a sum such as 2.9999999 is 3.
+/// DATE and TIME read their parts this way too.
+pub(super) fn almost_whole(number: f64) -> f64 {
     let below = number.floor();
     let above = below + 1.0;
     let forgiven = if above == 0.0 {
@@ -54,25 +61,14 @@ pub(super) fn position_arg(value: &Value) -> Result<i32, FormulaError> {
     } else {
         SHORT_OF_WHOLE
     };
-    let whole = if above - number < forgiven {
+    if above - number < forgiven {
         above
     } else {
         below
-    };
-    integer_arg(&Value::Number(whole))
-}
-
-/// An argument that selects one of a few modes, such as a match type. Only
-/// a whole number names a mode; an argument error is returned unchanged.
-pub(super) fn option_code(value: &Value) -> Result<i32, FormulaError> {
-    let number = number_from_value(value)?;
-    if number.fract() != 0.0 || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
-        return Err(FormulaError::Value);
     }
-    Ok(number as i32)
 }
 
-/// A 1-based position, truncated, as a 0-based index.
+/// A 1-based position, rounded down, as a 0-based index.
 pub(super) fn positive_index(value: &Value) -> Result<usize, FormulaError> {
     let index = integer_arg(value)?;
     if index <= 0 {
@@ -148,6 +144,16 @@ impl XlookupFound {
 struct LookupQuery<'a> {
     key: &'a Value,
     search: Search,
+}
+
+impl LookupQuery<'_> {
+    /// A key that is no text matches exactly in place of a pattern.
+    const fn without_pattern(mut self) -> Self {
+        if let Search::Regex(occurrence) = self.search {
+            self.search = Search::Scan(Fallback::Nothing, occurrence);
+        }
+        self
+    }
 }
 
 /// Search states per range group: one for each part.
@@ -598,15 +604,17 @@ impl CellStore {
                 }
                 let is_plain_value = lookup.is_plain_value()?;
                 // Left empty, as in `MATCH(4,A1:A6,)`, it is 0; left out, 1.
+                // Only its sign counts: 0.5 and 5 are 1.
                 let mode = arguments
                     .get(2)
                     .map(|argument| scalar(argument, pass))
-                    .map_or(Ok(1), |value| option_code(&value));
-                let search = match mode? {
-                    1 => Search::LastNotAbove,
-                    -1 => Search::LastNotBelow,
-                    0 => Search::exact_or_wildcard(&key),
-                    _ => return Err(FormulaError::Value),
+                    .map_or(Ok(1.0), |value| number_from_value(&value))?;
+                let search = if mode > 0.0 {
+                    Search::LastNotAbove
+                } else if mode < 0.0 {
+                    Search::LastNotBelow
+                } else {
+                    Search::exact_or_wildcard(&key)
                 };
                 if is_plain_value {
                     return Err(FormulaError::Na);
@@ -866,13 +874,30 @@ impl CellStore {
         }
     }
 
-    /// Searches the `part` list of `arg`: in place for a stored range, with
-    /// its pass state when several formulas read it.
     fn search_lookup_arg(
         &self,
         argument: &LookupArg,
         part: ListPart,
         query: LookupQuery<'_>,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Option<usize>, FormulaError> {
+        let (Search::Regex(_), Value::Text(text)) = (query.search, query.key) else {
+            return self.search_list((argument, part), query.without_pattern(), None, pass);
+        };
+        let mut pattern = lookup_pattern_family(pass.results, text)?;
+        let found = self.search_list((argument, part), query, Some(&mut pattern), pass);
+
+        lookup_pattern_end_family(pass.results, pattern)?;
+        found
+    }
+
+    /// Searches the `part` list of `arg`: in place for a stored range, with
+    /// its pass state when several formulas read it.
+    fn search_list(
+        &self,
+        (argument, part): (&LookupArg, ListPart),
+        query: LookupQuery<'_>,
+        pattern: Option<&mut LookupPattern>,
         pass: &mut EvalPass<'_>,
     ) -> Result<Option<usize>, FormulaError> {
         let search = query.search;
@@ -902,7 +927,7 @@ impl CellStore {
                         len: count,
                         written_len: written.len(part),
                     };
-                    return find_match(&list, key, search, state);
+                    return find_match(&list, key, search, state, pattern);
                 };
                 let RawCells { kinds, payloads } = sources.raw();
                 let list = ListView::Storage {
@@ -914,7 +939,7 @@ impl CellStore {
                     len: count,
                     written_len: written.len(part),
                 };
-                find_match(&list, key, search, state)
+                find_match(&list, key, search, state, pattern)
             }
             LookupArg::Values {
                 rows,
@@ -942,7 +967,7 @@ impl CellStore {
                     len: count,
                     written_len: written.len(part),
                 };
-                find_match(&list, key, search, None)
+                find_match(&list, key, search, None, pattern)
             }
         }
     }

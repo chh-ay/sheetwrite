@@ -174,6 +174,10 @@ mod groupby;
 mod hypothesis;
 pub(crate) use groupby::grouping;
 pub(crate) use pivot_data::ast_calls_pivot_data;
+pub(super) use text::lookup_pattern_end_family;
+pub(super) use text::lookup_pattern_family;
+pub(super) use text::lookup_pattern_matches_family;
+pub(super) use text::LookupPattern;
 pub(crate) mod lambda;
 pub(super) mod math;
 mod matrices;
@@ -783,7 +787,10 @@ pub(super) fn keeps_errors(id: u16) -> bool {
     matches!(family(id).module, Module::Forecast)
         || matches!(
             id,
-            FORECAST_ID
+            SUMX2MY2_ID
+                | SUMX2PY2_ID
+                | SUMXMY2_ID
+                | FORECAST_ID
                 | FORECAST_LINEAR_ID
                 | INTERCEPT_ID
                 | PEARSON_ID
