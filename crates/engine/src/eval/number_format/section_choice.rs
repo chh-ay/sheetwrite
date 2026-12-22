@@ -41,45 +41,53 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
 
 /// What a code with a condition, such as `[>=100]`, chooses for `number`;
 /// `None` when no section has a condition. Of the first two sections, the
-/// first whose condition `number` meets wins. Otherwise the third wins when
-/// both have conditions, the second when only the first has one, and the
-/// first when it has none. A section that only negative numbers meet shows the
-/// magnitude, as the negative section does; the others keep the sign. The
-/// first section does this only when more sections follow.
+/// first whose condition `number` meets wins; a first section without one
+/// takes the numbers above zero. Otherwise a second section without a
+/// condition takes the negative numbers, and all others when it is the last.
+/// The third takes the rest. A section that only negative numbers meet shows
+/// the magnitude, as the negative section does, and so does a second one after
+/// a condition that parts the numbers at zero or below; the others keep the sign.
 fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>> {
     if !parts.iter().any(|part| section_condition(part).is_some()) {
         return None;
     }
     let first_part = *parts.first()?;
-    let first = section_condition(first_part);
     let second_part = parts.get(1).copied();
+    let first = section_condition(first_part);
     let second = second_part.and_then(section_condition);
-    if let Some(condition) = first.filter(|condition| condition.meets(number)) {
-        let negative = parts.len() > 1 && condition.only_negative();
-        return Some(Choice::Section(
-            first_part,
-            if negative { -number } else { number },
-        ));
+
+    match first {
+        Some(condition) if condition.meets(number) => {
+            return Some(Choice::Section(first_part, condition.shown(number)));
+        }
+        None if second.is_some() && number > 0.0 => {
+            return Some(Choice::Section(first_part, number));
+        }
+        _ => {}
     }
+
     if let (Some(part), Some(condition)) = (second_part, second) {
         if condition.meets(number) {
-            return Some(Choice::Section(
-                part,
-                if condition.only_negative() {
-                    -number
-                } else {
-                    number
-                },
-            ));
+            return Some(Choice::Section(part, condition.shown(number)));
         }
     }
 
-    let (other_part, otherwise) = match (first, second) {
-        (Some(_), Some(_)) => (parts.get(2).copied(), Choice::Nothing),
-        (Some(_), None) => (second_part, Choice::General),
-        (None, _) => (Some(first_part), Choice::General),
+    let third_part = parts.get(2).copied();
+    if second.is_some() {
+        return Some(third_part.map_or(Choice::Nothing, |part| Choice::Section(part, number)));
+    }
+
+    let Some(part) = second_part else {
+        return Some(Choice::General);
     };
-    Some(other_part.map_or(otherwise, |part| Choice::Section(part, number)))
+    let shows_magnitude =
+        third_part.is_some() || first.is_some_and(Condition::parts_at_zero_or_below);
+
+    Some(match third_part {
+        Some(rest) if number >= 0.0 => Choice::Section(rest, number),
+        _ if shows_magnitude => Choice::Section(part, number.abs()),
+        _ => Choice::Section(part, number),
+    })
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.
@@ -134,11 +142,22 @@ impl Condition {
         }
     }
 
-    fn only_negative(self) -> bool {
-        match self.operator {
+    fn parts_at_zero_or_below(self) -> bool {
+        self.operand <= 0.0 && !matches!(self.operator, Comparison::Equal | Comparison::NotEqual)
+    }
+
+    /// The value the section shows for `number`, which meets the condition.
+    fn shown(self, number: f64) -> f64 {
+        let is_only_negative = match self.operator {
             Comparison::Less => self.operand <= 0.0,
             Comparison::LessOrEqual | Comparison::Equal => self.operand < 0.0,
             Comparison::Greater | Comparison::GreaterOrEqual | Comparison::NotEqual => false,
+        };
+
+        if is_only_negative {
+            -number
+        } else {
+            number
         }
     }
 }

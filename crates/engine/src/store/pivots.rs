@@ -27,9 +27,9 @@ use crate::pivot::grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemG
 use crate::pivot::show_as::{BaseItem, BaseLevel, ShowAs};
 use crate::pivot::{
     source_fields, Aggregation, CellArea, CellPath, Changes, Collapsed, DateFilter, ItemName,
-    ItemOrder, LabelFilter, LevelOptions, MustRebuild, OutputOptions, PivotCache, PivotDefinition,
-    PivotFilter, PivotLayout, PivotSource, PivotValue, SourceChange, UpdatedCache, ValueFilter,
-    ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
+    ItemOrder, LabelFilter, LevelOptions, LineKind, MustRebuild, OutputOptions, PivotCache,
+    PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue, SourceChange, UpdatedCache,
+    ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -130,6 +130,8 @@ const QUERY_CALCULATED_COLUMN: u32 = 3;
 /// The distinct values of a model pivot's source field `at[0]`, at most
 /// `at[1]`: the items a filter on the field lists.
 const QUERY_FIELD_ITEMS: u32 = 4;
+/// Every line of one axis: the rows with `at[0]` 1, the columns with 0.
+const QUERY_AXIS_LINES: u32 = 5;
 
 /// The wire value of a value field without a custom name, and of any other
 /// absent text.
@@ -705,6 +707,9 @@ impl CellStore {
         if query == QUERY_FIELD_ITEMS {
             return self.pivot_field_items(sheet, index, first, second);
         }
+        if query == QUERY_AXIS_LINES {
+            return self.pivot_axis_lines(sheet, index, first != 0);
+        }
         let words = if query == QUERY_DETAIL_ROWS {
             self.pivot_detail_rows(sheet, index, first, second)
         } else if query == QUERY_EXPAND_BUTTONS {
@@ -737,6 +742,34 @@ impl CellStore {
         let mut output = PivotOutput::default();
         if let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) {
             output.push_cell_path(cache, &cache.cell_path(layout, row, column));
+        }
+        output
+    }
+
+    /// The data rows (`on_rows`) or value columns of pivot `index` on `sheet`
+    /// in output order, as cells. Each line is its kind (0 item, 1 total, 2
+    /// blank), its slot + 1 (0 without Σ Values on the axis), its item count
+    /// and the items' keys, outermost first.
+    fn pivot_axis_lines(&self, sheet: SheetHandle, index: usize, on_rows: bool) -> PivotOutput {
+        let mut output = PivotOutput::default();
+        let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
+            return output;
+        };
+
+        for line in cache.axis_lines(layout, on_rows) {
+            let kind = match line.kind {
+                LineKind::Item | LineKind::Label => 0,
+                LineKind::Total => 1,
+                LineKind::Blank => 2,
+            };
+            let slot = line.slot.map_or(0, |slot| slot + 1);
+
+            for word in [kind, slot, line.items.len()] {
+                output.push(&Value::Number(word as f64));
+            }
+            for (_, key) in line.items {
+                output.push(key);
+            }
         }
         output
     }

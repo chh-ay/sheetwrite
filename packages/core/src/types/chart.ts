@@ -1,3 +1,4 @@
+import type { CellScalar } from "./cell.js";
 import type { Range, SheetId } from "./coordinates.js";
 
 /** Chart families that the document model supports. */
@@ -256,22 +257,8 @@ export type ChartColors =
   | "monochromatic12"
   | "monochromatic13";
 
-/**
- * One series of a chart: its values, and optionally its name, category labels
- * and format. Sources are read in row-major order.
- */
-export interface ChartSeries extends ChartShape {
-  /** Name shown in the legend; it wins over `nameRange`. */
-  name?: string;
-  /** Cell that holds the name; only its top-left cell is read. */
-  nameRange?: ChartRange;
-  /** Cells that hold the values to plot, or the values themselves. */
-  values: ChartSource;
-  /**
-   * Cells that hold the category labels, or the labels themselves; several
-   * columns or rows give levels of labels.
-   */
-  categories?: ChartSource;
+/** How one series is drawn, apart from where its data comes from. */
+export interface ChartSeriesFormat extends ChartShape {
   /** Markers of a line or scatter series. */
   marker?: ChartMarker;
   /**
@@ -301,6 +288,38 @@ export interface ChartSeries extends ChartShape {
    * a second value axis at the right of a column, line or area chart.
    */
   secondaryAxis?: boolean;
+}
+
+/**
+ * One series of a chart: its values, and optionally its name, category labels
+ * and format. Sources are read in row-major order.
+ */
+export interface ChartSeries extends ChartSeriesFormat {
+  /** Name shown in the legend; it wins over `nameRange`. */
+  name?: string;
+  /** Cell that holds the name; only its top-left cell is read. */
+  nameRange?: ChartRange;
+  /** Cells that hold the values to plot, or the values themselves. */
+  values: ChartSource;
+  /**
+   * Cells that hold the category labels, or the labels themselves; several
+   * columns or rows give levels of labels.
+   */
+  categories?: ChartSource;
+}
+
+/**
+ * The own format of one series of a chart over a pivot. It follows its item
+ * and value field through sorting, filters and new items, as Excel's fills do.
+ */
+export interface ChartPivotSeries extends ChartSeriesFormat {
+  /**
+   * The items of the pivot's column fields that the series shows, outermost
+   * first, `null` for "(blank)". Absent when the pivot has no column field.
+   */
+  items?: CellScalar[];
+  /** The position of the series's value field in the pivot's `values`. */
+  value: number;
 }
 
 /** Persisted chart definition; IDs are unique within the owning sheet. */
@@ -416,7 +435,8 @@ export interface ChartDefinition {
   /** The data series, in drawing order; empty when `pivot` is set. */
   series: ChartSeries[];
   /**
-   * The ID of a pivot on the same sheet whose result the chart shows. It works
+   * The ID of a pivot on any sheet whose result the chart shows. On a
+   * dashboard it is one of the dashboard's own pivots. It works
    * as an Excel PivotChart does: the leaf row items are the categories, the
    * outer row items are the outer category levels, and each value field (for
    * each column item) is a series. Subtotals and grand totals are never points.
@@ -429,6 +449,13 @@ export interface ChartDefinition {
    * Excel. Absent plots every value field. Only valid with `pivot`.
    */
   pivotValues?: number[];
+  /**
+   * The series with a format of their own, each at most once. The others are
+   * drawn in the chart's automatic colors, by their place. An entry whose item
+   * the pivot does not show now is kept and has no effect. Only valid with
+   * `pivot`.
+   */
+  pivotSeries?: ChartPivotSeries[];
 }
 
 /**

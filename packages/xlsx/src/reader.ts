@@ -483,6 +483,7 @@ async function load_workbook_objects(
       sheetParts: sheet_parts,
       metadata: metadata ?? undefined,
       extendSheet,
+      pivots: [...read_pivots.tables.values()],
       chartReader: chart_reader,
     },
     context,
