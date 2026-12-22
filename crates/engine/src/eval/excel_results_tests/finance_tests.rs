@@ -284,6 +284,32 @@ fn finance_functions() {
     );
 }
 
+/// Recorded in Excel 16.0.20625. The largest exponent that DDB multiplies out
+/// belongs to period 2^32 - 1, and the next period goes through the logarithm.
+#[test]
+fn depreciation_in_tiny_and_huge_periods() {
+    assert_results(&[
+        ("=DDB(1000,100,5,1E-17,2)", "400"),
+        ("=DDB(1000,100,5,1E-300,2)", "400"),
+        ("=DDB(1000,100,5,0.5,2)", "400"),
+        ("=DDB(1000,100,5,1.5,2)", "309.83866769659335"),
+        ("=VDB(1000,100,5,1E-17,1,2)", "400"),
+        ("=VDB(1000,100,5,1E-17,1,2,TRUE)", "400"),
+        (
+            "=DDB(1000,0,3E9,2147483649,2)*1E7",
+            "1.5927532019559949±1E-14",
+        ),
+        (
+            "=DDB(1000,0,1E10,4294967295,2)*1E8",
+            "8.47176387584473±1E-13",
+        ),
+        (
+            "=DDB(1000,0,1E10,4294967296,2)*1E8",
+            "8.471763931818514±1E-13",
+        ),
+    ]);
+}
+
 /// Long lives, recorded in Excel 16.0.20625, to the last digit up to a
 /// million periods. The last two lives are longer than Excel runs in a
 /// reasonable time: their whole depreciation is the cost less the salvage.
