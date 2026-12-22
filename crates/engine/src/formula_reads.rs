@@ -8,32 +8,16 @@ use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
 
-use wasm_bindgen::prelude::*;
-
 use crate::formula_slots::FormulaStore;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{cell_key, CellKey, CellRange};
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Same-sheet calculation prerequisites for `start_row..end_row` × `columns`,
-    /// as flat `row_start, row_end, col_start, col_end` rectangles with
-    /// exclusive ends.
-    ///
-    /// The walk follows each read into the formula cells it reaches, so for
-    /// `H = F - G` and `F = D - E` it reports `D`, `E`, `F`, and `G`.
-    /// Spill children follow their anchor; attempted spill destinations are also
-    /// prerequisites because admission must establish that those cells are empty.
-    /// Reads of other sheets are skipped. `max_cells` bounds the walk: a read larger than
-    /// the remaining budget is skipped, so one whole-column range cannot make a
-    /// window demand the full column. Rectangles are disjoint and ascend by
-    /// column, then by row.
-    #[wasm_bindgen(js_name = formulaReadBands)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet, row band, columns and cap as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn formula_read_bands(
         &self,

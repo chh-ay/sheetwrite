@@ -1,6 +1,7 @@
 //! Moving relative references when a formula is copied or filled.
 
 use super::*;
+use sheetwrite_base::Axis;
 
 /// Move the relative parts of the A1 references in `ast` by `row_delta` rows
 /// and `col_delta` columns, as a copy of the formula does. Absolute row and
@@ -204,7 +205,7 @@ impl Translation {
     }
 
     fn column(self, value: u32, absolute: bool) -> Option<u32> {
-        self.coordinate(value, self.col_delta, absolute, Axis::Col)
+        self.coordinate(value, self.col_delta, absolute, Axis::Column)
     }
 
     /// A coordinate on `axis` moved by `delta` unless it is absolute. Past
@@ -216,13 +217,13 @@ impl Translation {
         }
         let shifted = i64::from(value).checked_add(delta)?;
         let translated = if self.wrap {
-            shifted.rem_euclid(i64::from(axis.len()))
+            shifted.rem_euclid(i64::from(axis.length()))
         } else {
             shifted
         };
         u32::try_from(translated)
             .ok()
-            .filter(|&index| index < axis.len())
+            .filter(|&index| index < axis.length())
     }
 
     /// Move the cell reference at (`row`, `column`) in place. Returns false,

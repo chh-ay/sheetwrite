@@ -211,6 +211,15 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
         }
         Ast::Neg(inner, _) => static_integer(Some(inner)).and_then(i64::checked_neg),
         Ast::Pos(inner, _) => static_integer(Some(inner)),
+        Ast::Chain(chain, _) => {
+            let negated = chain.negates()?;
+            let number = static_integer(Some(&chain.first))?;
+            if negated {
+                number.checked_neg()
+            } else {
+                Some(number)
+            }
+        }
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)

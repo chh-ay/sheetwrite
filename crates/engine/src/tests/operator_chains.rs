@@ -119,6 +119,11 @@ fn chains_apply_from_left_to_right_to_values_and_arrays() {
         ("=COUNT({1,2}+{1,2,3}+1)", "2"),
         ("=LET(x,2,x*x*x)", "8"),
         ("=LAMBDA(x,x+x+x)(4)", "12"),
+        // A written 0 selects the whole column, with signs before it too.
+        ("=SUM(INDEX({1,2;3,4},---0,1))", "4"),
+        // MAP refuses a calculated value after its first list.
+        ("=SUM(MAP({1},1+2+3,LAMBDA(a,b,a+b)))", "#VALUE!"),
+        ("=SUM(MAP({1},{2}+3+4,LAMBDA(a,b,a+b)))", "10"),
     ];
     let mut store = CellStore::new();
     let sheet = store.add_sheet(1, cases.len());

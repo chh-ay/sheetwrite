@@ -24,7 +24,7 @@ use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
-use crate::calc::{Ast, Func, LambdaDefinition};
+use crate::calc::{Ast, ChainStep, Func, LambdaDefinition};
 use crate::convert::u32_from_usize;
 use crate::families::Module;
 use crate::memory::MemoryOwnerStats;
@@ -1111,10 +1111,15 @@ const fn is_written_value(source: &Ast) -> bool {
     )
 }
 
-const fn is_calculated_value(source: &Ast) -> bool {
+/// A unary plus gives its operand as it is, so one written last calculates
+/// nothing.
+fn is_calculated_value(source: &Ast) -> bool {
     matches!(
         source,
         Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Percent(..)
+    ) || matches!(
+        source,
+        Ast::Chain(chain, _) if !matches!(chain.steps.last(), Some(ChainStep::Pos))
     )
 }
 
@@ -1561,7 +1566,7 @@ mod tests {
         assert_eq!(store.get_cell(sheet, 2, 1).num(), 13.0);
         assert_eq!(store.get_cell(sheet, 2, 2).num(), 14.0);
 
-        assert!(store.add_rows(sheet, 0, 1));
+        assert!(store.add_rows(sheet, 0, 1).is_some());
         store.recompute(sheet);
         assert_eq!(store.get_cell(sheet, 3, 1).num(), 13.0);
         assert_eq!(

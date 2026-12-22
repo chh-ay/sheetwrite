@@ -428,6 +428,18 @@ impl OperatorChain {
         std::iter::once(&mut self.first).chain(right_operands)
     }
 
+    /// Whether a run of signs negates its operand, or `None` for a chain of
+    /// other operators.
+    pub(crate) fn negates(&self) -> Option<bool> {
+        self.steps
+            .iter()
+            .try_fold(false, |negated, step| match step {
+                ChainStep::Neg => Some(!negated),
+                ChainStep::Pos => Some(negated),
+                ChainStep::Percent | ChainStep::Binary(..) => None,
+            })
+    }
+
     /// This chain with `change` of each operand in its place.
     pub(crate) fn try_map<'a, E>(
         &'a self,

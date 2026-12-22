@@ -3,16 +3,16 @@
 //! formulas that read them.
 
 use crate::cells::{CellStorage, PagedShape, SourceCell};
+use crate::convert::usize_from_u32;
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
 use crate::row_visibility::RowVisibility;
 use crate::spill::SpillState;
-use crate::store::names::NameScope;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
+use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_STRING};
+use sheetwrite_base::{Axis, Lines};
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,
@@ -154,83 +154,57 @@ impl SheetData {
         self.formulas.clear_dirty();
     }
 
-    /// Shift rows `[at, row_count)` down by `count`, opening a blank gap.
-    /// Formulas move only after the cells did; on error nothing changes.
-    /// The sheet is `names.sheet`, whose formulas read their defined names
-    /// through `names`.
-    pub(crate) fn insert_rows(
+    /// Inserts blank `lines`, or removes them. The formulas move only after the
+    /// cells did, each to the cell that `relocate` gives; on error nothing
+    /// changes. The caller keeps the change inside the sheet.
+    pub(crate) fn shift_lines(
         &mut self,
-        names: NameScope<'_>,
-        at: usize,
-        count: usize,
+        lines: Lines,
+        inserted: bool,
         slots: &mut FormulaStore,
+        relocate: impl FnMut(CellKey, &mut FormulaEntry) -> Option<CellKey>,
     ) -> Result<(), String> {
-        let clamped_at = at.min(self.cells.row_count());
-        self.cells.insert_rows(clamped_at, count)?;
-        if count != 0 {
-            self.formulas
-                .insert_rows(names, clamped_at as u32, count as u32, slots);
-            self.visibility.insert_rows(clamped_at as u32, count as u32);
-        }
+        self.shift_cells(lines, inserted)?;
+        self.formulas.move_entries(slots, relocate);
+
         Ok(())
     }
 
-    /// Delete `count` rows starting at `at`, closing the gap.
-    pub(crate) fn delete_rows(
-        &mut self,
-        names: NameScope<'_>,
-        at: usize,
-        count: usize,
-        slots: &mut FormulaStore,
-    ) -> Result<(), String> {
-        let extent = self.cells.row_count();
-        if count == 0 || at >= extent {
-            return Ok(());
+    /// [`Self::shift_lines`] for lines without formulas at the sheet's end.
+    pub(crate) fn shift_cells(&mut self, lines: Lines, inserted: bool) -> Result<(), String> {
+        let (first, count) = (lines.first(), lines.count());
+        let (start, size) = (usize_from_u32(first), usize_from_u32(count));
+
+        match (lines.axis(), inserted) {
+            (Axis::Row, true) => self.cells.insert_rows(start, size)?,
+            (Axis::Row, false) => self.cells.delete_rows(start, size)?,
+            (Axis::Column, true) => self.cells.insert_cols(start, size)?,
+            (Axis::Column, false) => self.cells.delete_cols(start, size)?,
         }
 
-        let clamped_count = count.min(extent - at);
-        self.cells.delete_rows(at, clamped_count)?;
-        self.formulas
-            .delete_rows(names, at as u32, clamped_count as u32, slots);
-        self.visibility.delete_rows(at as u32, clamped_count as u32);
+        match (lines.axis(), inserted) {
+            (Axis::Row, true) => self.visibility.insert_rows(first, count),
+            (Axis::Row, false) => self.visibility.delete_rows(first, count),
+            (Axis::Column, _) => {}
+        }
+
         Ok(())
     }
 
-    /// Shift columns `[at, n_cols)` right by `count`, opening blank columns.
-    pub(crate) fn insert_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: usize,
-        count: usize,
-        slots: &mut FormulaStore,
-    ) -> Result<(), String> {
-        let clamped_at = at.min(self.cells.n_cols());
-        self.cells.insert_cols(clamped_at, count)?;
-        if count != 0 {
-            self.formulas
-                .insert_cols(names, clamped_at as u32, count as u32, slots);
-        }
-        Ok(())
-    }
+    /// Whether a cell in `lines` holds a value or a formula.
+    pub(crate) fn holds_cells_in(&self, lines: Lines) -> bool {
+        let inside = usize_from_u32(lines.first())..usize_from_u32(lines.last()) + 1;
+        let (rows, mut columns) = match lines.axis() {
+            Axis::Row => (inside, 0..self.cells.n_cols()),
+            Axis::Column => (0..self.cells.row_count(), inside),
+        };
 
-    /// Delete `count` columns starting at `at`, closing the gap.
-    pub(crate) fn delete_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: usize,
-        count: usize,
-        slots: &mut FormulaStore,
-    ) -> Result<(), String> {
-        let extent = self.cells.n_cols();
-        if count == 0 || at >= extent {
-            return Ok(());
-        }
-
-        let clamped_count = count.min(extent - at);
-        self.cells.delete_cols(at, clamped_count)?;
-        self.formulas
-            .delete_cols(names, at as u32, clamped_count as u32, slots);
-        Ok(())
+        columns.any(|column| {
+            rows.clone().any(|row| {
+                let cell = self.cells.index(row, column);
+                self.cells.source_kind_at(cell) != KIND_EMPTY
+            })
+        })
     }
 
     pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
@@ -249,7 +223,6 @@ impl SheetData {
         self.visibility.write_transfer(out);
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         Ok(Self {
             cells: CellStorage::read_transfer(input)?,

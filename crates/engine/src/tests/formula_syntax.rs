@@ -2,7 +2,8 @@
 //! rows, the sheet limits of cell references, and the range operator and
 //! trim references.
 
-use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_refs, Ast};
+use super::support::{shift_cols, shift_rows};
+use crate::calc::{parse, serialize, translate_relative_refs, Ast};
 use crate::sheet_handle::SheetHandle;
 
 const SHEET: SheetHandle = SheetHandle::from_raw(0);
@@ -62,6 +63,25 @@ fn references_stay_inside_the_sheet_limits() {
         after_row_edit("=SUM(A5:A1048575)", 0, 5),
         "=SUM(A10:A1048576)"
     );
+
+    // Excel 16: a range that reaches the last row keeps reaching it.
+    for (source, inserted, removed) in [
+        (
+            "=SUM(A5:A1048576)",
+            "=SUM(A6:A1048576)",
+            "=SUM(A4:A1048576)",
+        ),
+        (
+            "=SUM(A5:A1048575)",
+            "=SUM(A6:A1048576)",
+            "=SUM(A4:A1048574)",
+        ),
+        ("=SUM(A:A)", "=SUM(A:A)", "=SUM(A:A)"),
+        ("=A1048576", "=#REF!", "=A1048575"),
+    ] {
+        assert_eq!(after_row_edit(source, 0, 1), inserted, "{source}");
+        assert_eq!(after_row_edit(source, 0, -1), removed, "{source}");
+    }
 
     let mut ast = parse("=A1048576").unwrap();
     translate_relative_refs(&mut ast, 1, 0);
