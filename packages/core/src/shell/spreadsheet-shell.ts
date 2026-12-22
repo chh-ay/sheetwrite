@@ -211,7 +211,6 @@ export function createSpreadsheetShell(
 
   const toolbar_row = h("div", "sheetwrite-shell-row sheetwrite-shell-toolbar-row");
   const formula_row = h("div", "sheetwrite-shell-row sheetwrite-shell-formula-row");
-  const fx = h("span", { class: "sheetwrite-shell-fx", "aria-hidden": "true" }, "fx");
   const grid_host = h("div", {
     class: "sheetwrite-shell-grid",
     "aria-label": "Spreadsheet grid",
@@ -296,7 +295,6 @@ export function createSpreadsheetShell(
   lifetime.add(() => toolbar.destroy());
   const name_box = createNameBox(formula_row, grid, { focusGrid: focus_grid });
   lifetime.add(() => name_box.destroy());
-  formula_row.appendChild(fx);
   const formula_bar = createFormulaBar(formula_row, grid, { focusGrid: focus_grid });
   lifetime.add(() => formula_bar.destroy());
   let read_only = options.grid.readOnly ?? false;
@@ -429,7 +427,7 @@ export function createSpreadsheetShell(
         region.focus();
         break;
       }
-      if (focusInto(region)) break;
+      if (focusInto(region === formula_bar.element ? formula_bar.field : region)) break;
     }
     event.preventDefault();
     event.stopPropagation();

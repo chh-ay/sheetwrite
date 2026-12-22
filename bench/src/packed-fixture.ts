@@ -33,8 +33,6 @@ function write_column(
     new Uint32Array(kinds.length).fill(style),
     EMPTY_WORDS,
     [],
-    EMPTY_WORDS,
-    EMPTY_WORDS,
   );
   if (status !== 0) throw new Error(`Packed benchmark fixture rejected: ${status}`);
 }

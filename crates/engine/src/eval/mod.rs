@@ -25,6 +25,7 @@ mod lookup;
 mod lookup_rule_tests;
 mod math;
 mod matrix;
+pub(crate) mod not_loaded;
 pub(crate) mod number_format;
 #[cfg(test)]
 mod number_format_case_tests;
@@ -70,7 +71,10 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 use std::ops::Range;
 
-use crate::calc::{write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::calc::{
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, SHEET_COLS,
+    SHEET_ROWS,
+};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
@@ -122,7 +126,7 @@ pub(crate) use value::compare_text_case_insensitive;
 pub(crate) use value::fold_case_into;
 pub(crate) use value::number_from_text;
 pub(crate) use value::text_from_value;
-use value::{bool_from_value, cached_formula_value, compare_values};
+use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
 
 const LET_BINDING_LIMIT: usize = 126;
@@ -290,14 +294,8 @@ fn address_text(
     }
     let mut output = String::new();
     if let Some(sheet_name) = sheet {
-        output.push('\'');
-        for (index, part) in sheet_name.split('\'').enumerate() {
-            if index > 0 {
-                output.push_str("''");
-            }
-            output.push_str(part);
-        }
-        output.push_str("'!");
+        write_sheet_name(sheet_name, excel_quotes_sheet_name(sheet_name), &mut output);
+        output.push('!');
     }
     let row_absolute = matches!(abs, 1 | 2);
     let col_absolute = matches!(abs, 1 | 3);
@@ -307,7 +305,7 @@ fn address_text(
             output.push('$');
         }
         // The check above keeps the column inside the sheet, so it fits in `u32`.
-        write_col(column as u32, &mut output);
+        write_column_letters(column as u32, &mut output);
         if row_absolute {
             output.push('$');
         }
@@ -571,12 +569,12 @@ impl CellStore {
             };
         };
         if !pass.affected.contains(id) {
-            return cached_formula_value(
-                data,
-                &self.strings,
-                i,
-                formula_error_with_entry(data, key, self.formula_slots.get(id)),
-            );
+            let error = formula_error_with_entry(data, key, self.formula_slots.get(id));
+            if let Some(shown) = error {
+                not_loaded::read_error(shown);
+            }
+
+            return cached_formula_value(data, &self.strings, i, error);
         }
 
         // A formula this pass settled has its result in its cell already;
@@ -597,7 +595,13 @@ impl CellStore {
         // This pass wrote the whole result, errors included, to the
         // calculated slot, so no source-error lookup is needed.
         match data.cells.calculated_cell_at(i) {
-            Some((kind, payload)) => literal_cell_value(&self.strings, kind, payload),
+            Some((kind, payload)) => {
+                if kind == KIND_ERROR {
+                    not_loaded::read_error(FormulaError::from_calculated_or_value_error(payload));
+                }
+
+                literal_cell_value(&self.strings, kind, payload)
+            }
             None => Value::number(data.cells.num_at(i)),
         }
     }
@@ -642,6 +646,10 @@ impl CellStore {
             if self.iteration.is_some() {
                 iteration::record_iteration_read(key);
             }
+            if let Value::Error(error) = result {
+                not_loaded::read_error(*error);
+            }
+
             return result.clone();
         }
         if !pass.results.visiting.insert(id) {
@@ -683,6 +691,7 @@ impl CellStore {
             return Value::Error(entry.source_error().unwrap_or(FormulaError::Value));
         };
         let _origin = place::FormulaOriginGuard::push(local);
+        let calculation = not_loaded::Calculation::start();
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
@@ -695,6 +704,11 @@ impl CellStore {
         } else {
             self.eval_ast(ast, sheet, pass, depth + 1)
         };
+
+        if calculation.waits() {
+            return Value::Error(FormulaError::Loading);
+        }
+
         cell_value(result)
     }
 
@@ -719,7 +733,14 @@ impl CellStore {
             results,
         };
         let _origin = place::FormulaOriginGuard::push(target);
-        place::read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0))
+        let calculation = not_loaded::Calculation::start();
+        let result = place::read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0));
+
+        if calculation.waits() {
+            return Value::Error(FormulaError::Loading);
+        }
+
+        result
     }
 
     pub(crate) fn eval_ast(
@@ -1213,7 +1234,7 @@ impl CellStore {
         depth: usize,
     ) -> EvalResult {
         let mut values = FuncAccumulator::for_func(func);
-        let counts_errors = values.counts_errors();
+        let keeps_errors = values.keeps_errors();
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
         let collected = 'collect: {
@@ -1223,7 +1244,7 @@ impl CellStore {
                     pass.results.call_frame(),
                     argument,
                     &mut |value| {
-                        if let (Value::Error(error), false) = (&value, counts_errors) {
+                        if let (Value::Error(error), false) = (&value, keeps_errors) {
                             return Err(*error);
                         }
                         values.push_range(value)
@@ -1259,24 +1280,35 @@ impl CellStore {
                                 columns: matrix.columns,
                             };
                             for value in &matrix.values {
-                                if let (Value::Error(error), false) = (value, counts_errors) {
+                                if let (Value::Error(error), false) = (value, keeps_errors) {
                                     break 'collect Err(*error);
                                 }
-                                if let Err(error) = values.push_range(value.clone()) {
+
+                                // One calculated error counts as given directly, not as read
+                                // from a cell.
+                                let given_directly =
+                                    matrix.values.len() == 1 && matches!(value, Value::Error(_));
+                                let pushed = if given_directly {
+                                    values.push_scalar(value.clone())
+                                } else {
+                                    values.push_range(value.clone())
+                                };
+
+                                if let Err(error) = pushed {
                                     break 'collect Err(error);
                                 }
                             }
                             shape
                         }
-                        // An array that fails as a whole is one error to count.
+                        // An array that fails as a whole is one error, given directly.
                         Some(Err(error))
-                            if counts_errors
+                            if keeps_errors
                                 && !matches!(
                                     error,
                                     FormulaError::Loading | FormulaError::Circular
                                 ) =>
                         {
-                            if let Err(full) = values.push_range(Value::Error(error)) {
+                            if let Err(full) = values.push_scalar(Value::Error(error)) {
                                 break 'collect Err(full);
                             }
                             Extent::CELL
@@ -1284,7 +1316,7 @@ impl CellStore {
                         Some(Err(error)) => break 'collect Err(error),
                         None => {
                             let value = self.eval_ast(argument, sheet, pass, depth + 1);
-                            if let (Value::Error(error), false) = (&value, counts_errors) {
+                            if let (Value::Error(error), false) = (&value, keeps_errors) {
                                 break 'collect Err(*error);
                             }
                             let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
@@ -1302,7 +1334,7 @@ impl CellStore {
                     }
                 } else {
                     let value = self.eval_ast(argument, sheet, pass, depth + 1);
-                    if let (Value::Error(error), false) = (&value, counts_errors) {
+                    if let (Value::Error(error), false) = (&value, keeps_errors) {
                         break 'collect Err(*error);
                     }
                     let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
@@ -1437,7 +1469,7 @@ impl CellStore {
         };
         for pair in arguments[1..pairs_end].as_chunks::<2>().0 {
             let case = self.eval_ast(&pair[0], sheet, pass, depth + 1);
-            match compare_values(&expression, &case) {
+            match compare_operands(&expression, &case) {
                 Ok(Ordering::Equal) => return self.eval_ast(&pair[1], sheet, pass, depth + 1),
                 Ok(_) => {}
                 Err(error) => return Value::Error(error),
@@ -1556,7 +1588,7 @@ impl CellStore {
                 None if data.cells.kind_at(i) == KIND_EMPTY => Value::Blank,
                 None => self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass),
             };
-            if let (Value::Error(error), false) = (&value, values.counts_errors()) {
+            if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
                 return Err(*error);
             }
             values.push_range(value)

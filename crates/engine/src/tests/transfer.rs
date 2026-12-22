@@ -107,7 +107,7 @@ fn a_restored_formula_recalculates_from_an_edited_input_and_keeps_its_style() {
 }
 
 #[test]
-fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
+fn mixed_block_owns_formula_sources_and_recomputes_once() {
     let mut store = CellStore::new();
     let _earlier_sheet = store.add_sheet(1, 1);
     let sheet = store.add_sheet(2, 2);
@@ -124,10 +124,8 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
             b"tail",
             &[0, 4],
             &[1, 2, 3, 4],
-            &[1],
-            vec!["=A1*3".to_owned()],
-            &[2],
-            &[sheet, 0, 1],
+            &[1, 2],
+            vec!["=A1*3".to_owned(), "=B1".to_owned()],
         ),
         0
     );
@@ -136,22 +134,16 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
     assert_close(number(&store, sheet, 0, 1), 6.0);
     assert_close(number(&store, sheet, 1, 0), 6.0);
     assert_eq!(store.formula_source(sheet, 0, 1).as_deref(), Some("=A1*3"));
-    assert!(store.formula_source(sheet, 1, 0).is_none());
-    assert_eq!(store.reference_target(sheet, 1, 0), Some(vec![sheet, 0, 1]));
 
     let sources = store.capture_sources(sheet, 0, 0, 2, 2).unwrap();
-    assert_eq!(sources.formula_offsets(), vec![1]);
-    assert_eq!(sources.formula_sources(), vec!["=A1*3"]);
-    assert_eq!(sources.reference_offsets(), vec![2]);
-    assert_eq!(sources.reference_targets(), vec![sheet, 0, 1]);
+    assert_eq!(sources.formula_offsets(), vec![1, 2]);
+    assert_eq!(sources.formula_sources(), vec!["=A1*3", "=B1"]);
 
     let reordered = store
         .capture_sources_for_rows(sheet, &[1, 0], &[1, 0])
         .unwrap();
-    assert_eq!(reordered.formula_offsets(), vec![2]);
-    assert_eq!(reordered.formula_sources(), vec!["=A1*3"]);
-    assert_eq!(reordered.reference_offsets(), vec![1]);
-    assert_eq!(reordered.reference_targets(), vec![sheet, 0, 1]);
+    assert_eq!(reordered.formula_offsets(), vec![1, 2]);
+    assert_eq!(reordered.formula_sources(), vec!["=B1", "=A1*3"]);
     assert!(store.capture_sources_for_rows(sheet, &[2], &[0]).is_none());
 
     assert_eq!(
@@ -168,9 +160,7 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
             &[0],
             &[1],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         0
     );
@@ -201,9 +191,7 @@ fn sparse_block_reads_packed_text_for_string_entries_only() {
             &[0, split, u32_from_usize(text.len())],
             &[0, 0, 0],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         0
     );
@@ -226,9 +214,7 @@ fn sparse_block_reads_packed_text_for_string_entries_only() {
             &[0, 1, 2],
             &[0, 0],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         2
     );
@@ -256,9 +242,7 @@ fn column_major_block_input_rejects_metadata_that_row_major_rejects() {
             &[0, 1],
             &[0, 0],
             &[],
-            Vec::new(),
-            &[],
-            &[],
+            Vec::new()
         ),
         INVALID_SOURCE_STATUS
     );
@@ -276,9 +260,7 @@ fn column_major_block_input_rejects_metadata_that_row_major_rejects() {
             &[0],
             &[0],
             &[4],
-            vec!["=A1".to_owned()],
-            &[],
-            &[],
+            vec!["=A1".to_owned()]
         ),
         INVALID_SOURCE_STATUS
     );
@@ -296,9 +278,7 @@ fn column_major_block_input_rejects_metadata_that_row_major_rejects() {
             &[0],
             &[0, 0],
             &[0, 0],
-            vec!["=A1".to_owned(), "=A2".to_owned()],
-            &[],
-            &[],
+            vec!["=A1".to_owned(), "=A2".to_owned()]
         ),
         INVALID_SOURCE_STATUS
     );
@@ -322,8 +302,6 @@ fn rejected_packed_text_adds_nothing_to_the_string_pool() {
             &[0, 0],
             &[],
             Vec::new(),
-            &[],
-            &[],
         )
     };
     // Two string cells but one packed string.

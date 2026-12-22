@@ -17,7 +17,7 @@ use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::reference::is_runtime_reference;
-use super::shape::ArrayShape;
+use super::shape::SizeBound;
 use super::{expand_let_ast, EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
@@ -241,89 +241,33 @@ impl CellStore {
         Some(self.eval_lifted(lifted, pass))
     }
 
-    /// The array shape of a lifted call before evaluation. `None` when it has
-    /// the shape of the call as written: nothing is lifted, or an array
-    /// function gets [one value](Self::gives_one_value) in every argument.
-    pub(super) fn lifted_shape(
+    pub(super) fn lifted_bound(
         &self,
         func: Func,
         arguments: &[Ast],
-        formula_sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-    ) -> Option<FormulaResult<ArrayShape>> {
-        if !lifts(func, arguments, pass.shapes(self.name_scope(formula_sheet))) {
-            return None;
-        }
-        self.broadcast_shape(func, arguments, formula_sheet, pass)
-            .transpose()
-    }
-
-    /// The largest row and column count of the arguments that take one value.
-    fn broadcast_shape(
-        &self,
-        func: Func,
-        arguments: &[Ast],
-        formula_sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<Option<ArrayShape>> {
+        sheet: SheetHandle,
+    ) -> SizeBound {
         let value_args = value_args(func);
-        let at = EvalAt::new(formula_sheet, 0);
-        let mut skipped = None;
-        if is_table_lookup(func) {
-            for index in TABLE_KEYS {
-                let Some(argument) = arguments.get(index) else {
-                    continue;
-                };
-                let shape = self.operand_shape(argument, false, at, pass)?;
-                if self.is_array_operand(argument, (shape.rows, shape.columns), at, pass) {
-                    skipped = Some(TABLE_NUMBERS);
-                }
-            }
-        }
+        let lifted = arguments
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| value_args.takes(*index))
+            .map(|(_, argument)| argument);
+        let bound = self.broadcast_bound(lifted, sheet);
 
-        let (mut rows, mut columns) = (1, 1);
-        for (index, argument) in arguments.iter().enumerate() {
-            if value_args.takes(index) && skipped != Some(index) {
-                let shape =
-                    self.operand_shape(argument, value_args.refuses_range(index), at, pass)?;
-                rows = rows.max(shape.rows);
-                columns = columns.max(shape.columns);
-            }
-        }
-        if (rows, columns) == (1, 1)
-            && returns_array(func, arguments, pass.shapes(self.name_scope(formula_sheet)))
-            && arguments.iter().enumerate().all(|(index, argument)| {
-                !value_args.takes(index) || self.gives_one_value(argument, at, pass)
-            })
+        // An array function given one value in each of them gives its whole array.
+        let can_give_own_array = bound.known().is_none_or(|extent| extent.cells() == 1);
+        if can_give_own_array && returns_array(func, arguments, Shapes::top(self.name_scope(sheet)))
         {
-            return Ok(None);
-        }
-        ArrayShape::of(rows, columns).map(Some)
-    }
-
-    /// The shape of one argument that takes one value, before evaluation.
-    fn operand_shape(
-        &self,
-        argument: &Ast,
-        refuses_range: bool,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> FormulaResult<ArrayShape> {
-        let shape = match self.argument_shape(argument, at.sheet, pass) {
-            Ok(shape) => shape,
-            // The size isn't known, or the value isn't there yet.
-            Err(error @ (FormulaError::Value | FormulaError::Loading | FormulaError::Circular)) => {
-                return Err(error)
-            }
-            // Any other error is a value in every element.
-            Err(_) => ArrayShape::CELL,
-        };
-
-        if refuses_range && shape.cells > 1 && self.gives_reference(argument, at, pass) {
-            return Err(FormulaError::Value);
+            return SizeBound::UNKNOWN;
         }
 
-        Ok(shape)
+        // Several keys take only the first of the column numbers.
+        if is_table_lookup(func) {
+            bound.or_smaller()
+        } else {
+            bound
+        }
     }
 
     /// Whether an argument of that shape makes its call run once per element.
@@ -410,6 +354,9 @@ impl CellStore {
         } = call;
         let value_args = value_args(func);
         let at = EvalAt::new(sheet, depth);
+        self.lifted_bound(func, arguments, sheet)
+            .refuse_too_large()?;
+
         let mut operands = Vec::with_capacity(arguments.len());
         let mut operand_bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
@@ -437,6 +384,7 @@ impl CellStore {
                 (rows.max(operand_rows), columns.max(operand_columns))
             },
         );
+
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
                 !matches!(operand, Some(Operand::Array(_)))
@@ -459,6 +407,7 @@ impl CellStore {
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }
+
         Ok(EvalMatrix::new(rows, columns, values))
     }
 

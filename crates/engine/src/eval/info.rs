@@ -8,7 +8,7 @@ use super::argument::Argument;
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::{address_text, EvalAt, EvalPass};
-use crate::calc::{sheet_name_key, Ast, Func};
+use crate::calc::{Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -96,8 +96,7 @@ impl CellStore {
 
     /// FORMULATEXT and ISFORMULA read the formula entry only, never the
     /// referenced value. The reference is still a dependency, so a formula
-    /// that reads its own cell is a cycle. Host-linked reference cells and
-    /// spilled cells hold no formula source.
+    /// that reads its own cell is a cycle. Spilled cells hold no formula source.
     fn formula_at_reference(
         &self,
         func: Func,
@@ -121,7 +120,6 @@ impl CellStore {
 
         let source = cell_key(row, column)
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
-            .filter(|entry| entry.is_formula())
             .map(|entry| entry.source(&self.written_names()));
         if func == Func::IsFormula {
             return Ok(Value::Bool(source.is_some()));
@@ -314,7 +312,7 @@ impl CellStore {
                 Some(range) => range.sheet,
                 None => match self.eval_ast(value, sheet, pass, depth + 1) {
                     Value::Error(error) => return Err(error),
-                    Value::Text(name) => self.sheet_named(&name).ok_or(FormulaError::Na)?,
+                    Value::Text(name) => self.sheet_called(&name).ok_or(FormulaError::Na)?,
                     Value::Number(_) | Value::Bool(_) | Value::Blank => {
                         return Err(FormulaError::Na)
                     }
@@ -328,15 +326,6 @@ impl CellStore {
             .position(|&handle| handle == target)
             .map(|index| Value::number(f64_from_usize(index + 1)))
             .ok_or(FormulaError::Ref)
-    }
-
-    /// The live sheet whose name matches `name`, ignoring case as Excel
-    /// does.
-    fn sheet_named(&self, name: &str) -> Option<SheetHandle> {
-        self.sheet_lookup
-            .get(&sheet_name_key(name))
-            .copied()
-            .filter(|&handle| self.is_live(handle))
     }
 
     /// SHEETS([reference]): every sheet of the workbook, or the sheets a
@@ -534,6 +523,16 @@ pub(super) const fn error_number(error: FormulaError) -> Option<u8> {
         FormulaError::Calc => Some(14),
         FormulaError::Busy | FormulaError::Circular => None,
     }
+}
+
+pub(super) fn error_from_text(text: &str) -> Option<FormulaError> {
+    if !text.starts_with('#') {
+        return None;
+    }
+
+    (0..FormulaError::COUNT as u64)
+        .filter_map(FormulaError::from_stored)
+        .find(|error| error.shown_text().eq_ignore_ascii_case(text))
 }
 
 /// ERROR.TYPE and ISNONTEXT read error values instead of passing them on.
