@@ -19,6 +19,7 @@
 const EPOCH_MS = Date.UTC(1899, 11, 31);
 const LEAP_BUG_CUTOFF_MS = Date.UTC(1900, 2, 1);
 const MS_PER_DAY = 86_400_000;
+const MS_PER_MINUTE = 60_000;
 
 /**
  * Excel's serial for 29 February 1900, a day that never existed. Excel counts it
@@ -39,6 +40,16 @@ export function dateToSerial(date: Date): number {
   const milliseconds = date.getTime();
   const serial = (milliseconds - EPOCH_MS) / MS_PER_DAY;
   return milliseconds >= LEAP_BUG_CUTOFF_MS ? serial + 1 : serial;
+}
+
+/**
+ * What a wall clock in the user's time zone shows at `instant`, as a serial: the
+ * value of `NOW()`. The engine converts its own clock the same way.
+ */
+export function wallClockSerial(instant: Date): number {
+  const offset = instant.getTimezoneOffset() * MS_PER_MINUTE;
+
+  return dateToSerial(new Date(instant.getTime() - offset));
 }
 
 /**

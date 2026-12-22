@@ -75,7 +75,7 @@ import {
   withoutRelationship,
   withRelationship,
 } from "../data-model.js";
-import { dateToSerial } from "../date-serial.js";
+import { wallClockSerial } from "../date-serial.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type DocumentValidationError,
@@ -2528,7 +2528,7 @@ export class StoreDataEngine {
     }
     // A list source may hold a volatile formula.
     this.validation_reads_cache?.invalidate();
-    this.wasm.recomputeVolatile(dateToSerial(now));
+    this.wasm.recomputeVolatile(wallClockSerial(now));
     if (this.chart_recalculation_tracked)
       this.recalculated_rect_count = this.wasm.recalculatedRectCount();
   }

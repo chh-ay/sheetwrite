@@ -6,8 +6,11 @@ use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
 
 const TEST_SEED: u64 = 0x5EED_5EED_5EED_5EED;
 
+/// Always 2026-07-01 15:06.
+pub(crate) static TEST_CLOCK: Clock = Clock::new(|| 1_782_918_360_000.0);
+
 pub(crate) fn test_clock() -> ChosenClock {
-    ChosenClock::choose(&SYSTEM_CLOCK).expect("no test chooses another clock")
+    ChosenClock::choose(&TEST_CLOCK).expect("no test chooses another clock")
 }
 
 impl CellStore {

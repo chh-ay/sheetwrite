@@ -33,6 +33,7 @@ use crate::memory::{
 use crate::slab_id::{allocate, sort_dedup, SlabId};
 use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
+use sheetwrite_base::{Col, Row};
 
 pub(super) const BITS_PER_WORD: usize = 64;
 
@@ -1456,8 +1457,15 @@ impl PagedStorage {
     /// Appends the page record of (`column`, `page`) to `next`; replacing the
     /// pins removes duplicates. One out-of-line copy of the record lookup for
     /// the pin loops: inlined into each, `pinReadWindow` grew by 686 bytes.
+    ///
+    /// An app may ask for any column and row. A page outside Excel's sheet has no
+    /// record, which would need a list as long as the column's number.
     fn collect_pin(&mut self, column: usize, page: usize, next: &mut Vec<SlabId<PageRecord>>) {
-        next.push(self.record_or_insert(column, page));
+        let first_row = u32_from_usize(page << self.page_shift);
+
+        if Row::new(first_row).is_some() && Col::new(u32_from_usize(column)).is_some() {
+            next.push(self.record_or_insert(column, page));
+        }
     }
 
     pub(super) fn pin_read_window(
