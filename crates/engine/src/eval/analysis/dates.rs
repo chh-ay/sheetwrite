@@ -150,10 +150,11 @@ fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, F
     let mut working_holidays = Vec::new();
     working_holidays.try_reserve(entries.len())?;
     for entry in entries {
-        if matches!(entry.value, Value::Blank) {
-            continue;
-        }
-        let serial = serial_value(&entry.value)?;
+        let serial = match &entry.value {
+            Value::Blank => continue,
+            Value::Bool(_) => return Err(FormulaError::Value),
+            value @ (Value::Number(_) | Value::Text(_) | Value::Error(_)) => serial_value(value)?,
+        };
         if !weekend[weekday(serial)] {
             working_holidays.push(serial);
         }

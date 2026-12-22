@@ -663,10 +663,10 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     for entry in entries {
         let number = match &entry.value {
             Value::Blank => continue,
-            Value::Text(text) if text.trim().is_empty() => continue,
+            Value::Number(number) => *number,
             Value::Text(text) => number_from_text(text)?,
+            Value::Bool(_) => return Err(FormulaError::Value),
             Value::Error(error) => return Err(*error),
-            value @ (Value::Number(_) | Value::Bool(_)) => number_from_value(value)?,
         };
         if !number.is_finite() {
             return Err(FormulaError::Num);
