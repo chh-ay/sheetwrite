@@ -40,6 +40,14 @@ fn formulas(store: &CellStore, sheet: SheetHandle) -> Vec<String> {
         .collect()
 }
 
+/// The changes that are left to do after the cells moved back.
+fn undo_of(answer: &str) -> String {
+    let undo = answer.split_once(r#""undo":"#).unwrap().1;
+    let end = undo.find(r#","afterMovingBack""#).unwrap();
+
+    undo[..end].to_owned()
+}
+
 fn lines(axis: Axis, first: u32, count: u32) -> Lines {
     Lines::new(axis, first, count).unwrap()
 }
@@ -80,15 +88,10 @@ fn formulas_of_rules_keep_their_text_and_follow_their_references() {
         assert!(store.objects_follow_shift(sheet, shift));
         assert_eq!(formulas(&store, sheet), expected, "{formula}");
 
-        let undo = store
-            .take_moved_objects()
-            .map_or_else(String::new, |answer| {
-                let undo = answer.split_once(r#""undo":"#).unwrap().1;
-                undo.strip_suffix('}').unwrap().to_owned()
-            });
+        let undo = store.take_moved_objects().as_deref().map(undo_of);
         assert!(store.objects_follow_shift(sheet, shift.reversed()));
-        if !undo.is_empty() {
-            store.change_objects(&undo);
+        if let Some(changes) = undo {
+            store.change_objects(&changes);
         }
         assert_eq!(formulas(&store, sheet), [formula], "undo of {formula}");
     }
@@ -122,7 +125,6 @@ fn formulas_of_rules_follow_a_renamed_and_a_removed_sheet() {
     assert_eq!(formulas(&store, sheet), ["=#REF!>data!$C$1"]);
 
     let answer = store.take_moved_objects().unwrap();
-    let undo = answer.split_once(r#""undo":"#).unwrap().1;
-    store.change_objects(undo.strip_suffix('}').unwrap());
+    store.change_objects(&undo_of(&answer));
     assert_eq!(formulas(&store, sheet), ["='Year''s end'!$B$2>data!$C$1"]);
 }
