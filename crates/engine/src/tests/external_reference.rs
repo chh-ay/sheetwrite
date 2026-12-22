@@ -3,7 +3,8 @@
 //! cell range in another workbook". Without values for the other workbook,
 //! a reference is `#REF!`, and its formula text stays as written.
 
-use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_refs};
+use super::support::{shift_cols, shift_rows};
+use crate::calc::{parse, serialize, translate_relative_refs};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 

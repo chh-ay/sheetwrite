@@ -1637,7 +1637,7 @@ mod tests {
         assert_eq!(store.get_cell(sheet, 2, 1).num(), 13.0);
         assert_eq!(store.get_cell(sheet, 2, 2).num(), 14.0);
 
-        assert!(store.add_rows(sheet, 0, 1));
+        assert!(store.add_rows(sheet, 0, 1).is_some());
         store.recompute(sheet);
         assert_eq!(store.get_cell(sheet, 3, 1).num(), 13.0);
         assert_eq!(

@@ -38,9 +38,10 @@ fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources()
     store.add_rows(data, 1, 1);
     store.recompute(other);
     assert_close(number(&store, other, 0, 0), 6.0);
+    // The name stays without its cells, as in Excel.
     store.remove_rows(data, 0, 4);
     store.recompute(other);
-    assert_eq!(string(&store, other, 0, 0).as_deref(), Some("#NAME?"));
+    assert_eq!(string(&store, other, 0, 0).as_deref(), Some("#REF!"));
 }
 
 #[test]

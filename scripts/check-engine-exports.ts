@@ -37,7 +37,7 @@ const ENGINE_CONTRACTS: Readonly<Record<string, string>> = {
 };
 
 const RUST_BINDING_SOURCES = [
-  "crates/engine/src",
+  "crates/wasm/src",
   "crates/history/src",
   "crates/queries/src",
 ] as const;

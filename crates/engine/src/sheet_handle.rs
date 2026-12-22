@@ -9,7 +9,7 @@ use std::ops::{Index, IndexMut};
 /// The handle of one sheet: its position in the store's per-sheet vectors.
 /// JavaScript passes and receives it as a plain `u32`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) struct SheetHandle(u32);
+pub struct SheetHandle(u32);
 
 assert_size!(SheetHandle, 4);
 
@@ -22,7 +22,8 @@ impl SheetHandle {
 
     /// The handle JavaScript, transfer bytes or a packed key hold as a `u32`.
     #[inline]
-    pub(crate) const fn from_raw(raw: u32) -> Self {
+    #[must_use]
+    pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
 
@@ -34,7 +35,8 @@ impl SheetHandle {
 
     /// The handle as a `u32`, for JavaScript, transfer bytes and packed keys.
     #[inline]
-    pub(crate) const fn raw(self) -> u32 {
+    #[must_use]
+    pub const fn raw(self) -> u32 {
         self.0
     }
 

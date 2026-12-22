@@ -3,7 +3,7 @@
 //! and parentheses, and gets no new ones.
 
 use crate::calc::{parse, WrittenNames};
-use crate::formula_rewrite::write_references;
+use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::tests::support::{number, set_header_table, string, tree_address};
@@ -104,7 +104,7 @@ fn a_row_or_column_edit_changes_only_the_moved_references() {
     ];
     enter(&mut store, sales, &formulas);
 
-    assert!(store.add_rows(sales, 0, 1));
+    assert!(store.add_rows(sales, 0, 1).is_some());
     assert_eq!(
         texts(&store, sales, 1, formulas.len()),
         [
@@ -117,8 +117,8 @@ fn a_row_or_column_edit_changes_only_the_moved_references() {
         ]
     );
 
-    assert!(store.insert_cols(sales, 1, 1));
-    assert!(store.remove_rows(sales, 0, 1));
+    assert!(store.insert_cols(sales, 1, 1).is_some());
+    assert!(store.remove_rows(sales, 0, 1).is_some());
     assert_eq!(
         texts(&store, sales, 0, formulas.len()),
         [
@@ -137,7 +137,7 @@ fn a_deleted_reference_becomes_ref_error_and_the_rest_stays() {
     let (mut store, sales, _) = two_sheets();
     enter(&mut store, sales, &["=(B2 + B3) * 2"]);
 
-    assert!(store.remove_rows(sales, 2, 1));
+    assert!(store.remove_rows(sales, 2, 1).is_some());
 
     assert_eq!(texts(&store, sales, 0, 1), ["=(B2 + #REF!) * 2"]);
 }
@@ -174,7 +174,7 @@ fn each_reference_of_the_text_pairs_with_the_tree() {
     let ast = parse(source).expect("formula parses");
 
     assert_eq!(
-        write_references(source, &ast, &WrittenNames::NONE),
+        write_references_as(source, &ast, &WrittenNames::NONE, Spelling::Current),
         "= sum( A1 , B1:C2 ) & {1,#REF!;TRUE,\"x\"} & 'My Sheet'!B2:C3 \
          + First:Last!A1 + [Book.xlsx]S!A1 + A1# + #REF! + 1:3 + A:B \
          + T[[#Headers],[C]] + [@C] + Name + LOG10(A1) + (A1,B1) + A1 B1 \
@@ -323,10 +323,10 @@ fn appending_table_rows_rebuilds_only_whole_column_users() {
     assert_eq!(store.get_cell(sheet, 0, 3).num(), 19.0);
     assert_eq!(tree_address(&store, sheet, 1, 3), unrelated);
     assert_eq!(tree_address(&store, sheet, 1, 1), own_row);
-    // An edited table's users write its current table and column names.
+    // The names mean the same table and column, so they stay as typed.
     assert_eq!(
         store.formula_source(sheet, 0, 3).as_deref(),
-        Some("=SUM(Sales[Amount])")
+        Some("=SUM(sales[amount])")
     );
     store.set_number(sheet, 4, 0, 20.0, 0);
     store.recompute(sheet);
@@ -424,8 +424,8 @@ fn a_table_slot_freed_by_removing_its_cells_does_not_rebind_old_users() {
 
         let removed = match removal {
             TableCellsRemoval::Sheet => store.remove_sheet(data),
-            TableCellsRemoval::Rows => store.remove_rows(data, TABLE_ROW_ON_DATA, 3),
-            TableCellsRemoval::Columns => store.remove_cols(data, 0, 2),
+            TableCellsRemoval::Rows => store.remove_rows(data, TABLE_ROW_ON_DATA, 3).is_some(),
+            TableCellsRemoval::Columns => store.remove_cols(data, 0, 2).is_some(),
         };
         assert!(removed, "{removal:?}");
         let ref_error = |store: &CellStore| {
@@ -466,4 +466,32 @@ fn a_table_slot_freed_by_removing_its_cells_does_not_rebind_old_users() {
         store.recompute(report);
         assert_eq!(store.get_cell(report, 1, 0).num(), 15.0, "{removal:?}");
     }
+}
+
+/// A reference keeps the spelling it was typed in while it names the same
+/// cells, so an edit and its undo give the text back. A rename that changes
+/// only the case of a name still shows.
+#[test]
+fn typed_spelling_stays_until_a_name_is_spelled_differently() {
+    let (mut store, sheet) = sales_sheet();
+    let other = store.add_sheet(4, 4);
+    store.set_sheet_name(other, "other", "Other");
+    let typed = ["=sum( data!a2:a4 )", "=data!$a02 +1", "=sum(sales[amount])"];
+    enter(&mut store, other, &typed);
+
+    assert!(store.add_rows(sheet, 0, 1).is_some());
+    assert_eq!(
+        texts(&store, other, 0, 2),
+        ["=sum( Data!A3:A5 )", "=Data!$A3 +1"]
+    );
+    assert!(store.remove_rows(sheet, 0, 1).is_some());
+    assert_eq!(texts(&store, other, 0, 3), typed);
+
+    assert!(store.rename_sheet(sheet, "data", "DATA"));
+    assert_eq!(
+        texts(&store, other, 0, 2),
+        ["=sum( DATA!A2:A4 )", "=DATA!$A2 +1"]
+    );
+    assert!(set_sales(&mut store, sheet, 3, "AMOUNT"));
+    assert_eq!(texts(&store, other, 2, 1), ["=sum(Sales[AMOUNT])"]);
 }

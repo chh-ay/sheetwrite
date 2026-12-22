@@ -6,8 +6,6 @@
 
 use std::rc::Rc;
 
-use wasm_bindgen::prelude::wasm_bindgen;
-
 use super::CellStore;
 use crate::convert::usize_from_u32;
 use crate::types::Value;
@@ -142,15 +140,7 @@ struct ColumnContent {
     values: StoredValues,
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Adds the read-only table `id`, or replaces the one with that ID, with
-    /// `rows` data rows and the columns `columnIds`, whose values come with
-    /// the `setStored…Column` calls; until then a column reads as blank.
-    /// Returns `false`, changing nothing, past the table or column limits.
-    ///
-    /// @enginePublic Core's store sends an imported workbook's stored tables with this.
-    #[wasm_bindgen(js_name = setStoredTable)]
     pub fn set_stored_table(
         &mut self,
         id: String,
@@ -187,18 +177,9 @@ impl CellStore {
         true
     }
 
-    /// Sets column `column` of stored table `table` to text: `ids` holds
-    /// Excel's data identifier of each row (2 blank, `k` from 3 the text
-    /// `k - 3`), and text `i` is `text` from the end of text `i - 1` (0 for
-    /// the first) to `ends[i]`, in UTF-16 code units. Returns `false`,
-    /// changing nothing, for an unknown table or column or identifiers that
-    /// do not fit.
-    ///
-    /// @enginePublic Core's store sends a stored table's text columns with this.
-    #[wasm_bindgen(js_name = setStoredTextColumn)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_stored_text_column(
         &mut self,
@@ -230,15 +211,9 @@ impl CellStore {
         )
     }
 
-    /// Sets column `column` of stored table `table` to numbers by data
-    /// identifier: `k` from 3 is `numbers[k - 3]`. `kind` 1 reads 0 and 1 as
-    /// FALSE and TRUE. See [`Self::set_stored_text_column`].
-    ///
-    /// @enginePublic Core's store sends a stored table's number columns with this.
-    #[wasm_bindgen(js_name = setStoredNumberColumn)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_stored_number_column(
         &mut self,
@@ -260,15 +235,9 @@ impl CellStore {
             )
     }
 
-    /// Sets column `column` of stored table `table` to Excel's value
-    /// encoding: identifier `k` from 3 is `(k + base) / magnitude`. See
-    /// [`Self::set_stored_number_column`].
-    ///
-    /// @enginePublic Core's store sends a stored table's value-encoded columns with this.
-    #[wasm_bindgen(js_name = setStoredArithmeticColumn)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_stored_arithmetic_column(
         &mut self,
