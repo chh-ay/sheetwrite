@@ -37,7 +37,8 @@ pub fn execute(
     batch.materialize(limits)
 }
 
-fn apply_step(
+/// The output columns depend on the input columns alone, so a batch without rows gives them too.
+pub(crate) fn apply_step(
     batch: Batch,
     step: &Step,
     inputs: &[(String, Batch)],
@@ -130,7 +131,8 @@ fn change_type(
     limits: &Limits,
 ) -> Result<Batch, Diagnostic> {
     let index = batch.column_index(id)?;
-    if at(&batch.columns, index)?.column_type() == column_type {
+    // With the null policy, a column that keeps its type still loses its errors.
+    if policy == ErrorPolicy::Error && at(&batch.columns, index)?.column_type() == column_type {
         return Ok(batch);
     }
 
@@ -150,13 +152,15 @@ fn change_type(
     Ok(materialized)
 }
 
-/// Conversion keeps existing errors and uses an explicit policy for new failures.
 pub(crate) fn push_converted(
     column: &mut Column,
     value: Value<'_>,
     policy: ErrorPolicy,
     budget: &mut OutputBudget,
 ) -> Result<(), Diagnostic> {
+    if policy == ErrorPolicy::Null && matches!(value, Value::Error(_)) {
+        return budget.push(column, Value::Null);
+    }
     if matches!(value, Value::Null | Value::Error(_))
         || column.column_type() == ColumnType::Mixed
         || value.column_type() == Some(column.column_type())

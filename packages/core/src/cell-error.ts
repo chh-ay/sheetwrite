@@ -18,6 +18,9 @@ export const CELL_ERROR_CODES: readonly CellErrorCode[] = [
   "#GETTING_DATA",
 ];
 
+/** What a cell reads as while its page, or the data its formula reads, loads. */
+export const LOADING_VALUE = "#GETTING_DATA" satisfies CellErrorCode;
+
 const HASH_CODE_UNIT = 0x23;
 
 /**

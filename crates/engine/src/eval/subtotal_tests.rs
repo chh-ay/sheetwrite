@@ -64,7 +64,7 @@ fn nested_subtotals_and_errors_in_hidden_rows_are_skipped() {
 
     assert_eq!(
         results(&store, sheet, 3),
-        ["30", "30", FormulaError::DivZero.sentinel()]
+        ["30", "30", FormulaError::DivZero.shown_text()]
     );
 }
 
@@ -150,8 +150,8 @@ fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
         "=AGGREGATE(9,1,A1:A5*1)",
     ];
     let mut expected = ["143"; 12];
-    expected[10] = FormulaError::Value.sentinel();
-    expected[11] = FormulaError::Value.sentinel();
+    expected[10] = FormulaError::Value.shown_text();
+    expected[11] = FormulaError::Value.shown_text();
 
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 12);
