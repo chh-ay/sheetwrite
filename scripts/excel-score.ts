@@ -31,6 +31,7 @@ const { values: options, positionals } = parseArgs({
     out: { type: "string", default: "test-results/excel-score" },
   },
 });
+const EXCEL_CELLS_SHOWN = 12;
 const [recordings, ...builds] = positionals;
 if (recordings === undefined || builds.length < 1 || builds.length > 2) {
   throw new Error("usage: bun scripts/excel-score.ts <recordings> <build> [<changed build>]");
@@ -104,6 +105,14 @@ function shown(score: RowScore): string {
   return `${score.outcome}${distance}${score.shown && `: \`${score.shown}\``}`;
 }
 
+function excel_shown(row: RecordedRow): string {
+  if (row.refused) return "refused";
+  const cells = row.values.flat().slice(0, EXCEL_CELLS_SHOWN);
+  return (
+    cells.map((value) => value ?? "blank").join(" ") + (row.spill ? ` spills ${row.spill}` : "")
+  );
+}
+
 function moved_lines(title: string, moved: readonly Moved[]): string[] {
   return [
     "",
@@ -111,15 +120,7 @@ function moved_lines(title: string, moved: readonly Moved[]): string[] {
     "",
     ...moved.flatMap(({ row, before, after }) => [
       `- \`${row.text}\` (${row.id})`,
-      `  - Excel: \`${
-        row.refused
-          ? "refused"
-          : row.values
-              .flat()
-              .slice(0, 12)
-              .map((value) => value ?? "blank")
-              .join(" ")
-      }\``,
+      `  - Excel: \`${excel_shown(row)}\``,
       `  - before: ${shown(before)}`,
       `  - after: ${shown(after)}`,
     ]),
@@ -152,11 +153,12 @@ await Bun.write(join(options.out, "score.md"), report.join("\n"));
 await Bun.write(
   join(options.out, "score.json"),
   JSON.stringify(
-    rows.map(({ id, subject, text }) => ({
-      id,
-      subject,
-      text,
-      scores: scored.map(({ scores }) => scores.get(id)),
+    rows.map((row) => ({
+      id: row.id,
+      subject: row.subject,
+      text: row.text,
+      excel: excel_shown(row),
+      scores: scored.map(({ scores }) => scores.get(row.id)),
     })),
   ),
 );

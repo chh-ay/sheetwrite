@@ -14,12 +14,22 @@ export const OUTCOMES = [
 ] as const;
 type Outcome = (typeof OUTCOMES)[number];
 
+type Cause =
+  | "wrong value"
+  | "error for a value"
+  | "value for an error"
+  | "other error"
+  | "shape"
+  | "refused";
+
 export interface RowScore {
   outcome: Outcome;
   /** The largest distance of a number from Excel's, in steps of the last binary digit. */
   distance: number;
   /** What the engine shows, for a row that isn't identical. */
   shown: string;
+  /** Why the row is different, told by its first cell that is. */
+  cause?: Cause;
 }
 
 const RELATIVE_ROUNDING = 1e-9;
@@ -27,7 +37,7 @@ const RELATIVE_ROUNDING = 1e-9;
 const NEAR_ZERO = 1e-15;
 const DECIMAL_NUMBER = /-?\d+\.\d+(?:E[-+]?\d+)?/g;
 const CELLS_SHOWN = 12;
-const PATIENT_TIMEOUT_MS = 120_000;
+const PATIENT_TIMEOUT_MS = 60_000;
 
 /** The number of doubles between two numbers. */
 function binary_distance(left: number, right: number): number {
@@ -72,15 +82,23 @@ export function isWorse(a: RowScore, b: RowScore): boolean {
   return left === right ? a.distance > b.distance : left > right;
 }
 
+function cause_of(excel: string | null, shown: string | null): Cause {
+  const [expected, actual] = [excel, shown].map((fact) => fact?.startsWith("#") ?? false);
+  if (expected && actual) return "other error";
+  if (actual) return "error for a value";
+  return expected ? "value for an error" : "wrong value";
+}
+
 function score_row(row: RecordedRow, reading: AreaReading): RowScore {
   if (row.refused || reading.refused) {
     if (row.refused === reading.refused) return { outcome: "identical", distance: 0, shown: "" };
     const shown = Object.values(reading.values)[0] ?? "blank";
     return row.refused
       ? { outcome: "accepted, refused by Excel", distance: 0, shown }
-      : { outcome: "different", distance: 0, shown: "refused" };
+      : { outcome: "different", distance: 0, shown: "refused", cause: "refused" };
   }
   let worst: RowScore = { outcome: "identical", distance: 0, shown: "" };
+  let cause: Cause | undefined;
   const cells: string[] = [];
   for (const [down, line] of row.values.entries()) {
     for (const [right, excel] of line.entries()) {
@@ -89,13 +107,17 @@ function score_row(row: RecordedRow, reading: AreaReading): RowScore {
       const score = { ...score_cell(excel, shown), shown: "" };
       if (cells.length < CELLS_SHOWN) cells.push(shown ?? "blank");
       if (isWorse(score, worst)) worst = score;
+      if (score.outcome === "different") cause ??= cause_of(excel, shown);
     }
   }
   if (row.comparesSpill && reading.spill !== row.spill) {
     worst = { ...worst, outcome: "different" };
+    // One error in place of an array is an error, not another shape.
+    if (cause === undefined || cause === "wrong value") cause = "shape";
     cells.push(`spills ${reading.spill ?? "nowhere"}`);
   }
-  return worst.outcome === "identical" ? worst : { ...worst, shown: cells.join(" ") };
+  if (worst.outcome === "identical") return worst;
+  return { ...worst, shown: cells.join(" "), ...(cause ? { cause } : {}) };
 }
 
 /** Scores `rows` of one case; after a crash or a hang, the rows that stand alone go on. */
