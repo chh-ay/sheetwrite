@@ -4,6 +4,18 @@ use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
 
+/// The formulas outside the edited cells that undoing an edit has to write
+/// again, because the edit back does not restore them.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct LostFormulas(pub(crate) sheetwrite_engine::LostFormulas);
+
+/// What undoing a move has to write again, because the move back does not
+/// restore it.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct MoveLosses(pub(crate) sheetwrite_engine::MoveLosses);
+
 #[wasm_bindgen]
 impl CellStore {
     /// Move the `rows` by `columns` block whose top-left cell is `row`, `column` of
@@ -40,10 +52,9 @@ impl CellStore {
         )
     }
 
-    /// Cells outside both blocks, as `[sheet, row, column]` triples, whose
-    /// formula the move back cannot restore: a reference that became
-    /// `#REF!`, or a range whose edge moved. Undo restores these cells, and
-    /// both blocks, from a capture.
+    /// The formulas outside both blocks and the names that the move back does not
+    /// restore: a reference that became `#REF!`, or a range whose edge moved.
+    /// Undo restores them, and both blocks, from a capture.
     #[wasm_bindgen(js_name = moveCellsLosses)]
     #[expect(
         clippy::too_many_arguments,
@@ -60,10 +71,10 @@ impl CellStore {
         to_row: usize,
         to_col: usize,
         shift: bool,
-    ) -> Vec<u32> {
-        self.0.move_cells_losses(
+    ) -> MoveLosses {
+        MoveLosses(self.0.move_cells_losses(
             sheet, row, column, rows, columns, to_sheet, to_row, to_col, shift,
-        )
+        ))
     }
 
     /// Move the rows of a rectangle: target row offset `i` gets the cells of
@@ -106,10 +117,10 @@ impl CellStore {
         self.0.move_cols(sheet, from, count, to)
     }
 
-    /// Cells, as `[sheet, row, column]` triples at their address before the
-    /// move, whose formula a move back cannot restore: a range that loses a
-    /// moved row or column at its edge does not get it back. Undo restores
-    /// these cells from a capture. Pass `columns` for a column move.
+    /// The formulas, at their cells before the move, and the names that a move
+    /// back does not restore: a range that loses a moved row or column at its
+    /// edge does not get it back. Undo restores them from a capture. Pass
+    /// `columns` for a column move.
     #[wasm_bindgen(js_name = moveLosses)]
     #[expect(
         clippy::too_many_arguments,
@@ -122,8 +133,8 @@ impl CellStore {
         from: u32,
         count: u32,
         to: u32,
-    ) -> Vec<u32> {
-        self.0.move_losses(sheet, columns, from, count, to)
+    ) -> MoveLosses {
+        MoveLosses(self.0.move_losses(sheet, columns, from, count, to))
     }
 
     /// Offsets, row-major in the rectangle before the move, of the formula
@@ -165,33 +176,85 @@ impl CellStore {
         self.0.current_region(sheet, row, column)
     }
 
-    /// Insert `count` rows at `at`. Returns `false` and changes nothing when
-    /// the sheet is missing or cannot hold the rows.
+    /// Insert `count` rows at `at`. Returns the formulas that undo has to
+    /// write again; `undefined`, changing nothing, when the sheet is missing or
+    /// cannot hold the rows.
     #[wasm_bindgen(js_name = addRows)]
-    pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        self.0.add_rows(sheet, at, count)
+    pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
+        self.0.add_rows(sheet, at, count).map(LostFormulas)
     }
 
-    /// Remove `count` rows from `at`, as many as the sheet has. Returns
-    /// `false` and changes nothing when the sheet is missing or the edit is
-    /// refused.
+    /// Remove `count` rows from `at`, as many as the sheet has. Returns the
+    /// formulas outside them that undo has to write again; `undefined`, changing
+    /// nothing, when the sheet is missing or the edit is refused.
     #[wasm_bindgen(js_name = removeRows)]
-    pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        self.0.remove_rows(sheet, at, count)
+    pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
+        self.0.remove_rows(sheet, at, count).map(LostFormulas)
     }
 
-    /// Insert `count` columns at `at`. Returns `false` and changes nothing
-    /// when the sheet is missing or cannot hold the columns.
+    /// Insert `count` columns at `at`. Returns the formulas that undo has
+    /// to write again; `undefined`, changing nothing, when the sheet is missing
+    /// or cannot hold the columns.
     #[wasm_bindgen(js_name = insertCols)]
-    pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        self.0.insert_cols(sheet, at, count)
+    pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
+        self.0.insert_cols(sheet, at, count).map(LostFormulas)
     }
 
-    /// Remove `count` columns from `at`, as many as the sheet has. Returns
-    /// `false` and changes nothing when the sheet is missing or the edit is
-    /// refused.
+    /// Remove `count` columns from `at`, as many as the sheet has. Returns the
+    /// formulas outside them that undo has to write again; `undefined`, changing
+    /// nothing, when the sheet is missing or the edit is refused.
     #[wasm_bindgen(js_name = removeCols)]
-    pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        self.0.remove_cols(sheet, at, count)
+    pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
+        self.0.remove_cols(sheet, at, count).map(LostFormulas)
+    }
+
+    /// Sets the number of rows of a sheet by adding or taking the last ones.
+    /// Unlike `addRows` and `removeRows` there, this changes no reference.
+    /// Returns `false`, changing nothing, when a row to take holds something or
+    /// the sheet cannot hold the new ones.
+    #[wasm_bindgen(js_name = resizeRows)]
+    pub fn resize_rows(&mut self, sheet: u32, length: usize) -> bool {
+        self.0.resize_rows(sheet, length)
+    }
+
+    /// `resizeRows` for columns.
+    #[wasm_bindgen(js_name = resizeColumns)]
+    pub fn resize_columns(&mut self, sheet: u32, length: usize) -> bool {
+        self.0.resize_columns(sheet, length)
+    }
+}
+
+#[wasm_bindgen]
+impl LostFormulas {
+    /// Three numbers for each cell: its sheet, row and column before the edit.
+    #[wasm_bindgen(js_name = cells)]
+    #[must_use]
+    pub fn cells(&self) -> Vec<u32> {
+        self.0.cells()
+    }
+
+    /// The text of each formula, in the order of the cells.
+    #[wasm_bindgen(js_name = sources)]
+    #[must_use]
+    pub fn sources(&self) -> Vec<String> {
+        self.0.sources()
+    }
+}
+
+#[wasm_bindgen]
+impl MoveLosses {
+    /// Three numbers for each formula cell: its sheet, row and column.
+    #[wasm_bindgen(js_name = cells)]
+    #[must_use]
+    pub fn cells(&self) -> Vec<u32> {
+        self.0.cells()
+    }
+
+    /// Each defined name after its sheet and a line break; the sheet is empty
+    /// for a name of the workbook.
+    #[wasm_bindgen(js_name = names)]
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.0.names()
     }
 }

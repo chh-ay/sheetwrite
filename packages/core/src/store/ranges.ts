@@ -442,20 +442,34 @@ export function rangeContains(range: Range, addr: CellAddress): boolean {
 
 export type SheetAxis = "row" | "column";
 
-/** `range` with its `axis` span remapped; null when the remap removes the whole span. */
+/** The last row and column of Excel's sheet. */
+export const SHEET_LAST = { row: 1_048_575, col: 16_383 } as const;
+
+/**
+ * `range` with its `axis` span remapped; null when the remap removes the whole
+ * span or pushes it off the sheet. As in Excel, a range of two or more rows
+ * that reaches the last row keeps reaching it, and all rows stay all rows. The
+ * engine applies the same rule to formula references (`LineShift::carry`).
+ */
 export function rebaseRangeSpan(
   range: Range,
   axis: SheetAxis,
   remap: (index: number) => number | null,
 ): Range | null {
   const key = axis === "row" ? "row" : "col";
-  const span = remapSpan(range.start[key], range.end[key], remap);
-  if (!span) return null;
+  const last = SHEET_LAST[key];
+  const first = Math.min(range.start[key], range.end[key]);
+  const end = Math.max(range.start[key], range.end[key]);
+  if (first === 0 && end === last) return range;
 
+  const span = remapSpan(first, end, remap);
+  if (!span || span[0] > last) return null;
+
+  const reaches_the_end = first < end && end === last;
   return {
     ...range,
     start: { ...range.start, [key]: span[0] },
-    end: { ...range.end, [key]: span[1] },
+    end: { ...range.end, [key]: reaches_the_end ? last : Math.min(span[1], last) },
   };
 }
 

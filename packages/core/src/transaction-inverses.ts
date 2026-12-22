@@ -45,6 +45,16 @@ export class TransactionInverses {
     return null;
   }
 
+  /** Adds what the inverse read before `operation` could not know: what applying it took. */
+  after(operation: DocumentOp, restores: readonly DocumentOp[]): void {
+    const step = this.steps.at(-1);
+    if (step?.patch !== operation || restores.length === 0) return;
+
+    const { inverse } = step;
+    const parts = [...inverse.parts, ...restores];
+    this.steps[this.steps.length - 1] = { patch: operation, inverse: { ...inverse, parts } };
+  }
+
   /**
    * Undoes `applied` from its last operation to its first; the parts of one keep their order.
    * Null when an inverse is missing: a host's wrapper of the store may not pass the options on.

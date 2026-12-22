@@ -6,8 +6,8 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
-    moved_index, moved_span, parse, parse_bound_with_features, place_span, sheet_name_key,
-    shift_range, Ast, ParseFeatures, ParsedFormula, StructuredRef, WrittenNames,
+    parse, parse_bound_with_features, place_span, sheet_name_key, Ast, ParseFeatures,
+    ParsedFormula, StructuredRef, WrittenNames,
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
@@ -48,6 +48,7 @@ mod external_links;
 mod hidden_rows;
 #[cfg(test)]
 mod inactive_relationship_tests;
+pub(crate) mod lost_formulas;
 #[cfg(test)]
 mod measure_tests;
 pub(crate) mod measures;
@@ -79,6 +80,8 @@ pub(crate) mod stored_tables;
 mod structural;
 mod tables;
 mod transfer;
+#[cfg(test)]
+mod undo_tests;
 mod unloaded_cells;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
@@ -811,25 +814,6 @@ impl CellStore {
         true
     }
 
-    /// Runs `edit`, a row or column insert or delete, on `sheet`. When it
-    /// fails because memory runs out, the cells and formulas stay where they
-    /// were, and every formula of the sheet recalculates, since
-    /// `begin_structural_edit` already detached the spills they showed.
-    /// `edit` reads the sheet's defined names through the scope it gets.
-    fn finish_cell_edit(
-        &mut self,
-        sheet: SheetHandle,
-        edit: impl FnOnce(&mut SheetData, &mut FormulaStore, NameScope<'_>) -> Result<(), String>,
-    ) -> bool {
-        let names = NameScope::new(&self.bindings, sheet);
-        let data = &mut self.sheets[sheet];
-        if edit(data, &mut self.formula_slots, names).is_err() {
-            data.formulas.mark_all_dirty();
-            return false;
-        }
-        true
-    }
-
     pub fn get_cell(&self, sheet: u32, row: usize, column: usize) -> CellOut {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -1512,11 +1496,7 @@ impl CellStore {
     /// The names formula text writes for bound sheet, table and defined name
     /// references.
     pub(crate) fn written_names(&self) -> WrittenNames<'_> {
-        WrittenNames {
-            sheets: &self.sheet_names,
-            tables: Some(&self.bindings.tables),
-            names: Some(&self.bindings.names),
-        }
+        NameScope::new(&self.bindings, SheetHandle::NONE).written(&self.sheet_names)
     }
 }
 

@@ -34,21 +34,12 @@
       "families": ["eval", "store"],
       "formula_rewrite": ["calc", "cell_move", "store", "types"],
       "formula_slots": ["calc", "eval", "sheet", "types"],
-      "graph": ["eval", "formula_slots", "sheet", "store", "transfer", "types"],
+      "graph": ["eval", "formula_slots", "sheet", "transfer", "types"],
       "permute": ["calc", "cells", "formula_rewrite", "graph", "store", "types"],
       "pivot": ["eval", "sorting", "store", "types"],
       "query": ["cells", "eval", "families", "formula_slots", "sheet", "sorting", "store", "types"],
       "row_visibility": ["transfer"],
-      "sheet": [
-        "cells",
-        "formula_slots",
-        "graph",
-        "row_visibility",
-        "spill",
-        "store",
-        "transfer",
-        "types"
-      ],
+      "sheet": ["cells", "formula_slots", "graph", "row_visibility", "spill", "transfer", "types"],
       "sorting": ["formula_slots", "types"],
       "spill": ["calc", "cells", "graph", "transfer", "types"],
       "store": [

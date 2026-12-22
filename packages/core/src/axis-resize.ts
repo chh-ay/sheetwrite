@@ -176,3 +176,33 @@ function resize_after(edit: AxisResize, other: AxisResize, leads: boolean): Resi
 function lines_before(index: number, deletion: AxisResize): number {
   return Math.max(0, Math.min(index, deletion.at - deletion.delta) - deletion.at);
 }
+
+/**
+ * `operations` with each one that is `atEnd` placed at the end its sheet has by
+ * then. A stored step can lie elsewhere, because a peer has added rows since.
+ * `length` gives a sheet's rows or columns before the operations; `undefined`
+ * for a sheet that they add.
+ */
+export function placedAtEnds(
+  operations: DocumentOp[],
+  length: (sheet: SheetId, axis: AxisResize["axis"]) => number | undefined,
+): DocumentOp[] {
+  if (!operations.some((operation) => isResizeOperation(operation) && operation.atEnd)) {
+    return operations;
+  }
+
+  const lengths = new Map<string, number>();
+
+  return operations.map((operation) => {
+    if (!isResizeOperation(operation)) return operation;
+
+    const { sheet, axis, delta } = axisResize(operation);
+    const key = `${axis} ${sheet}`;
+    const before = lengths.get(key) ?? length(sheet, axis);
+    if (before === undefined) return operation;
+
+    lengths.set(key, before + delta);
+
+    return operation.atEnd ? { ...operation, at: Math.min(before, before + delta) } : operation;
+  });
+}

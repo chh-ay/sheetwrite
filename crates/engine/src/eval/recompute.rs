@@ -55,7 +55,9 @@ struct RoundChanges {
 #[derive(Clone, Copy)]
 struct PendingAnchor {
     key: AbsCellKey,
-    has_spill_refs: bool,
+    /// Whether the result can be one value instead of an array: the formula
+    /// reads a spill, or it has one from before an edit left it no array.
+    can_be_one_value: bool,
 }
 
 impl CellStore {
@@ -267,27 +269,32 @@ impl CellStore {
             .keys(&self.formula_slots)
             .filter(|key| !processed_arrays.contains(key))
             .filter_map(|key| {
-                let entry = self
-                    .sheets
-                    .get(key.sheet.index())?
-                    .formulas
-                    .get(key.local(), &self.formula_slots)?;
+                let data = self.sheets.get(key.sheet.index())?;
+                let entry = data.formulas.get(key.local(), &self.formula_slots)?;
 
-                if !entry.produces_array() {
+                let makes_array = entry.produces_array() && {
+                    let ast = entry.ast.as_ref()?;
+                    let mut pass = EvalPass {
+                        affected,
+                        results: memo,
+                    };
+
+                    self.dynamic_array_bound(ast, key.sheet, &mut pass)
+                        .is_some()
+                };
+
+                // An edit of the cells it reads can leave a formula no array;
+                // its old spill has to go.
+                let has_old_spill =
+                    || !data.spill.is_empty() && data.spill.installed(key.local()).is_some();
+                if !makes_array && !has_old_spill() {
                     return None;
                 }
 
-                let ast = entry.ast.as_ref()?;
-                let mut pass = EvalPass {
-                    affected,
-                    results: memo,
-                };
-                self.dynamic_array_bound(ast, key.sheet, &mut pass)
-                    .is_some()
-                    .then(|| PendingAnchor {
-                        key,
-                        has_spill_refs: entry.has_spill_refs(),
-                    })
+                Some(PendingAnchor {
+                    key,
+                    can_be_one_value: entry.has_spill_refs() || !makes_array,
+                })
             })
             .collect();
         sort_by_key96(&mut pending, |anchor| {
@@ -309,7 +316,7 @@ impl CellStore {
     ) {
         let PendingAnchor {
             key,
-            has_spill_refs,
+            can_be_one_value,
         } = anchor;
         let Some(id) = self.formula_id(key) else {
             return;
@@ -347,9 +354,9 @@ impl CellStore {
         #[cfg(test)]
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let calculation = not_loaded::Calculation::start();
-        let enclosing_reads = has_spill_refs.then(start_runtime_reads);
+        let enclosing_reads = can_be_one_value.then(start_runtime_reads);
         let resolved;
-        let ast = if has_spill_refs {
+        let ast = if can_be_one_value {
             resolved = self.resolve_spill_refs(stored_ast, output_sheet, &mut pass, 0);
             &resolved
         } else {
@@ -371,7 +378,7 @@ impl CellStore {
             // A reference that resolved to one cell is a plain value, as in
             // Excel: it owns no spill cell and spends none of the spill-owner
             // budget.
-            Ok(matrix) if has_spill_refs && matrix.values.len() == 1 => {
+            Ok(matrix) if can_be_one_value && matrix.values.len() == 1 => {
                 let data = &mut self.sheets[output_sheet];
                 if data.spill.attempt(local).is_some() {
                     data.spill.forget(local, &mut data.cells);
@@ -406,7 +413,7 @@ impl CellStore {
     ) -> Result<EvalMatrix, FormulaError> {
         let PendingAnchor {
             key,
-            has_spill_refs,
+            can_be_one_value,
         } = anchor;
         let output_sheet = key.sheet;
         let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
@@ -426,7 +433,7 @@ impl CellStore {
                 // value is the result.
                 let evaluated = match self.eval_dynamic_array(ast, output_sheet, pass, 0) {
                     Some(result) => result,
-                    None if has_spill_refs => match self.eval_ast(ast, output_sheet, pass, 0) {
+                    None if can_be_one_value => match self.eval_ast(ast, output_sheet, pass, 0) {
                         Value::Error(error) => Err(error),
                         value @ (Value::Number(_)
                         | Value::Text(_)
@@ -455,7 +462,7 @@ impl CellStore {
                 // A runtime reference that resolved to one cell can leave a
                 // scalar expression; its value is the result.
                 value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank)
-                    if has_spill_refs =>
+                    if can_be_one_value =>
                 {
                     Ok(EvalMatrix::new(1, 1, vec![value]))
                 }
