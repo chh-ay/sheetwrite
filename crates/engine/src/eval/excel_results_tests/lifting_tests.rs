@@ -499,6 +499,7 @@ fn a_list_of_counts_or_positions_runs_the_call_for_each_element() {
         ("INDEX((A1:A4,B1:B4),{1;2},1,{1,2})", "{4,7;6,9}"),
         ("INDEX(,0,1)", "#VALUE!"),
         ("INDEX(A1:B4,{1;3})", "{#REF!;#REF!}"),
+        ("INDEX(A1:B6,-0.000253557683701762)", "#VALUE!"),
         ("INDEX(A1:B6,{1},1)", "{4}"),
         ("MAP(INDEX(A1:B4,{1;2},0),LAMBDA(v,SUM(v)))", "{4;6}"),
         ("SORT(TRIMRANGE(A1:B9,{0;1}))", "{#VALUE!;#VALUE!}"),

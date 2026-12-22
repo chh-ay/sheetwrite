@@ -21,6 +21,7 @@ use super::array::static_integer;
 use super::lookup::{integer_arg, positive_index};
 use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView};
+use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
 
 const ROW_ARG: usize = 1;
@@ -81,7 +82,9 @@ impl IndexTarget<'_> {
 /// A non-negative position argument; zero means the whole axis.
 #[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
-    usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
+    // Rounded down, so -0.5 is no zero, which would be a whole axis.
+    let whole = Value::Number(number_from_value(value)?.floor());
+    usize::try_from(integer_arg(&whole)?).map_err(|_| FormulaError::Value)
 }
 
 impl CellStore {
