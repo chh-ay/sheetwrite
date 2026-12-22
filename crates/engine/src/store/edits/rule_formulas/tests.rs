@@ -43,36 +43,51 @@ fn references_are_replaced_and_the_rest_keeps_its_text() {
         ("='Q1 Sales'!A1+Data!$B$2", "='Q1 Sales'!A2+Data!$B$3"),
         ("=\"A1\"&A1", "=\"A1\"&A2"),
         ("=[Book.xlsx]Data!A1+Gone!A1", "=[Book.xlsx]Data!A1+Gone!A1"),
-        ("=A1+(", "=A1+("),
+        ("=A1+(", "=A2+("),
     ] {
-        assert_eq!(store.with_references(text, &mut a_row_down), expected);
-        assert_eq!(store.with_references(text, &mut Some), text);
+        assert_eq!(
+            store
+                .object_formulas()
+                .with_references(text, &mut a_row_down),
+            expected
+        );
+        assert_eq!(
+            store.object_formulas().with_references(text, &mut Some),
+            text
+        );
     }
 
-    let gone = store.with_references("=A1+Data!B2:C3", &mut |_| None);
+    let gone = store
+        .object_formulas()
+        .with_references("=A1+Data!B2:C3", &mut |_| None);
     assert_eq!(gone, "=#REF!+#REF!");
-    let elsewhere = store.with_references("=$A1", &mut |reference| {
-        Some(FormulaReference {
-            sheet_id: SheetId::new("s2"),
-            ..reference
-        })
-    });
+    let elsewhere = store
+        .object_formulas()
+        .with_references("=$A1", &mut |reference| {
+            Some(FormulaReference {
+                sheet_id: SheetId::new("s2"),
+                ..reference
+            })
+        });
     assert_eq!(elsewhere, "='Q1 Sales'!$A1");
 }
 
 #[test]
 fn references_come_in_the_order_of_the_text() {
     let mut seen = Vec::new();
-    store().with_references("=IF($B2>Data!C$3,A1:D4,'Q1 Sales'!E5)", &mut |reference| {
-        seen.push((
-            reference.sheet_id.as_ref().map(|id| id.as_str().to_owned()),
-            reference.rows.first.line,
-            reference.rows.first.is_relative,
-            reference.columns.last.line,
-            reference.columns.last.is_relative,
-        ));
-        Some(reference)
-    });
+    store().object_formulas().with_references(
+        "=IF($B2>Data!C$3,A1:D4,'Q1 Sales'!E5,C:C)",
+        &mut |reference| {
+            seen.push((
+                reference.sheet_id.as_ref().map(|id| id.as_str().to_owned()),
+                reference.rows.first.line,
+                reference.rows.first.is_relative,
+                reference.columns.last.line,
+                reference.columns.last.is_relative,
+            ));
+            Some(reference)
+        },
+    );
 
     let id = |text: &str| Some(text.to_owned());
     assert_eq!(
@@ -82,6 +97,8 @@ fn references_come_in_the_order_of_the_text() {
             (id("s1"), 2, false, 2, true),
             (None, 0, true, 3, true),
             (id("s2"), 4, true, 4, true),
+            // All rows are the same ones from every cell.
+            (None, 0, false, 2, true),
         ]
     );
 }

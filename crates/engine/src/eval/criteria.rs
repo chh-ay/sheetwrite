@@ -15,9 +15,10 @@ use super::info::{error_from_text, error_number};
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::range_criteria::{CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
-use super::value::{compare_text_case_insensitive, read_number, NumberBand};
+use super::value::{read_number, NumberBand};
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
+use sheetwrite_base::compare_texts;
 
 #[derive(Debug)]
 pub(super) enum CriterionOperand {
@@ -202,10 +203,10 @@ impl Criterion {
             }
             CriterionOperand::Pattern(pattern) => pattern.matches(text) == (self.op == CmpOp::Eq),
             CriterionOperand::Text(operand) => {
-                ordering_matches(compare_text_case_insensitive(text, operand), self.op)
+                ordering_matches(compare_texts(text, operand), self.op)
             }
             CriterionOperand::Shown { written, .. } => {
-                let ordering = compare_text_case_insensitive(text.trim(), written);
+                let ordering = compare_texts(text.trim(), written);
                 ordering_matches(ordering, self.op)
             }
             CriterionOperand::Number(_)

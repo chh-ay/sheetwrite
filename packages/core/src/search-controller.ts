@@ -265,6 +265,8 @@ const NO_MATCHES = new MatchList([]);
 interface Planned {
   readonly change: ReplaceChange;
   readonly style?: ResolvedCell["style"];
+  /** The locale the new text is written in; US English when left out. */
+  readonly locale?: string;
 }
 
 /** The changes Replace all makes, and the operations that write them when it writes. */
@@ -791,7 +793,7 @@ export class SearchController {
       cells.push({
         rowOffset: addr.row,
         colOffset: addr.col,
-        value: this.value_of(planned.change),
+        value: this.value_of(planned),
         style: planned.style,
       });
       end_row = Math.max(end_row, addr.row);
@@ -831,21 +833,22 @@ export class SearchController {
   }
 
   /** The operation that writes one planned change. */
-  private patch_of({ change, style }: Planned): DocumentOp {
+  private patch_of(planned: Planned): DocumentOp {
+    const { change, style } = planned;
     const { addr, kind, after } = change;
     return kind === "note"
       ? { op: "setNote", addr, text: after }
-      : { op: "set", addr, value: this.value_of(change), style };
+      : { op: "set", addr, value: this.value_of(planned), style };
   }
 
   /**
    * The value a changed cell holds: the new formula, or the new text read as
    * if typed into its column, so numbers stay numbers.
    */
-  private value_of({ addr, kind, after }: ReplaceChange): CellValue {
+  private value_of({ change: { addr, kind, after }, locale }: Planned): CellValue {
     if (kind === "formula" && after.startsWith("=")) return { kind: "formula", src: after };
     const type = this.deps.sheet(addr.sheet).columns[addr.col]?.type ?? "text";
-    return parseCellEntry(after, type).value;
+    return parseCellEntry(after, type, undefined, locale).value;
   }
 
   /** The change that rewrites a note's text, or null when nothing in it matches. */
@@ -920,10 +923,18 @@ export class SearchController {
     cell: Pick<ResolvedCell, "resolved" | "style">,
   ): Planned | null {
     // A formatted number is replaced in the text Find compared.
-    const text = this.formatted_text(addr, cell) ?? cellScalarToText(cell.resolved);
+    const formatted = this.formatted_text(addr, cell);
+    const text = formatted ?? cellScalarToText(cell.resolved);
     const next = replaceInText(text, this.search_query, replacement, this.search_opts);
     if (next === null) return null;
-    return { change: { addr, kind: "value", before: text, after: next }, style: cell.style };
+    // Find compares a number without a format as stored, with a decimal point.
+    const is_stored = formatted === null && typeof cell.resolved === "number";
+    const column = this.deps.sheet(addr.sheet).columns[addr.col];
+    return {
+      change: { addr, kind: "value", before: text, after: next },
+      style: cell.style,
+      locale: is_stored ? undefined : column?.numberLocale,
+    };
   }
 
   /** {@link formattedNumberText} of one cell, in its own format or its column's. */

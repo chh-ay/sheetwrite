@@ -7,7 +7,9 @@ import {
   formulaBarText,
   parseCellEntry,
   parseCellLiteralInput,
+  PastedEntries,
 } from "../src/cell-input.js";
+import { CellTexts } from "../src/cell-texts.js";
 import { initSheetwrite } from "../src/grid.js";
 import type { CellFormat } from "../src/types.js";
 
@@ -223,5 +225,92 @@ describe("typing into a general column", () => {
 
   it("shows a time in the formula bar on the clock of the locale", () => {
     expect(formulaBarText(21.5 / 24, "h:mm", "en-GB")).toBe("21:30:00");
+  });
+});
+
+// What the editor opens with must be what the column reads, or opening a cell
+// and pressing Enter changes it.
+describe("a column's locale", () => {
+  // Excel shows and reads 15 digits.
+  const digits = (value: unknown) => (typeof value === "number" ? value.toPrecision(15) : value);
+  const locales = [
+    undefined,
+    "en-GB",
+    "de-DE",
+    "fr-FR",
+    "de-CH",
+    "sv-SE",
+    "ja-JP",
+    "pt-BR",
+    "en-IN",
+    "da-DK",
+    "hu-HU",
+    "ko-KR",
+    "ar-EG",
+    "fa-IR",
+    "zh-CN",
+    "ru-RU",
+  ];
+  const formats = [
+    undefined,
+    "0.00",
+    "#,##0.00",
+    "0%",
+    "0.00%",
+    "m/d/yyyy",
+    "m/d/yyyy h:mm",
+    "h:mm",
+  ];
+  const values = [
+    0, 5, -3, 0.25, 1.5, 12.34, 1234.5, 1_234_567.891, 45_000, 46_037.5, 46_037.395833333336, -0.07,
+    1e21, 1e-7, 60, 2_958_465.99,
+  ];
+
+  it.each(["general", "number", "currency", "date"] as const)(
+    "reads back what the editor shows in a %s column",
+    (type) => {
+      const changed: unknown[] = [];
+      for (const locale of locales) {
+        for (const format of formats) {
+          for (const value of values) {
+            const text = cellEditText(value, type, format, locale);
+            const reread = parseCellEntry(text, type, format, locale).value;
+            if (reread.kind !== "literal" || digits(reread.value) !== digits(value)) {
+              changed.push([locale, format, value, text, reread]);
+            }
+          }
+        }
+      }
+      expect(changed).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["en-GB", "£5", 5],
+    ["en-GB", "-£1,234.50", -1234.5],
+    ["ja-JP", "￥500", 500],
+    ["zh-CN", "¥500", 500],
+    ["de-CH", "CHF 5", 5],
+    ["sv-SE", "5,50 kr", 5.5],
+    ["pt-BR", "R$ 5,00", 5],
+    ["de-DE", "1.234,50 €", 1234.5],
+  ])("reads the currency of %s", (locale, text, value) => {
+    for (const type of ["currency", "general"] as const) {
+      expect(parseCellEntry(text, type, undefined, locale).value).toEqual({
+        kind: "literal",
+        value,
+      });
+    }
+  });
+
+  it("pastes each column in its own locale", () => {
+    const pasted = new PastedEntries(CellTexts.from(["5/12/2026", "1,5"]));
+    const value = (index: number, type: CellFormat, locale?: string) =>
+      pasted.at(index, { type, numberLocale: locale }).value;
+    const number = (value: number | string) => ({ kind: "literal", value }) as const;
+    expect(value(0, "date")).toEqual(number(46_154));
+    expect(value(0, "date", "en-GB")).toEqual(number(46_361));
+    expect(value(1, "number")).toEqual(number("1,5"));
+    expect(value(1, "number", "de-DE")).toEqual(number(1.5));
   });
 });

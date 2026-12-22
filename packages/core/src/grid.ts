@@ -113,6 +113,7 @@ import { onPaintModuleLoaded } from "./lazy-paint.js";
 import {
   customEditorModule,
   freezeBarsModule,
+  moveGripsModule,
   notePopoverModule,
   objectLayerModule,
   preloadGridUi,
@@ -122,6 +123,8 @@ import {
   tabsShowAtOnce,
 } from "./lazy-ui.js";
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
+import type { MoveGrips } from "./move-grips.js";
+import { type MoveLinesHost, moveSelected } from "./move-lines.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { attachNoticeCenter } from "./notices.js";
@@ -926,6 +929,7 @@ export class GridImpl implements Grid {
   private readonly circular: CircularReferences;
   /** `GridOptions.rowSelection`, which widens the gutter, and its column once made. */
   private readonly row_selection_option: GridOptions["rowSelection"];
+  private has_protection_resolver: boolean;
   private row_selection: RowSelection | null = null;
 
   /** Which renderer actually constructed; set by `create_renderer`. */
@@ -967,6 +971,8 @@ export class GridImpl implements Grid {
   private split_bars: SplitBars | null = null;
   /** The freeze bars' grips, from the lazy grid UI. */
   private freeze_bars: FreezeBars | null = null;
+  private move_grips: MoveGrips | null = null;
+  private move_lines_host: MoveLinesHost | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
   private readonly refused_edit = new RefusedEdit({
@@ -1134,6 +1140,7 @@ export class GridImpl implements Grid {
     this.content_theme = withWorkbookFont(this.base_theme, this.store.getWorkbook().defaultFont);
     this.zoom = this.view_states.savedZoom(this.active_sheet);
     this.row_selection_option = opts.rowSelection;
+    this.has_protection_resolver = opts.protectionResolver !== undefined;
     this.theme = this.with_adaptive_gutter(
       workbook.sheets.find((sheet) => sheet.id === this.active_sheet)?.rowCount ?? 0,
     );
@@ -2156,6 +2163,7 @@ export class GridImpl implements Grid {
     }
 
     this.row_selection?.applyOps(event.transaction.patches);
+    this.move_grips?.follow(event.transaction.patches);
     // Chart edits, undo and sheet changes all arrive here.
     this.sync_objects();
     this.schedule_render();
@@ -2670,6 +2678,19 @@ export class GridImpl implements Grid {
         setFrozen: (rows, cols) => this.setFrozen(rows, cols),
       });
       this.lifetime.add(() => this.freeze_bars?.destroy());
+      this.schedule_render();
+    }
+    const moves = moveGripsModule.loaded;
+    if (moves && !this.move_grips) {
+      this.move_grips = new moves.MoveGrips({
+        viewport: this.viewport_el,
+        scroller: this.scroller,
+        geometry: this.geometry,
+        theme: () => this.theme,
+        lines: this.move_lines(),
+        canDrag: () => this.can_drag_lines(),
+      });
+      this.lifetime.add(() => this.move_grips?.destroy());
       this.schedule_render();
     }
     const tabs = sheetTabsModule.loaded;
@@ -3258,6 +3279,22 @@ export class GridImpl implements Grid {
     this.object_layer?.place(content_top, scroll_left);
     this.sync_split_bars();
     this.freeze_bars?.sync();
+    this.move_grips?.place(content_top, scroll_left);
+  }
+
+  /**
+   * Whether the selected rows or columns can be dragged. A protected range
+   * refuses a move anywhere on its sheet unless the host's resolver allows it.
+   */
+  private can_drag_lines(): boolean {
+    const sheet = this.sheet();
+    return (
+      !this.read_only &&
+      !this.interactions.isEditing &&
+      !this.geometry.split() &&
+      !isDashboard(sheet) &&
+      (this.has_protection_resolver || !sheet.protectedRanges?.length)
+    );
   }
 
   /** A view cell, resolved to its merge anchor, with the data address its note lives at. */
@@ -4719,6 +4756,30 @@ export class GridImpl implements Grid {
     );
   }
 
+  /** What moving rows and columns uses; built on first use. */
+  private move_lines(): MoveLinesHost {
+    this.move_lines_host ??= {
+      geometry: this.geometry,
+      selection: () => this.selection,
+      sheet: () => this.sheet(),
+      commit: (patches) => this.document.commit(patches, "structure"),
+      notify: (message) => this.action_feedback.show(message, "warning"),
+      moved: (axis, position) => {
+        // Only the moved axis scrolls: whole rows and columns keep the view's other side.
+        const view = this.measured_view();
+        const corner = this.geometry.viewportAnchor(view.contentTop, view.scrollLeft);
+        this.emit_selection();
+        this.scrollToCell({
+          sheet: this.active_sheet,
+          row: axis === "rows" ? position : corner.row,
+          col:
+            axis === "columns" ? (this.geometry.columnIndices[position] ?? corner.col) : corner.col,
+        });
+      },
+    };
+    return this.move_lines_host;
+  }
+
   /** What the commands of `cell-commands.ts` use; built on first use. */
   private cell_commands(): CellCommandsHost {
     this.cell_commands_host ??= {
@@ -5788,6 +5849,7 @@ export class GridImpl implements Grid {
 
   setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void {
     this.store.setProtectionResolver?.(resolver, mode);
+    this.has_protection_resolver = resolver !== undefined;
   }
 
   setNote(addr: CellAddress, text: string | null): ApplyTransactionResult {
@@ -6045,6 +6107,10 @@ export class GridImpl implements Grid {
         const cols = this.selected_columns();
         if (cols) this.removeColumns(cols.first, cols.count);
       },
+      moveRowUp: () => moveSelected(this.move_lines(), "rows", -1),
+      moveRowDown: () => moveSelected(this.move_lines(), "rows", 1),
+      moveColumnLeft: () => moveSelected(this.move_lines(), "columns", this.geometry.layoutDx(-1)),
+      moveColumnRight: () => moveSelected(this.move_lines(), "columns", this.geometry.layoutDx(1)),
       insertCells: (options) => insertOrDelete(this.cell_commands(), true, options),
       deleteCells: (options) => insertOrDelete(this.cell_commands(), false, options),
       formatCells: (format) => formatCells(this.cell_commands(), format),

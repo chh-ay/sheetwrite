@@ -79,7 +79,7 @@ A criteria function checks each row against every criteria pair, and uses only t
 
 Rows 1 and 4 meet both criteria, so the result is C1 + C4: 100 + 400 = 500. Row 2 is West and row 3 has 8, so both are skipped. The two criteria ranges and the sum range have the same shape, four rows by one column.
 
-Criteria strings may begin with `=`, `<>`, `<`, `<=`, `>`, or `>=`. Plain numeric and boolean operands (`5`, `1e3`, `TRUE`) are parsed before text comparison; other text, such as `1,000`, compares as text. Plain text comparisons are case-insensitive. `*` matches zero or more characters, `?` matches one UTF-16 unit, so an emoji takes `??`, and `~` escapes the next `*`, `?` or `~`. Wildcards apply to equality/inequality text criteria. Criteria, `XLOOKUP` and `XMATCH` match mode 2, exact `MATCH`, `VLOOKUP` and `HLOOKUP`, and `SEARCH` use the same wildcard rule: case folds one character at a time, so `?` matches `İ` and `CAFÉ` matches `café`, and an empty cell, a number or a logical value matches no pattern, not even `*`. As in Excel, `~` reads differently in lookups and `SEARCH`: there it makes any next character literal (`x~y` finds `xy`) and a final `~` is dropped, while criteria keep a `~` before anything other than `*`, `?` or `~`. `MATCH`, `VLOOKUP` and `HLOOKUP` treat a value with `*`, `?` or `~` as a pattern only in exact match; their approximate match compares it as plain text. Criteria are parsed once per formula evaluation, not once per cell.
+Criteria strings may begin with `=`, `<>`, `<`, `<=`, `>`, or `>=`. Plain numeric and boolean operands (`5`, `1e3`, `TRUE`) are parsed before text comparison; other text, such as `1,000`, compares as text. Plain text comparisons are case-insensitive and follow [Excel's order of texts](#order-of-texts). `*` matches zero or more characters, `?` matches one UTF-16 unit, so an emoji takes `??`, and `~` escapes the next `*`, `?` or `~`. Wildcards apply to equality/inequality text criteria. Criteria, `XLOOKUP` and `XMATCH` match mode 2, exact `MATCH`, `VLOOKUP` and `HLOOKUP`, and `SEARCH` use the same wildcard rule: case folds one character at a time, so `?` matches `İ` and `CAFÉ` matches `café`, and an empty cell, a number or a logical value matches no pattern, not even `*`. As in Excel, `~` reads differently in lookups and `SEARCH`: there it makes any next character literal (`x~y` finds `xy`) and a final `~` is dropped, while criteria keep a `~` before anything other than `*`, `?` or `~`. `MATCH`, `VLOOKUP` and `HLOOKUP` treat a value with `*`, `?` or `~` as a pattern only in exact match; their approximate match compares it as plain text. Criteria are parsed once per formula evaluation, not once per cell.
 
 Shapes are exact row-by-column dimensions; equal cell counts with different dimensions do not match:
 
@@ -111,3 +111,14 @@ A mismatch or malformed pair list returns `#VALUE!`. Matching result-range error
 
 Lookup errors in the scanned range propagate. This differs from Excel: the approximate modes check that the data is sorted and return `#N/A` for unsorted data, where Excel returns a result that may be the wrong row.
 
+## Order of texts
+
+Sorts, `<`, `>`, `SORT`, `MATCH` and the other lookups put texts in the order Excel does:
+
+- Letters decide first: `cote`, `côte`, `coter`. Accents decide only between texts with the same letters. Case never decides.
+- Hyphens and apostrophes decide last: `coop`, `co-op`, `cop`.
+- Some characters read as several letters: `ß` as `ss`, `æ` as `ae`, `ﬁ` as `fi`.
+
+`=`, `XLOOKUP`, `XMATCH`, `COUNTIF`, `SUMIFS`, `UNIQUE` and `GROUPBY` call `straße` and `strasse` equal, and so are the two ways to write `é`. `MATCH` and `VLOOKUP` with an exact match, wildcards and pivot groups ignore only case, as in Excel.
+
+Characters of rare scripts, phonetic letters and duplicate ideographs sort by their character code.

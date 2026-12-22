@@ -6,6 +6,7 @@ use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CEL
 
 use super::criteria::Criterion;
 use super::functions::{require_arity, FuncAccumulator, FuncValue};
+use super::paired_sums::{check_lone_value, PairedSums};
 use super::statistic_args::StatisticArgs;
 use super::value::{aggregate_number, number_from_value};
 
@@ -523,128 +524,28 @@ pub(super) enum PairedKind {
     PopulationCovariance,
 }
 
-#[derive(Default)]
-pub(super) struct PairedMoments {
-    count: usize,
-    mean_x: f64,
-    mean_y: f64,
-    m2_x: f64,
-    m2_y: f64,
-    co_moment: f64,
-}
-
-impl PairedMoments {
-    /// Adds the pair `x_value`, `y_value`; `#NUM!` once a moment stops being finite.
-    pub(super) fn push(&mut self, x_value: f64, y_value: f64) -> Result<(), FormulaError> {
-        self.count += 1;
-        let divisor = self.count as f64;
-        let delta_x = x_value - self.mean_x;
-        let delta_y = y_value - self.mean_y;
-        self.mean_x += delta_x / divisor;
-        self.mean_y += delta_y / divisor;
-        self.m2_x += delta_x * (x_value - self.mean_x);
-        self.m2_y += delta_y * (y_value - self.mean_y);
-        self.co_moment += delta_x * (y_value - self.mean_y);
-        if self.mean_x.is_finite()
-            && self.mean_y.is_finite()
-            && self.m2_x.is_finite()
-            && self.m2_y.is_finite()
-            && self.co_moment.is_finite()
-        {
-            Ok(())
-        } else {
-            Err(FormulaError::Num)
+impl PairedKind {
+    pub(super) fn result(self, sums: &PairedSums) -> Result<f64, FormulaError> {
+        match self {
+            Self::Correlation => sums.correlation(),
+            Self::SampleCovariance if sums.count < 2.0 => Err(FormulaError::DivZero),
+            Self::SampleCovariance => Ok(sums.sxy / (sums.count - 1.0)),
+            Self::PopulationCovariance => Ok(sums.sxy / sums.count),
         }
     }
 }
 
 fn paired_result(values: &StatisticArgs, kind: PairedKind) -> Result<f64, FormulaError> {
     require_args(values, 2, 2)?;
-    let left = values.paired(0);
-    let right = values.paired(1);
-    if left.len() != right.len() {
-        return Err(FormulaError::Na);
+    for index in 0..2 {
+        values.lone_value(index).map_or(Ok(()), check_lone_value)?;
     }
-    paired_statistic(left.iter().copied().zip(right.iter().copied()), kind)
-}
 
-/// One cell of a paired statistic's argument, as the statistic reads it.
-#[expect(
-    variant_size_differences,
-    reason = "a 16-byte `Copy` value per paired cell; boxing the number would allocate per cell"
-)]
-#[derive(Clone, Copy)]
-pub(super) enum PairedCell {
-    Number(f64),
-    Error(FormulaError),
-    /// Text, a logical value or a blank: the pair is left out.
-    Skipped,
-}
-
-impl PairedCell {
-    pub(super) const fn of(value: &Value) -> Self {
-        match value {
-            Value::Number(number) => Self::Number(*number),
-            Value::Error(error) => Self::Error(*error),
-            Value::Text(_) | Value::Bool(_) | Value::Blank => Self::Skipped,
-        }
-    }
-}
-
-/// `CORREL`, `COVARIANCE.S` or `COVARIANCE.P` of the pairs, in order: the
-/// first error in either cell decides the result, a pair of numbers with a
-/// non-finite one is `#NUM!`, and any other pair is left out.
-pub(super) fn paired_statistic(
-    pairs: impl IntoIterator<Item = (PairedCell, PairedCell)>,
-    kind: PairedKind,
-) -> Result<f64, FormulaError> {
-    let mut moments = PairedMoments::default();
-    for pair in pairs {
-        match pair {
-            (PairedCell::Error(error), _) | (_, PairedCell::Error(error)) => return Err(error),
-            (PairedCell::Number(x_value), PairedCell::Number(y_value))
-                if x_value.is_finite() && y_value.is_finite() =>
-            {
-                moments.push(x_value, y_value)?;
-            }
-            (PairedCell::Number(_), PairedCell::Number(_)) => return Err(FormulaError::Num),
-            _ => {}
-        }
-    }
-    moments.finish(kind)
-}
-
-impl PairedMoments {
-    /// The statistic `kind` of the pairs added so far.
-    pub(super) fn finish(&self, kind: PairedKind) -> Result<f64, FormulaError> {
-        match kind {
-            PairedKind::Correlation => {
-                if self.count < 2 || self.m2_x <= 0.0 || self.m2_y <= 0.0 {
-                    return Err(FormulaError::DivZero);
-                }
-                let result = self.co_moment / self.m2_x.sqrt() / self.m2_y.sqrt();
-                if result.is_finite() {
-                    Ok(result.clamp(-1.0, 1.0))
-                } else {
-                    Err(FormulaError::Num)
-                }
-            }
-            PairedKind::SampleCovariance => {
-                if self.count < 2 {
-                    Err(FormulaError::DivZero)
-                } else {
-                    Ok(self.co_moment / (self.count - 1) as f64)
-                }
-            }
-            PairedKind::PopulationCovariance => {
-                if self.count == 0 {
-                    Err(FormulaError::DivZero)
-                } else {
-                    Ok(self.co_moment / self.count as f64)
-                }
-            }
-        }
-    }
+    let sums = PairedSums::of(
+        values.paired(0).iter().copied(),
+        values.paired(1).iter().copied(),
+    )?;
+    kind.result(&sums)
 }
 
 /// COUNTBLANK: the empty cells and empty text of its range. An error cell is

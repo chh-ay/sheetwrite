@@ -1,7 +1,7 @@
 // What cells copied from elsewhere write: their texts are read as typed input,
 // all of a block in one engine call.
 
-import { PastedEntries } from "./cell-input.js";
+import { type EntryColumn, PastedEntries } from "./cell-input.js";
 import { CellTexts } from "./cell-texts.js";
 import type { CellStyle, CellValue } from "./types/cell.js";
 import type { Sheet } from "./types/document.js";
@@ -29,8 +29,6 @@ function format_style(number_format: string): CellStyle {
   return style;
 }
 
-type ColumnFormat = Sheet["columns"][number]["type"];
-
 /** The writes of cells from elsewhere, whose texts are read as typed input all at once. */
 export class ExternalWrites {
   private readonly entries: PastedEntries;
@@ -40,12 +38,12 @@ export class ExternalWrites {
   }
 
   /**
-   * The write of the text at `index` in a column of `type`: a formula is
+   * The write of the text at `index` in `column`: a formula is
    * stored as its text and never runs, and in a `general` column a number gets
    * the format Excel's General gives it (`12%` in `0%`).
    */
-  at(index: number, type: ColumnFormat): CellWrite {
-    const entry = this.entries.at(index, type);
+  at(index: number, column: EntryColumn): CellWrite {
+    const entry = this.entries.at(index, column);
     const { value, numberFormat: number_format } = entry;
     if (value.kind === "formula") {
       return { value: { kind: "literal", value: this.texts.at(index) } };
@@ -72,17 +70,17 @@ export class ExternalCells {
   }
 
   /**
-   * The write of one cell in a column of `type`. Its formula or text is
+   * The write of one cell in `column`. Its formula or text is
    * re-read as typed input, so an external formula lands as inert text; other
    * values keep their kind. Undefined past the end of a short row.
    */
-  at(row: number, col: number, type: ColumnFormat): CellWrite | undefined {
+  at(row: number, col: number, column: EntryColumn): CellWrite | undefined {
     const cell = this.rows[row]?.[col];
     // Excel pastes a cell in its Text format as the text it holds.
     if (cell === undefined || cell.text) return cell;
     if (external_source(cell) === null) return { value: cell.value, style: cell.style };
 
-    const read = this.writes.at((this.row_starts[row] ?? 0) + col, type);
+    const read = this.writes.at((this.row_starts[row] ?? 0) + col, column);
     const style =
       read.style && cell.style?.numberFormat === undefined
         ? { ...cell.style, ...read.style }
@@ -97,10 +95,12 @@ function external_source({ value }: CellWrite): string | null {
   return value.kind === "literal" && typeof value.value === "string" ? value.value : null;
 }
 
+const ADDED_COLUMN: EntryColumn = { type: "general" };
+
 /**
- * The type a pasted cell is read for: its column's, or `general` past the
- * sheet's columns, which the paste adds as `general` columns.
+ * The column a pasted cell is read for; past the sheet's columns the paste
+ * adds `general` ones.
  */
-export function pastedColumnType(sheet: Sheet, col: number): ColumnFormat {
-  return sheet.columns[col]?.type ?? "general";
+export function pastedColumn(sheet: Sheet, col: number): EntryColumn {
+  return sheet.columns[col] ?? ADDED_COLUMN;
 }

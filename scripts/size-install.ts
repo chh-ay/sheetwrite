@@ -37,6 +37,8 @@ export const OPTIONAL_PACKAGE_CLOSURES = [
  * listed by name so that any other JSON in a package still fails closed.
  */
 const STATIC_ASSET_PATHS = new Set(["dist/icons.json"]);
+/** The notice for the order of texts, whose table comes from Unicode's data. */
+const LICENSE_NOTICE_PATHS = new Set(["unicode-license.txt"]);
 
 export function classifyPackedPath(path: string): PackedCategory {
   const lower = path.toLowerCase();
@@ -48,6 +50,7 @@ export function classifyPackedPath(path: string): PackedCategory {
   if (/\.(?:c|m)?js$/.test(lower)) return "runtime-js";
   if (/\.(?:svelte|ts|tsx|jsx)$/.test(lower)) return "runtime-source";
   if (
+    LICENSE_NOTICE_PATHS.has(lower) ||
     /(?:^|\/)(?:package\.json|license(?:\.[^/]*)?|readme(?:\.[^/]*)?|notice(?:\.[^/]*)?)$/i.test(
       path,
     )

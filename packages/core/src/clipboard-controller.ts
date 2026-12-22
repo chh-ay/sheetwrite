@@ -33,7 +33,7 @@ import {
   type PasteArea,
 } from "./paste-rules.js";
 import type { PasteSourceCells, TargetCell } from "./paste-special.js";
-import { type CellWrite, ExternalCells, ExternalWrites, pastedColumnType } from "./pasted-cells.js";
+import { type CellWrite, ExternalCells, ExternalWrites, pastedColumn } from "./pasted-cells.js";
 import { PICTURE_TOKEN_TYPE } from "./picture.js";
 import { type Scope, ScopeSlot } from "./scope.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
@@ -1532,9 +1532,7 @@ export class ClipboardController {
         // A short line clears the rest of its row.
         cellAt: (row, col, target_col) =>
           col < pasted.widthAt(row)
-            ? clipboard_cell(
-                writes.at(pasted.indexOf(row, col), pastedColumnType(sheet, target_col)),
-              )
+            ? clipboard_cell(writes.at(pasted.indexOf(row, col), pastedColumn(sheet, target_col)))
             : EMPTY_CELL,
       };
     }
@@ -1545,7 +1543,7 @@ export class ClipboardController {
       height: rows.length,
       width: widest_row(rows),
       cellAt: (row, col, target_col) => {
-        const write = cells.at(row, col, pastedColumnType(sheet, target_col));
+        const write = cells.at(row, col, pastedColumn(sheet, target_col));
         return write && clipboard_cell(write);
       },
     };
@@ -1658,7 +1656,7 @@ export class ClipboardController {
       focus,
       rows.length,
       (row) => rows[row]!.length,
-      (row, col, target_col) => cells.at(row, col, pastedColumnType(sheet, target_col)) ?? null,
+      (row, col, target_col) => cells.at(row, col, pastedColumn(sheet, target_col)) ?? null,
     );
   }
 
@@ -1673,7 +1671,7 @@ export class ClipboardController {
       pasted.rowCount,
       (row) => pasted.widthAt(row),
       (row, col, target_col) =>
-        writes.at(pasted.indexOf(row, col), pastedColumnType(sheet, target_col)),
+        writes.at(pasted.indexOf(row, col), pastedColumn(sheet, target_col)),
     );
   }
 

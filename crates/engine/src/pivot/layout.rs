@@ -13,8 +13,8 @@
 use rustc_hash::FxHashMap;
 
 use super::{
-    compare_group_values, key_part, sort_indices_by, Axis, AxisOrder, Changes, PivotCache,
-    PivotDefinition, PivotSource, ValueOrder, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
+    same_group_value, sort_indices_by, Axis, AxisOrder, Changes, PivotCache, PivotDefinition,
+    PivotSource, ValueOrder, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
 };
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
@@ -144,7 +144,7 @@ impl ItemOrder {
 
 /// Whether `item`, a definition's value, names the group labelled `label`.
 pub(super) fn same_item(item: &Value, label: &Value) -> bool {
-    key_part(item).is_ok() && compare_group_values(item, label).is_eq()
+    same_group_value(item, label)
 }
 
 /// What a pivot's output shows besides its fields and values.

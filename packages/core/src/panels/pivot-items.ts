@@ -5,10 +5,11 @@ import { scanColumnValues } from "../data-window-reads.js";
 import { sourceFieldSpan } from "../pivot-source-cells.js";
 import { pivotOwner } from "../pivot.js";
 import { storeEngine } from "../store/engine-registry.js";
+import { sortScalars } from "../text-order.js";
 import type { CellScalar } from "../types/cell.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
-import { compareScalars, MAX_FILTER_VALUES } from "./pivot-model.js";
+import { MAX_FILTER_VALUES } from "./pivot-model.js";
 
 /**
  * At most `limit` distinct values of model field `field` of `pivot`, read by
@@ -41,7 +42,7 @@ export function pivotFieldItems(grid: Grid, pivot: PivotDefinition, field: numbe
   if (span === null) {
     // A stored table's or a calculated column's field has no cells: the engine reads it.
     const items = engineFieldItems(grid, pivot, field, MAX_FILTER_VALUES + 1);
-    return items ? [...new Set<CellScalar>([null, ...items])].sort(compareScalars) : [];
+    return items ? sortScalars(new Set<CellScalar>([null, ...items])) : [];
   }
   const seen = new Set<CellScalar>(is_model_field ? [null] : []);
   const keep = (value: CellScalar): boolean => {
@@ -64,5 +65,5 @@ export function pivotFieldItems(grid: Grid, pivot: PivotDefinition, field: numbe
     scanColumnValues(grid.store, span, keep);
   }
 
-  return [...seen].sort(compareScalars);
+  return sortScalars(seen);
 }

@@ -407,6 +407,22 @@ export interface GridActions {
   /** Delete the focus cell's column. */
   deleteColumn(): void;
   /**
+   * Move the selected rows up past the shown row above them, as one undo step.
+   * Formulas follow the moved cells, as with Excel's Cut and Insert Cut Cells.
+   * Nothing moves, and the grid says why, while the view is sorted, with
+   * several ranges selected, or with hidden rows inside the selection.
+   */
+  moveRowUp(): void;
+  /** Move the selected rows down past the shown row below them; see {@link GridActions.moveRowUp}. */
+  moveRowDown(): void;
+  /**
+   * Move the selected columns past the shown column to their left on screen,
+   * under the rules of {@link GridActions.moveRowUp}.
+   */
+  moveColumnLeft(): void;
+  /** Move the selected columns past the shown column to their right on screen; see {@link GridActions.moveRowUp}. */
+  moveColumnRight(): void;
+  /**
    * Insert cells, rows or columns, as Ctrl++ does in Excel. With whole rows
    * selected, it inserts as many rows above them; with whole columns, as many
    * columns to their left. For any other range it inserts the entire rows
@@ -827,6 +843,10 @@ export type ContextMenuActionName =
   | "insertColumnLeft"
   | "insertColumnRight"
   | "deleteColumn"
+  | "moveRowUp"
+  | "moveRowDown"
+  | "moveColumnLeft"
+  | "moveColumnRight"
   | "hideRow"
   | "showAllRows"
   | "autoFitRow"
@@ -917,6 +937,10 @@ export type KeyboardAction =
   | "unhideRows"
   | "hideColumns"
   | "unhideColumns"
+  | "moveRowUp"
+  | "moveRowDown"
+  | "moveColumnLeft"
+  | "moveColumnRight"
   | "insertCells"
   | "deleteCells"
   | "formatCells"
