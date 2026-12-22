@@ -1188,7 +1188,6 @@ export class StoreDataEngine {
     return snapshot ? consumeSourceSnapshot(snapshot) : null;
   }
 
-  /** The engine's scope of a name: -1 for the whole workbook. */
   private named_range_scope(scope: SheetId | undefined): number {
     return scope === undefined ? -1 : this.sheets.handleOf(scope);
   }
@@ -1460,10 +1459,7 @@ export class StoreDataEngine {
     );
   }
 
-  /**
-   * Sets `named_ranges` in the engine, in one call. Returns why it left names
-   * out, by their place in the list.
-   */
+  /** Sets `named_ranges` in one engine call. Returns why names were left out, by their place. */
   private sync_named_ranges(named_ranges: readonly NamedRangeSnapshot[]): Map<number, NameRefusal> {
     let characters = 0;
     const names = named_ranges.map((named_range): EngineName => {
