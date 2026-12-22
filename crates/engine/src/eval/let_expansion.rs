@@ -4,7 +4,6 @@
 use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::types::{FormulaError, FormulaResult};
 
-use super::analysis;
 use super::{LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
 
 /// One LET binding in scope during an expansion.
