@@ -5,6 +5,7 @@
 // and the paint worker (worker.ts), which run the same code; the overlay,
 // editor, ARIA mirror and read-window controller use its layout helpers.
 
+import { LOADING_VALUE } from "./cell-error.js";
 import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
@@ -63,8 +64,6 @@ const GRIDLINE_MIN_ZOOM = 0.4;
  */
 const INDENT_STEP = 9;
 
-/** The error value of a cell whose page has not loaded, or of a formula that reads one. */
-export const LOADING_VALUE = "#GETTING_DATA";
 /** A paint job's value: an error, which keeps its cell. */
 const JOB_ERROR = 1;
 /** A paint job's value: still loading, which paints the loading bar. */

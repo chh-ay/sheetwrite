@@ -2,6 +2,7 @@ use std::cmp::Ordering;
 
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS,
@@ -13,7 +14,7 @@ use crate::calc::{Ast, SheetRef, SheetSpanRef};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value, MAX_FUNCTION_ARGS};
+use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -25,6 +26,19 @@ family_functions! {
     VSTACK,
     WRAPCOLS,
     WRAPROWS,
+}
+
+/// EXPAND's padding is not lifted.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::EXPAND
+        | Function::TOCOL
+        | Function::TOROW
+        | Function::WRAPCOLS
+        | Function::WRAPROWS => ValueArgs::at(&[1, 2]),
+        Function::SORTBY => ValueArgs::every_second_from(2),
+        Function::HSTACK | Function::VSTACK => ValueArgs::NONE,
+    }
 }
 
 /// Largest TOCOL and TOROW `ignore` code: 1 skips blanks, 2 skips errors, 3 skips both.
@@ -503,6 +517,37 @@ struct SortKey {
 /// compared in order, and the sort is stable, so items with equal keys keep
 /// their order. A column key sorts rows; a row key sorts columns; every key must
 /// have one value per item and all keys must use the same orientation.
+fn check_sort_work(cells: usize, items: usize, keys: usize) -> FormulaResult<()> {
+    // A comparison sort reads about n·log2(n) pairs per key.
+    let comparisons = items
+        .checked_mul(items.max(2).ilog2() as usize)
+        .and_then(|pairs| pairs.checked_mul(keys))
+        .ok_or(FormulaError::Num)?;
+    if cells.saturating_add(comparisons) > SPILL_MAX_RECOMPUTE_CELLS {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(())
+}
+
+/// [`check_sort_work`] before anything is calculated, when the formula tells
+/// the sizes of the source and the first key.
+fn check_known_sort_work(evaluation: &Evaluation<'_, '_>) -> FormulaResult<()> {
+    let known = |index: usize| {
+        let argument = evaluation.args.get(index)?;
+        evaluation
+            .store
+            .argument_bound(argument, evaluation.sheet)
+            .known()
+    };
+    let (Some(source), Some(key)) = (known(0), known(1)) else {
+        return Ok(());
+    };
+
+    let keys = (evaluation.args.len() - 1).div_ceil(2);
+    check_sort_work(source.cells() + key.cells() * keys, key.cells(), keys)
+}
+
 fn sort_by(
     evaluation: &mut Evaluation<'_, '_>,
     inputs: &Inputs,
@@ -543,14 +588,7 @@ fn sort_by(
     } else {
         source.columns
     };
-    // A comparison sort reads about n·log2(n) pairs per key.
-    let comparisons = item_count
-        .checked_mul(item_count.max(2).ilog2() as usize)
-        .and_then(|pairs| pairs.checked_mul(keys.len()))
-        .ok_or(FormulaError::Num)?;
-    if work.saturating_add(comparisons) > SPILL_MAX_RECOMPUTE_CELLS {
-        return Err(FormulaError::Num);
-    }
+    check_sort_work(work, item_count, keys.len())?;
 
     let mut error = None;
     let order = super::sorted_positions(item_count, &mut |left, right| {

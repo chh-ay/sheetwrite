@@ -46,6 +46,12 @@ enum Pick {
     Value(Value),
 }
 
+/// Whether a call of `func` returns one of its arguments for each element of an
+/// array, so its result is an array of values.
+pub(super) fn branches_are_lifted(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    Branching::of(func).is_some_and(|kind| kind.lifts(arguments, shapes))
+}
+
 impl Branching {
     #[expect(
         clippy::wildcard_enum_match_arm,

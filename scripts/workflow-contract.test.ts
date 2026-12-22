@@ -98,7 +98,7 @@ describe("CI and release workflow contracts", () => {
         if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed`);
         return result.stdout.toString().trim();
       };
-      const run_guard = (commit: string): number => {
+      const run_guard = (commit: string): number | null => {
         git("checkout", "--quiet", "--detach", commit);
         return Bun.spawnSync(["bash", "-e", "-c", guard], {
           cwd: repository,
@@ -200,7 +200,7 @@ describe("CI and release workflow contracts", () => {
       DOCS_REQUIRED: "true",
       RUST_REQUIRED: "true",
     };
-    const exit_code = (overrides: Readonly<Record<string, string>>): number =>
+    const exit_code = (overrides: Readonly<Record<string, string>>): number | null =>
       Bun.spawnSync(["bash", "-e", "-c", gate_command], {
         env: { ...env, ...overrides },
         stdout: "pipe",

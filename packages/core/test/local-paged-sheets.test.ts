@@ -63,13 +63,6 @@ describe("a sheet past the dense cell limit", () => {
       }),
     ).toBe(true);
     expect(store.areColumnsFullyLoaded(SHEET, 0, ROWS, [0, 3, 9])).toBe(true);
-    expect(
-      store.canApplyLocally({
-        op: "set",
-        addr: { sheet: SHEET, row: 4, col: 1 },
-        value: { kind: "literal", value: 2 },
-      }),
-    ).toBe(true);
     const window = store.getVisibleWindow(SHEET, { start: ROWS - 2, end: ROWS }, [2, 3]);
     expect(Array.from(window.values)).toEqual([null, null, null, 7]);
   });

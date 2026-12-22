@@ -407,17 +407,9 @@ impl CellStore {
             Ast::Func(Func::TrimRange, arguments, _) => {
                 self.eval_trim_range(arguments, sheet, pass, depth + 1)
             }
-            // An array argument lifts SEQUENCE like any function that takes
-            // values; see `lift::value_args`.
-            Ast::Func(Func::Sequence, arguments, _)
-                if !super::lift::lifts(
-                    Func::Sequence,
-                    arguments,
-                    pass.shapes(self.name_scope(sheet)),
-                ) =>
-            {
-                self.eval_sequence(arguments, sheet, pass, depth + 1)
-            }
+            Ast::Func(Func::Sequence, arguments, _) => self
+                .eval_lifted_family(ast, sheet, pass, depth + 1)
+                .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),
             // Out of line; `eval_branches_family` says why.
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -828,7 +820,7 @@ impl CellStore {
         Ok(mode as u8)
     }
 
-    fn eval_sequence(
+    pub(super) fn eval_sequence(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -1213,6 +1205,8 @@ mod tests {
             "=ROUND(SEQUENCE(600000),SEQUENCE(1,3))",
             "=SORT(SEQUENCE(1048576))",
             "=UNIQUE(SEQUENCE(1048576))",
+            "=SORTBY(SEQUENCE(1048576),SEQUENCE(1048576))",
+            "=MODE.MULT(SEQUENCE(1048576),SEQUENCE(1048576))",
             "=MMULT(SEQUENCE(600000),SEQUENCE(1,3))",
             "=MAP(SEQUENCE(1048576),SEQUENCE(1048576),LAMBDA(a,b,a))",
             "=LINEST(SEQUENCE(300000))",
