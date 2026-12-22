@@ -111,15 +111,15 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
     return { r: [position(value.target.sheet), value.target.row, value.target.col] };
   };
 
-  const steps: Step[] = sheets.map(({ name, rowCount, columns }) => ({
+  const steps: Step[] = sheets.map(({ name, rowCount: row_count, columns }) => ({
     op: "sheet",
     name,
-    rows: rowCount,
+    rows: row_count,
     cols: columns.length,
     storage: "dense",
   }));
   if (workbook.externalLinks?.length) steps.push({ op: "links", links: workbook.externalLinks });
-  for (const { id, columns, name, range, headerRow, totalsRow } of sheets.flatMap(
+  for (const { id, columns, name, range, headerRow: header_row, totalsRow: totals_row } of sheets.flatMap(
     ({ tables = [] }) => tables,
   )) {
     steps.push({
@@ -128,8 +128,8 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
       name,
       sheet: position(range.sheet),
       rect: rect_of(range),
-      header: headerRow,
-      totals: totalsRow,
+      header: header_row,
+      totals: totals_row,
       columns: columns.map((column) => column.name),
     });
   }
@@ -142,8 +142,8 @@ function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
     steps.push({ op: "name", name: entry.name, scope, target });
   }
   if (workbook.calculation) {
-    const { iterate, maxIterations, maxChange } = workbook.calculation;
-    steps.push({ op: "iterate", enabled: iterate, iterations: maxIterations, change: maxChange });
+    const { iterate, maxIterations: max_iterations, maxChange: max_change } = workbook.calculation;
+    steps.push({ op: "iterate", enabled: iterate, iterations: max_iterations, change: max_change });
   }
   for (const [sheet, { cells: blocks }] of sheets.entries()) {
     for (const block of blocks) {

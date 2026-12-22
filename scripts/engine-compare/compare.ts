@@ -351,8 +351,8 @@ function steps_showing({ steps, setup }: EngineCase, { step }: Symptom): Step[] 
 }
 
 /** What findings have in common before they are small: the symptom, and the function under test. */
-function coarse_key({ caseId, family, symptom }: Finding): string {
-  const subject = family === "function" ? caseId.split(".").slice(0, 2).join(".") : family;
+function coarse_key({ caseId: case_id, family, symptom }: Finding): string {
+  const subject = family === "function" ? case_id.split(".").slice(0, 2).join(".") : family;
   return `${symptomKey(symptom)} | ${subject}`;
 }
 

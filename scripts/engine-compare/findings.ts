@@ -207,7 +207,7 @@ function case_functions(steps: readonly Step[]): string[] {
 /** Findings whose smallest cases use the same functions and edits, with the same symptom. */
 export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
   const groups = new Map<string, FindingGroup>();
-  for (const { caseId, steps, symptom } of findings) {
+  for (const { caseId: case_id, steps, symptom } of findings) {
     const functions = case_functions(steps);
     const edits = [...new Set(steps.map(({ op }) => op))].filter((op) => !SETUP.has(op)).sort();
     const sides = symptom.sides.join("+");
@@ -220,13 +220,13 @@ export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
         functions,
         edits,
         example: steps,
-        cases: [caseId],
+        cases: [case_id],
         count: 1,
       });
       continue;
     }
     group.count += 1;
-    group.cases.push(caseId);
+    group.cases.push(case_id);
     if (JSON.stringify(steps).length < JSON.stringify(group.example).length) {
       group.example = steps;
       group.symptom = symptom;
