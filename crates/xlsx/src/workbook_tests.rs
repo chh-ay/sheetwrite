@@ -1,13 +1,13 @@
 use std::fmt::Write;
 use std::io::Cursor;
 
-use sheetwrite_base::CellPos;
+use sheetwrite_base::{Axis, CellPos, Lines};
 use sheetwrite_document::{BlockCell, CellOffset};
 
 use crate::{
-    DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageFault,
-    PackageWriter, ProblemKind, Result, SheetFault, Skipped, SkippedEffect, Target, Visibility,
-    WorkbookReader,
+    ColumnSettings, ColumnWidth, DateSystem, Error, ErrorKind, FileFormula, FormulaKind,
+    FormulaText, Limits, PackageFault, PackageWriter, ProblemKind, Result, SheetFault, Skipped,
+    SkippedEffect, Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -475,8 +475,8 @@ fn says_what_it_skipped_and_what_that_can_change() {
         "<workbookPr date1904=\"1\"/>{ONE_SHEET}<calcPr calcId=\"1\" iterate=\"1\" fullPrecision=\"0\"/><novelty/>\
          <extLst><ext uri=\"{{b58b0392-4F1F-4190-BB64-5DF3571DCE5F}}\"/><ext uri=\"new\"/></extLst>"
     );
-    let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\"/></cols>\
-         <sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\" t=\"e\" vm=\"1\"><v>#VALUE!</v></c>\
+    let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><sheetData>\
+         <row r=\"1\" hidden=\"1\"><c r=\"A1\" t=\"e\" vm=\"1\"><v>#VALUE!</v></c>\
          <c r=\"B1\" t=\"e\" vm=\"1\"><f>X</f><v>#VALUE!</v></c></row><row r=\"2\"/>\
          <row r=\"3\" ht=\"0\" customHeight=\"1\"><c r=\"A3\"><v>1</v><odd/></c><even/></row>\
          <row r=\"4\" hidden=\"1\"/><AlternateContent><row r=\"9\"/></AlternateContent></sheetData>\
@@ -514,7 +514,6 @@ fn says_what_it_skipped_and_what_that_can_change() {
     assert_eq!(
         spell(sheet.skipped()),
         [
-            "column widths and styles 1",
             "pictures and data types in cells! 1",
             "the unknown cell element <odd>! 1",
             "the unknown row element <even>! 1",
@@ -523,6 +522,176 @@ fn says_what_it_skipped_and_what_that_can_change() {
             "the unknown sheet element <novelty>! 1",
         ]
     );
+}
+
+/// A workbook of one sheet with rich values: the content of its parts, without their root elements.
+fn write_rich_workbook(sheet: &str, metadata: &str, values: &str, kinds: &str) -> Vec<u8> {
+    const RICH: &str = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
+    const RICH_KIND: &str = "http://schemas.microsoft.com/office/2017/06/relationships";
+
+    let part = |kind: &str, name: &str| {
+        let target = Target::Part(format!("xl/{name}.xml"));
+        (format!("{OFFICE}/{kind}"), target)
+    };
+    let rich = |kind: &str| {
+        (
+            format!("{RICH_KIND}/{kind}"),
+            Target::Part(format!("xl/{kind}.xml")),
+        )
+    };
+    let mut package = PackageWriter::new(Vec::new());
+    let (main_kind, main_part) = part("officeDocument", "workbook");
+    package.relate(&main_kind, main_part).unwrap();
+    for (name, root, namespace, content, relationships) in [
+        (
+            "workbook",
+            "workbook",
+            MAIN,
+            ONE_SHEET,
+            vec![
+                part("worksheet", "sheet"),
+                part("sheetMetadata", "metadata"),
+                rich("rdRichValue"),
+                rich("rdRichValueStructure"),
+            ],
+        ),
+        ("sheet", "worksheet", MAIN, sheet, vec![]),
+        ("metadata", "metadata", MAIN, metadata, vec![]),
+        ("rdRichValue", "rvData", RICH, values, vec![]),
+        ("rdRichValueStructure", "rvStructures", RICH, kinds, vec![]),
+    ] {
+        let mut writing = package.start_part(&format!("xl/{name}.xml"), "").unwrap();
+        for (kind, target) in relationships {
+            writing.relate(&kind, target).unwrap();
+        }
+
+        let xml = format!("<{root} xmlns=\"{namespace}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
+        writing.write(xml.as_bytes()).unwrap();
+        package = writing.finish().unwrap();
+    }
+
+    package.finish().unwrap()
+}
+
+/// One value with a `#SPILL!`, one with a `#CALC!` in another place, and one that is no error.
+#[test]
+fn reads_the_newer_errors() {
+    let entry = |index: u32| {
+        format!("<bk><extLst><ext uri=\"x\"><r:rvb i=\"{index}\"/></ext></extLst></bk>")
+    };
+    let metadata = format!(
+        "<metadataTypes><metadataType name=\"XLDAPR\"/><metadataType name=\"XLRICHVALUE\"/>\
+         </metadataTypes><futureMetadata name=\"XLDAPR\"><bk/></futureMetadata>\
+         <futureMetadata name=\"XLRICHVALUE\">{}{}{}</futureMetadata>\
+         <cellMetadata><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata>\
+         <valueMetadata><bk><rc t=\"2\" v=\"2\"/></bk><bk><rc t=\"2\" v=\"1\"/></bk>\
+         <bk><rc t=\"2\" v=\"0\"/></bk><bk><rc t=\"1\" v=\"1\"/></bk></valueMetadata>",
+        entry(0),
+        entry(1),
+        entry(2)
+    );
+    let cells: String = [1, 2, 3, 4, 9]
+        .map(|rich_value| format!("<c t=\"e\" vm=\"{rich_value}\"><v>#VALUE!</v></c>"))
+        .concat();
+    let other = "<c t=\"e\" vm=\"3\"><v>#N/A</v></c>";
+    let sheet = format!("<sheetData><row r=\"1\">{cells}{other}</row></sheetData>");
+
+    let values = "<rv s=\"1\"><v>8</v><v>0</v></rv><rv s=\"0\"><v>8</v><v>13</v></rv>\
+                  <rv s=\"2\"><v>13</v></rv>";
+    let kinds = "<s t=\"_error\"><k n=\"colOffset\"/><k n=\"errorType\"/></s>\
+                 <s t=\"_error\"><k n=\"errorType\"/><k n=\"subType\"/></s>\
+                 <s t=\"_localImage\"><k n=\"errorType\"/></s>";
+
+    let file = write_rich_workbook(&sheet, &metadata, values, kinds);
+    let (read, _) = read_cells(&file).unwrap();
+    assert_eq!(
+        read,
+        [
+            "0,0 0 #VALUE!",
+            "0,1 0 #CALC!",
+            "0,2 0 #SPILL!",
+            "0,3 0 #VALUE!",
+            "0,4 0 #VALUE!",
+            "0,5 0 #N/A"
+        ]
+    );
+}
+
+fn read_column_settings(columns: &str) -> Result<Vec<ColumnSettings>> {
+    let sheet = format!("<cols>{columns}</cols><sheetData/>");
+    let file = write_workbook(ONE_SHEET, "", &sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    let mut sheet = workbook.sheet(0)?.unwrap();
+    while sheet.next_block(&mut Spelled)?.is_some() {}
+
+    Ok(sheet.columns().to_vec())
+}
+
+#[test]
+fn reads_columns_as_the_file_has_them() {
+    let columns = |first, last| Lines::between(Axis::Column, first, last).unwrap();
+    let read = read_column_settings(
+        "<col min=\"1\" max=\"2\" width=\"11.42578125\" style=\"1\" customWidth=\"1\"/></cols><cols>\
+         <col min=\"4\" max=\"16384\" width=\"0\" hidden=\"1\" bestFit=\"1\" outlineLevel=\"7\" \
+          collapsed=\"1\"/>",
+    );
+
+    let set = ColumnSettings {
+        columns: columns(0, 1),
+        width: Some(ColumnWidth {
+            digits: 11.425_781_25,
+            is_custom: true,
+            is_fitted: false,
+        }),
+        style: 1,
+        is_hidden: false,
+        outline_level: 0,
+        is_collapsed: false,
+    };
+    let hidden = ColumnSettings {
+        columns: columns(3, 16_383),
+        width: Some(ColumnWidth {
+            digits: 0.0,
+            is_custom: false,
+            is_fitted: true,
+        }),
+        style: 0,
+        is_hidden: true,
+        outline_level: 7,
+        is_collapsed: true,
+    };
+    assert_eq!(read.unwrap(), [set, hidden]);
+}
+
+#[test]
+fn refuses_impossible_columns() {
+    let too_many: String = (0..16_385)
+        .map(|width| format!("<col min=\"1\" max=\"1\" width=\"{width}\"/>"))
+        .collect();
+    let cases = [
+        ("<col min=\"0\" max=\"1\"/>", SheetFault::Column),
+        ("<col min=\"2\" max=\"1\"/>", SheetFault::Column),
+        ("<col min=\"1\" max=\"16385\"/>", SheetFault::Column),
+        ("<col min=\"1\"/>", SheetFault::Column),
+        (
+            "<col min=\"1\" max=\"1\" width=\"-1\"/>",
+            SheetFault::Column,
+        ),
+        (
+            "<col min=\"1\" max=\"1\" outlineLevel=\"8\"/>",
+            SheetFault::Column,
+        ),
+        (
+            "<col min=\"1\" max=\"1\" style=\"999\"/>",
+            SheetFault::Style,
+        ),
+        (&too_many, SheetFault::Column),
+    ];
+
+    for (columns, fault) in cases {
+        let refused = read_column_settings(columns).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Sheet(fault));
+    }
 }
 
 #[test]

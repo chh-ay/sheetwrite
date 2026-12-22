@@ -1,7 +1,9 @@
 //! Searches of a lookup list, and the index a pass keeps for a shared one.
 
 use super::*;
+use crate::eval::analysis::lookup_pattern_matches_family;
 use crate::eval::value::fold_case_into;
+use crate::families::{self, Module};
 use crate::sorting::number_key;
 
 /// A paged sheet's range as a search list: entry `i` is the cell
@@ -81,6 +83,8 @@ pub(super) enum Search {
     Scan(Fallback, Occurrence),
     /// A key that is not text matches exactly.
     Wildcard(Occurrence),
+    /// XMATCH's and XLOOKUP's match mode 3, for a key that is text.
+    Regex(Occurrence),
     /// XMATCH's and XLOOKUP's search modes 2 and -2.
     Binary(Fallback, SortOrder),
     /// MATCH 1, LOOKUP, and VLOOKUP and HLOOKUP with TRUE.
@@ -104,19 +108,29 @@ impl Search {
         search_mode: Option<Value>,
     ) -> FormulaResult<Self> {
         let code = |argument: Option<Value>, default: i32| {
-            argument.map_or(Ok(default), |value| option_code(&value))
+            argument.map_or(Ok(default), |value| integer_arg(&value))
         };
-        let fallback = match code(match_mode, 0)? {
+        let match_code = code(match_mode, 0)?;
+        let is_regex = match_code == 3;
+        if is_regex && !families::is_resident(Module::Text) {
+            return Err(FormulaError::Loading);
+        }
+        let fallback = match match_code {
             0 => Some(Fallback::Nothing),
             -1 => Some(Fallback::NextSmaller),
             1 => Some(Fallback::NextLarger),
-            2 => None,
+            2 | 3 => None,
             _ => return Err(FormulaError::Value),
         };
         let scan = |occurrence| {
-            fallback.map_or(Self::Wildcard(occurrence), |wanted| {
-                Self::Scan(wanted, occurrence)
-            })
+            fallback.map_or(
+                if is_regex {
+                    Self::Regex(occurrence)
+                } else {
+                    Self::Wildcard(occurrence)
+                },
+                |wanted| Self::Scan(wanted, occurrence),
+            )
         };
         let binary = |order| {
             fallback
@@ -168,12 +182,14 @@ impl SearchState {
 }
 
 /// `shared` is set for a list that several formulas read: only there do the
-/// order check and the index pay off.
+/// order check and the index pay off. `pattern` is the key of a
+/// [`Search::Regex`] when it is text.
 pub(super) fn find_match<L: SearchList>(
     list: &L,
     key: Entry<'_>,
     search: Search,
     shared: Option<&SearchState>,
+    pattern: Option<&mut LookupPattern>,
 ) -> FormulaResult<Option<usize>> {
     let sorted = |order| shared.is_some_and(|state| state.is_sorted(list, order));
     Ok(match search {
@@ -183,6 +199,9 @@ pub(super) fn find_match<L: SearchList>(
                 scan(list, key, (Fallback::Nothing, occurrence), shared)
             }
         },
+        Search::Regex(occurrence) => {
+            pattern.and_then(|program| pattern_scan(list, program, occurrence))
+        }
         Search::Scan(fallback, occurrence) => scan(list, key, (fallback, occurrence), shared),
         Search::Binary(fallback, order) => binary_search(list, key, fallback, order),
         Search::LastNotAbove => {
@@ -320,6 +339,17 @@ fn wildcard_scan<L: SearchList>(
         list.len(),
         |position| matches!(list.entry(position), Entry::Text(text) if pattern.matches_text(text)),
     ))
+}
+
+fn pattern_scan<L: SearchList>(
+    list: &L,
+    pattern: &mut LookupPattern,
+    occurrence: Occurrence,
+) -> Option<usize> {
+    occurrence.find(
+        list.len(),
+        |position| matches!(list.entry(position), Entry::Text(text) if lookup_pattern_matches_family(pattern, text)),
+    )
 }
 
 /// Excel's halving steps, which also decide the answer in an unsorted list.
