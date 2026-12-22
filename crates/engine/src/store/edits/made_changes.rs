@@ -277,7 +277,7 @@ impl CellStore {
             written.push(cell);
         }
 
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
         let row_count = usize_from_u32(size.rows.get());
         let is_written = self.replace_range_sources(
             RangeWriteAt {
@@ -322,7 +322,7 @@ impl CellStore {
         cell: StyledCell,
         source: Option<FormulaEntry>,
     ) {
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
         let is_written = self.replace_cell_source(CellSourceWrite {
             sheet,
             row: usize_from_u32(at.0),
