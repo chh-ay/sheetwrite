@@ -227,7 +227,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   dashboard: {
     source: "packages/core/src/types/dashboard.ts",
-    dependencies: ["cell", "chart", "coordinates", "data-model"],
+    dependencies: ["cell", "chart", "coordinates", "data-model", "pivot"],
     exports: [
       "Dashboard",
       "DashboardBox",
@@ -246,6 +246,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     dependencies: ["cell", "coordinates", "data-model", "table"],
     exports: [
       "PivotAggregation",
+      "PivotAxisLine",
       "PivotCalculatedField",
       "PivotCollapsed",
       "PivotDateFilter",
@@ -331,7 +332,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
   },
   chart: {
     source: "packages/core/src/types/chart.ts",
-    dependencies: ["coordinates"],
+    dependencies: ["cell", "coordinates"],
     exports: [
       "ChartAnchor",
       "ChartAxis",
@@ -353,9 +354,11 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ChartLiteral",
       "ChartMarker",
       "ChartMarkerSymbol",
+      "ChartPivotSeries",
       "ChartRange",
       "ChartRef",
       "ChartSeries",
+      "ChartSeriesFormat",
       "ChartSeriesView",
       "ChartShape",
       "ChartSource",
