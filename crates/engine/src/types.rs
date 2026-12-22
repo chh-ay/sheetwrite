@@ -1,6 +1,8 @@
 //! Shared value model: cell kind tags, cell keys, formula errors and values,
 //! read sets, formula entries and the string pool.
 
+mod shared_formula;
+
 use crate::calc::{
     bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
     invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
@@ -222,6 +224,7 @@ impl ReadSet {
             Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
                 self.collect_conditional_sum(arguments, names, shift);
             }
+            Ast::Func(Func::Offset, arguments, _) => self.collect_offset(arguments, names, shift),
             Ast::Func(Func::Intersect, operands, _) => {
                 self.collect_intersection(operands, names, shift);
             }
@@ -246,6 +249,17 @@ impl ReadSet {
                 .for_each(|operand| self.collect(operand, names, shift)),
             Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
         }
+    }
+
+    /// OFFSET doesn't read the cell it starts from. As in Excel, a formula may
+    /// name its own cell there, and a running balance does:
+    /// `=OFFSET(B2,-1,0)+A2` in B2.
+    fn collect_offset(&mut self, arguments: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        let read = match arguments.split_first() {
+            Some((start, rest)) if is_written_address(start, names) => rest,
+            _ => arguments,
+        };
+        self.collect_all(read, names, shift);
     }
 
     /// Add the reads of each of `children`; see [`Self::collect`].
@@ -332,6 +346,24 @@ impl ReadSet {
         if !self.ranges.contains(&range) {
             self.ranges.push(range);
         }
+    }
+}
+
+/// Whether `ast` names cells without reading any to find them.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node calculates its reference or is none"
+)]
+fn is_written_address(ast: &Ast, names: NameScope<'_>) -> bool {
+    match ast {
+        Ast::LetSlot { expression, .. } => is_written_address(expression, names),
+        Ast::DefinedName(id, _) => names.range_family(*id).is_some(),
+        Ast::Cell(..)
+        | Ast::AbsCell(..)
+        | Ast::Range(..)
+        | Ast::AbsRange(..)
+        | Ast::Structured(_) => true,
+        _ => false,
     }
 }
 
@@ -629,6 +661,11 @@ impl FormulaEntry {
 
     pub(crate) const fn set_volatile(&mut self, volatile: bool) {
         self.set_flag(Self::VOLATILE, volatile);
+    }
+
+    /// Whether OFFSET or INDIRECT choose cells that it reads.
+    pub(crate) const fn reads_at_runtime(&self) -> bool {
+        self.volatile() && self.has_spill_refs()
     }
 
     /// Whether the tree has a spill reference (ANCHORARRAY) or a runtime

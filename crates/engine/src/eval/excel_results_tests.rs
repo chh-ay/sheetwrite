@@ -14,6 +14,7 @@ mod array_size_tests;
 mod array_tests;
 mod database_tests;
 mod engineering_tests;
+mod everyday_tests;
 mod finance_tests;
 mod lifting_tests;
 mod math_tests;

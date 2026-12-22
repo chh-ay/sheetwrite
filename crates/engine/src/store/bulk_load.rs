@@ -2,6 +2,13 @@
 //! and texts to itself until [`SheetLoad::attach`]: nothing reads or edits a
 //! half-filled sheet, and dropping the load leaves no trace.
 
+mod formulas;
+mod placed_cells;
+
+pub(crate) use formulas::LoadedFormula;
+pub(crate) use formulas::SavedResult;
+pub(crate) use placed_cells::PlacedCells;
+
 use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
 use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
 use crate::convert::u32_from_usize;
@@ -12,6 +19,7 @@ use super::CellStore;
 
 #[derive(Debug, Default)]
 pub(crate) struct RowBlock {
+    first_row: usize,
     cells: Vec<StyledCell>,
     row_ends: Vec<usize>,
 }
@@ -47,20 +55,30 @@ impl RowBlock {
     }
 }
 
+/// Cells that a sheet gets in one step.
+pub(crate) trait Block {
+    /// Skips empty cells, so an empty page takes no memory.
+    fn write(&self, target: &mut CellStorage);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadRefusal {
-    TooManyCells,
+    /// A sheet of only the first `rows_that_fit` rows has few enough cells.
+    TooManyCells {
+        rows_that_fit: usize,
+    },
     OutOfMemory,
 }
 
-enum Cells {
+enum Cells<B> {
     /// A dense sheet needs its size first.
-    Staged(Vec<RowBlock>),
+    Staged(Vec<B>),
     Paged(CellStorage),
 }
 
-pub(crate) struct SheetLoad {
-    cells: Cells,
+/// All blocks of a load are of one kind `B`.
+pub(crate) struct SheetLoad<B> {
+    cells: Cells<B>,
     strings: StringStorage,
     rows: usize,
     columns: usize,
@@ -70,7 +88,7 @@ pub(crate) struct SheetLoad {
 /// The store's style for each style number that the loaded cells carry.
 type StyleIds<'a> = &'a [u32];
 
-impl SheetLoad {
+impl<B: Block> SheetLoad<B> {
     pub(crate) fn new(cells_max: usize) -> Self {
         Self {
             cells: Cells::Staged(Vec::new()),
@@ -93,13 +111,19 @@ impl SheetLoad {
         self.columns
     }
 
-    pub(crate) fn append(&mut self, block: RowBlock) -> Result<(), LoadRefusal> {
-        let start = self.rows;
-        let rows = start + block.rows();
-        let columns = self.columns.max(block.width());
+    fn add(
+        &mut self,
+        needed: (usize, usize),
+        block: B,
+        rows_that_fit: impl FnOnce(&Self, &B) -> usize,
+    ) -> Result<(), LoadRefusal> {
+        let rows = self.rows.max(needed.0);
+        let columns = self.columns.max(needed.1);
         let size = rows.saturating_mul(columns);
         if size > self.cells_max {
-            return Err(LoadRefusal::TooManyCells);
+            return Err(LoadRefusal::TooManyCells {
+                rows_that_fit: rows_that_fit(self, &block),
+            });
         }
 
         self.rows = rows;
@@ -108,7 +132,7 @@ impl SheetLoad {
             Cells::Staged(blocks) => blocks.push(block),
             Cells::Paged(cells) => {
                 cells.grow_local(columns, rows);
-                write_block(cells, start, &block);
+                block.write(cells);
             }
         }
 
@@ -153,47 +177,70 @@ impl SheetLoad {
     }
 }
 
-/// Frees each block once it is written.
-fn write_blocks(cells: &mut CellStorage, blocks: Vec<RowBlock>) {
-    let mut start = 0;
-    for block in blocks {
-        write_block(cells, start, &block);
-        start += block.rows();
+impl SheetLoad<RowBlock> {
+    /// Adds rows below all others.
+    pub(crate) fn append(&mut self, mut block: RowBlock) -> Result<(), LoadRefusal> {
+        block.first_row = self.rows;
+        let size = (self.rows + block.rows(), block.width());
+        self.add(size, block, Self::rows_that_fit)
+    }
+
+    /// The loaded rows and those of `block` before the first one that is too many or too wide.
+    fn rows_that_fit(&self, block: &RowBlock) -> usize {
+        let mut columns = self.columns;
+        let mut rows = self.rows;
+        for row in block.each_row() {
+            columns = columns.max(row.len());
+            if (rows + 1).saturating_mul(columns) > self.cells_max {
+                break;
+            }
+
+            rows += 1;
+        }
+
+        rows
     }
 }
 
-/// Skips empty cells, so an empty page takes no memory.
-fn write_block(cells: &mut CellStorage, start: usize, block: &RowBlock) {
-    let mut row_starts = Vec::with_capacity(block.rows());
-    let mut cell_start = 0;
-    for &end in &block.row_ends {
-        row_starts.push(cell_start);
-        cell_start = end;
+/// Frees each block once it is written.
+fn write_blocks(cells: &mut CellStorage, blocks: Vec<impl Block>) {
+    for block in blocks {
+        block.write(cells);
     }
+}
 
-    let mut live: Vec<u32> = Vec::with_capacity(block.rows());
-    for column in 0..block.width() {
-        live.clear();
-        for (row, (&from, &end)) in row_starts.iter().zip(&block.row_ends).enumerate() {
-            let at = from + column;
-            if at < end && block.cells[at] != StyledCell::EMPTY {
-                live.push(u32_from_usize(row));
+impl Block for RowBlock {
+    fn write(&self, target: &mut CellStorage) {
+        let mut row_starts = Vec::with_capacity(self.rows());
+        let mut cell_start = 0;
+        for &end in &self.row_ends {
+            row_starts.push(cell_start);
+            cell_start = end;
+        }
+
+        let mut live: Vec<u32> = Vec::with_capacity(self.rows());
+        for column in 0..self.width() {
+            live.clear();
+            let rows = (0..).zip(row_starts.iter().zip(&self.row_ends));
+            live.extend(rows.filter_map(|(row, (&from, &end))| {
+                let at = from + column;
+                let is_live = at < end && self.cells[at] != StyledCell::EMPTY;
+                is_live.then_some(row)
+            }));
+            if live.is_empty() {
+                continue;
             }
-        }
 
-        if live.is_empty() {
-            continue;
+            target.write_column_cells(
+                column,
+                &live,
+                |row| {
+                    let cell = self.cells[row_starts[row] + column];
+                    (self.first_row + row, cell.kind, cell.payload, cell.style)
+                },
+                DirtyRowWrite::Update,
+            );
         }
-
-        cells.write_column_cells(
-            column,
-            &live,
-            |row| {
-                let cell = block.cells[row_starts[row] + column];
-                (start + row, cell.kind, cell.payload, cell.style)
-            },
-            DirtyRowWrite::Update,
-        );
     }
 }
 

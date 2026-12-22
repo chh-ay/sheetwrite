@@ -106,6 +106,57 @@ fn a_loop_and_its_readers_show_0_until_an_edit_breaks_it() {
     );
 }
 
+#[test]
+fn a_loop_that_offset_or_indirect_closes_is_listed() {
+    let loops = |cells: &[(&str, &str)]| {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(10, 10);
+        for &(name, source) in cells {
+            let (row, column) = cell(name);
+            store.set_formula(sheet, row, column, source, 0);
+        }
+        store.commit_sources();
+        let names: Vec<&str> = cells.iter().map(|&(name, _)| name).collect();
+        (shown(&store, sheet, &names), store.circular_references())
+    };
+
+    assert_eq!(
+        loops(&[("G6", "=SUM(OFFSET(G6,0,0,2,1))"), ("A3", "=G6+1")]),
+        ("G6=0 A3=0".to_owned(), vec![1, 0, 5, 6])
+    );
+    assert_eq!(
+        loops(&[
+            ("A3", "=H6+1"),
+            ("G6", "=INDIRECT(\"H6\")+1"),
+            ("H6", "=G6+1")
+        ]),
+        ("A3=0 G6=0 H6=0".to_owned(), vec![2, 0, 5, 6, 0, 5, 7])
+    );
+    // ROWS doesn't read the cells, so B1 is only a reader of the loop in A1.
+    assert_eq!(
+        loops(&[("A1", "=A1+1"), ("B1", "=ROWS(OFFSET(B1,0,0,2))+A1")]),
+        ("A1=0 B1=0".to_owned(), vec![1, 0, 0, 0])
+    );
+}
+
+/// Excel 16's results. The first two ranges hold G4 itself.
+#[test]
+fn a_spill_over_its_own_cell_is_a_loop_before_it_is_blocked() {
+    for (formula, expected) in [
+        ("=OFFSET(G4,0,0,4)", "G4=0"),
+        ("=OFFSET(G4,-1,0,4)", "G4=0"),
+        ("=OFFSET(G4,1,0,4)", "G4=#SPILL!"),
+        ("=OFFSET(G4,1,1,4)", "G4=#SPILL!"),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(10, 10);
+        store.set_number(sheet, 5, 6, 9.0, 0);
+        store.set_formula(sheet, 3, 6, formula, 0);
+        store.commit_sources();
+        assert_eq!(shown(&store, sheet, &["G4"]), expected, "{formula}");
+    }
+}
+
 /// Each loop's cells, sheet-qualified, in row-major order; a formula that
 /// only reads a loop is in none.
 #[test]

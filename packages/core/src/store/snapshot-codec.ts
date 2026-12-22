@@ -26,6 +26,23 @@ export interface DecodedWorkbookSnapshot {
 }
 
 /**
+ * Reports a snapshot that would not load again, so that an edit which breaks
+ * the document shows up before someone's file does. The limits a store was
+ * opened with may be higher than the default ones, so those don't count.
+ */
+export function reportUnloadableSnapshot(snapshot: WorkbookSnapshot): void {
+  const checked = validateWorkbookSnapshot(snapshot);
+  const issues = checked.ok ? (checked.repairs ?? []) : checked.errors;
+  const broken = issues.filter(({ code }) => code !== "resource-limit");
+  if (broken.length === 0) return;
+
+  console.error(
+    "Sheetwrite: an edit broke the workbook, so it can't be opened again as it was saved. Please report this.",
+    new SnapshotValidationError(broken),
+  );
+}
+
+/**
  * Validate once at the trust boundary and convert persisted metadata to live
  * collections. A `CheckedSnapshot`, or the snapshot of one that File > Open
  * admitted for this load, was validated already; only its checks that depend
@@ -40,6 +57,9 @@ export function decodeWorkbookSnapshot(
     ? recheckSnapshotResources(proof, options)
     : validateWorkbookSnapshot(input, options);
   if (!checked.ok) throw new SnapshotValidationError(checked.errors);
+  for (const { path, message } of checked.repairs ?? []) {
+    console.warn(`Sheetwrite repaired the opened workbook at ${path}: ${message}.`);
+  }
   const snapshot = checked.value;
   const workbook: Workbook = {
     activeSheet: snapshot.workbook.activeSheet,

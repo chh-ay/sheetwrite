@@ -124,13 +124,8 @@ fn resolve_lambda(arguments: &mut Box<[Ast]>, scopes: &mut Vec<Scope>) -> Option
     }
     let names = declared
         .iter()
-        .filter_map(|parameter| {
-            if let Ast::Name(name) = parameter {
-                Some(name.clone())
-            } else {
-                None
-            }
-        })
+        .filter_map(Ast::declared_parameter)
+        .map(Box::from)
         .collect();
     scopes.push(Scope {
         names,
@@ -179,12 +174,13 @@ fn resolve_let(arguments: &mut [Ast], scopes: &mut Vec<Scope>) {
 pub(super) fn valid_parameters(parameters: &[Ast]) -> bool {
     parameters.len() <= PARAMETER_LIMIT
         && parameters.iter().enumerate().all(|(index, parameter)| {
-            let Ast::Name(name) = parameter else {
+            let Some(name) = parameter.declared_parameter() else {
                 return false;
             };
             !name.contains('.')
-                && !parameters[..index].iter().any(
-                    |earlier| matches!(earlier, Ast::Name(other) if other.eq_ignore_ascii_case(name)),
-                )
+                && !parameters[..index]
+                    .iter()
+                    .filter_map(Ast::declared_parameter)
+                    .any(|earlier| earlier.eq_ignore_ascii_case(name))
         })
 }

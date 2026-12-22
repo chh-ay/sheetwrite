@@ -8,7 +8,8 @@ import { type AutoFilterHost, filterColumnKind, filterMenuOf } from "./autofilte
 import type { AutoFilterMenuRequest } from "./autofilter-menu.js";
 import { parseCellInput } from "./cell-input.js";
 import { findMeasure } from "./data-model.js";
-import { formatNumber } from "./number-format.js";
+import { findPivot } from "./find-pivot.js";
+import { formatNumber } from "./number-texts.js";
 import { pivotValueCaptions } from "./panels/chart-model.js";
 import { engineFieldItems } from "./panels/pivot-items.js";
 import { setSortOrder } from "./panels/pivot-model.js";
@@ -95,11 +96,12 @@ function pivot_request(
   at: DropdownAnchor | undefined,
 ): AutoFilterMenuRequest | null {
   const { grid } = host;
-  const sheet = host.sheet();
-  const pivot = sheet.pivots?.find((candidate) => candidate.id === button.pivot);
+  // A chart's field button can belong to a pivot on another sheet.
+  const owner = findPivot(grid.store.getWorkbook().sheets, button.pivot);
   const field = button.fields[choice];
   const anchor = at ?? host.anchor(button.row, button.col);
-  if (!pivot || field === undefined || !anchor) return null;
+  if (!owner || field === undefined || !anchor) return null;
+  const { sheet, pivot } = owner;
 
   // The source's field names, which every engine reads, as the field list shows them.
   const engine = storeEngine(grid.store);

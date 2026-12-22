@@ -1,5 +1,7 @@
-mod model;
+mod locked_rows;
+pub(in crate::edits) mod model;
 mod random_lists;
+mod validated_values;
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -8,20 +10,25 @@ use sheetwrite_base::{Area, CellPos};
 
 use super::plan_edits;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::change::SheetArea;
 use crate::edits::apply::{check_edits, EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
-use crate::edits::workbook::{CalculatedCells, CellStep, EditedSheet, EditedWorkbook, NoRoom};
+use crate::edits::workbook::{
+    CalculatedCells, CellStep, EditedSheet, EditedWorkbook, LockState, NoRoom, RuleAnswer,
+    RuleValue, TriedCell,
+};
+use crate::formula::{Formula, FormulaReferences};
 use crate::ids::SheetId;
 use crate::problem::{ProblemCode, ProblemSeverity};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
-use crate::short_text::ShortText;
+use crate::sheet_area::SheetArea;
+use crate::short_text::KeptText;
+use crate::validation_rule::ValidationRule;
 use model::{area, clear, skipping, write, Model, TOTALS};
 
 fn with_permission(permission: &str) -> EditOptions {
-    let given = from_json::<ShortText>(&format!("\"{permission}\"")).unwrap();
+    let given = from_json::<KeptText>(&format!("\"{permission}\"")).unwrap();
     EditOptions {
         permissions: Permissions::new(vec![given]).unwrap(),
         ..EditOptions::default()
@@ -221,62 +228,113 @@ fn refuses_edits_that_there_is_no_room_for() {
     }
 }
 
-#[test]
-fn the_number_of_cells_is_checked_before_they_are_made() {
-    struct Huge(Model);
+/// The model on a sheet as large as Excel's.
+struct Huge(Model);
 
-    impl EditedWorkbook for Huge {
-        fn local_revision(&self) -> u32 {
-            self.0.local_revision()
-        }
-
-        fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-            let size = BlockSize::new(1_048_576, 16_384).unwrap();
-            self.0
-                .sheet(typed_name)
-                .map(|sheet| EditedSheet { size, ..sheet })
-        }
-
-        fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
-            self.0.protected_ranges(sheet_id)
-        }
-
-        fn fixed_cells(
-            &self,
-            _sheet_id: &SheetId,
-            _areas: &[Area],
-            _is_clear: bool,
-        ) -> Option<CalculatedCells> {
-            None
-        }
-
-        fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
-            None
-        }
-
-        fn holds(&self, _area: &SheetArea, _block: &CellBlock) -> bool {
-            false
-        }
-
-        fn is_blank(&self, _area: &SheetArea) -> bool {
-            false
-        }
-
-        fn formula_at<'t>(
-            &self,
-            _sheet_id: &SheetId,
-            text: &'t str,
-            _written_at: CellPos,
-            _at: CellPos,
-        ) -> Result<Cow<'t, str>, String> {
-            Ok(Cow::Borrowed(text))
-        }
-
-        fn check_room(&self, _steps: &[CellStep]) -> Result<(), NoRoom> {
-            Ok(())
-        }
+impl EditedWorkbook for Huge {
+    fn local_revision(&self) -> u32 {
+        self.0.local_revision()
     }
 
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let size = BlockSize::new(1_048_576, 16_384).unwrap();
+        self.0
+            .sheet(typed_name)
+            .map(|sheet| EditedSheet { size, ..sheet })
+    }
+
+    fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
+        self.0.protected_ranges(sheet_id)
+    }
+
+    fn permissions(&self) -> &Permissions {
+        self.0.permissions()
+    }
+
+    fn formula_references(&self) -> &dyn FormulaReferences {
+        self.0.formula_references()
+    }
+
+    fn names_all_it_reads(&self, formula: &Formula) -> bool {
+        self.0.names_all_it_reads(formula)
+    }
+
+    fn is_same_across_row(&self, formula: &Formula) -> bool {
+        self.0.is_same_across_row(formula)
+    }
+
+    fn lock_states(
+        &self,
+        sheet_id: &SheetId,
+        lock: &Formula,
+        written_at: CellPos,
+        area: Area,
+    ) -> Vec<LockState> {
+        self.0.lock_states(sheet_id, lock, written_at, area)
+    }
+
+    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {
+        self.0.validation_rules(sheet_id)
+    }
+
+    fn rule_values(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue> {
+        self.0.rule_values(sheet_id, formula, written_at, cells)
+    }
+
+    fn list_answers(
+        &self,
+        sheet_id: &SheetId,
+        source: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer> {
+        self.0.list_answers(sheet_id, source, written_at, cells)
+    }
+
+    fn fixed_cells(
+        &self,
+        _sheet_id: &SheetId,
+        _areas: &[Area],
+        _is_clear: bool,
+    ) -> Option<CalculatedCells> {
+        None
+    }
+
+    fn cells_not_loaded(&self, _area: &SheetArea) -> Option<Area> {
+        None
+    }
+
+    fn holds(&self, _area: &SheetArea, _block: &CellBlock) -> bool {
+        false
+    }
+
+    fn is_blank(&self, _area: &SheetArea) -> bool {
+        false
+    }
+
+    fn formula_at<'t>(
+        &self,
+        _sheet_id: &SheetId,
+        text: &'t str,
+        _written_at: CellPos,
+        _at: CellPos,
+    ) -> Result<Cow<'t, str>, String> {
+        Ok(Cow::Borrowed(text))
+    }
+
+    fn check_room(&self, _steps: &[CellStep]) -> Result<(), NoRoom> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_number_of_cells_is_checked_before_they_are_made() {
     let check = |edits: &str| {
         let list = edits_from_json(edits).unwrap();
         check_edits(list, &Huge(Model::default()), &EditOptions::default())
@@ -467,6 +525,20 @@ fn one_value_is_stored_once_for_all_its_cells() {
     assert_eq!(text_count("\"a long text\""), 1);
     assert_eq!(text_count("\"=1+1\""), 1);
     assert_eq!(text_count("\"=@\""), 48);
+}
+
+/// 48 cells with a text of six or seven bytes each fit, four times that doesn't.
+#[test]
+fn the_texts_of_filled_formulas_add_up_over_the_list() {
+    let fill = write("Data!A1:F8", "\"=@\"");
+    let options = EditOptions::default();
+
+    let one = Model::default().apply_json(&format!("[{fill}]"), &options);
+    assert_eq!(one.status, EditStatus::Changed);
+
+    let list = [fill.as_str(); 4].join(",");
+    let four = Model::default().apply_json(&format!("[{list}]"), &options);
+    assert_eq!(problems(&four)[0].0, ProblemCode::TooManyCells);
 }
 
 #[test]

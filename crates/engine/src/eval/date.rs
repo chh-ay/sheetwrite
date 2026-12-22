@@ -3,13 +3,15 @@
 use crate::calc::Func;
 use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
-use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
+use crate::convert::{div_floor_nonnegative, excel_integer, f64_from_i64, rem_floor_nonnegative};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
+use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
+use super::lookup::almost_whole;
 use super::number_locale::Shown;
 use super::value::{number_from_text, number_from_value, read_date_time};
 
@@ -18,7 +20,7 @@ const SECONDS_PER_DAY: i64 = 86_400;
 const MIN_SUPPORTED_SERIAL: i64 = -693_960;
 const MAX_DATE_SERIAL: i64 = 2_958_465;
 const MAX_DATE_SCAN: usize = MAX_DATE_SERIAL as usize + 1;
-const MAX_TIME_COMPONENT: i64 = 32_767;
+const MAX_DATE_TIME_PART: i64 = 32_767;
 const MILLISECONDS_PER_DAY: f64 = (SECONDS_PER_DAY * 1_000) as f64;
 
 /// A calendar date. Excel's dates include day 0 of January 1900 and
@@ -171,22 +173,53 @@ fn temporal_serial(value: &Value) -> Result<f64, FormulaError> {
     }
 }
 
+/// The day of a date argument, whatever its time of day.
 fn serial_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
+    day_of(date_number_arg(values, index)?)
+}
+
+/// The day that WEEKDAY and DAYS360 see.
+fn shown_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
+    day_of(to_nearest_second(date_number_arg(values, index)?))
+}
+
+/// DAY, MONTH, YEAR, WEEKDAY and DAYS360 round the time to a whole second, so
+/// half a second before midnight is the next day. YEARFRAC, WEEKNUM and the
+/// coupon functions don't. A negative number stays one, which is no date
+/// (verified in Excel 16.0.20625).
+fn to_nearest_second(serial: f64) -> f64 {
+    if serial < 0.0 {
+        return serial;
+    }
+
+    serial + 0.5 / SECONDS_PER_DAY as f64
+}
+
+fn day_of(serial: f64) -> Result<i64, FormulaError> {
+    let day = serial.floor();
+
+    if !(0.0..=MAX_DATE_SERIAL as f64).contains(&day) {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(day as i64)
+}
+
+fn date_number_arg(values: &FuncAccumulator, index: usize) -> Result<f64, FormulaError> {
     let value = values.arg_value(index).ok_or(FormulaError::Value)?;
+
     let number = match value {
         Value::Text(text) => number_from_text(text)?,
         Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
             number_from_value(value)?
         }
     };
-    if !number.is_finite() {
-        return Err(FormulaError::Num);
+
+    if number.is_finite() {
+        Ok(number)
+    } else {
+        Err(FormulaError::Num)
     }
-    let serial = number.floor();
-    if !(0.0..=MAX_DATE_SERIAL as f64).contains(&serial) {
-        return Err(FormulaError::Num);
-    }
-    Ok(serial as i64)
 }
 
 /// The month names end to end, with where each ends: one byte string and a
@@ -233,7 +266,7 @@ const SECONDS_PER_MINUTE: u64 = 60;
 
 /// Bytes that start a date or time code, quoted text, an escape or a
 /// bracket. A run of other bytes is literal text.
-const CODE_BYTES: &[u8] = b"ymdhsa.[\"\\_*/";
+const CODE_BYTES: &[u8] = b"eymdhsa.[\"\\_*/";
 
 /// Whether the next date or time code in `rest` is a second, which makes
 /// an `m` before it minutes.
@@ -247,7 +280,7 @@ fn second_follows(rest: &[u8]) -> bool {
             _ if quoted => {}
             b'\\' => escaped = true,
             b's' => return true,
-            b'y' | b'm' | b'd' | b'h' => return false,
+            b'e' | b'y' | b'm' | b'd' | b'h' => return false,
             _ => {}
         }
     }
@@ -430,14 +463,19 @@ fn lowercase<'b>(
 /// `serial` shown with a date or time format section, as TEXT shows it;
 /// `Ok(None)` when the section has no date or time code. A negative serial,
 /// or one that rounds past 31 December 9999, is `#VALUE!`, as in Excel,
-/// whose cell fills with `#` instead (read off in Excel 16.0). `m` and `mm`
-/// are minutes right after an hour or right before a second.
+/// whose cell fills with `#` instead (read off in Excel 16.0). A negative
+/// section shows its number without the sign, so `is_negative` tells that the
+/// number itself has one; elapsed times such as `[h]` take it. `m` and `mm`
+/// are minutes after an hour or a second, also with a day between them, and
+/// right before a second. After a second they are the month again when the
+/// minutes came before it, as in `mm:ss mm`.
 pub(super) fn format_date_serial(
     serial: f64,
+    is_negative: bool,
     section: &str,
     locale: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
-    match date_text(serial, section, &locale) {
+    match date_text(serial, is_negative, section, &locale) {
         None => Ok(None),
         Some((_, false)) => Err(FormulaError::Value),
         Some((text, true)) => Ok(Some(text)),
@@ -449,9 +487,23 @@ fn follows_seconds(code: &[u8], at: usize) -> bool {
     code.get(at + 1) == Some(&b'0') && before.strip_suffix(b"]").unwrap_or(before).ends_with(b"s")
 }
 
+/// What the next `m` or `mm` of a date section means.
+#[derive(Clone, Copy, PartialEq)]
+enum NextM {
+    Month,
+    Minutes,
+    /// The minutes are written, and only another hour brings them back.
+    MonthAgain,
+}
+
 /// `None` when the section has no date or time code; the flag is whether Excel can
 /// show the serial. `[h]` alone counts from zero, so it has a sign and no last day.
-fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, bool)> {
+fn date_text(
+    serial: f64,
+    is_negative: bool,
+    section: &str,
+    locale: &Shown<'_>,
+) -> Option<(String, bool)> {
     let written_serial = serial.abs();
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
@@ -466,7 +518,7 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     let units = (written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
     let seconds = units.div_euclid(fraction_scale);
     let days = seconds.div_euclid(SECONDS_PER_DAY as u64);
-    let in_range = serial >= 0.0 && days <= LAST_DAY;
+    let in_range = !is_negative && days <= LAST_DAY;
     let YearMonthDay { year, month, day } = excel_date_parts(days.min(LAST_DAY) as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
@@ -475,21 +527,22 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
     let mut has_date_code = fraction_digits > 0;
-    let mut after_hour = false;
+    let mut next_m = NextM::Month;
     let mut index = 0;
     while index < code.len() {
         let byte = code[index];
         let run = run_len(code, index);
         let mut used = run;
-        let mut is_code = b"ymdhs".contains(&byte);
+        let mut is_code = b"eymdhs".contains(&byte);
         let mut is_hour = byte == b'h';
+        let is_minutes = byte == b'm'
+            && run <= 2
+            && (next_m == NextM::Minutes || second_follows(&code[index + run..]));
         let mut text: &[u8] = b"";
         let number = match byte {
             b'y' if run <= 2 => Some((year as u64 % 100, 2)),
-            b'y' => Some((year as u64, 4)),
-            b'm' if run <= 2 && (after_hour || second_follows(&code[index + run..])) => {
-                Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run))
-            }
+            b'y' | b'e' => Some((year as u64, 4)),
+            b'm' if is_minutes => Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run)),
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
             b'm' | b'd' => {
@@ -515,6 +568,11 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
             _ => {
                 let separator = locale.date_separator().as_bytes();
                 (text, used) = text_part(section.as_bytes(), code, index, hour < 12, separator);
+                // `AM/PM` alone makes the section a time.
+                if byte == b'a' && meridiem_len(&code[index..]) > 0 {
+                    has_code = true;
+                    has_date_code = true;
+                }
                 None
             }
         };
@@ -525,7 +583,12 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
         if is_code {
             has_code = true;
             has_date_code |= byte != b'[';
-            after_hour = is_hour;
+            next_m = match byte {
+                _ if is_hour => NextM::Minutes,
+                b's' if next_m == NextM::Month => NextM::Minutes,
+                b'm' if is_minutes || next_m == NextM::Minutes => NextM::MonthAgain,
+                _ => next_m,
+            };
         }
         index += used;
     }
@@ -541,20 +604,6 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     } else {
         (text, true)
     })
-}
-
-/// The days of a month as serials count them, with February 1900's 29th.
-const fn days_in_month(year: i64, month: i64) -> i64 {
-    if year == 1900 && month == 2 {
-        return 29;
-    }
-    calendar_days_in_month(year, month)
-}
-
-/// Whether serials give `year` a February 29th: every real leap year, and
-/// 1900.
-const fn is_leap_year(year: i64) -> bool {
-    year == 1900 || is_real_leap_year(year)
 }
 
 pub(crate) const fn is_real_leap_year(year: i64) -> bool {
@@ -817,131 +866,40 @@ fn networkdays(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok((count * sign) as f64)
 }
 
-fn interval_has_leap_day(start: i64, end: i64) -> bool {
-    let start_year = date_parts(start as f64).map_or(0, |date| date.year);
-    let end_year = date_parts(end as f64).map_or(0, |date| date.year);
-    (start_year..=end_year).any(|year| {
-        is_leap_year(year)
-            && exact_date(year, 2, 29)
-                .is_some_and(|serial| serial as i64 >= start && (serial as i64) < end)
-    })
-}
-
-fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
-    if start == end {
-        return Ok(0.0);
-    }
-    let YearMonthDay {
-        year: start_year,
-        month: start_month,
-        day: start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
-    let YearMonthDay {
-        year: end_year,
-        month: end_month,
-        day: end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
-    let days = (end - start) as f64;
-    if start_year == end_year
-        || (end_year == start_year + 1 && (end_month, end_day) <= (start_month, start_day))
-    {
-        let divisor = if interval_has_leap_day(start, end) {
-            366.0
-        } else {
-            365.0
-        };
-        return Ok(days / divisor);
-    }
-    let years = end_year - start_year + 1;
-    let mut calendar_days = 0i64;
-    for year in start_year..=end_year {
-        calendar_days += if is_leap_year(year) { 366 } else { 365 };
-    }
-    Ok(days / (calendar_days as f64 / years as f64))
-}
-
-const fn is_last_day_of_february(year: i64, month: i64, day: i64) -> bool {
-    month == 2 && day == days_in_month(year, month)
-}
-
-fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
-    let YearMonthDay {
-        year: start_year,
-        month: start_month,
-        day: mut start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
-    let YearMonthDay {
-        year: end_year,
-        month: end_month,
-        day: mut end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
-    if european {
-        start_day = start_day.min(30);
-        end_day = end_day.min(30);
-    } else {
-        let start_last_feb = is_last_day_of_february(start_year, start_month, start_day);
-        let end_last_feb = is_last_day_of_february(end_year, end_month, end_day);
-        if start_last_feb {
-            start_day = 30;
-        }
-        if start_last_feb && end_last_feb {
-            end_day = 30;
-        }
-        if end_day == 31 && start_day >= 30 {
-            end_day = 30;
-        }
-        if start_day == 31 {
-            start_day = 30;
-        }
-    }
-    Ok((end_year - start_year) * 360 + (end_month - start_month) * 30 + end_day - start_day)
-}
-
+/// `YEARFRAC(start, end, [basis])`: a share of a year, whatever the order of
+/// the dates.
 fn yearfrac(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
-    let start = serial_date_arg(values, 0)?;
-    let end = serial_date_arg(values, 1)?;
-    let basis = integer_arg(values, 2, Some(0))?;
-    if !(0..=4).contains(&basis) {
-        return Err(FormulaError::Num);
-    }
-    let (lower, upper, sign) = if start <= end {
-        (start, end, 1.0)
-    } else {
-        (end, start, -1.0)
-    };
-    let fraction = match basis {
-        0 => days_360(lower, upper, false)? as f64 / 360.0,
-        1 => actual_actual_yearfrac(lower, upper)?,
-        2 => (upper - lower) as f64 / 360.0,
-        3 => (upper - lower) as f64 / 365.0,
-        4 => days_360(lower, upper, true)? as f64 / 360.0,
-        _ => unreachable!(),
-    };
-    Ok(fraction * sign)
+
+    // Excel reads the basis before the dates.
+    let basis = Basis::from_number(number_arg(values, 2, Some(0.0))?)?;
+    let start = Date::from_serial(serial_date_arg(values, 0)? as f64)?;
+    let end = Date::from_serial(serial_date_arg(values, 1)? as f64)?;
+    let (first, last) = (start.min(end), start.max(end));
+
+    Ok(basis.days(first, last) / basis.year_days(first, last))
+}
+
+/// A part of DATE or TIME: a minute of -2.5 is -3.
+#[inline(never)]
+fn date_time_part(values: &FuncAccumulator, index: usize) -> Result<f64, FormulaError> {
+    number_arg(values, index, None).map(almost_whole)
 }
 
 fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 3)?;
-    let hour = integer_arg(values, 0, None)?;
-    let minute = integer_arg(values, 1, None)?;
-    let second = integer_arg(values, 2, None)?;
-    if !(0..=MAX_TIME_COMPONENT).contains(&hour)
-        || !(0..=MAX_TIME_COMPONENT).contains(&minute)
-        || !(0..=MAX_TIME_COMPONENT).contains(&second)
-    {
+    let hour = date_time_part(values, 0)?;
+    let minute = date_time_part(values, 1)?;
+    let second = date_time_part(values, 2)?;
+    let limit = f64_from_i64(MAX_DATE_TIME_PART);
+    let total = hour * 3_600.0 + minute * 60.0 + second;
+    // One part can be negative as long as the time is not.
+    if hour.max(minute).max(second) > limit || total < 0.0 {
         return Err(FormulaError::Num);
     }
-    let total = hour
-        .checked_mul(3_600)
-        .and_then(|value| {
-            minute
-                .checked_mul(60)
-                .and_then(|minute_seconds| value.checked_add(minute_seconds))
-        })
-        .and_then(|value| value.checked_add(second))
-        .ok_or(FormulaError::Num)?;
-    Ok(total.rem_euclid(SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
+    // In integers: a remainder of floats adds 2 KB to the engine.
+    let seconds = excel_integer(total)?;
+    Ok(rem_floor_nonnegative(seconds, SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
 }
 
 #[expect(
@@ -951,7 +909,12 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let serial = temporal_serial(values.arg_value(0).ok_or(FormulaError::Value)?)?;
-    let total_seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY as f64 + 1e-9).floor() as i64;
+    if serial >= f64_from_i64(MAX_DATE_SERIAL + 1) {
+        return Err(FormulaError::Num);
+    }
+    // To the nearest second; one that rounds up to 24:00 is 0:00.
+    let seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY as f64).round() as i64;
+    let total_seconds = rem_floor_nonnegative(seconds, SECONDS_PER_DAY);
     Ok(match component {
         Func::Hour => div_floor_nonnegative(total_seconds, 3_600),
         Func::Minute => div_floor_nonnegative(rem_floor_nonnegative(total_seconds, 3_600), 60),
@@ -969,7 +932,7 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Date => date_function(values),
         Func::DateValue => date_value_function(values),
         Func::Day | Func::Month | Func::Year => require_arity(values, 1, 1).and_then(|_| {
-            let serial = number_arg(values, 0, None)?;
+            let serial = to_nearest_second(number_arg(values, 0, None)?);
             let YearMonthDay { year, month, day } =
                 excel_date_parts(serial).ok_or(FormulaError::Num)?;
             Ok(match func {
@@ -1002,14 +965,29 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
     Some(result.map_or_else(Value::Error, Value::number))
 }
 
+/// The month or day of DATE. One outside 16 bits reads as the largest one,
+/// also below zero.
+#[inline(never)]
+fn day_or_month(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
+    let limit = f64_from_i64(MAX_DATE_TIME_PART);
+    let number = date_time_part(values, index)?;
+    Ok(if (-limit - 1.0..=limit).contains(&number) {
+        number as i64
+    } else {
+        MAX_DATE_TIME_PART
+    })
+}
+
 /// DATE(year, month, day); `#NUM!` for a date before the calendar starts.
 fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 3)?;
-    let serial = date_serial(
-        integer_arg(values, 0, None)?,
-        integer_arg(values, 1, None)?,
-        integer_arg(values, 2, None)?,
-    )?;
+    let year = integer_arg(values, 0, None)?;
+    let month = day_or_month(values, 1)?;
+    let day = day_or_month(values, 2)?;
+    if month == MAX_DATE_TIME_PART {
+        return Err(FormulaError::Num);
+    }
+    let serial = date_serial(year, month, day)?;
     // The calendar starts at serial 0, so a date before it is no date.
     if serial < 0.0 {
         return Err(FormulaError::Num);
@@ -1041,10 +1019,7 @@ fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 /// `WEEKDAY(serial, [return_type])`.
 fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
-    Ok(weekday_number(
-        serial_date_arg(values, 0)?,
-        integer_arg(values, 1, Some(1))?,
-    )? as f64)
+    Ok(weekday_number(shown_date_arg(values, 0)?, integer_arg(values, 1, Some(1))?)? as f64)
 }
 
 /// `WEEKNUM(serial, [return_type])`.
@@ -1056,12 +1031,16 @@ fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     )? as f64)
 }
 
-/// DAYS360(start, end, [european]).
+/// `DAYS360(start, end, [european])`.
 fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
-    Ok(days_360(
-        serial_date_arg(values, 0)?,
-        serial_date_arg(values, 1)?,
-        bool_arg(values, 2, Some(false))?,
-    )? as f64)
+
+    let start = Date::from_serial(shown_date_arg(values, 0)? as f64)?;
+    let end = Date::from_serial(shown_date_arg(values, 1)? as f64)?;
+
+    Ok(if bool_arg(values, 2, Some(false))? {
+        Basis::EuropeanThirty.days(start, end)
+    } else {
+        days_360_worksheet(start, end)
+    })
 }

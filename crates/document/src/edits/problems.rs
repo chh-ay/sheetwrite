@@ -1,65 +1,95 @@
 //! What the planner tells people about cells it can't change.
 
 use sheetwrite_base::number_conversion::u32_from_usize;
-use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
+use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::target::Target;
-use crate::edits::workbook::{CalculatedCells, EditedSheet, NoRoom};
-use crate::object::ObjectType;
+use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoRoom};
+use crate::formula::FormulaReferences;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 
-/// A protected range with more refused places than this gives one problem that
+/// A protected range or a rule with more refused places than this gives one problem that
 /// counts them.
-const PLACES_LISTED_MAX: usize = 64;
+pub(super) const PLACES_LISTED_MAX: usize = 1_000;
 
-pub(super) fn protected_problems(
+pub(super) fn closed_problems(
     range: &ProtectedRange,
     target: &Target<'_>,
-    places: &[Area],
-    is_skipped: bool,
+    places: &[ClosedCells],
+    formulas: &dyn FormulaReferences,
 ) -> Vec<Problem> {
-    let label = range.label.as_ref().map(|label| label.as_str());
-    let problem_at = |place: Area| {
-        let reference = target.reference(place);
-        let message = match label {
-            Some(name) => format!("{reference} is in the protected range {name}."),
-            None => format!("{reference} is in a protected range."),
-        };
-        let hint = match &range.permission {
-            Some(permission) => format!(
-                "Write outside {reference}, or add \"{}\" to the workbook's permissions.",
-                permission.as_str()
-            ),
-            None => format!(
-                "Write outside {reference}. The range has no permission, so nobody can change it."
-            ),
-        };
-
-        let problem = Problem::new(ProblemCode::Protected, message)
-            .with_hint(hint)
-            .at(reference)
-            .about(ProblemObject {
-                object_type: ObjectType::ProtectedRange,
-                id: range.id.clone(),
-                name: label.map(str::to_owned),
-            });
-
-        // What is left out doesn't stop the rest.
-        if is_skipped {
-            problem.as_warning()
-        } else {
-            problem
-        }
-    };
+    let problem_at = |place: &ClosedCells| closed_problem(range, target, place, formulas);
 
     match places {
         [first, ..] if places.len() > PLACES_LISTED_MAX => {
-            vec![problem_at(*first).in_places(u32_from_usize(places.len()))]
+            vec![problem_at(first).in_places(u32_from_usize(places.len()))]
         }
-        _ => places.iter().copied().map(problem_at).collect(),
+        _ => places.iter().map(problem_at).collect(),
     }
+}
+
+fn closed_problem(
+    range: &ProtectedRange,
+    target: &Target<'_>,
+    place: &ClosedCells,
+    formulas: &dyn FormulaReferences,
+) -> Problem {
+    let reference = target.reference(place.area);
+    let label = range.label.as_ref().map(|label| label.as_str());
+    let named = label.map_or_else(
+        || "a protected range".to_owned(),
+        |name| format!("the protected range {name}"),
+    );
+    let permission = range.permission.as_ref().map(|needed| needed.as_str());
+    let or_permission = permission.map_or_else(String::new, |needed| {
+        format!(", or add \"{needed}\" to the workbook's permissions")
+    });
+
+    let locked = |says: &str| {
+        // As the first of these cells reads it.
+        let formula = range.locked_when.as_ref().map_or_else(String::new, |lock| {
+            formulas.formula_in(lock, range.areas.first_cell(), place.area.first())
+        });
+        Problem::new(
+            ProblemCode::Protected,
+            format!("{reference} is locked by {named}, because {formula} {says}."),
+        )
+        .with_hint(format!("Write to other cells{or_permission}."))
+    };
+    let problem = match place.reason {
+        ClosedBy::Range => Problem::new(
+            ProblemCode::Protected,
+            format!("{reference} is in {named}."),
+        )
+        .with_hint(match permission {
+            Some(_) => format!("Write outside {reference}{or_permission}."),
+            None => format!(
+                "Write outside {reference}. The range has no permission, so nobody can change it."
+            ),
+        }),
+        ClosedBy::Lock(LockState::Open | LockState::Locked) => locked("is true"),
+        ClosedBy::Lock(LockState::Text) => locked("gives a text and not TRUE or FALSE"),
+        ClosedBy::Lock(LockState::Error(error)) => locked(&format!("gives {}", error.shown_text())),
+        ClosedBy::Lock(LockState::NotLoaded) => Problem::new(
+            ProblemCode::NotLoaded,
+            format!("Whether {named} locks {reference} depends on cells that aren't loaded yet."),
+        ),
+        ClosedBy::LockOfUnknownCells => locked("doesn't name each cell that it reads").with_hint(
+            "Write the cells in the formula, as in =$H2=\"Done\", without a table, a name or \
+                 a function such as INDIRECT or ROW.",
+        ),
+        ClosedBy::LockOfOtherLines => locked("reads another row or column than that of the cell")
+            .with_hint("Write a $ before the column that all cells of a row read, as in $H2."),
+    };
+
+    problem.at(reference).about(ProblemObject {
+        object_type: ObjectType::ProtectedRange,
+        id: range.id.clone(),
+        name: label.map(str::to_owned),
+    })
 }
 
 pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Problem {

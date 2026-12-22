@@ -2,10 +2,11 @@
 //! they cause in formulas, defined names and tables.
 
 use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
+use super::objects::ObjectMove;
 use super::*;
 use crate::calc::{carry_bounds, inserted_or_removed, AxisEdit};
 use crate::eval::place::FormulaOriginGuard;
-use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
+use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
 
 impl CellStore {
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
@@ -107,11 +108,17 @@ impl CellStore {
             Axis::Row => (new_length, cells.n_cols()),
             Axis::Column => (cells.row_count(), new_length),
         };
-        if !self.begin_structural_edit(sheet, rows, columns) {
+        let shift = inserted_or_removed(lines, inserted);
+        let (sheets, moved_cells) = ([sheet; 2], ObjectMove::Shift(Shift::Lines(shift)));
+        if !self.objects_follow(sheets, moved_cells) {
             return None;
         }
 
-        let shift = inserted_or_removed(lines, inserted);
+        if !self.begin_structural_edit(sheet, rows, columns) {
+            self.take_back_objects();
+            return None;
+        }
+
         let edit = AxisEdit {
             shift,
             formula_sheet: sheet,
@@ -134,6 +141,7 @@ impl CellStore {
             // Memory ran out: the cells and formulas stay where they were, but
             // the spills they showed are detached.
             data.formulas.mark_all_dirty();
+            self.take_back_objects();
             return None;
         }
 
@@ -240,6 +248,8 @@ impl CellStore {
         let changed = self.cut_named_ranges(removed, sheet);
         self.rebind_name_users(changed);
         self.shift_pivots(sheet, removed);
+        // Whole lines at the end tear no merge, so no object refuses.
+        self.objects_follow([sheet; 2], ObjectMove::Shift(Shift::Lines(removed)));
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every
@@ -311,6 +321,23 @@ impl CellStore {
 /// Follows a change of the rows or columns of the table's sheet; `false` when
 /// the change removes the table.
 fn move_table(table: &mut Table, shift: LineShift) -> bool {
+    let (start, end) = (table.row_start, table.row_end);
+    match shift {
+        LineShift::Remove(removed) if removed.axis() == Axis::Row => {
+            table.header_row &= !removed.contains(start);
+            table.totals_row &= !removed.contains(end);
+        }
+        // Rows that move inside a table trade places there.
+        LineShift::Move(moved) if moved.from().axis() == Axis::Row => {
+            let from = moved.from();
+            let meets_the_table = from.first() <= end && start <= from.last();
+            if meets_the_table && !(from.contains(start) && from.contains(end)) {
+                return true;
+            }
+        }
+        LineShift::Insert(_) | LineShift::Remove(_) | LineShift::Move(_) => {}
+    }
+
     let (first, last) = match shift.axis() {
         Axis::Row => (&mut table.row_start, &mut table.row_end),
         Axis::Column => (&mut table.col_start, &mut table.col_end),

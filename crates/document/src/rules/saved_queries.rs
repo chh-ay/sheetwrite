@@ -3,8 +3,9 @@ use super::other_than_changed;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 use crate::repeats::first_repeat;
 use crate::saved_query::SavedQuery;
 
@@ -21,7 +22,7 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     let mut queries = Vec::new();
     let mut named = Vec::new();
     for object in objects.iter(&ObjectScope::Workbook, ObjectType::SavedQuery) {
-        let DocumentObject::SavedQuery(query) = object else {
+        let Some(OnDemandObject::SavedQuery(query)) = object.on_demand() else {
             continue;
         };
 

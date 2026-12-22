@@ -560,8 +560,8 @@ export class CaseDriver {
 
     const move = (from: number, to: number): number =>
       step.axis === "rows"
-        ? this.store.moveRows(handle, from, step.count, to)
-        : this.store.moveCols(handle, from, step.count, to);
+        ? this.store.moveRows(handle, from, step.count, to, false)
+        : this.store.moveCols(handle, from, step.count, to, false);
     const losses = this.store.moveLosses(
       handle,
       step.axis === "cols",
@@ -1168,15 +1168,52 @@ export class CaseDriver {
     return observation;
   }
 
+  /**
+   * A cell a step wrote outside its sheet, or a formula that is missing though
+   * the engine didn't refuse it. Such cells read as empty in every build, which
+   * looks like agreement.
+   */
+  notStored(step: Step): string | undefined {
+    if (step.op !== "write") return undefined;
+    // The engine also calls a cell outside the sheet refused, so the place is checked first.
+    const refused = this.returns.includes(REFUSED);
+    const { handle, live } = this.sheet(step.sheet);
+    if (!live) return `a write to sheet ${step.sheet}, which is gone`;
+
+    for (const [down, inputs] of step.cells.entries()) {
+      for (const [right, input] of inputs.entries()) {
+        if (input === null) continue;
+        const [row, col] = [step.row + down, step.col + right];
+        const place = `${step.sheet}!${cellName(row, col)}`;
+        if (!this.has_cells(handle, row + 1, col + 1)) return `${place} lies outside its sheet`;
+        const is_formula = typeof input === "object" && "f" in input;
+        if (is_formula && !refused && this.store.formulaSource(handle, row, col) === undefined) {
+          return `the formula in ${place} was not stored`;
+        }
+      }
+    }
+
+    return undefined;
+  }
+
+  /** Why an area can't be read whole. */
+  notReadable({ sheet: index, rect }: ReadArea): string | undefined {
+    const { handle, live } = this.sheet(index);
+    if (!live) return `an area on sheet ${index}, which is gone`;
+    if (this.has_cells(handle, rect.row + rect.rows, rect.col + rect.cols)) return undefined;
+    return `the area of ${rect.rows} by ${rect.cols} at ${index}!${cellName(rect.row, rect.col)} reaches past its sheet`;
+  }
+
+  private has_cells(handle: number, rows: number, cols: number): boolean {
+    return rows <= this.store.rowCount(handle) && cols <= this.store.colCount(handle);
+  }
+
   readArea({ sheet: index, rect }: ReadArea): AreaReading {
     const sheet = this.sheet(index);
     const refused = this.returns.includes(REFUSED);
-    if (!sheet.live) return { values: {}, refused };
     const { store } = this;
     const values: Facts = {};
-    const rows = Math.min(rect.rows, store.rowCount(sheet.handle) - rect.row);
-    const cols = Math.min(rect.cols, store.colCount(sheet.handle) - rect.col);
-    if (rows > 0 && cols > 0) readWindow(store, sheet, { ...rect, rows, cols }, values, {});
+    readWindow(store, sheet, rect, values, {});
     const spills: Facts = {};
     readRanges(store.spillRanges(sheet.handle), sheet, spills);
     const spill = spills[`${index}!${cellName(rect.row, rect.col)}`];

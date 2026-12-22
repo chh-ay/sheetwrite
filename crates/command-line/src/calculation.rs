@@ -1,4 +1,4 @@
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
@@ -8,8 +8,8 @@ use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
 use crate::moment::{stop_clock_at, Moment};
 use crate::sheet_size::sizes_of_sheets;
-use crate::uncalculable::reasons_not_to_calculate;
-use crate::workbook_file::{FileSheet, WorkbookFile};
+use crate::uncalculable::{reasons_not_to_calculate, replaced_formulas_without_result};
+use crate::workbook_file::{FileSheet, SheetCell, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
 /// and forward. Each step also draws new random numbers.
@@ -17,10 +17,6 @@ const CLOCK_STEPS_IN_DAYS: [f64; 8] = [0.37, 1.5, -1.0, 40.0, -400.0, -3_000.0, 
 
 /// Style 0 is the default; styles don't change a result.
 const NO_STYLE: u32 = 0;
-
-/// The engine gives `#NUM!` to a cell once more formulas than this read each other in a row. Excel
-/// has no such limit.
-const LONGEST_CHAIN: usize = 256;
 
 /// Every formula of a workbook with the result of the file and ours.
 #[derive(Debug)]
@@ -31,18 +27,30 @@ pub(crate) struct Calculation<'a> {
     pub(crate) formulas: Vec<CalculatedFormula<'a>>,
     /// The cells of each circle of formulas.
     pub(crate) circles: Vec<Vec<A1Reference>>,
+    pub(crate) spills: Vec<Spill>,
+}
+
+/// The cells that a formula fills with its result.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Spill {
+    pub(crate) sheet_index: usize,
+    pub(crate) area: Area,
+    /// Of every cell but the first.
+    pub(crate) results: Vec<(CellPos, CellContent)>,
 }
 
 #[derive(Debug)]
 pub(crate) struct CalculatedFormula<'a> {
     pub(crate) sheet: &'a FileSheet,
-    sheet_index: u32,
+    pub(crate) sheet_index: u32,
     pub(crate) at: CellPos,
     pub(crate) text: &'a str,
     /// `None` when the file has no result.
     pub(crate) saved: Option<CellContent>,
     pub(crate) calculated: CellContent,
     pub(crate) kind: ResultKind,
+    /// Our result before the edits, where the file had another one.
+    doubtful_before: Option<CellContent>,
 }
 
 /// How the file's result and ours compare.
@@ -55,6 +63,8 @@ pub(crate) enum ResultKind {
     /// Excel shows the last result of such a formula, which depends on what was done before.
     Circular,
     NeverSaved,
+    /// The edits don't change it, so the file keeps its own result, also where ours differs.
+    NotReached,
 }
 
 impl CalculatedFormula<'_> {
@@ -75,6 +85,7 @@ impl<'a> Calculation<'a> {
             seed: asked.seed,
             formulas: Vec::new(),
             circles: Vec::new(),
+            spills: Vec::new(),
         };
         if workbook.formula_count() == 0 {
             return Ok(calculation);
@@ -85,23 +96,134 @@ impl<'a> Calculation<'a> {
             return Err(reasons);
         }
 
-        let mut store = fill_store(workbook, moment, asked.seed)
+        let mut store = fill_store(workbook, moment, asked.seed, &Version::Edited)
             .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])?;
 
         let circles = circles_of(&store.circular_references());
         calculation.formulas = compare_results(workbook, &store, &circles);
 
-        if let Some(chain) = possible_long_chain(&calculation.formulas) {
-            return Err(vec![chain]);
+        calculation.spills = spills_of(workbook, &store);
+        let resized = resized_arrays(workbook, &store, &calculation.spills);
+        if !resized.is_empty() {
+            return Err(resized);
         }
 
         find_changing_results(&mut store, &mut calculation.formulas, moment);
+
+        let replaced = workbook
+            .has_edits()
+            .then(|| replaced_formulas_without_result(workbook));
+        if let Some(without_result) = &replaced.flatten() {
+            let before = Version::BeforeEdits { without_result };
+            let earlier = fill_store(workbook, moment, asked.seed, &before)
+                .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])?;
+            calculation.leave_unreached(workbook, &earlier);
+        }
+
         calculation.circles = name_circles(workbook, &circles);
         Ok(calculation)
     }
+
+    /// Marks the formulas that give the same as before the edits.
+    fn leave_unreached(&mut self, workbook: &WorkbookFile, earlier: &CellStore) {
+        let spills_before = spills_of(workbook, earlier);
+        let before = spills_by_place(&spills_before);
+        let now = spills_by_place(&self.spills);
+
+        for formula in &mut self.formulas {
+            let Some(saved) = &formula.saved else {
+                continue;
+            };
+            if formula.kind == ResultKind::Circular || formula.sheet.is_changed(formula.at) {
+                continue;
+            }
+
+            let place = (usize_from_u32(formula.sheet_index), formula.at);
+            let earlier_result = read_result(earlier, formula.sheet_index, formula.at);
+            let is_reached =
+                earlier_result != formula.calculated || before.get(&place) != now.get(&place);
+            // The clock explains the other differences.
+            let is_doubtful = !saved.is_same_result(&earlier_result)
+                && formula.kind != ResultKind::ChangesByItself;
+            if is_doubtful {
+                formula.doubtful_before = Some(earlier_result);
+            }
+            if !is_reached {
+                formula.kind = ResultKind::NotReached;
+            }
+        }
+    }
+
+    /// What to know about results that the edits changed, or should have.
+    pub(crate) fn warnings_after_edits(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        let doubtful = self.formulas.iter().filter_map(|formula| {
+            let earlier = formula.doubtful_before.as_ref()?;
+            Some((formula, earlier, formula.saved.as_ref()?))
+        });
+        let (unreached, reached): (Vec<_>, Vec<_>) =
+            doubtful.partition(|(formula, ..)| formula.kind == ResultKind::NotReached);
+
+        if let Some((formula, earlier, saved)) = reached.first() {
+            let message = format!(
+                "Before the edits this program already got {earlier} where the file has {saved}, so \
+                 the new result {} may be wrong too.",
+                formula.calculated
+            );
+            problems.push(
+                Problem::new(ProblemCode::SavedResultDiffers, message)
+                    .at(formula.location())
+                    .in_places(u32_from_usize(reached.len())),
+            );
+        }
+
+        let mut written = self.formulas.iter();
+        let has_new_formula = written.any(|formula| formula.sheet.is_changed(formula.at));
+        if let Some((formula, earlier, saved)) = unreached.first().filter(|_| has_new_formula) {
+            let message = format!(
+                "This program gets {earlier} where the file has {saved}, so a new formula that reads \
+                 this cell may have a wrong result."
+            );
+            problems.push(
+                Problem::new(ProblemCode::SavedResultDiffers, message)
+                    .at(formula.location())
+                    .in_places(u32_from_usize(unreached.len())),
+            );
+        }
+
+        let mut circular = self.formulas.iter().filter(|formula| {
+            formula.kind == ResultKind::Circular && !formula.sheet.is_changed(formula.at)
+        });
+        if let Some(first) = circular.next() {
+            let message = "The formula is part of a circular reference and keeps its old result.";
+            let count = u32_from_usize(circular.count() + 1);
+            problems.push(
+                Problem::new(ProblemCode::CircularReference, message)
+                    .at(first.location())
+                    .in_places(count),
+            );
+        }
+
+        problems
+    }
 }
 
-fn fill_store(workbook: &WorkbookFile, moment: Moment, seed: u64) -> Result<CellStore, String> {
+/// Which cells of a workbook file to calculate with.
+enum Version<'a> {
+    Edited,
+    /// As the file has them. A replaced formula that can't be calculated, such as one with a wrong
+    /// name, keeps the file's result, so that everything reading it counts as reached.
+    BeforeEdits {
+        without_result: &'a FxHashSet<SheetCell>,
+    },
+}
+
+fn fill_store(
+    workbook: &WorkbookFile,
+    moment: Moment,
+    seed: u64,
+    version: &Version<'_>,
+) -> Result<CellStore, String> {
     let clock = stop_clock_at(moment).map_err(|conflict| conflict.to_string())?;
     let mut store = CellStore::for_host(clock, seed);
 
@@ -117,38 +239,65 @@ fn fill_store(workbook: &WorkbookFile, moment: Moment, seed: u64) -> Result<Cell
 
     store.begin_page_load();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
-        fill_sheet(&mut store, u32_from_usize(index), sheet);
+        let handle = u32_from_usize(index);
+        match version {
+            Version::Edited => {
+                for (at, cell) in sheet.cells() {
+                    set_cell(&mut store, handle, at, cell);
+                }
+            }
+            Version::BeforeEdits { without_result } => {
+                for (at, cell) in sheet.cells_of_file() {
+                    let has_no_result = without_result.contains(&(index, at));
+                    set_cell(&mut store, handle, at, shown_before(cell, has_no_result));
+                }
+            }
+        }
     }
     store.commit_sources();
 
     Ok(store)
 }
 
-fn fill_sheet(store: &mut CellStore, sheet_index: u32, sheet: &FileSheet) {
-    for (at, cell) in sheet.cells() {
-        let (row, column) = (
-            usize_from_u32(at.row.index()),
-            usize_from_u32(at.col.index()),
-        );
+fn shown_before(cell: BlockCell<'_>, has_no_result: bool) -> BlockCell<'_> {
+    if !has_no_result {
+        return cell;
+    }
 
-        match cell {
-            BlockCell::Blank | BlockCell::NotLoaded => {}
-            BlockCell::Number(number) => {
-                store.set_number(sheet_index, row, column, number, NO_STYLE);
-            }
-            BlockCell::Bool(is_true) => {
-                store.set_bool(sheet_index, row, column, is_true, NO_STYLE);
-            }
-            BlockCell::Text(text) => {
-                store.set_string(sheet_index, row, column, text, NO_STYLE);
-            }
-            BlockCell::Error(error) => {
-                let slot = u32_from_usize(error.slot());
-                store.set_error(sheet_index, row, column, slot, NO_STYLE);
-            }
-            BlockCell::Formula(formula) => {
-                store.set_formula(sheet_index, row, column, formula.text(), NO_STYLE);
-            }
+    match cell {
+        BlockCell::Formula(formula) => formula.saved().unwrap_or(BlockCell::Blank),
+        BlockCell::Blank
+        | BlockCell::Number(_)
+        | BlockCell::Text(_)
+        | BlockCell::Bool(_)
+        | BlockCell::Error(_)
+        | BlockCell::NotLoaded => cell,
+    }
+}
+
+fn set_cell(store: &mut CellStore, sheet_index: u32, at: CellPos, cell: BlockCell<'_>) {
+    let (row, column) = (
+        usize_from_u32(at.row.index()),
+        usize_from_u32(at.col.index()),
+    );
+
+    match cell {
+        BlockCell::Blank | BlockCell::NotLoaded => {}
+        BlockCell::Number(number) => {
+            store.set_number(sheet_index, row, column, number, NO_STYLE);
+        }
+        BlockCell::Bool(is_true) => {
+            store.set_bool(sheet_index, row, column, is_true, NO_STYLE);
+        }
+        BlockCell::Text(text) => {
+            store.set_string(sheet_index, row, column, text, NO_STYLE);
+        }
+        BlockCell::Error(error) => {
+            let slot = u32_from_usize(error.slot());
+            store.set_error(sheet_index, row, column, slot, NO_STYLE);
+        }
+        BlockCell::Formula(formula) => {
+            store.set_formula(sheet_index, row, column, formula.text(), NO_STYLE);
         }
     }
 }
@@ -210,6 +359,7 @@ fn compare_results<'a>(
                 saved,
                 calculated,
                 kind,
+                doubtful_before: None,
             });
         }
     }
@@ -218,22 +368,93 @@ fn compare_results<'a>(
     formulas
 }
 
-/// A new `#NUM!` may come from a chain that is too long. It may also be a true result, but the two
-/// look the same, so the workbook is refused.
-fn possible_long_chain(formulas: &[CalculatedFormula<'_>]) -> Option<Problem> {
-    if formulas.len() <= LONGEST_CHAIN {
-        return None;
+fn spills_of(workbook: &WorkbookFile, store: &CellStore) -> Vec<Spill> {
+    let mut spills = Vec::new();
+    for sheet_index in 0..workbook.sheets.len() {
+        let handle = u32_from_usize(sheet_index);
+        // Each is its first row and column, then its last.
+        for &[first_row, first_column, last_row, last_column] in
+            store.spill_ranges(handle).as_chunks().0
+        {
+            let (Some(first), Some(last)) = (
+                cell_at(first_row, first_column),
+                cell_at(last_row, last_column),
+            ) else {
+                continue;
+            };
+
+            let rows = first_row..=last_row;
+            let cells = rows.flat_map(|row| {
+                (first_column..=last_column).filter_map(move |column| cell_at(row, column))
+            });
+            spills.push(Spill {
+                sheet_index,
+                area: Area::new(first, last),
+                results: cells
+                    .filter(|at| *at != first)
+                    .map(|at| (at, read_result(store, handle, at)))
+                    .collect(),
+            });
+        }
     }
 
-    let is_suspect = |formula: &&CalculatedFormula<'_>| {
-        formula.calculated == CellContent::Error(CellError::Num) && formula.kind != ResultKind::Same
-    };
-    let suspect = formulas.iter().find(is_suspect)?;
-    let message = format!(
-        "This cell gives #NUM! here. If more than {LONGEST_CHAIN} formulas read each other in a \
-         row up to it, that is wrong: this program can't calculate such a chain yet."
-    );
-    Some(Problem::new(ProblemCode::NotCalculated, message).at(suspect.location()))
+    spills
+}
+
+pub(crate) fn cell_at(row: u32, column: u32) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(row)?,
+        col: Col::new(column)?,
+    })
+}
+
+/// By the cell of the formula.
+fn spills_by_place(spills: &[Spill]) -> FxHashMap<SheetCell, &Spill> {
+    spills
+        .iter()
+        .map(|spill| ((spill.sheet_index, spill.area.first()), spill))
+        .collect()
+}
+
+/// The array formulas entered with Ctrl+Shift+Enter that fill another area here than in Excel,
+/// where the area never changes. One problem for a sheet.
+fn resized_arrays(workbook: &WorkbookFile, store: &CellStore, spills: &[Spill]) -> Vec<Problem> {
+    let filled_now = spills_by_place(spills);
+
+    let mut problems = Vec::new();
+    for (sheet_index, sheet) in workbook.sheets.iter().enumerate() {
+        let is_resized = |area: &Area| {
+            let first = area.first();
+            let handle = u32_from_usize(sheet_index);
+            let is_blocked =
+                read_result(store, handle, first) == CellContent::Error(CellError::Spill);
+            let filled = filled_now.get(&(sheet_index, first));
+            let own_area = filled.map_or_else(|| Area::new(first, first), |spill| spill.area);
+            is_blocked || own_area != *area
+        };
+        let old_arrays = sheet
+            .filled_areas
+            .iter()
+            .filter(|filled| filled.is_old_array);
+        let resized: Vec<Area> = old_arrays
+            .map(|filled| filled.area)
+            .filter(is_resized)
+            .collect();
+
+        if let Some(first) = resized.first() {
+            let message = "This array formula has a result of another size than its area, which \
+                           this program can't calculate yet.";
+            let problem = Problem::new(ProblemCode::NotCalculated, message);
+            let location = A1Reference::new(Some(&sheet.name), *first);
+            problems.push(
+                problem
+                    .at(location)
+                    .in_places(u32_from_usize(resized.len())),
+            );
+        }
+    }
+
+    problems
 }
 
 fn find_changing_results(

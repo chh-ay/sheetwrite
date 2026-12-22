@@ -58,6 +58,7 @@ import {
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
 import { formulaNameKey } from "./name-key.js";
+import { upgradeOldSnapshot } from "./old-saves.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
   MAX_PICTURES_PER_SHEET,
@@ -70,7 +71,13 @@ import {
 } from "./picture.js";
 import { validateSnapshotPivots } from "./pivot-references.js";
 import { clonePivot, validatePivotShape } from "./pivot.js";
-import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
+import {
+  compareCodeUnits,
+  isPlainRecord,
+  MAX_ITEM_RANGES,
+  ownValue,
+  type PlainRecord,
+} from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
 import { MAX_SLICERS_PER_SHEET, sanitizeSlicer, slicerAdmitted } from "./slicers.js";
@@ -112,6 +119,7 @@ import {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validWorkbookTable,
   validWorkbookTableXmlElement,
+  tableWithItsRows,
 } from "./workbook-table.js";
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
@@ -566,7 +574,12 @@ export type { DocumentValidationError } from "./validation-schema.js";
 
 /** Success or structured errors returned by document validation. */
 export type DocumentValidationResult =
-  | { ok: true; value: WorkbookSnapshot }
+  | {
+      ok: true;
+      value: WorkbookSnapshot;
+      /** What an older version saved wrongly and `value` holds corrected. Absent when nothing was. */
+      repairs?: DocumentValidationError[];
+    }
   | { ok: false; errors: DocumentValidationError[] };
 
 /** Issues an error keeps; an untrusted snapshot can break every cell. */
@@ -1464,6 +1477,18 @@ function validate_chart_shape(
   }
 }
 
+function validate_ranges_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ITEM_RANGES) {
+    return invalid(errors, path, `Must be a list of 1 to ${MAX_ITEM_RANGES} ranges`);
+  }
+
+  value.forEach((range, index) => validate_range_shape(range, `${path}[${index}]`, errors));
+}
+
 function validate_hyperlink_shape(
   value: unknown,
   path: string,
@@ -1482,7 +1507,7 @@ function validate_hyperlink_shape(
   }
 
   checkValue(id, path, errors, "id", "id");
-  validate_range_shape(ownValue(hyperlink, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(hyperlink, "ranges"), `${path}.ranges`, errors);
   const display = ownValue(hyperlink, "display");
   if (
     display !== undefined &&
@@ -1496,8 +1521,6 @@ function validate_hyperlink_shape(
     );
   }
 
-  const style = ownValue(hyperlink, "style");
-  if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
   const target_path = `${path}.target`;
   const target = recordAt(ownValue(hyperlink, "target"), target_path, errors);
   if (!target) return;
@@ -1514,7 +1537,7 @@ function validate_hyperlink_shape(
     }
   } else if (kind === "internal") {
     validate_range_shape(ownValue(target, "range"), `${target_path}.range`, errors);
-  } else {
+  } else if (kind !== "broken") {
     invalid(errors, `${target_path}.kind`, "Hyperlink target kind is invalid");
   }
 
@@ -2312,7 +2335,7 @@ function validate_protected_range_shape(
   const protected_range = recordAt(entry, path, errors);
   if (!protected_range) return;
   checkField(protected_range, path, errors, "id", "id");
-  validate_range_shape(ownValue(protected_range, "range"), `${path}.range`, errors);
+  validate_ranges_shape(ownValue(protected_range, "ranges"), `${path}.ranges`, errors);
   checkFields(protected_range, path, errors, PROTECTED_RANGE_FIELDS);
 }
 
@@ -3122,7 +3145,7 @@ function check_unique_inside<T, K>(
 
 /** Report each entry whose ID an earlier one has, and each whose range is outside `sheet`. */
 function check_ids_in_sheet(
-  entries: readonly { id: string; range: Range }[] | undefined,
+  entries: readonly ({ id: string } & ({ range: Range } | { ranges: Range[] }))[] | undefined,
   sheet: SheetSnapshot,
   base: string,
   errors: DocumentValidationError[],
@@ -3132,9 +3155,12 @@ function check_ids_in_sheet(
   entries?.forEach((entry, index) => {
     if (ids.has(entry.id)) invalid(errors, `${base}[${index}].id`, duplicate, "duplicate-id");
     ids.add(entry.id);
-    if (!rangeInSheet(entry.range, sheet)) {
-      invalid(errors, `${base}[${index}].range`, outside, "out-of-bounds");
-    }
+
+    const has_one = "range" in entry;
+    (has_one ? [entry.range] : entry.ranges).forEach((range, area) => {
+      const place = `${base}[${index}].${has_one ? "range" : `ranges[${area}]`}`;
+      if (!rangeInSheet(range, sheet)) invalid(errors, place, outside, "out-of-bounds");
+    });
   });
 }
 
@@ -3619,6 +3645,7 @@ function validate_json_safe_snapshot(
   const ids = new Set<string>();
   const orders = new Set<number>();
   const normalized_sheets: SheetSnapshot[] = [];
+  const repairs: DocumentValidationError[] = [];
   const accepted_tables: WorkbookTable[] = [];
 
   for (let sheet_index = 0; sheet_index < validated.sheets.length; sheet_index++) {
@@ -3803,7 +3830,15 @@ function validate_json_safe_snapshot(
       );
     }
 
-    for (const [index, table] of (sheet.tables ?? []).entries()) {
+    const tables = sheet.tables?.map((table) => tableWithItsRows(table, sheet));
+    for (const [index, table] of (tables ?? []).entries()) {
+      if (table !== sheet.tables![index]) {
+        invalid(
+          repairs,
+          `${path}.tables[${index}]`,
+          `Table ${table.name} had one row left for its header and its totals`,
+        );
+      }
       if (!validWorkbookTable(table, sheet, accepted_tables)) {
         invalid(
           errors,
@@ -3840,11 +3875,9 @@ function validate_json_safe_snapshot(
       filters: sheet.filters ? [...sheet.filters].sort((a, b) => a[0] - b[0]) : undefined,
       autoFilter: sheet.autoFilter ? structuredClone(sheet.autoFilter) : undefined,
       rowMeta: sheet.rowMeta ? [...sheet.rowMeta].sort((a, b) => a[0] - b[0]) : undefined,
-      tables: sheet.tables
-        ? [...sheet.tables]
-            .sort((a, b) => compareCodeUnits(a.id, b.id))
-            .map((table) => structuredClone(table))
-        : undefined,
+      tables: tables
+        ?.sort((a, b) => compareCodeUnits(a.id, b.id))
+        .map((table) => structuredClone(table)),
       charts: sheet.charts?.map((chart) => structuredClone(chart)),
       dashboard: sheet.dashboard ? cloneDashboard(sheet.dashboard) : undefined,
       pivots: sheet.pivots
@@ -4000,6 +4033,7 @@ function validate_json_safe_snapshot(
       schemaVersion: WORKBOOK_SCHEMA_VERSION,
       sheets: normalized_sheets.sort((a, b) => a.order - b.order),
     },
+    ...(repairs.length > 0 ? { repairs } : {}),
   };
 }
 
@@ -4089,7 +4123,7 @@ function validate_snapshot(
     if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
     if (size) size.bytes = bytes;
 
-    return validate_json_safe_snapshot(input, built_by_caller);
+    return validate_json_safe_snapshot(upgradeOldSnapshot(input), built_by_caller);
   } catch (error) {
     const resource_failure = error instanceof RangeError;
     return {

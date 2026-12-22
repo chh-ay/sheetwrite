@@ -145,11 +145,18 @@ macro_rules! array_hooks {
     }};
 }
 
-/// Whether a LAMBDA call is in progress and the stack of the code that
-/// asks has too little left to go deeper. Inlined, so a family's hook asks
-/// about the family's own stack.
+/// Whether the stack of the code that asks has too little left to go deeper.
+/// A family's stack is small enough for names that use one another to fill
+/// it; the primary module's only fills in a LAMBDA call. Inlined, so a
+/// family's hook asks about the family's own stack.
 #[inline(always)]
 pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
+    call_stack_low(pass) || crate::stack::family_low()
+}
+
+/// [`stack_low`] while a LAMBDA call is in progress, else `false`.
+#[inline(always)]
+pub(in crate::eval) fn call_stack_low(pass: &EvalPass<'_>) -> bool {
     pass.results
         .call_frame()
         .is_some_and(lambda::CallFrame::stack_low)
@@ -174,6 +181,10 @@ mod groupby;
 mod hypothesis;
 pub(crate) use groupby::grouping;
 pub(crate) use pivot_data::ast_calls_pivot_data;
+pub(super) use text::lookup_pattern_end_family;
+pub(super) use text::lookup_pattern_family;
+pub(super) use text::lookup_pattern_matches_family;
+pub(super) use text::LookupPattern;
 pub(crate) mod lambda;
 pub(super) mod math;
 mod matrices;
@@ -785,6 +796,9 @@ pub(super) fn keeps_errors(id: u16) -> bool {
         || matches!(
             id,
             COVAR_ID
+                | SUMX2MY2_ID
+                | SUMX2PY2_ID
+                | SUMXMY2_ID
                 | FORECAST_ID
                 | FORECAST_LINEAR_ID
                 | INTERCEPT_ID

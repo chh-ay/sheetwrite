@@ -2,8 +2,8 @@ import { cellErrorCode } from "./cell-error.js";
 import { parseDateInput } from "./date-serial.js";
 import { mayBeGeneralNumber, parseGeneralNumber } from "./general-entry.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
-import { formatNumber } from "./number-format.js";
 import { numberLocale } from "./number-locales.js";
+import { formatNumber } from "./number-texts.js";
 import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
 
 /**

@@ -35,3 +35,32 @@ impl Record for ShortText {
         write_string(out, self.as_str());
     }
 }
+
+/// A label or a permission as the file has it. Only an edit by a person has to keep
+/// to the length of a [`ShortText`], so that no old file is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptText(Box<str>);
+
+impl KeptText {
+    /// `None` for an empty text.
+    #[must_use]
+    pub fn new(text: &str) -> Option<Self> {
+        (!text.is_empty()).then(|| Self(Box::from(text)))
+    }
+
+    #[must_use]
+    pub const fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Record for KeptText {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let text = input.string();
+        input.checked(Self::new(&text), || Self(Box::default()))
+    }
+
+    fn write(&self, out: &mut String) {
+        write_string(out, self.as_str());
+    }
+}

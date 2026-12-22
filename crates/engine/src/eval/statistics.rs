@@ -1,6 +1,7 @@
 //! Statistical function family dispatch.
 
 use crate::calc::Func;
+use crate::convert::{excel_integer, f64_from_usize};
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
 
 use super::criteria::Criterion;
@@ -269,19 +270,30 @@ fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     }
 }
 
+/// The k of LARGE or SMALL. A fraction rounds toward the smaller value, so
+/// LARGE takes the third largest for 2.5 and SMALL the second smallest.
+fn selected_rank(k: f64, ascending: bool) -> Result<usize, FormulaError> {
+    let limit = f64_from_usize(MAX_SELECTION_VALUES);
+    if !(1.0..=limit).contains(&k) {
+        return Err(FormulaError::Num);
+    }
+    let whole = excel_integer(if ascending { k.floor() } else { k.ceil() })?;
+    Ok(usize::try_from(whole)?)
+}
+
 fn large_small(values: &mut StatisticArgs, ascending: bool) -> Result<f64, FormulaError> {
     require_args(values, 2, 2)?;
     values.numbers(0, MAX_SELECTION_VALUES)?;
-    let k = usize::try_from(integer_at(values, 1)?)?;
+    let k = selected_rank(number_at(values, 1, None)?, ascending)?;
     if let Some(sorted) = values.ordered() {
-        if k == 0 || k > sorted.len() {
+        if k > sorted.len() {
             return Err(FormulaError::Num);
         }
         let index = if ascending { k - 1 } else { sorted.len() - k };
         return sorted.get(index).copied().ok_or(FormulaError::Num);
     }
     let numbers = values.numbers(0, MAX_SELECTION_VALUES)?;
-    if k == 0 || k > numbers.len() {
+    if k > numbers.len() {
         return Err(FormulaError::Num);
     }
     let index = if ascending { k - 1 } else { numbers.len() - k };

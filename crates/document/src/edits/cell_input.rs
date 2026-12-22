@@ -67,6 +67,17 @@ impl<'t> CellInput<'t> {
         }
     }
 
+    pub(super) fn borrowed(&self) -> CellInput<'_> {
+        match self {
+            Self::Blank => CellInput::Blank,
+            Self::Number(number) => CellInput::Number(*number),
+            Self::Bool(is_true) => CellInput::Bool(*is_true),
+            Self::Text(text) => CellInput::Text(Cow::Borrowed(text)),
+            Self::Formula(text) => CellInput::Formula(Cow::Borrowed(text)),
+            Self::Error(error) => CellInput::Error(*error),
+        }
+    }
+
     fn into_owned(self) -> CellInput<'static> {
         match self {
             Self::Blank => CellInput::Blank,
@@ -182,7 +193,7 @@ fn count_cells(input: &mut Input<'_, '_>) -> (u32, u32) {
     let mut row_count = 0;
     let mut first_count = None;
 
-    input.each_entry(usize_from_u32(Axis::Row.length()), &mut |row| {
+    input.each_entry(usize_from_u32(Axis::Row.length()), |row| {
         if row.kind() != Some(JsonKind::Array) {
             let given = name_of(row.kind());
             row.explain(|| {
@@ -196,7 +207,7 @@ fn count_cells(input: &mut Input<'_, '_>) -> (u32, u32) {
         }
 
         let mut count = 0;
-        row.each_entry(usize_from_u32(Axis::Column.length()), &mut |cell| {
+        row.each_entry(usize_from_u32(Axis::Column.length()), |cell| {
             cell.skip();
             count += 1;
         });
@@ -229,9 +240,9 @@ fn read_rows(input: &mut Input<'_, '_>, size: BlockSize) -> Result<CellBlock, Bl
     let mut outcome = Ok(());
     let mut at = CellOffset { row: 0, column: 0 };
 
-    input.each_entry(usize::MAX, &mut |row| {
+    input.each_entry(usize::MAX, |row| {
         at.column = 0;
-        row.each_entry(usize::MAX, &mut |cell| {
+        row.each_entry(usize::MAX, |cell| {
             let content = CellInput::read(cell);
             if outcome.is_ok() {
                 outcome = content

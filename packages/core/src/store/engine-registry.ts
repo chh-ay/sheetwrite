@@ -1,10 +1,10 @@
 import type { SheetId } from "../types/coordinates.js";
-import type { Workbook } from "../types/document.js";
+import type { Workbook, WorkbookSnapshot } from "../types/document.js";
 import type { Store } from "../types/store.js";
 import type { StoreDataEngine } from "./data-engine.js";
 
 /** Tells the two forms of a grid's `workbook` option apart. */
-export function isStore(workbook: Workbook | Store): workbook is Store {
+export function isStore(workbook: Workbook | WorkbookSnapshot | Store): workbook is Store {
   return "getWorkbook" in workbook;
 }
 
@@ -64,14 +64,14 @@ export function registerStoreEngine(
   finalized.register(engine, ref);
 }
 
-/** Transfer a hydrated engine without adding it twice to the live-engine set. */
-export function replaceStoreEngine(store: object, replacement: object): void {
-  const engine = ENGINES.get(replacement);
-  const generation = GENERATIONS.get(replacement);
-  if (!engine || generation === undefined) throw new Error("Unregistered replacement store");
-  forgetLiveStoreEngine(store);
-  ENGINES.set(store, engine);
-  GENERATIONS.set(store, generation);
+/** Records that two stores of the running engine instance exchanged their engines. */
+export function exchangeStoreEngines(store: object, other: object): void {
+  const engine = ENGINES.get(store);
+  const other_engine = ENGINES.get(other);
+  if (!engine || !other_engine) throw new Error("Unregistered store");
+
+  ENGINES.set(store, other_engine);
+  ENGINES.set(other, engine);
 }
 
 /** Engine generation of a registered store; `undefined` for any other object. */

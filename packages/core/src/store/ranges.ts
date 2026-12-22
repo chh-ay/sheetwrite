@@ -261,22 +261,25 @@ export function validValidationRules(sheet: Sheet, rules: readonly DataValidatio
   return true;
 }
 
-export function validProtectedRanges(sheet: Sheet, ranges: readonly ProtectedRange[]): boolean {
+export function validProtectedRanges(
+  sheet: Sheet,
+  protected_ranges: readonly ProtectedRange[],
+): boolean {
   const ids = new Set<string>();
-  for (const protected_range of ranges) {
-    const range = normalizedRange(protected_range.range);
-    if (
-      !protected_range.id ||
-      ids.has(protected_range.id) ||
-      range.sheet !== sheet.id ||
-      !integerAt(range.start.row) ||
-      !integerAt(range.start.col) ||
-      range.end.row >= sheet.rowCount ||
-      range.end.col >= sheet.columns.length
-    ) {
-      return false;
-    }
-    ids.add(protected_range.id);
+  for (const { id, ranges } of protected_ranges) {
+    const are_inside = ranges
+      .map(normalizedRange)
+      .every(
+        (range) =>
+          range.sheet === sheet.id &&
+          integerAt(range.start.row) &&
+          integerAt(range.start.col) &&
+          range.end.row < sheet.rowCount &&
+          range.end.col < sheet.columns.length,
+      );
+    if (!id || ids.has(id) || ranges.length === 0 || !are_inside) return false;
+
+    ids.add(id);
   }
   return true;
 }
@@ -390,7 +393,7 @@ export function fullSheetRange(sheet: Sheet): Range {
   };
 }
 
-const bounds_by_list = new WeakMap<readonly { range: Range }[], Uint32Array>();
+const bounds_by_list = new WeakMap<object, Uint32Array>();
 
 /**
  * The corners of each item's range, normalized, four numbers per item, as
@@ -399,13 +402,16 @@ const bounds_by_list = new WeakMap<readonly { range: Range }[], Uint32Array>();
  * bounds are packed once: setting 600 protected ranges one call at a time
  * otherwise packs 180,000 of them.
  */
-export function rangeBounds(items: readonly { range: Range }[]): Uint32Array {
+export function rangeBounds(
+  items: readonly ({ range: Range } | { ranges: readonly Range[] })[],
+): Uint32Array {
   const cached = bounds_by_list.get(items);
   if (cached) return cached;
 
-  const bounds = new Uint32Array(items.length * 4);
-  for (let index = 0; index < items.length; index++) {
-    const { start, end } = items[index]!.range;
+  const ranges = items.flatMap((item) => ("ranges" in item ? item.ranges : [item.range]));
+  const bounds = new Uint32Array(ranges.length * 4);
+  for (let index = 0; index < ranges.length; index++) {
+    const { start, end } = ranges[index]!;
     bounds[index * 4] = Math.min(start.row, end.row);
     bounds[index * 4 + 1] = Math.min(start.col, end.col);
     bounds[index * 4 + 2] = Math.max(start.row, end.row);
@@ -427,6 +433,13 @@ export function rangesIntersect(left: Range, right: Range): boolean {
     Math.min(a0.col, a1.col) <= Math.max(b0.col, b1.col) &&
     Math.min(b0.col, b1.col) <= Math.max(a0.col, a1.col)
   );
+}
+
+/** Whether `inner` lies whole inside `outer`. */
+export function rangeCovers(outer: Range, inner: Range): boolean {
+  const { sheet, start, end } = inner;
+
+  return rangeContains(outer, { sheet, ...start }) && rangeContains(outer, { sheet, ...end });
 }
 
 export function rangeContains(range: Range, addr: CellAddress): boolean {
@@ -571,12 +584,11 @@ export function moveIndex(index: number, from: number, count: number, to: number
 
 /**
  * The span `start..end` after `count` indexes move from `from` to `to`, as
- * Excel's Cut and Insert Cut Cells changes a range: a span inside the moved
- * block moves with it; any other span changes as if the block were deleted
- * where it was and inserted where it lands. It loses the moved indexes it
- * held, a moved edge included, and grows by the block only when the block
- * lands after its first index and at or before its last. The engine applies
- * the same rule to formula references (`moved_span`).
+ * Excel's Cut and Insert Cut Cells changes a range. A span inside the moved
+ * block moves with it. Any other span runs over the indexes that stayed and
+ * what landed between them. An edge in the block goes along outwards, and
+ * inwards only when the block reached over that edge. The engine applies the
+ * same rule to formula references (`LineMove::carry`).
  */
 function moved_span(
   start: number,
@@ -585,10 +597,23 @@ function moved_span(
   count: number,
   to: number,
 ): [number, number] | null {
-  if (start >= from && end < from + count) return [to + start - from, to + end - from];
+  const place = moveRemap(from, count, to);
+  const last_moved = from + count - 1;
+  if (start >= from && end <= last_moved) return [place(start), place(end)];
 
-  const removed = remapSpan(start, end, deleteRemap(from, count));
-  return removed && remapSpan(removed[0], removed[1], insertRemap(to, count));
+  const closed = remapSpan(start, end, deleteRemap(from, count));
+  const stayed = closed && remapSpan(closed[0], closed[1], insertRemap(to, count));
+  if (!stayed) return null;
+
+  const is_up = to < from;
+  const before = is_up ? to : to + count;
+  const lands_inside = start < before && before <= end;
+  const start_goes =
+    from <= start && start <= last_moved && (is_up || (from < start && lands_inside));
+  const end_goes =
+    from <= end && end <= last_moved && (!is_up || (last_moved > end && lands_inside));
+
+  return [start_goes ? place(start) : stayed[0], end_goes ? place(end) : stayed[1]];
 }
 
 /**

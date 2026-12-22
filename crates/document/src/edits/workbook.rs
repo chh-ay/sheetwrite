@@ -1,11 +1,15 @@
 use std::borrow::Cow;
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
 use crate::cell_block::{BlockSize, CellBlock};
-use crate::change::SheetArea;
+use crate::edits::apply::Permissions;
+use crate::edits::cell_input::CellInput;
+use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
+use crate::validation_rule::ValidationRule;
 
 /// One step of a planned list of edits. They go in order: a later one may write
 /// a cell again.
@@ -54,6 +58,55 @@ pub enum NoRoom {
     Memory,
 }
 
+/// What the lock of a protected range says about a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockState {
+    /// The formula gives FALSE, 0 or nothing.
+    Open,
+    /// It gives TRUE or another number.
+    Locked,
+    /// It gives a text, which says neither.
+    Text,
+    Error(CellError),
+    /// It reads a cell that isn't loaded from the data source.
+    NotLoaded,
+}
+
+/// A cell and the value that an edit writes to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TriedCell<'v> {
+    pub at: CellPos,
+    pub value: CellInput<'v>,
+}
+
+/// The result of a formula in a validation rule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RuleValue {
+    Number(f64),
+    True,
+    False,
+    /// A text, an error or nothing.
+    Other,
+    NotLoaded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleAnswer {
+    Passes,
+    Fails,
+    /// It depends on a cell that isn't loaded from the data source.
+    NotLoaded,
+}
+
+/// Whether an edit goes into the list of what the user can undo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndoList {
+    Added,
+    /// The edit used a permission that the user doesn't have, so the user couldn't
+    /// undo it.
+    LeftOut,
+}
+
 /// What planning asks of a workbook. It changes nothing.
 pub trait EditedWorkbook {
     fn local_revision(&self) -> u32;
@@ -62,6 +115,56 @@ pub trait EditedWorkbook {
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
 
     fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange>;
+
+    /// Those of the person or the program that uses the workbook.
+    fn permissions(&self) -> &Permissions;
+
+    fn formula_references(&self) -> &dyn FormulaReferences;
+
+    /// Whether the references in the formula are all that it reads, and nothing else
+    /// in it depends on the cell it is in. `false` for a name, a table, several
+    /// sheets, another workbook, a formula that can't be read, and functions such
+    /// as `INDIRECT`, `OFFSET`, `ROW` and `COLUMN`. When in doubt, it is `false`:
+    /// a lock then closes all cells of its range. So answer from a list of the
+    /// functions that are safe, and a new one is `false` until someone adds it.
+    fn names_all_it_reads(&self, formula: &Formula) -> bool;
+
+    /// Whether the formula says the same for all cells of a row. `false` is right
+    /// for any formula, and slower.
+    fn is_same_across_row(&self, formula: &Formula) -> bool;
+
+    /// What the formula of a lock, written for `written_at`, says about each cell
+    /// of the area, down each column and then from left to right.
+    fn lock_states(
+        &self,
+        sheet_id: &SheetId,
+        lock: &Formula,
+        written_at: CellPos,
+        area: Area,
+    ) -> Vec<LockState>;
+
+    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule>;
+
+    /// What the formula of a rule, written for `written_at`, gives in each of the
+    /// cells, as if that cell already held its new value.
+    fn rule_values(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue>;
+
+    /// Whether each new value is in the list that `source` names, a range or a name.
+    /// Values compare as texts without regard to case, and a source that names no
+    /// cells has none.
+    fn list_answers(
+        &self,
+        sheet_id: &SheetId,
+        source: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer>;
 
     /// Cells of the areas that writing to them, or clearing them, may not change.
     /// All areas of a clear come together: with its formula, a spill can go.
@@ -105,12 +208,13 @@ pub trait EditedWorkbook {
 }
 
 pub trait EditableWorkbook: EditedWorkbook {
-    /// Makes all steps, as one entry in the undo list and one new revision.
+    /// Makes all steps with one new revision, and as one entry of the undo list if
+    /// they go there.
     ///
     /// # Errors
     ///
     /// Memory can end although there was room. Then nothing has changed.
-    fn apply(&mut self, steps: Vec<CellStep>) -> Result<(), NoRoom>;
+    fn apply(&mut self, steps: Vec<CellStep>, undo_list: UndoList) -> Result<(), NoRoom>;
 }
 
 impl CellStep {

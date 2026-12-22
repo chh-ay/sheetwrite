@@ -3,7 +3,8 @@ use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
 use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
-use crate::change::SheetArea;
+use crate::filter::{DynamicFilter, FilterCondition};
+use crate::formula::a1_text::A1Text;
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
 use crate::ids::{ObjectScope, SheetId};
 use crate::line_runs::LineRuns;
@@ -11,12 +12,17 @@ use crate::line_settings::{ColumnPatch, HeightInPoints, HeightSource, RowHeight,
 use crate::line_settings::{GroupDepth, WidthInDigits};
 use crate::link::LinkTarget;
 use crate::moved_cells::MovedCells;
-use crate::named_view::{HiddenRow, NamedView, ViewFilters};
+use crate::named_view::{
+    NamedView, SheetCondition, SheetConditions, SheetViewFilter, ViewFilter, ViewFilters,
+};
 use crate::object::change::ObjectChange;
+use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::page_setup::{PageBreaks, PageSetup, TitleColumns, TitleRows};
 use crate::pivot::PivotSource;
+use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
 use crate::sheet_settings::SettingsChange;
@@ -102,7 +108,7 @@ fn a_removed_sheet_takes_what_is_on_it_and_its_undo_brings_it_back() {
     assert!(document
         .objects()
         .all()
-        .any(|(_, object)| *object == broken));
+        .any(|(_, object)| **object == broken));
 
     let after = document.clone();
     let redo = document.change(undo).unwrap();
@@ -166,7 +172,7 @@ fn new_objects_are_on_sheets_that_exist_and_point_to_them() {
         let objects: Vec<_> = document.objects().all().collect();
         let areas = Areas::new(vec![at]).unwrap();
         let broken = link("l1", areas, LinkTarget::Broken);
-        assert_eq!(objects, [(&on_sheet("s2"), &broken)]);
+        assert_eq!(objects, [(&on_sheet("s2"), &broken.into())]);
 
         document.change(undo).unwrap();
         assert_eq!(document, before);
@@ -242,8 +248,8 @@ fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
         .all()
         .map(|(_, object)| {
             let is_broken = matches!(
-                object,
-                DocumentObject::Pivot(pivot) if matches!(pivot.source, PivotSource::Broken(_))
+                object.on_demand(),
+                Some(OnDemandObject::Pivot(pivot)) if matches!(pivot.source, PivotSource::Broken(_))
             );
             (object.id().as_str(), is_broken)
         })
@@ -257,12 +263,12 @@ fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
 #[test]
 fn views_of_a_sheet_have_different_names() {
     let view = |view_id: &str, name: &str| {
-        DocumentObject::NamedView(NamedView {
+        OnDemandObject::NamedView(NamedView {
             id: id(view_id),
             name: ShortText::new(name).unwrap(),
             filters: ViewFilters::new(Vec::new()).unwrap(),
-            hidden_rows: LineRuns::default(),
         })
+        .into()
     };
 
     let mut document = two_sheets();
@@ -320,14 +326,26 @@ impl Random {
     }
 
     fn view(&mut self) -> DocumentObject {
-        let row = HiddenRow { is_hidden: true };
-        let hidden_rows = LineRuns::new([(self.lines(Axis::Row), row)]).unwrap();
-        DocumentObject::NamedView(NamedView {
+        let filter = self.filter();
+        let conditions = filter
+            .columns()
+            .as_slice()
+            .iter()
+            .map(|own| SheetCondition {
+                column: own.column,
+                condition: FilterCondition::Dynamic(DynamicFilter::Today),
+            });
+        let sheet = SheetViewFilter {
+            conditions: SheetConditions::new(conditions.collect()).unwrap(),
+            sort_keys: filter.sort_keys().clone(),
+        };
+
+        OnDemandObject::NamedView(NamedView {
             id: id("v1"),
             name: ShortText::new("Mine").unwrap(),
-            filters: ViewFilters::new(vec![self.filter()]).unwrap(),
-            hidden_rows,
+            filters: ViewFilters::new(vec![ViewFilter::Sheet(sheet)]).unwrap(),
         })
+        .into()
     }
 
     fn page_setup(&mut self) -> PageSetup {
@@ -408,17 +426,29 @@ fn undoing_a_move_restores_the_settings() {
             _ => MovedCells::on_sheet(&own, random.shift()),
         };
 
-        let outcome = document.move_cells(&moved).unwrap();
+        let taken_back = document
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
+        document.take_back(&moved, taken_back);
+        assert_eq!(document, before, "round {round}: {moved:?}");
+
+        let outcome = document
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
         let after = document.clone();
         kept_count += u32::from(!outcome.not_restored_by_moving_back.settings.is_empty());
 
-        document.move_cells(&moved.reversed()).unwrap();
+        document
+            .move_cells(&moved.reversed(), ObjectChanges::default(), &A1Text)
+            .unwrap();
         document
             .change(outcome.not_restored_by_moving_back)
             .unwrap();
         assert_eq!(document, before, "round {round}: {moved:?}");
 
-        document.move_cells(&moved).unwrap();
+        document
+            .move_cells(&moved, ObjectChanges::default(), &A1Text)
+            .unwrap();
         assert_eq!(document, after, "round {round}: {moved:?}");
     }
 

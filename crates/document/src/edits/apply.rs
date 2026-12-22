@@ -2,14 +2,13 @@ use crate::edits::edit::Edit;
 use crate::edits::plan::plan_edits;
 use crate::edits::problems::no_room_problem;
 use crate::edits::result::{EditResult, EditStatus};
-use crate::edits::workbook::{EditableWorkbook, EditedWorkbook};
-use crate::protected_range::ProtectedRange;
+use crate::edits::workbook::{EditableWorkbook, EditedWorkbook, UndoList};
 use crate::record::{checked_list, choice, record};
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 
 choice! {
-    /// What to do about a cell that a permission refuses. Any other failure
-    /// refuses the whole list.
+    /// What to do about a cell that a permission or a validation rule refuses.
+    /// Any other failure refuses the whole list.
     OnRefusedCell {
         RejectBatch = "rejectBatch",
         /// Leaves the cell as it is and names it in the result.
@@ -18,13 +17,15 @@ choice! {
 }
 
 checked_list! {
-    Permissions of ShortText, up to 1_000
+    Permissions of KeptText, up to 1_000
 }
 
 record! {
     EditOptions {
         on_refused_cell: OnRefusedCell = "onRefusedCell",
-        /// The workbook's, and those for this call.
+        /// For this call, besides those of the workbook. An app uses them for what
+        /// its user may not do. Such edits aren't in the list of what the user can
+        /// undo.
         permissions: Permissions = "permissions",
     }
 }
@@ -38,17 +39,17 @@ impl Default for EditOptions {
     }
 }
 
-impl EditOptions {
-    /// A range without a permission is closed to everyone.
-    pub(super) fn allows(&self, range: &ProtectedRange) -> bool {
-        range
-            .permission
-            .as_ref()
-            .is_some_and(|needed| self.permissions.0.contains(needed))
+impl Permissions {
+    pub(super) fn contains(&self, needed: &KeptText) -> bool {
+        self.0.contains(needed)
     }
 }
 
 /// Says what [`apply_edits`] would do, and changes nothing.
+///
+/// It also tells a grid which of the selected cells to grey out: check a
+/// `clearCells` for the selection with `onRefusedCell: "skip"`. Its problems with
+/// the code `protected` or `not-loaded` name the cells that can't be changed.
 #[must_use]
 pub fn check_edits(
     edits: Vec<Edit>,
@@ -74,7 +75,13 @@ pub fn apply_edits(
     let mut plan = plan_edits(edits, workbook, options);
 
     if plan.status == EditStatus::Changed {
-        if let Err(no_room) = workbook.apply(plan.steps) {
+        let undo_list = if options.permissions.as_slice().is_empty() {
+            UndoList::Added
+        } else {
+            UndoList::LeftOut
+        };
+
+        if let Err(no_room) = workbook.apply(plan.steps, undo_list) {
             plan.status = EditStatus::Refused;
             plan.written_cells.clear();
             plan.problems.push(no_room_problem(no_room));

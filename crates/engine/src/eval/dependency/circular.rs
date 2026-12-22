@@ -1,10 +1,16 @@
 //! Circular references: the strongly connected components of the formulas
-//! the depth walk reported as cycles, in the order iteration calculates them.
+//! the order walk reported as circular, in the order iteration calculates them.
+
+use rustc_hash::FxHashMap;
 
 use super::*;
 
+/// The cells that formulas read through OFFSET or INDIRECT, which their
+/// written references don't tell.
+pub(in crate::eval) type ChosenReads = FxHashMap<AbsCellKey, Vec<AbsCellKey>>;
+
 /// Strongly connected components of the formulas in `cyclic`, the formulas the
-/// depth walk reported as circular: the members of circular references and the
+/// order walk reported as circular: the members of circular references and the
 /// formulas reading them. Components come in evaluation order, each after
 /// every component it reads.
 pub(in crate::eval) struct CircularComponents {
@@ -37,6 +43,7 @@ enum ComponentState {
 
 struct ComponentFrame<'a> {
     edges: EdgeCursor<'a>,
+    chosen: std::slice::Iter<'a, AbsCellKey>,
     index: u32,
     low_link: u32,
     reads_itself: bool,
@@ -50,6 +57,7 @@ struct ComponentWalk<'a> {
     index: &'a DepIndex,
     states: NodeStates<'a, ComponentState>,
     formulas: WalkFormulas,
+    chosen: &'a ChosenReads,
     /// Entered nodes not yet assigned to a component.
     open: Vec<DependencyNode>,
     stack: Vec<ComponentFrame<'a>>,
@@ -62,8 +70,13 @@ impl ComponentWalk<'_> {
         self.discovered += 1;
         self.states.set(node, ComponentState::Open(index));
         self.open.push(node);
+        let chosen = match node {
+            DependencyNode::Formula(position) => self.chosen.get(&self.formulas[position].0),
+            DependencyNode::Range(_) => None,
+        };
         self.stack.push(ComponentFrame {
             edges: EdgeCursor::new(self.slots, self.index, &self.formulas, node),
+            chosen: chosen.map_or(&[][..], Vec::as_slice).iter(),
             index,
             low_link: index,
             reads_itself: false,
@@ -75,11 +88,14 @@ impl ComponentWalk<'_> {
     fn walk(&mut self, root: DependencyNode, output: &mut CircularComponents) {
         self.enter(root);
         while let Some(frame) = self.stack.last_mut() {
-            let Some(dependency) =
-                frame
-                    .edges
-                    .next_dependency(self.slots, self.index, &self.formulas)
-            else {
+            let written = frame
+                .edges
+                .next_dependency(self.slots, self.index, &self.formulas);
+            let next = written.or_else(|| {
+                let chosen = frame.chosen.find_map(|&cell| self.formulas.node(cell));
+                chosen.map(DependencyNode::Formula)
+            });
+            let Some(dependency) = next else {
                 self.finish_frame(output);
                 continue;
             };
@@ -154,6 +170,7 @@ pub(in crate::eval) fn circular_components(
     slots: &FormulaStore,
     index: &DepIndex,
     cyclic: &[AbsCellKey],
+    chosen: &ChosenReads,
 ) -> CircularComponents {
     let formulas = WalkFormulas::new(
         cyclic
@@ -176,6 +193,7 @@ pub(in crate::eval) fn circular_components(
             index,
             states: NodeStates::new(ComponentState::Unvisited, formulas.len(), ranges),
             formulas,
+            chosen,
             open: Vec::new(),
             stack: Vec::new(),
             discovered: 0,

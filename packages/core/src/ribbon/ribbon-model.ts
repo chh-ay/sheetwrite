@@ -38,7 +38,7 @@ import { pivotsInstalled } from "../pivot-ui.js";
 import { queryCommandsOf } from "../query-commands.js";
 import type { CellTextRotation } from "../types/cell.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
-import { xlsxImportCommand } from "../workbook-io.js";
+import { csvImportCommand, xlsxImportCommand } from "../workbook-io.js";
 import { commandSets } from "./command-sets.js";
 import {
   withCommandSets,
@@ -352,7 +352,7 @@ const hyperlink: RibbonFormSpec = {
     const range = { sheet: cell.sheet, start: { row: cell.row, col: cell.col } };
     grid.setHyperlink({
       id: existing?.id ?? createHyperlinkId(),
-      range: existing?.range ?? { ...range, end: range.start },
+      ranges: existing?.ranges ?? [{ ...range, end: range.start }],
       target: { kind: "external", url },
     });
     return null;
@@ -545,7 +545,10 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "importXlsx",
         layout: "flow",
         // Excel's File › Open.
-        controls: [{ ...xlsxImportCommand, keyTip: "O" }],
+        controls: [
+          { ...xlsxImportCommand, keyTip: "O" },
+          { ...csvImportCommand, keyTip: "C" },
+        ],
       },
       // Excel keeps its settings under File › Options; the host turns the
       // Keyboard shortcuts panel on with `keyboardSettings`.

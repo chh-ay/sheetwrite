@@ -88,20 +88,9 @@ interface RenderFixtureOptions {
   readonly samples?: (round: number, engine: EngineId, scenarioId: ScenarioId) => readonly number[];
 }
 
-/** Formatter and merge-index counters; Handsontable reports none. */
+/** Merge-index counters; Handsontable reports none. */
 function scenario_resources(engine: EngineId, scenario_id: ScenarioId) {
   const count = engine === "sheetwrite" ? 1 : 0;
-  if (scenario_id === "formatted-paint.top-left") {
-    const formats = 2 * count;
-    return {
-      resources: {
-        compiledFormats: formats,
-        numberFormatters: 0,
-        formatCacheEntries: formats,
-        numberFormatterCacheEntries: 0,
-      },
-    };
-  }
   if (scenario_id === "merge-heavy.paint") {
     return { mergeResources: { indexConstructions: count, candidatesExamined: 100 * count } };
   }

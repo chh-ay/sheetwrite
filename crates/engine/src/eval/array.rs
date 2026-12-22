@@ -19,7 +19,7 @@ use super::calc_reason::CalcReason;
 use super::index::index_selects_whole_axis;
 use super::let_slots::LetUse;
 use super::lift::lifts;
-use super::lookup::integer_arg;
+use super::lookup::{integer_arg, position_arg};
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
@@ -783,10 +783,8 @@ impl CellStore {
                 self.scalar_array_arg(ast, sheet, pass, depth + 1)
             })
         };
-        // A size rounds down, so Excel refuses -0.5 like -1.
         let size = |index: usize, pass: &mut EvalPass<'_>| {
-            let number = number_from_value(&scalar(index, Value::Number(1.0), pass))?;
-            integer_arg(&Value::Number(number.floor())).map(i64::from)
+            position_arg(&scalar(index, Value::Number(1.0), pass)).map(i64::from)
         };
 
         let requested_rows = size(0, pass)?;
@@ -825,7 +823,7 @@ impl CellStore {
         // Excel takes a count of any size, `integer_arg` only an `i32`.
         let number = number_from_value(&self.scalar_array_arg(ast, at.sheet, pass, at.depth + 1))?;
         let clamped = number.clamp(f64::from(i32::MIN), f64::from(i32::MAX));
-        integer_arg(&Value::Number(clamped)).map(|requested| Some(i64::from(requested)))
+        integer_arg(&Value::Number(clamped.trunc())).map(|requested| Some(i64::from(requested)))
     }
 
     /// `func` is TAKE or DROP.
@@ -894,7 +892,9 @@ impl CellStore {
         let mut indices = Vec::new();
         indices.try_reserve_exact(selector_count)?;
         for ast in &arguments[1..] {
-            let index = integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
+            // These drop the fraction: -2.5 is the second from the end.
+            let position = number_from_value(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
+            let index = integer_arg(&Value::Number(position.trunc()))?;
             if index == 0 {
                 return Err(FormulaError::Value);
             }

@@ -7,7 +7,7 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::package::relationships::{Relationship, Target};
 use crate::problem::{ProblemKind, Problems};
-use crate::spreadsheet::{check_root, parse_error, read_text, relationship_id};
+use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, relationship_id};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -20,6 +20,17 @@ pub struct LinkedWorkbook {
     /// Where it is, as the file spells it, such as `Budget%202024.xlsx`.
     pub address: String,
     pub sheets: Vec<LinkedSheet>,
+    pub names: Vec<LinkedName>,
+}
+
+/// A defined name of the other workbook.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedName {
+    pub name: String,
+    /// The place of its sheet in the workbook's list; `None` for a name of the whole workbook.
+    pub sheet: Option<usize>,
+    /// As that workbook spells it, without `=`. Its references don't say which workbook they mean.
+    pub formula: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +38,8 @@ pub struct LinkedSheet {
     pub name: String,
     /// The cells that formulas refer to, as far as they weren't blank.
     pub cells: Vec<LinkedCell>,
+    /// The file has nothing about its cells, so they are `#REF!` and not blank.
+    pub is_unread: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,6 +75,7 @@ impl LinkedWorkbook {
 
         let mut book_address = None;
         let mut sheets: Vec<LinkedSheet> = Vec::new();
+        let mut names = Vec::new();
         let mut current = 0;
 
         loop {
@@ -81,12 +95,9 @@ impl LinkedWorkbook {
                             .map(|name| name.decode().into_owned())
                             .unwrap_or_default(),
                         cells: Vec::new(),
+                        is_unread: true,
                     }),
-                    b"sheetData" => {
-                        let place = tag.attribute(b"sheetId");
-                        let index = place.and_then(|written| parse_index(written.bytes()));
-                        current = index.map_or(usize::MAX, usize_from_u32);
-                    }
+                    b"sheetData" => current = open_sheet(&mut sheets, tag),
                     b"cell" => {
                         let place = tag.attribute(b"r");
                         let at = place.and_then(|written| parse_cell(written.bytes()));
@@ -99,7 +110,7 @@ impl LinkedWorkbook {
                             .cells
                             .extend(read.map(|value| LinkedCell { at, value }));
                     }
-                    b"definedName" => problems.report(ProblemKind::LinkedName, None),
+                    b"definedName" => names.extend(LinkedName::read(tag)),
                     b"sheetNames" | b"sheetDataSet" | b"row" | b"definedNames" => {}
                     _ => xml.skip_element()?,
                 },
@@ -112,7 +123,27 @@ impl LinkedWorkbook {
             problems.report(ProblemKind::ProgramLink, None);
         }
 
-        Ok(book_address.map(|address| Self { address, sheets }))
+        Ok(book_address.map(|address| Self {
+            address,
+            sheets,
+            names,
+        }))
+    }
+}
+
+impl LinkedName {
+    /// `None` for a name that refers to nothing.
+    fn read(tag: StartTag<'_>) -> Option<Self> {
+        let formula = tag.attribute(b"refersTo")?.decode();
+        let sheet = tag.attribute(b"sheetId");
+
+        Some(Self {
+            name: tag.attribute(b"name")?.decode().into_owned(),
+            sheet: sheet
+                .and_then(|written| parse_index(written.bytes()))
+                .map(usize_from_u32),
+            formula: formula.strip_prefix('=').unwrap_or(&formula).to_owned(),
+        })
     }
 }
 
@@ -125,6 +156,19 @@ impl ValueType {
             Some(_) | None => Self::Number,
         }
     }
+}
+
+/// The place of the sheet that a `<sheetData>` belongs to.
+fn open_sheet(sheets: &mut [LinkedSheet], tag: StartTag<'_>) -> usize {
+    let place = tag.attribute(b"sheetId");
+    let index = place.and_then(|written| parse_index(written.bytes()));
+    let current = index.map_or(usize::MAX, usize_from_u32);
+
+    if let Some(sheet) = sheets.get_mut(current) {
+        sheet.is_unread = has_flag(tag, b"refreshError");
+    }
+
+    current
 }
 
 /// Reads the open `<cell>` up to its end tag. `None` for a blank one.

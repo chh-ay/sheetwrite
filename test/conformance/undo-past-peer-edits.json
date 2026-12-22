@@ -269,8 +269,7 @@
           "op": "removeSheet",
           "sheet": "other"
         }
-      },
-      "failsInTypeScript": ["deletes the other sheet"]
+      }
     },
     {
       "name": "a reference to another sheet cleared",
@@ -715,15 +714,6 @@
             "text": "Check this"
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "inserts a column before",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -752,16 +742,6 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "inserts a column before",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front",
-        "moves two rows down"
-      ],
       "morePeers": {
         "moves two rows down": {
           "op": "moveRows",
@@ -788,17 +768,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -829,24 +798,12 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front",
-        "moves two rows down"
-      ],
       "morePeers": {
-        "moves two rows down": {
+        "moves the merged rows down": {
           "op": "moveRows",
           "sheet": "data",
           "from": 4,
-          "count": 2,
+          "count": 5,
           "to": 9
         }
       }
@@ -921,11 +878,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B",
-        "moves column C to the front"
       ]
     },
     {
@@ -938,17 +890,19 @@
             "sheet": "data",
             "hyperlink": {
               "id": "link",
-              "range": {
-                "sheet": "data",
-                "start": {
-                  "row": 4,
-                  "col": 1
-                },
-                "end": {
-                  "row": 8,
-                  "col": 2
+              "ranges": [
+                {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 2
+                  }
                 }
-              },
+              ],
               "target": {
                 "kind": "external",
                 "url": "https://example.com/"
@@ -956,17 +910,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -977,17 +920,19 @@
           "sheet": "data",
           "hyperlink": {
             "id": "link",
-            "range": {
-              "sheet": "data",
-              "start": {
-                "row": 4,
-                "col": 1
-              },
-              "end": {
-                "row": 8,
-                "col": 2
+            "ranges": [
+              {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
               }
-            },
+            ],
             "target": {
               "kind": "external",
               "url": "https://example.com/"
@@ -1003,17 +948,6 @@
             "id": "link"
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1026,17 +960,19 @@
             "sheet": "other",
             "hyperlink": {
               "id": "link",
-              "range": {
-                "sheet": "other",
-                "start": {
-                  "row": 1,
-                  "col": 1
-                },
-                "end": {
-                  "row": 1,
-                  "col": 1
+              "ranges": [
+                {
+                  "sheet": "other",
+                  "start": {
+                    "row": 1,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 1,
+                    "col": 1
+                  }
                 }
-              },
+              ],
               "target": {
                 "kind": "internal",
                 "range": {
@@ -1054,17 +990,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1075,17 +1000,19 @@
           "sheet": "other",
           "hyperlink": {
             "id": "link",
-            "range": {
-              "sheet": "other",
-              "start": {
-                "row": 1,
-                "col": 1
-              },
-              "end": {
-                "row": 1,
-                "col": 1
+            "ranges": [
+              {
+                "sheet": "other",
+                "start": {
+                  "row": 1,
+                  "col": 1
+                },
+                "end": {
+                  "row": 1,
+                  "col": 1
+                }
               }
-            },
+            ],
             "target": {
               "kind": "internal",
               "range": {
@@ -1111,17 +1038,6 @@
             "id": "link"
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1234,31 +1150,22 @@
             "sheet": "data",
             "protectedRange": {
               "id": "lock",
-              "range": {
-                "sheet": "data",
-                "start": {
-                  "row": 4,
-                  "col": 1
-                },
-                "end": {
-                  "row": 8,
-                  "col": 2
+              "ranges": [
+                {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 2
+                  }
                 }
-              }
+              ]
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1269,17 +1176,19 @@
           "sheet": "data",
           "protectedRange": {
             "id": "lock",
-            "range": {
-              "sheet": "data",
-              "start": {
-                "row": 4,
-                "col": 1
-              },
-              "end": {
-                "row": 8,
-                "col": 2
+            "ranges": [
+              {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
               }
-            }
+            ]
           }
         }
       ],
@@ -1291,17 +1200,6 @@
             "id": "lock"
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1795,17 +1693,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1923,17 +1810,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -2147,17 +2023,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -2568,16 +2433,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -2771,17 +2626,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -2991,16 +2835,16 @@
           "sheet": "data",
           "at": 9,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 9
         }
       },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
-      ]
+      "failsInTypeScript": ["moves rows 8 and 9 up"]
     },
     {
       "name": "a value typed before rows moved down",
@@ -3042,16 +2886,16 @@
           "sheet": "data",
           "at": 9,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 9
         }
       },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
-      ]
+      "failsInTypeScript": ["moves rows 8 and 9 up"]
     },
     {
       "name": "rows moved up",
@@ -3079,16 +2923,22 @@
           "sheet": "data",
           "at": 4,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 4
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 2
         }
-      },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
-      ]
+      }
     },
     {
       "name": "a value typed before rows moved up",
@@ -3130,16 +2980,22 @@
           "sheet": "data",
           "at": 4,
           "count": 1
+        },
+        "moves row 3 down": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 2,
+          "count": 1,
+          "to": 4
+        },
+        "moves rows 8 and 9 up": {
+          "op": "moveRows",
+          "sheet": "data",
+          "from": 4,
+          "count": 2,
+          "to": 2
         }
-      },
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "moves row 3 down",
-        "moves rows 8 and 9 up"
-      ]
+      }
     },
     {
       "name": "a sort",
@@ -3241,13 +3097,15 @@
           "sheet": "data",
           "at": 2,
           "count": 1
+        },
+        "moves column C to the front": {
+          "op": "moveColumns",
+          "sheet": "data",
+          "from": 3,
+          "count": 1,
+          "to": 0
         }
-      },
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B",
-        "moves column C to the front"
-      ]
+      }
     },
     {
       "name": "a value typed before a column moved",
@@ -3283,13 +3141,15 @@
           "sheet": "data",
           "at": 2,
           "count": 1
+        },
+        "moves column C to the front": {
+          "op": "moveColumns",
+          "sheet": "data",
+          "from": 3,
+          "count": 1,
+          "to": 0
         }
-      },
-      "failsInTypeScript": [
-        "inserts a column before",
-        "deletes column B",
-        "moves column C to the front"
-      ]
+      }
     },
     {
       "name": "cells moved",
@@ -3317,17 +3177,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
-      ]
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes column B"]
     },
     {
       "name": "a value typed before cells moved",
@@ -3369,17 +3219,7 @@
           }
         ]
       ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
-      ]
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes column B"]
     },
     {
       "name": "cells inserted",
@@ -3409,15 +3249,11 @@
         ]
       ],
       "failsInTypeScript": [
-        "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2",
         "deletes row 8",
-        "inserts a column before",
         "deletes column B",
         "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -3462,15 +3298,11 @@
         ]
       ],
       "failsInTypeScript": [
-        "inserts a row above",
         "inserts two rows in the middle",
-        "deletes row 2",
         "deletes row 8",
-        "inserts a column before",
         "deletes column B",
         "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
+        "moves rows 8 and 9 up"
       ]
     },
     {
@@ -3550,7 +3382,6 @@
           }
         }
       },
-      "failsInTypeScript": ["renames the table", "renames a table column"],
       "impossibleAfter": [
         "moves row 3 down",
         "moves rows 8 and 9 up",
