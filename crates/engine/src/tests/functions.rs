@@ -127,7 +127,7 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=VLOOKUP(1,1,2)", "#N/A"),
             ("=VLOOKUP(1,A1:B2,2,\"bad\")", "#VALUE!"),
             ("=XLOOKUP(1,A1:A2)", "#VALUE!"),
-            ("=XLOOKUP(1,1,B1:B2)", "#VALUE!"),
+            ("=XLOOKUP(1,1,B1:C2)", "#VALUE!"),
             ("=XLOOKUP(1,A1:A2,B1:B2,,9)", "#VALUE!"),
             ("=XLOOKUP(1,A1:A2,B1:B2,,,0)", "#VALUE!"),
         ],

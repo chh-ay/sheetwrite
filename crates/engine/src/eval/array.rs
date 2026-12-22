@@ -42,6 +42,7 @@ pub(crate) use produces::call_shape;
 pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
+pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
 use sort_keys::order_by_keys;
 
@@ -436,6 +437,19 @@ impl CellStore {
             ) => self.eval_branches_family(ast, sheet, pass, depth + 1)?,
             Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => {
                 self.eval_index_array(arguments, sheet, pass, depth + 1)
+            }
+            Ast::Func(Func::XLookup, arguments, _) => {
+                match self.eval_lifted_family(ast, sheet, pass, depth + 1) {
+                    Some(lifted) => lifted,
+                    None if xlookup_returns_array(
+                        arguments,
+                        pass.shapes(self.name_scope(sheet)),
+                    ) =>
+                    {
+                        self.eval_xlookup_array(arguments, EvalAt::new(sheet, depth + 1), pass)
+                    }
+                    None => return None,
+                }
             }
             Ast::Func(func @ (Func::FormulaText | Func::IsFormula), arguments, _)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>

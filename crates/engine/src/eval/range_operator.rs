@@ -87,39 +87,26 @@ impl CellStore {
             Ok(found) => found,
             Err(error) => return Argument::error(error),
         };
-        let rows = returned.row_end - returned.row_start + 1;
-        let columns = returned.col_end - returned.col_start + 1;
-        let length = u32_from_usize(found.len);
-        // The wrong size is an error whether or not the key is there.
-        if length != if found.down { rows } else { columns } {
-            return Argument::error(FormulaError::Value);
-        }
-        let Some(position) = found.position else {
-            return match optional_ast(arguments, 3) {
-                Some(fallback) => self.eval_argument(fallback, at.deeper(), pass),
-                None => Argument::error(FormulaError::Na),
-            };
+        let rows = (returned.row_end - returned.row_start) as usize + 1;
+        let columns = (returned.col_end - returned.col_start) as usize + 1;
+        let block = match found.block(rows, columns) {
+            Ok(Some(block)) => block,
+            Ok(None) => {
+                return match optional_ast(arguments, 3) {
+                    Some(fallback) => self.eval_argument(fallback, at.deeper(), pass),
+                    None => Argument::error(FormulaError::Na),
+                };
+            }
+            Err(error) => return Argument::error(error),
         };
-        let offset = u32_from_usize(position);
-        let range = if found.down {
-            let row = returned.row_start + offset;
-            CellRange::new(
-                returned.sheet,
-                row,
-                returned.col_start,
-                row,
-                returned.col_end,
-            )
-        } else {
-            let column = returned.col_start + offset;
-            CellRange::new(
-                returned.sheet,
-                returned.row_start,
-                column,
-                returned.row_end,
-                column,
-            )
-        };
+
+        let range = CellRange::new(
+            returned.sheet,
+            returned.row_start + u32_from_usize(block.rows.start),
+            returned.col_start + u32_from_usize(block.columns.start),
+            returned.row_start + u32_from_usize(block.rows.end - 1),
+            returned.col_start + u32_from_usize(block.columns.end - 1),
+        );
 
         Argument::Reference(Reference::Range(range))
     }

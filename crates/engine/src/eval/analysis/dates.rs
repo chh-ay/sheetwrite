@@ -1,6 +1,6 @@
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 
-use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};
+use super::super::date::{date_parts, date_serial, iso_week_number, workdays_arg, YearMonthDay};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
@@ -91,18 +91,26 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<i64>
         Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => {
             require_arity(values, 2, 4)?;
             let start = serial_arg(values, 0)?;
+            let moved = if function == Function::WORKDAY_INTL {
+                Some(workdays_arg(values)?)
+            } else {
+                None
+            };
+            if moved == Some(0) {
+                return Ok(start);
+            }
+
             let weekend = weekend_mask(values)?;
             let holidays = holidays(values, &weekend)?;
-            if function == Function::NETWORKDAYS_INTL {
+            if let Some(offset) = moved {
+                workday_offset(start, offset, &weekend, &holidays)
+            } else {
                 let end = serial_arg(values, 1)?;
                 if start <= end {
                     Ok(workday_count(start, end, &weekend, &holidays))
                 } else {
                     Ok(-workday_count(end, start, &weekend, &holidays))
                 }
-            } else {
-                let offset = integer_arg(values, 1, None)?;
-                workday_offset(start, offset, &weekend, &holidays)
             }
         }
     }
@@ -150,10 +158,11 @@ fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, F
     let mut working_holidays = Vec::new();
     working_holidays.try_reserve(entries.len())?;
     for entry in entries {
-        if matches!(entry.value, Value::Blank) {
-            continue;
-        }
-        let serial = serial_value(&entry.value)?;
+        let serial = match &entry.value {
+            Value::Blank => continue,
+            Value::Bool(_) => return Err(FormulaError::Value),
+            value @ (Value::Number(_) | Value::Text(_) | Value::Error(_)) => serial_value(value)?,
+        };
         if !weekend[weekday(serial)] {
             working_holidays.push(serial);
         }
