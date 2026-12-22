@@ -9,15 +9,16 @@
 use rustc_hash::FxHashMap;
 
 use super::number_format::{cell_number_text, general_in_places, significant};
+use super::text_entry::{Conventions, DateOrder};
 
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
 
 /// Strings per locale in the host's packed table: tag, decimal separator,
 /// group separator, date separator, short date, long time, whether the
-/// formula bar shows a whole date's time (`1`, or empty for not), long date,
+/// formula bar shows a whole date's time (`1`, or empty for not), long date, currency sign (empty for `$` and `€`),
 /// then month names, month abbreviations, day names and day abbreviations from Sunday.
-pub(crate) const LOCALE_FIELDS: usize = 8 + 2 * MONTHS + 2 * DAYS;
+pub(crate) const LOCALE_FIELDS: usize = 9 + 2 * MONTHS + 2 * DAYS;
 
 /// The parts of showing numbers and dates that differ by locale.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +33,8 @@ pub(crate) struct NumberLocale {
     pub(crate) long_time: String,
     /// The long date as a format code (`dddd, mmmm d, yyyy`).
     pub(crate) long_date: String,
+    /// The currency's sign, read when typed; empty for `$` and `€`, which every locale reads.
+    pub(crate) currency: String,
     pub(crate) month_names: [String; MONTHS],
     pub(crate) month_abbreviations: [String; MONTHS],
     /// From Sunday.
@@ -43,9 +46,30 @@ pub(crate) struct NumberLocale {
     pub(crate) whole_date_shows_time: bool,
 }
 
+impl NumberLocale {
+    /// How text typed in this locale reads.
+    pub(crate) fn conventions(&self) -> Conventions {
+        let sign = |text: &str, other: char| text.chars().next().unwrap_or(other);
+        let date_order = match self.short_date.chars().next() {
+            Some('d') => DateOrder::DayMonthYear,
+            Some('y') => DateOrder::YearMonthDay,
+            _ => DateOrder::MonthDayYear,
+        };
+
+        Conventions {
+            decimal: sign(&self.decimal, '.'),
+            group: sign(&self.group, ','),
+            date_separator: sign(&self.date_separator, '/'),
+            date_order,
+            short_date: self.short_date.clone(),
+            currency: self.currency.clone(),
+        }
+    }
+}
+
 /// A locale from its packed strings.
 pub(crate) fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
-    const NAMES: usize = 8;
+    const NAMES: usize = 9;
     let name = |at: usize| row[NAMES + at].clone();
     NumberLocale {
         decimal: row[1].clone(),
@@ -54,6 +78,7 @@ pub(crate) fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
         short_date: row[4].clone(),
         long_time: row[5].clone(),
         long_date: row[7].clone(),
+        currency: row[8].clone(),
         month_names: std::array::from_fn(name),
         month_abbreviations: std::array::from_fn(|month| name(MONTHS + month)),
         day_names: std::array::from_fn(|day| name(2 * MONTHS + day)),
@@ -187,6 +212,13 @@ impl NumberLocales {
         Self {
             by_tag: locales.into_iter().collect(),
         }
+    }
+
+    /// US English for a tag the table doesn't have.
+    pub(crate) fn conventions(&self, tag: &str) -> Conventions {
+        self.by_tag
+            .get(tag)
+            .map_or_else(Conventions::us, NumberLocale::conventions)
     }
 
     fn shown(&self, tag: Option<&str>) -> Shown<'_> {

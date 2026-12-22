@@ -1,4 +1,4 @@
-use crate::eval::text_entry::{read_entry, Conventions, Entry, EntryFormat};
+use crate::eval::text_entry::{may_start_entry, read_entry, Conventions, Entry, EntryFormat};
 use crate::types::FormulaError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,7 +122,8 @@ fn like_excel(text: &str, conventions: &Conventions) -> FieldValue {
         return value;
     }
 
-    let may_be_number = has_digit(text)
+    let may_be_number = may_start_entry(text, conventions)
+        && has_digit(text)
         && (text.len() <= LONGEST_NUMBER || text.encode_utf16().count() <= LONGEST_NUMBER);
     if let Some(entry) = may_be_number
         .then(|| read_entry(text, conventions))
@@ -338,7 +339,11 @@ fn is_unmistakable(text: &str, format: EntryFormat, conventions: &Conventions) -
         | EntryFormat::EuroBefore
         | EntryFormat::EuroBeforeDecimals
         | EntryFormat::EuroAfter
-        | EntryFormat::EuroAfterDecimals => {
+        | EntryFormat::EuroAfterDecimals
+        | EntryFormat::OwnBefore
+        | EntryFormat::OwnBeforeDecimals
+        | EntryFormat::OwnAfter
+        | EntryFormat::OwnAfterDecimals => {
             !text.starts_with('+') && groups_by_thousands(text, conventions)
         }
         EntryFormat::ShortDate | EntryFormat::ShortDateTime | EntryFormat::DayMonthYear => {

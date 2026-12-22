@@ -4,7 +4,9 @@
 use std::borrow::Cow;
 
 pub use super::text_value::DateOrder;
-use super::text_value::{date_and_time, decimal, dressed_number, folded_digits};
+use super::text_value::{
+    date_and_time, decimal, dressed_number, folded_digits, starts_with_date_word, OWN_CURRENCY,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Entry {
@@ -27,6 +29,11 @@ pub enum EntryFormat {
     EuroBeforeDecimals,
     EuroAfter,
     EuroAfterDecimals,
+    /// The currency of the text's locale, such as `£` in en-GB.
+    OwnBefore,
+    OwnBeforeDecimals,
+    OwnAfter,
+    OwnAfterDecimals,
     Fraction,
     FractionTwoDigits,
     ShortDate,
@@ -43,7 +50,7 @@ pub enum EntryFormat {
 }
 
 impl EntryFormat {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 29] = [
         Self::General,
         Self::Grouped,
         Self::GroupedDecimals,
@@ -56,6 +63,10 @@ impl EntryFormat {
         Self::EuroBeforeDecimals,
         Self::EuroAfter,
         Self::EuroAfterDecimals,
+        Self::OwnBefore,
+        Self::OwnBeforeDecimals,
+        Self::OwnAfter,
+        Self::OwnAfterDecimals,
         Self::Fraction,
         Self::FractionTwoDigits,
         Self::ShortDate,
@@ -93,6 +104,10 @@ impl EntryFormat {
             Self::EuroBeforeDecimals => "[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00",
             Self::EuroAfter => "#,##0 [$€-1];[Red]-#,##0 [$€-1]",
             Self::EuroAfterDecimals => "#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]",
+            Self::OwnBefore => return Cow::Owned(conventions.own_amount("#,##0", true)),
+            Self::OwnBeforeDecimals => return Cow::Owned(conventions.own_amount("#,##0.00", true)),
+            Self::OwnAfter => return Cow::Owned(conventions.own_amount("#,##0", false)),
+            Self::OwnAfterDecimals => return Cow::Owned(conventions.own_amount("#,##0.00", false)),
             Self::Fraction => "# ?/?",
             Self::FractionTwoDigits => "# ??/??",
             Self::ShortDate => return Cow::Owned(conventions.short_date.clone()),
@@ -144,6 +159,9 @@ pub struct Conventions {
 
     /// A number format code.
     pub short_date: String,
+
+    /// Read beside `$` and `€`, such as `£` or `kr`; empty for none.
+    pub currency: String,
 }
 
 /// Tells a group separator that is a space from the space in `1 1/2`.
@@ -157,7 +175,40 @@ impl Conventions {
             date_separator: '/',
             date_order: DateOrder::MonthDayYear,
             short_date: "m/d/yyyy".to_owned(),
+            currency: String::new(),
         }
+    }
+
+    /// The number format of an amount in this locale's currency.
+    fn own_amount(&self, number: &str, is_before: bool) -> String {
+        let currency = &self.currency;
+        match (currency.contains(char::is_alphabetic), is_before) {
+            (true, true) => format!("\"{currency} \"{number}"),
+            (true, false) => format!("{number}\" {currency}\""),
+            (false, true) => format!("{currency}{number}"),
+            (false, false) => format!("{number} {currency}"),
+        }
+    }
+
+    /// `text` with [`OWN_CURRENCY`] for the sign of this locale's currency.
+    /// `None` when `text` has that mark itself, so it is no number.
+    fn marked_currency<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
+        if text.contains(OWN_CURRENCY) {
+            return None;
+        }
+
+        if self.currency.is_empty() {
+            return Some(Cow::Borrowed(text));
+        }
+
+        // Japanese and Chinese keyboards type the wide sign.
+        let wide = text.contains('￥') && self.currency == "¥";
+        let sign = if wide { "￥" } else { &self.currency };
+        Some(if text.contains(sign) {
+            Cow::Owned(text.replacen(sign, OWN_CURRENCY.encode_utf8(&mut [0; 4]), 1))
+        } else {
+            Cow::Borrowed(text)
+        })
     }
 
     const fn has_us_signs(&self) -> bool {
@@ -237,10 +288,41 @@ const fn is_space(sign: char) -> bool {
     matches!(sign, ' ' | '\u{A0}' | '\u{202F}')
 }
 
+/// Whether a number, a date or a time can start as `text` does. The only words
+/// in them are months, AM, PM and the sign of the locale's currency.
+pub(crate) fn may_start_entry(text: &str, conventions: &Conventions) -> bool {
+    let entry = text.trim_start_matches(' ');
+    let currency = conventions.currency.as_str();
+    let starts_with_letter = entry.starts_with(char::is_alphabetic);
+
+    !starts_with_letter
+        || starts_with_date_word(entry)
+        || (!currency.is_empty() && entry.starts_with(currency))
+}
+
 /// Spaces may surround a number and not a date, as in a file that Excel opens.
 pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry> {
-    let folded = folded_digits(text.trim_matches(' '));
-    if let Some(number) = conventions.us_number(&folded) {
+    // Most cells of a paste or a file are plain numbers.
+    let is_plain = conventions.has_us_signs()
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'.' | b'-'));
+    if let Some(number) = is_plain.then(|| decimal(text)).flatten() {
+        return Some(Entry {
+            number,
+            format: EntryFormat::General,
+        });
+    }
+
+    let trimmed = text.trim_matches(' ');
+    let folded = folded_digits(trimmed);
+    let marked = conventions.marked_currency(&folded);
+    // No number starts with a letter; a date can start with its month.
+    let us_number = marked
+        .as_deref()
+        .filter(|amount| !amount.starts_with(|first: char| first.is_ascii_alphabetic()))
+        .and_then(|amount| conventions.us_number(amount));
+    if let Some(number) = us_number {
         if let Some(value) = decimal(&number) {
             let is_scientific = number.contains(['e', 'E']);
             return Some(Entry {
