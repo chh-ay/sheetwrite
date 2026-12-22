@@ -71,6 +71,41 @@ impl Cut {
     }
 }
 
+fn check_filter_size(array: Extent, include_cells: usize) -> FormulaResult<()> {
+    let extra =
+        include_cells * size_of::<Value>() + array.rows.max(array.columns) * size_of::<usize>();
+    let array_cells = EvalMatrix::validate_shape(array.rows, array.columns, 2, extra)?;
+    if array_cells + include_cells > SPILL_MAX_RECOMPUTE_CELLS {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(())
+}
+
+fn check_sort_size(array: Extent, by_col: bool) -> FormulaResult<()> {
+    let items = array.items(by_col);
+    let order_and_key = size_of::<usize>() + size_of::<Option<&Value>>();
+    EvalMatrix::validate_shape(array.rows, array.columns, 2, items * order_and_key)?;
+
+    let comparisons = if items < 2 {
+        0
+    } else {
+        items * (usize::BITS - items.leading_zeros()) as usize
+    };
+    if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(())
+}
+
+fn check_unique_size(array: Extent, by_col: bool) -> FormulaResult<()> {
+    const UNIQUE_ITEM_BYTES: usize = 64;
+    let extra = array.items(by_col) * UNIQUE_ITEM_BYTES;
+    EvalMatrix::validate_shape(array.rows, array.columns, 2, extra)?;
+    Ok(())
+}
+
 /// The first and last representative of UNIQUE with one hash.
 struct Chain {
     first: usize,
@@ -264,7 +299,10 @@ impl CellStore {
                     self.eval_lifted_family(ast, sheet, pass, depth + 1)?
                 } else {
                     let hooks = super::analysis::array_hooks(*id, arguments, shapes)?;
-                    (hooks.evaluate)(self, *id, arguments, EvalAt::new(sheet, depth + 1), pass)
+                    let at = EvalAt::new(sheet, depth + 1);
+                    self.call_bound(*func, arguments, sheet)
+                        .refuse_too_large()
+                        .and_then(|()| (hooks.evaluate)(self, *id, arguments, at, pass))
                 }
             }
             Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(..) => {
@@ -485,26 +523,15 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+        let known_include = self.argument_bound(&arguments[1], sheet).known();
+        self.check_known_size(&arguments[0], sheet, |array| {
+            check_filter_size(array, known_include.map_or(0, Extent::cells))
+        })?;
+
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let include = self.eval_array_matrix_arg(&arguments[1], sheet, pass, depth + 1)?;
         let (array_rows, array_cols) = array.shape();
-        let include_cells = include.values.len();
-        let extra = include_cells
-            .checked_mul(size_of::<Value>())
-            .and_then(|bytes| {
-                array_rows
-                    .max(array_cols)
-                    .checked_mul(size_of::<usize>())
-                    .and_then(|selected| bytes.checked_add(selected))
-            })
-            .ok_or(FormulaError::Num)?;
-        let array_cells = EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
-        if array_cells
-            .checked_add(include_cells)
-            .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
-        {
-            return Err(FormulaError::Num);
-        }
+        check_filter_size(array.extent(), include.values.len())?;
         array.validate_copies(2)?;
 
         let filter_rows = include.rows == array_rows && include.columns == 1;
@@ -555,33 +582,26 @@ impl CellStore {
         if arguments.is_empty() || arguments.len() > 4 {
             return Err(FormulaError::Value);
         }
+        // An error in the array comes before one in the option.
         let by_col = self.optional_bool_array_arg(
             optional_ast(arguments, 3),
             false,
             EvalAt::new(sheet, depth + 1),
             pass,
-        )?;
+        );
+        if let Ok(by_col) = by_col {
+            self.check_known_size(&arguments[0], sheet, |array| check_sort_size(array, by_col))?;
+        }
+
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let by_col = by_col?;
         let (array_rows, array_cols) = array.shape();
         let (item_count, dimension) = if by_col {
             (array_cols, array_rows)
         } else {
             (array_rows, array_cols)
         };
-        // The sort order and each item's key.
-        let extra = item_count
-            .checked_mul(size_of::<usize>() + size_of::<Option<&Value>>())
-            .ok_or(FormulaError::Num)?;
-        EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
-        let comparisons = if item_count < 2 {
-            0
-        } else {
-            let log = usize::BITS as usize - item_count.leading_zeros() as usize;
-            item_count.checked_mul(log).ok_or(FormulaError::Num)?
-        };
-        if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
-            return Err(FormulaError::Num);
-        }
+        check_sort_size(array.extent(), by_col)?;
         array.validate_copies(2)?;
         let sort_index = match optional_ast(arguments, 1) {
             Some(ast) => integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?,
@@ -664,15 +684,17 @@ impl CellStore {
         }
         let arguments_at = EvalAt::new(sheet, depth + 1);
         let by_col =
-            self.optional_bool_array_arg(optional_ast(arguments, 1), false, arguments_at, pass)?;
+            self.optional_bool_array_arg(optional_ast(arguments, 1), false, arguments_at, pass);
+        if let Ok(by_col) = by_col {
+            self.check_known_size(&arguments[0], sheet, |array| {
+                check_unique_size(array, by_col)
+            })?;
+        }
+
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let (array_rows, array_cols) = array.shape();
-        let item_count = if by_col { array_cols } else { array_rows };
-        const UNIQUE_ITEM_BYTES: usize = 64;
-        let extra = item_count
-            .checked_mul(UNIQUE_ITEM_BYTES)
-            .ok_or(FormulaError::Num)?;
-        EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
+        let by_col = by_col?;
+        let item_count = array.extent().items(by_col);
+        check_unique_size(array.extent(), by_col)?;
         array.validate_copies(2)?;
         let exactly_once =
             self.optional_bool_array_arg(optional_ast(arguments, 2), false, arguments_at, pass)?;
@@ -929,15 +951,23 @@ impl CellStore {
             }
             indices.push(index);
         }
-        let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let (source_rows, source_cols) = source.shape();
-        let dimension = if rows_axis { source_rows } else { source_cols };
-        let (output_rows, output_cols) = if rows_axis {
-            (selector_count, source_cols)
-        } else {
-            (source_rows, selector_count)
+        let output_size = |source: Extent| {
+            if rows_axis {
+                (selector_count, source.columns)
+            } else {
+                (source.rows, selector_count)
+            }
         };
-        let cells = EvalMatrix::validate_shape(output_rows, output_cols, 2, index_bytes)?;
+        let check_output = |source: Extent| {
+            let (rows, columns) = output_size(source);
+            EvalMatrix::validate_shape(rows, columns, 2, index_bytes)
+        };
+        self.check_known_size(&arguments[0], sheet, check_output)?;
+
+        let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let dimension = source.extent().items(!rows_axis);
+        let (output_rows, output_cols) = output_size(source.extent());
+        let cells = check_output(source.extent())?;
         source.validate_copies(2)?;
         for index in &mut indices {
             let normalized = if *index > 0 {
@@ -1172,11 +1202,55 @@ mod tests {
         reset_matrix_resource_stats();
         store.recompute(sheet);
         assert_eq!(text(&store, sheet, 0, 1).as_deref(), Some("#NUM!"));
-        assert_eq!(
-            matrix_resource_stats()[2],
-            1,
-            "only the source is built, not the result"
-        );
+        assert_eq!(matrix_resource_stats(), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_known_size_past_a_limit_is_refused_before_the_source_is_built() {
+        let formulas = [
+            "=HSTACK(SEQUENCE(600000),SEQUENCE(600000))",
+            "=SUM(SEQUENCE(600000)+SEQUENCE(1,3))",
+            "=ROUND(SEQUENCE(600000),SEQUENCE(1,3))",
+            "=SORT(SEQUENCE(1048576))",
+            "=UNIQUE(SEQUENCE(1048576))",
+            "=MMULT(SEQUENCE(600000),SEQUENCE(1,3))",
+            "=MAP(SEQUENCE(1048576),SEQUENCE(1048576),LAMBDA(a,b,a))",
+            "=LINEST(SEQUENCE(300000))",
+        ];
+        for formula in formulas {
+            let mut store = CellStore::new();
+            let sheet = store.add_sheet(4, 4);
+            store.set_formula(sheet, 0, 0, formula, 0);
+            reset_matrix_resource_stats();
+            store.recompute(sheet);
+
+            assert_eq!(
+                text(&store, sheet, 0, 0).as_deref(),
+                Some("#NUM!"),
+                "{formula}"
+            );
+            assert_eq!(matrix_resource_stats(), [0, 0, 0], "{formula}");
+        }
+    }
+
+    #[test]
+    fn arrays_refused_after_their_source_is_built_spend_the_spill_budget() {
+        const REFUSED: usize = 20;
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(2, REFUSED);
+        store.set_number(sheet, 0, 0, 600_000.0, 0);
+        for row in 0..REFUSED {
+            let formula = "=HSTACK(SEQUENCE($A$1),SEQUENCE($A$1))";
+            store.set_formula(sheet, row, 1, formula, 0);
+        }
+        reset_matrix_resource_stats();
+        store.recompute(sheet);
+
+        for row in 0..REFUSED {
+            assert_eq!(text(&store, sheet, row, 1).as_deref(), Some("#NUM!"));
+        }
+        let sources_built = matrix_resource_stats()[2];
+        assert!(sources_built <= 4, "{sources_built} sources were built");
     }
 
     /// Row steps pick rows of the matrix their range was read into: the

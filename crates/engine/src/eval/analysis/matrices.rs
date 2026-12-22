@@ -7,6 +7,7 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::array::ast_produces_array;
+use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS};
 use super::super::shape::SizeBound;
@@ -63,6 +64,10 @@ impl Context<'_, '_> {
             let value = self
                 .store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
+            if matches!(value, Value::Error(error) if error == CalcReason::Lambda.error()) {
+                return Err(FormulaError::Value);
+            }
+
             return Ok(NumberMatrix {
                 rows: 1,
                 columns: 1,
@@ -126,20 +131,25 @@ pub(crate) fn size_bound(
 ) -> SizeBound {
     match (function, arguments) {
         (Function::MUNIT, [dimension_ast]) => match literal_dimension(dimension_ast) {
-            Some(Ok(dimension)) => SizeBound::at_most(dimension, dimension),
+            Some(Ok(dimension)) => SizeBound::exactly(dimension, dimension),
             Some(Err(_)) | None => SizeBound::UNKNOWN,
         },
         (Function::MINVERSE, [argument]) => {
             store.argument_bound(argument, sheet).and_then(|extent| {
                 let dimension = extent.rows.min(extent.columns);
-                SizeBound::at_most(dimension, dimension)
+                SizeBound::exactly(dimension, dimension)
             })
         }
-        (Function::MMULT, [left_ast, right_ast]) => store
-            .argument_bound(left_ast, sheet)
-            .with(store.argument_bound(right_ast, sheet), |left, right| {
-                SizeBound::at_most(left.rows, right.columns)
-            }),
+        (Function::MMULT, [left_ast, right_ast]) => {
+            let left_bound = store.argument_bound(left_ast, sheet);
+            left_bound.combined_with(store.argument_bound(right_ast, sheet), |left, right| {
+                if left.columns == right.rows {
+                    SizeBound::exactly(left.rows, right.columns)
+                } else {
+                    SizeBound::UNKNOWN
+                }
+            })
+        }
         _ => SizeBound::UNKNOWN,
     }
 }
@@ -187,6 +197,11 @@ pub(crate) fn evaluate_matrix(
             (dimension, dimension, inverse(dimension, numbers)?)
         }
         (Function::MMULT, [left_ast, right_ast]) => {
+            let known = |argument: &Ast| store.argument_bound(argument, sheet).known();
+            if let (Some(left), Some(right)) = (known(left_ast), known(right_ast)) {
+                check_work(left.rows, left.columns, right.columns)?;
+            }
+
             let NumberMatrix {
                 rows,
                 columns: inner,

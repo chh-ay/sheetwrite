@@ -197,9 +197,9 @@ fn stack_bound(
         for _ in 0..copies {
             stack = Some(match stack {
                 None => bound,
-                Some(joined) => joined.with(bound, |so_far, next| {
+                Some(joined) => joined.combined_with(bound, |so_far, next| {
                     let Extent { rows, columns } = stacked(function, so_far, next);
-                    SizeBound::at_most(rows, columns)
+                    SizeBound::exactly(rows, columns)
                 }),
             });
         }
@@ -217,9 +217,9 @@ fn wrap_bound(function: Function, arguments: &[Ast], extent: Extent) -> SizeBoun
     }
     let (wrap, length) = wrap_extent(extent.rows * extent.columns, wrap_count.trunc());
     if function == Function::WRAPROWS {
-        SizeBound::at_most(length, wrap)
+        SizeBound::exactly(length, wrap)
     } else {
-        SizeBound::at_most(wrap, length)
+        SizeBound::exactly(wrap, length)
     }
 }
 
@@ -240,10 +240,13 @@ pub(super) fn size_bound(
         return SizeBound::UNKNOWN;
     };
 
+    let keeps_all = optional_ast(arguments, 1).is_none();
     let source = store.argument_bound(source_ast, sheet);
     source.and_then(|extent| {
         let Extent { rows, columns } = extent;
         match function {
+            Function::TOCOL if keeps_all => SizeBound::exactly(rows * columns, 1),
+            Function::TOROW if keeps_all => SizeBound::exactly(1, rows * columns),
             Function::TOCOL => SizeBound::at_most(rows * columns, 1),
             // Skipping blanks can bring a longer source within the last column.
             Function::TOROW => SizeBound::at_most(1, (rows * columns).min(SPILL_MAX_COLS)),
@@ -253,7 +256,7 @@ pub(super) fn size_bound(
                 literal_expand_size(static_argument(arguments, 2), columns),
             ) {
                 (Some(expanded_rows), Some(expanded_columns)) => {
-                    SizeBound::at_most(expanded_rows, expanded_columns)
+                    SizeBound::exactly(expanded_rows, expanded_columns)
                 }
                 _ => SizeBound::UNKNOWN,
             },

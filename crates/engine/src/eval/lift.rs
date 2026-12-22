@@ -440,6 +440,10 @@ impl CellStore {
         if self.refuses_a_range(value_args, arguments, EvalAt::new(sheet, depth), pass) {
             return Err(FormulaError::Value);
         }
+
+        self.lifted_bound(func, arguments, sheet)
+            .refuse_too_large()?;
+
         let mut operands = Vec::with_capacity(arguments.len());
         let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for (index, argument) in arguments.iter().enumerate() {

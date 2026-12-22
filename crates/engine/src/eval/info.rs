@@ -202,9 +202,12 @@ impl CellStore {
                 self.runtime_range(*func, call_args, at.deeper(), pass)
             }
             Ast::InvalidRef | Ast::SheetCell(..) | Ast::SheetRange(..) => Err(FormulaError::Ref),
-            expression => {
-                range_from_ast(expression, self.name_scope(at.sheet)).ok_or(FormulaError::Value)
-            }
+            expression => range_from_ast(expression, self.name_scope(at.sheet)).ok_or_else(|| {
+                match self.eval_dynamic_array(expression, at.sheet, pass, at.depth + 1) {
+                    Some(Err(error)) => error,
+                    Some(Ok(_)) | None => FormulaError::Value,
+                }
+            }),
         }
     }
 

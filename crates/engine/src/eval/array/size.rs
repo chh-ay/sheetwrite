@@ -1,7 +1,9 @@
 //! The largest size an array expression can have, read from the formula
 //! alone. Every error is left to the evaluation to report.
+//!
+//! The walk is as deep as the formula, which the parser limits.
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, Shape};
 use crate::convert::usize_from_u32;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
@@ -9,9 +11,9 @@ use crate::eval::matrix::{optional_ast, range_from_ast};
 use crate::eval::shape::{Extent, SizeBound};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::CellRange;
+use crate::types::{CellRange, FormulaResult};
 
-use super::produces::{ast_produces_array, first_area, static_integer, Shapes};
+use super::produces::{ast_produces_array, first_area, node_shape, static_integer, Shapes};
 use super::Cut;
 
 enum WrittenCount {
@@ -51,8 +53,12 @@ fn sequence_bound(arguments: &[Ast]) -> SizeBound {
 
     Extent::requested(requested_rows, requested_columns)
         .map_or(SizeBound::UNKNOWN, |Extent { rows, columns }| {
-            SizeBound::at_most(rows, columns)
+            SizeBound::exactly(rows, columns)
         })
+}
+
+fn broadcast(left: Extent, right: Extent) -> SizeBound {
+    SizeBound::exactly(left.rows.max(right.rows), left.columns.max(right.columns))
 }
 
 impl CellStore {
@@ -85,12 +91,45 @@ impl CellStore {
 
     pub(in crate::eval) fn argument_bound(&self, argument: &Ast, sheet: SheetHandle) -> SizeBound {
         if ast_produces_array(argument, Shapes::top(self.name_scope(sheet))) {
-            self.size_bound(argument, sheet)
-        } else {
+            return self.size_bound(argument, sheet);
+        }
+
+        // A LAMBDA parameter can still be an array.
+        if node_shape(argument) == Shape::Scalar {
             SizeBound::CELL
+        } else {
+            SizeBound::UNKNOWN
         }
     }
 
+    /// Runs `check`, a function's own limit, on the exact size of `argument`
+    /// before anything is calculated, when the formula tells that size.
+    pub(in crate::eval) fn check_known_size<T>(
+        &self,
+        argument: &Ast,
+        sheet: SheetHandle,
+        check: impl FnOnce(Extent) -> FormulaResult<T>,
+    ) -> FormulaResult<()> {
+        let bound = self.argument_bound(argument, sheet);
+        bound.refuse_too_large()?;
+        if let Some(extent) = bound.known() {
+            check(extent)?;
+        }
+
+        Ok(())
+    }
+
+    pub(in crate::eval) fn operator_bound(
+        &self,
+        left: &Ast,
+        right: &Ast,
+        sheet: SheetHandle,
+    ) -> SizeBound {
+        self.argument_bound(left, sheet)
+            .combined_with(self.argument_bound(right, sheet), broadcast)
+    }
+
+    /// For arguments that are one error value when they are refused.
     pub(in crate::eval) fn broadcast_bound<'a>(
         &self,
         arguments: impl IntoIterator<Item = &'a Ast>,
@@ -98,9 +137,8 @@ impl CellStore {
     ) -> SizeBound {
         let mut covered = SizeBound::CELL;
         for argument in arguments {
-            covered = covered.with(self.argument_bound(argument, sheet), |so_far, next| {
-                SizeBound::at_most(so_far.rows.max(next.rows), so_far.columns.max(next.columns))
-            });
+            let bound = self.argument_bound(argument, sheet).or_error_value();
+            covered = covered.combined_with(bound, broadcast);
         }
 
         covered
@@ -118,7 +156,7 @@ impl CellStore {
 
         match ast {
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-                self.broadcast_bound([&**left, &**right], sheet)
+                self.operator_bound(left, right, sheet)
             }
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.argument_bound(inner, sheet)
@@ -135,7 +173,7 @@ impl CellStore {
                 .read(*id)
                 .with_formula(|formula| self.size_bound(formula, sheet))
                 .unwrap_or(SizeBound::UNKNOWN),
-            Ast::Array(array) => SizeBound::at_most(array.rows(), array.columns()),
+            Ast::Array(array) => SizeBound::exactly(array.rows(), array.columns()),
             _ => SizeBound::UNKNOWN,
         }
     }
@@ -156,7 +194,7 @@ impl CellStore {
             length(range.row_start, range.row_end, data.cells.row_count()),
             length(range.col_start, range.col_end, data.cells.n_cols()),
         ) {
-            (Some(rows @ 1..), Some(columns @ 1..)) => SizeBound::at_most(rows, columns),
+            (Some(rows @ 1..), Some(columns @ 1..)) => SizeBound::exactly(rows, columns),
             _ => SizeBound::UNKNOWN,
         }
     }
@@ -165,29 +203,35 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "every other function gives no array, or one whose size only its evaluation tells"
     )]
-    fn call_bound(&self, func: Func, arguments: &[Ast], sheet: SheetHandle) -> SizeBound {
+    pub(in crate::eval) fn call_bound(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        sheet: SheetHandle,
+    ) -> SizeBound {
         let Some(source) = arguments.first() else {
             return SizeBound::UNKNOWN;
         };
 
         match func {
             Func::AnchorArray => self.size_bound(&self.spill_reference(arguments, sheet), sheet),
-            Func::Filter | Func::Sort | Func::Unique | Func::TrimRange => {
-                self.argument_bound(source, sheet)
+            Func::Sort => self.argument_bound(source, sheet),
+            Func::Filter | Func::Unique | Func::TrimRange => {
+                self.argument_bound(source, sheet).or_smaller()
             }
-            Func::Index => self.size_bound(source, sheet),
+            Func::Index => self.size_bound(source, sheet).or_smaller(),
             Func::FormulaText | Func::IsFormula => self.size_bound(first_area(source), sheet),
             Func::Transpose => self
                 .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::at_most(extent.columns, extent.rows)),
+                .and_then(|extent| SizeBound::exactly(extent.columns, extent.rows)),
             Func::Take => self.cut_bound(Cut::Take, arguments, sheet),
             Func::Drop => self.cut_bound(Cut::Drop, arguments, sheet),
             Func::ChooseRows => self
                 .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::at_most(arguments.len() - 1, extent.columns)),
+                .and_then(|extent| SizeBound::exactly(arguments.len() - 1, extent.columns)),
             Func::ChooseCols => self
                 .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::at_most(extent.rows, arguments.len() - 1)),
+                .and_then(|extent| SizeBound::exactly(extent.rows, arguments.len() - 1)),
             Func::Sequence => sequence_bound(arguments),
             Func::Let => expand_let_ast(arguments).map_or(SizeBound::UNKNOWN, |expanded| {
                 self.argument_bound(&expanded.ast, sheet)
@@ -206,14 +250,23 @@ impl CellStore {
             WrittenCount::Omitted | WrittenCount::Computed => Some(size),
         };
 
-        self.argument_bound(&arguments[0], sheet)
-            .and_then(
-                |Extent { rows, columns }| match (kept(rows, 1), kept(columns, 2)) {
-                    (Some(kept_rows), Some(kept_columns)) => {
-                        SizeBound::at_most(kept_rows, kept_columns)
-                    }
-                    _ => SizeBound::UNKNOWN,
-                },
-            )
+        let bound =
+            self.argument_bound(&arguments[0], sheet)
+                .and_then(
+                    |Extent { rows, columns }| match (kept(rows, 1), kept(columns, 2)) {
+                        (Some(kept_rows), Some(kept_columns)) => {
+                            SizeBound::exactly(kept_rows, kept_columns)
+                        }
+                        _ => SizeBound::UNKNOWN,
+                    },
+                );
+
+        let is_computed =
+            |index: usize| matches!(WrittenCount::of(arguments, index), WrittenCount::Computed);
+        if is_computed(1) || is_computed(2) {
+            bound.or_smaller()
+        } else {
+            bound
+        }
     }
 }

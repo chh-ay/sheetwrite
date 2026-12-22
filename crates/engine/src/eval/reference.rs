@@ -32,6 +32,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
+use super::array::ast_produces_array;
 use super::lookup::{option_code, positive_index};
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
@@ -861,6 +862,15 @@ impl CellStore {
         if matches!(&arguments[0], Ast::Func(Func::Union, ..)) {
             return Err(FormulaError::Ref);
         }
+        if !ast_produces_array(&arguments[0], pass.shapes(self.name_scope(sheet))) {
+            return match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {
+                Value::Error(error) => Err(error),
+                Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                    Ok(Value::number(1.0))
+                }
+            };
+        }
+
         let matrix = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         Ok(Value::number(if is_rows {
             matrix.rows as f64

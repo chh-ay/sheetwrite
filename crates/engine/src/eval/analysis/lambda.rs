@@ -483,10 +483,10 @@ pub(in crate::eval) fn helper_bound(
         }
         (Function::BYROW, [array, _]) => store
             .argument_bound(array, sheet)
-            .and_then(|extent| SizeBound::at_most(extent.rows, 1)),
+            .and_then(|extent| SizeBound::exactly(extent.rows, 1)),
         (Function::BYCOL, [array, _]) => store
             .argument_bound(array, sheet)
-            .and_then(|extent| SizeBound::at_most(1, extent.columns)),
+            .and_then(|extent| SizeBound::exactly(1, extent.columns)),
         _ => SizeBound::UNKNOWN,
     }
 }
@@ -1076,7 +1076,19 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
         return Err(FormulaError::Value);
     }
     let function = arguments.last().ok_or(FormulaError::Value)?;
-    let arrays = arguments[..arguments.len() - 1]
+    let array_count = arguments.len() - 1;
+    let check_size = |Extent { rows, columns }: Extent| {
+        if rows * columns * array_count > SPILL_MAX_RECOMPUTE_CELLS {
+            return Err(FormulaError::Num);
+        }
+
+        EvalMatrix::validate_shape(rows, columns, array_count + 1, 0)
+    };
+    context
+        .store
+        .check_known_size(&arguments[0], context.sheet, check_size)?;
+
+    let arrays = arguments[..array_count]
         .iter()
         .map(|argument| context.source(argument))
         .collect::<Result<Vec<_>, _>>()?;
@@ -1084,15 +1096,11 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
     if arrays.iter().any(|array| !first.same_shape(array)) {
         return Err(FormulaError::Value);
     }
-    if first
-        .values
-        .len()
-        .checked_mul(arrays.len())
-        .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
-    {
-        return Err(FormulaError::Num);
-    }
-    EvalMatrix::validate_shape(first.rows, first.columns, arrays.len() + 1, 0)?;
+
+    check_size(Extent {
+        rows: first.rows,
+        columns: first.columns,
+    })?;
     let callee = context.callee(function)?;
     let mut values = Vec::with_capacity(first.values.len());
     let mut slots = Vec::with_capacity(arrays.len());

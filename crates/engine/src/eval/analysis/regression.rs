@@ -139,9 +139,10 @@ pub(crate) fn size_bound(
     match (function, arguments) {
         (Function::FREQUENCY, [_, bins]) => store
             .argument_bound(bins, sheet)
-            .and_then(|extent| SizeBound::at_most(extent.rows * extent.columns + 1, 1)),
+            .and_then(|extent| SizeBound::at_most(extent.cells() + 1, 1)),
         (Function::TREND | Function::GROWTH, [known_y, ..]) => {
-            store.argument_bound(optional_ast(arguments, 2).unwrap_or(known_y), sheet)
+            let new_x = optional_ast(arguments, 2).unwrap_or(known_y);
+            store.argument_bound(new_x, sheet).or_smaller()
         }
         _ => SizeBound::UNKNOWN,
     }
@@ -224,6 +225,19 @@ fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(
     Ok(())
 }
 
+/// `OFFSET(A1,{0;1},0)`: one reference for each element, not one array.
+fn gives_several_references(ast: &Ast, shapes: Shapes<'_>) -> bool {
+    let selectors = match ast {
+        Ast::Func(Func::Offset, arguments, _) => arguments.get(1..).unwrap_or_default(),
+        Ast::Func(Func::Indirect, arguments, _) => arguments,
+        _ => return false,
+    };
+
+    selectors
+        .iter()
+        .any(|selector| ast_produces_array(selector, shapes))
+}
+
 struct Evaluation<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
@@ -231,7 +245,16 @@ struct Evaluation<'a, 'p> {
     depth: usize,
 }
 impl Evaluation<'_, '_> {
+    fn known_size(&self, ast: &Ast) -> Option<Extent> {
+        self.store.argument_bound(ast, self.sheet).known()
+    }
+
     fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
+        let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
+        if gives_several_references(ast, shapes) {
+            return Err(FormulaError::Value);
+        }
+
         if let Some(matrix) =
             self.store
                 .eval_dynamic_array(ast, self.sheet, self.pass, self.depth + 1)
@@ -281,6 +304,18 @@ pub(crate) fn evaluate_array(
     }
     if arguments.is_empty() || arguments.len() > LINEST_MAX_ARGS {
         return Err(FormulaError::Value);
+    }
+
+    if matches!(arguments[0], Ast::Func(Func::Union, ..)) {
+        return Err(FormulaError::Ref);
+    }
+
+    if let (Some(y), Some(x)) = (
+        evaluation.known_size(&arguments[0]),
+        evaluation.known_size(optional_ast(arguments, 1).unwrap_or(&arguments[0])),
+    ) {
+        let predictors = predictor_count(y.rows, y.columns, x.rows, x.columns)?;
+        validate_fit_resources(y.cells(), predictors)?;
     }
 
     let y_matrix = evaluation.matrix(&arguments[0])?;
@@ -370,6 +405,13 @@ fn frequency(
         return Err(FormulaError::Value);
     };
 
+    if let (Some(data), Some(bins)) = (
+        evaluation.known_size(data_ast),
+        evaluation.known_size(bins_ast),
+    ) {
+        validate_frequency_resources(data.cells(), bins.cells())?;
+    }
+
     let data_matrix = evaluation.matrix(data_ast)?;
     let bins_matrix = evaluation.matrix(bins_ast)?;
     validate_frequency_resources(data_matrix.values.len(), bins_matrix.values.len())?;
@@ -414,6 +456,10 @@ fn modes(
         let names = evaluation.store.name_scope(evaluation.sheet);
         let from_range = is_reference(argument, names)
             || ast_produces_array(argument, evaluation.pass.shapes(names));
+        if let Some(known) = evaluation.known_size(argument) {
+            validate_mode_resources(cells + known.cells())?;
+        }
+
         let matrix = evaluation.matrix(argument)?;
         cells = cells
             .checked_add(matrix.values.len())

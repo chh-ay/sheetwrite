@@ -16,6 +16,15 @@ use std::cell::Cell;
 thread_local! {
     /// `[current matrix bytes, peak matrix bytes, matrix allocations]`.
     static MATRIX_RESOURCE_STATS: Cell<[u64; 3]> = const { Cell::new([0, 0, 0]) };
+
+    static MATRIX_CELLS_BUILT: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The matrix cells `build` allocates, with its result.
+pub(super) fn count_cells_built<T>(build: impl FnOnce() -> T) -> (T, usize) {
+    let before = MATRIX_CELLS_BUILT.get();
+    let built = build();
+    (built, MATRIX_CELLS_BUILT.get().wrapping_sub(before))
 }
 
 pub(crate) fn matrix_resource_stats() -> [u64; 3] {
@@ -48,6 +57,7 @@ impl EvalMatrix {
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let _refused = preview_limits::array(values.len());
+        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(values.len()));
         let bytes =
             u64::try_from(values.capacity().saturating_mul(size_of::<Value>())).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {

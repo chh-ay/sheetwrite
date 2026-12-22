@@ -305,7 +305,7 @@ impl CellStore {
             .enumerate()
             .filter(|(index, _)| kind.returns_argument(*index, arguments.len()))
             .map(|(_, argument)| argument);
-        self.broadcast_bound(returned, sheet)
+        self.broadcast_bound(returned, sheet).or_smaller()
     }
 
     /// One argument of a branching call: an empty argument is 0, as in

@@ -173,6 +173,11 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
         }
         Function::FORECAST_ETS_STAT => {
             require_arity(values, 3, 6)?;
+            // A code that is no number comes before one out of range.
+            for code in 2..6 {
+                number_arg(values, code, Some(1.0))?;
+            }
+
             let statistic = whole_number(values, 2, STATISTIC_CODES)?;
             let options = read_options(values, 3)?;
             if statistic == STEP {
