@@ -235,6 +235,8 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
   let selected: string | null = null;
   let suggestion = "";
   let keystrokes_saved = 0;
+  /** The formula's length when a key that takes the suggestion went down. */
+  let length_before_key: number | null = null;
   /** Aborts the running "Watch it"; null while it doesn't run. */
   let watching: AbortController | null = null;
   /** The open cells that hold a formula, to tint each one as it gets it. */
@@ -290,8 +292,10 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
   };
 
   // Tab and the word keys write the suggestion; what they wrote beyond the
-  // one key is what the reader didn't type.
+  // one key is what the reader didn't type. The bar sends its input event
+  // while it handles the key, so the count is done before the next key.
   const on_key_down = (event: KeyboardEvent): void => {
+    length_before_key = null;
     const field = event.target;
     if (
       !(field instanceof HTMLTextAreaElement) ||
@@ -300,13 +304,19 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
       return;
     const takes_word = event.key === "ArrowRight" && (event.ctrlKey || event.altKey);
     if ((event.key !== "Tab" && !takes_word) || suggestion === "") return;
-    const before = field.value.length;
-    setTimeout(() => {
-      const written = field.value.length - before;
-      if (written <= 1) return;
-      keystrokes_saved += written - 1;
-      listeners.notify();
-    });
+    length_before_key = field.value.length;
+  };
+
+  const on_input = (event: Event): void => {
+    const before = length_before_key;
+    length_before_key = null;
+    if (before === null || !(event.target instanceof HTMLTextAreaElement)) return;
+
+    const written = event.target.value.length - before;
+    if (written <= 1) return;
+
+    keystrokes_saved += written - 1;
+    listeners.notify();
   };
 
   /**
@@ -393,6 +403,7 @@ export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistSce
     const options = { capture: true, signal: controller.signal };
     host.addEventListener("pointerup", on_pointer_up, options);
     host.addEventListener("keydown", on_key_down, options);
+    host.addEventListener("input", on_input, options);
     document.addEventListener("pointerdown", stop_watching_on_input, options);
     document.addEventListener("keydown", stop_watching_on_input, options);
     dispose = () => {
