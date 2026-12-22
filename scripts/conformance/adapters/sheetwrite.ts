@@ -444,7 +444,6 @@ export async function runSheetwriteCase(entry: ConformanceCase): Promise<Conform
     if (entry.feature === "mutation-matrix" || entry.feature === "workbook-matrix") {
       const controller = new DocumentController({
         store,
-        loadable: store,
         readOnly: () => false,
         epoch: () => 0,
         materializeVirtualColumns: (patches) => patches,

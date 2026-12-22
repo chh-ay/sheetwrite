@@ -25,13 +25,15 @@ interface CrateRule {
 }
 
 /**
- * Every crate under `crates/`, by folder. A new crate adds its row here. The crates that export to
- * JavaScript themselves stop when their exports move to a crate of their own.
+ * Every crate under `crates/`, by folder. A new crate adds its row here. A crate that exports to
+ * JavaScript itself stops when its exports move to a crate of their own.
  */
 const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
-  engine: { dependsOn: [], usesJavaScript: true },
-  history: { dependsOn: [], usesJavaScript: true },
-  queries: { dependsOn: [], usesJavaScript: true },
+  base: { dependsOn: [], usesJavaScript: false },
+  document: { dependsOn: ["base"], usesJavaScript: false },
+  engine: { dependsOn: ["base"], usesJavaScript: true },
+  history: { dependsOn: ["base"], usesJavaScript: true },
+  queries: { dependsOn: ["base"], usesJavaScript: true },
   xlsx: { dependsOn: [], usesJavaScript: false },
 };
 

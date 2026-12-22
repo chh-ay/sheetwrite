@@ -52,6 +52,7 @@ describe("query step editor text", () => {
       ["filter", "Total >= 100"],
       ["filter", 'not Region contains "North"'],
       ["filter", "Region is null"],
+      ["filter", "not Region is true"],
       ["select", 'Region, "Q 1"'],
       ["rename", "Total -> Amount"],
       ["changeType", "Total: text or null"],

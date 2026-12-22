@@ -397,7 +397,7 @@ impl Reader<'_> {
     pub(crate) fn error(&mut self) -> TransferResult<Option<FormulaError>> {
         match self.u32()? {
             u32::MAX => Ok(None),
-            slot => FormulaError::from_slot(u64::from(slot))
+            slot => FormulaError::from_stored(u64::from(slot))
                 .map(Some)
                 .ok_or_else(|| "invalid transfer error".into()),
         }

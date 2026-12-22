@@ -80,7 +80,9 @@ grid.on("export-error", ({ error }) => {
 
 The startup callbacks of the framework components and the grid's error events carry the same
 error classes that `@sheetwrite/core` and `@sheetwrite/core/adapter` export.
-An edit refused by validation or protection is still a `mutation-rejected` result or event, and
+An edit refused by validation or protection, or because it needs
+[cells that are still loading](/docs/features/data/datasources/#editing-cells-that-are-still-loading),
+is still a `mutation-rejected` result or event, and
 a query over pages that have not loaded still returns its own incomplete result;
 neither becomes a thrown error.
 

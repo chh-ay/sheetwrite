@@ -1390,11 +1390,8 @@ impl PagedStorage {
         true
     }
 
-    pub(super) fn mark_clean(&mut self, row: usize, column: usize) -> bool {
-        let Some(slot) = self.dirty_slot(row, column) else {
-            return false;
-        };
-
+    fn take_dirty(&mut self, row: usize, column: usize) -> Option<DirtySlot> {
+        let slot = self.dirty_slot(row, column)?;
         let cell = self.slots[slot];
         self.remove_revision_slot(cell.revision, cell.revision_index);
         if let SlotBlock::Rows(block) = cell.block() {
@@ -1402,6 +1399,13 @@ impl PagedStorage {
         }
         self.release_dirty_block(cell.block());
         self.free_slot(slot);
+        Some(cell)
+    }
+
+    pub(super) fn mark_clean(&mut self, row: usize, column: usize) -> bool {
+        let Some(cell) = self.take_dirty(row, column) else {
+            return false;
+        };
         self.write_clean(
             row,
             column,

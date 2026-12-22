@@ -107,9 +107,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "sheetwrite-base"
+version = "0.8.1"
+
+[[package]]
+name = "sheetwrite-document"
+version = "0.8.1"
+dependencies = [
+ "sheetwrite-base",
+]
+
+[[package]]
 name = "sheetwrite-history"
 version = "0.8.1"
 dependencies = [
+ "sheetwrite-base",
  "wasm-bindgen",
 ]
 
@@ -117,6 +129,7 @@ dependencies = [
 name = "sheetwrite-queries"
 version = "0.8.1"
 dependencies = [
+ "sheetwrite-base",
  "unicode-normalization",
  "wasm-bindgen",
 ]
@@ -128,6 +141,7 @@ dependencies = [
  "js-sys",
  "regex-lite",
  "rustc-hash",
+ "sheetwrite-base",
  "wasm-bindgen",
 ]
 
@@ -136,6 +150,9 @@ name = "sheetwrite-xlsx"
 version = "0.0.0"
 dependencies = [
  "miniz_oxide",
+ "rustc-hash",
+ "sheetwrite-base",
+ "sheetwrite-document",
 ]
 
 [[package]]
