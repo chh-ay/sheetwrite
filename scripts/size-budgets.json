@@ -1,9 +1,9 @@
 {
   "reason": "Sizes from CI's Delivery Size artifacts of the 0.9.0 engine changes up to the Power Query import (#2113), plus the measured growth of the depreciation (#2121) and returned reference (#2123) changes, each plus the fixed headroom of 2,048 B that pull requests share: first load 455,047 B, primary 442,234 B. The primary module grows by 1.9 KB for one reader that finds the reference an argument evaluates to. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 459930,
+    "firstLoadBrotliBytes": 457095,
     "modules": {
-      "primary": 447117,
+      "primary": 444282,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,

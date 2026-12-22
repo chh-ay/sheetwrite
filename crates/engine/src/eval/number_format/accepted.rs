@@ -64,7 +64,7 @@ const fn continues_date(previous: char) -> bool {
         )
 }
 
-fn is_date_code(ch: char) -> bool {
+const fn is_date_code(ch: char) -> bool {
     is_date_letter(ch)
         || matches!(ch, 'b' | 'e' | 'G' | 'g')
         || (!ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()))
