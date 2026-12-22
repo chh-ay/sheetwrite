@@ -46,9 +46,7 @@
   },
   "lambda": {
     "paths": ["eval::analysis::lambda::"],
-    "entries": [
-      "eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"
-    ],
+    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"],
     "bit": 5
   },
   "text": {
