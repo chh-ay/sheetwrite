@@ -597,21 +597,29 @@ fn compile_regex(
     pattern: &str,
     insensitive: bool,
 ) -> Result<Rc<Program>, FormulaError> {
-    if let Some(Ast::RegexPattern(shared)) = arguments.get(1) {
-        return shared.program(insensitive);
+    let shared = match arguments.get(1) {
+        Some(Ast::RegexPattern(shared)) => Some(shared),
+        _ => None,
+    };
+    if let Some(kept) = shared.and_then(|written| written.kept(insensitive)) {
+        return kept;
     }
 
-    if let Some(regex) = results.pass_regex(pattern, insensitive) {
-        return Ok(regex);
+    if let Some(program) = results.pass_regex(pattern, insensitive) {
+        return Ok(program);
     }
 
-    let regex = build_regex(pattern, insensitive)?;
-    results.share_regex(pattern, insensitive, Rc::clone(&regex));
-    Ok(regex)
+    let compiled = build_regex(pattern, insensitive, results.extra_regex_steps());
+    if let Some(written) = shared {
+        written.keep(insensitive, &compiled);
+    }
+
+    let program = compiled?;
+    results.share_regex(pattern, insensitive, Rc::clone(&program));
+    Ok(program)
 }
 
-/// Lets `read` search `text`. The steps are limited: some for each byte, and
-/// those the formula has left for all its patterns.
+/// Lets `read` search `text`.
 fn with_search<'t, T>(
     context: &mut Context<'_, '_>,
     program: &Program,
@@ -619,17 +627,18 @@ fn with_search<'t, T>(
     detail: Detail,
     read: impl FnOnce(&mut Search<'_, 't>) -> Result<T, FormulaError>,
 ) -> Result<T, FormulaError> {
-    const STEPS_PER_BYTE: usize = 16;
     const STEPS_PER_TEXT_BYTE: usize = 4;
 
-    let sheet = context.sheet;
-    let extra = context.pass.results.extra_regex_steps().of(sheet);
-    let steps_max = *extra + STEPS_PER_BYTE * (text.len() + 1);
-    let mut search = Search::new(program, text, detail, steps_max);
-    let result = read(&mut search);
+    let extra = context.pass.results.extra_regex_steps();
+    let (result, steps) = extra.lend(text, |steps_left| {
+        let mut search = Search::new(program, text, detail, *steps_left);
+        let result = read(&mut search);
+        let steps = *steps_left - search.steps_left();
 
-    *extra = search.steps_left().min(*extra);
-    let steps = steps_max - search.steps_left();
+        *steps_left = search.steps_left();
+        (result, steps)
+    });
+
     super::super::preview_limits::text(steps.div_ceil(STEPS_PER_TEXT_BYTE))?;
     result
 }

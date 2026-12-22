@@ -49,7 +49,6 @@ struct Flags {
     has_lines: bool,
     dot_takes_newline: bool,
     is_lazy: bool,
-    any_line_end: bool,
     ignores_space: bool,
 }
 
@@ -256,9 +255,7 @@ impl<'p> Parser<'p> {
                 'm' => flags.has_lines = is_set,
                 's' => flags.dot_takes_newline = is_set,
                 'U' => flags.is_lazy = is_set,
-                'R' => flags.any_line_end = is_set,
                 'x' => flags.ignores_space = is_set,
-                'u' => {}
                 _ => return Err(PatternRefused),
             }
 
@@ -270,6 +267,11 @@ impl<'p> Parser<'p> {
         }
 
         Ok(flags)
+    }
+
+    fn is_repeated(&mut self) -> bool {
+        self.skip_space();
+        matches!(self.peek(), Some('?' | '*' | '+' | '{'))
     }
 
     fn repeat(&mut self, repeated: Node, sign: char) -> Parsed<Node> {
@@ -296,6 +298,11 @@ impl<'p> Parser<'p> {
         let is_marked = after == Some('?');
         if is_marked {
             self.advance();
+        }
+
+        // Excel refuses most of these, and reads `a*+` in a way of its own.
+        if self.is_repeated() {
+            return Err(PatternRefused);
         }
 
         if least > REPEATS_MAX || most.is_some_and(|limit| limit < least || limit > REPEATS_MAX) {
@@ -360,28 +367,17 @@ impl<'p> Parser<'p> {
                 let ranges = self.dot();
                 self.class_node(Class::new(ranges))
             }
-            '^' => Node::look(match self.flags {
-                Flags {
-                    has_lines: false, ..
-                } => Look::TextStart,
-                Flags {
-                    any_line_end: false,
-                    ..
-                } => Look::LineStart,
-                _ => Look::AnyLineStart,
-            }),
-            '$' => Node::look(match self.flags {
-                Flags {
-                    has_lines: false, ..
-                } => Look::TextEnd,
-                Flags {
-                    any_line_end: false,
-                    ..
-                } => Look::LineEnd,
-                _ => Look::AnyLineEnd,
-            }),
+            '^' if self.flags.has_lines => Node::look(Look::LineStart),
+            '^' => Node::look(Look::TextStart),
+            '$' if self.flags.has_lines => Node::look(Look::LineEnd),
+            '$' => Node::look(Look::LastLineEnd),
             character => self.character(character),
         };
+
+        // `^*` is a fault, `(?:^)*` isn't.
+        if matches!(node.kind, NodeKind::Look(_)) && self.is_repeated() {
+            return Err(PatternRefused);
+        }
 
         Ok(node)
     }
@@ -389,10 +385,8 @@ impl<'p> Parser<'p> {
     fn dot(&self) -> Ranges {
         if self.flags.dot_takes_newline {
             vec![('\0', char::MAX)]
-        } else if self.flags.any_line_end {
-            vec![('\0', '\t'), ('\x0b', '\x0c'), ('\x0e', char::MAX)]
         } else {
-            vec![('\0', '\t'), ('\x0b', char::MAX)]
+            vec![('\0', '\t'), ('\x0b', '\x0c'), ('\x0e', char::MAX)]
         }
     }
 
@@ -414,9 +408,7 @@ impl<'p> Parser<'p> {
     fn escape(&mut self) -> Parsed<Escape> {
         let letter = self.take()?;
         let escape = match letter {
-            'x' => Escape::Char(self.code_point(2)?),
-            'u' => Escape::Char(self.code_point(4)?),
-            'U' => Escape::Char(self.code_point(8)?),
+            'x' => Escape::Char(self.code_point()?),
             'd' | 's' | 'w' | 'D' | 'S' | 'W' => {
                 let mut class = Class::new(class::perl_ranges(letter.to_ascii_lowercase()));
                 if letter.is_ascii_uppercase() {
@@ -432,11 +424,10 @@ impl<'p> Parser<'p> {
             'r' => Escape::Char('\r'),
             'v' => Escape::Char('\x0b'),
             'A' => Escape::Look(Look::TextStart),
+            'Z' => Escape::Look(Look::LastLineEnd),
             'z' => Escape::Look(Look::TextEnd),
-            'b' => Escape::Look(self.word_boundary()?),
+            'b' => Escape::Look(Look::WordBoundary),
             'B' => Escape::Look(Look::NoWordBoundary),
-            '<' => Escape::Look(Look::WordStart),
-            '>' => Escape::Look(Look::WordEnd),
             other if other.is_ascii() && !other.is_ascii_alphanumeric() => Escape::Char(other),
             _ => return Err(PatternRefused),
         };
@@ -444,42 +435,8 @@ impl<'p> Parser<'p> {
         Ok(escape)
     }
 
-    /// `\b`, or a longer form such as `\b{start}`. The brace can also start a
-    /// count, as in `\b{2}`.
-    fn word_boundary(&mut self) -> Parsed<Look> {
-        if self.peek() != Some('{') {
-            return Ok(Look::WordBoundary);
-        }
-
-        let is_letter = |character: char| character.is_ascii_alphabetic() || character == '-';
-        let brace = self.position;
-        let first = self.advance_past_space().ok_or(PatternRefused)?;
-        if !is_letter(first) {
-            self.position = brace;
-            return Ok(Look::WordBoundary);
-        }
-
-        let mut name = String::new();
-        while let Some(letter) = self.peek().filter(|&letter| is_letter(letter)) {
-            name.push(letter);
-            self.advance_past_space();
-        }
-
-        if self.take()? != '}' {
-            return Err(PatternRefused);
-        }
-
-        match name.as_str() {
-            "start" => Ok(Look::WordStart),
-            "end" => Ok(Look::WordEnd),
-            "start-half" => Ok(Look::NoWordBefore),
-            "end-half" => Ok(Look::NoWordAfter),
-            _ => Err(PatternRefused),
-        }
-    }
-
-    /// The character of `\x41`, `\u0041` or `\x{41}`.
-    fn code_point(&mut self, digit_count: usize) -> Parsed<char> {
+    /// The character of `\x41` or `\x{41}`.
+    fn code_point(&mut self) -> Parsed<char> {
         self.skip_space();
         let has_braces = self.peek() == Some('{');
         if has_braces {
@@ -488,7 +445,7 @@ impl<'p> Parser<'p> {
 
         let mut code = 0_u32;
         let mut read = 0;
-        while has_braces || read < digit_count {
+        while has_braces || read < 2 {
             let character = self.peek().ok_or(PatternRefused)?;
             if has_braces && character == '}' && read > 0 {
                 break;

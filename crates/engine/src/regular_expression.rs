@@ -22,7 +22,34 @@ pub(crate) use search::TooManySteps;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PatternRefused;
 
-/// Reads `pattern`. Case is ignored for the letters A to Z only.
-pub(crate) fn compile(pattern: &str, ignores_case: bool) -> Result<Program, PatternRefused> {
-    Program::new(syntax::read(pattern, ignores_case)?)
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CompileError {
+    Refused,
+    /// With more steps it could still work.
+    TooManySteps,
+}
+
+impl From<PatternRefused> for CompileError {
+    fn from(_: PatternRefused) -> Self {
+        Self::Refused
+    }
+}
+
+/// Reads `pattern`. Case is ignored for the letters A to Z only. Each state of
+/// the program takes one of `steps_left`.
+pub(crate) fn compile(
+    pattern: &str,
+    ignores_case: bool,
+    steps_left: &mut usize,
+) -> Result<Program, CompileError> {
+    let syntax = syntax::read(pattern, ignores_case)?;
+    let size_max = Program::SIZE_MAX.min(*steps_left);
+    let program = Program::new(syntax, size_max);
+
+    *steps_left -= program.as_ref().map_or(size_max, Program::size);
+    if program.is_err() && *steps_left == 0 {
+        return Err(CompileError::TooManySteps);
+    }
+
+    Ok(program?)
 }

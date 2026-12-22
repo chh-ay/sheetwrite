@@ -9,6 +9,9 @@ const NOWHERE: u32 = u32::MAX;
 const ATTEMPT_STEPS_PER_BYTE: usize = 8;
 const ATTEMPT_STEPS_LEAST: usize = 256;
 
+/// 16 MiB. Each way keeps its own marks, two for each group.
+const MARKS_MAX: usize = 1 << 22;
+
 /// The search used up its steps and found nothing out.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TooManySteps;
@@ -79,7 +82,7 @@ impl<'p, 't> Search<'p, 't> {
             last_start: program.last_start(text),
             last_end: None,
             is_attempted: true,
-            threads: Threads::new(program.states.len(), mark_count),
+            threads: Threads::new(mark_count),
             found: vec![NOWHERE; mark_count],
         }
     }
@@ -184,13 +187,13 @@ impl<'p, 't> Search<'p, 't> {
         } = self;
         let mut walk = Walk {
             program,
-            text: text.as_bytes(),
+            text,
             steps_left,
         };
         let (mut at, last_start) = starts.into_inner();
         let mut is_found = false;
 
-        threads.begin();
+        walk.spend(threads.begin(program.states.len()))?;
         loop {
             let character = text[at..].chars().next();
             if !is_found && at <= last_start && program.can_start(character) {
@@ -226,7 +229,7 @@ enum Attempt {
 /// What a run reads, and the steps it may still take.
 struct Walk<'r> {
     program: &'r Program,
-    text: &'r [u8],
+    text: &'r str,
     steps_left: &'r mut usize,
 }
 
@@ -264,7 +267,8 @@ impl Walk<'_> {
                 | State::Class(..)
                 | State::Look(..)
                 | State::Mark(..)
-                | State::Fork(..) => continue,
+                | State::Fork(..)
+                | State::Choice(..) => continue,
             };
 
             threads.recall_marks(index);
@@ -309,15 +313,23 @@ impl Walk<'_> {
 
             state = match self.program.states[state as usize] {
                 State::Character(..) | State::Class(..) | State::Match => {
-                    threads.add(state);
+                    threads.add(state)?;
                     // Copying four marks takes about as long as a state.
                     return self.spend(threads.mark_count / 4);
                 }
-                State::Look(look, next) if look.holds(self.text, at) => next,
+                State::Look(look, next) if look.holds(self.text.as_bytes(), at) => next,
                 State::Look(..) => return Ok(()),
                 State::Fork(preferred, other) => {
                     threads.waiting.push(Waiting::State(other));
                     preferred
+                }
+                State::Choice(list) => {
+                    // Comparing sixteen takes about as long as a state.
+                    self.spend(self.program.alternative_count(list).div_ceil(16))?;
+                    let next = self.text[at..].chars().next();
+                    let open = self.program.open_alternatives(list, next);
+                    threads.waiting.extend(open.map(Waiting::State));
+                    return Ok(());
                 }
                 State::Mark(mark, next) => {
                     threads.mark(mark as usize, at);
@@ -373,22 +385,26 @@ struct Threads {
 }
 
 impl Threads {
-    fn new(state_count: usize, mark_count: usize) -> Self {
+    fn new(mark_count: usize) -> Self {
         Self {
             mark_count,
             current: ThreadList::default(),
             next: ThreadList::default(),
-            reached: vec![0; state_count],
+            reached: Vec::new(),
             round: 0,
             marks: vec![NOWHERE; mark_count],
             waiting: Vec::new(),
         }
     }
 
-    fn begin(&mut self) {
+    /// Forgets the run before. Gives the steps that takes.
+    fn begin(&mut self, state_count: usize) -> usize {
+        let new_states = state_count - self.reached.len();
+        self.reached.resize(state_count, 0);
         self.waiting.clear();
         self.next.clear();
         self.round += 1;
+        new_states.div_ceil(64)
     }
 
     /// Goes on to the threads that were added.
@@ -418,9 +434,14 @@ impl Threads {
         is_new
     }
 
-    fn add(&mut self, state: StateId) {
+    fn add(&mut self, state: StateId) -> Result<(), TooManySteps> {
+        if self.next.marks.len() + self.mark_count > MARKS_MAX {
+            return Err(TooManySteps);
+        }
+
         self.next.states.push(state);
         self.next.marks.extend_from_slice(&self.marks);
+        Ok(())
     }
 
     #[expect(

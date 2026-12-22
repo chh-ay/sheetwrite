@@ -1,19 +1,15 @@
-/// A condition on a place in the text. It takes up no character.
+/// A condition on a place in the text. It takes up no character. A line ends
+/// with `\r`, `\n` or both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Look {
     TextStart,
     TextEnd,
+    /// The end of the text, or before the line break it ends with.
+    LastLineEnd,
     LineStart,
     LineEnd,
-    /// Lines end with `\r`, `\n` or both.
-    AnyLineStart,
-    AnyLineEnd,
     WordBoundary,
     NoWordBoundary,
-    WordStart,
-    WordEnd,
-    NoWordBefore,
-    NoWordAfter,
 }
 
 impl Look {
@@ -26,21 +22,19 @@ impl Look {
         match self {
             Self::TextStart => before.is_none(),
             Self::TextEnd => after.is_none(),
-            Self::LineStart => matches!(before, None | Some(b'\n')),
-            Self::LineEnd => matches!(after, None | Some(b'\n')),
-            Self::AnyLineStart => {
+            Self::LastLineEnd => {
+                let rest = &text[at..];
+                rest.is_empty() || Self::LineEnd.holds(text, at) && matches!(rest, b"\r\n" | [_])
+            }
+            Self::LineStart => {
                 matches!(before, None | Some(b'\n'))
                     || before == Some(b'\r') && after != Some(b'\n')
             }
-            Self::AnyLineEnd => {
+            Self::LineEnd => {
                 matches!(after, None | Some(b'\r')) || after == Some(b'\n') && before != Some(b'\r')
             }
             Self::WordBoundary => word_before != word_after,
             Self::NoWordBoundary => word_before == word_after,
-            Self::WordStart => !word_before && word_after,
-            Self::WordEnd => word_before && !word_after,
-            Self::NoWordBefore => !word_before,
-            Self::NoWordAfter => !word_after,
         }
     }
 }

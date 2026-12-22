@@ -8,16 +8,13 @@
 //! weak index from pattern text to the shared pattern, so it never keeps a
 //! compiled program alive by itself.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};
 
 use crate::calc::{Ast, Func};
 use crate::memory::MemoryOwnerStats;
-use crate::regular_expression::{compile, Program, TooManySteps};
-use crate::sheet_handle::SheetHandle;
-use crate::types::{CellKey, FormulaError, FormulaResult};
-
-use super::place::current_formula_origin;
+use crate::regular_expression::{compile, CompileError, Program, TooManySteps};
+use crate::types::{FormulaError, FormulaResult};
 
 /// The index sweeps dead entries once it holds this many, and after that
 /// whenever it doubles, so sweeping costs O(1) per installed pattern.
@@ -26,21 +23,31 @@ const FIRST_SWEEP_LEN: usize = 64;
 /// Argument position of the pattern in every REGEX function.
 const PATTERN_ARGUMENT: usize = 1;
 
+/// The size of all programs that patterns keep: 16 MiB. Each formula can have
+/// a pattern of its own, and the largest program takes 2 MiB.
+const KEPT_SIZE_MAX: usize = 1 << 20;
+
+/// A pattern's program, or its error.
+pub(crate) type PatternProgram = FormulaResult<Rc<Program>>;
+
 /// One pattern text and its compiled programs, one per case mode.
 pub(crate) struct SharedPattern {
     /// Shared with the store's index entry, so the text is stored once.
     text: Rc<str>,
-    case_sensitive: OnceCell<FormulaResult<Rc<Program>>>,
+    case_sensitive: OnceCell<PatternProgram>,
     /// The case-insensitive program, compiled on first use.
-    case_insensitive: OnceCell<FormulaResult<Rc<Program>>>,
+    case_insensitive: OnceCell<PatternProgram>,
+    /// The size of the programs that all patterns of the store keep.
+    kept_size: Rc<Cell<usize>>,
 }
 
 impl SharedPattern {
-    const fn new(text: Rc<str>) -> Self {
+    const fn new(text: Rc<str>, kept_size: Rc<Cell<usize>>) -> Self {
         Self {
             text,
             case_sensitive: OnceCell::new(),
             case_insensitive: OnceCell::new(),
+            kept_size,
         }
     }
 
@@ -49,16 +56,42 @@ impl SharedPattern {
         &self.text
     }
 
-    /// The program for this pattern in one case mode, compiled on first use.
-    pub(crate) fn program(&self, insensitive: bool) -> Result<Rc<Program>, FormulaError> {
-        let program = if insensitive {
+    const fn cell(&self, insensitive: bool) -> &OnceCell<PatternProgram> {
+        if insensitive {
             &self.case_insensitive
         } else {
             &self.case_sensitive
+        }
+    }
+
+    pub(crate) fn kept(&self, insensitive: bool) -> Option<PatternProgram> {
+        self.cell(insensitive).get().cloned()
+    }
+
+    /// Keeps the outcome for later recalculations while there is room.
+    pub(crate) fn keep(&self, insensitive: bool, compiled: &Result<Rc<Program>, CompileError>) {
+        let (program, size) = match compiled {
+            Ok(program) => (Ok(Rc::clone(program)), program.size()),
+            Err(CompileError::Refused) => (Err(FormulaError::Value), 0),
+            Err(CompileError::TooManySteps) => return,
         };
-        program
-            .get_or_init(|| build_regex(&self.text, insensitive))
-            .clone()
+        let kept_size = self.kept_size.get() + size;
+        if kept_size <= KEPT_SIZE_MAX && self.cell(insensitive).set(program).is_ok() {
+            self.kept_size.set(kept_size);
+        }
+    }
+}
+
+impl Drop for SharedPattern {
+    fn drop(&mut self) {
+        let programs = [&self.case_sensitive, &self.case_insensitive];
+        let size: usize = programs
+            .into_iter()
+            .filter_map(|cell| cell.get()?.as_ref().ok())
+            .map(|program| program.size())
+            .sum();
+
+        self.kept_size.set(self.kept_size.get() - size);
     }
 }
 
@@ -88,6 +121,7 @@ struct IndexEntry {
 pub(crate) struct PatternIndex {
     entries: Vec<IndexEntry>,
     sweep_at: usize,
+    kept_size: Rc<Cell<usize>>,
 }
 
 impl PatternIndex {
@@ -107,7 +141,10 @@ impl PatternIndex {
             Err(_) => Rc::from(text),
         };
 
-        let pattern = Rc::new(SharedPattern::new(Rc::clone(&key)));
+        let pattern = Rc::new(SharedPattern::new(
+            Rc::clone(&key),
+            Rc::clone(&self.kept_size),
+        ));
         let entry = IndexEntry {
             text: key,
             pattern: Rc::downgrade(&pattern),
@@ -195,21 +232,24 @@ fn needs_unicode_case(pattern: &str, insensitive: bool) -> bool {
             !character.is_ascii()
                 && (character.to_lowercase().ne([character])
                     || character.to_uppercase().ne([character]))
-        }) || ["\\x", "\\u", "\\U"]
-            .iter()
-            .any(|escape| pattern.contains(escape)))
+        }) || pattern.contains("\\x"))
 }
 
-/// Compiles `pattern`, or fails with `#VALUE!` for one that can't run as Excel
-/// would.
-pub(super) fn build_regex(pattern: &str, insensitive: bool) -> FormulaResult<Rc<Program>> {
+/// Compiles `pattern`, unless it can't run as Excel would.
+pub(super) fn build_regex(
+    pattern: &str,
+    insensitive: bool,
+    extra: &mut ExtraSteps,
+) -> Result<Rc<Program>, CompileError> {
     if needs_unicode_case(pattern, insensitive) {
-        return Err(FormulaError::Value);
+        return Err(CompileError::Refused);
     }
 
-    compile(pattern, insensitive)
+    extra
+        .lend(pattern, |steps_left| {
+            compile(pattern, insensitive, steps_left)
+        })
         .map(Rc::new)
-        .or(Err(FormulaError::Value))
 }
 
 /// Excel gives up on a pattern that takes too long with the same error.
@@ -219,27 +259,38 @@ impl From<TooManySteps> for FormulaError {
     }
 }
 
-/// What all patterns of one formula may take beyond the steps each call gets
-/// for its text: 0.1 to 0.2 seconds. Excel still answers `(a?){200}a{200}` on
-/// 32,000 characters, which takes 29 million.
-const EXTRA_STEPS_MAX: usize = 30_000_000;
+impl From<CompileError> for FormulaError {
+    fn from(_: CompileError) -> Self {
+        Self::Value
+    }
+}
 
-/// The extra steps the formula being calculated has left. Counted for each
-/// call alone, a slow pattern over a column would take that long per cell.
+/// The steps that reading a pattern or searching a text has for each byte of
+/// it. Ordinary patterns take fewer than 40.
+const STEPS_PER_BYTE: usize = 64;
+/// What one call may take beyond them: 0.1 to 0.2 seconds. Excel still answers
+/// `(a?){200}a{200}` on 32,000 characters, which takes 29 million.
+const EXTRA_STEPS_PER_CALL: usize = 30_000_000;
+/// What all calls of one recalculation may take beyond them: 1 to 2 seconds.
+const EXTRA_STEPS_PER_RECALCULATION: usize = 300_000_000;
+
+/// The extra steps that the calls of one recalculation have taken.
 #[derive(Default)]
 pub(crate) struct ExtraSteps {
-    formula: Option<(SheetHandle, CellKey)>,
-    left: usize,
+    taken: usize,
 }
 
 impl ExtraSteps {
-    pub(crate) fn of(&mut self, sheet: SheetHandle) -> &mut usize {
-        let formula = current_formula_origin().map(|cell| (sheet, cell));
-        if formula.is_none() || formula != self.formula {
-            self.formula = formula;
-            self.left = EXTRA_STEPS_MAX;
-        }
+    /// Does `work` on `text` with the steps left for it, which it counts down.
+    pub(super) fn lend<T>(&mut self, text: &str, work: impl FnOnce(&mut usize) -> T) -> T {
+        let extra = EXTRA_STEPS_PER_CALL.min(EXTRA_STEPS_PER_RECALCULATION - self.taken);
+        let mut left = STEPS_PER_BYTE * (text.len() + 1) + extra;
+        let result = work(&mut left);
 
-        &mut self.left
+        self.taken += extra.saturating_sub(left);
+        result
     }
 }
+
+#[cfg(test)]
+mod tests;

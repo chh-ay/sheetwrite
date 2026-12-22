@@ -602,6 +602,22 @@ fn analysis_text_functions() {
     );
 }
 
+/// Recorded in Excel. A line ends with a carriage return, a line feed or both.
+#[test]
+fn patterns_find_line_ends_as_in_excel() {
+    assert_results(&[
+        (r#"=REGEXTEST("a"&CHAR(10),"a$")"#, "TRUE"),
+        (r#"=REGEXTEST("a"&CHAR(13)&CHAR(10),"a$")"#, "TRUE"),
+        (r#"=REGEXTEST("a"&CHAR(10)&CHAR(10),"a$")"#, "FALSE"),
+        (r#"=REGEXTEST("a"&CHAR(10),"a\z")"#, "FALSE"),
+        (r#"=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","(?m)a$")"#, "TRUE"),
+        (r#"=REGEXTEST("a"&CHAR(13)&"b","(?m)^b")"#, "TRUE"),
+        (r#"=REGEXTEST(CHAR(13),".")"#, "FALSE"),
+        (r#"=REGEXTEST("a","(?:\b)+a")"#, "TRUE"),
+        (r#"=REGEXTEST("a","\<a")"#, "FALSE"),
+    ]);
+}
+
 /// Recorded in Excel, except the last: that pattern takes more steps than a
 /// formula has.
 #[test]

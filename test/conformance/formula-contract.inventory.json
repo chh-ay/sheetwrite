@@ -7182,7 +7182,7 @@
         "REGEXTEST, REGEXEXTRACT and REGEXREPLACE support a smaller regular-expression syntax than Excel, which uses PCRE2. Lookahead and lookbehind, backreferences such as \\1, atomic groups, Unicode classes such as \\p{L}, and other patterns outside that syntax return #VALUE!.",
         "\\d, \\s, and \\w use ASCII character classes. \\b uses ASCII word boundaries.",
         "As in Excel, case_sensitivity is 0 (match case, the default) or 1 (ignore case). Ignoring case, with 1 or with (?i) in the pattern, works for ASCII letters only: a pattern that then contains a non-ASCII letter with a case, such as é, or an \\x, \\u or \\U escape returns #VALUE!.",
-        "A pattern that repeats more than about 130,000 characters in all, such as (a{1000}){1000}, returns #VALUE!. So does a pattern that would take too long, though Excel may give up on others than this engine does. A text argument or result longer than 32,767 characters is #VALUE! too. Excel returns a REGEXREPLACE result of that length, such as REGEXREPLACE(REPT(\"a\",20000),\"a\",\"bb\") with 40,000 characters."
+        "A pattern that repeats more than about 130,000 characters in all, such as (a{1000}){1000}, returns #VALUE!. So does a pattern that would take too long, though Excel may give up on others than this engine does. All patterns of one recalculation share a limit of a few seconds, so in a filled column of slow patterns the later ones can return #VALUE!; editing such a cell calculates it again with a new limit. A text argument or result longer than 32,767 characters is #VALUE! too. Excel returns a REGEXREPLACE result of that length, such as REGEXREPLACE(REPT(\"a\",20000),\"a\",\"bb\") with 40,000 characters."
       ]
     },
     "excel-documented": {

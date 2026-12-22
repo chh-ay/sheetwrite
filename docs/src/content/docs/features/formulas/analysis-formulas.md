@@ -268,8 +268,14 @@ last argument.
 | `=ARRAYTOTEXT({"North", "South"})` | North, South |
 
 Patterns with lookaround, backreferences, or Unicode classes return `#VALUE!`,
-never a wrong match. Case-insensitive matching folds ASCII letters only. A
-pattern that would take too long also returns `#VALUE!`, as in Excel.
+never a wrong match. Case-insensitive matching folds ASCII letters only.
+
+A pattern that would take too long also returns `#VALUE!`, as in Excel. All
+patterns of one recalculation share a limit of a few seconds. When a filled
+column of slow patterns uses it up, the remaining slow ones return `#VALUE!`,
+while ordinary patterns still work. Editing one of those cells calculates it
+again with a new limit. A simpler pattern is the lasting solution: `[0-9]+`
+instead of `([0-9]{1,100}){1,100}`.
 
 ## Reshape arrays
 

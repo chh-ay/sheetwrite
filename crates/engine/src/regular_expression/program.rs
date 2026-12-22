@@ -2,10 +2,11 @@ use super::look::Look;
 use super::syntax::{Class, Node, NodeKind, Syntax};
 use super::PatternRefused;
 
-/// 2 MiB, and enough for the largest count Excel takes, `a{65535}`.
-const STATES_MAX: usize = 1 << 17;
 /// With more, looking for one costs as much as trying a start.
 const FIRSTS_MAX: usize = 4;
+/// From this many alternatives on, their first characters are compared before
+/// one is followed.
+const LISTED_ALTERNATIVES: usize = 3;
 
 pub(super) type StateId = u32;
 
@@ -20,7 +21,16 @@ pub(super) enum State {
     Mark(u32, StateId),
     /// Two ways on, the preferred one first.
     Fork(StateId, StateId),
+    /// One of the lists in [`Program::alternatives`].
+    Choice(u32),
     Match,
+}
+
+#[derive(Debug)]
+struct Alternative {
+    /// The character it starts with, when it always starts with the same one.
+    first: Option<Needed>,
+    start: StateId,
 }
 
 /// A character that a match takes.
@@ -34,6 +44,9 @@ enum Needed {
 pub(crate) struct Program {
     pub(super) states: Vec<State>,
     pub(super) start: StateId,
+    /// The preferred one first.
+    alternatives: Vec<Vec<Alternative>>,
+    size: usize,
     classes: Vec<Class>,
     group_count: usize,
     shortest: usize,
@@ -44,27 +57,42 @@ pub(crate) struct Program {
 }
 
 impl Program {
-    pub(super) fn new(syntax: Syntax) -> Result<Self, PatternRefused> {
+    /// 2 MiB, and enough for the largest count Excel takes, `a{65535}`.
+    pub(super) const SIZE_MAX: usize = 1 << 17;
+
+    pub(super) fn new(syntax: Syntax, size_max: usize) -> Result<Self, PatternRefused> {
         let Syntax {
             root,
             classes,
             group_count,
         } = syntax;
-        let mut builder = Builder { states: Vec::new() };
+        let mut builder = Builder {
+            states: Vec::new(),
+            alternatives: Vec::new(),
+            size: 0,
+            size_max,
+        };
         let end = builder.add(State::Match)?;
         let start = builder.group(0, &root, end)?;
         let last_needed = last_needed(&root);
-        let firsts = first_needed(&builder.states, start);
+        let firsts = first_needed(&builder, start);
 
         Ok(Self {
             states: builder.states,
             start,
+            alternatives: builder.alternatives,
+            size: builder.size,
             classes,
             group_count,
             shortest: usize::try_from(root.shortest).unwrap_or(usize::MAX),
             firsts,
             last_needed,
         })
+    }
+
+    /// Its states and alternatives.
+    pub(crate) const fn size(&self) -> usize {
+        self.size
     }
 
     /// Without the whole match.
@@ -84,6 +112,28 @@ impl Program {
             Needed::Character(wanted) => character == wanted,
             Needed::Class(class) => self.classes[class].contains(character),
         }
+    }
+
+    /// The starts of the alternatives of `list` that `next` leaves open, the
+    /// preferred one last.
+    pub(super) fn open_alternatives(
+        &self,
+        list: u32,
+        next: Option<char>,
+    ) -> impl Iterator<Item = StateId> + '_ {
+        self.alternatives[list as usize]
+            .iter()
+            .rev()
+            .filter(move |alternative| {
+                alternative
+                    .first
+                    .is_none_or(|first| next.is_some_and(|character| self.takes(first, character)))
+            })
+            .map(|alternative| alternative.start)
+    }
+
+    pub(super) fn alternative_count(&self, list: u32) -> usize {
+        self.alternatives[list as usize].len()
     }
 
     /// Whether a match can start before `next`, `None` at the end of the
@@ -113,9 +163,9 @@ impl Program {
     }
 }
 
-fn first_needed(states: &[State], start: StateId) -> Vec<Needed> {
+fn first_needed(builder: &Builder, start: StateId) -> Vec<Needed> {
     let mut firsts = Vec::new();
-    let mut is_seen = vec![false; states.len()];
+    let mut is_seen = vec![false; builder.states.len()];
     let mut waiting = vec![start];
     while let Some(state) = waiting.pop() {
         let index = state as usize;
@@ -123,7 +173,7 @@ fn first_needed(states: &[State], start: StateId) -> Vec<Needed> {
             continue;
         }
 
-        let first = match states[index] {
+        let first = match builder.states[index] {
             State::Character(character, _) => Needed::Character(character),
             State::Class(class, _) => Needed::Class(class as usize),
             State::Look(_, next) | State::Mark(_, next) => {
@@ -132,6 +182,11 @@ fn first_needed(states: &[State], start: StateId) -> Vec<Needed> {
             }
             State::Fork(preferred, other) => {
                 waiting.extend([preferred, other]);
+                continue;
+            }
+            State::Choice(list) => {
+                let alternatives = &builder.alternatives[list as usize];
+                waiting.extend(alternatives.iter().map(|alternative| alternative.start));
                 continue;
             }
             State::Match => return Vec::new(),
@@ -149,6 +204,21 @@ fn first_needed(states: &[State], start: StateId) -> Vec<Needed> {
     firsts
 }
 
+/// The character that every match of `node` starts with.
+fn first_of(node: &Node) -> Option<Needed> {
+    match &node.kind {
+        NodeKind::Character(character) => Some(Needed::Character(*character)),
+        NodeKind::Class(index) => Some(Needed::Class(*index)),
+        NodeKind::Group { inner, .. } => first_of(inner),
+        NodeKind::Repeat { inner, least, .. } if *least > 0 => first_of(inner),
+        NodeKind::Sequence(parts) => parts
+            .iter()
+            .find(|part| !matches!(part.kind, NodeKind::Look(_) | NodeKind::Empty))
+            .and_then(first_of),
+        NodeKind::Empty | NodeKind::Look(_) | NodeKind::Repeat { .. } | NodeKind::Choice(_) => None,
+    }
+}
+
 fn last_needed(node: &Node) -> Option<Needed> {
     match &node.kind {
         NodeKind::Character(character) => Some(Needed::Character(*character)),
@@ -164,17 +234,26 @@ fn last_needed(node: &Node) -> Option<Needed> {
 /// one after it.
 struct Builder {
     states: Vec<State>,
+    alternatives: Vec<Vec<Alternative>>,
+    size: usize,
+    size_max: usize,
 }
 
 impl Builder {
     fn add(&mut self, state: State) -> Result<StateId, PatternRefused> {
-        if self.states.len() == STATES_MAX {
-            return Err(PatternRefused);
-        }
-
+        self.grow(1)?;
         let id = StateId::try_from(self.states.len()).or(Err(PatternRefused))?;
         self.states.push(state);
         Ok(id)
+    }
+
+    fn grow(&mut self, by: usize) -> Result<(), PatternRefused> {
+        if by > self.size_max - self.size {
+            return Err(PatternRefused);
+        }
+
+        self.size += by;
+        Ok(())
     }
 
     /// Adds the states of `node` and gives the first one; `next` comes after.
@@ -229,6 +308,10 @@ impl Builder {
     }
 
     fn choice(&mut self, choices: &[Node], next: StateId) -> Result<StateId, PatternRefused> {
+        if choices.len() >= LISTED_ALTERNATIVES {
+            return self.listed(choices, next);
+        }
+
         let mut starts = Vec::with_capacity(choices.len());
         for choice in choices {
             starts.push(self.node(choice, next)?);
@@ -239,6 +322,21 @@ impl Builder {
             .into_iter()
             .rev()
             .try_fold(last, |rest, start| self.add(State::Fork(start, rest)))
+    }
+
+    fn listed(&mut self, choices: &[Node], next: StateId) -> Result<StateId, PatternRefused> {
+        self.grow(choices.len())?;
+        let mut list = Vec::with_capacity(choices.len());
+        for choice in choices {
+            list.push(Alternative {
+                first: first_of(choice),
+                start: self.node(choice, next)?,
+            });
+        }
+
+        let index = u32::try_from(self.alternatives.len()).or(Err(PatternRefused))?;
+        self.alternatives.push(list);
+        self.add(State::Choice(index))
     }
 
     /// A part that adds no state, such as the inside of `(?:){65535}`, is
