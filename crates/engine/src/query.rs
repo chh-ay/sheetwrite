@@ -31,7 +31,7 @@ pub(crate) mod distinct;
 mod edge;
 mod filter;
 pub(crate) mod find;
-mod sort_keys;
+pub(crate) mod sort_keys;
 
 use cell_reads::{
     boolean_cell_value, cell_error, resolve_formula_cell, resolved_kind, resolved_text,

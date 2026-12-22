@@ -3,7 +3,7 @@
 //! multi-column sort orders by.
 
 use super::*;
-use crate::convert::u32_from_usize;
+use crate::convert::{u32_from_usize, u32_halves};
 
 /// The value of a sort key cell, as Excel's sort compares it.
 #[derive(Debug, Eq, PartialEq)]
@@ -273,6 +273,17 @@ impl SortKeyBuilder {
         let right_key = &self.arena[right_text.start as usize..right_text.end as usize];
         left_key.cmp(right_key)
     }
+}
+
+/// The rank of each text in Excel's order, from 0; equal texts share one.
+pub fn text_ranks(texts: &[String]) -> Vec<u32> {
+    let mut keys = SortKeyBuilder::with_capacity(texts.len());
+    for (index, text) in texts.iter().enumerate() {
+        let id = u32_from_usize(index);
+        keys.push(ComparableCell::Text { id, text });
+    }
+    let ranks = keys.rank().values.into_iter();
+    ranks.map(|rank| u32_halves(rank).1).collect()
 }
 
 /// Ranked sort keys of one sort call: a class and a value per key. A number

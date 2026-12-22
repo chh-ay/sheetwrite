@@ -16,8 +16,8 @@ import { fillsScreen, fitPopup, type PopupPlacement, popupPosition } from "./men
 import { menuRow } from "./menu.js";
 import { leave, setMotionOrigin } from "./motion.js";
 import { formatNumber } from "./number-format.js";
-import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
+import { sortScalars } from "./text-order.js";
 import type { CellScalar, ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/cell.js";
 import type { IconOverrides } from "./types/grid.js";
 import type {
@@ -425,7 +425,7 @@ export class AutoFilterMenu {
   open(request: AutoFilterMenuRequest): void {
     this.dismiss();
     const id_prefix = `sheetwrite-autofilter-${next_id++}`;
-    const values = [...request.values].sort(blanks_last);
+    const values = with_blanks_last(request.values);
     const counts = new Map<CellScalar, number>();
     if (request.counts) {
       for (const [index, value] of request.values.entries()) {
@@ -1535,9 +1535,7 @@ export class AutoFilterMenu {
 }
 
 /** Excel's list order: numbers, text, logicals, then (Blanks) last. */
-function blanks_last(a: CellScalar, b: CellScalar): number {
-  const blank_a = a === null || a === "";
-  const blank_b = b === null || b === "";
-  if (blank_a || blank_b) return Number(blank_a) - Number(blank_b);
-  return compareScalars(a, b);
+function with_blanks_last(values: readonly CellScalar[]): CellScalar[] {
+  const blanks = values.filter((value) => value === null || value === "");
+  return [...sortScalars(values.filter((value) => value !== null && value !== "")), ...blanks];
 }

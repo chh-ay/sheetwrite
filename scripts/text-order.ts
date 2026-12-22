@@ -96,11 +96,7 @@ function labelled(written: string): [Variant, string] {
   if (kana !== undefined) {
     const [large, hiragana, wide, vowel] = [...kana].map(Number);
     packed =
-      KANA_FLAG |
-      ((vowel ?? 0) << 3) |
-      ((large ?? 0) << 2) |
-      ((hiragana ?? 0) << 1) |
-      (wide ?? 0);
+      KANA_FLAG | ((vowel ?? 0) << 3) | ((large ?? 0) << 2) | ((hiragana ?? 0) << 1) | (wide ?? 0);
   }
   return [{ accent: Number(accent), form: packed }, written.slice(colon + 1)];
 }
