@@ -121,6 +121,27 @@ it.each(["colors-1-start", "combo-1-start", "values-1-start"])(
   },
 );
 
+it("ties each series format to its item in the PivotTable, which Excel's refresh reads", async () => {
+  const bytes = await toXlsxWorkbook(await fromXlsxWorkbook(await excel_file("colors-1-start")));
+  const part = (pattern: RegExp) =>
+    partText(bytes, partNames(bytes).find((name) => pattern.test(name)) ?? "");
+  const table = part(/pivotTables\/[^/]+\.xml$/u);
+  const chart = part(/charts\/sheetwrite-chart[^/]+\.xml$/u);
+
+  // As in Excel's own file: format i of chart 0 is item i of field 1, Kind, for the first value.
+  for (const item of [0, 1, 2]) {
+    expect(table).toContain(
+      `<chartFormat chart="0" format="${item}" series="1"><pivotArea type="data" outline="0" fieldPosition="0"><references count="2"><reference field="4294967294" count="1" selected="0"><x v="0"/></reference><reference field="1" count="1" selected="0"><x v="${item}"/></reference></references></pivotArea></chartFormat>`,
+    );
+  }
+  expect(table.indexOf("</chartFormats>")).toBeLessThan(table.indexOf("<pivotTableStyleInfo"));
+  expect(chart).toContain('<c:fmtId val="0"/>');
+  expect(chart).toMatch(/<c:pivotFmt><c:idx val="0"\/><c:spPr>.{0,40}FF0000/u);
+  expect(chart).toMatch(/<c:pivotFmt><c:idx val="1"\/><c:spPr>.{0,40}00B050/u);
+  // D has no fill of its own, so Excel colors it by its place.
+  expect(chart).toMatch(/<c:pivotFmt><c:idx val="2"\/><c:spPr><a:ln>/u);
+});
+
 it("writes a worksheet chart over a pivot with the values it plots and reads it back over the pivot", async () => {
   // Orders at A1:B3 of Data, a pivot over them at D1 and a chart over the pivot.
   const snapshot = book([

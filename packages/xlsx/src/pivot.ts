@@ -53,6 +53,8 @@ import {
   relationshipsXml,
   relationshipTypeMatches,
 } from "./opc.js";
+import { type PivotAreaFields, sortScopeXml, VALUES_REFERENCE } from "./pivot-area.js";
+import { chartFormatsXml, chartsOfPivot, type PivotTableChart } from "./pivot-chart-formats.js";
 import type { ChartedPivot } from "./pivot-chart-source.js";
 import { readPivotSeries } from "./pivot-columns-read.js";
 import {
@@ -422,8 +424,6 @@ const PIVOT_FIELD_EXT = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
 const FIRST_PIVOT_CACHE_ID = 2_000_000_000;
 const X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
-/** The values pseudo-field in a `pivotArea` reference: -2 as an unsignedInt. */
-const VALUES_REFERENCE = "4294967294";
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -2371,6 +2371,7 @@ function pivot_table_xml(
   layout: CacheLayout,
   cache_id: number,
   placement: PivotPlacement,
+  charts: readonly PivotTableChart[],
   styles: StylesRegistry,
   context: XlsxCodecContext,
 ): Uint8Array {
@@ -2416,20 +2417,10 @@ function pivot_table_xml(
       ? pivot.values.slice(0, value_field).filter((candidate) => "field" in candidate).length
       : undefined;
   };
-  // A sort by value names its data field, then the items of the other axis's fields, outer first.
-  const sort_scope_xml = (sort: PivotSort | undefined): string => {
-    if (!sort?.byValue) return "";
-    const other = sort.axis === "rows" ? pivot.columns : pivot.rows;
-    const reference = (field: string | number, position: number) =>
-      `<reference field="${field}" count="1" selected="0"><x v="${position}"/></reference>`;
-    const references = [
-      reference(VALUES_REFERENCE, data_index(sort.byValue.value) ?? 0),
-      ...(sort.byValue.column ?? []).map((item, at) => {
-        const field = other[at] ?? -1;
-        return reference(cache_of(field), layout.position(field, item));
-      }),
-    ];
-    return `<autoSortScope><pivotArea dataOnly="0" outline="0" fieldPosition="0"><references count="${references.length}">${references.join("")}</references></pivotArea></autoSortScope>`;
+  const areas: PivotAreaFields = {
+    dataIndex: data_index,
+    cacheOf: cache_of,
+    position: (field, item) => layout.position(field, item),
   };
 
   const xml = new XmlBuffer(context);
@@ -2541,7 +2532,7 @@ function pivot_table_xml(
       );
     }
     if (with_default) xml.append('<item t="default"/>');
-    xml.append(`</items>${sort_scope_xml(sort)}${field_extension}</pivotField>`);
+    xml.append(`</items>${sortScopeXml(pivot, sort, areas)}${field_extension}</pivotField>`);
   }
   xml.append("</pivotFields>");
 
@@ -2584,6 +2575,7 @@ function pivot_table_xml(
     });
     xml.append("</dataFields>");
   }
+  xml.append(chartFormatsXml(pivot, charts, areas));
   // A pivot without a style takes Excel's default; a style without a name is Excel's None.
   const style = pivot.style ?? { name: DEFAULT_PIVOT_STYLE };
   const flag = (on: boolean) => (on ? "1" : "0");
@@ -2874,6 +2866,7 @@ export function preparePivots(
           layout,
           cache.cacheId,
           { saved: saved_rect, output: output_of(outputs, plan) },
+          chartsOfPivot(snapshot, plan.pivot.id),
           styles,
           context,
         ),

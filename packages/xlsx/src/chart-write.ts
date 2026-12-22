@@ -42,6 +42,7 @@ import {
   labelsXml,
   legendXml,
   scalingXml,
+  pivotFormatXml,
   seriesFormatXml,
   shapeXml,
   textRunXml,
@@ -57,6 +58,7 @@ import {
 import { type DrawingObject, freePartName } from "./drawing-write.js";
 import { DRAWINGML_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type ContentTypeOverride, relationshipsPart, relationshipsXml } from "./opc.js";
+import { chartsOfPivot, PIVOT_CHART_BUTTONS_XML } from "./pivot-chart-formats.js";
 import type { XlsxCodecContext } from "./resources.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import type { ZipPart } from "./zip.js";
@@ -476,14 +478,24 @@ function chart_xml(
   if (link?.pivotTable !== undefined) {
     const owner = snapshot.sheets.find((candidate) => candidate.id === link.sheet) ?? sheet;
     const name = chart_text(`[]${owner.name}!${link.pivotTable}`);
-    xml.append(`<c:pivotSource><c:name>${name}</c:name><c:fmtId val="0"/></c:pivotSource>`);
+    const format_id = chartsOfPivot(snapshot, chart.pivot).findIndex(
+      (entry) => entry.sheet === sheet.id && entry.chart.id === chart.id,
+    );
+    xml.append(
+      `<c:pivotSource><c:name>${name}</c:name><c:fmtId val="${Math.max(0, format_id)}"/></c:pivotSource>`,
+    );
   }
   const title_run = textRunXml(CHART_AUTOMATIC_TITLE_POINTS, chart.titleText, chart.text);
   xml.append(
     `<c:chart>${rich_title(chart.title, title_run)}<c:autoTitleDeleted val="${chart.title === undefined ? 1 : 0}"/>`,
   );
   if (link?.pivotTable !== undefined) {
-    xml.append('<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts>');
+    const formats = (chart.pivotSeries ?? []).map((series, index) =>
+      pivotFormatXml(chart, series, index),
+    );
+    xml.append(
+      `<c:pivotFmts>${formats.join("") || '<c:pivotFmt><c:idx val="0"/></c:pivotFmt>'}</c:pivotFmts>`,
+    );
   }
   xml.append("<c:plotArea><c:layout/>");
   // A combo chart writes a plot per kind and axis, in Excel's order. A chart
@@ -633,7 +645,7 @@ function chart_xml(
   // The chart area and the chart's text in full, so Excel draws them as the renderer does.
   const text = textXml(CHART_AUTOMATIC_TEXT_POINTS, chart.text);
   xml.append(
-    `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${chartAreaXml(chart.chartArea)}${text}</c:chartSpace>`,
+    `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${chartAreaXml(chart.chartArea)}${text}${link?.pivotTable === undefined ? "" : PIVOT_CHART_BUTTONS_XML}</c:chartSpace>`,
   );
   return xml.finish();
 }
