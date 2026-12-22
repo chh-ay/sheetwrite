@@ -4,7 +4,7 @@ use sheetwrite_base::CellPos;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Problem {
     pub kind: ProblemKind,
-    /// The first cell it was found in; `None` in the shared strings.
+    /// The first cell it was found in; `None` outside the cells of a sheet.
     pub cell: Option<CellPos>,
     pub count: u32,
 }
@@ -21,6 +21,20 @@ pub enum ProblemKind {
     UnknownError,
     /// The results of a what-if data table; they are kept as values.
     DataTable,
+    /// A value in a format that this program doesn't know or Excel can't have; it is left unset.
+    UnknownFormat,
+    /// Cells that follow a named style such as Good. They keep its look, but no longer follow it.
+    NamedStyle,
+    /// Cells whose text was typed after an apostrophe; the text is kept.
+    Apostrophe,
+    /// A name that a linked workbook defines.
+    LinkedName,
+    /// A name that stands for a macro. Its formula, mostly `#REF!`, says nothing.
+    MacroName,
+    /// A link to a running program (DDE or OLE). Formulas that use it have only their saved result.
+    ProgramLink,
+    /// A total of a table column that this program doesn't know. The cell below keeps its formula.
+    UnknownTotal,
 }
 
 #[derive(Debug, Default)]
@@ -37,6 +51,15 @@ impl Problems {
                 count: 1,
             }),
         }
+    }
+
+    /// Reports a value of a format that could not be read.
+    pub(crate) fn known<T>(&mut self, value: Option<T>) -> Option<T> {
+        if value.is_none() {
+            self.report(ProblemKind::UnknownFormat, None);
+        }
+
+        value
     }
 
     pub(crate) fn as_slice(&self) -> &[Problem] {

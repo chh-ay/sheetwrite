@@ -19,6 +19,7 @@ import { parseRangeText } from "./panels/range-text.js";
 import { looksLikeHeader } from "./sort-target.js";
 import { EMPTY_TABLE_AUTO_FILTER } from "./store/autofilter.js";
 import { rangesIntersect } from "./store/ranges.js";
+import { tableColumnText } from "./table-column-text.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { WorkbookTable, WorkbookTableColumn, WorkbookTablePatch } from "./types/table.js";
@@ -442,8 +443,7 @@ function total_row(
     col: range.end.col,
   };
   const numeric = typeof host.style.store.getCell(first_data).resolved === "number";
-  // Structured references escape [, ], # and ' with a '.
-  const column_name = (table.columns[last]?.name ?? "").replace(/[[\]#']/g, "'$&");
+  const column_name = tableColumnText(table.columns[last]?.name ?? "");
   const subtotal = `=SUBTOTAL(${numeric ? SUBTOTAL_SUM : SUBTOTAL_COUNT},${table.name}[${column_name}])`;
   const columns = table.columns.map((column, index) => {
     if (index === last) return { ...column, totalsRowFunction: numeric ? "sum" : "count" } as const;

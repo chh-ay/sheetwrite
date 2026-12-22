@@ -229,6 +229,7 @@ it("writes a model pivot as Excel's own, laid out from the model and showing its
               // The report filter row, the blank row and the header row; then one label column.
               headerRows: 3,
               labelCols: 1,
+              reportCols: 3,
             },
           ],
         },

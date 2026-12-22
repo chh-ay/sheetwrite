@@ -10,8 +10,8 @@ pub(super) enum NameUse {
     /// It reads a changed name through its id: its reads and flags change.
     Read,
     /// Its tree binds differently: it calls a changed name or holds one
-    /// unbound; or it reads one and has a LET, whose tree is resolved in
-    /// place.
+    /// unbound; it reads one that is a table's now; or it reads one and has a
+    /// LET, whose tree is resolved in place.
     Bound,
 }
 
@@ -28,23 +28,33 @@ pub(super) fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) 
         .collect()
 }
 
-/// How `ast` uses the names `ids` (or the folded names `keys`, for names it
-/// holds unbound).
+/// The defined names that changed.
+pub(super) struct ChangedNames<'a> {
+    pub(super) ids: &'a [NameId],
+    /// Those of `ids` that are a table's name now.
+    pub(super) tables: &'a [NameId],
+    /// Their folded names, for the names a formula holds unbound.
+    pub(super) keys: &'a [String],
+}
+
+/// How `ast` uses the changed names.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is walked through its children"
 )]
 pub(super) fn name_use(
     ast: &Ast,
-    ids: &[NameId],
-    keys: &[String],
+    &ChangedNames { ids, tables, keys }: &ChangedNames<'_>,
     callable: &dyn Fn(NameId) -> bool,
 ) -> NameUse {
     let mut reads = false;
     let mut binds = false;
     let mut has_let = false;
     let mut visit = |node: &Ast| match node {
-        Ast::DefinedName(id, _) => reads |= ids.contains(id),
+        Ast::DefinedName(id, _) => {
+            reads |= ids.contains(id);
+            binds |= tables.contains(id);
+        }
         Ast::Name(name) => binds |= keys.contains(&workbook_name_key(name)),
         Ast::UnknownFunc(call) => {
             binds |= keys.contains(&workbook_name_key(&call.name))
@@ -180,6 +190,11 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
             used_names(right, uses);
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => used_names(inner, uses),
+        Ast::Chain(chain, _) => {
+            for operand in chain.operands() {
+                used_names(operand, uses);
+            }
+        }
         Ast::LetSlot { expression, .. } => used_names(expression, uses),
         Ast::Lambda(definition) => used_names(&definition.body, uses),
         _ => {}
@@ -215,6 +230,7 @@ pub(super) fn is_positional(ast: &Ast) -> bool {
             is_positional(left) || is_positional(right)
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => is_positional(inner),
+        Ast::Chain(chain, _) => chain.operands().any(is_positional),
         Ast::LetSlot { expression, .. } => is_positional(expression),
         Ast::Lambda(definition) => is_positional(&definition.body),
         _ => false,

@@ -53,6 +53,7 @@ import {
 } from "./circular-references.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { sameChrome, sameToolbar } from "./config-changes.js";
+import { omittedByViewNotice } from "./csv/omitted-by-view.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -85,7 +86,6 @@ import {
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError, unknownSheetError } from "./errors.js";
-import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
 import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
@@ -126,7 +126,7 @@ import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "
 import { attachNoticeCenter } from "./notices.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
-import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
+import { editedCells, isAxisEdit, movedBlock, movedCellSheets } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
@@ -181,7 +181,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
@@ -189,6 +189,7 @@ import {
   rangeContains,
   removeRowGroup,
   resolveActiveSheet,
+  visibleColumns,
   visibleSheetNeighbor,
 } from "./store/ranges.js";
 import { unloadedCellsIssue } from "./store/unloaded-cells.js";
@@ -224,6 +225,7 @@ import type {
   Selection,
   SheetId,
 } from "./types/coordinates.js";
+import type { CsvExportOptions, CsvExportReport } from "./types/csv.js";
 import type { AggregateOp } from "./types/data.js";
 import type {
   AddSheetInput,
@@ -241,6 +243,7 @@ import type {
   SheetSplit,
   SheetVisibility,
   SortKey,
+  Workbook,
   WorkbookSnapshot,
 } from "./types/document.js";
 import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
@@ -359,7 +362,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "sortAsc",
   "sortDesc",
   "filter",
-  "exportCsv",
+  "downloadCsv",
   "exportXlsx",
   "importXlsx",
   "versionHistory",
@@ -725,7 +728,15 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
     );
   }
 
-  return new GridImpl(host, opts);
+  const { workbook } = opts;
+  return isStore(workbook)
+    ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
+    : new GridImpl(host, { ...opts, workbook });
+}
+
+/** Options once the store, when the caller gave one, is apart from its workbook. */
+interface GridImplOptions extends GridOptions {
+  workbook: Workbook;
 }
 
 /** One chunked auto-fit run; its scope cancels the pending frame when it closes. */
@@ -1043,7 +1054,7 @@ export class GridImpl implements Grid {
 
   constructor(
     host: HTMLElement,
-    opts: GridOptions,
+    opts: GridImplOptions,
     store?: Store,
     ownsStore = store === undefined,
   ) {
@@ -1158,8 +1169,16 @@ export class GridImpl implements Grid {
         this.edit_draft_listeners.add(listener);
         return () => this.edit_draft_listeners.delete(listener);
       },
-      setText: (text, start, end) => this.interactions.setEditText(text, start, end),
-      caret: () => this.interactions.editCaret,
+      setText: (text, start, end, before_reference) => {
+        if (!this.interactions.setEditText(text, start, end, before_reference)) return false;
+
+        // The other surfaces show it too; the one that wrote it holds the text already.
+        for (const listener of this.edit_draft_listeners) listener.text(text);
+        return true;
+      },
+      key: (event) => this.run_edit_key(event),
+      read: () => this.interactions.openEditor?.draft ?? null,
+      focus: () => this.interactions.openEditor?.focus(),
       commit: (navigate) => this.interactions.commitEdit(navigate),
       cancel: () => this.interactions.cancelEdit(),
     });
@@ -1527,6 +1546,7 @@ export class GridImpl implements Grid {
         },
       },
       openFind: (options) => this.open_find_bar(options),
+      editKey: (event) => this.run_edit_key(event),
       keyCommand: (command) => {
         if (command === "nextSheet" || command === "previousSheet" || command === "insertSheet")
           runSheetKey(this, command);
@@ -2056,14 +2076,16 @@ export class GridImpl implements Grid {
     const window_changed = this.transaction_affects_window(event.transaction.patches);
     if (window_changed) this.window_content_revision += 1;
 
-    const effects = this.classify_patches(event.transaction.patches);
+    const effects = this.classify_patches(event);
     const view_changed = (effects & VIEW_EFFECTS) !== 0;
     this.follow_session_sheets(event.transaction.patches);
 
     const had_view = this.displayed_has_view;
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
-    if (effects & RESET_DATASOURCE) {
+    if (effects & (RESET_DATASOURCE | REFETCH_MOVED_CELLS)) {
       this.datasource_controller.reset(this.sheet().rowCount);
+    }
+    if (effects & RESET_DATASOURCE) {
       this.mutation_revisions.clear();
       this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     }
@@ -2145,22 +2167,16 @@ export class GridImpl implements Grid {
     if (closed.warn) this.alert(CIRCULAR_REFERENCE_TITLE, CIRCULAR_REFERENCE_WARNING);
   }
 
-  /**
-   * Effect bits a committed change requires of the active sheet's view. Row metadata
-   * edits also update `displayed_hidden_rows`, whose difference from the store
-   * decides whether the view must be rebuilt.
-   */
-  private classify_patches(patches: readonly DocumentOp[]): number {
+  /** Row metadata edits also update `displayed_hidden_rows`, which decides whether the view is rebuilt. */
+  private classify_patches({ source, transaction }: ChangeEvent): number {
     let effects = 0;
 
-    for (const patch of patches) {
+    for (const patch of transaction.patches) {
       if (changesSheetTabs(patch)) effects |= SHEETS_CHANGED;
-      // A block move carries merged cells along.
-      if (
-        patch.op === "moveCells" &&
-        (patch.range.sheet === this.active_sheet || patch.to.sheet === this.active_sheet)
-      ) {
-        effects |= APPLY_LAYOUT;
+      if (movedCellSheets(patch).includes(this.active_sheet)) {
+        // A block move carries merged cells along.
+        if (patch.op === "moveCells") effects |= APPLY_LAYOUT;
+        if (source === "remote") effects |= REFETCH_MOVED_CELLS;
       }
       if (!("sheet" in patch) || patch.sheet !== this.active_sheet) continue;
 
@@ -2191,8 +2207,7 @@ export class GridImpl implements Grid {
 
       if (isAxisEdit(patch)) {
         effects |= RESET_DATASOURCE;
-        // Structure edits can clear query state as well as shift columns/rows.
-        // Keep the previous view state: the store has already removed that query.
+        // The store has already removed a query that the edit cleared.
         if (
           (effects & RECONCILE_VIEW) === 0 &&
           (this.displayed_has_view || (this.loadable?.hasView(this.active_sheet) ?? false))
@@ -5743,6 +5758,15 @@ export class GridImpl implements Grid {
     this.queue_command_state_change();
   }
 
+  /** The built-in key that also works while a cell is edited: Insert Function. */
+  private run_edit_key(event: KeyboardEvent): boolean {
+    if (this.keymap.action(event) !== "insertFunction") return false;
+
+    event.preventDefault();
+    this.actions.insertFunction();
+    return true;
+  }
+
   /**
    * Dock the open panel at its width and give the cells the rest. On a grid
    * too narrow to share, the panel covers it and the cells keep their width.
@@ -6066,7 +6090,7 @@ export class GridImpl implements Grid {
       pasteSpecial: (options) => this.clipboard.pasteSpecial(options),
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
       clearContents: () => this.clear_selection(),
-      exportCsv: (filename) => void this.export_file("csv", filename ?? "sheetwrite.csv"),
+      downloadCsv: (filename) => this.export_file("csv", filename ?? "sheetwrite.csv"),
       exportXlsx: (filename) => this.export_file("xlsx", filename ?? "sheetwrite.xlsx"),
       importXlsx: async () => {
         // File selection is optional chrome, not part of initial grid delivery.
@@ -6081,6 +6105,15 @@ export class GridImpl implements Grid {
         }),
       saveVersion: () => {
         if (!this.read_only) this.historyCommand?.("save");
+      },
+      insertFunction: () => {
+        // Noted at the press: the user can move on while the code loads.
+        const cell = this.getActiveCellInput()?.address;
+        if (this.read_only || cell === undefined) return;
+
+        void import("./insert-function.js").then(({ insertFunction: run }) => {
+          if (!this.lifetime.closed) return run(this, cell);
+        });
       },
       editNote: () => {
         // Same gate as the cell editor: do not open an editor whose save must fail.
@@ -6333,7 +6366,7 @@ export class GridImpl implements Grid {
       command === "sortDesc";
     const disabled =
       (selection_required && this.selection.isEmpty) ||
-      (this.read_only && command !== "exportCsv" && command !== "exportXlsx");
+      (this.read_only && command !== "downloadCsv" && command !== "exportXlsx");
     const activity = summary?.[command] ?? 0;
     return {
       disabled,
@@ -6828,11 +6861,14 @@ export class GridImpl implements Grid {
    */
   private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
     try {
-      if (format === "csv") this.exportCsv(filename);
-      else await this.exportXlsx(filename);
+      if (format === "csv") {
+        const { omittedByView: omitted_by_view } = await this.downloadCsv(filename);
+        const notice = omittedByViewNotice(filename, omitted_by_view);
+        if (notice) this.action_feedback.show(notice);
+      } else await this.exportXlsx(filename);
     } catch (error) {
       if (this.lifetime.closed) return;
-      const operation = format === "csv" ? "delimited-export" : "xlsx-export";
+      const operation = format === "csv" ? "csv-export" : "xlsx-export";
       const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
       this.action_feedback.show(`Export failed: ${failure.message}`, "error", {
         label: "Try again",
@@ -6842,7 +6878,7 @@ export class GridImpl implements Grid {
     }
   }
 
-  /** Both export formats write only the active sheet, so only its rows must be loaded. */
+  /** The XLSX export writes only the active sheet, so only its rows must be loaded. */
   private require_complete_sheet(): void {
     const capability = this.loadable?.queryCapability(this.active_sheet);
     if (capability?.status === "incomplete") {
@@ -6850,14 +6886,33 @@ export class GridImpl implements Grid {
     }
   }
 
-  exportCsv(filename: string): void {
-    this.require_complete_sheet();
-    downloadBytesIn(
-      this.lifetime,
-      toCsv(this.sheet(), this.store),
-      filename,
-      "text/csv;charset=utf-8",
-    );
+  async downloadCsv(filename: string, options: CsvExportOptions = {}): Promise<CsvExportReport> {
+    const range = typeof options.scope === "object" ? options.scope.range : undefined;
+    const sheet = range?.sheet ?? options.sheet ?? this.active_sheet;
+    // A data grid shows its columns' names, a spreadsheet only their letters.
+    let { headerRow: header_row } = options;
+    if (this.presentation === "data-grid" && !range && sheet === this.active_sheet) {
+      const { columns } = this.sheet();
+      const written =
+        options.scope === "allUsedCells" ? columns.keys() : visibleColumns(this.sheet());
+      header_row ??= Array.from(written, (column) => this.column_header(column));
+    }
+
+    // Destroy aborts the export; its listeners on the signal go with this scope.
+    const run = (this.document_operations ??= new ScopeSlot(this.lifetime)).current().child();
+    try {
+      // Export is optional document work, not initial grid code.
+      const { downloadCsv: download_csv } = await import("./csv/download-csv.js");
+      return await download_csv(
+        this,
+        filename,
+        { ...options, headerRow: header_row, sheet },
+        run,
+        this.lifetime,
+      );
+    } finally {
+      run.close();
+    }
   }
 
   confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean> {
@@ -7187,6 +7242,8 @@ const SHEETS_CHANGED = 32;
 const RESET_DATASOURCE = 64;
 /** Row heights changed without moving, hiding or showing rows. */
 const RESIZE_ROWS = 128;
+/** A page still on its way has the cells another client moved at their old places. */
+const REFETCH_MOVED_CELLS = 256;
 
 /** Effects that change which cells the view shows or where they sit. */
 const VIEW_EFFECTS = REBUILD_ROWS | RESIZE_ROWS | RECONCILE_VIEW | REBUILD_COLUMNS | APPLY_LAYOUT;

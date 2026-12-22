@@ -463,6 +463,27 @@ describe("scroll into view", () => {
     });
   }
 
+  it("brings a cell outside the view into it before its editor opens", () => {
+    const view = mount_layout({ widths: WIDTHS });
+    const [row, col] = [120, 20];
+    try {
+      view.grid.beginEdit(row, col);
+      expect(view.scroller.scrollLeft).toBe(view.snappedLeft(col));
+      expect(view.scroller.scrollTop).toBe(view.snappedTop(row));
+
+      const editor = document.querySelector<HTMLElement>("textarea.sheetwrite-editor");
+      const [left, top] = [editor?.style.left, editor?.style.top].map((edge) =>
+        Number.parseFloat(edge ?? ""),
+      );
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left).toBeLessThan(view.scroller.clientWidth);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(view.scroller.clientHeight);
+    } finally {
+      view.grid.destroy();
+    }
+  });
+
   it("leaves room to stop on a boundary at the last column and row", () => {
     // The docs Report sheet's seven columns, 808 px, in a 720 px grid, with
     // the two 100 px empty columns an 800 px host pads a spreadsheet with.

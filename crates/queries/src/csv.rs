@@ -1,183 +1,180 @@
-//! A byte-level RFC 4180 record reader: <https://www.rfc-editor.org/rfc/rfc4180>
-//!
-//! Records end at LF, CRLF or a lone CR. A quoted field may contain delimiters, line breaks
-//! and doubled quotes; after its closing quote only a delimiter or a record end may follow.
-//! A quote inside an unquoted field is a literal byte. Empty lines are skipped. The delimiter
-//! is ASCII, so every field boundary is also a UTF-8 character boundary.
+//! CSV text straight into the declared typed columns.
 
-use crate::plan::Diagnostic;
+use sheetwrite_delimited::{
+    is_delimiter, read_text, Field, Limits as ReadLimits, ProblemKind, Problems, ReadError,
+    RecordSink,
+};
 
-const QUOTE: u8 = b'"';
-const LINE_FEED: u8 = b'\n';
-const CARRIAGE_RETURN: u8 = b'\r';
+use crate::budget::OutputBudget;
+use crate::buffers::at_mut;
+use crate::column::{validate_names, Batch, Column, Value};
+use crate::execute::push_converted;
+use crate::plan::{ColumnSpec, Diagnostic, ErrorPolicy, Limits};
 
-fn syntax() -> Diagnostic {
-    Diagnostic::new("csv")
+#[derive(Clone, Copy)]
+pub(crate) struct CsvOptions {
+    pub(crate) delimiter: u8,
+    pub(crate) headers: bool,
+    pub(crate) empty_is_null: bool,
 }
 
-/// ASCII only, so that a delimiter never splits a UTF-8 sequence.
-pub(crate) const fn is_delimiter(byte: u8) -> bool {
-    byte.is_ascii() && !matches!(byte, QUOTE | LINE_FEED | CARRIAGE_RETURN | 0)
-}
-
-/// One reusable record: decoded field text and flat end offsets, with no per-field allocation.
-#[derive(Default)]
-pub(crate) struct Record {
-    text: String,
-    ends: Vec<usize>,
-}
-
-impl Record {
-    pub(crate) const fn len(&self) -> usize {
-        self.ends.len()
+pub(crate) fn parse(
+    text: &str,
+    columns: &[ColumnSpec],
+    options: CsvOptions,
+    limits: &Limits,
+) -> Result<Batch, Diagnostic> {
+    if !is_delimiter(options.delimiter) {
+        return Err(Diagnostic::new("csv-options"));
     }
 
-    pub(crate) fn field(&self, index: usize) -> Option<&str> {
-        let start = match index.checked_sub(1) {
-            Some(previous) => *self.ends.get(previous)?,
-            None => 0,
+    let output: Vec<Column> = columns.iter().cloned().map(Column::new).collect();
+    validate_names(&output)?;
+
+    let stage = if options.headers {
+        Stage::Header(Vec::new())
+    } else {
+        Stage::Rows((0..columns.len()).map(Some).collect())
+    };
+    let mut rows = TypedRows {
+        columns,
+        output,
+        stage,
+        field_index: 0,
+        row_count: 0,
+        empty_is_null: options.empty_is_null,
+        limits,
+        budget: OutputBudget::new(limits),
+    };
+
+    // `limits` counts the source, the rows and what the columns hold.
+    let no_limits = ReadLimits {
+        rows_max: usize::MAX,
+        columns_max: usize::MAX,
+        field_bytes_max: usize::MAX,
+    };
+    let problems = read_text(text, options.delimiter, no_limits, &mut rows).map_err(refusal)?;
+    if is_malformed(&problems) {
+        return Err(Diagnostic::new("csv"));
+    }
+
+    // A file without any record has no header either.
+    if let Stage::Header(names) = &rows.stage {
+        column_places(names, columns)?;
+    }
+
+    Batch::new(rows.output, rows.row_count, limits)
+}
+
+fn refusal(error: ReadError<Diagnostic>) -> Diagnostic {
+    match error {
+        ReadError::Refused(diagnostic) => diagnostic,
+        ReadError::TooLarge { .. } => Diagnostic::limit(),
+    }
+}
+
+fn is_malformed(problems: &Problems) -> bool {
+    [ProblemKind::TextAfterQuote, ProblemKind::UnclosedQuote]
+        .into_iter()
+        .any(|kind| problems.of(kind).count > 0)
+}
+
+enum Stage {
+    /// The names read so far.
+    Header(Vec<String>),
+
+    Rows(FieldPlaces),
+}
+
+/// For each field of a record, its place among the declared columns.
+type FieldPlaces = Vec<Option<usize>>;
+
+/// Declared columns fix the width, as in Power Query's `Csv.Document`: a record
+/// with fewer fields has null in the missing columns, and fields past the
+/// declared columns are ignored.
+/// <https://learn.microsoft.com/powerquery-m/csv-document>
+struct TypedRows<'a> {
+    columns: &'a [ColumnSpec],
+    output: Vec<Column>,
+    stage: Stage,
+    field_index: usize,
+    row_count: usize,
+    empty_is_null: bool,
+    limits: &'a Limits,
+    budget: OutputBudget,
+}
+
+impl RecordSink for TypedRows<'_> {
+    type Refusal = Diagnostic;
+
+    fn field(&mut self, field: Field<'_>) -> Result<(), Diagnostic> {
+        let places = match &mut self.stage {
+            Stage::Header(names) => {
+                names.push(field.text.to_owned());
+                return Ok(());
+            }
+            Stage::Rows(places) => places,
         };
 
-        self.text.get(start..*self.ends.get(index)?)
-    }
-
-    pub(crate) fn fields(&self) -> impl Iterator<Item = &str> {
-        (0..self.len()).filter_map(|index| self.field(index))
-    }
-}
-
-/// Reads records from one validated UTF-8 document.
-pub(crate) struct Reader<'a> {
-    text: &'a str,
-    offset: usize,
-    delimiter: u8,
-}
-
-impl<'a> Reader<'a> {
-    pub(crate) fn new(bytes: &'a [u8], delimiter: u8) -> Result<Self, Diagnostic> {
-        if !is_delimiter(delimiter) {
-            return Err(Diagnostic::new("csv-options"));
+        if self.field_index == 0 {
+            self.limits.shape(self.row_count + 1, self.output.len())?;
         }
 
-        Ok(Self {
-            text: std::str::from_utf8(bytes).ok().ok_or_else(syntax)?,
-            offset: 0,
-            delimiter,
-        })
-    }
+        if let Some(place) = places.get(self.field_index).copied().flatten() {
+            let value = if field.text.is_empty() && self.empty_is_null {
+                Value::Null
+            } else {
+                Value::Text(field.text)
+            };
+            let column = at_mut(&mut self.output, place)?;
+            push_converted(column, value, ErrorPolicy::Error, &mut self.budget)?;
+        }
 
-    fn peek(&self) -> Option<u8> {
-        self.text.as_bytes().get(self.offset).copied()
-    }
-
-    /// Appends source text in `start..self.offset`; both are ASCII boundaries.
-    fn copy(&self, record: &mut Record, start: usize) -> Result<(), Diagnostic> {
-        record
-            .text
-            .push_str(self.text.get(start..self.offset).ok_or_else(syntax)?);
+        self.field_index += 1;
         Ok(())
     }
 
-    fn end_line(&mut self) {
-        if self.peek() == Some(CARRIAGE_RETURN) {
-            self.offset += 1;
-        }
-
-        if self.peek() == Some(LINE_FEED) {
-            self.offset += 1;
-        }
-    }
-
-    /// Fills `record` with the next non-empty record; returns false at the end of input.
-    pub(crate) fn read(&mut self, record: &mut Record) -> Result<bool, Diagnostic> {
-        record.text.clear();
-        record.ends.clear();
-
-        while matches!(self.peek(), Some(LINE_FEED | CARRIAGE_RETURN)) {
-            self.end_line();
-        }
-
-        if self.peek().is_none() {
-            return Ok(false);
-        }
-
-        loop {
-            let ended = if self.peek() == Some(QUOTE) {
-                self.quoted(record)?
-            } else {
-                self.unquoted(record)?
-            };
-            record.ends.push(record.text.len());
-
-            if ended {
-                return Ok(true);
+    fn end_record(&mut self) -> Result<(), Diagnostic> {
+        match &self.stage {
+            Stage::Header(names) if !names.is_empty() => {
+                self.stage = Stage::Rows(column_places(names, self.columns)?);
             }
-        }
-    }
-
-    /// Returns true when the field also ended its record.
-    fn unquoted(&mut self, record: &mut Record) -> Result<bool, Diagnostic> {
-        let start = self.offset;
-
-        loop {
-            match self.peek() {
-                None => {
-                    self.copy(record, start)?;
-                    return Ok(true);
+            Stage::Rows(places) if self.field_index > 0 => {
+                for &place in places.iter().skip(self.field_index).flatten() {
+                    let column = at_mut(&mut self.output, place)?;
+                    push_converted(column, Value::Null, ErrorPolicy::Error, &mut self.budget)?;
                 }
-                Some(LINE_FEED | CARRIAGE_RETURN) => {
-                    self.copy(record, start)?;
-                    self.end_line();
-                    return Ok(true);
-                }
-                Some(byte) if byte == self.delimiter => {
-                    self.copy(record, start)?;
-                    self.offset += 1;
-                    return Ok(false);
-                }
-                Some(_) => self.offset += 1,
+
+                self.row_count += 1;
+                self.field_index = 0;
             }
+            // An empty line is no record.
+            Stage::Header(_) | Stage::Rows(_) => {}
+        }
+
+        Ok(())
+    }
+}
+
+/// Each declared column is the one field with its name in the header.
+fn column_places(names: &[String], columns: &[ColumnSpec]) -> Result<FieldPlaces, Diagnostic> {
+    let place_of = |name: &String| columns.iter().position(|column| column.name == *name);
+    let places: FieldPlaces = names.iter().map(place_of).collect();
+
+    for (place, column) in columns.iter().enumerate() {
+        match places
+            .iter()
+            .flatten()
+            .filter(|&&found| found == place)
+            .count()
+        {
+            0 => return Err(Diagnostic::column(&column.id)),
+            1 => {}
+            _ => return Err(Diagnostic::new("duplicate-column")),
         }
     }
 
-    fn quoted(&mut self, record: &mut Record) -> Result<bool, Diagnostic> {
-        self.offset += 1;
-        let mut start = self.offset;
-
-        loop {
-            if self.peek().ok_or_else(syntax)? != QUOTE {
-                self.offset += 1;
-                continue;
-            }
-            self.copy(record, start)?;
-            self.offset += 1;
-
-            if self.peek() != Some(QUOTE) {
-                return self.after_closing_quote();
-            }
-            record.text.push('"');
-            self.offset += 1;
-            start = self.offset;
-        }
-    }
-
-    /// Reads what follows a field's closing quote: the end of the input or
-    /// of the line (`true`, the record ends), or a delimiter (`false`).
-    /// Anything else is a syntax error.
-    fn after_closing_quote(&mut self) -> Result<bool, Diagnostic> {
-        match self.peek() {
-            None => Ok(true),
-            Some(LINE_FEED | CARRIAGE_RETURN) => {
-                self.end_line();
-                Ok(true)
-            }
-            Some(byte) if byte == self.delimiter => {
-                self.offset += 1;
-                Ok(false)
-            }
-            Some(_) => Err(syntax()),
-        }
-    }
+    Ok(places)
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ import type { Grid, Selection, Workbook } from "../src/types.js";
 import {
   answerDialog,
   elementAdded,
+  eventually,
   makeColumnarData,
   makeWorkbook,
   mountHost,
@@ -504,6 +505,22 @@ describe("createNameBox", () => {
     expect(grid.getSelection()).toEqual(selection);
   });
 
+  it("starts a later name box at the width the user chose, within its limits", () => {
+    const width_of = (host: HTMLElement): string | undefined =>
+      host
+        .querySelector<HTMLElement>(".sheetwrite-name-box")
+        ?.style.getPropertyValue("--sheetwrite-name-box-width");
+    const first = mount_name_box();
+    const divider = first.host.querySelector<HTMLElement>(".sheetwrite-name-box-divider");
+
+    divider?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", cancelable: true }));
+    expect(width_of(first.host)).toBe("400px");
+    expect(width_of(mount_name_box().host)).toBe("400px");
+
+    divider?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", cancelable: true }));
+    expect(width_of(mount_name_box().host)).toBe("80px");
+  });
+
   it("shows the reference again when the focus leaves a name that was only browsed to", async () => {
     const { grid, host, input } = mount_name_box();
     const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };
@@ -677,9 +694,8 @@ describe("createSpreadsheetShell", () => {
     });
 
     expect(ready).toEqual([shell.grid]);
-    // The shell toolbar loads lazily: wait for its module, then for the mount callback.
-    await import("../src/shell/toolbar-factory.js");
-    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+    await eventually(() => host.querySelector('[role="toolbar"]'), "the toolbar's code loads");
+
     // One toolbar and one tab list: the grid's own built-ins are suppressed.
     expect(host.querySelectorAll('[role="toolbar"]')).toHaveLength(1);
     expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(1);

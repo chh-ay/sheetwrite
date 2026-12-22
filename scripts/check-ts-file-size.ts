@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
  * `scripts/rust-lint.ts`: a source file under `packages/*\/src` has at most
  * FILE_LINES_CAP lines. The files that were over it when the rule came in are
  * listed in `ts-file-size-ceilings.json` under `ceilings`, with their size
- * then, and the list never gains a file. Tests and declaration files are not
- * counted.
+ * then, and the list never gains a file. Tests, declaration files and files a
+ * script writes (`src/generated`) are not counted.
  *
  * A listed file may grow past its ceiling only with an entry in `raises`
  * (the file, its new ceiling and a one-line reason), which the pull request
@@ -27,7 +27,7 @@ const CEILINGS_PATH = fileURLToPath(new URL("./ts-file-size-ceilings.json", impo
 /** A source file's hard cap, the Rust cap for a source file. */
 const FILE_LINES_CAP = 1_500;
 const SOURCES = new Bun.Glob("packages/*/src/**/*.{ts,tsx}");
-const NOT_COUNTED = /\.test\.tsx?$|\.d\.ts$/;
+const NOT_COUNTED = /\.test\.tsx?$|\.d\.ts$|\/src\/generated\//;
 
 interface Raise {
   readonly file: string;

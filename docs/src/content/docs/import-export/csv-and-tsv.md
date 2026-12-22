@@ -1,98 +1,145 @@
 ---
 title: CSV and TSV
 headTitle: CSV and TSV import and export
-description: Import and export plain table values as CSV or TSV, without installing the optional XLSX package.
+description: Open CSV and TSV files of any delimiter and encoding, see what was guessed, and write sheets back as CSV or TSV, without the optional XLSX package.
 ---
 
-CSV and TSV need only `@sheetwrite/core`. To read a CSV file into columns, call `fromCsv` with the
-columns you expect:
+`openCsv` turns a file into a workbook that a grid can show:
 
-```ts compile title="Read a CSV table"
-import { fromCsv } from "@sheetwrite/core";
+```ts compile title="Open a CSV file"
+import { createGrid, initSheetwrite, openCsv } from "@sheetwrite/core";
 
-const data = fromCsv("Customer,Total\r\nAda,120\r\nLin,75\r\n", [
-  { key: "customer", header: "Customer", width: 140, type: "text" },
-  { key: "total", header: "Total", width: 100, type: "number" },
-]);
-console.log(data.rowCount); // 2
+await initSheetwrite();
+
+async function show(file: File, container: HTMLElement) {
+  const { workbook, problems } = await openCsv(file);
+  for (const problem of problems) console.warn(problem.at, problem.message);
+  return createGrid(container, { workbook });
+}
 ```
 
-<div class="sw-grid-result" data-caption="CSV data: the first line is the header row, not data">
+`exportCsv` writes a sheet:
 
-| Ada | 120 |
-| --- | --- |
-| Lin | 75 |
+```ts compile title="Write a CSV file"
+import { exportCsv, type Store } from "@sheetwrite/core";
 
-</div>
+async function save(workbook: Store): Promise<Blob> {
+  const file = exportCsv(workbook, { delimiter: ";" });
+  return new Response(file.stream).blob();
+}
+```
+
+Both work in the browser, in a worker and on a server, and need only `@sheetwrite/core`. In a grid, `grid.downloadCsv("sales.csv")` downloads the active sheet.
 
 [Try it live: CSV / TSV lab](/showcases/interoperability/#delimited).
 
-<details>
-<summary>Full setup</summary>
+## Look before you import
 
-```ts compile title="Export a table to CSV and a range to TSV"
-import {
-  downloadBytes, initSheetwrite, SheetwriteStore, toCsv, toTsv,
-  type Workbook,
-} from "@sheetwrite/core";
+`previewCsv` reads only the start of a file and imports nothing. It returns the delimiter, the encoding, the type of each column, the first rows as written, and the problems found so far:
+
+```ts compile title="Preview a file"
+import { initSheetwrite, previewCsv } from "@sheetwrite/core";
 
 await initSheetwrite();
-const workbook: Workbook = {
-  activeSheet: "s",
-  sheets: [{ id: "s", name: "Sales", rowCount: 2, columns: [
-    { key: "customer", header: "Customer", width: 140, type: "text" },
-    { key: "total", header: "Total", width: 100, type: "number" },
-  ] }],
-};
-// `using` frees the store's WASM memory at the end of the scope, also when a line throws.
-using store = new SheetwriteStore(workbook, {
-  rowCount: 2, columns: { customer: ["Ada", "Lin"], total: new Float64Array([120, 75]) },
-});
-const sheet = workbook.sheets[0];
-if (!sheet) throw new Error("Missing Sales sheet");
-const csv = toCsv(sheet, store);
-const tsv = toTsv({ sheet: "s", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } }, store);
-downloadBytes(csv, "sales.csv", "text/csv");
-console.log(JSON.stringify(tsv)); // "Ada\t120\r\nLin\t75"
+const preview = await previewCsv("id;price\n00123;1,5\n", { locale: "de-DE" });
+console.log(preview.delimiter); // ";"
+console.log(preview.columns.map((column) => column.typeBelowFirstRow)); // ["text", "number"]
 ```
 
-</details>
+A preview cancels the stream it reads. Open a new one for the import.
 
-## Functions
+## What is read
 
-| Function | Result |
+| Part | What `openCsv` does |
 | --- | --- |
-| `fromCsv(text, columns, options?)` | `ColumnarData` with every row in memory. The first line is the header row; its fields map to your columns by position. |
-| `toCsv(sheet, store, options?)` | A CSV string of the visible columns, with a UTF-8 BOM and CRLF line endings. |
-| `toTsv(range, store, options?)` | A TSV string of a range, in the form Excel and Google Sheets paste. |
-| `grid.exportCsv(filename)` | Downloads the active sheet at once. |
-| `downloadBytes(bytes, filename, mime)` | Downloads a `Uint8Array` or string. |
-| `toCsvStream` / `toTsvStream` | [Streams the file](/docs/import-export/large-files-and-streaming/) in chunks, with size limits, and stops when you cancel. |
+| Source | A `File`, `Blob`, bytes, a stream of bytes, or a string. |
+| Delimiter | Finds comma, semicolon, tab or pipe, or takes the one a `sep=;` line names. `delimiter` sets any ASCII character. `delimiterFrom` in the result says how it was found. |
+| Encoding | Follows a byte order mark. Without one, it recognizes UTF-8 and UTF-16, and reads other bytes as Windows-1252 and reports that. `encoding` sets it. |
+| Lines | End at CRLF, LF or CR, also mixed. An empty line is an empty row. |
+| Quotes | A quoted field can hold delimiters, line breaks and doubled quotes. Quotes that a value doesn't need mark it as text: `"00123"` stays text and `""` is an empty text, while nothing between two delimiters is a blank cell. In a file that quotes every value, as some databases write it, quotes have no meaning. |
+| First row | Goes into cells like every other row. |
 
-`fromCsv` fills your visible columns from the CSV fields in order. Hidden columns start as `null`. Extra fields are ignored, and missing fields become `null`. The whole table is read into memory.
+## What fields become
 
-## Output and injection safety
+By default, numbers, dates with a year, times, percentages, amounts, `TRUE` and `FALSE` are converted. Text that may be an identifier stays exact: `00123`, 16 digits or more, `2E3`, `MARCH1`. When a column starts with identifiers, all of it stays text. A number whose separators don't fit the `locale` stays text too: `3,14159` in `en-US` is not 314159.
 
-`toCsv` writes the rows the user sees, in the order they see them: after sorting the view, filters, hidden rows and collapsed groups. `toTsv` writes the rows as stored instead, so a sorted or filtered view does not change which cells the range covers, and a range given corner to corner in either direction works. TSV uses CRLF with no BOM, and is protected against injection the same way as CSV. Both read the store at most `maxWriterWindowRows` rows at a time, but still return one string in memory.
+| Option | Effect |
+| --- | --- |
+| `fieldConversion: "likeExcel"` | Reads every field as Excel does when it opens the file: `00123` becomes 123, and text that starts with `=` becomes a formula. |
+| `fieldConversion: "textOnly"` | Keeps every field as text. |
+| `columnRules: ["text", "number", "date", "boolean", "auto", "skip"]` | Gives each column, by position, a type, leaves it to `fieldConversion` (`"auto"`) or leaves it out (`"skip"`). A field that doesn't fit stays text and is reported. |
+| `locale: "de-DE"` | Reads `1.234,5` and `31.12.2024` as that locale writes them. The default is `en-US`. Month names are read in English, and formulas as `=SUM(1.5,2)`, in every locale. |
+| `quotedFieldConversion: "keepText"` | Keeps every quoted field as text, also `"1,234.50"`, whose comma needs the quotes. |
+| `quotedFieldConversion: "infer"` | Ignores quotes, as Excel does. `fieldConversion: "likeExcel"` implies it. |
 
-CSV output is UTF-8 with a BOM and CRLF endings. A text value that starts with `=`, `+`, `-`, `@`, a tab or a CR gets a single quote in front, so a spreadsheet app cannot run it as a formula when the file is opened (CSV injection). For example, the text `=1+1` exports as `'=1+1`, while a cell with a real formula exports the formula's value.
+## Problems
 
-For the full setup, the CSV string is `\uFEFFCustomer,Total\r\nAda,120\r\nLin,75` (BOM and line endings shown as escapes).
+Nothing is dropped or guessed without a word. Each entry of `problems` has a stable `code`, the first cell it concerns in `at`, and a `hint`. When there are more cells, `count` says how many and `places` names the first ten:
 
-Copied formulas and references paste as formulas only within the same Sheetwrite grid. A paste from another grid or app, including spreadsheet HTML, brings no formulas: text that looks like a formula stays text, and everything else is read as if typed. Cells in Excel's Text format stay text, as in Excel. `pasteValues` pastes the values only.
+| Code | Meaning |
+| --- | --- |
+| `guessed-delimiter`, `guessed-encoding` | The file didn't settle it. Set the option if the result looks wrong. |
+| `not-converted` | Cells of a column that don't have its type. |
+| `invalid-character` | Bytes that are no character in the encoding; the cell has `�` there. |
+| `text-after-quote` | Text after a closing quote, such as `"b"c`. The cell holds `bc`. |
+| `unclosed-quote` | A quote that never closes, so its field holds the rest of the file. |
+| `uneven-row` | Rows with more or fewer fields than the first one. |
+| `long-text` | Texts longer than the 32,767 characters a cell in Excel holds. The cell keeps them whole. |
+| `formula-like-text` | Export: text that starts with `=`, `+`, `-` or `@`. With `prefixFormulaLikeText`, every text that got a `'`. |
+| `missing-character` | Export: characters the encoding lacks, written as `?`. |
 
-## Options and edge cases
+## Write a file
 
-The CSV and TSV functions take `DelimitedTextOptions` for size limits and cancelling. See the [`DelimitedTextOptions` reference](/docs/api/core/delimited-text-options/) and the [hostile-input lab](/showcases/interoperability/#security). These plain-text formats keep no styles, formulas, names or extra sheets.
+`exportCsv` writes the file while you read it, once: as a `stream` or, with `readAllText()`, as a string. `reportAfterRead` settles when the file is read to its end:
 
-`signal` is checked before reading starts, then every 1,024 records and every batch of rows read from the store, never for each field. Once it fires, reading and the non-streaming export throw `signal.reason`, and streams fail with it, so a cancel is never a `SheetwriteError`. See [Abort](/docs/import-export/large-files-and-streaming/#abort).
+```ts compile title="Write TSV and check the result"
+import { exportCsv, type Store } from "@sheetwrite/core";
 
-When a download from the toolbar or the cell menu fails, a message shows over the grid for 6 seconds (an element with `role="alert"`, not a browser `alert()` dialog), and `export-error` fires with `{ format: "csv", error }`. See [export error handling](/docs/import-export/xlsx-export/#errors-and-built-in-actions).
+async function tsvOf(workbook: Store): Promise<string> {
+  const file = exportCsv(workbook, { delimiter: "\t", byteOrderMark: false });
+  const text = await file.readAllText();
+  const { dataRowCount, omittedByView } = await file.reportAfterRead;
+  console.log(`${dataRowCount} rows, ${omittedByView.rowCount} hidden ones left out`);
+  return text;
+}
+```
+
+| Option | Default |
+| --- | --- |
+| `sheet` | The active sheet. |
+| `scope` | `"displayedCells"`: the cells in use without hidden and filtered rows and columns, in the order of the view's sort. `"allUsedCells"` writes all of them in the sheet's own order. `{ range }` writes a range whole, hidden cells too. |
+| `content` | `"values"`: every digit, and dates as `2024-01-02`. `"displayText"` writes the text the cells show, as Excel does. `"formulaText"` writes formulas where cells have them. |
+| `delimiter`, `lineEnd` | `","` and `"crlf"`. |
+| `encoding`, `byteOrderMark` | `"utf-8"` with a byte order mark, which Excel needs to recognize UTF-8. |
+| `headerRow` | None. A list of texts is written as the first row. A data grid's own export writes the column names it shows. |
+| `prefixFormulaLikeText` | `false`: text is written exactly as it is. See [Text that looks like a formula](#text-that-looks-like-a-formula). |
+
+If the workbook changes while the file is written, the export fails with the code `export-failed` instead of mixing old and new cells. It is safe to try again.
+
+## Text that looks like a formula
+
+A spreadsheet app may run text such as `=1+1` as a formula when it opens the file. Set `prefixFormulaLikeText: true` when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. It puts `'` before text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so the file no longer holds the exact text. Numbers stay as they are, negative ones too.
+
+With or without the option, `problems` in the report has a `formula-like-text` entry with the number of these cells and the first ten of them. Copying cells writes text exactly as it is too; to get the `'`, export the range with `delimiter: "\t"` and `prefixFormulaLikeText: true`.
+
+## Export, then import
+
+Read an exported file with `quotedFieldConversion: "keepText"`, and it comes back as the same values and types, with these exceptions:
+
+- Formulas come back as their values, unless you write with `content: "formulaText"` and read with `fieldConversion: "likeExcel"`.
+- Blank rows and columns after the last used cell are not in the file.
+- Number formats, styles, names and other sheets are not part of CSV. Dates come back in the locale's short format.
+
+## Limits and cancelling
+
+`openCsv` accepts up to 1,048,576 rows, 16,384 columns, 20,000,000 cells and 1 MiB per field. Past a limit it fails with the code `resource-limit` and names the cell. `limits` changes them.
+
+Reading and writing work in short turns, so the page stays usable. `onProgress` reports rows and bytes. `signal` stops the work: the promise or the stream then fails with the signal's reason, and an import leaves nothing behind.
 
 ## See also
 
-- [XLSX export](/docs/import-export/xlsx-export/)
+- [Large files and streaming](/docs/import-export/large-files-and-streaming/)
 - [Editing and clipboard](/docs/features/grid/editing-and-clipboard/)
-- [`fromCsv`](/docs/api/core/from-csv/)
-- [`toCsv`](/docs/api/core/to-csv/)
-- [`toTsv`](/docs/api/core/to-tsv/)
+- [`openCsv`](/docs/api/core/open-csv/)
+- [`previewCsv`](/docs/api/core/preview-csv/)
+- [`exportCsv`](/docs/api/core/export-csv/)

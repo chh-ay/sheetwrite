@@ -1,0 +1,442 @@
+//! Runs the built program on small workbooks and checks its output and exit code.
+
+// Clippy lets only test code unwrap, and it knows that code by this attribute.
+#[cfg(test)]
+#[path = "commands/support.rs"]
+mod support;
+
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use crate::support::{one_sheet, run, run_for_json, write_workbook, Written};
+
+#[test]
+fn inspect_describes_the_sheets_and_what_it_did_not_read() {
+    let path = write_workbook(&Written {
+        file_name: "sheets.xlsx",
+        after_sheets:
+            "<definedNames><definedName name=\"Rate\">Data!$A$1</definedName></definedNames>",
+        sheets: &[
+            (
+                "Data",
+                "<sheetData><row r=\"2\"><c r=\"B2\"><v>1</v></c>\
+                 <c r=\"D2\" t=\"e\"><f>1/0</f><v>#DIV/0!</v></c></row></sheetData>\
+                 <mergeCells><mergeCell ref=\"A5:B5\"/></mergeCells>",
+            ),
+            ("Empty", "<sheetData/>"),
+        ],
+        table: None,
+    });
+
+    let (exit_code, report) = run_for_json(&["inspect", path.to_str().unwrap()]);
+
+    assert_eq!(exit_code, 0);
+    assert_eq!(
+        report,
+        json!({
+            "sheets": [
+                {
+                    "name": "Data", "visibility": "visible", "usedRange": "B2:D2",
+                    "cellCount": 2, "formulaCount": 1, "errorCount": 1,
+                    "notRead": [
+                        {"name": "merged cells", "count": 1, "canChangeResults": false}
+                    ],
+                },
+                {
+                    "name": "Empty", "visibility": "visible", "usedRange": null,
+                    "cellCount": 0, "formulaCount": 0, "errorCount": 0, "notRead": [],
+                },
+            ],
+            "notRead": [{"name": "defined names", "count": 1, "canChangeResults": true}],
+        })
+    );
+}
+
+#[test]
+fn inspect_shows_the_cells_of_a_range() {
+    let path = one_sheet(
+        "cells.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><v>1.5</v></c><c r=\"B1\"><v>2</v></c>\
+         <c r=\"C1\" t=\"b\"><v>1</v></c></row>\
+         <row r=\"2\"><c r=\"A2\" t=\"str\"><v>=x</v></c><c r=\"B2\"><f>B1*2</f><v>4</v></c>\
+         <c r=\"C2\" t=\"e\"><v>#N/A</v></c></row>",
+    );
+
+    let (exit_code, values) = run_for_json(&["inspect", &path, "data!A:B", "Data!C1:D2", "F9"]);
+    assert_eq!(exit_code, 0);
+    assert_eq!(
+        values,
+        json!({"ranges": [
+            {"range": "Data!A1:B2", "rows": [[1.5, 2], [{"text": "=x"}, 4]]},
+            {"range": "Data!C1:C2", "rows": [[true], [{"error": "#N/A"}]]},
+            {"range": "Data!F9", "rows": []},
+        ]})
+    );
+
+    let formulas = run(&["inspect", &path, "A2:B2", "--formulas"]);
+    assert_eq!(formulas.output, "Data!A2:B2\n=x\t=B1*2\n");
+}
+
+#[test]
+fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
+    let path = one_sheet(
+        "problems.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><v>2</v></c><c r=\"B1\" t=\"e\"><f>A1/0</f><v>#DIV/0!</v></c>\
+         <c r=\"C1\"><f>D1</f><v>0</v></c><c r=\"D1\"><f>C1</f><v>0</v></c></row>\
+         <row r=\"2\"><c r=\"A2\"><f>A1*2</f><v>5</v></c>\
+         <c r=\"B2\" t=\"e\"><f>A2/0</f><v>#DIV/0!</v></c><c r=\"C2\"><f>A1+1</f></c></row>",
+    );
+
+    let (exit_code, report) = run_for_json(&["validate", &path]);
+
+    assert_eq!(exit_code, 1);
+    assert_eq!(report["isCalculated"], true);
+    let found: Vec<_> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| {
+            json!([
+                problem["code"],
+                problem["location"],
+                problem["count"],
+                problem["message"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            json!([
+                "circular-reference",
+                "Data!C1",
+                2,
+                "A formula reads its own result, through Data!C1, Data!D1."
+            ]),
+            json!([
+                "no-saved-result",
+                "Data!C2",
+                null,
+                "The program that wrote the file saved no results for its formulas."
+            ]),
+            json!([
+                "saved-result-differs",
+                "Data!A2",
+                null,
+                "=A1*2 gives 4, but the file has 5."
+            ]),
+            json!(["cell-error", "Data!B1:B2", 2, "=A1/0 shows #DIV/0!."]),
+        ]
+    );
+
+    let fine = one_sheet(
+        "fine.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>1+1</f><v>2</v></c></row>",
+    );
+    let ran = run(&["validate", &fine]);
+    assert_eq!(
+        (ran.exit_code, ran.output.as_str()),
+        (0, "No problems in 1 formula.\n")
+    );
+}
+
+#[test]
+fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
+    let path = one_sheet(
+        "changes.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><v>2</v></c><c r=\"B1\"><f>A1*2</f><v>5</v></c>\
+         <c r=\"C1\"><f>TODAY()+A1</f><v>40000</v></c><c r=\"D1\"><f>RAND()</f><v>0.5</v></c>\
+         <c r=\"E1\"><f>A1+0.1</f><v>2.1000000000000001</v></c><c r=\"F1\"><f>TODAY()</f></c></row>",
+    );
+    let arguments = [
+        "recalc",
+        path.as_str(),
+        "--now",
+        "2026-12-31T23:30",
+        "--seed",
+        "7",
+    ];
+
+    let (exit_code, report) = run_for_json(&arguments);
+
+    assert_eq!(exit_code, 0);
+    assert_eq!(
+        report,
+        json!({
+            "now": "2026-12-31T23:30:00", "seed": 7, "formulaCount": 5,
+            "changedCount": 2, "changesByItselfCount": 2, "circularCount": 0,
+            "changes": [
+                {"cell": "Data!B1", "formula": "=A1*2", "saved": 5, "calculated": 4},
+                {"cell": "Data!F1", "formula": "=TODAY()", "saved": null, "calculated": 46387},
+            ],
+            "omittedCount": 0,
+        })
+    );
+}
+
+#[test]
+fn the_seed_decides_the_random_numbers() {
+    let path = one_sheet(
+        "random.xlsx",
+        "<row r=\"1\"><c r=\"A1\"><f>RAND()</f></c></row>",
+    );
+    let number = |seed| run_for_json(&["recalc", &path, "--seed", seed]).1["changes"].clone();
+
+    assert_eq!(number("7"), number("7"));
+    assert_ne!(number("7"), number("8"));
+}
+
+#[test]
+fn a_cell_past_the_used_part_of_a_sheet_reads_blank() {
+    let path = write_workbook(&Written {
+        file_name: "past-the-end.xlsx",
+        after_sheets: "",
+        sheets: &[
+            (
+                "Report",
+                "<sheetData><row r=\"1\"><c r=\"A1\" t=\"b\"><f>ISBLANK('It''s'!F80)</f><v>1</v></c>\
+                 <c r=\"B1\"><f>COUNTA(Größe!A1:C70)</f><v>1</v></c>\
+                 <c r=\"C1\" t=\"str\"><f>\"ü\"&amp;Z50</f><v>ü</v></c></row></sheetData>",
+            ),
+            ("It's", "<sheetData/>"),
+            (
+                "Größe",
+                "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>",
+            ),
+        ],
+        table: None,
+    });
+
+    let ran = run(&["recalc", path.to_str().unwrap()]);
+
+    assert_eq!(ran.output, "0 of 3 results would change.\n");
+}
+
+#[test]
+fn recalc_refuses_a_workbook_whose_results_could_be_wrong() {
+    let names = "<definedNames><definedName name=\"Rate\">Data!$A$1</definedName></definedNames>";
+    let formula = "<sheetData><row r=\"1\"><c r=\"A1\"><f>1+1</f><v>2</v></c></row></sheetData>";
+    let hidden = "<sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\"><v>1</v></c>\
+                  <c r=\"B1\"><f>SUBTOTAL(109,A1)</f><v>0</v></c></row></sheetData>";
+    let unknown = "<sheetData><row r=\"1\"><c r=\"A1\"><f>IFERROR(MYMACRO(1),0)</f><v>2</v></c>\
+                   </row></sheetData>";
+
+    for (file_name, after_sheets, content, table, code, message) in [
+        (
+            "names.xlsx",
+            names,
+            formula,
+            None,
+            "not-calculated",
+            "The results may depend on defined names, which this program can't read yet.",
+        ),
+        (
+            "table.xlsx",
+            "",
+            formula,
+            Some(
+                "ref=\"B1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/>\
+                 </tableColumns>",
+            ),
+            "not-calculated",
+            "The results may depend on tables (on Data), which this program can't read yet.",
+        ),
+        (
+            "hidden.xlsx",
+            "",
+            hidden,
+            None,
+            "not-calculated",
+            "The results may depend on hidden rows (on Data), which this program can't read yet.",
+        ),
+        (
+            "macro.xlsx",
+            "",
+            unknown,
+            None,
+            "unknown-name",
+            "This program doesn't know MYMACRO, which a formula uses.",
+        ),
+    ] {
+        let path = write_workbook(&Written {
+            file_name,
+            after_sheets,
+            sheets: &[("Data", content)],
+            table,
+        });
+
+        let (exit_code, report) = run_for_json(&["recalc", path.to_str().unwrap()]);
+
+        assert_eq!(exit_code, 4, "{file_name}");
+        assert_eq!(report["problems"][0]["code"], code, "{file_name}");
+        assert_eq!(report["problems"][0]["message"], message, "{file_name}");
+    }
+}
+
+#[test]
+fn recalc_calculates_beside_hidden_rows_that_no_formula_asks_about() {
+    let path = one_sheet(
+        "hidden-unasked.xlsx",
+        "<row r=\"1\" hidden=\"1\"><c r=\"A1\"><f>1+1</f><v>2</v></c></row>",
+    );
+
+    let ran = run(&["recalc", &path]);
+
+    assert_eq!(
+        (ran.exit_code, ran.output.as_str()),
+        (0, "0 of 1 results would change.\n")
+    );
+}
+
+#[test]
+fn recalc_takes_a_function_by_its_name_only_where_the_engine_does() {
+    for (formula, exit_code) in [
+        ("_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM,0,0)", 0),
+        ("_xlfn.BYROW(A1:B2,_xleta.SUM)", 4),
+    ] {
+        let path = one_sheet(
+            &format!("function-by-name-{exit_code}.xlsx"),
+            &format!(
+                "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>2</v></c>\
+                 <c r=\"D1\"><f t=\"array\" ref=\"D1:E2\">{formula}</f><v>1</v></c></row>\
+                 <row r=\"2\"><c r=\"A2\"><v>3</v></c><c r=\"B2\"><v>4</v></c></row>"
+            ),
+        );
+
+        assert_eq!(run(&["recalc", &path]).exit_code, exit_code, "{formula}");
+    }
+}
+
+#[test]
+fn a_name_of_the_workbook_is_not_called_unknown() {
+    let path = write_workbook(&Written {
+        file_name: "own-name.xlsx",
+        after_sheets:
+            "<definedNames><definedName name=\"Rate\">Data!$A$1</definedName></definedNames>",
+        sheets: &[(
+            "Data",
+            "<sheetData><row r=\"1\"><c r=\"B1\"><f>RATE*2+Tax</f><v>2</v></c></row></sheetData>",
+        )],
+        table: None,
+    });
+
+    let (_, report) = run_for_json(&["recalc", path.to_str().unwrap()]);
+
+    let messages: Vec<&str> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| problem["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "The results may depend on defined names, which this program can't read yet.",
+            "This program doesn't know Tax, which a formula uses.",
+        ]
+    );
+}
+
+#[test]
+fn recalc_refuses_a_formula_with_a_name_of_excels_own() {
+    let names = "<definedNames>\
+                 <definedName name=\"_xlnm.Print_Area\" localSheetId=\"0\">Data!$A$1</definedName>\
+                 </definedNames>";
+    for (formula, exit_code) in [
+        ("SUM(Data!_xlnm.Print_Area)", 4),
+        ("IFERROR(SUM(_xlnm.Print_Area),0)", 4),
+        ("SUM(INDIRECT(\"Print_Area\"))", 4),
+        ("SUM(A1)", 0),
+    ] {
+        let path = write_workbook(&Written {
+            file_name: "excels-own-name.xlsx",
+            after_sheets: names,
+            sheets: &[(
+                "Data",
+                &format!(
+                    "<sheetData><row r=\"1\"><c r=\"A1\"><v>5</v></c>\
+                     <c r=\"B1\"><f>{formula}</f><v>5</v></c></row></sheetData>"
+                ),
+            )],
+            table: None,
+        });
+
+        let ran = run(&["recalc", path.to_str().unwrap()]);
+
+        assert_eq!(ran.exit_code, exit_code, "{formula}: {}", ran.output);
+    }
+}
+
+#[test]
+fn recalc_refuses_a_chain_of_formulas_that_is_too_long_for_the_engine() {
+    // The first row reads the second and so on, so no formula finds its input finished. Each also
+    // reads a true #NUM!, which must not hide the wrong ones.
+    let rows: String = (1..300)
+        .map(|row| {
+            let (next, result) = (row + 1, 301 - row);
+            format!(
+                "<row r=\"{row}\"><c r=\"A{row}\"><f>A{next}+COUNT($C$300:$C$301)+1</f>\
+                 <v>{result}</v></c></row>"
+            )
+        })
+        .collect();
+    let path = one_sheet(
+        "chain.xlsx",
+        &format!(
+            "{rows}<row r=\"300\"><c r=\"A300\"><v>1</v></c>\
+             <c r=\"C300\" t=\"e\"><f>SQRT(-1)</f><v>#NUM!</v></c></row>"
+        ),
+    );
+
+    let (exit_code, report) = run_for_json(&["recalc", &path]);
+
+    assert_eq!(exit_code, 4);
+    assert_eq!(report["problems"][0]["code"], "not-calculated");
+}
+
+#[test]
+fn failures_have_their_own_exit_codes() {
+    let path = one_sheet("small.xlsx", "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>");
+    let no_workbook = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("text.xlsx");
+    std::fs::write(
+        &no_workbook,
+        "This is no workbook, only a text of some length.",
+    )
+    .unwrap();
+
+    for (arguments, exit_code, message) in [
+        (
+            vec!["inspect", "missing.xlsx"],
+            3,
+            "Check that the file exists",
+        ),
+        (
+            vec!["inspect", no_workbook.to_str().unwrap()],
+            3,
+            "Choose an .xlsx file.",
+        ),
+        (
+            vec!["inspect", &path, "Other!A1"],
+            2,
+            "No sheet is named Other. There are: Data.",
+        ),
+        (
+            vec!["inspect", &path, "A0"],
+            2,
+            "Write cells as in Data!B2:C5.",
+        ),
+        (vec!["recalc", &path, "--now", "yesterday"], 2, "--now"),
+        (vec!["sort", &path], 2, "sort"),
+    ] {
+        let ran = run(&arguments);
+
+        assert_eq!(ran.exit_code, exit_code, "{arguments:?}");
+        assert!(
+            ran.messages.contains(message),
+            "{arguments:?}: {}",
+            ran.messages
+        );
+        assert_eq!(ran.output, "", "{arguments:?}");
+    }
+}

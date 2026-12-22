@@ -12,6 +12,65 @@ import type { DocumentOp, PivotDefinition } from "../src/index.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { installCoreStyles } from "./fixtures.js";
 
+it("keeps a pivot that loses the source column of its only row field, as Excel does", async () => {
+  await initSheetwrite();
+  const columns = Array.from({ length: 10 }, (_, index) => ({
+    key: `c${index}`,
+    header: `C${index}`,
+    width: 80,
+    type: "text" as const,
+  }));
+  const data = [
+    ["Region", "Quarter", "Month", "Sales"],
+    ["East", 1, 1, 10],
+    ["West", 1, 2, 20],
+    ["East", 2, 1, 30],
+    ["West", 2, 2, 40],
+  ];
+  const patches = data.flatMap((row, r) =>
+    row.map((value, col) => ({
+      op: "set" as const,
+      addr: { sheet: "s", row: r, col },
+      value: { kind: "literal" as const, value },
+    })),
+  );
+
+  for (const [filters, cells] of [
+    [undefined, ["Sum of Sales", 100]],
+    [
+      [{ field: 1, values: [1] }],
+      [...["Quarter", 1], ...[null, null], ...["Sum of Sales", null], ...[30, null]],
+    ],
+  ] as const) {
+    const store = new SheetwriteStore({
+      activeSheet: "s",
+      sheets: [{ id: "s", name: "S", rowCount: 30, columns }],
+    });
+    store.applyTransaction({ patches });
+    const pivot: PivotDefinition = {
+      id: "p",
+      name: "P",
+      source: { range: { sheet: "s", start: { row: 0, col: 0 }, end: { row: 4, col: 3 } } },
+      anchor: { row: 2, col: 5 },
+      rows: [0],
+      columns: [],
+      values: [{ field: 3, aggregation: "SUM" }],
+      ...(filters && {
+        filters: filters.map(({ field, values }) => ({ field, values: [...values] })),
+      }),
+    };
+    assert.equal(store.setPivot(pivot, "s").status, "applied");
+
+    const removal: DocumentOp = { op: "removeColumns", sheet: "s", at: 0, count: 1 };
+    assert.equal(store.applyTransaction({ patches: [removal] }).status, "applied");
+
+    const shown = store.getPivotResult("s", "p");
+    assert.deepEqual(shown?.cells, [...cells]);
+    assert.deepEqual([shown?.anchor.row, shown?.anchor.col], [2, 4]);
+    store.dispose();
+  }
+});
+
 it("computes pivot output through structural undo, transfer and write refusal", async () => {
   await initSheetwrite();
   const restore = installCanvasTestStubs();

@@ -1,8 +1,9 @@
 use super::condition::QueryCondition;
 use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
+use crate::chosen::Chosen;
 use crate::column_id::{ColumnId, ColumnName};
 use crate::ids::ObjectId;
-use crate::record::{checked_list, choice, one_of, record, Input, Record};
+use crate::record::{checked_list, choice, one_of, record};
 
 const STEP_COUNT_MAX: usize = 256;
 
@@ -66,21 +67,6 @@ record! {
         query_id: ObjectId = "queryId",
         kind: QueryJoinKind = "kind",
         keys: QueryJoinKeys = "keys",
-    }
-}
-
-/// Written as `true`, for a choice that needs no more.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Chosen;
-
-impl Record for Chosen {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let is_chosen = bool::read(input);
-        input.checked(is_chosen.then_some(Self), || Self)
-    }
-
-    fn write(&self, out: &mut String) {
-        out.push_str("true");
     }
 }
 

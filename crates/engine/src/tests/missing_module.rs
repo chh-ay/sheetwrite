@@ -108,6 +108,64 @@ fn a_formula_that_needs_no_missing_module_does_not_wait() {
     }
 }
 
+/// A file can hold `#GETTING_DATA` as a value. Excel 16.0.20625 treats it as
+/// any other error, also when another formula passes it on.
+#[test]
+fn a_getting_data_value_from_a_file_makes_no_formula_wait() {
+    const CASES: &[(&str, &str)] = &[
+        ("=IFERROR(A1,\"x\")", "x"),
+        ("=IFERROR(B1,\"x\")", "x"),
+        ("=IFERROR(C1,\"x\")", "x"),
+        ("=COUNTIF(B1,1)", "0"),
+        ("=ISERROR(B1)", "TRUE"),
+        ("=ERROR.TYPE(B1)", "8"),
+        ("=ISNA(B1)", "FALSE"),
+        ("=IFNA(B1,\"x\")", "#GETTING_DATA"),
+        ("=SUM(A1:B1)", "#GETTING_DATA"),
+        ("=AGGREGATE(9,6,A1:B1)", "0"),
+        ("=B1&\"\"", "#GETTING_DATA"),
+        ("=TYPE(B1)", "16"),
+    ];
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, CASES.len());
+    let slot = u32::try_from(FormulaError::GettingData.slot()).expect("a small number");
+
+    assert!(store.set_error(sheet, 0, 0, slot, 0));
+    store.set_formula(sheet, 0, 1, "=A1", 0);
+    store.set_formula(sheet, 0, 2, "=B1+1", 0);
+    assert_formulas(&mut store, sheet, 3, CASES);
+
+    // It paints as text: a loading bar would never end.
+    let window = decode_window(store.get_window(sheet, 0, 1, &[0, 1, 2]));
+    assert_eq!(window.kinds, [KIND_ERROR; 3]);
+}
+
+/// The first page is loaded, A5001 is on another one.
+#[test]
+fn a_formula_waits_for_a_cell_that_is_not_loaded_whatever_it_returns_without_it() {
+    const CASES: &[(&str, &str)] = &[
+        ("=IFERROR(A5001,0)", "41"),
+        ("=IFERROR(SUM(A5001:A5002),0)", "83"),
+        ("=IFERROR(SUMSQ(A5001:A5002),0)", "3445"),
+        ("=COUNT(A5001:A5002)", "2"),
+        ("=AGGREGATE(9,6,A5001:A5002)", "83"),
+        ("=IF(ISERROR(A5001),\"none\",\"value\")", "value"),
+        ("=IFERROR(SUM(+A5001:A5002),0)", "83"),
+    ];
+    for &(formula, expected) in CASES {
+        let mut store = CellStore::new();
+        let sheet = store.add_paged_sheet(2, 6000, 4096, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+        store.set_formula(sheet, 0, 1, formula, 0);
+        store.recompute(sheet);
+        assert_eq!(shown(&store, sheet, 0, 1), WAITING, "{formula}");
+
+        store.begin_page_load();
+        write_number_column(&mut store, sheet, 0, 5000, &[41.0, 42.0]);
+        store.commit_sources();
+        assert_eq!(shown(&store, sheet, 0, 1), expected, "{formula}");
+    }
+}
+
 #[test]
 fn a_waiting_formula_does_not_hold_up_one_it_reads() {
     let (mut store, sheet) = store_with_numbers();

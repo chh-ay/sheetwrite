@@ -5,7 +5,13 @@
 
 import { colToA1 } from "../a1.js";
 import { h } from "../dom.js";
-import { analyzeFormula, argumentOf, type FormulaAnalysis } from "../formula-analysis.js";
+import {
+  analyzeFormula,
+  argumentOf,
+  callArguments,
+  callParts,
+  type FormulaAnalysis,
+} from "../formula-analysis.js";
 import { referenceColor } from "../formula-colors.js";
 import type { FormulaReference } from "../formula-references.js";
 import { storeFunctions } from "../functions/function-list.js";
@@ -44,29 +50,11 @@ function formula_line(text: string, references: readonly FormulaReference[]): HT
 
 /** The text of each argument of the call whose name token is `name_index`. */
 function call_arguments(text: string, analysis: FormulaAnalysis, name_index: number): string[] {
-  const args: string[] = [];
-  let depth = 0;
-  let start = -1;
-  for (const token of analysis.tokens.slice(name_index + 1)) {
-    const char = text.charAt(token.from);
-    if (token.kind === "paren" && (char === "(" || char === "{")) {
-      depth += 1;
-      if (depth === 1) start = token.to;
-    } else if (token.kind === "paren") {
-      depth -= 1;
-      if (depth === 0) {
-        args.push(text.slice(start, token.from).trim());
-        return args.length === 1 && args[0] === "" ? [] : args;
-      }
-    } else if (depth === 1 && char === ",") {
-      args.push(text.slice(start, token.from).trim());
-      start = token.to;
-    }
-  }
+  const parts = callParts(text, analysis.tokens, name_index);
+  if (parts === null) return [];
 
-  // A call without its `)` takes the rest of the text.
-  if (start >= 0) args.push(text.slice(start).trim());
-  return args;
+  const args = callArguments(text, parts).map((argument) => argument.trim());
+  return args.length === 1 && args[0] === "" ? [] : args;
 }
 
 /**

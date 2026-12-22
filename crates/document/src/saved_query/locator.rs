@@ -20,31 +20,26 @@ fn names_a_user(locator: &str) -> bool {
         .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
         .collect();
 
-    let Some((scheme, rest)) = address.split_once(':') else {
-        return false;
-    };
+    let web_schemes = ["http", "https", "ws", "wss", "ftp"];
+    let after_web_scheme = address.split_once(':').and_then(|(scheme, rest)| {
+        let is_web = |web: &&str| scheme.eq_ignore_ascii_case(web);
+        web_schemes.iter().any(is_web).then_some(rest)
+    });
 
-    let is_scheme = scheme.starts_with(|first: char| first.is_ascii_alphabetic())
-        && scheme
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte));
-    if !is_scheme {
-        return false;
+    if let Some(rest) = after_web_scheme {
+        let host = rest.trim_start_matches(['/', '\\']);
+        return has_at_sign_before(host, &['/', '\\', '?', '#']);
     }
 
-    let is_web = ["http", "https", "ws", "wss", "ftp"]
-        .iter()
-        .any(|web| scheme.eq_ignore_ascii_case(web));
-    let ends_host = |character| matches!(character, '/' | '?' | '#') || is_web && character == '\\';
+    // `//host`, `sftp://host` or `jdbc:postgresql://host`
+    address.split_once("//").is_some_and(|(schemes, host)| {
+        let starts_an_address = schemes.is_empty()
+            || schemes.ends_with(':') && !schemes.contains(['/', '\\', '?', '#']);
 
-    let host = if is_web {
-        rest.trim_start_matches(['/', '\\'])
-    } else {
-        rest.strip_prefix("//").unwrap_or_default()
-    };
+        starts_an_address && has_at_sign_before(host, &['/', '?', '#'])
+    })
+}
 
-    host.split(ends_host)
-        .next()
-        .unwrap_or_default()
-        .contains('@')
+fn has_at_sign_before(host: &str, ends: &[char]) -> bool {
+    host.split(ends).next().unwrap_or_default().contains('@')
 }
