@@ -108,7 +108,7 @@ export async function storeOfSnapshot(snapshot: WorkbookSnapshot): Promise<Sheet
   // What the workbook keeps of the file it came from isn't about its cells.
   const { xlsxSource: _source, ...workbook } = snapshot.workbook;
   const store = buildOnLentEngine(availableEngine(), () =>
-    SheetwriteStore.fromSnapshot({ ...snapshot, workbook }, { storage: "paged" }),
+    SheetwriteStore.fromSnapshot({ ...snapshot, workbook }),
   );
   await requestedFamiliesLoaded();
   return store;

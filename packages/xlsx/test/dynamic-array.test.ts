@@ -68,8 +68,10 @@ describe("dynamic arrays in XLSX", () => {
     const bytes = await sheetwriteWorkbookBackend.toXlsxWorkbook(spill_book());
     const xml = partText(bytes, "xl/worksheets/sheet1.xml");
 
-    expect(xml).toContain('<c r="A1" cm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(3)</f></c>');
-    expect(xml).toContain('<c r="B1"><f>SUM(1,2)</f></c>');
+    expect(xml).toContain(
+      '<c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c>',
+    );
+    expect(xml).toContain('<c r="B1"><f>SUM(1,2)</f><v>3</v></c>');
     expect(partText(bytes, "xl/metadata.xml")).toBe(EXCEL_METADATA);
     expect(partText(bytes, "[Content_Types].xml")).toContain(
       '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>',
@@ -169,49 +171,49 @@ describe("dynamic arrays in XLSX", () => {
       "a volatile dynamic array",
       "=SEQUENCE(RANDBETWEEN(1,1))",
       null,
-      '<c r="A1" cm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.SEQUENCE(RANDBETWEEN(1,1))</f><v>1</v></c>',
+      '<c r="A1" cm="1"><f t="array" aca="1" ca="1" ref="A1">_xlfn.SEQUENCE(RANDBETWEEN(1,1))</f><v>1</v></c>',
       undefined,
     ],
     [
       "a blocked spill's error, with the size it would cover",
       "=SEQUENCE(2)",
       9,
-      '<c r="A1" t="e" cm="1" vm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.SEQUENCE(2)</f><v>#VALUE!</v></c>',
+      '<c r="A1" vm="1" cm="1" t="e"><f t="array" aca="1" ca="1" ref="A1">_xlfn.SEQUENCE(2)</f><v>#VALUE!</v></c>',
       "colOffset=0 errorType=8 rwOffset=1 subType=1",
     ],
     [
       "a spill past the sheet's edge, with no size",
       "=SEQUENCE(3)",
       null,
-      '<c r="A1" t="e" cm="1" vm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>',
+      '<c r="A1" vm="1" cm="1" t="e"><f t="array" aca="1" ca="1" ref="A1">_xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>',
       "colOffset=0 errorType=8 rwOffset=0 subType=3",
     ],
     [
       "a reader of a blocked spill",
       "=A2",
       formula("=SEQUENCE(3)"),
-      '<c r="A1" t="e" vm="1"><f ca="1">A2</f><v>#VALUE!</v></c>',
+      '<c r="A1" vm="1" t="e"><f ca="1">A2</f><v>#VALUE!</v></c>',
       "errorType=8 propagated=1",
     ],
     [
       "an empty array's #CALC!",
       "=FILTER({1;2},{1;2}>5)",
       null,
-      '<c r="A1" t="e" cm="1" vm="1"><f t="array" ref="A1">_xlfn._xlws.FILTER({1;2},{1;2}&gt;5)</f><v>#VALUE!</v></c>',
+      '<c r="A1" vm="1" cm="1" t="e"><f t="array" ref="A1">_xlfn._xlws.FILTER({1;2},{1;2}&gt;5)</f><v>#VALUE!</v></c>',
       "errorType=13 subType=3",
     ],
     [
       "an uncalled LAMBDA's #CALC!",
       "=LAMBDA(x,x)",
       null,
-      '<c r="A1" t="e" vm="1"><f>_xlfn.LAMBDA(_xlpm.x,_xlpm.x)</f><v>#VALUE!</v></c>',
+      '<c r="A1" vm="1" t="e"><f>_xlfn.LAMBDA(_xlpm.x,_xlpm.x)</f><v>#VALUE!</v></c>',
       "errorType=13 subType=24",
     ],
     [
       "a #CALC! passed on from another cell",
       "=A2",
       formula("=LAMBDA(x,x)"),
-      '<c r="A1" t="e" vm="1"><f>A2</f><v>#VALUE!</v></c>',
+      '<c r="A1" vm="1" t="e"><f>A2</f><v>#VALUE!</v></c>',
       "errorType=13 propagated=1",
     ],
   ])(
@@ -318,15 +320,7 @@ describe("dynamic arrays in XLSX", () => {
         columns: columns(width),
       }),
     ]);
-    const values = Array.from({ length: height }, (_, index) => index + 1);
-    const spills = new Map([
-      [
-        "s1",
-        Array.from({ length: width }, (_, col) => ({ row: 0, col, rows: height, cols: 1, values })),
-      ],
-    ]);
-
-    const bytes = await sheetwriteWorkbookBackend.toXlsxWorkbook(snapshot, undefined, { spills });
+    const bytes = await sheetwriteWorkbookBackend.toXlsxWorkbook(snapshot);
 
     const xml = partText(bytes, "xl/worksheets/sheet1.xml");
     const last = cellA1(height - 1, width - 1);

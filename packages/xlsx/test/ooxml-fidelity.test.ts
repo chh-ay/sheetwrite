@@ -840,7 +840,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     const richdata = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
     const relationships = "http://schemas.microsoft.com/office/2017/06/relationships";
     const excel = one_sheet(
-      '<sheetData><row r="1"><c r="A1" t="e" vm="1"><v>#VALUE!</v></c><c r="B1" t="e" vm="2"><v>#VALUE!</v></c></row></sheetData>',
+      '<sheetData><row r="1"><c r="A1" vm="1" t="e"><v>#VALUE!</v></c><c r="B1" vm="2" t="e"><v>#VALUE!</v></c></row></sheetData>',
       {
         workbookRelationships:
           `<Relationship Id="rId8" Type="${TRANSITIONAL_REL}/sheetMetadata" Target="metadata.xml"/>` +
@@ -876,7 +876,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     ]);
     const written = await backend.toXlsxWorkbook(typed);
     expect(partText(written, "xl/worksheets/sheet1.xml")).toContain(
-      '<c r="A1" t="e" vm="1"><v>#VALUE!</v></c><c r="B1" t="e" vm="2"><v>#VALUE!</v></c><c r="C1" t="e"><v>#N/A</v></c>',
+      '<c r="A1" vm="1" t="e"><v>#VALUE!</v></c><c r="B1" vm="2" t="e"><v>#VALUE!</v></c><c r="C1" t="e"><v>#N/A</v></c>',
     );
     expect(partText(written, "xl/richData/rdrichvalue.xml")).toContain(
       '<rv s="0"><v>8</v><v>0</v></rv><rv s="0"><v>13</v><v>0</v></rv>',

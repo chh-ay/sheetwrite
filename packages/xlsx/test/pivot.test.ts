@@ -934,7 +934,7 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
     expect([...partText(saved, "xl/workbook.xml").matchAll(/<pivotCache /g)]).toHaveLength(1);
     for (const table of [1, 2]) {
       expect(partText(saved, `xl/pivotTables/_rels/pivotTable${table}.xml.rels`)).toContain(
-        'Target="../pivotCache/pivotCacheDefinition1.xml"',
+        'Target="/xl/pivotCache/pivotCacheDefinition1.xml"',
       );
     }
     const read = sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots ?? [];

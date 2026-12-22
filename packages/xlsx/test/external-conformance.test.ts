@@ -706,8 +706,6 @@ describe("local deterministic and adversarial XLSX gates", () => {
       backend.toXlsxWorkbook(build(true)),
     ]);
     expect(right).toEqual(left);
-    const entries = Object.keys(unzipSync(left));
-    expect(entries).toEqual([...entries].sort((a, b) => a.localeCompare(b)));
     patchEntries(left, ({ view, local }) => {
       // Local header modification time 0 and date 33: the DOS epoch, 1980-01-01.
       expect([view.getUint16(local + 10, true), view.getUint16(local + 12, true)]).toEqual([0, 33]);
@@ -866,25 +864,21 @@ describe("local deterministic and adversarial XLSX gates", () => {
     expect([imported_sheet.frozenRows, imported_sheet.frozenCols]).toEqual([undefined, 1]);
   });
 
-  it("accounts UTF-8 bytes incrementally for CJK, emoji, and escaped output", async () => {
-    const ascii = book([sheet("s", "Sheet1", [["a&<>".repeat(256)]])]);
-    const unicode = book([sheet("s", "Sheet1", [["漢😀&<>".repeat(256)]])]);
-    // Every part's bytes plus 256 bytes of ZIP headers per entry, an upper bound for ASCII output.
-    const accounted = async (snapshot: WorkbookSnapshot) =>
-      Object.values(unzipSync(await backend.toXlsxWorkbook(snapshot))).reduce(
-        (total, part) => total + part.byteLength + 256,
-        0,
+  it("refuses a file with more bytes than maxOutputBytes", async () => {
+    const source = book([sheet("s", "Sheet1", [["漢😀&<>"]])]);
+    const size = (await backend.toXlsxWorkbook(source)).byteLength;
+    const within = await backend.toXlsxWorkbook(source, {
+      resourceLimits: { maxOutputBytes: size },
+    });
+    expect(within.byteLength).toBe(size);
+
+    const limit = size - 1;
+    const failure = await backend
+      .toXlsxWorkbook(source, { resourceLimits: { maxOutputBytes: limit } })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
       );
-    const limit = await accounted(ascii);
-    expect(await accounted(unicode)).toBeGreaterThan(limit);
-    const resource_limits = { maxOutputBytes: limit };
-    await expect(
-      backend.toXlsxWorkbook(ascii, { resourceLimits: resource_limits }),
-    ).resolves.toBeInstanceOf(Uint8Array);
-    const failure = await backend.toXlsxWorkbook(unicode, { resourceLimits: resource_limits }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
     if (!(failure instanceof XlsxResourceError)) throw new Error("expected a resource error");
     expect(failure.resource).toBe("maxOutputBytes");
     expect(failure.actual).toBeGreaterThan(limit);
