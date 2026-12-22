@@ -4,6 +4,7 @@
 mod checksum;
 mod inflater;
 pub(crate) mod reader;
+pub(crate) mod rewriter;
 pub(crate) mod writer;
 
 use std::io::{ErrorKind, Read};

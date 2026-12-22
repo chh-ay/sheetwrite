@@ -329,8 +329,8 @@ impl CellStore {
     }
 
     /// SHEETS([reference]): every sheet of the workbook, or the sheets a
-    /// reference covers. A value that is not a reference is `#REF!`, after
-    /// its own error.
+    /// reference covers. A value that is not a reference is `#N/A`, after its
+    /// own error.
     fn sheet_count(
         &self,
         arguments: &[Ast],
@@ -346,7 +346,7 @@ impl CellStore {
                 return match self.eval_ast(value, sheet, pass, depth + 1) {
                     Value::Error(error) => Err(error),
                     Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                        Err(FormulaError::Ref)
+                        Err(FormulaError::Na)
                     }
                 };
             }
@@ -591,14 +591,11 @@ impl CellStore {
             if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
             }
-            // TYPE of a range or of any expression that makes an array is 64,
-            // as Excel gives for `=TYPE(ABS(C1:C2))` (verified in Excel 16.0.20625).
-            if func == Func::Type
-                && super::array::produces_array_with(&arguments[0], || {
-                    pass.shapes(self.name_scope(sheet))
-                })
-            {
-                return Value::Number(64.0);
+            let written_type = (func == Func::Type)
+                .then(|| self.type_of_written(&arguments[0], sheet, pass))
+                .flatten();
+            if let Some(code) = written_type {
+                return Value::Number(code);
             }
             // N and T take a reference: given a range they read its top-left
             // cell, as Excel does (`=SUM(N(A1:A3))` is A1's number).
@@ -646,6 +643,22 @@ impl CellStore {
             };
         }
         self.eval_info_func(func, arguments, at.deeper(), pass)
+    }
+
+    /// TYPE of an argument that its form decides: 128 for a LAMBDA, and 64 for
+    /// a range or any expression that makes an array, as Excel gives for
+    /// `=TYPE(ABS(C1:C2))` (verified in Excel 16.0.20625).
+    fn type_of_written(
+        &self,
+        argument: &Ast,
+        sheet: SheetHandle,
+        pass: &EvalPass<'_>,
+    ) -> Option<f64> {
+        let names = self.name_scope(sheet);
+        if matches!(names.bound_value(argument), Ast::Lambda(_)) {
+            return Some(128.0);
+        }
+        super::array::produces_array_with(argument, || pass.shapes(names)).then_some(64.0)
     }
 
     /// The value of the top-left cell of `arg` when it is a range reference.

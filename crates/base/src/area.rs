@@ -169,6 +169,78 @@ impl Area {
         pieces
     }
 
+    /// Areas that together hold the cells outside every one of `holes`, from
+    /// top to bottom.
+    #[must_use]
+    pub fn without_all(self, holes: &[Self]) -> Vec<Self> {
+        let mut taken = Vec::new();
+        for hole in holes {
+            if let Some(inside) = self.intersection(*hole) {
+                insert_by_start(&mut taken, inside, Axis::Row);
+            }
+        }
+
+        let mut waiting = taken.into_iter().peekable();
+        let mut met: Vec<Self> = Vec::new();
+        let mut pieces = Vec::new();
+        let mut above = 0;
+        let mut first = self.first.row.0;
+
+        while first <= self.last.row.0 {
+            met.retain(|hole| hole.last.row.0 >= first);
+            while let Some(hole) = waiting.next_if(|hole| hole.first.row.0 <= first) {
+                insert_by_start(&mut met, hole, Axis::Column);
+            }
+
+            // Up to here, the same holes are met on every row.
+            let mut last = self.last.row.0;
+            for hole in &met {
+                last = last.min(hole.last.row.0);
+            }
+            if let Some(hole) = waiting.peek() {
+                last = last.min(hole.first.row.0 - 1);
+            }
+
+            let rows = Lines {
+                axis: Axis::Row,
+                first,
+                last,
+            };
+            let band = pieces.len();
+            self.with_lines(rows).push_gaps(&met, &mut pieces);
+            if !join_bands(&mut pieces, above, band) {
+                above = band;
+            }
+            first = last + 1;
+        }
+
+        pieces
+    }
+
+    /// Adds the columns between `holes`, which span all rows of the area and
+    /// come from left to right.
+    fn push_gaps(self, holes: &[Self], pieces: &mut Vec<Self>) {
+        let mut left = self.first.col.0;
+        for hole in holes {
+            if hole.first.col.0 > left {
+                pieces.push(self.with_columns(left, hole.first.col.0 - 1));
+            }
+            left = left.max(hole.last.col.0 + 1);
+        }
+
+        if left <= self.last.col.0 {
+            pieces.push(self.with_columns(left, self.last.col.0));
+        }
+    }
+
+    const fn with_columns(self, first: u32, last: u32) -> Self {
+        self.with_lines(Lines {
+            axis: Axis::Column,
+            first,
+            last,
+        })
+    }
+
     /// The area with other rows, or other columns.
     #[inline]
     #[must_use]
@@ -185,6 +257,36 @@ impl Area {
         }
         self
     }
+}
+
+/// Puts `area` where `areas` stay in the order of their first row or column.
+/// Most lists come in that order already, and a library sort would add
+/// kilobytes to the package.
+fn insert_by_start(areas: &mut Vec<Area>, area: Area, axis: Axis) {
+    let start = area.lines(axis).first;
+    let place = areas.partition_point(|other| other.lines(axis).first <= start);
+    areas.insert(place, area);
+}
+
+/// Makes the pieces from `above` longer where those from `band` on have the
+/// same columns, and says whether they did.
+fn join_bands(pieces: &mut Vec<Area>, above: usize, band: usize) -> bool {
+    let (earlier, lower) = pieces.split_at_mut(band);
+    let upper = &mut earlier[above..];
+    let same = upper.len() == lower.len()
+        && upper
+            .iter()
+            .zip(&*lower)
+            .all(|(one, other)| one.lines(Axis::Column) == other.lines(Axis::Column));
+    if !same {
+        return false;
+    }
+
+    for (one, other) in upper.iter_mut().zip(&*lower) {
+        one.last.row = other.last.row;
+    }
+    pieces.truncate(band);
+    true
 }
 
 const fn in_order(one: u32, other: u32) -> (u32, u32) {

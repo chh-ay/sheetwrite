@@ -3,7 +3,7 @@
     "crates/engine/src/cells/paged.rs": 1966,
     "crates/engine/src/eval/mod.rs": 1506,
     "crates/engine/src/pivot.rs": 2822,
-    "crates/engine/src/store/names.rs": 1781,
+    "crates/engine/src/store/names.rs": 1715,
     "crates/engine/src/store/pivot_tests.rs": 1331,
     "crates/engine/src/store/pivots.rs": 1774
   },

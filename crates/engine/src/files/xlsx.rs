@@ -2,6 +2,9 @@
 //! then does the store change, all at once.
 
 mod cell_values;
+mod date_shift;
+#[cfg(test)]
+mod date_shift_tests;
 mod formulas;
 mod hidden_rows;
 mod linked_workbooks;
@@ -22,8 +25,9 @@ use sheetwrite_base::a1_notation::{
 };
 use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
 
+use self::date_shift::DateShift;
 use self::linked_workbooks::LinkedWorkbooks;
-use self::reach::Reach;
+use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
@@ -103,12 +107,13 @@ impl LoadedWorkbook {
             .map(|sheet| sheet.name.clone())
             .collect();
 
+        let dates = DateShift::of(&workbook);
         let links = LinkedWorkbooks::new(workbook.linked_workbooks());
         let mut sheets = Vec::with_capacity(names.len());
         for (index, name) in names.into_iter().enumerate() {
             let mut sheet = LoadedSheet::new(name, options.cells_max);
             if let Some(mut reader) = workbook.sheet(index)? {
-                sheet.read(&mut reader, &links)?;
+                sheet.read(&mut reader, &links, &dates)?;
             }
 
             let tables = workbook.tables().iter();
@@ -172,6 +177,8 @@ impl LoadedWorkbook {
         store.bind_inserted_names(keys);
         tables::attach(&self.tables, store, &handles, &mut problems);
 
+        let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);
+        let set_columns: Vec<_> = last_set.collect();
         let sheets = self.sheets.into_iter().zip(&handles);
         let (contents, formulas): (Vec<_>, Vec<_>) = sheets
             .map(|(sheet, handle)| {
@@ -189,6 +196,9 @@ impl LoadedWorkbook {
         // The sheets of the file have no cells yet, so none has to move.
         let reach = Reach::of(&formulas, store, self.cells_max);
         reach.make_room(store, &mut problems);
+        let set = handles.iter().zip(set_columns);
+        let last_columns = set.filter_map(|(handle, column)| Some((*handle, column?)));
+        widen(store, last_columns);
 
         for (content, handle) in contents.into_iter().zip(&handles) {
             content.attach(store, *handle, styles);

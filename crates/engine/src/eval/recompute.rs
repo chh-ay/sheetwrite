@@ -100,10 +100,13 @@ impl CellStore {
 
         let found_cycle = self.order_affected(&affected, &mut memo, false);
 
+        // A formula that was an array can still have to give up its spill, as
+        // when the name it reads now stands for one cell.
+        let holds_spill = self.sheets.iter().any(|sheet| !sheet.spill.is_empty());
         if self
             .graph
             .index()
-            .is_some_and(|index| !index.has_dynamic_arrays())
+            .is_some_and(|index| !holds_spill && !index.has_dynamic_arrays())
         {
             if self.independent_pass() {
                 self.evaluate_independent_pass(&affected, &mut memo);
@@ -403,7 +406,17 @@ impl CellStore {
         } else {
             settle.runtime_readers.insert(key, reads);
         }
-        result
+
+        // OFFSET or INDIRECT chose the formula's own cell, or one on a loop.
+        // As in Excel, that comes before cells that block the spill.
+        let circular = Value::Error(FormulaError::Circular);
+        result.and_then(|matrix| {
+            if matrix.values.contains(&circular) {
+                Err(FormulaError::Circular)
+            } else {
+                Ok(matrix)
+            }
+        })
     }
 
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the

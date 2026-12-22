@@ -7,4 +7,4 @@
 - **Deleting rows of a table, as in Excel:** the header row goes only together with the whole table. Without its totals row, a table goes on without totals. A table that would lose all of its data keeps one empty row.
 - **Moving rows in a table, as in Excel:** they trade places among the rows of data. Moving the header, the totals or a data row out of the table is refused. The table keeps its size, and undo works.
 - **Merged cells:** moving some of a merged cell's rows or columns is refused, as in Excel. Before, it could throw "Merged regions may not overlap". A row or column that lands inside a merged cell takes it apart.
-- **Edits by someone else are never refused for these reasons.** If their edit cuts through a table or merged cell that you just made, the table goes on with the rows that stayed, and the merged cell is taken apart.
+- **Rows that someone else deleted or moved are never refused for these reasons.** If their edit cuts through a table or merged cell that you just made, the table goes on with the rows that stayed, and the merged cell is taken apart.
