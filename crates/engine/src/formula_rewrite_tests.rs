@@ -4,7 +4,8 @@
 //! rewrites; the cases here are the ones it does not reach.
 
 use crate::formula_rewrite::{
-    formula_after_edit, move_formula_axis, shift_formula_axis, translate_formula,
+    formula_after_edit, move_formula_axis, rename_formula_sheet, shift_formula_axis,
+    translate_formula,
 };
 
 const ROWS: bool = false;
@@ -246,4 +247,27 @@ fn a_kept_formula_text_follows_every_kind_of_edit() {
     ] {
         assert_eq!(after(edit), expected, "{edit:?}");
     }
+}
+
+#[test]
+fn a_kept_formula_text_follows_a_renamed_sheet() {
+    for (source, renamed) in [
+        ("=Data!B8*2", "='O''Neil 2'!B8*2"),
+        (
+            "= sum('data'!$B$8, Other!A1 )",
+            "= sum('O''Neil 2'!$B$8, Other!A1 )",
+        ),
+        ("=Data!Rate+Data!A1#", "='O''Neil 2'!Rate+'O''Neil 2'!A1#"),
+        ("=SUM(Data:Other!B8)", "=SUM('O''Neil 2:Other'!B8)"),
+        ("=[Book.xlsx]Data!B8", "=[Book.xlsx]Data!B8"),
+        ("=Database!B8&\"Data!B8\"", "=Database!B8&\"Data!B8\""),
+    ] {
+        assert_eq!(rename_formula_sheet(source, "Data", "O'Neil 2"), renamed);
+    }
+
+    let quoted = "='O''Neil 2'!B8+'My Data'!B8";
+    assert_eq!(
+        rename_formula_sheet(quoted, "o'neil 2", "Data"),
+        "=Data!B8+'My Data'!B8"
+    );
 }
