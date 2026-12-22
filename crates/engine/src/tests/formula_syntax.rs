@@ -2,8 +2,14 @@
 //! rows, the sheet limits of cell references, and the range operator and
 //! trim references.
 
-use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_refs, Ast};
+use super::support::xorshift;
+use crate::calc::{
+    parse, read_brackets, serialize, shift_cols, shift_rows, translate_relative_refs,
+    write_table_ref, Ast, TableBrackets, TableColumns, TableRows, TableSpelling, WrittenTableRef,
+};
+use crate::formula_xlsx::convert_xlsx_formulas;
 use crate::sheet_handle::SheetHandle;
+use std::borrow::Cow;
 
 const SHEET: SheetHandle = SheetHandle::from_raw(0);
 
@@ -158,5 +164,80 @@ fn ranges_chain_and_trim_their_blank_edges() {
         "=SUM(C1...C8)",
     ] {
         assert!(parse(source).is_err(), "{source}");
+    }
+}
+
+/// Column names made of the characters that a reference escapes, separates
+/// with or reads a section by, among ordinary ones.
+fn awkward_name(seed: &mut u32) -> String {
+    const CHARACTERS: [char; 16] = [
+        '[', ']', '#', '\'', '@', ',', ':', ' ', '"', '!', '|', '_', 'a', 'É', '1', '\n',
+    ];
+    (0..=xorshift(seed, 5))
+        .map(|_| CHARACTERS[xorshift(seed, CHARACTERS.len())])
+        .collect()
+}
+
+/// One formula in the other spelling, in a workbook with the table `Sales`.
+fn in_other_spelling(source: &str, exporting: bool) -> String {
+    let end = u32::try_from(source.encode_utf16().count()).unwrap();
+    let names = vec!["Sales".to_owned()];
+    convert_xlsx_formulas(source, &[end], exporting, false, names, "", &mut [0])
+        .unwrap_or_else(|_| panic!("{source}"))
+        .pop()
+        .unwrap_or_else(|| source.to_owned())
+}
+
+#[test]
+fn any_table_reference_reads_back_as_it_was_written() {
+    const ROWS: [TableRows; 8] = [
+        TableRows::Unwritten,
+        TableRows::Data,
+        TableRows::All,
+        TableRows::Headers,
+        TableRows::Totals,
+        TableRows::HeadersAndData,
+        TableRows::DataAndTotals,
+        TableRows::ThisRow,
+    ];
+    let mut seed = 0x5a1e_5001;
+    for _ in 0..20_000 {
+        let rows = ROWS[xorshift(&mut seed, ROWS.len())];
+        let (first, last) = (awkward_name(&mut seed), awkward_name(&mut seed));
+        let columns = match xorshift(&mut seed, 3) {
+            0 => TableColumns::Whole,
+            1 => TableColumns::One(first.as_str()),
+            _ => TableColumns::Span(first.as_str(), last.as_str()),
+        };
+        let written = TableBrackets {
+            rows,
+            columns: columns.try_map(|name| Some(Cow::Borrowed(name))).unwrap(),
+        };
+        let [typed, file] = [TableSpelling::Typed, TableSpelling::File].map(|spelling| {
+            let mut text = String::from("=SUM(1,");
+            write_table_ref(Some("Sales"), rows, columns, spelling, &mut text);
+            let brackets = &text["=SUM(1,Sales".len()..];
+            if !brackets.is_empty() {
+                assert_eq!(read_brackets(brackets, spelling).as_ref(), Ok(&written));
+            }
+            text + ",A1)"
+        });
+
+        // A table's name alone is a name until the store binds it.
+        if rows != TableRows::Unwritten || columns != TableColumns::Whole {
+            let reference = WrittenTableRef {
+                table: Some("Sales".into()),
+                brackets: written,
+            };
+            let ast = parse(&typed).unwrap_or_else(|error| panic!("{typed}: {error}"));
+            let Ast::Func(_, arguments, _) = &ast else {
+                panic!("{typed}");
+            };
+            let expected = Ast::UnresolvedStructured(Box::new(reference.into_owned()));
+            assert_eq!(arguments[1], expected, "{typed}");
+            assert_eq!(serialize(&ast), typed);
+        }
+        assert_eq!(in_other_spelling(&typed, true), file);
+        assert_eq!(in_other_spelling(&file, false), typed);
     }
 }
