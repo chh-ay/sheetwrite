@@ -28,8 +28,10 @@ type JobGroup = (typeof JOB_GROUPS)[number];
 
 /** Browser Smoke splits the browser tests into this many jobs. */
 const BROWSER_SHARDS = 6;
-/** The crate whose WASM the packages ship: a crate it links reaches every user. */
-const WASM_CRATE = "sheetwrite-wasm";
+/** The crate with the engine's WASM. */
+const ENGINE_WASM_CRATE = "sheetwrite-wasm";
+/** The crate type of a WASM module: the packages ship every one of them. */
+const WASM_MODULE = "cdylib";
 
 const EVERYTHING: readonly JobGroup[] = JOB_GROUPS;
 const WITHOUT_RUST = JOB_GROUPS.filter((group) => group !== "rust");
@@ -65,17 +67,17 @@ const RULES: readonly (readonly [RegExp, readonly JobGroup[]])[] = [
   // The exports are the packages' interface to the engine.
   [/^crates\/wasm\//, EVERYTHING],
 ];
-/** A crate the WASM links, apart from its exports: results and size, not the interface. */
+/** A crate only the engine's WASM links: every browser test uses the engine, so one shard samples it. */
 const ENGINE_JOBS: readonly JobGroup[] = ["rust", "unit", "size", "browser-sample"];
+/** A crate in another WASM module, such as queries: its few browser tests can be in any shard. */
+const MODULE_JOBS: readonly JobGroup[] = ["rust", "unit", "size", "browser"];
 /** Rust that no published package contains. */
 const NATIVE_JOBS: readonly JobGroup[] = ["rust"];
 
 export interface RustLinks {
-  /** Folder names under `crates/` that the shipped WASM links. */
-  readonly linked: ReadonlySet<string>;
-  /** Folder names of all crates. */
-  readonly crates: ReadonlySet<string>;
-  /** Whether Cargo.lock changed a package the shipped WASM links. */
+  /** For the folder of each crate, the WASM modules that contain it, by crate name. */
+  readonly modules_of: ReadonlyMap<string, readonly string[]>;
+  /** Whether Cargo.lock changed a package that a WASM module contains. */
   readonly lock_reaches_wasm: boolean;
 }
 
@@ -84,9 +86,10 @@ function groups_of(path: string, rust: RustLinks): readonly JobGroup[] {
   if (rule) return rule[1];
   if (path === "Cargo.lock") return rust.lock_reaches_wasm ? EVERYTHING : NATIVE_JOBS;
 
-  const crate = /^crates\/([^/]+)\//.exec(path)?.[1];
-  if (crate === undefined || !rust.crates.has(crate)) return EVERYTHING;
-  return rust.linked.has(crate) ? ENGINE_JOBS : NATIVE_JOBS;
+  const modules = rust.modules_of.get(/^crates\/([^/]+)\//.exec(path)?.[1] ?? "");
+  if (modules === undefined) return EVERYTHING;
+  if (modules.length === 0) return NATIVE_JOBS;
+  return modules.every((name) => name === ENGINE_WASM_CRATE) ? ENGINE_JOBS : MODULE_JOBS;
 }
 
 /** The job groups a change needs; everything for an empty list, which says nothing. */
@@ -122,27 +125,40 @@ export interface CargoPackage {
   readonly name: string;
   readonly manifest_path: string;
   readonly dependencies: readonly { readonly name: string; readonly kind: string | null }[];
+  readonly targets: readonly { readonly crate_types: readonly string[] }[];
 }
 
-/** The crates' folders, and those the shipped WASM links, from `cargo metadata`. */
-export function linkedCrates(
-  packages: readonly CargoPackage[],
-): Pick<RustLinks, "crates" | "linked"> {
+/** The names of the crates that are built into a WASM module of their own. */
+export function wasmModules(packages: readonly CargoPackage[]): readonly string[] {
+  const modules = packages
+    .filter((found) => found.targets.some((target) => target.crate_types.includes(WASM_MODULE)))
+    .map((found) => found.name);
+
+  if (!modules.includes(ENGINE_WASM_CRATE))
+    throw new Error(`cargo metadata has no ${WASM_MODULE} crate ${ENGINE_WASM_CRATE}`);
+  return modules;
+}
+
+/** Which WASM modules contain each crate of the workspace, from `cargo metadata`. */
+export function modulesOfCrates(packages: readonly CargoPackage[]): RustLinks["modules_of"] {
   const by_name = new Map(packages.map((found) => [found.name, found]));
-  const folder = (found: CargoPackage) => found.manifest_path.split("/").at(-2) ?? "";
-  const linked = new Set<string>();
-  const visit = (name: string): void => {
-    const found = by_name.get(name);
-    if (found === undefined || linked.has(folder(found))) return;
+  const reached_from = (module: string): ReadonlySet<string> => {
+    const reached = new Set([module]);
+    // A set also yields what is added to it on the way.
+    for (const name of reached)
+      for (const dependency of by_name.get(name)?.dependencies ?? [])
+        if (dependency.kind !== "dev") reached.add(dependency.name);
 
-    linked.add(folder(found));
-    for (const dependency of found.dependencies)
-      if (dependency.kind !== "dev") visit(dependency.name);
+    return reached;
   };
+  const modules = wasmModules(packages).map((name) => ({ name, reached: reached_from(name) }));
 
-  visit(WASM_CRATE);
-  if (linked.size === 0) throw new Error(`cargo metadata has no ${WASM_CRATE}`);
-  return { linked, crates: new Set(packages.map(folder)) };
+  return new Map(
+    packages.map(({ name, manifest_path }) => [
+      manifest_path.split("/").at(-2) ?? "",
+      modules.filter(({ reached }) => reached.has(name)).map((module) => module.name),
+    ]),
+  );
 }
 
 interface LockedPackage {
@@ -153,8 +169,8 @@ interface LockedPackage {
   readonly dependencies?: readonly string[];
 }
 
-/** Every package the WASM crate reaches in a Cargo.lock, with version and checksum. */
-export function lockedForWasm(lock: string): string {
+/** Every package the WASM modules reach in a Cargo.lock, with version and checksum. */
+export function lockedForWasm(lock: string, modules: readonly string[]): string {
   const { package: packages = [] } = Bun.TOML.parse(lock) as { package?: LockedPackage[] };
   const reached = new Set<LockedPackage>();
   const visit = (wanted: string): void => {
@@ -168,7 +184,7 @@ export function lockedForWasm(lock: string): string {
     }
   };
 
-  visit(WASM_CRATE);
+  for (const module of modules) visit(module);
   return [...reached]
     .map(({ name, version, checksum }) => `${name} ${version} ${checksum ?? ""}`)
     .sort()
@@ -190,12 +206,13 @@ function changed_groups(base: string): ReadonlySet<JobGroup> {
     .filter(Boolean);
   const metadata = output_of("cargo", "metadata", "--no-deps", "--offline", "--format-version=1");
   const { packages } = JSON.parse(metadata) as { packages: CargoPackage[] };
-  const lock_reaches_wasm =
-    paths.includes("Cargo.lock") &&
-    lockedForWasm(output_of("git", "show", `${base}:Cargo.lock`)) !==
-      lockedForWasm(output_of("git", "show", "HEAD:Cargo.lock"));
+  const locked_at = (commit: string) =>
+    lockedForWasm(output_of("git", "show", `${commit}:Cargo.lock`), wasmModules(packages));
 
-  return jobGroups(paths, { ...linkedCrates(packages), lock_reaches_wasm });
+  return jobGroups(paths, {
+    modules_of: modulesOfCrates(packages),
+    lock_reaches_wasm: paths.includes("Cargo.lock") && locked_at(base) !== locked_at("HEAD"),
+  });
 }
 
 if (import.meta.main) {
