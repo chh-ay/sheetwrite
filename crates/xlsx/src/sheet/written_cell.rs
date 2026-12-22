@@ -58,8 +58,11 @@ pub(crate) enum WrittenValue<'a> {
     Number(f64),
     Bool(bool),
     Error(CellError),
-    Text(&'a str),
-    /// The place of a text in the workbook's shared strings. No result of a formula can be one.
+    /// The result of a formula, in its own cell or in another that it fills.
+    ResultText(&'a str),
+    /// A text that someone typed, kept in the cell itself.
+    TypedText(&'a str),
+    /// The place of a typed text in the workbook's shared strings.
     SharedText(u32),
 }
 
@@ -86,7 +89,7 @@ pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>)
         xml.push_str(SPILL_MARK);
     }
 
-    xml.push_str(type_attribute(cell));
+    xml.push_str(type_attribute(cell.value));
     if is_empty {
         xml.push_str("/>");
         return;
@@ -97,17 +100,17 @@ pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>)
         write_formula(xml, prefix, formula);
     }
 
-    write_value(xml, prefix, cell);
+    write_value(xml, prefix, cell.value);
     push_parts(xml, &["</", prefix, "c>"]);
 }
 
-const fn type_attribute(cell: &WrittenCell<'_>) -> &'static str {
-    match cell.value {
+const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
+    match value {
         WrittenValue::Blank | WrittenValue::Number(_) => "",
         WrittenValue::Bool(_) => " t=\"b\"",
         WrittenValue::Error(_) => " t=\"e\"",
-        WrittenValue::Text(_) if cell.formula.is_some() => " t=\"str\"",
-        WrittenValue::Text(_) => " t=\"inlineStr\"",
+        WrittenValue::ResultText(_) => " t=\"str\"",
+        WrittenValue::TypedText(_) => " t=\"inlineStr\"",
         WrittenValue::SharedText(_) => " t=\"s\"",
     }
 }
@@ -153,33 +156,35 @@ fn write_formula(xml: &mut String, prefix: &str, formula: &WrittenFormula<'_>) {
     push_parts(xml, &["</", prefix, "f>"]);
 }
 
-fn write_value(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>) {
-    match cell.value {
-        WrittenValue::Blank => return,
-        WrittenValue::Text(text) if cell.formula.is_none() => {
-            let open_tags = ["<", prefix, "is><", prefix, "t xml:space=\"preserve\">"];
-            push_parts(xml, &open_tags);
-            push_cell_text(xml, text);
-            push_parts(xml, &["</", prefix, "t></", prefix, "is>"]);
-            return;
-        }
-        WrittenValue::Number(_)
-        | WrittenValue::Bool(_)
-        | WrittenValue::Error(_)
-        | WrittenValue::Text(_)
-        | WrittenValue::SharedText(_) => {}
+fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_>) {
+    if value == WrittenValue::Blank {
+        return;
     }
 
-    push_parts(xml, &["<", prefix, "v>"]);
-    match cell.value {
+    let is_typed_text = matches!(value, WrittenValue::TypedText(_));
+    if is_typed_text {
+        let open_tags = ["<", prefix, "is><", prefix, "t xml:space=\"preserve\">"];
+        push_parts(xml, &open_tags);
+    } else {
+        push_parts(xml, &["<", prefix, "v>"]);
+    }
+
+    match value {
         WrittenValue::Blank => {}
         WrittenValue::Number(number) => push_number(xml, number),
         WrittenValue::Bool(is_true) => xml.push(if is_true { '1' } else { '0' }),
         WrittenValue::Error(error) => xml.push_str(saved_error(error)),
-        WrittenValue::Text(text) => push_cell_text(xml, text),
+        WrittenValue::ResultText(text) | WrittenValue::TypedText(text) => {
+            push_cell_text(xml, text);
+        }
         WrittenValue::SharedText(index) => push_whole_number(xml, index),
     }
-    push_parts(xml, &["</", prefix, "v>"]);
+
+    if is_typed_text {
+        push_parts(xml, &["</", prefix, "t></", prefix, "is>"]);
+    } else {
+        push_parts(xml, &["</", prefix, "v>"]);
+    }
 }
 
 /// The shortest text that reads back as the same number.

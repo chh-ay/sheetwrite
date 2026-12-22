@@ -79,10 +79,14 @@ fn every_text_reads_back_the_same_typed_or_as_a_result() {
         "ü 漢 😀",
     ];
 
-    let typed = texts.map(|text| (None, WrittenValue::Text(text)));
+    let typed = texts.map(|text| (None, WrittenValue::TypedText(text)));
     assert_eq!(read_back(&typed), texts.map(|text| format!("{text:?}")));
 
-    let results = texts.map(|text| (Some(WrittenFormula::Normal("X")), WrittenValue::Text(text)));
+    let filled = texts.map(|text| (None, WrittenValue::ResultText(text)));
+    assert_eq!(read_back(&filled), texts.map(|text| format!("{text:?}")));
+
+    let formula = Some(WrittenFormula::Normal("X"));
+    let results = texts.map(|text| (formula, WrittenValue::ResultText(text)));
     assert_eq!(
         read_back(&results),
         texts.map(|text| format!("=X -> {text:?}"))
