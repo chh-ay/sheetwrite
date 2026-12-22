@@ -111,6 +111,7 @@ export {
 } from "./snapshot-check.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
+export { type BorrowedScalarSort, borrowScalarSort, type ScalarSort } from "./text-order.js";
 export {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validateWorkbookTableName,

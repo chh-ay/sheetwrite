@@ -2,8 +2,10 @@ use std::cmp::Ordering::{self, Equal, Less};
 
 use crate::{compare_texts, push_text_key};
 
-/// Each pair as Excel 16.0.20625 compares it in cells.
-const RECORDED: &[(&str, &str, Ordering)] = &[
+type Pair = (&'static str, &'static str, Ordering);
+
+/// Pairs that hold one rule each, found from what Excel 16.0.20625 answers.
+const PAIRS: &[Pair] = &[
     // Letters decide before accents, and accents before form.
     ("cote", "côte", Less),
     ("côte", "coter", Less),
@@ -51,7 +53,7 @@ fn texts_compare_as_in_excel() {
         push_text_key(text, &mut bytes);
         bytes
     };
-    for &(left, right, expected) in RECORDED {
+    for &(left, right, expected) in PAIRS {
         assert_eq!(compare_texts(left, right), expected, "{left} and {right}");
         assert_eq!(
             compare_texts(right, left),

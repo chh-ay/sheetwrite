@@ -14,6 +14,7 @@ import {
   colToA1,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
+  type ScalarSort,
   sheetNameKey,
   validateSheetName,
 } from "@sheetwrite/core/codec";
@@ -39,6 +40,7 @@ import {
 } from "./opc.js";
 import { PictureParts } from "./picture-write.js";
 import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
+import { borrowPivotSort } from "./pivot-sort.js";
 import { preparePivots } from "./pivot.js";
 import type { QueryConnection } from "./query-connection.js";
 import { QUERY_TABLE_CONTENT, type QueryTableBinding } from "./query-table.js";
@@ -535,6 +537,7 @@ function* write_workbook_parts(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   write_charts: typeof writeCharts | undefined,
+  sort_items: ScalarSort | undefined,
   resolve_hook?: WorkbookWriteHookResolver,
   content: EngineContent = {},
 ): Generator<ZipPart> {
@@ -564,13 +567,15 @@ function* write_workbook_parts(
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
   const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
-  const pivots = preparePivots(snapshot, ordered, styles, context, {
-    outputs: content.pivotOutputs,
-    itemizedFields: slicerFields(ordered),
-    ...(hook?.modelPivot
-      ? { modelPivot: (pivot: PivotDefinition) => hook.modelPivot?.(pivot) }
-      : {}),
-  });
+  const pivots =
+    sort_items &&
+    preparePivots(snapshot, ordered, styles, context, sort_items, {
+      outputs: content.pivotOutputs,
+      itemizedFields: slicerFields(ordered),
+      ...(hook?.modelPivot
+        ? { modelPivot: (pivot: PivotDefinition) => hook.modelPivot?.(pivot) }
+        : {}),
+    });
   const slicers = prepareSlicers(snapshot, ordered, pivots, hook?.slicerCacheNames, context);
   const pictures = new PictureParts(snapshot, hook?.keptPartNames ?? new Set(), context);
   const metadata_name = metadata_sheet_name(snapshot);
@@ -844,16 +849,22 @@ export async function writeWorkbook(
     { formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
     write_charts,
   ] = await Promise.all([exportWorkbookFormulas(snapshot), load_chart_writer(snapshot, content)]);
-  return writeZip(
-    write_workbook_parts(
-      snapshot,
-      { ...context, formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
-      write_charts,
-      hook,
-      content,
-    ),
-    context,
-  );
+  const pivot_sort = await borrowPivotSort(snapshot);
+  try {
+    return await writeZip(
+      write_workbook_parts(
+        snapshot,
+        { ...context, formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
+        write_charts,
+        pivot_sort?.sort,
+        hook,
+        content,
+      ),
+      context,
+    );
+  } finally {
+    pivot_sort?.release();
+  }
 }
 
 export async function* streamWorkbook(
@@ -866,14 +877,20 @@ export async function* streamWorkbook(
     exportWorkbookFormulas(snapshot),
     load_chart_writer(snapshot, content),
   ]);
-  yield* zipChunks(
-    write_workbook_parts(
-      snapshot,
-      { ...context, formulas, arrayFormulas: array_formulas },
-      write_charts,
-      hook,
-      content,
-    ),
-    context,
-  );
+  const pivot_sort = await borrowPivotSort(snapshot);
+  try {
+    yield* zipChunks(
+      write_workbook_parts(
+        snapshot,
+        { ...context, formulas, arrayFormulas: array_formulas },
+        write_charts,
+        pivot_sort?.sort,
+        hook,
+        content,
+      ),
+      context,
+    );
+  } finally {
+    pivot_sort?.release();
+  }
 }

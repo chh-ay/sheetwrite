@@ -52,7 +52,7 @@ pub(super) enum Kind {
     Several,
     /// A combining mark; `accent` is its weight.
     Mark,
-    /// Counts only between texts that are equal otherwise; `value` is its rank.
+    /// Counts only between texts that are equal otherwise; `form` is its rank.
     Last,
     Ignored,
 }
@@ -121,6 +121,28 @@ impl Reader {
     }
 }
 
+/// The letter read last, which the next one is a change from.
+struct LastLetter {
+    entry: Entry,
+    /// The ASCII weight before it, and how many letters ago that was.
+    lead: u8,
+    place: u32,
+}
+
+impl LastLetter {
+    fn change(&mut self, change: u32, code: u32, variants: &mut Reader) {
+        if change == CHANGE_LETTER || change == CHANGE_LETTER_VARIANT {
+            let ascii = ASCII_WEIGHTS.get(usize_from_u32(code));
+            (self.lead, self.place) = ascii.map_or((self.lead, self.place + 1), |&own| (own, 0));
+            self.entry.value = weight(self.lead + u8::from(self.place > 0), self.place);
+            (self.entry.accent, self.entry.form) = (0, 0);
+        }
+        if change == CHANGE_VARIANT || change == CHANGE_LETTER_VARIANT {
+            (self.entry.accent, self.entry.form) = (variants.small(), variants.small());
+        }
+    }
+}
+
 const fn weight(lead: u8, place: u32) -> u32 {
     #[expect(clippy::as_conversions, reason = "const: From is not const")]
     let top = (lead as u32) << LEAD_BITS;
@@ -154,10 +176,14 @@ impl Table {
     fn read_letters(&mut self, order: &mut Reader) {
         let (mut runs, mut steps, mut variants) = (order.stream(), order.stream(), order.stream());
         let mut listed = Vec::new();
-        let (mut code, mut lead, mut place) = (0, 0, 0);
-        let mut entry = Entry {
-            kind: Kind::Letter,
-            ..UNLISTED
+        let mut code = 0;
+        let mut last = LastLetter {
+            entry: Entry {
+                kind: Kind::Letter,
+                ..UNLISTED
+            },
+            lead: 0,
+            place: 0,
         };
         while !runs.0.is_empty() {
             let run = runs.number();
@@ -165,16 +191,8 @@ impl Table {
             let step = steps.step(0);
             for _ in 0..=run >> CHANGE_COUNT.trailing_zeros() {
                 code = step.wrapping_add(code);
-                if change == CHANGE_LETTER || change == CHANGE_LETTER_VARIANT {
-                    let ascii = ASCII_WEIGHTS.get(usize_from_u32(code));
-                    (lead, place) = ascii.map_or((lead, place + 1), |&own| (own, 0));
-                    entry.value = weight(lead + u8::from(place > 0), place);
-                    (entry.accent, entry.form) = (0, 0);
-                }
-                if change == CHANGE_VARIANT || change == CHANGE_LETTER_VARIANT {
-                    (entry.accent, entry.form) = (variants.small(), variants.small());
-                }
-                self.set(code, entry);
+                last.change(change, code, &mut variants);
+                self.set(code, last.entry);
                 listed.push(code);
             }
         }
@@ -221,12 +239,17 @@ impl Table {
             code = stream.step(code);
             value = stream.step(value);
             let accent = u16::try_from(value).unwrap_or_default();
+            let form = if kind == Kind::Last {
+                u8::try_from(value).unwrap_or(u8::MAX)
+            } else {
+                0
+            };
             self.set(
                 code,
                 Entry {
                     value,
                     accent,
-                    form: 0,
+                    form,
                     kind,
                 },
             );
@@ -301,7 +324,6 @@ pub(super) const LOWEST_WEIGHT: u32 = weight(LEAD_LOWEST, 0);
 
 #[expect(
     clippy::as_conversions,
-    clippy::cast_possible_truncation,
     reason = "the shift leaves the eight bits of the lead"
 )]
 pub(super) const fn lead_of(first: u32) -> u8 {

@@ -1,8 +1,8 @@
 import type { CellScalar, PivotDateGroupBy, PivotFieldGroup } from "@sheetwrite/core";
-import type { GroupItem, RangeRule } from "@sheetwrite/core/codec";
+import type { GroupItem, RangeRule, ScalarSort } from "@sheetwrite/core/codec";
 
 import { isoDateSerial, serialIsoDate } from "./format.js";
-import { type XmlElement, xmlAttribute, xmlBoolean } from "./xml.js";
+import { encodeXstring, escapeXml, type XmlElement, xmlAttribute, xmlBoolean } from "./xml.js";
 
 /*
  * Grouped pivot fields in a pivot cache (ECMA-376 Part 1, 18.10.1.27
@@ -27,24 +27,12 @@ const DATE_PARTS: readonly PivotDateGroupBy[] = [
   "years",
 ];
 
-/** Excel's pivot item order: numbers, text, logical values, then blanks. */
-function scalar_rank(value: CellScalar): number {
-  if (typeof value === "number") return 0;
-  if (typeof value === "string") return 1;
-  if (typeof value === "boolean") return 2;
-  return 3;
-}
-
-/** Compares two pivot items in Excel's ascending item order. */
-export function comparePivotItems(left: CellScalar, right: CellScalar): number {
-  const rank = scalar_rank(left) - scalar_rank(right);
-  if (rank !== 0) return rank;
-  if (typeof left === "number" && typeof right === "number") return left - right;
-  if (typeof left === "string" && typeof right === "string") {
-    const folded = left.toLowerCase().localeCompare(right.toLowerCase());
-    return folded !== 0 ? folded : left.localeCompare(right);
-  }
-  return Number(left) - Number(right);
+/** A shared item; with `dates`, a number is a date (`d`). */
+export function sharedItemXml(value: CellScalar, dates = false): string {
+  if (value === null) return "<m/>";
+  if (typeof value === "string") return `<s v="${escapeXml(encodeXstring(value))}"/>`;
+  if (typeof value === "boolean") return `<b v="${value ? 1 : 0}"/>`;
+  return dates ? `<d v="${serialIsoDate(value)}"/>` : `<n v="${value}"/>`;
 }
 
 /** Whether two values are one pivot item: text compares without case. */
@@ -111,6 +99,7 @@ export function readRangePr(
 export function itemGroupItems(
   groups: ItemGroups,
   base_items: readonly CellScalar[],
+  sort: ScalarSort,
 ): { items: GroupItem[]; members: number[] } {
   const owner = base_items.map((value) =>
     groups.findIndex((group) => group.items.some((item) => samePivotItem(item, value))),
@@ -126,7 +115,8 @@ export function itemGroupItems(
   base_items.forEach((value, index) => {
     if ((owner[index] ?? -1) < 0) entries.push({ key: value, label: value });
   });
-  entries.sort((left, right) => comparePivotItems(left.key, right.key));
+  const places = new Map(sort(entries.map((entry) => entry.key)).map((key, place) => [key, place]));
+  entries.sort((left, right) => (places.get(left.key) ?? 0) - (places.get(right.key) ?? 0));
   const members = base_items.map((value, index) => {
     const group = owner[index] ?? -1;
     const key = group < 0 ? value : (groups[group]?.name ?? "");

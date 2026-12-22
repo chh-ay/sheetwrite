@@ -14,11 +14,13 @@ mod table;
 use std::cmp::Ordering;
 use std::str::Chars;
 
-use crate::number_conversion::usize_from_u32;
+use crate::number_conversion::u32_from_usize;
+use ascii::ASCII_LAST_RANKS;
 use ascii::ASCII_WEIGHTS;
 use ascii::LAST_ASCII_WEIGHT;
 use table::lead_of;
 use table::weight_by_code;
+use table::Entry;
 use table::Kind;
 use table::Table;
 use table::LEAD_HANGUL;
@@ -30,6 +32,9 @@ use table::VOICED_MARK;
 
 /// Below every weight, so a text sorts before any longer one it starts.
 const LEVEL_END: u8 = 0;
+/// The ends of the letters and of the six levels in front of the characters
+/// that count last.
+const LEVELS_BEFORE_LAST: usize = 7;
 /// An accent from here on takes three bytes.
 const LONG_ACCENT: u32 = 0xFE;
 
@@ -47,8 +52,9 @@ const REPEATS_VOWEL: u8 = 2;
 /// Compares two texts as Excel's sorts and `<` do; equal means `=` is TRUE.
 #[must_use]
 pub fn compare_texts(left: &str, right: &str) -> Ordering {
-    let mut left_letters = AsciiLetters::new(left);
-    let mut right_letters = AsciiLetters::new(right);
+    let same_start = same_start(left.as_bytes(), right.as_bytes());
+    let mut left_letters = AsciiLetters::new(&left.as_bytes()[same_start..]);
+    let mut right_letters = AsciiLetters::new(&right.as_bytes()[same_start..]);
     loop {
         let (Some(left_weight), Some(right_weight)) = (left_letters.next(), right_letters.next())
         else {
@@ -69,30 +75,32 @@ pub fn compare_texts(left: &str, right: &str) -> Ordering {
     }
 }
 
+/// How many bytes both texts start with. What stands there weighs the same in
+/// both, so the letters after it decide.
+fn same_start(left: &[u8], right: &[u8]) -> usize {
+    let pairs = left.iter().zip(right);
+    pairs.take_while(|(one, other)| one == other).count()
+}
+
 /// Appends bytes to `key` whose plain order is [`compare_texts`]'s order, and
 /// which are the same for equal texts. Keys never need a separator to compare,
 /// only their own ends.
 pub fn push_text_key(text: &str, key: &mut Vec<u8>) {
     if text.is_ascii() {
-        let mut has_last = false;
-        for byte in text.bytes() {
-            let weight = ASCII_WEIGHTS[usize::from(byte)];
-            if weight == LEVEL_END {
-                has_last = true;
-            } else {
-                key.push(weight);
+        let letters_start = key.len();
+        let weights = text.bytes().map(|byte| ASCII_WEIGHTS[usize::from(byte)]);
+        key.extend(weights.filter(|&weight| weight != LEVEL_END));
+        if key.len() - letters_start < text.len() {
+            key.extend_from_slice(&[LEVEL_END; LEVELS_BEFORE_LAST]);
+            for last in ascii_last_characters(text) {
+                last.push(key);
             }
-        }
-        if has_last {
-            push_ties(text, key);
         }
         return;
     }
 
-    let mut letters = Letters::new(text);
-    let mut is_plain = true;
-    for letter in letters.by_ref() {
-        is_plain &= letter.accent == 0 && letter.form == 0;
+    let weights = Weights::of(text);
+    for letter in &weights.letters {
         let lead = lead_of(letter.first);
         if lead <= LAST_ASCII_WEIGHT && lead & 1 == 0 {
             key.push(lead);
@@ -100,9 +108,7 @@ pub fn push_text_key(text: &str, key: &mut Vec<u8>) {
             key.extend_from_slice(&letter.first.to_be_bytes());
         }
     }
-    if !is_plain || letters.has_more_than_letters {
-        push_ties(text, key);
-    }
+    weights.push_ties(key);
 }
 
 /// The first weights of a text while it stays within ASCII.
@@ -113,9 +119,9 @@ struct AsciiLetters<'text> {
 }
 
 impl<'text> AsciiLetters<'text> {
-    const fn new(text: &'text str) -> Self {
+    const fn new(bytes: &'text [u8]) -> Self {
         Self {
-            bytes: text.as_bytes(),
+            bytes,
             has_last: false,
         }
     }
@@ -139,73 +145,130 @@ impl<'text> AsciiLetters<'text> {
 #[cold]
 #[inline(never)]
 fn compare_beyond_ascii(left: &str, right: &str) -> Ordering {
-    let left_letters = Letters::new(left).map(|letter| letter.first);
-    let right_letters = Letters::new(right).map(|letter| letter.first);
-    left_letters
-        .cmp(right_letters)
+    first_weights(left)
+        .cmp(first_weights(right))
         .then_with(|| compare_ties(left, right))
 }
 
+fn first_weights(text: &str) -> impl Iterator<Item = u32> + '_ {
+    Parts::new(text).filter_map(|part| match part {
+        Part::Letter(letter) => Some(letter.first),
+        Part::Mark(_) | Part::Last(_) => None,
+    })
+}
+
+/// The order of two texts with the same letters.
 fn compare_ties(left: &str, right: &str) -> Ordering {
-    if left == right {
-        return Ordering::Equal;
+    if left.is_ascii() && right.is_ascii() {
+        return ascii_last_characters(left).cmp(ascii_last_characters(right));
     }
     let (mut left_key, mut right_key) = (Vec::new(), Vec::new());
-    push_ties(left, &mut left_key);
-    push_ties(right, &mut right_key);
+    Weights::of(left).push_ties(&mut left_key);
+    Weights::of(right).push_ties(&mut right_key);
     left_key.cmp(&right_key)
 }
 
-/// Everything that decides between texts with the same letters, one level
-/// after the other. Weights go in one higher, so that [`LEVEL_END`] is lower,
-/// and what is zero up to the end of a level or of the key is left out.
-fn push_ties(text: &str, key: &mut Vec<u8>) {
-    let start = key.len();
-    key.push(LEVEL_END);
-    let mut end = start;
-    let letters = || Letters::new(text);
-
-    push_level(key, &mut end, accents(text));
-    push_level(
-        key,
-        &mut end,
-        letters().map(|letter| {
-            if letter.is_kana() {
-                0
-            } else {
-                letter.form.into()
-            }
-        }),
-    );
-    push_level(
-        key,
-        &mut end,
-        letters().map(|letter| letter.kana(KANA_LARGE)),
-    );
-    push_level(key, &mut end, letters().map(|letter| letter.repeats.into()));
-    push_level(
-        key,
-        &mut end,
-        letters().map(|letter| letter.kana(KANA_HIRAGANA)),
-    );
-    push_level(
-        key,
-        &mut end,
-        letters().map(|letter| letter.kana(KANA_WIDE)),
-    );
-    push_last_characters(text, key, &mut end);
-
-    // Only an empty text comes before one of ignored characters alone.
-    if end == start && !text.is_empty() && letters().next().is_none() {
-        end = start + 1;
-    }
-    key.truncate(end);
+/// A character that counts last. A later place sorts first, then a lower rank.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct LastCharacter {
+    /// Falls by one with every letter in front of the character.
+    place: u32,
+    rank: u8,
 }
 
-/// `end` moves behind the last weight that isn't zero.
-fn push_level(key: &mut Vec<u8>, end: &mut usize, weights: impl Iterator<Item = u32>) {
-    let level_start = key.len();
-    let mut level_end = level_start;
+impl LastCharacter {
+    fn behind(letter_count: usize, rank: u8) -> Self {
+        Self {
+            place: u32::MAX - u32_from_usize(letter_count),
+            rank,
+        }
+    }
+
+    fn push(&self, key: &mut Vec<u8>) {
+        key.extend_from_slice(&self.place.to_be_bytes());
+        key.push(self.rank);
+    }
+}
+
+fn ascii_last_characters(text: &str) -> impl Iterator<Item = LastCharacter> + '_ {
+    let mut letter_count = 0;
+    text.bytes().filter_map(move |byte| {
+        let rank = ASCII_LAST_RANKS[usize::from(byte)];
+        if rank == 0 {
+            letter_count += 1;
+            None
+        } else {
+            Some(LastCharacter::behind(letter_count, rank))
+        }
+    })
+}
+
+/// Everything a text weighs.
+#[derive(Default)]
+struct Weights {
+    /// The sum of the marks in front of the first letter.
+    accent_in_front: u32,
+    letters: Vec<Letter>,
+    last: Vec<LastCharacter>,
+    is_empty: bool,
+}
+
+impl Weights {
+    fn of(text: &str) -> Self {
+        let mut weights = Self {
+            letters: Vec::with_capacity(text.len()),
+            is_empty: text.is_empty(),
+            ..Self::default()
+        };
+        for part in Parts::new(text) {
+            match part {
+                Part::Letter(letter) => weights.letters.push(letter),
+                Part::Mark(accent) => match weights.letters.last_mut() {
+                    Some(letter) => letter.accent += accent,
+                    None => weights.accent_in_front += accent,
+                },
+                Part::Last(rank) => {
+                    let place = LastCharacter::behind(weights.letters.len(), rank);
+                    weights.last.push(place);
+                }
+            }
+        }
+        weights
+    }
+
+    /// Appends what decides between texts with the same letters, one level
+    /// after the other. Weights go in one higher, so that [`LEVEL_END`] is
+    /// lower. Zeros at the end of a level and of the key are left out.
+    fn push_ties(&self, key: &mut Vec<u8>) {
+        let start = key.len();
+        key.push(LEVEL_END);
+        let accents = self.letters.iter().map(|letter| letter.accent);
+        push_level(key, std::iter::once(self.accent_in_front).chain(accents));
+        self.push_letter_level(key, |letter| if letter.is_kana() { 0 } else { letter.form });
+        self.push_letter_level(key, |letter| letter.kana(KANA_LARGE));
+        self.push_letter_level(key, |letter| letter.repeats);
+        self.push_letter_level(key, |letter| letter.kana(KANA_HIRAGANA));
+        self.push_letter_level(key, |letter| letter.kana(KANA_WIDE));
+        for last in &self.last {
+            last.push(key);
+        }
+
+        while key.len() > start && key.last() == Some(&LEVEL_END) {
+            key.pop();
+        }
+        // Only an empty text comes before one of ignored characters alone.
+        if key.len() == start && self.letters.is_empty() && !self.is_empty {
+            key.push(LEVEL_END);
+        }
+    }
+
+    fn push_letter_level(&self, key: &mut Vec<u8>, weight: impl Fn(&Letter) -> u8) {
+        push_level(key, self.letters.iter().map(|letter| weight(letter).into()));
+    }
+}
+
+fn push_level(key: &mut Vec<u8>, weights: impl Iterator<Item = u32>) {
+    let mut end = key.len();
     for weight in weights {
         let [low, ..] = (weight.min(LONG_ACCENT) + 1).to_le_bytes();
         key.push(low);
@@ -214,57 +277,11 @@ fn push_level(key: &mut Vec<u8>, end: &mut usize, weights: impl Iterator<Item = 
             key.extend_from_slice(&long.to_be_bytes());
         }
         if weight != 0 {
-            level_end = key.len();
+            end = key.len();
         }
     }
-    key.truncate(level_end);
-    if level_end > level_start {
-        *end = level_end;
-    }
+    key.truncate(end);
     key.push(LEVEL_END);
-}
-
-/// Marks in front of the first letter, then every letter's own accents.
-fn accents(text: &str) -> impl Iterator<Item = u32> + '_ {
-    let in_front = marks_at_start(Table::get(), text.chars());
-    std::iter::once(in_front).chain(Letters::new(text).map(|letter| letter.accent))
-}
-
-/// Each character that counts last: a later place sorts first, then its rank.
-fn push_last_characters(text: &str, key: &mut Vec<u8>, end: &mut usize) {
-    let table = Table::get();
-    let mut places_left = u32::MAX;
-    for character in text.chars() {
-        let entry = table.entry(character);
-        match entry.kind {
-            Kind::Last => {
-                key.extend_from_slice(&places_left.to_be_bytes());
-                let [rank, ..] = entry.value.to_le_bytes();
-                key.push(rank);
-                *end = key.len();
-            }
-            Kind::Several => {
-                let letters = table.several(entry).iter().take_while(|one| one.is_some());
-                places_left = letters.fold(places_left, |left, _| left.saturating_sub(1));
-            }
-            Kind::Letter | Kind::Unlisted => places_left = places_left.saturating_sub(1),
-            Kind::Mark | Kind::Ignored => {}
-        }
-    }
-}
-
-/// The sum of the marks before the next letter.
-fn marks_at_start(table: &Table, characters: Chars<'_>) -> u32 {
-    let mut sum = 0;
-    for character in characters {
-        let entry = table.entry(character);
-        match entry.kind {
-            Kind::Mark => sum += u32::from(entry.accent),
-            Kind::Last | Kind::Ignored => {}
-            Kind::Letter | Kind::Several | Kind::Unlisted => break,
-        }
-    }
-    sum
 }
 
 #[derive(Clone, Copy)]
@@ -281,35 +298,41 @@ impl Letter {
         self.form & KANA_FLAG != 0
     }
 
-    fn kana(self, property: u8) -> u32 {
-        u32::from(self.is_kana() && self.form & property != 0)
+    fn kana(self, property: u8) -> u8 {
+        u8::from(self.is_kana() && self.form & property != 0)
     }
 }
 
-/// The letters of a text with their accents, read in one pass.
-struct Letters<'text> {
+/// What a character adds to a text's weight; an ignored one adds nothing.
+enum Part {
+    Letter(Letter),
+    /// An accent for the letter before it.
+    Mark(u32),
+    /// The rank of a character that counts last.
+    Last(u8),
+}
+
+/// The parts of a text, in one pass.
+struct Parts<'text> {
     table: &'static Table,
     characters: Chars<'text>,
     /// What is left of a character that reads as several letters.
     several: &'static [Option<char>],
+    /// The letter that a repeating sign would repeat.
     previous: Option<Letter>,
-    /// Whether the text holds marks, ignored characters or some that count last.
-    has_more_than_letters: bool,
 }
 
-impl<'text> Letters<'text> {
+impl<'text> Parts<'text> {
     fn new(text: &'text str) -> Self {
         Self {
             table: Table::get(),
             characters: text.chars(),
             several: &[],
             previous: None,
-            has_more_than_letters: false,
         }
     }
 
-    fn listed(&self, character: char) -> Letter {
-        let entry = self.table.entry(character);
+    fn listed(character: char, entry: Entry) -> Letter {
         let first = if entry.kind == Kind::Letter {
             entry.value
         } else {
@@ -323,17 +346,23 @@ impl<'text> Letters<'text> {
         }
     }
 
+    /// A repeating sign repeats the letter with its marks.
+    const fn mark(&mut self, accent: u32) -> Part {
+        if let Some(previous) = &mut self.previous {
+            previous.accent += accent;
+        }
+        Part::Mark(accent)
+    }
+
     /// The next letter of a character that reads as several.
     fn next_of_several(&mut self) -> Option<Letter> {
         let (&character, rest) = self.several.split_first()?;
-        let mut letter = self.listed(character?);
-        if matches!(rest.first(), None | Some(None)) {
+        let Some(letter) = character else {
             self.several = &[];
-            letter.accent += marks_at_start(self.table, self.characters.clone());
-        } else {
-            self.several = rest;
-        }
-        Some(letter)
+            return None;
+        };
+        self.several = rest;
+        Some(Self::listed(letter, self.table.entry(letter)))
     }
 
     /// The repeating signs of Japanese and Chinese read as what stands before them.
@@ -377,46 +406,35 @@ impl<'text> Letters<'text> {
     }
 }
 
-impl Iterator for Letters<'_> {
-    type Item = Letter;
+impl Iterator for Parts<'_> {
+    type Item = Part;
 
-    fn next(&mut self) -> Option<Letter> {
+    fn next(&mut self) -> Option<Part> {
         if let Some(letter) = self.next_of_several() {
-            return Some(letter);
+            return Some(Part::Letter(letter));
         }
         loop {
             let character = self.characters.next()?;
             let entry = self.table.entry(character);
-            let mut letter = match entry.kind {
-                Kind::Mark | Kind::Last | Kind::Ignored => {
-                    self.has_more_than_letters = true;
-                    continue;
-                }
+            let letter = match entry.kind {
+                Kind::Ignored => continue,
+                Kind::Last => return Some(Part::Last(entry.form)),
+                Kind::Mark => return Some(self.mark(entry.accent.into())),
                 Kind::Several => {
                     self.several = self.table.several(entry);
                     self.previous = None;
                     let mut first = self.next_of_several()?;
                     first.accent += u32::from(entry.accent);
                     first.form = first.form.max(entry.form);
-                    return Some(first);
+                    return Some(Part::Letter(first));
                 }
-                Kind::Letter => self.listed(character),
+                Kind::Letter => Self::listed(character, entry),
                 Kind::Unlisted => self
                     .repeated(character)
-                    .unwrap_or_else(|| self.listed(character)),
+                    .unwrap_or_else(|| Self::listed(character, entry)),
             };
-            letter.accent += marks_at_start(self.table, self.characters.clone());
             self.previous = Some(letter);
-            return Some(letter);
+            return Some(Part::Letter(letter));
         }
     }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        (0, None)
-    }
 }
-
-const _: () = assert!(
-    usize_from_u32(LONG_ACCENT) < u8::MAX as usize,
-    "a long accent's first byte must stay a byte"
-);

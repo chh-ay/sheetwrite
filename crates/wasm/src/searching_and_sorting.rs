@@ -18,6 +18,7 @@ pub struct DistinctColumn(pub(crate) sheetwrite_engine::DistinctColumn);
 
 /// The rank of each text in Excel's order, from 0. Equal texts share one.
 #[wasm_bindgen(js_name = textRanks)]
+#[must_use]
 pub fn text_ranks(texts: Vec<String>) -> Vec<u32> {
     sheetwrite_engine::text_ranks(&texts)
 }

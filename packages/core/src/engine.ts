@@ -94,13 +94,22 @@ export function getEngine(): defaultEngine.EngineInstance {
  * instance releases its memory when `use` returns.
  */
 export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) => T): Promise<T> {
-  const engine = engine_instance ?? (await createEngine());
-  const temporary = engine !== engine_instance;
+  const { engine, release } = await borrowEngine();
   try {
     return use(engine);
   } finally {
-    if (temporary) engine.retire();
+    release();
   }
+}
+
+/** {@link lendEngine} for work that runs in several steps: the borrower calls `release` at its end. */
+export async function borrowEngine(): Promise<{
+  engine: defaultEngine.EngineInstance;
+  release: () => void;
+}> {
+  if (engine_instance) return { engine: engine_instance, release: holdEngine() };
+  const engine = await createEngine();
+  return { engine, release: () => engine.retire() };
 }
 
 let holders = 0;

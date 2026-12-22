@@ -35,6 +35,7 @@ import {
 } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivotSlicers } from "./pivot-slicers.js";
+import { withPivotSort } from "./pivot-sort.js";
 import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
@@ -450,18 +451,21 @@ async function load_workbook_objects(
   const sheet_id_list = source_references.map(
     (reference) => sheet_ids.get(reference.relationship.id) ?? "",
   );
-  const read_pivots = await readPivots(
-    package_file,
-    {
-      snapshot,
-      sheetParts: sheet_parts,
-      metadata,
-      extendSheet,
-      numberFormat: (num_fmt_id) => styles.numberFormat(num_fmt_id),
-      sheetIds: sheet_id_list,
-      modelTables: model_tables,
-    },
-    context,
+  const read_pivots = await withPivotSort((sort_items) =>
+    readPivots(
+      package_file,
+      {
+        snapshot,
+        sheetParts: sheet_parts,
+        metadata,
+        extendSheet,
+        numberFormat: (num_fmt_id) => styles.numberFormat(num_fmt_id),
+        sheetIds: sheet_id_list,
+        modelTables: model_tables,
+      },
+      context,
+      sort_items,
+    ),
   );
   await readPivotSlicers(
     package_file,

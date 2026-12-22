@@ -36,6 +36,7 @@ import {
   type RangeRule,
   rangeBounds,
   rangeGroupItems,
+  type ScalarSort,
   sheetNameKey,
   workbookTableNameKey,
 } from "@sheetwrite/core/codec";
@@ -59,12 +60,12 @@ import { chartFormatsXml, chartsOfPivot, type PivotTableChart } from "./pivot-ch
 import type { ChartedPivot } from "./pivot-chart-source.js";
 import { readPivotSeries } from "./pivot-columns-read.js";
 import {
-  comparePivotItems as compare_scalars,
   itemGroupItems,
   rangePrXml,
   readItemGroups,
   readRangePr,
   samePivotItem,
+  sharedItemXml,
 } from "./pivot-groups.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
 import type { StylesRegistry } from "./styles.js";
@@ -785,6 +786,7 @@ function pivot_from_xml(
   cache: XmlElement,
   snapshot: WorkbookSnapshot,
   number_format: (numFmtId: number) => string | undefined,
+  sort_items: ScalarSort,
 ): ReadPivot | string {
   const name = decodeXstring(xmlAttribute(table, "name") ?? "");
   if (!name) return "it has no name";
@@ -934,7 +936,7 @@ function pivot_from_xml(
       keep.push(value);
     }
     if (keep.length === 0) return "it filters out every value";
-    filters.push({ field: model_field(field), values: keep.sort(compare_scalars) });
+    filters.push({ field: model_field(field), values: sort_items(keep) });
   }
 
   const sort: PivotSort[] = [];
@@ -962,15 +964,13 @@ function pivot_from_xml(
           (item) => xmlAttribute(item, "t") === undefined,
         );
         const keys: CellScalar[] = [];
-        let ascending = true;
         for (const item of items) {
-          const current = item_key(field, xmlAttribute(item, "x"));
-          if (current === undefined) return "its item order names an item it does not have";
-          const previous = keys.at(-1);
-          if (previous !== undefined && compare_scalars(previous, current) > 0) ascending = false;
-          keys.push(current);
+          const key = item_key(field, xmlAttribute(item, "x"));
+          if (key === undefined) return "its item order names an item it does not have";
+          keys.push(key);
         }
-        if (!ascending) manual_orders.set(field, keys);
+        const ascending = sort_items(keys);
+        if (keys.some((key, index) => key !== ascending[index])) manual_orders.set(field, keys);
       }
     }
   }
@@ -1318,6 +1318,7 @@ export async function readPivots(
     modelTables,
   }: PivotReadInput,
   context: XlsxCodecContext,
+  sort_items: () => Promise<ScalarSort>,
 ): Promise<PivotReadResult> {
   // Only workbooks with pivots over the data model load the module that reads them.
   let model_reader: Promise<ModelPivotReader> | undefined;
@@ -1385,7 +1386,7 @@ export async function readPivots(
           table && cache
             ? is_model_cache(cache)
               ? await read_model_pivot(table, cache, order, meta_pivots, matched)
-              : pivot_from_xml(table, cache, snapshot, numberFormat)
+              : pivot_from_xml(table, cache, snapshot, numberFormat, await sort_items())
             : "its XML could not be read";
         if (typeof read !== "string") users.modelled += 1;
       }
@@ -1858,7 +1859,11 @@ interface CacheLayout {
  * Excel's order, so a shared item's index is its position in the pivot field
  * (the index `baseItem` and `pivotArea` references use).
  */
-function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLayout | string {
+function cache_layout(
+  plan: WritePlan,
+  source_names: readonly string[],
+  sort_items: ScalarSort,
+): CacheLayout | string {
   const { pivot, fields: stats } = plan;
   for (const filter of pivot.filters ?? []) {
     for (const value of filter.values) stats[filter.field]?.noteValue(value);
@@ -1872,7 +1877,7 @@ function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLa
   for (const field of stats) {
     if (!field.items) continue;
     if (field.filled < data_rows) field.noteValue(null);
-    field.items.sort(compare_scalars);
+    for (const [index, item] of sort_items(field.items).entries()) field.items[index] = item;
   }
 
   // A field the definition reads ungrouped keeps its items; its groupings get cache fields of their own.
@@ -1903,7 +1908,7 @@ function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLa
     let items: GroupItem[] | undefined;
     let xml: string;
     if ("items" in group) {
-      const listed = itemGroupItems(group.items, base?.items ?? []);
+      const listed = itemGroupItems(group.items, base?.items ?? [], sort_items);
       items = listed.items;
       xml = `<discretePr count="${listed.members.length}">${listed.members.map((member) => `<x v="${member}"/>`).join("")}</discretePr>`;
     } else {
@@ -2003,16 +2008,9 @@ function native_write_blocker(
   scan_sources([plan], context);
   const names = field_names(plan);
   if (typeof names === "string") return names;
-  const layout = cache_layout(plan, names);
+  // Only the reason for a refusal is read here, which no order of the items changes.
+  const layout = cache_layout(plan, names, (items) => [...items]);
   return typeof layout === "string" ? layout : undefined;
-}
-
-/** A shared item; with `dates`, a number is a date (`d`). */
-function shared_item_xml(value: CellScalar, dates = false): string {
-  if (value === null) return "<m/>";
-  if (typeof value === "string") return `<s v="${escapeXml(encodeXstring(value))}"/>`;
-  if (typeof value === "boolean") return `<b v="${value ? 1 : 0}"/>`;
-  return dates ? `<d v="${serialIsoDate(value)}"/>` : `<n v="${value}"/>`;
 }
 
 /**
@@ -2057,7 +2055,7 @@ function cache_definition_xml(
     }
     xml.append(`<fieldGroup${par} base="${written.group.field}">${written.xml}`);
     xml.append(`<groupItems count="${written.items.length}">`);
-    for (const item of written.items) xml.append(shared_item_xml(item.label));
+    for (const item of written.items) xml.append(sharedItemXml(item.label));
     xml.append("</groupItems></fieldGroup>");
   };
   for (const [index, name] of layout.names.entries()) {
@@ -2083,7 +2081,7 @@ function cache_definition_xml(
     const dates = date_bases.has(index);
     if (stats.items) {
       xml.append(`<sharedItems${stats.attributes(dates)} count="${stats.items.length}">`);
-      for (const value of stats.items) xml.append(shared_item_xml(value, dates));
+      for (const value of stats.items) xml.append(sharedItemXml(value, dates));
       xml.append("</sharedItems>");
     } else xml.append(`<sharedItems${stats.attributes(dates)}/>`);
     field_group(index);
@@ -2696,10 +2694,9 @@ export function preparePivots(
   ordered: readonly SheetSnapshot[],
   styles: StylesRegistry,
   context: XlsxCodecContext,
+  sort_items: ScalarSort,
   { outputs = [], itemizedFields: itemized_fields, modelPivot: model_pivot }: PivotWriteInput = {},
 ): PivotWrite | undefined {
-  if (!ordered.some((sheet) => (sheet.pivots?.length ?? 0) > 0)) return undefined;
-
   const plans: WritePlan[] = [];
   const saved_blocks = new Map<string, CellBlock[]>();
   const kept_outputs = new Map<string, NonNullable<PivotDefinition["savedOutput"]>>();
@@ -2807,7 +2804,7 @@ export function preparePivots(
         });
       }
     }
-    const layout = cache_layout(plan, names);
+    const layout = cache_layout(plan, names, sort_items);
     if (typeof layout === "string") {
       keep_in_metadata(plan.owner, plan.pivot, layout);
       continue;

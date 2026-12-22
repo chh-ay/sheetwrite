@@ -12,6 +12,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { borrowScalarSort } from "@sheetwrite/core/codec";
 
 import { xlsxAddon } from "../src/index.js";
 import { preparePivots } from "../src/pivot.js";
@@ -406,11 +407,13 @@ describe("XLSX pivot tables", () => {
     expect(new Set(ids).size).toBe(2);
   });
 
-  it("lists the items of the fields a save names, such as a connected slicer's", () => {
+  it("lists the items of the fields a save names, such as a connected slicer's", async () => {
+    const { sort, release } = await borrowScalarSort();
     const snapshot = authored([pivot_on({})]);
     const context = createCodecContext("export");
     const flag_cache = (itemized?: ReadonlyMap<string, ReadonlySet<number>>) => {
-      const write = preparePivots(snapshot, snapshot.sheets, new StylesRegistry(context), context, {
+      const styles = new StylesRegistry(context);
+      const write = preparePivots(snapshot, snapshot.sheets, styles, context, sort, {
         ...(itemized ? { itemizedFields: itemized } : {}),
       });
       const cache = write?.parts.find((part) => part.name.includes("pivotCacheDefinition"));
@@ -422,6 +425,7 @@ describe("XLSX pivot tables", () => {
     expect(flag_cache(new Map([["units", new Set([3])]]))).toContain(
       '<b v="0"/><b v="1"/><m/></sharedItems>',
     );
+    release();
   });
 
   it("gives new pivots part names and cache ids that preserved pivots do not use", async () => {

@@ -276,6 +276,7 @@ impl SortKeyBuilder {
 }
 
 /// The rank of each text in Excel's order, from 0; equal texts share one.
+#[must_use]
 pub fn text_ranks(texts: &[String]) -> Vec<u32> {
     let mut keys = SortKeyBuilder::with_capacity(texts.len());
     for (index, text) in texts.iter().enumerate() {
