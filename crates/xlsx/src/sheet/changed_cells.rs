@@ -1,26 +1,28 @@
 //! Changes cells in the XML of a sheet. Every byte that belongs to no changed cell is copied, so
 //! what this program doesn't know stays in the file.
 
+mod elements;
+
 use std::iter::Peekable;
-use std::ops::Range;
 use std::slice::Iter;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::{Area, CellError, CellPos, Row};
 
+use self::elements::{
+    CellStart, ColumnStyle, FormulaStart, KeptAttributes, OldCell, OldFormula, RowStart,
+    SheetChild, TagPlace, TagShape,
+};
 use super::filled_columns::FilledColumns;
 use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula, WrittenValue};
-use super::{parse_row, CellTag, FormulaKind, FormulaTag};
-use crate::address::parse_area;
+use super::{FormulaKind, FormulaTag};
 use crate::convert::usize_from_u64;
-use crate::error::{ChangeFault, Result, SheetFault};
+use crate::error::{ChangeFault, Result};
 use crate::escaped_text::push_cell_text;
-use crate::number::{parse_flag, parse_index};
 use crate::spreadsheet::{check_root, read_text};
 use crate::xml::reader::{Token, XmlReader};
-use crate::xml::tag::{Attribute, StartTag};
-use crate::xml::text::push_escaped;
+use crate::xml::tag::StartTag;
 
 #[derive(Debug, Clone, Copy)]
 pub struct CellChange<'a> {
@@ -114,183 +116,15 @@ struct Rewriter<'a, 'm> {
     move_formula: &'m mut MoveFormula<'m>,
 }
 
-struct ColumnStyle {
-    columns: Range<u32>,
-    style: u32,
-}
-
 struct SharedText {
     at: CellPos,
     text: String,
-}
-
-#[derive(Clone, Copy)]
-struct TagShape {
-    byte_count: usize,
-    is_self_closing: bool,
-}
-
-/// Where a start tag lies.
-#[derive(Clone, Copy)]
-struct TagPlace {
-    start: usize,
-    end: usize,
-    is_self_closing: bool,
-}
-
-/// An element of a sheet that a change of cells concerns.
-enum SheetChild {
-    /// The used area.
-    Dimension {
-        tag_name: String,
-        area: Option<Area>,
-    },
-    Columns,
-    /// With the namespace prefix of the cells and its colon.
-    Rows {
-        prefix: String,
-    },
-}
-
-struct RowStart {
-    row: std::result::Result<Row, SheetFault>,
-    shape: TagShape,
-    style: Option<u32>,
-}
-
-struct CellStart {
-    at: std::result::Result<CellPos, SheetFault>,
-    shape: TagShape,
-    kept: KeptAttributes,
-}
-
-struct FormulaStart {
-    parsed: std::result::Result<FormulaTag, SheetFault>,
-    shape: TagShape,
-    open_tag: String,
-}
-
-/// A `<c>` up to its end tag.
-struct OldCell {
-    at: CellPos,
-    start: usize,
-    end: usize,
-    kept: KeptAttributes,
-    formula: Option<OldFormula>,
-}
-
-/// The attributes of a cell that changes, each with a space before it. Empty for another cell.
-#[derive(Default)]
-struct KeptAttributes {
-    /// What belongs to the cell whatever it holds, such as its format.
-    of_cell: String,
-    /// The mark (`cm`) of a formula that spills.
-    of_formula: String,
-}
-
-/// The `<f>` of a cell.
-struct OldFormula {
-    place: Range<usize>,
-    /// `None` for a what-if data table.
-    kind: Option<FormulaKind>,
-    area: Option<Area>,
-    text: String,
-    /// Its start tag without `ref` and without the closing `>`. Empty without an area.
-    open_tag: String,
 }
 
 impl CellChange<'_> {
     /// Whether it lies in `row` and before `end`.
     fn is_in(&self, row: Row, end: Option<CellPos>) -> bool {
         self.at.row == row && end.is_none_or(|cell| self.at < cell)
-    }
-}
-
-impl TagShape {
-    fn of(tag: StartTag<'_>) -> Self {
-        Self {
-            byte_count: tag.byte_count(),
-            is_self_closing: tag.is_self_closing(),
-        }
-    }
-}
-
-impl SheetChild {
-    /// `None` for an element that a change of cells doesn't concern.
-    fn of(tag: StartTag<'_>) -> Option<Self> {
-        Some(match tag.local_name() {
-            b"dimension" => Self::Dimension {
-                tag_name: text_of(tag.name()),
-                area: tag
-                    .attribute(b"ref")
-                    .and_then(|written| parse_area(written.bytes())),
-            },
-            b"cols" => Self::Columns,
-            b"sheetData" if tag.prefix().is_empty() => Self::Rows {
-                prefix: String::new(),
-            },
-            b"sheetData" => Self::Rows {
-                prefix: format!("{}:", text_of(tag.prefix())),
-            },
-            _ => return None,
-        })
-    }
-}
-
-impl ColumnStyle {
-    fn of(tag: StartTag<'_>) -> Option<Self> {
-        let index = |name: &[u8]| {
-            let written = tag.attribute(name)?;
-            parse_index(written.bytes())
-        };
-
-        Some(Self {
-            columns: index(b"min")?.saturating_sub(1)..index(b"max")?,
-            style: index(b"style")?,
-        })
-    }
-}
-
-impl RowStart {
-    /// `None` for another element.
-    fn of(tag: StartTag<'_>, next_row: u32) -> Option<Self> {
-        (tag.local_name() == b"row").then(|| Self {
-            row: parse_row(tag, next_row),
-            shape: TagShape::of(tag),
-            style: row_style(tag),
-        })
-    }
-}
-
-impl CellStart {
-    /// `None` for another element.
-    fn of(tag: StartTag<'_>, row: Row, next_column: u32) -> Option<Self> {
-        (tag.local_name() == b"c").then(|| Self {
-            at: CellTag::parse(tag, row, next_column).map(|cell| cell.at),
-            shape: TagShape::of(tag),
-            kept: KeptAttributes::default(),
-        })
-    }
-}
-
-impl FormulaStart {
-    /// `None` for another element.
-    fn of(tag: StartTag<'_>, at: CellPos) -> Option<Self> {
-        if tag.local_name() != b"f" {
-            return None;
-        }
-
-        let parsed = FormulaTag::parse(tag, at);
-        let has_area = parsed.as_ref().is_ok_and(|formula| formula.area.is_some());
-        Some(Self {
-            parsed,
-            shape: TagShape::of(tag),
-            open_tag: if has_area {
-                tag_without_area(tag)
-            } else {
-                String::new()
-            },
-        })
     }
 }
 
@@ -761,53 +595,6 @@ impl<'a> Rewriter<'a, '_> {
         let end = self.position();
         self.xml[..end].rfind('<').unwrap_or(end)
     }
-}
-
-impl KeptAttributes {
-    fn of(tag: StartTag<'_>) -> Self {
-        let mut kept = Self::default();
-        for attribute in tag.attributes() {
-            let target = match attribute.name {
-                // The value brings its own type, and the address is written anew.
-                b"r" | b"t" | b"vm" => continue,
-                b"cm" => &mut kept.of_formula,
-                _ => &mut kept.of_cell,
-            };
-            push_attribute(target, attribute);
-        }
-
-        kept
-    }
-}
-
-fn tag_without_area(tag: StartTag<'_>) -> String {
-    let mut written = format!("<{}", text_of(tag.name()));
-    for attribute in tag.attributes() {
-        if attribute.name != b"ref" {
-            push_attribute(&mut written, attribute);
-        }
-    }
-
-    written
-}
-
-fn push_attribute(target: &mut String, attribute: Attribute<'_>) {
-    target.push_str(&format!(" {}=\"", text_of(attribute.name)));
-    push_escaped(target, &attribute.value.decode());
-    target.push('"');
-}
-
-/// The format of a row's cells that aren't in the file.
-fn row_style(tag: StartTag<'_>) -> Option<u32> {
-    let has_format = tag
-        .attribute(b"customFormat")
-        .is_some_and(|flag| parse_flag(flag.bytes()));
-    let style = tag.attribute(b"s")?;
-    has_format.then(|| parse_index(style.bytes()))?
-}
-
-fn text_of(name: &[u8]) -> String {
-    String::from_utf8_lossy(name).into_owned()
 }
 
 fn bounds_of(changes: &[CellChange<'_>]) -> Option<Area> {
