@@ -35,6 +35,7 @@ pub(crate) mod number_locale;
 #[cfg(test)]
 mod number_locale_tests;
 mod operators;
+mod paired_sums;
 #[cfg(test)]
 mod pass_rule_tests;
 pub(crate) mod place;

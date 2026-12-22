@@ -12,12 +12,13 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
-    KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
+    CellRange, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_EMPTY,
+    KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
+use super::paired_sums::{PairTotals, PairedSums};
 use super::preview_limits::{self, RangeRead};
 use super::shape::Extent;
 use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
@@ -199,8 +200,8 @@ impl<'a> RangeView<'a> {
 
     /// Reads every cell in row-major order into `sink`, as a function that
     /// reads only the numbers of a range sees it. The first unloaded cell is
-    /// `#GETTING_DATA`, and the first error stops the walk, including the literal
-    /// errors of [`literal_number`].
+    /// `#GETTING_DATA`, and the first error `sink` doesn't keep stops the walk,
+    /// including the literal errors of [`literal_number`].
     pub(super) fn scan_numbers(
         &self,
         pass: &mut EvalPass<'_>,
@@ -245,7 +246,7 @@ impl<'a> RangeView<'a> {
                 match literal_number(&self.store.strings, kinds, payloads, index) {
                     Some(Ok(Some(number))) => sink.number(number),
                     Some(Ok(None)) => sink.skipped(),
-                    Some(Err(error)) => return Err(error),
+                    Some(Err(error)) => sink.error(error)?,
                     None => self.scan_computed(row, column, pass, sink)?,
                 }
             }
@@ -260,19 +261,15 @@ impl<'a> RangeView<'a> {
         })
     }
 
-    /// Pairs the cells of this view with those of `other` in row-major order,
-    /// as a paired statistic reads two ranges of literal cells: an error of
-    /// this view wins over any error of `other`, and `visit` gets each pair's
-    /// numbers. `None`, before any cell is evaluated, when either view isn't
-    /// dense, when they differ in size, or when a cell holds a formula; the
-    /// preview charge of the two views is then put back, since the reader
-    /// that takes over charges them itself.
-    pub(super) fn literal_pairs(
-        &self,
-        other: &Self,
-        visit: impl FnMut(Option<f64>, Option<f64>),
-    ) -> Option<Result<(), FormulaError>> {
-        if self.rows * self.columns != other.rows * other.columns {
+    /// The sums of the cells of this view paired with those of `other` in
+    /// row-major order, read in place, as [`PairedSums::of`] gives them with
+    /// this view as `ys`. `None`, before any cell is evaluated, when either
+    /// view isn't dense, holds one cell or a formula, or when they differ in
+    /// size; the preview charge of the two views is then put back, since the
+    /// reader that takes over charges them itself.
+    pub(super) fn literal_pair_sums(&self, other: &Self) -> Option<FormulaResult<PairedSums>> {
+        let cells = self.rows * self.columns;
+        if cells == 1 || cells != other.rows * other.columns {
             return None;
         }
         let charged = preview_limits::checkpoint();
@@ -282,18 +279,80 @@ impl<'a> RangeView<'a> {
         {
             return Some(Err(error));
         }
-        let read = self.read_literal_pairs(other, visit);
-        if read.is_none() {
+        let sums = self.add_literal_pairs(other);
+        if sums.is_none() {
             preview_limits::rewind(charged);
         }
-        read
+        sums
     }
 
-    /// [`Self::literal_pairs`] after the charge.
-    fn read_literal_pairs(
+    /// [`Self::literal_pair_sums`] after the charge.
+    fn add_literal_pairs(&self, other: &Self) -> Option<FormulaResult<PairedSums>> {
+        if let Some(sums) = self.number_column_sums(other) {
+            return Some(sums);
+        }
+        let mut totals = PairTotals::default();
+        let read = self.visit_literal_pairs(other, |y_value, x_value| {
+            totals.add(x_value, y_value);
+        })?;
+        let mut sums = match read.and_then(|()| totals.means()) {
+            Ok(sums) => sums,
+            Err(error) => return Some(Err(error)),
+        };
+
+        let read = self.visit_literal_pairs(other, |y_value, x_value| {
+            sums.add(x_value, y_value);
+        })?;
+        Some(read.map(|()| sums))
+    }
+
+    /// [`Self::add_literal_pairs`] for the usual call, two single columns of
+    /// typed numbers: nothing else can be in the way, so both passes run over
+    /// the column slices. A number that isn't finite leaves sums that aren't,
+    /// which are `#NUM!` as in the general read. `None` for any other views.
+    fn number_column_sums(&self, other: &Self) -> Option<FormulaResult<PairedSums>> {
+        let ys = self.number_column()?;
+        let xs = other.number_column()?;
+
+        let mut totals = PairTotals::default();
+        for (&y_value, &x_value) in ys.iter().zip(xs) {
+            totals.add(payload_num(x_value), payload_num(y_value));
+        }
+
+        Some(totals.means().map(|mut sums| {
+            for (&y_value, &x_value) in ys.iter().zip(xs) {
+                sums.add(payload_num(x_value), payload_num(y_value));
+            }
+            sums
+        }))
+    }
+
+    /// The payloads of a view of one dense column where every cell is a typed
+    /// number.
+    fn number_column(&self) -> Option<&'a [u64]> {
+        LiteralSources::new(self.data, self.depth)?;
+        if self.columns != 1 {
+            return None;
+        }
+
+        let rows = self.row_start..self.row_start + self.rows;
+        let RawCells { kinds, payloads } =
+            self.data.cells.dense_column(self.col_start)?.raw_slices();
+        let all_numbers = kinds
+            .get(rows.clone())?
+            .iter()
+            .fold(0, |other, &kind| other | (kind ^ KIND_NUMBER))
+            == 0;
+
+        payloads.get(rows).filter(|_| all_numbers)
+    }
+
+    /// Gives `visit` the numbers of each pair of numbers, up to the first
+    /// error. `None` at a cell that holds a formula, or without dense cells.
+    fn visit_literal_pairs(
         &self,
         other: &Self,
-        mut visit: impl FnMut(Option<f64>, Option<f64>),
+        mut visit: impl FnMut(f64, f64),
     ) -> Option<Result<(), FormulaError>> {
         let RawCells {
             kinds: left_kinds,
@@ -305,26 +364,21 @@ impl<'a> RangeView<'a> {
         } = LiteralSources::new(other.data, other.depth)?.sources.raw();
         let strings = &self.store.strings;
 
-        let mut right_cells = other.cells();
-        let mut right_error = None;
-        for (row, column) in self.cells() {
-            let index = self.data.cells.index(row, column);
-            let left = match literal_number(strings, left_kinds, left_payloads, index)? {
-                Ok(number) => number,
-                Err(error) => return Some(Err(error)),
-            };
-            if right_error.is_some() {
-                continue;
-            }
-
-            let (right_row, right_col) = right_cells.next()?;
+        for ((left_row, left_col), (right_row, right_col)) in self.cells().zip(other.cells()) {
+            let left_index = self.data.cells.index(left_row, left_col);
+            let left = literal_number(strings, left_kinds, left_payloads, left_index)?;
             let right_index = other.data.cells.index(right_row, right_col);
-            match literal_number(strings, right_kinds, right_payloads, right_index)? {
-                Ok(right) => visit(left, right),
-                Err(error) => right_error = Some(error),
+            let right = literal_number(strings, right_kinds, right_payloads, right_index)?;
+
+            match (left, right) {
+                (Err(error), _) | (_, Err(error)) => return Some(Err(error)),
+                (Ok(Some(left_number)), Ok(Some(right_number))) => {
+                    visit(left_number, right_number);
+                }
+                (Ok(_), Ok(_)) => {}
             }
         }
-        Some(right_error.map_or(Ok(()), Err))
+        Some(Ok(()))
     }
 
     /// One loaded cell without a literal source: blank, or a formula or
@@ -348,7 +402,7 @@ impl<'a> RangeView<'a> {
         };
         match value {
             Value::Number(number) => sink.number(number),
-            Value::Error(error) => return Err(error),
+            Value::Error(error) => return sink.error(error),
             Value::Text(_) | Value::Bool(_) | Value::Blank => sink.skipped(),
         }
         Ok(())
@@ -533,6 +587,12 @@ pub(super) trait NumberSink {
 
     /// A cell holding text, a logical value or nothing.
     fn skipped(&mut self);
+
+    /// A cell holding an error: the result, unless the sink keeps errors in
+    /// their place, as a paired list does.
+    fn error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        Err(error)
+    }
 }
 
 /// Receives the cells of a range as SUBTOTAL reads them. Blank cells reach
