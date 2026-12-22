@@ -8,6 +8,7 @@ import {
   numberFormatTexts,
   NumberTextRequest,
   type NumberFormatTexts,
+  type ShownNumber,
 } from "./number-texts.js";
 import type { Column } from "./types/cell.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
@@ -21,8 +22,8 @@ const TEXT_PADDING_PX = 12;
 /** The characters General fills when its cell is wide enough. */
 const GENERAL_PLACES = 11;
 
-/** A missing cell of the window and where its text goes. */
-interface Missing {
+/** A cell of the window that shows a number. */
+interface NumberCell {
   readonly offset: number;
   readonly value: number;
   readonly format: NumberFormatTexts;
@@ -74,19 +75,13 @@ export function withNumberTexts(
     return text.length * digit > (column?.width ?? 0) - TEXT_PADDING_PX * zoom;
   };
 
-  const missing: Missing[] = [];
+  const missing: NumberCell[] = [];
   const request = new NumberTextRequest();
-  const tight: Missing[] = [];
-  const place = (offset: number, value: number, format: NumberFormatTexts): boolean => {
-    const shown = format.texts.get(value);
-    if (shown === undefined) return false;
-
-    texts[offset] = shown.text;
-    colors[offset] = shown.color;
-    if (format.code === "" && may_overflow(offset, shown.text)) {
-      tight.push({ offset, value, format });
-    }
-    return true;
+  const tight: NumberCell[] = [];
+  const place = (cell: NumberCell, shown: ShownNumber): void => {
+    texts[cell.offset] = shown.text;
+    colors[cell.offset] = shown.color;
+    if (cell.format.code === "" && may_overflow(cell.offset, shown.text)) tight.push(cell);
   };
 
   for (let offset = 0; offset < values.length; offset++) {
@@ -94,19 +89,21 @@ export function withNumberTexts(
     if (typeof value !== "number" || !Number.isFinite(value)) continue;
 
     const format = format_at(offset);
-    if (!place(offset, value, format)) {
+    const known = format.texts.get(value);
+    if (known === undefined) {
       missing.push({ offset, value, format });
       request.add(value, format);
+    } else {
+      place({ offset, value, format }, known);
     }
   }
 
-  const shown = request.read();
-  for (const [index, cell] of missing.entries()) {
-    const text = shown[index];
-    if (text === undefined) continue;
+  for (const [index, shown] of request.read().entries()) {
+    const cell = missing[index];
+    if (cell === undefined) continue;
 
-    keepNumberText(cell.format, cell.value, text);
-    place(cell.offset, cell.value, cell.format);
+    keepNumberText(cell.format, cell.value, shown);
+    place(cell, shown);
   }
 
   add_narrow_texts(tight, numbers);
@@ -114,7 +111,7 @@ export function withNumberTexts(
 }
 
 /** Gives each General cell in `tight` its texts for one character up to all but one. */
-function add_narrow_texts(tight: readonly Missing[], numbers: WindowNumbers): void {
+function add_narrow_texts(tight: readonly NumberCell[], numbers: WindowNumbers): void {
   const request = new NumberTextRequest();
   const unknown = tight.filter(({ value, format }) => !format.narrow.has(value));
   for (const { value, format } of unknown) {
