@@ -242,3 +242,232 @@ fn filterxml_reads_an_operator_chain_of_any_length() {
 fn usdollar_passes_an_error_cell_on() {
     assert_results_with(&[("A1", "=1/0")], &[], &[("=USDOLLAR(A1)", "#DIV/0!")]);
 }
+
+/// Criteria read text cells that look like numbers, dates, percentages and
+/// amounts as Excel 16.0 does: `=` counts them, `<>` and the orders keep to
+/// the cell's own type.
+#[test]
+fn criteria_compare_text_that_reads_as_a_number() {
+    assert_results_with(
+        &[
+            ("A1", "10"),
+            ("A2", "'10"),
+            ("A3", "'10.0"),
+            ("A4", "'1e1"),
+            ("A5", "' 10 "),
+            ("A6", "'1000%"),
+            ("A7", "'$10"),
+            ("A8", "=TRUE"),
+            ("A9", "'TRUE"),
+            ("A11", "=\"\""),
+            ("A12", "=NA()"),
+            ("A13", "'#N/A"),
+            ("A14", "'abc"),
+            ("A15", "45292"),
+            ("A16", "'1/1/2024"),
+            ("A17", "'2024-01-01"),
+            ("A18", "0"),
+            ("A19", "'0"),
+            ("A20", "=FALSE"),
+            ("A21", "'FALSE"),
+            ("A22", "0.5"),
+            ("A23", "'50%"),
+            ("A24", "'1/2"),
+            ("A25", "=1/0"),
+            ("A26", "'1,000"),
+            ("A27", "1000"),
+            ("A28", "'"),
+            ("A29", "'-10"),
+            ("A30", "-10"),
+            ("A31", "'(10)"),
+            ("A32", "'12:00"),
+            ("A33", "'ABC"),
+            ("A34", "'<5"),
+            ("A35", "'*"),
+            ("A36", "'10a"),
+            ("A37", "'=10"),
+            ("C1", "10"),
+            ("C2", "'10"),
+            ("C3", "'>9"),
+            ("C4", "=TRUE"),
+            ("C6", "=\"\""),
+            ("C7", "'"),
+        ],
+        &[],
+        &[
+            ("=COUNTIF(A1:A37,10)", "7"),
+            ("=COUNTIF(A1:A37,\">9\")", "3"),
+            ("=COUNTIF(A1:A37,\"<>10\")", "36"),
+            ("=COUNTIF(A1:A37,\"10.0\")", "7"),
+            ("=COUNTIF(A1:A37,\"$10\")", "7"),
+            ("=COUNTIF(A1:A37,\"1000%\")", "7"),
+            ("=COUNTIF(A1:A37,\"1/1/2024\")", "3"),
+            ("=COUNTIF(A1:A37,\"TRUE\")", "1"),
+            ("=COUNTIF(A1:A37,\"#N/A\")", "1"),
+            ("=COUNTIF(A1:A37,\"=\")", "1"),
+            ("=COUNTIF(A1:A37,\"\")", "3"),
+            ("=COUNTIF(A1:A37,\"<>\")", "36"),
+            ("=COUNTIF(A1:A37,\"abc\")", "2"),
+            ("=COUNTIF(A1:A37,\">=TRUE\")", "1"),
+            ("=COUNTIF(A1:A37,\"<1\")", "3"),
+            ("=COUNTIF(A1:A37,0)", "2"),
+            ("=COUNTIF(A1:A37,C2)", "7"),
+            ("=COUNTIF(A1:A37,C3)", "3"),
+            ("=COUNTIF(A1:A37,C4)", "1"),
+        ],
+    );
+}
+
+#[test]
+fn criteria_keep_spaces_and_order_errors() {
+    assert_results_with(
+        &[
+            ("A3", "'abc "),
+            ("A4", "'abc"),
+            ("A5", "' abc"),
+            ("A6", "=#VALUE!"),
+            ("A7", "=#REF!"),
+            ("A8", "=#NAME?"),
+            ("A9", "=#NUM!"),
+            ("A10", "=#NULL!"),
+            ("A12", "=TRUE"),
+        ],
+        &[],
+        &[
+            ("=COUNTIF(A3,\"abc \")", "1"),
+            ("=COUNTIF(A4,\"abc \")", "0"),
+            ("=COUNTIF(A5,\" abc\")", "1"),
+            ("=COUNTIF(A7,\">#VALUE!\")", "1"),
+            ("=COUNTIF(A6,\"<#REF!\")", "1"),
+            ("=COUNTIF(A10,\"<#REF!\")", "1"),
+            ("=COUNTIF(A12,\" TRUE \")", "0"),
+        ],
+    );
+}
+
+/// The comparison operators and criteria compare 15 significant digits;
+/// lookups and UNIQUE compare every bit.
+#[test]
+fn nearly_equal_numbers_compare_equal() {
+    assert_results_with(
+        &[("A1", "=0.1+0.2"), ("A2", "0.3")],
+        &[],
+        &[
+            ("=0.1+0.2=0.3", "TRUE"),
+            ("=0.1+0.2>0.3", "FALSE"),
+            ("=1.1-1=0.1", "TRUE"),
+            ("=43.1-43.2+1=0.9", "FALSE"),
+            ("=A1=A2", "TRUE"),
+            ("=A1<>A2", "FALSE"),
+            ("=A1<=A2", "TRUE"),
+            ("=A2<A1", "FALSE"),
+            ("=COUNTIF(A1,A2)", "1"),
+            ("=MATCH(A2,A1:A1,0)", "#N/A"),
+            ("=MATCH(0.1+0.2,{0.3},0)", "#N/A"),
+            ("=ROWS(UNIQUE(A1:A2))", "2"),
+        ],
+    );
+}
+
+#[test]
+fn sorts_put_errors_after_values_and_empty_cells_last() {
+    assert_spills_with(
+        &[
+            ("A12", "-1"),
+            ("A14", "0"),
+            ("B12", "12"),
+            ("B13", "13"),
+            ("B14", "14"),
+        ],
+        &[],
+        &[
+            ("=SORT({3;#N/A;1})", 1, &["1", "3", "#N/A"]),
+            ("=SORT({3;#N/A;1},1,-1)", 1, &["#N/A", "3", "1"]),
+            ("=SORT(A12:A14)", 1, &["-1", "0", "0"]),
+            ("=SORT(A12:A14,1,-1)", 1, &["0", "-1", "0"]),
+            ("=SORTBY(B12:B14,A12:A14)", 1, &["12", "14", "13"]),
+            (
+                "=SORTBY({1;2;3;4;5;6},{#N/A;#DIV/0!;#VALUE!;#REF!;#NAME?;#NUM!},-1)",
+                1,
+                &["1", "6", "5", "4", "3", "2"],
+            ),
+        ],
+    );
+    assert_spills_with(
+        &[
+            ("A1", "1"),
+            ("A3", "2"),
+            ("A4", "=NA()"),
+            ("B1", "3"),
+            ("B2", "1"),
+            ("B3", "3"),
+            ("B4", "2"),
+            ("C1", "'x"),
+            ("C2", "5"),
+            ("C3", "9"),
+            ("C4", "7"),
+            ("E1", "=1/0"),
+        ],
+        &[],
+        &[
+            (
+                "=SORT(B1:C4,{1;2},{1;-1})",
+                2,
+                &["1", "5", "2", "7", "3", "x", "3", "9"],
+            ),
+            ("=SORT(B1:C4,{1,#N/A})", 1, &["#VALUE!"]),
+            (
+                "=GROUPBY(A1:A4,B1:B4,SUM,,0,-1)",
+                2,
+                &["#N/A", "2", "2", "3", "1", "3", "0", "1"],
+            ),
+            ("=VSTACK(0,E1,1)", 1, &["0", "#DIV/0!", "1"]),
+            ("=VSTACK(0,1/0,1)", 1, &["#DIV/0!"]),
+        ],
+    );
+}
+
+#[test]
+fn lambda_helpers_keep_an_error_in_its_element() {
+    assert_spills_with(
+        &[("E1", "=1/0")],
+        &[],
+        &[
+            ("=MAP({1,0,2},LAMBDA(x,1/x))", 3, &["1", "#DIV/0!", "0.5"]),
+            (
+                "=BYROW({1,1;#N/A,0;2,1},LAMBDA(r,SUM(r)))",
+                1,
+                &["2", "#N/A", "3"],
+            ),
+            (
+                "=MAKEARRAY(2,2,LAMBDA(r,c,1/(r-c)))",
+                2,
+                &["#DIV/0!", "-1", "1", "#DIV/0!"],
+            ),
+            (
+                "=SCAN(0,{1,0,2},LAMBDA(a,x,1/x))",
+                3,
+                &["1", "#DIV/0!", "0.5"],
+            ),
+            (
+                "=SCAN(0,{1,0,2},LAMBDA(a,x,a+1/x))",
+                3,
+                &["1", "#DIV/0!", "#DIV/0!"],
+            ),
+            (
+                "=REDUCE(0,{1,0,2},LAMBDA(a,x,IFERROR(a+1/x,100)))",
+                1,
+                &["100.5"],
+            ),
+            ("=MAP(1/0,LAMBDA(x,x))", 1, &["#DIV/0!"]),
+            ("=MAP(E1:E2,LAMBDA(x,1))", 1, &["1", "1"]),
+            (
+                "=MAP({1,2;3,4},{1;2},LAMBDA(x,y,x+y))",
+                2,
+                &["2", "#N/A", "5", "#N/A"],
+            ),
+            ("=MAP({1,2,3},5,LAMBDA(x,y,x+y))", 1, &["#VALUE!"]),
+            ("=MAP({1,2,3},{1,2},LAMBDA(x,y,9))", 3, &["9", "9", "#N/A"]),
+        ],
+    );
+}

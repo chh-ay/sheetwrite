@@ -1097,7 +1097,9 @@ fn make_array(
 
 /// MAP(array, ..., lambda): the lambda over the elements at each position.
 /// The result covers every array, and a position that one of them lacks is
-/// `#N/A` without a call, as in Excel.
+/// `#N/A` without a call. A single value after the first source is `#VALUE!`,
+/// while a cell, a one-cell array or a value as the first source is an array
+/// (Excel 16.0).
 fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
     if arguments.len() < 2 {
         return Err(FormulaError::Value);
@@ -1115,6 +1117,25 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
         .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
     {
         return Err(FormulaError::Num);
+    }
+    let is_lone_value = |source: &Ast| {
+        matches!(
+            source,
+            Ast::Num(_)
+                | Ast::Str(_)
+                | Ast::Bool(_)
+                | Ast::Error(_)
+                | Ast::Bin(..)
+                | Ast::Cmp(..)
+                | Ast::Neg(..)
+                | Ast::Percent(..)
+        ) || (cells > 1 && range_from_ast(source, context.names()).is_none())
+    };
+    if arguments[1..arguments.len() - 1]
+        .iter()
+        .any(|source| !ast_produces_array(source, context.shapes()) && is_lone_value(source))
+    {
+        return Err(FormulaError::Value);
     }
     let callee = context.callee(function)?;
     let mut values = Vec::with_capacity(cells);
@@ -1444,7 +1465,8 @@ mod tests {
             ("=LAMBDA(x,x,x)(1,2)", "#VALUE!"),
             ("=LAMBDA(a.b,a.b)(1)", "#VALUE!"),
             ("=MAP(A1:C2,LAMBDA(a,b,a+b))", "#VALUE!"),
-            ("=MAP(A1:C2,A1:A2,LAMBDA(a,b,a+b))", "#VALUE!"),
+            ("=MAP(A1:C2,5,LAMBDA(a,b,a+b))", "#VALUE!"),
+            ("=INDEX(MAP(A1:C2,A1:A2,LAMBDA(a,b,9)),1,2)", "#N/A"),
             ("=REDUCE(0,A1:C2,LAMBDA(a,a))", "#VALUE!"),
             ("=SCAN(0,A1:C2,LAMBDA(a,a))", "#VALUE!"),
             ("=BYROW(A1:C2,LAMBDA(a,b,a))", "#VALUE!"),

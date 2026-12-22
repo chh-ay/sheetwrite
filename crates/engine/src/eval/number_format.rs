@@ -625,7 +625,7 @@ fn format_number_shown(
     shown: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
     let Some((part, value)) = section_for(number, code) else {
-        return Ok(Some(general_text(number)));
+        return Ok(Some(shown_general(number, shown)));
     };
     if let Some(fraction) = Fraction::parse(part) {
         return Ok(Some(fraction.render(value, shown.group())));
@@ -634,6 +634,138 @@ fn format_number_shown(
         return super::date::format_date_serial(value, part, shown);
     };
     render(&section, value, shown).map(Some)
+}
+
+/// The colors a section can name; `Color1` to `Color56` are the others.
+const COLORS: [&str; 8] = [
+    "black", "blue", "cyan", "green", "magenta", "red", "white", "yellow",
+];
+const COLOR_COUNT: u8 = 56;
+
+/// Whether a section can have `[inside]`: a color, a condition, a currency or
+/// locale tag, a digit shape or an elapsed time.
+fn is_known_bracket(inside: &str) -> bool {
+    let lower = inside.to_ascii_lowercase();
+    inside.starts_with(['$', '<', '>', '=', '~'])
+        || lower.starts_with("dbnum")
+        || lower.starts_with("natnum")
+        || COLORS.contains(&lower.as_str())
+        || lower.strip_prefix("color").is_some_and(|index| {
+            index
+                .trim()
+                .parse()
+                .is_ok_and(|color: u8| (1..=COLOR_COUNT).contains(&color))
+        })
+        || super::date::is_elapsed_unit(inside)
+}
+
+/// What a section of a code has, as far as it decides whether TEXT takes it.
+#[derive(Default)]
+struct SectionParts {
+    digits: bool,
+    general: bool,
+    text: bool,
+    /// A date or time code, or a letter Excel reserves for one.
+    date: bool,
+    elapsed: bool,
+    meridiem: bool,
+    colon: bool,
+}
+
+impl SectionParts {
+    /// Whether the parts cannot stand in one section, the `number`th from 1.
+    const fn conflict(&self, number: usize) -> bool {
+        (self.digits && (self.text || self.date || self.colon || number == MAX_SECTIONS))
+            || (self.general && self.text)
+            || (self.elapsed && self.meridiem)
+    }
+}
+
+/// Whether TEXT refuses `code` with `#VALUE!`, as Excel 16.0 does: letters
+/// beside digits that need quotes (`0 kg`), a fifth section, a section after
+/// the text section, digits in the text section, `_` or `*` without its
+/// character, an exponent without digits, or an unknown bracket.
+pub(super) fn is_malformed(code: &str) -> bool {
+    let mut number = 1;
+    let mut parts = SectionParts::default();
+    let mut rest = code;
+    let mut previous = None;
+    while let Some(ch) = rest.chars().next() {
+        let at = rest;
+        rest = &rest[ch.len_utf8()..];
+        let mut skip_char = || match rest.chars().next() {
+            Some(skipped) => {
+                rest = &rest[skipped.len_utf8()..];
+                true
+            }
+            None => false,
+        };
+        let starts_with = |word: &str| {
+            at.get(..word.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(word))
+        };
+        match ch {
+            '"' => rest = rest.split_once('"').map_or("", |(_, after)| after),
+            '\\' => {
+                skip_char();
+            }
+            '_' | '*' => {
+                if !skip_char() {
+                    return true;
+                }
+            }
+            '[' => {
+                let Some((inside, after)) = rest.split_once(']') else {
+                    return true;
+                };
+                let elapsed = super::date::is_elapsed_unit(inside);
+                if !is_known_bracket(inside) || (elapsed && parts.elapsed) {
+                    return true;
+                }
+                parts.elapsed |= elapsed;
+                parts.date |= elapsed;
+                rest = after;
+                previous = Some(']');
+                continue;
+            }
+            ';' => {
+                number += 1;
+                if parts.conflict(number - 1) || parts.text || number > MAX_SECTIONS {
+                    return true;
+                }
+                parts = SectionParts::default();
+            }
+            '@' => parts.text = true,
+            // The fraction of a second is part of its code: `ss.00`.
+            '.' if matches!(previous, Some('s' | 'S' | ']')) && parts.date => {
+                rest = rest.trim_start_matches('0');
+            }
+            '0' | '#' | '?' => parts.digits = true,
+            ':' => parts.colon = true,
+            '/' if matches!(previous, None | Some(';')) && rest.starts_with('0') => return true,
+            _ if starts_with("general") => {
+                parts.general = true;
+                rest = &at["general".len()..];
+            }
+            _ if starts_with("am/pm") || starts_with("a/p") => {
+                parts.meridiem = true;
+                parts.date = true;
+                rest = &at[if starts_with("a/p") { 3 } else { 5 }..];
+            }
+            'E' | 'e' if rest.starts_with(['+', '-']) => {
+                if !rest[1..].starts_with(['0', '#', '?']) {
+                    return true;
+                }
+            }
+            'N' | 'n' | 'E' | 'B' => return true,
+            'b' | 'e' => parts.date = true,
+            _ if is_date_letter(ch) || matches!(ch, 'g' | 'G') => parts.date = true,
+            _ if !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()) => parts.date = true,
+            _ => {}
+        }
+        previous = Some(ch);
+    }
+    parts.conflict(number)
 }
 
 /// `text` as the text section of `code` shows it: the fourth section, or the
@@ -675,10 +807,7 @@ const GENERAL_WIDTH: usize = 11;
 /// `formatNumber` writes it: General in a standard-width cell, and a date
 /// Excel cannot show as `#`, which fills the cell.
 pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> String {
-    let general = || {
-        let text = cell_general_text(number, GENERAL_WIDTH).unwrap_or_default();
-        text.replacen('.', shown.decimal(), 1)
-    };
+    let general = || shown_general(number, shown);
     let Some((part, value)) = section_for(number, code) else {
         return general();
     };
@@ -692,6 +821,13 @@ pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> Str
         };
     };
     render(&section, value, shown).unwrap_or_default()
+}
+
+/// `number` as General shows it in a standard-width cell, which is also what
+/// TEXT gives: `TEXT(1/3,"General")` is 0.333333333.
+fn shown_general(number: f64, shown: Shown<'_>) -> String {
+    let text = cell_general_text(number, GENERAL_WIDTH).unwrap_or_default();
+    text.replacen('.', shown.decimal(), 1)
 }
 
 /// A number as Excel's General format shows it in a cell `width` characters
@@ -930,7 +1066,7 @@ fn render(section: &Section<'_>, value: f64, shown: Shown<'_>) -> Result<String,
         for token in &section.tokens {
             match token {
                 Token::General => {
-                    text.push_str(&general_text(value).replacen('.', shown.decimal(), 1));
+                    text.push_str(&shown_general(value, shown));
                 }
                 other @ (Token::Literal(_)
                 | Token::Digit(_)

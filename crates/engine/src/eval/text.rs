@@ -5,7 +5,7 @@ use crate::types::{EvalResult, FormulaError, Value};
 
 use super::functions::{bool_arg, integer_arg, require_arity, text_arg, FuncAccumulator};
 use super::preview_limits;
-use super::value::{format_basic_text, number_from_text, text_from_value};
+use super::value::{format_basic_text, number_from_text, read_number, text_from_value};
 use super::wildcard::Wildcard;
 
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -711,8 +711,29 @@ fn number_value(values: &FuncAccumulator) -> Value {
     if text.trim().is_empty() {
         return Value::number(0.0);
     }
-    parse_number(&text, decimal, group, InnerSpaces::Ignore)
-        .map_or_else(Value::Error, Value::number)
+    match parse_number(&text, decimal, group, InnerSpaces::Ignore) {
+        Err(FormulaError::Value) => typed_number(&text, decimal, group),
+        parsed => parsed,
+    }
+    .map_or_else(Value::Error, Value::number)
+}
+
+/// The number that `text` is without its spaces when it is no plain number: a
+/// date, a time or an amount, as `VALUE` reads it.
+fn typed_number(text: &str, decimal: char, group: Option<char>) -> Result<f64, FormulaError> {
+    let (whole, fraction) = text.split_once(decimal).unwrap_or((text, ""));
+    if group.is_some_and(|separator| fraction.contains(separator)) {
+        return Err(FormulaError::Value);
+    }
+    let mut written: String = whole
+        .chars()
+        .filter(|&ch| !ch.is_whitespace() && Some(ch) != group)
+        .collect();
+    if text.contains(decimal) {
+        written.push('.');
+        written.extend(fraction.chars().filter(|ch| !ch.is_whitespace()));
+    }
+    read_number(&written).ok_or(FormulaError::Value)
 }
 
 struct Separators {

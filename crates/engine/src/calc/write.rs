@@ -9,7 +9,10 @@ pub(crate) fn serialize(ast: &Ast) -> String {
     out
 }
 
-/// Whether a reference must quote the sheet `name`, as in `'Q1 Sales'!A1`.
+/// Whether a formula is written with the sheet `name` quoted, as in
+/// `'Q1 Sales'!A1`: a name with other characters than ASCII letters, digits
+/// and `_`, which the parser reads only in quotes, and every name that Excel
+/// quotes.
 pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
@@ -18,10 +21,23 @@ pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
     if !(first.is_ascii_alphabetic() || first == '_') {
         return true;
     }
-    if chars.any(|ch| !(ch.is_ascii_alphanumeric() || ch == '_')) {
+    if ["R", "C", "RC"]
+        .iter()
+        .any(|bare| name.eq_ignore_ascii_case(bare))
+    {
         return true;
     }
-    parse_a1(name).is_some()
+    let after_row = match name.strip_prefix(['R', 'r']) {
+        Some(rest) => match index(rest, SHEET_ROWS) {
+            Some(is_row) => return is_row,
+            None => rest,
+        },
+        None => name,
+    };
+    after_row
+        .strip_prefix(['C', 'c'])
+        .and_then(|rest| index(rest, SHEET_COLS))
+        .unwrap_or(false)
 }
 
 fn write_structured_ref(

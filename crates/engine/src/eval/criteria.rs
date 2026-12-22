@@ -81,8 +81,10 @@ impl Criterion {
     /// "10" but not "10.0", `=TRUE` the text "TRUE" too, and `=` alone empty
     /// text as well as empty cells, which `<>` alone hides (Excel 16.0).
     pub(crate) fn parse_filter(text: &str) -> Result<Self, FormulaError> {
-        let criterion = Self::parse_text(text)?;
-        let (_, written) = split_operator(text);
+        // Filter conditions ignore the spaces around the operand.
+        let (op_text, operand) = split_operator(text.trim());
+        let written = operand.trim();
+        let criterion = Self::of_operand(op_text, written)?;
         let compares_shown_text = match criterion.operand {
             Operand::Nothing => true,
             Operand::Pattern(_) => false,
@@ -110,6 +112,10 @@ impl Criterion {
 
     fn parse_text(text: &str) -> Result<Self, FormulaError> {
         let (written_op, written) = split_operator(text);
+        Self::of_operand(written_op, written)
+    }
+
+    fn of_operand(written_op: Option<CmpOp>, written: &str) -> Result<Self, FormulaError> {
         let op = written_op.unwrap_or(CmpOp::Eq);
         let operand = if written.is_empty() && written_op.is_some() {
             Operand::Nothing
@@ -145,7 +151,10 @@ impl Criterion {
                 _ => self.matches_other_type(),
             },
             Value::Error(error) => match self.typed_operand() {
-                Operand::Error(operand) if operand == error => self.op == CmpOp::Eq,
+                Operand::Error(operand) => {
+                    let ordering = error.excel_number().cmp(&operand.excel_number());
+                    ordering_matches(ordering, self.op)
+                }
                 _ => self.matches_other_type(),
             },
         }
@@ -236,11 +245,10 @@ impl Criterion {
     }
 }
 
-/// The operator that criterion text starts with, and the rest without the
-/// spaces around it.
-fn split_operator(text: &str) -> (Option<CmpOp>, &str) {
-    let raw = text.trim();
-    let (op, operand) = if let Some(rest) = raw.strip_prefix("<>") {
+/// The operator that criterion text starts with, and the rest. Spaces count:
+/// `" abc"` is not equal to "abc" (Excel 16.0).
+fn split_operator(raw: &str) -> (Option<CmpOp>, &str) {
+    if let Some(rest) = raw.strip_prefix("<>") {
         (Some(CmpOp::Ne), rest)
     } else if let Some(rest) = raw.strip_prefix("<=") {
         (Some(CmpOp::Le), rest)
@@ -254,8 +262,7 @@ fn split_operator(text: &str) -> (Option<CmpOp>, &str) {
         (Some(CmpOp::Eq), rest)
     } else {
         (None, raw)
-    };
-    (op, operand.trim())
+    }
 }
 
 /// The logical value, number or error that criterion text names, or `None`

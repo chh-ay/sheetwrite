@@ -72,7 +72,9 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 use std::ops::Range;
 
-use crate::calc::{write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::calc::{
+    excel_quotes_sheet_name, write_col, write_sheet_name, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS,
+};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;

@@ -38,6 +38,8 @@ fn analysis_math_functions() {
         ("=PERMUTATIONA(2,2)", "4"),
         ("=MULTINOMIAL(2,3,4)", "1260"),
         ("=MULTINOMIAL(-1)", "#NUM!"),
+        ("=GCD(3,4,4,5,TRUE)", "#VALUE!"),
+        ("=LCM(3,4,4,5,\"2\")", "60"),
         ("=FACT(170)", "~7.2574156153080E306"),
         ("=FACT(171)", "#NUM!"),
         ("=FACT()", "#VALUE!"),

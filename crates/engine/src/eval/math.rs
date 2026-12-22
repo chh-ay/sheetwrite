@@ -6,7 +6,7 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator};
 use super::number_format::{self, round_decimal, Rounding};
-use super::value::aggregate_number;
+use super::value::{aggregate_number, whole_number_operand};
 
 pub(super) mod numerals;
 pub(super) mod trigonometry;
@@ -399,7 +399,7 @@ fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
     let mut result = if lcm { 1u64 } else { 0u64 };
     let mut found = false;
     for entry in values.entries() {
-        let number = match aggregate_number(&entry.value, entry.from_range) {
+        let number = match whole_number_operand(&entry.value) {
             Ok(Some(number)) => number,
             Ok(None) => continue,
             Err(error) => return Value::Error(error),

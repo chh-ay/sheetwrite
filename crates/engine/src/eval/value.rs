@@ -307,12 +307,28 @@ pub(super) fn aggregate_number(
     }
 }
 
+/// The number GCD, LCM and MULTINOMIAL read in `value`, typed or in a cell:
+/// text counts when it reads as a number, a logical value is `#VALUE!`, and an
+/// empty cell or argument is skipped (Excel 16.0).
+pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, FormulaError> {
+    match value {
+        Value::Bool(_) => Err(FormulaError::Value),
+        _ => aggregate_number(value, false),
+    }
+}
+
 /// TEXT: a date or time format, or an Excel number format code. Text that
 /// reads as a number is formatted as that number, as in Excel; any other text
 /// and a logical value take the code's text section. An empty cell is the
 /// number 0. A code this formatter cannot read gives the General text of the
 /// number.
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
+    if is_malformed(format) {
+        return match value {
+            Value::Error(error) => Err(*error),
+            _ => Err(FormulaError::Value),
+        };
+    }
     let number = match value {
         Value::Number(number) if number.is_finite() => *number,
         Value::Number(_) => return Err(FormulaError::Num),

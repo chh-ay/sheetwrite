@@ -353,6 +353,25 @@ const RESULTS: &[ResultsRow<'static>] = &[
         ],
     ),
     (
+        "address_quotes_only_the_sheet_names_that_need_it",
+        &[
+            ("=ADDRESS(1,1,,,\"Sheet2\")", "Sheet2!$A$1"),
+            ("=ADDRESS(1,1,1,FALSE,\"Sheet2\")", "Sheet2!R1C1"),
+            ("=ADDRESS(1,1,,,\"My Sheet\")", "'My Sheet'!$A$1"),
+            ("=ADDRESS(1,1,,,\"A1\")", "'A1'!$A$1"),
+            ("=ADDRESS(1,1,,,\"R1C1\")", "'R1C1'!$A$1"),
+            ("=ADDRESS(1,1,,,\"é\")", "é!$A$1"),
+            ("=ADDRESS(1,1,,,\"TRUE\")", "'TRUE'!$A$1"),
+            ("=ADDRESS(1,1,,,\"XFE1\")", "XFE1!$A$1"),
+            ("=ADDRESS(1,1,,,\"[Book]Sheet\")", "[Book]Sheet!$A$1"),
+            ("=ADDRESS(1,1,,,\"2024\")", "'2024'!$A$1"),
+            ("=ADDRESS(1,1,,,\"Rate\")", "Rate!$A$1"),
+            ("=ADDRESS(1,1,,,\"R2D2\")", "'R2D2'!$A$1"),
+            ("=ADDRESS(1,1,,,\"C16385x\")", "C16385x!$A$1"),
+            ("=ADDRESS(1,1,,,\"R1.5\")", "R1.5!$A$1"),
+        ],
+    ),
+    (
         "index_zero_selects_a_whole_row_or_column",
         &[
             ("=SUM(INDEX(Data!A1:B3,0,1))", "6"),

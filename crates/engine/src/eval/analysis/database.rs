@@ -307,9 +307,6 @@ fn condition<'a>(
             formula_condition,
         )));
     };
-    if let Value::Error(error) = value {
-        return Err(*error);
-    }
     Ok(Some(Condition::Field(
         database_column,
         database_criterion(value)?,
