@@ -1,0 +1,127 @@
+use super::field::PivotFieldId;
+use super::PivotCaption;
+use crate::chosen::Chosen;
+use crate::ids::ObjectId;
+use crate::record::{checked_list, choice, one_of, record, whole_number};
+use crate::scalar_value::ScalarValue;
+use crate::style::FormatCode;
+
+const VALUE_COUNT_MAX: usize = 256;
+
+whole_number! {
+    /// Which of the values of the pivot, from 0.
+    PivotValueIndex(u8), 0..=255
+}
+
+choice! {
+    PivotAggregation {
+        Sum = "sum",
+        /// Excel's Count: every value that isn't blank.
+        Count = "count",
+        /// Excel's Count Numbers.
+        CountNumbers = "countNumbers",
+        CountDistinct = "countDistinct",
+        Average = "average",
+        Min = "min",
+        Max = "max",
+        Product = "product",
+        StandardDeviation = "standardDeviation",
+        /// Of the whole population, not of a sample.
+        PopulationStandardDeviation = "populationStandardDeviation",
+        Variance = "variance",
+        PopulationVariance = "populationVariance",
+    }
+}
+
+record! {
+    ComparedPivotItem {
+        value: ScalarValue = "value",
+    }
+}
+
+one_of! {
+    PivotComparison {
+        Item(ComparedPivotItem) = "item",
+        Previous(Chosen) = "previous",
+        Next(Chosen) = "next",
+    }
+}
+
+record! {
+    PivotBaseItem {
+        field_id: PivotFieldId = "fieldId",
+        item: PivotComparison = "comparedWith",
+    }
+}
+
+one_of! {
+    /// Excel's Show Values As.
+    PivotShownAs {
+        PercentOfGrandTotal(Chosen) = "percentOfGrandTotal",
+        PercentOfColumnTotal(Chosen) = "percentOfColumnTotal",
+        PercentOfRowTotal(Chosen) = "percentOfRowTotal",
+        PercentOfParentRowTotal(Chosen) = "percentOfParentRowTotal",
+        PercentOfParentColumnTotal(Chosen) = "percentOfParentColumnTotal",
+        Index(Chosen) = "index",
+        PercentOfParentTotal(PivotFieldId) = "percentOfParentTotal",
+        RunningTotal(PivotFieldId) = "runningTotal",
+        PercentRunningTotal(PivotFieldId) = "percentRunningTotal",
+        RankFromSmallest(PivotFieldId) = "rankFromSmallest",
+        RankFromLargest(PivotFieldId) = "rankFromLargest",
+        PercentOf(PivotBaseItem) = "percentOf",
+        DifferenceFrom(PivotBaseItem) = "differenceFrom",
+        PercentDifferenceFrom(PivotBaseItem) = "percentDifferenceFrom",
+    }
+}
+
+impl PivotShownAs {
+    pub(super) const fn base_field_id(&self) -> Option<PivotFieldId> {
+        match self {
+            Self::PercentOfGrandTotal(_)
+            | Self::PercentOfColumnTotal(_)
+            | Self::PercentOfRowTotal(_)
+            | Self::PercentOfParentRowTotal(_)
+            | Self::PercentOfParentColumnTotal(_)
+            | Self::Index(_) => None,
+            Self::PercentOfParentTotal(field_id)
+            | Self::RunningTotal(field_id)
+            | Self::PercentRunningTotal(field_id)
+            | Self::RankFromSmallest(field_id)
+            | Self::RankFromLargest(field_id) => Some(*field_id),
+            Self::PercentOf(base)
+            | Self::DifferenceFrom(base)
+            | Self::PercentDifferenceFrom(base) => Some(base.field_id),
+        }
+    }
+}
+
+record! {
+    PivotFieldSummary {
+        field_id: PivotFieldId = "fieldId",
+        /// A calculated field is always summed.
+        aggregation: PivotAggregation = "aggregation",
+        shown_as: Option<PivotShownAs> = "shownAs",
+    }
+}
+
+one_of! {
+    PivotValueSource {
+        Field(PivotFieldSummary) = "field",
+        /// Only in a pivot that reads the data model.
+        Measure(ObjectId) = "measureId",
+    }
+}
+
+record! {
+    PivotValue {
+        source: PivotValueSource = "source",
+        /// `None` is Excel's own, such as "Sum of Net".
+        caption: Option<PivotCaption> = "caption",
+        number_format: Option<FormatCode> = "numberFormat",
+    }
+}
+
+checked_list! {
+    /// In the order they are shown.
+    PivotValues of PivotValue, up to VALUE_COUNT_MAX
+}

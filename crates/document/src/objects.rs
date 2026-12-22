@@ -1,37 +1,16 @@
 mod by_row;
 
-use std::ops::Deref;
-use std::rc::Rc;
-
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ChangedObject, ObjectChanges, ObjectKey};
+use crate::object::shared::SharedObject;
 use crate::object::{DocumentObject, ObjectType};
 use by_row::ObjectsByRow;
 
 pub(crate) use by_row::exclusive_area;
 
-/// An object that the document, its undo and lists of changes hold together.
-/// Nothing can change it: a change puts another object in its place.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SharedObject(Rc<DocumentObject>);
-
-impl From<DocumentObject> for SharedObject {
-    fn from(object: DocumentObject) -> Self {
-        Self(Rc::new(object))
-    }
-}
-
-impl Deref for SharedObject {
-    type Target = DocumentObject;
-
-    fn deref(&self) -> &DocumentObject {
-        &self.0
-    }
-}
-
 /// The objects of a workbook in the order of their keys, so that every peer has
 /// them in the same order.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Objects {
     /// In the order of scope and type, none of them empty.
     lists: Vec<ObjectList>,
@@ -95,6 +74,17 @@ impl Objects {
         }
     }
 
+    /// Those of one sheet come together.
+    pub(crate) fn of_types<'o>(
+        &'o self,
+        object_types: &'o [ObjectType],
+    ) -> impl Iterator<Item = (&'o ObjectScope, &'o DocumentObject)> {
+        self.lists
+            .iter()
+            .filter(|list| object_types.contains(&list.object_type))
+            .flat_map(|list| list.objects.iter().map(|object| (&list.scope, &**object)))
+    }
+
     /// Makes the changes without a check, and returns the changed objects as
     /// they were before.
     pub(crate) fn apply(&mut self, mut changes: ObjectChanges) -> ObjectChanges {
@@ -133,6 +123,17 @@ impl Objects {
             .binary_search_by(|list| (&list.scope, list.object_type).cmp(&(scope, object_type)))
     }
 }
+
+impl PartialEq for ObjectList {
+    /// `by_row` says nothing that the objects don't.
+    fn eq(&self, other: &Self) -> bool {
+        self.scope == other.scope
+            && self.object_type == other.object_type
+            && self.objects == other.objects
+    }
+}
+
+impl Eq for ObjectList {}
 
 impl ObjectList {
     const fn new(scope: ObjectScope, object_type: ObjectType) -> Self {

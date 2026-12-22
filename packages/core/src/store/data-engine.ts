@@ -4932,6 +4932,7 @@ export class StoreDataEngine {
     if (status !== 0) return this.refuse_move(status);
 
     this.read_moved_objects();
+    this.objects.frozenLinesChanged(sheet);
     if (axis === "row") {
       rebaseRowMeta(sheet, move_at);
       this.move_table_rows(sheet, patch);

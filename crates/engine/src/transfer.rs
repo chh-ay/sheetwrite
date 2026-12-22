@@ -1,18 +1,29 @@
 //! Ephemeral, same-build memory transfer. Not a persistence or document format.
 //!
-//! All payloads cross JS as packed bytes; parsed ASTs and capacity slack never do.
-//! Only WASM imports transfers; native builds read them in round-trip tests.
+//! A transfer is packed bytes; parsed ASTs and capacity slack never enter it.
 use crate::slab_id::SlabId;
 use crate::types::{FormulaError, StringStorage};
 
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) type TransferResult<T> = Result<T, String>;
 
-#[cfg(target_arch = "wasm32")]
-pub(crate) type TransferInput<'a> = js_sys::Uint8Array;
+/// The bytes of a transfer. The engine copies them in chunks, because a host
+/// may keep them outside the engine's memory, which can never shrink.
+pub trait TransferSource {
+    fn byte_length(&self) -> usize;
 
-#[cfg(all(not(target_arch = "wasm32"), test))]
-pub(crate) type TransferInput<'a> = &'a [u8];
+    /// Never asks past [`Self::byte_length`].
+    fn copy_chunk(&self, offset: usize, chunk: &mut [u8]);
+}
+
+impl<Bytes: AsRef<[u8]>> TransferSource for Bytes {
+    fn byte_length(&self) -> usize {
+        self.as_ref().len()
+    }
+
+    fn copy_chunk(&self, offset: usize, chunk: &mut [u8]) {
+        chunk.copy_from_slice(&self.as_ref()[offset..offset + chunk.len()]);
+    }
+}
 
 pub(crate) struct Writer(pub(crate) Vec<u8>);
 
@@ -20,7 +31,6 @@ pub(crate) struct Writer(pub(crate) Vec<u8>);
 ///
 /// # Safety
 /// Implementors must have nonzero size, no padding, and accept every bit pattern.
-#[cfg(any(target_arch = "wasm32", test))]
 #[expect(
     unsafe_code,
     reason = "transfer arrays are decoded straight into the vector that is returned, without a second copy"
@@ -29,15 +39,12 @@ unsafe trait TransferWord: Copy + Default {}
 
 // SAFETY: These unsigned integer types have nonzero size, no padding, and
 // every bit pattern is a valid value.
-#[cfg(any(target_arch = "wasm32", test))]
 #[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u8 {}
 // SAFETY: as for u8.
-#[cfg(any(target_arch = "wasm32", test))]
 #[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u32 {}
 // SAFETY: as for u8.
-#[cfg(any(target_arch = "wasm32", test))]
 #[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u64 {}
 
@@ -146,7 +153,6 @@ impl Writer {
 /// A vector of `count` zero words, or `None` when memory cannot hold it.
 /// Like `vec![0; count]`, it asks the allocator for zeroed memory, which
 /// fresh WASM pages already are.
-#[cfg(any(target_arch = "wasm32", test))]
 #[expect(
     unsafe_code,
     reason = "asks the allocator for zeroed memory, which fresh WASM pages already are, instead of writing zeros"
@@ -166,44 +172,18 @@ fn zeroed_vec<T: TransferWord>(count: usize) -> Option<Vec<T>> {
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) struct Reader<'a> {
-    #[cfg(not(target_arch = "wasm32"))]
-    bytes: &'a [u8],
-    #[cfg(target_arch = "wasm32")]
-    _native_borrow: std::marker::PhantomData<&'a [u8]>,
-    #[cfg(target_arch = "wasm32")]
-    source: js_sys::Uint8Array,
-    /// The source's length, read once: each read checks it, and asking the
-    /// array is a call into JavaScript.
-    #[cfg(target_arch = "wasm32")]
+    source: &'a dyn TransferSource,
+    /// Kept, because asking the source can be a call into the host.
     length: usize,
-    #[cfg(target_arch = "wasm32")]
     buffer: Vec<u8>,
-    #[cfg(target_arch = "wasm32")]
     offset: usize,
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
 impl<'a> Reader<'a> {
-    pub(crate) fn new(bytes: &'a [u8], tag: u32) -> TransferResult<Self> {
-        let mut input = Self { bytes };
-
-        if input.u32()? != tag {
-            return Err("invalid engine memory transfer".into());
-        }
-
-        Ok(input)
-    }
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-impl Reader<'_> {
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn new(source: js_sys::Uint8Array, tag: u32) -> TransferResult<Self> {
-        let length = source.length() as usize;
+    pub(crate) fn new(source: &'a dyn TransferSource, tag: u32) -> TransferResult<Self> {
+        let length = source.byte_length();
         let mut input = Self {
-            _native_borrow: std::marker::PhantomData,
             source,
             length,
             buffer: Vec::new(),
@@ -218,15 +198,7 @@ impl Reader<'_> {
     }
 
     const fn remaining(&self) -> usize {
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.length - self.offset
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.bytes.len()
-        }
+        self.length - self.offset
     }
 
     fn read_exact(&mut self, output: &mut [u8]) -> TransferResult<()> {
@@ -237,9 +209,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// Fills `output` with the next bytes of the transfer, which holds at
-    /// least that many: chunk by chunk from the JavaScript array.
-    #[cfg(target_arch = "wasm32")]
+    /// The caller checks that the transfer holds enough bytes for `output`.
     fn copy_out(&mut self, output: &mut [u8]) {
         const CHUNK_BYTES: usize = 64 * 1024;
         let mut written = 0;
@@ -249,9 +219,7 @@ impl Reader<'_> {
             if cursor == 0 {
                 let length = CHUNK_BYTES.min(self.remaining());
                 self.buffer.resize(length, 0);
-                self.source
-                    .subarray(self.offset as u32, (self.offset + length) as u32)
-                    .copy_to(&mut self.buffer);
+                self.source.copy_chunk(self.offset, &mut self.buffer);
             }
 
             let length = (self.buffer.len() - cursor).min(output.len() - written);
@@ -260,15 +228,6 @@ impl Reader<'_> {
             self.offset += length;
             written += length;
         }
-    }
-
-    /// Fills `output` with the next bytes of the transfer, which holds at
-    /// least that many.
-    #[cfg(not(target_arch = "wasm32"))]
-    const fn copy_out(&mut self, output: &mut [u8]) {
-        let (value, rest) = self.bytes.split_at(output.len());
-        output.copy_from_slice(value);
-        self.bytes = rest;
     }
 
     fn fixed<const N: usize>(&mut self) -> TransferResult<[u8; N]> {

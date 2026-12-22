@@ -5,8 +5,8 @@ use sheetwrite_base::Shift;
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, MovedCells};
+use crate::object::shared::SharedObject;
 use crate::object::{DocumentObject, ObjectType};
-use crate::objects::SharedObject;
 use crate::record::{Fields, Input, ObjectWriter, Record};
 use crate::sorted_positions::sorted_positions;
 

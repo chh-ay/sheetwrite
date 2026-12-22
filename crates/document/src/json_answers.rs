@@ -1,15 +1,15 @@
-use crate::document::{Document, MovedObjects};
+use crate::document::{Document, DocumentRefusal, MovedDocument};
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::refusal::ObjectRefusal;
 use crate::object::ObjectType;
-use crate::record::{from_json, to_json, write_string, ObjectWriter, Record, RecordError};
+use crate::record::{from_json, to_json, write_string, Choice, ObjectWriter, Record, RecordError};
+use crate::tabs::TabRefusal;
 
 /// Why nothing was changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChangeError {
     Unreadable(RecordError),
-    Refused(ObjectRefusal),
+    Refused(DocumentRefusal),
 }
 
 impl From<RecordError> for ChangeError {
@@ -18,16 +18,17 @@ impl From<RecordError> for ChangeError {
     }
 }
 
-impl From<ObjectRefusal> for ChangeError {
-    fn from(refusal: ObjectRefusal) -> Self {
+impl From<DocumentRefusal> for ChangeError {
+    fn from(refusal: DocumentRefusal) -> Self {
         Self::Refused(refusal)
     }
 }
 
 impl Document {
-    /// [`Self::change`] with changes as JSON.
+    /// [`Self::change`] with changes of objects as JSON.
     pub fn change_from_json(&mut self, changes: &str) -> Result<ObjectChanges, ChangeError> {
-        Ok(self.change(from_json(changes)?)?)
+        let objects: ObjectChanges = from_json(changes)?;
+        Ok(self.change(objects.into())?.objects)
     }
 }
 
@@ -46,11 +47,15 @@ pub fn change_answer(undo: &ObjectChanges) -> String {
 /// is left to do after moving the cells back, and `afterMovingBack` holds the same
 /// objects as they are then.
 #[must_use]
-pub fn move_answer(moved: &MovedObjects) -> String {
+pub fn move_answer(moved: &MovedDocument) -> String {
     let mut out = "{".to_owned();
-    write_changed_places(&mut out, &moved.previous);
-    write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
-    write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
+    write_changed_places(&mut out, &moved.previous_objects);
+    write_changes(&mut out, "undo", &moved.not_restored_by_moving_back.objects);
+    write_changes(
+        &mut out,
+        "afterMovingBack",
+        &moved.objects_after_moving_back,
+    );
     out.push('}');
     out
 }
@@ -133,7 +138,17 @@ pub fn refusal_answer(error: &ChangeError) -> String {
                 refused.string("field", field);
             }
         }
-        ChangeError::Refused(refusal) => {
+        ChangeError::Refused(DocumentRefusal::Tab(refusal)) => {
+            refused.string("code", refusal.code());
+            if let Some(sheet_id) = refusal.sheet_id() {
+                refused.field("sheetId", sheet_id);
+            }
+        }
+        ChangeError::Refused(DocumentRefusal::NoSuchSheet(sheet_id)) => {
+            refused.string("code", TabRefusal::NOT_FOUND);
+            refused.field("sheetId", sheet_id);
+        }
+        ChangeError::Refused(DocumentRefusal::Object(refusal)) => {
             refused.string("code", refusal.code());
             if let Some(key) = refusal.object() {
                 refused.field("type", &key.object_type);

@@ -7,8 +7,6 @@
 //! in the store (whole columns and rows, the `XFD1048576` sheet edge, `#REF!`
 //! for a reference that leaves the sheet).
 
-use wasm_bindgen::prelude::wasm_bindgen;
-
 use crate::calc::{
     area, lex_token, parse_a1, sheet_name_key, sheet_name_needs_quotes, translate_relative_refs,
     write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
@@ -21,28 +19,8 @@ use crate::store::names::NameTable;
 use crate::types::FormulaError;
 use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
 
-/// Move the relative references of a copied formula by the distance from
-/// its source cell to its target cell. Absolute parts stay; a reference
-/// moved off the sheet becomes `#REF!`.
-#[wasm_bindgen(
-    js_name = translateFormula,
-    return_description = "The formula with its relative references moved; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-pub fn translate_formula(
-    #[wasm_bindgen(param_description = "Formula text of the source cell.")] source: &str,
-    #[wasm_bindgen(
-        param_description = "Rows from the source cell to the target cell; negative moves up."
-    )]
-    row_delta: i32,
-    #[wasm_bindgen(
-        param_description = "Columns from the source cell to the target cell; negative moves left."
-    )]
-    col_delta: i32,
-) -> String {
+#[must_use]
+pub fn translate_formula(source: &str, row_delta: i32, col_delta: i32) -> String {
     rewrite_references(source, &mut |reference, _| {
         translate_relative_refs(reference, i64::from(row_delta), i64::from(col_delta));
     })
@@ -60,28 +38,8 @@ pub(crate) fn sort_formula(source: &str, row_delta: i32) -> String {
     })
 }
 
-/// Where a range that the host keeps itself, such as a chart's source, is after
-/// a block of cells moves: by the rule of the references in formulas.
-#[wasm_bindgen(
-    js_name = rangeAfterCellMove,
-    return_description = "Sheet, first row, first column, last row and last column after the move; empty when all cells of the range were deleted or pasted over; `undefined` when the range keeps its place."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-pub fn range_after_cell_move(
-    #[wasm_bindgen(
-        param_description = "Sheet (0 for the sheet of the block, 1 for another one it moves to), first row, first column, last row and last column."
-    )]
-    range: &[u32],
-    #[wasm_bindgen(
-        param_description = "First row, first column, rows and columns of the block, then the sheet, row and column it moves to."
-    )]
-    block: &[u32],
-    #[wasm_bindgen(param_description = "`true` for Excel's Insert or Delete with Shift cells.")]
-    shift: bool,
-) -> Option<Vec<u32>> {
+#[must_use]
+pub fn range_after_cell_move(range: &[u32], block: &[u32], shift: bool) -> Option<Vec<u32>> {
     let (
         &[sheet, first_row, first_col, last_row, last_col],
         &[row, column, rows, columns, to_sheet, to_row, to_col],
@@ -114,25 +72,11 @@ pub fn range_after_cell_move(
     }
 }
 
-/// Follow edits of one sheet in every reference to that sheet, as the
-/// formulas in cells do. For a formula text that is kept outside the cells: in
-/// an undo step, a rule or a name. References to other sheets stay.
-#[wasm_bindgen(
-    js_name = formulaAfterEdit,
-    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
+#[must_use]
 pub fn formula_after_edit(
-    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
-    #[wasm_bindgen(param_description = "Name of the edited sheet.")] edited_sheet: &str,
-    #[wasm_bindgen(param_description = "`true` when the formula is on the edited sheet.")]
+    source: &str,
+    edited_sheet: &str,
     on_edited_sheet: bool,
-    #[wasm_bindgen(
-        param_description = "The edits in order, one after the other in one array, zero-based. Rows: `0, first, count` inserted, `1, first, count` deleted, `2, first, count, to` moved, where `to` is the first of them afterwards. Columns: the same with 3, 4 and 5. Cells: `6, row, column, rows, columns, toRow, toColumn` cut and pasted, and with 7 for Insert or Delete with Shift cells."
-    )]
     edits: &[u32],
 ) -> String {
     let Some(shifts) = shifts_from(edits) else {
@@ -240,29 +184,8 @@ fn follow_shift(node: &mut Ast, shift: Shift) -> bool {
     true
 }
 
-/// Rename a table or a table column in the structured references of a
-/// formula, as Excel updates formulas when a table or a column is renamed.
-/// An empty `column` renames table `table` to `to`; otherwise column
-/// `column` of `table` becomes `to`, where an empty `table` means
-/// references without a table name. Names match without case.
-#[wasm_bindgen(
-    js_name = renameStructuredReference,
-    return_description = "The formula with the matching structured references renamed; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-pub fn rename_structured_reference(
-    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
-    #[wasm_bindgen(
-        param_description = "Table whose references change; empty, with a `column`, means references without a table name."
-    )]
-    table: &str,
-    #[wasm_bindgen(param_description = "Column to rename; empty renames the table itself.")]
-    column: &str,
-    #[wasm_bindgen(param_description = "The new table or column name.")] to: &str,
-) -> String {
+#[must_use]
+pub fn rename_structured_reference(source: &str, table: &str, column: &str, to: &str) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };
@@ -302,22 +225,8 @@ pub fn rename_structured_reference(
     out
 }
 
-/// Write the new name of a renamed sheet in each reference and qualified name
-/// of a formula, also at either end of a 3-D reference. A reference into another
-/// workbook stays. Sheet names match without case.
-#[wasm_bindgen(
-    js_name = renameFormulaSheet,
-    return_description = "The formula with the new name; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-pub fn rename_formula_sheet(
-    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
-    #[wasm_bindgen(param_description = "Name of the sheet before.")] from: &str,
-    #[wasm_bindgen(param_description = "Name of the sheet now.")] to: &str,
-) -> String {
+#[must_use]
+pub fn rename_formula_sheet(source: &str, from: &str, to: &str) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };
@@ -377,24 +286,8 @@ pub fn rename_formula_sheet(
     out
 }
 
-/// Replace each reference of a formula that names sheet `sheet` with
-/// `#REF!`, as Excel does to a formula when a sheet it reads is deleted. A
-/// cell, range or spill reference and a name scoped to the sheet go whole,
-/// with the sheet name, which is how the engine writes a deleted reference.
-/// A 3-D reference names a span of sheets and stays, and so does a
-/// reference into another workbook. Sheet names match without case.
-#[wasm_bindgen(
-    js_name = removeFormulaSheet,
-    return_description = "The formula with the references to the sheet replaced; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-pub fn remove_formula_sheet(
-    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
-    #[wasm_bindgen(param_description = "Name of the deleted sheet.")] sheet: &str,
-) -> String {
+#[must_use]
+pub fn remove_formula_sheet(source: &str, sheet: &str) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };

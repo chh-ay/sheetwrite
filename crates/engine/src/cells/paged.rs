@@ -222,7 +222,6 @@ enum PageState {
 }
 
 impl PageState {
-    #[cfg(any(target_arch = "wasm32", test))]
     fn from_transfer(value: u32) -> Option<Self> {
         [Self::Free, Self::Pinned, Self::Resident]
             .into_iter()
@@ -2222,7 +2221,7 @@ mod tests {
     }
 
     fn read_transfer(bytes: &[u8]) -> Result<PagedStorage, String> {
-        let mut input = Reader::new(bytes, TRANSFER_TAG).unwrap();
+        let mut input = Reader::new(&bytes, TRANSFER_TAG).unwrap();
         PagedStorage::read_transfer(&mut input)
     }
 

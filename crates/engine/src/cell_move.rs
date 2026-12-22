@@ -11,7 +11,6 @@
 //! sheet's edge in their columns (rows, for a move along a row).
 
 use rustc_hash::FxHashMap;
-use wasm_bindgen::prelude::*;
 
 use crate::calc::{sheet_name_needs_quotes, Ast, RangeFlags, SheetRef};
 use crate::cell_area::{area_at, area_between};
@@ -20,7 +19,7 @@ use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
-use crate::store::objects::REFUSED_BY_OBJECT;
+use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
@@ -310,24 +309,10 @@ fn rehome_ref(node: &mut Ast, edit: &CellMove) -> bool {
     true
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Move the `rows` by `columns` block whose top-left cell is `row`, `column` of
-    /// `sheet` so that it lands at `to_row`, `to_col` of `to_sheet`, as
-    /// Excel's Cut and Paste does. The block keeps its values, styles and
-    /// formulas, the cells it lands on are replaced, the cells it leaves are
-    /// emptied, and references follow the cells (see the module docs).
-    /// With `shift`, the move is Excel's Insert or Delete with Shift cells
-    /// along one axis of one sheet: references follow that rule instead, and
-    /// a deletion also empties the cells between where the block lands and
-    /// where it starts.
-    /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
-    /// capacity, or a cell write that failed), `4` a block that holds cells
-    /// of a spill range without its formula, `5` an object that refuses the move.
-    #[wasm_bindgen(js_name = moveCells)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn move_cells(
         &mut self,
@@ -364,7 +349,12 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        if !self.objects_follow(&edit) {
+        let sheets = [edit.from.sheet, edit.to.sheet];
+        let cells = match edit.follows {
+            Shift::Cut(cut) => ObjectMove::Cut(cut),
+            shift @ (Shift::Lines(_) | Shift::Part(_)) => ObjectMove::Shift(shift),
+        };
+        if !self.objects_follow(sheets, cells) {
             return REFUSED_BY_OBJECT;
         }
 
@@ -375,18 +365,14 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
-            self.take_back_objects();
+            self.take_back_objects(sheets, cells);
             BLOCK_RESOURCE_LIMIT
         }
     }
 
-    /// The formulas outside both blocks and the names that the move back does not
-    /// restore: a reference that became `#REF!`, or a range whose edge moved.
-    /// Undo restores them, and both blocks, from a capture.
-    #[wasm_bindgen(js_name = moveCellsLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn move_cells_losses(
         &self,
@@ -421,15 +407,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    fn objects_follow(&mut self, edit: &CellMove) -> bool {
-        match edit.follows {
-            Shift::Cut(cut) => self.objects_follow_cut([edit.from.sheet, edit.to.sheet], cut),
-            shift @ (Shift::Lines(_) | Shift::Part(_)) => {
-                self.objects_follow_shift(edit.from.sheet, shift)
-            }
-        }
-    }
-
     /// The move of a block, when both blocks lie on live sheets; a shift
     /// also needs one sheet, one axis, and every cell between the blocks.
     #[inline(never)]

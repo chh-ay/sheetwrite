@@ -1,0 +1,47 @@
+//! Notes, links, merges and protected ranges, as JSON.
+
+use wasm_bindgen::prelude::*;
+
+use crate::cell_store::CellStore;
+
+#[wasm_bindgen]
+impl CellStore {
+    /// Makes a set of changes as JSON, or none of them. Returns
+    /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
+    /// `crates/document/src/json_answers.rs`.
+    #[wasm_bindgen(js_name = changeObjects)]
+    pub fn change_objects(&mut self, changes: &str) -> String {
+        self.0.change_objects(changes)
+    }
+
+    /// The objects of one type on a sheet as a JSON list; `undefined` for a type
+    /// or a sheet that doesn't exist.
+    #[wasm_bindgen(js_name = sheetObjects)]
+    #[must_use]
+    pub fn sheet_objects(&self, sheet: u32, object_type: &str) -> Option<String> {
+        self.0.sheet_objects(sheet, object_type)
+    }
+
+    /// How many rows and columns of a sheet are frozen. A merge can't be drawn
+    /// across their edge, so an edit that would move one there is refused.
+    #[wasm_bindgen(js_name = setFrozenLines)]
+    pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
+        self.0.set_frozen_lines(sheet, rows, columns);
+    }
+
+    /// What the last edit that moved cells did, as `changeObjects` answers, with
+    /// `afterMovingBack`; `undefined` when it touched no object.
+    #[wasm_bindgen(js_name = takeMovedObjects)]
+    pub fn take_moved_objects(&mut self) -> Option<String> {
+        self.0.take_moved_objects()
+    }
+}
+
+/// Changes that an undo step holds, after a later edit of one sheet; `undefined`
+/// when one of them can't be read or the edit can't exist. `edit` is what
+/// `formulaAfterEdit` takes.
+#[wasm_bindgen(js_name = objectChangesAfterEdit)]
+#[must_use]
+pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
+    sheetwrite_engine::object_changes_after_edit(changes, sheet_id, edit)
+}

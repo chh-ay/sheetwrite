@@ -439,23 +439,10 @@ impl BlockInputOrder {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Write one sparse mixed transaction/page/snapshot block without
-    /// allocating by logical rectangle size on paged sheets. A literal-only
-    /// block finds repeated offsets with a compact bitset when the bitset is
-    /// no larger than the entry list. Inside `beginPageLoad`, dirty paged
-    /// cells are skipped; otherwise the whole sparse write is preflighted.
-    /// The status codes are those of [`Self::set_block_packed`].
-    ///
-    /// Text arrives packed, as in [`Self::set_block_packed`]: `text_buf` holds
-    /// the UTF-8 bytes of every `KIND_STRING` entry in entry order, and the
-    /// n-th string entry owns `text_offsets[n]..text_offsets[n + 1]`. A block
-    /// without strings passes an empty buffer and `&[0]`.
-    #[wasm_bindgen(js_name = setSparseBlock)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_sparse_block(
         &mut self,
@@ -494,21 +481,9 @@ impl CellStore {
         })
     }
 
-    /// Atomically write one row-major mixed literal/formula block whose text
-    /// payload arrives packed instead of once per cell.
-    ///
-    /// `text_buf` holds the UTF-8 bytes of every `KIND_STRING` cell of `kinds`
-    /// in cell-offset order. `text_offsets` carries their byte boundaries: the
-    /// n-th string cell owns `text_offsets[n]..text_offsets[n + 1]`, and the
-    /// last entry equals the buffer length, so a block without strings passes an
-    /// empty buffer and `&[0]`. Literal strings are interned in cell-offset order;
-    /// source-owned text slots are consumed without interning. The compact
-    /// status is `0` success, `1` invalid shape/bounds, `2` invalid or duplicate
-    /// source metadata, and `3` paged dirty-capacity rejection.
-    #[wasm_bindgen(js_name = setBlockPacked)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_block_packed(
         &mut self,
@@ -546,18 +521,9 @@ impl CellStore {
         })
     }
 
-    /// Atomically write one column-major mixed literal/formula block whose
-    /// text payload arrives packed.
-    ///
-    /// This is [`Self::set_block_packed`] with the flat input arrays in the
-    /// store's own column-major order: cell `(row, column)` sits at
-    /// `column * rows + row`, so a columnar import can fill them column by column.
-    /// Text packing, source metadata and every status code behave exactly as in
-    /// [`Self::set_block_packed`].
-    #[wasm_bindgen(js_name = setColumnBlockPacked)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_column_block_packed(
         &mut self,

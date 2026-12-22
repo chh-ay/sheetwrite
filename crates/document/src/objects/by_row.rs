@@ -1,6 +1,6 @@
 use sheetwrite_base::Area;
 
-use super::SharedObject;
+use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::sorted_positions::sorted_positions;
 
@@ -12,6 +12,14 @@ pub(crate) const fn exclusive_area(object: &DocumentObject) -> Option<Area> {
         DocumentObject::Merge(merge) => Some(merge.area.area()),
         DocumentObject::Link(_)
         | DocumentObject::ProtectedRange(_)
+        | DocumentObject::NamedView(_)
+        | DocumentObject::Picture(_)
+        | DocumentObject::SparklineGroup(_)
+        | DocumentObject::Chart(_)
+        | DocumentObject::Slicer(_)
+        | DocumentObject::Timeline(_)
+        | DocumentObject::DashboardItem(_)
+        | DocumentObject::Pivot(_)
         | DocumentObject::Relationship(_)
         | DocumentObject::Measure(_)
         | DocumentObject::CalculatedColumn(_)

@@ -4,6 +4,52 @@
 use super::*;
 use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
 
+const TEST_SEED: u64 = 0x5EED_5EED_5EED_5EED;
+
+pub(crate) fn test_clock() -> ChosenClock {
+    ChosenClock::choose(&SYSTEM_CLOCK).expect("no test chooses another clock")
+}
+
+impl CellStore {
+    pub(crate) fn new() -> Self {
+        Self::for_host(test_clock(), TEST_SEED)
+    }
+
+    pub(crate) fn add_sheet(&mut self, columns: usize, rows: usize) -> u32 {
+        self.new_sheet(columns, rows).unwrap()
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes the same arguments as `new_paged_sheet`"
+    )]
+    pub(crate) fn add_paged_sheet(
+        &mut self,
+        columns: usize,
+        rows: usize,
+        chunk_rows: usize,
+        byte_budget: usize,
+        max_dirty_cells: usize,
+    ) -> u32 {
+        self.new_paged_sheet(columns, rows, chunk_rows, byte_budget, max_dirty_cells)
+            .unwrap()
+    }
+
+    pub(crate) fn add_external_sheet(
+        &mut self,
+        book: &str,
+        sheet: &str,
+        columns: usize,
+        rows: usize,
+    ) -> u32 {
+        self.new_external_sheet(book, sheet, columns, rows).unwrap()
+    }
+
+    pub(crate) fn export_memory_state(&self) -> Vec<u8> {
+        self.memory_state().unwrap()
+    }
+}
+
 /// Loads numeric fixture data with the packed column writer.
 pub(crate) fn write_number_column(
     store: &mut CellStore,

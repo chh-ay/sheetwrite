@@ -4,12 +4,7 @@
 
 use super::*;
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Replace the host-owned merge/protection collision ranges. Packed as
-    /// `[row_start, col_start, row_end, col_end, ...]`; invalid input fails
-    /// without weakening the old gate.
-    #[wasm_bindgen(js_name = setSpillBlockers)]
     pub fn set_spill_blockers(&mut self, sheet: u32, bounds: &[u32]) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         if !bounds.len().is_multiple_of(4) || bounds.len().div_euclid(4) > 100_000 {
@@ -42,9 +37,6 @@ impl CellStore {
         true
     }
 
-    /// Stable spill owner row, or `u32::MAX` when the cell is not part of a
-    /// materialized spill; the column comes from `spillAnchorCol`.
-    #[wasm_bindgen(js_name = spillAnchorRow)]
     pub fn spill_anchor_row(&self, sheet: u32, row: usize, column: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         cell_key(row, column)
@@ -52,9 +44,6 @@ impl CellStore {
             .map_or(u32::MAX, |anchor| anchor.0)
     }
 
-    /// Stable spill owner column, or `u32::MAX` when the cell is not part of
-    /// a materialized spill; the row comes from `spillAnchorRow`.
-    #[wasm_bindgen(js_name = spillAnchorCol)]
     pub fn spill_anchor_col(&self, sheet: u32, row: usize, column: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         cell_key(row, column)
@@ -62,10 +51,6 @@ impl CellStore {
             .map_or(u32::MAX, |anchor| anchor.1)
     }
 
-    /// `[row, column, row_end, col_end]` of each installed spill on `sheet`, the
-    /// anchor's row and column first; empty for an unknown sheet. An XLSX
-    /// export writes each one as a dynamic array with its values.
-    #[wasm_bindgen(js_name = spillRanges)]
     pub fn spill_ranges(&self, sheet: u32) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -77,11 +62,6 @@ impl CellStore {
             .collect()
     }
 
-    /// `[row, column, row_end, col_end]` of each spill on `sheet` that something
-    /// blocks, as `spillRanges` lists installed ones: the range its anchor
-    /// would cover, which can run past the sheet's edge. An XLSX export keeps
-    /// its size beside the anchor's `#SPILL!`, as Excel does.
-    #[wasm_bindgen(js_name = blockedSpillRanges)]
     pub fn blocked_spill_ranges(&self, sheet: u32) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -93,9 +73,6 @@ impl CellStore {
             .collect()
     }
 
-    /// Row-major mask aligned with render-window layout; `1` marks a derived
-    /// spill cell and deliberately excludes the anchor.
-    #[wasm_bindgen(js_name = spillDerivedMask)]
     pub fn spill_derived_mask(
         &self,
         sheet: u32,

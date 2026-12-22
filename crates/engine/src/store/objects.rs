@@ -6,18 +6,19 @@ use crate::formula_rewrite::shift_from;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json, move_answer, objects_answer, refusal_answer,
-    to_json, ChangeError, Document, DocumentObject, MovedCells, MovedObjects, ObjectChanges,
-    ObjectKey, ObjectRefusal, RowOrder, SheetId, SortedRows,
+    to_json, ChangeError, Document, DocumentChanges, DocumentObject, DocumentRefusal,
+    FrozenColumnCount, FrozenPanes, FrozenRowCount, MovedCells, MovedDocument, ObjectChanges,
+    ObjectKey, ObjectRefusal, RowOrder, SettingsChange, SheetId, SheetName, SheetVisibility,
+    SortedRows, Tab, TabChange,
 };
 
+/// The host sends the names of sheets and the frozen rows and columns, until the
+/// document is the one that holds tabs and settings.
 #[derive(Debug, Default)]
 pub(crate) struct WorkbookObjects {
     document: Document,
     /// By sheet handle; `None` for a sheet that has no name yet or is gone.
     sheet_ids: Vec<Option<SheetId>>,
-    /// The frozen rows and columns by sheet handle. The host sends them until the
-    /// document holds the settings of sheets.
-    frozen: Vec<(u32, u32)>,
     last_move: LastMove,
 }
 
@@ -26,16 +27,27 @@ pub(crate) struct WorkbookObjects {
 enum LastMove {
     #[default]
     Untouched,
-    Moved(MovedObjects),
+    Moved(MovedDocument),
     Refused(ChangeError),
 }
 
-#[wasm_bindgen]
+/// The status of an edit that an object refuses, such as a cut through a merge.
+/// [`CellStore::take_moved_objects`] says which.
+pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
+
+/// How cells move, without the ids of the sheets.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ObjectMove<'a> {
+    Shift(Shift),
+    Cut(Cut),
+    /// The rows of the area in a new order.
+    Sort(Area, &'a [u32]),
+}
+
 impl CellStore {
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
     /// `crates/document/src/json_answers.rs`.
-    #[wasm_bindgen(js_name = changeObjects)]
     pub fn change_objects(&mut self, changes: &str) -> String {
         match self.objects.document.change_from_json(changes) {
             Ok(undo) => change_answer(&undo),
@@ -43,9 +55,8 @@ impl CellStore {
         }
     }
 
-    /// The objects of one type on a sheet as a JSON list; `undefined` for a type
-    /// or a sheet that doesn't exist.
-    #[wasm_bindgen(js_name = sheetObjects)]
+    /// The objects of one type on a sheet as a JSON list; `None` for a type or a
+    /// sheet that doesn't exist.
     #[must_use]
     pub fn sheet_objects(&self, sheet: u32, object_type: &str) -> Option<String> {
         let sheet_id = self.objects.sheet_id(SheetHandle::from_raw(sheet))?;
@@ -54,37 +65,59 @@ impl CellStore {
 
     /// How many rows and columns of a sheet are frozen. A merge can't be drawn
     /// across their edge, so an edit that would move one there is refused.
-    #[wasm_bindgen(js_name = setFrozenLines)]
     pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
-        let index = SheetHandle::from_raw(sheet).index();
-        let frozen = &mut self.objects.frozen;
-        if frozen.len() <= index {
-            frozen.resize(index + 1, (0, 0));
-        }
+        let Some(sheet_id) = self.objects.sheet_id(SheetHandle::from_raw(sheet)) else {
+            return;
+        };
 
-        frozen[index] = (rows, columns);
+        let frozen = SettingsChange::Frozen(FrozenPanes {
+            rows: FrozenRowCount::new(rows),
+            columns: FrozenColumnCount::new(columns),
+        });
+        let changes = DocumentChanges {
+            settings: vec![(sheet_id.clone(), frozen)],
+            ..DocumentChanges::default()
+        };
+        let outcome = self.objects.document.change(changes);
+        debug_assert!(outcome.is_ok(), "a named sheet has a tab");
     }
 
-    /// What the last edit that moved cells did, as `changeObjects` answers, with
-    /// `afterMovingBack`; `undefined` when it touched no object.
-    #[wasm_bindgen(js_name = takeMovedObjects)]
+    /// What the last edit that moved cells did, as [`Self::change_objects`]
+    /// answers, with `afterMovingBack`; `None` when it touched no object.
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
-            LastMove::Moved(moved) => Some(move_answer(&moved)),
+            LastMove::Moved(moved) => {
+                let is_untouched = moved.previous_objects.is_empty()
+                    && moved.not_restored_by_moving_back.objects.is_empty();
+                (!is_untouched).then(|| move_answer(&moved))
+            }
             LastMove::Refused(error) => Some(refusal_answer(&error)),
         }
     }
+
+    /// Follows cells that move from the first sheet to the second, or on one
+    /// sheet. Returns `false`, changing nothing, when an object refuses the edit;
+    /// the cells must stay then.
+    pub(crate) fn objects_follow(
+        &mut self,
+        sheets: [SheetHandle; 2],
+        cells: ObjectMove<'_>,
+    ) -> bool {
+        self.objects.follow(sheets, cells)
+    }
+
+    /// Puts the objects back when the cells of this same edit couldn't move after
+    /// all.
+    pub(crate) fn take_back_objects(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
+        self.objects.take_back(sheets, cells);
+    }
 }
 
-/// Changes that an undo step holds, after a later edit of one sheet; `undefined`
-/// when one of them can't be read or the edit can't exist. `edit` is what
-/// `formulaAfterEdit` takes.
-#[wasm_bindgen(js_name = objectChangesAfterEdit)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`, as in `formula_rewrite.rs`"
-)]
+/// Changes that an undo step holds, after a later edit of one sheet; `None` when
+/// one of them can't be read or the edit can't exist. `edit` is what
+/// [`crate::formula_after_edit`] takes.
+#[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
     let saved: ObjectChanges = from_json(changes).ok()?;
     let edited_sheet = SheetId::new(sheet_id)?;
@@ -94,66 +127,47 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
     ))
 }
 
-/// The status of an edit that an object refuses, such as a cut through a merge.
-/// `takeMovedObjects` says which.
-pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
-
-/// How cells move, without the ids of the sheets.
-#[derive(Debug)]
-enum ObjectMove<'a> {
-    Shift(Shift),
-    Cut(Cut),
-    Sort(&'a SortedRows),
-}
-
-impl CellStore {
-    /// Follows cells that move on one sheet. Returns `false`, changing nothing,
-    /// when an object refuses the edit; the cells must stay then.
-    pub(crate) fn objects_follow_shift(&mut self, sheet: SheetHandle, shift: Shift) -> bool {
-        self.objects.follow([sheet; 2], &ObjectMove::Shift(shift))
-    }
-
-    /// [`Self::objects_follow_shift`] for a block that is cut and pasted.
-    pub(crate) fn objects_follow_cut(
-        &mut self,
-        source_and_target: [SheetHandle; 2],
-        cut: Cut,
-    ) -> bool {
-        self.objects
-            .follow(source_and_target, &ObjectMove::Cut(cut))
-    }
-
-    /// [`Self::objects_follow_shift`] for the rows of `area` in a new order.
-    pub(crate) fn objects_follow_sort(
-        &mut self,
-        sheet: SheetHandle,
-        area: Area,
-        order: &[u32],
-    ) -> bool {
-        let sorted = RowOrder::from_permutation(order.to_vec())
-            .and_then(|row_order| SortedRows::new(area, &row_order));
-
-        sorted.is_some_and(|rows| self.objects.follow([sheet; 2], &ObjectMove::Sort(&rows)))
-    }
-
-    /// Puts the objects back when their cells couldn't move after all.
-    pub(crate) fn take_back_objects(&mut self) {
-        if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
-            self.objects.document.take_back(moved);
-        }
-    }
-}
-
 impl WorkbookObjects {
     fn sheet_id(&self, sheet: SheetHandle) -> Option<&SheetId> {
         self.sheet_ids.get(sheet.index())?.as_ref()
     }
 
-    /// Returns `false`, changing nothing, for an id that no sheet can have.
-    pub(crate) fn name_sheet(&mut self, sheet: SheetHandle, id: &str) -> bool {
-        let Some(sheet_id) = SheetId::new(id) else {
+    /// Gives a sheet its id and name. Returns `false`, changing nothing, for ones
+    /// that no sheet can have or that another sheet has.
+    pub(crate) fn name_sheet(&mut self, sheet: SheetHandle, id: &str, name: &str) -> bool {
+        let (Some(sheet_id), Ok(sheet_name)) = (SheetId::new(id), SheetName::new(name)) else {
             return false;
         };
+
+        let tabs = self.document.tabs();
+        let mut changes = Vec::new();
+        if tabs.tab(&sheet_id).is_some() {
+            changes.push(TabChange::Rename {
+                sheet_id: sheet_id.clone(),
+                name: sheet_name,
+            });
+        } else {
+            let mut place = tabs.as_slice().len();
+            if let Some(earlier) = self.sheet_id(sheet) {
+                place -= 1;
+                changes.push(TabChange::Remove {
+                    sheet_id: earlier.clone(),
+                });
+            }
+
+            changes.push(TabChange::Add {
+                place,
+                tab: Tab {
+                    sheet_id: sheet_id.clone(),
+                    name: sheet_name,
+                    visibility: SheetVisibility::Visible,
+                },
+            });
+        }
+
+        if self.change_tabs(changes).is_err() {
+            return false;
+        }
 
         let index = sheet.index();
         if self.sheet_ids.len() <= index {
@@ -164,103 +178,149 @@ impl WorkbookObjects {
         true
     }
 
+    fn change_tabs(&mut self, tabs: Vec<TabChange>) -> Result<DocumentChanges, DocumentRefusal> {
+        self.document.change(DocumentChanges {
+            tabs,
+            ..DocumentChanges::default()
+        })
+    }
+
     /// The objects for another instance of the engine, see `store/transfer.rs`.
     pub(crate) fn as_transfer(&self) -> String {
         document_as_changes(&self.document)
     }
 
-    /// Returns `false` for a text that [`Self::as_transfer`] didn't write.
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn read_transfer(
-        &mut self,
-        sheet_ids: &FxHashMap<String, SheetHandle>,
-        objects: &str,
-    ) -> bool {
-        sheet_ids
-            .iter()
-            .all(|(id, &sheet)| self.name_sheet(sheet, id))
-            && self.document.change_from_json(objects).is_ok()
+    /// Reads what [`Self::as_transfer`] wrote, once all sheets have their names.
+    /// Returns `false` for another text.
+    pub(crate) fn read_transfer(&mut self, objects: &str) -> bool {
+        self.document.change_from_json(objects).is_ok()
     }
 
-    /// Removes the objects of the sheet. `takeMovedObjects` gives the undo.
+    /// Removes the sheet with its objects. [`CellStore::take_moved_objects`]
+    /// gives the undo.
     pub(crate) fn remove_sheet(&mut self, sheet: SheetHandle) {
         let removed = self.sheet_ids.get_mut(sheet.index()).and_then(Option::take);
         let Some(sheet_id) = removed else {
             return;
         };
 
-        self.last_move = match self.document.remove_sheet(&sheet_id) {
-            Ok(previous) => LastMove::Moved(MovedObjects {
-                not_restored_by_moving_back: previous.clone(),
-                previous,
-                after_moving_back: ObjectChanges::default(),
+        self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
+            Ok(undo) => LastMove::Moved(MovedDocument {
+                previous_objects: undo.objects.clone(),
+                not_restored_by_moving_back: undo,
+                objects_after_moving_back: ObjectChanges::default(),
             }),
             Err(refusal) => LastMove::Refused(refusal.into()),
         };
     }
 
-    fn merge_across_frozen_lines(&self, moved: &MovedObjects) -> Option<ObjectKey> {
-        let crosses = |key: &ObjectKey| {
-            let DocumentObject::Merge(merge) = self.document.objects().object(key)? else {
-                return None;
+    /// `frozen` is what the sheets had before their cells moved.
+    fn merge_across_frozen_lines(
+        &self,
+        moved: &MovedDocument,
+        frozen: &[(SheetId, FrozenPanes)],
+    ) -> Option<ObjectKey> {
+        let changed = moved.previous_objects.iter().map(|(key, _)| key);
+        let is_across = |key: &&ObjectKey| {
+            let Some(DocumentObject::Merge(merge)) = self.document.objects().object(key) else {
+                return false;
             };
-            let sheet = self
-                .sheet_ids
-                .iter()
-                .position(|id| id.as_ref().is_some_and(|sheet_id| key.is_on(sheet_id)))?;
-            let &(rows, columns) = self.frozen.get(sheet)?;
-            let area = merge.area.area();
-            let (first, last) = (area.first(), area.last());
-            let is_across = (first.row.index() < rows && rows <= last.row.index())
-                || (first.col.index() < columns && columns <= last.col.index());
 
-            is_across.then(|| key.clone())
+            frozen.iter().any(|(sheet_id, panes)| {
+                key.is_on(sheet_id) && is_across(merge.area.area(), *panes)
+            })
         };
 
-        moved.previous.iter().find_map(|(key, _)| crosses(key))
+        changed.into_iter().find(is_across).cloned()
     }
 
-    fn follow(&mut self, sheets: [SheetHandle; 2], cells: &ObjectMove<'_>) -> bool {
+    fn follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) -> bool {
         self.last_move = LastMove::Untouched;
 
-        // A sheet without an id has no objects.
-        let ids = sheets.map(|sheet| self.sheet_id(sheet).cloned());
-        let [Some(source), Some(target)] = &ids else {
-            return true;
+        // Inserted and removed lines move the edge along.
+        let moves_edge = matches!(
+            cells,
+            ObjectMove::Shift(Shift::Lines(LineShift::Insert(_) | LineShift::Remove(_)))
+        );
+        let frozen_panes = |sheet: SheetHandle| {
+            let sheet_id = self.sheet_id(sheet)?;
+            let settings = self.document.settings(sheet_id)?;
+            Some((sheet_id.clone(), settings.frozen))
+        };
+        let frozen: Vec<_> = if moves_edge {
+            Vec::new()
+        } else {
+            sheets.into_iter().filter_map(frozen_panes).collect()
         };
 
-        let moved = match *cells {
-            ObjectMove::Shift(shift) => MovedCells::on_sheet(source, shift),
-            ObjectMove::Cut(cut) => MovedCells::cut(source, target, cut),
-            ObjectMove::Sort(rows) => MovedCells::sort(source, rows),
-        };
+        let followed = self.with_moved_cells(sheets, cells, |objects, moved| {
+            let outcome = objects
+                .document
+                .move_cells(moved, ObjectChanges::default())?;
+            if let Some(merge) = objects.merge_across_frozen_lines(&outcome, &frozen) {
+                objects.document.take_back(moved, outcome);
+                return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
+            }
 
-        match self.document.move_cells(&moved, ObjectChanges::default()) {
-            Ok(objects) => {
-                // Inserted and removed lines move the edge along.
-                let moves_edge = matches!(
-                    *cells,
-                    ObjectMove::Shift(Shift::Lines(LineShift::Insert(_) | LineShift::Remove(_)))
-                );
-                let across = self.merge_across_frozen_lines(&objects);
-                if let Some(merge) = across.filter(|_| !moves_edge) {
-                    self.document.take_back(objects);
-                    self.last_move = LastMove::Refused(ObjectRefusal::TearsMerge(merge).into());
-                    return false;
-                }
+            Ok(outcome)
+        });
 
-                let is_untouched =
-                    objects.previous.is_empty() && objects.not_restored_by_moving_back.is_empty();
-                if !is_untouched {
-                    self.last_move = LastMove::Moved(objects);
-                }
-
+        match followed {
+            // A sheet without an id has no objects.
+            None => true,
+            Some(Ok(outcome)) => {
+                self.last_move = LastMove::Moved(outcome);
                 true
             }
-            Err(error) => {
-                self.last_move = LastMove::Refused(error.into());
+            Some(Err(refusal)) => {
+                self.last_move = LastMove::Refused(refusal.into());
                 false
             }
         }
     }
+
+    fn take_back(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) {
+        if let LastMove::Moved(outcome) = std::mem::take(&mut self.last_move) {
+            self.with_moved_cells(sheets, cells, |objects, moved| {
+                objects.document.take_back(moved, outcome);
+            });
+        }
+    }
+
+    /// `None` when a sheet has no id, or for an order that isn't one of the rows.
+    fn with_moved_cells<T>(
+        &mut self,
+        sheets: [SheetHandle; 2],
+        cells: ObjectMove<'_>,
+        act: impl FnOnce(&mut Self, &MovedCells<'_>) -> T,
+    ) -> Option<T> {
+        let [source, target] = sheets.map(|sheet| self.sheet_id(sheet).cloned());
+        let (source, target) = (source?, target?);
+
+        Some(match cells {
+            ObjectMove::Shift(shift) => act(self, &MovedCells::on_sheet(&source, shift)),
+            ObjectMove::Cut(cut) => act(self, &MovedCells::cut(&source, &target, cut)),
+            ObjectMove::Sort(area, order) => {
+                let rows = SortedRows::new(area, &RowOrder::from_permutation(order.to_vec())?)?;
+                act(self, &MovedCells::sort(&source, &rows))
+            }
+        })
+    }
+}
+
+fn is_across(area: Area, frozen: FrozenPanes) -> bool {
+    let (first, last) = (area.first(), area.last());
+    let crosses = |count: Option<u32>, first_line: u32, last_line: u32| {
+        count.is_some_and(|frozen_count| first_line < frozen_count && frozen_count <= last_line)
+    };
+
+    crosses(
+        frozen.rows.map(FrozenRowCount::get),
+        first.row.index(),
+        last.row.index(),
+    ) || crosses(
+        frozen.columns.map(FrozenColumnCount::get),
+        first.col.index(),
+        last.col.index(),
+    )
 }

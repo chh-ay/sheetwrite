@@ -1,12 +1,19 @@
 //! What must hold between the objects of a workbook. A rule sees the workbook
 //! after all changes that are made together, so their order never matters.
 
+mod dashboard_items;
 mod data_model;
+mod named_views;
 mod names;
 mod overlap;
+mod pictures;
+mod pivots;
 mod saved_queries;
+mod slicers;
+mod sparklines;
 
 use crate::ids::ObjectScope;
+use crate::images::Images;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
@@ -14,7 +21,11 @@ use crate::objects::Objects;
 use overlap::object_in_the_way;
 
 /// `previous` holds the changed objects as they were before.
-pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+pub(crate) fn check(
+    objects: &Objects,
+    images: &Images,
+    previous: &ObjectChanges,
+) -> Result<(), ObjectRefusal> {
     if let Some(note) = object_in_the_way(objects, previous, ObjectType::Note) {
         return Err(ObjectRefusal::CellHasNote(note));
     }
@@ -23,8 +34,14 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         return Err(ObjectRefusal::OverlapsMerge(merge));
     }
 
+    pictures::check(objects, images, previous)?;
+    named_views::check(objects, previous)?;
+    sparklines::check(objects, previous)?;
     data_model::check(objects, previous)?;
-    saved_queries::check(objects, previous)
+    saved_queries::check(objects, previous)?;
+    pivots::check(objects, previous)?;
+    slicers::check(objects, previous)?;
+    dashboard_items::check(objects, previous)
 }
 
 fn workbook_key(object: &DocumentObject) -> ObjectKey {

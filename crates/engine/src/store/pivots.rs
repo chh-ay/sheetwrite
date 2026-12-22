@@ -10,7 +10,6 @@
 use std::collections::BTreeMap;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use wasm_bindgen::prelude::*;
 
 use super::measures::MeasureValue;
 use super::model_layout::LaidOutPivot;
@@ -411,7 +410,6 @@ fn meets_upstream_source(footprints: &[Footprint], index: usize, range: SpillRan
 }
 
 /// The names and types of a pivot's source fields, for the field list.
-#[wasm_bindgen]
 #[derive(Debug)]
 pub struct PivotFields {
     names: Vec<String>,
@@ -419,47 +417,21 @@ pub struct PivotFields {
     date_groups: Vec<u8>,
 }
 
-#[wasm_bindgen]
 impl PivotFields {
-    /// Surrenders the field names: header text, or `ColumnN` for a blank
-    /// header. The list keeps an empty buffer afterwards.
-    #[wasm_bindgen(js_name = takeNames)]
     pub fn take_names(&mut self) -> Vec<String> {
         std::mem::take(&mut self.names)
     }
 
-    /// Surrenders the field types: 0 blank, 1 number, 2 text, 3 boolean,
-    /// 4 mixed.
-    #[wasm_bindgen(js_name = takeTypes)]
     pub fn take_types(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.types)
     }
 
-    /// Surrenders each field's automatic date groups, the parts Excel
-    /// groups a date field by when it goes to Rows or Columns: bit 4
-    /// months, 5 quarters, 6 years; 0 for a field that is not all numbers.
-    #[wasm_bindgen(js_name = takeDateGroups)]
     pub fn take_date_groups(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.date_groups)
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Replaces every pivot anchored on `sheet` with the packed definitions,
-    /// concatenated per pivot: `[id, sourceKind, ...source, anchorRow,
-    /// anchorCol, nRows, ...rowFields, nCols, ...colFields, nValues,
-    /// ...(field, aggregation, name | -1), nFilters, ...(field, nValues,
-    /// ...(kind, payload)), nSort, ...(axis, field, descending), flags]`.
-    /// `source` takes five slots for kind 0 (range: `sourceSheet, r0, c0, r1,
-    /// c1`), 1 (table: `tableId` and four unused slots) and 2 (invalid: an
-    /// absent-string marker and four unused slots). Kind 3 (model) is
-    /// `tableId, nFields, ...(table, column)`. A value field with aggregation
-    /// 7 shows a measure: its field slot is the text slot of the measure id.
-    /// Text slots index `strings`. A pivot whose definition did not change
-    /// keeps its cache. Output appears at the next recalculation. Returns
-    /// `false`, changing nothing, for a malformed payload or a dead sheet.
-    #[wasm_bindgen(js_name = setPivots)]
     pub fn set_pivots(&mut self, sheet: u32, numbers: &[f64], strings: Vec<String>) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         if !self.is_live(handle) {
@@ -520,14 +492,6 @@ impl CellStore {
         true
     }
 
-    /// One record per pivot of `sheet`, in the order sent: `[error (0 ok,
-    /// else error slot + 1), rowStart, colStart, rows, cols, headerRows,
-    /// labelCols, pageRows]`. `headerRows` counts every row above the first
-    /// data row, the `pageRows` report filter rows (and the blank row below
-    /// them) first. A pivot with an error covers only its anchor, which
-    /// shows the error, or nothing (0 × 0) when a source value or formula
-    /// holds the anchor: that cell belongs to the user.
-    #[wasm_bindgen(js_name = pivotStatus)]
     pub fn pivot_status(&self, sheet: u32) -> Vec<u32> {
         // Only the pivot family fills the registry, so an empty one answers
         // without it.
@@ -537,11 +501,6 @@ impl CellStore {
         self.pivot_status_family(SheetHandle::from_raw(sheet))
     }
 
-    /// One `[rowEnd, colEnd]` pair per pivot of `sheet`, in the order sent:
-    /// the exclusive end of the output range last attempted, installed or
-    /// blocked, or `[0, 0]` without one. Core grows a spreadsheet to it when
-    /// the output runs past the sheet's last row or column.
-    #[wasm_bindgen(js_name = pivotExtents)]
     pub fn pivot_extents(&self, sheet: u32) -> Vec<u32> {
         let Some(pivots) = self
             .pivots
@@ -559,9 +518,6 @@ impl CellStore {
             .collect()
     }
 
-    /// The fields of pivot `index` on `sheet`; empty while its source is
-    /// invalid.
-    #[wasm_bindgen(js_name = pivotFields)]
     pub fn pivot_fields(&self, sheet: u32, index: usize) -> PivotFields {
         if self.pivots.is_none() {
             return PivotFields {
@@ -573,10 +529,6 @@ impl CellStore {
         self.pivot_fields_family(SheetHandle::from_raw(sheet), index)
     }
 
-    /// The output cells of pivot `index` on `sheet`, in row-major order; empty
-    /// while the pivot has no layout. It serves the pivots that place no
-    /// output: those of a dashboard and the chart copies of a worksheet pivot.
-    #[wasm_bindgen(js_name = pivotOutput)]
     pub fn pivot_output(&self, sheet: u32, index: usize) -> PivotOutput {
         if self.pivots.is_none() {
             return PivotOutput::default();
@@ -584,13 +536,6 @@ impl CellStore {
         self.pivot_output_family(SheetHandle::from_raw(sheet), index)
     }
 
-    /// The axis depth of each data row `start..end` of pivot `index` on
-    /// `sheet`, counted from the first row below the header rows: 0 for the
-    /// grand total, `n` for a group of the `n`th row field. A compact layout
-    /// shows every row field's labels in one column; the depth names the
-    /// field whose number format a label takes. Stops at the last data row;
-    /// empty while the pivot has no layout.
-    #[wasm_bindgen(js_name = pivotRowDepths)]
     pub fn pivot_row_depths(&self, sheet: u32, index: usize, start: usize, end: usize) -> Vec<u32> {
         if self.pivots.is_none() {
             return Vec::new();
@@ -598,19 +543,6 @@ impl CellStore {
         self.pivot_row_depths_family(SheetHandle::from_raw(sheet), index, start, end)
     }
 
-    /// One of core's in-grid questions about pivot `index` on `sheet`, as a
-    /// `PivotOutput`'s cells, by `query`, with `at` its two numbers:
-    /// `QUERY_CELL_PATH` (what output cell `at` is; see `pivot_cell_path`),
-    /// `QUERY_DETAIL_ROWS` (the source rows behind value cell `at`; see
-    /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
-    /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`), or
-    /// `QUERY_CALCULATED_COLUMN` (the values of calculated column `at[0]`,
-    /// which need the DAX family; see `calculated_column_output`), or
-    /// `QUERY_FIELD_ITEMS` (at most `at[1]` distinct values of model source
-    /// field `at[0]`; see `pivot_field_items`).
-    /// One export in the pivot family answers all five. No cells for another
-    /// query, for `at` without two numbers, or while the pivot has no layout.
-    #[wasm_bindgen(js_name = pivotQuery)]
     pub fn pivot_query(&self, sheet: u32, index: usize, query: u32, at: &[u32]) -> PivotOutput {
         let handle = SheetHandle::from_raw(sheet);
         let (Some(&first), Some(&second)) = (at.first(), at.get(1)) else {
@@ -859,7 +791,6 @@ impl CellStore {
 }
 
 /// The output cells of a pivot that places none in cells, in row-major order.
-#[wasm_bindgen]
 #[derive(Default)]
 pub struct PivotOutput {
     kinds: Vec<u8>,
@@ -935,31 +866,19 @@ impl PivotOutput {
     }
 }
 
-#[wasm_bindgen]
 impl PivotOutput {
-    /// Surrenders the cell kinds: 0 blank, 1 number, 2 text, 3 boolean,
-    /// 4 error. The output keeps an empty buffer afterwards.
-    #[wasm_bindgen(js_name = takeKinds)]
     pub fn take_kinds(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.kinds)
     }
 
-    /// Surrenders, per cell, the number, the boolean as 0 or 1, or the error
-    /// slot.
-    #[wasm_bindgen(js_name = takeNumbers)]
     pub fn take_numbers(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.numbers)
     }
 
-    /// Surrenders the text cells, in order.
-    #[wasm_bindgen(js_name = takeTexts)]
     pub fn take_texts(&mut self) -> Vec<String> {
         std::mem::take(&mut self.texts)
     }
 
-    /// `[rows, columns, headerRows, labelCols, pageRows]` of the output; zeros
-    /// without a layout.
-    #[wasm_bindgen(js_name = layout)]
     #[must_use]
     pub fn layout(&self) -> Vec<u32> {
         self.layout.to_vec()
