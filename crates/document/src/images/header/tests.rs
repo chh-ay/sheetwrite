@@ -18,7 +18,7 @@ const FILES: [File; 7] = [
     File {
         name: "gif",
         format: ImageFormat::Gif,
-        start: "4749463837612c010700",
+        start: "4749463839612c01070080000000000000000021fe026869002c000000002c010700",
     },
     File {
         name: "jpeg",
@@ -77,6 +77,29 @@ fn reads_the_size_that_a_file_states() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_gif_is_as_large_as_its_first_frame_needs() {
+    let size_of = |rest: &str| {
+        let bytes = bytes_of(&format!("474946383961{rest}"));
+        stated_size(ImageFormat::Gif, &bytes)
+    };
+
+    // Of 10 by 10, with a frame of 1,000 by 1,000 at 5,000, 3,000.
+    assert_eq!(
+        size_of("0a000a000000002c8813b80be803e803"),
+        Some([6_000, 4_000])
+    );
+
+    // The largest frame there can be, in the farthest corner.
+    assert_eq!(
+        size_of("0a000a000000002cffffffffffffffff"),
+        Some([131_070, 131_070])
+    );
+
+    // The file ends without a frame.
+    assert_eq!(size_of("0a000a000000003b"), None);
 }
 
 #[test]
