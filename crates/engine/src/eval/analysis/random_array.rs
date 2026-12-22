@@ -163,6 +163,7 @@ pub(crate) fn evaluate_matrix(
     if columns > MAX_COLUMNS {
         return Err(FormulaError::Spill);
     }
+
     let row_count = usize::try_from(excel_integer(rows)?)?;
     let column_count = usize::try_from(excel_integer(columns)?)?;
     let cells = EvalMatrix::validate_shape(row_count, column_count, 1, 0)?;

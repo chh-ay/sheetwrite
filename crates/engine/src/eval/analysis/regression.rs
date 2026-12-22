@@ -282,6 +282,7 @@ pub(crate) fn evaluate_array(
     if arguments.is_empty() || arguments.len() > LINEST_MAX_ARGS {
         return Err(FormulaError::Value);
     }
+
     let y_matrix = evaluation.matrix(&arguments[0])?;
     let x_matrix = if let Some(ast) = optional_ast(arguments, 1) {
         evaluation.matrix(ast)?
@@ -310,6 +311,7 @@ pub(crate) fn evaluate_array(
             return Err(*error);
         }
     }
+
     if !is_prediction {
         let has_intercept = evaluation.boolean(arguments, 2, true)?;
         let has_statistics = evaluation.boolean(arguments, 3, false)?;
@@ -340,6 +342,7 @@ pub(crate) fn evaluate_array(
         predicted_x.rows,
         predicted_x.columns,
     )?;
+
     validate_prediction_resources(y_matrix.values.len() + x_matrix.values.len(), predicted_x)?;
     fit.predict(predicted_x, output, options)
 }
@@ -366,6 +369,7 @@ fn frequency(
     let [data_ast, bins_ast] = arguments else {
         return Err(FormulaError::Value);
     };
+
     let data_matrix = evaluation.matrix(data_ast)?;
     let bins_matrix = evaluation.matrix(bins_ast)?;
     validate_frequency_resources(data_matrix.values.len(), bins_matrix.values.len())?;
@@ -403,6 +407,7 @@ fn modes(
     if arguments.is_empty() || arguments.len() > MAX_FUNCTION_ARGS {
         return Err(FormulaError::Value);
     }
+
     let mut numbers = Vec::new();
     let mut cells = 0usize;
     for argument in arguments {

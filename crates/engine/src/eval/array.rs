@@ -53,6 +53,7 @@ impl Cut {
         let Some(count) = requested else {
             return Ok(0..size);
         };
+
         let counted = usize::try_from(count.unsigned_abs())
             .unwrap_or(usize::MAX)
             .min(size);
@@ -62,6 +63,7 @@ impl Cut {
             (Self::Drop, true) => counted..size,
             (Self::Drop, false) => 0..size - counted,
         };
+
         if kept.is_empty() {
             return Err(CalcReason::EmptyArray.error());
         }
@@ -824,6 +826,7 @@ impl CellStore {
             let number = number_from_value(&scalar(index, Value::Number(1.0), pass))?;
             integer_arg(&Value::Number(number.floor())).map(i64::from)
         };
+
         let requested_rows = size(0, pass)?;
         let requested_cols = size(1, pass)?;
         let Extent { rows, columns } = Extent::requested(requested_rows, requested_cols)?;
@@ -832,6 +835,7 @@ impl CellStore {
         if rows == 0 || columns == 0 {
             return Err(CalcReason::EmptyArray.error());
         }
+
         let cells = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
         let mut values = Vec::new();
         values.try_reserve_exact(cells)?;
@@ -862,6 +866,7 @@ impl CellStore {
             let Some(ast) = optional_ast(arguments, index) else {
                 return Ok(None);
             };
+
             let number = number_from_value(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
             let clamped = number.clamp(f64::from(i32::MIN), f64::from(i32::MAX));
             integer_arg(&Value::Number(clamped)).map(|requested| Some(i64::from(requested)))

@@ -42,6 +42,7 @@ pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
     let is_whole = |position: Option<&Ast>| {
         matches!(position, Some(Ast::Missing)) || static_integer(position) == Some(0)
     };
+
     is_whole(arguments.get(ROW_ARG)) || is_whole(col_arg(arguments))
 }
 
@@ -92,6 +93,7 @@ impl CellStore {
         if !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+
         self.index_area(&arguments[0], arguments.get(AREA_ARG), at.deeper(), pass)
     }
 
@@ -223,6 +225,7 @@ impl CellStore {
             let selected = self.selected_range(area, arguments, at, pass)?;
             return self.eval_range_matrix(selected, pass, depth + 1);
         }
+
         let target = self.index_target(indexed, arguments, at, pass)?;
         let Selection { rows, columns } = target.selection().ok_or(FormulaError::Ref)?;
         let (row_count, col_count) = (rows.len(), columns.len());

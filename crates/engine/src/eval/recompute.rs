@@ -438,6 +438,7 @@ impl CellStore {
                         bound.holds(matrix.rows, matrix.columns),
                         "a spill is no larger than the bound its formula gives"
                     );
+
                     let excess = matrix.values.len().saturating_sub(charged);
                     let total = dynamic_recompute_within_limit(*spill_work, excess);
                     *spill_work = total.unwrap_or(usize::MAX);

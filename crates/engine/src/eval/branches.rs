@@ -295,9 +295,11 @@ impl CellStore {
         let Some(kind) = Branching::of(func) else {
             return SizeBound::UNKNOWN;
         };
+
         if kind.lifts(arguments, Shapes::top(self.name_scope(sheet))) {
             return self.broadcast_bound(arguments, sheet);
         }
+
         let returned = arguments
             .iter()
             .enumerate()

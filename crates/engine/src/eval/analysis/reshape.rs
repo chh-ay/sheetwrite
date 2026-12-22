@@ -193,6 +193,7 @@ fn stack_bound(
             ),
             None => (store.argument_bound(argument, sheet), 1),
         };
+
         for _ in 0..copies {
             stack = Some(match stack {
                 None => bound,
@@ -203,6 +204,7 @@ fn stack_bound(
             });
         }
     }
+
     stack.unwrap_or(SizeBound::UNKNOWN)
 }
 
@@ -237,6 +239,7 @@ pub(super) fn size_bound(
     let Some(source_ast) = arguments.first() else {
         return SizeBound::UNKNOWN;
     };
+
     let source = store.argument_bound(source_ast, sheet);
     source.and_then(|extent| {
         let Extent { rows, columns } = extent;
@@ -657,6 +660,7 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
         rows: matrix.rows,
         columns: matrix.columns,
     });
+
     let first = extents.next().ok_or(FormulaError::Value)?;
     let Extent { rows, columns } =
         extents.fold(first, |joined, next| stacked(function, joined, next));

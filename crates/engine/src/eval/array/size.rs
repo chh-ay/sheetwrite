@@ -33,6 +33,7 @@ fn chosen_argument(call: &Ast) -> Option<&Ast> {
     let Ast::Func(Func::Choose, arguments, _) = call else {
         return None;
     };
+
     let index = usize::try_from(static_integer(arguments.first())?).ok()?;
     arguments.get(index).filter(|_| index > 0)
 }
@@ -43,9 +44,11 @@ fn sequence_bound(arguments: &[Ast]) -> SizeBound {
         WrittenCount::Omitted => Some(1),
         WrittenCount::Computed => None,
     };
+
     let (Some(requested_rows), Some(requested_columns)) = (count(0), count(1)) else {
         return SizeBound::UNKNOWN;
     };
+
     Extent::requested(requested_rows, requested_columns)
         .map_or(SizeBound::UNKNOWN, |Extent { rows, columns }| {
             SizeBound::at_most(rows, columns)
@@ -60,19 +63,23 @@ impl CellStore {
         if let Some(chosen) = chosen_argument(ast) {
             return self.spill_bound(chosen, sheet);
         }
+
         if let Ast::LetSlot { expression, .. } = ast {
             return self.spill_bound(expression, sheet);
         }
+
         if let Ast::Func(Func::Let, arguments, _) = ast {
             let expanded = expand_let_ast(arguments).ok()?;
             return self.spill_bound(&expanded.ast, sheet);
         }
+
         if let Ast::DefinedName(id, _) = ast {
             let read = names.read(*id);
             if let Some(bound) = read.with_formula(|formula| self.spill_bound(formula, sheet)) {
                 return bound;
             }
         }
+
         ast_produces_array(ast, Shapes::top(names)).then(|| self.size_bound(ast, sheet))
     }
 
@@ -95,6 +102,7 @@ impl CellStore {
                 SizeBound::at_most(so_far.rows.max(next.rows), so_far.columns.max(next.columns))
             });
         }
+
         covered
     }
 
@@ -107,6 +115,7 @@ impl CellStore {
         if let Some(range) = range_from_ast(ast, names) {
             return self.range_bound(range);
         }
+
         match ast {
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
                 self.broadcast_bound([&**left, &**right], sheet)
@@ -118,6 +127,7 @@ impl CellStore {
                 if lifts(*func, arguments, Shapes::top(names)) {
                     return self.lifted_bound(*func, arguments, sheet);
                 }
+
                 self.call_bound(*func, arguments, sheet)
             }
             Ast::LetSlot { expression, .. } => self.size_bound(expression, sheet),
@@ -135,11 +145,13 @@ impl CellStore {
         let Some(data) = self.sheets.get(range.sheet.index()) else {
             return SizeBound::UNKNOWN;
         };
+
         let length = |start: u32, end: u32, count: usize| {
             (usize_from_u32(end) + 1)
                 .min(count)
                 .checked_sub(usize_from_u32(start))
         };
+
         match (
             length(range.row_start, range.row_end, data.cells.row_count()),
             length(range.col_start, range.col_end, data.cells.n_cols()),
@@ -157,6 +169,7 @@ impl CellStore {
         let Some(source) = arguments.first() else {
             return SizeBound::UNKNOWN;
         };
+
         match func {
             Func::AnchorArray => self.size_bound(&self.spill_reference(arguments, sheet), sheet),
             Func::Filter | Func::Sort | Func::Unique | Func::TrimRange => {
@@ -192,6 +205,7 @@ impl CellStore {
             WrittenCount::Number(count) => cut.kept(size, Some(count)).ok().map(|kept| kept.len()),
             WrittenCount::Omitted | WrittenCount::Computed => Some(size),
         };
+
         self.argument_bound(&arguments[0], sheet)
             .and_then(
                 |Extent { rows, columns }| match (kept(rows, 1), kept(columns, 2)) {
