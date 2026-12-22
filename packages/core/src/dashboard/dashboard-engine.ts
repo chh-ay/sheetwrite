@@ -23,6 +23,7 @@ import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem, DashboardSlicerItem } from "../types/dashboard.js";
 import type { Sheet } from "../types/document.js";
+import type { PivotDefinition } from "../types/pivot.js";
 import type { Slicer, Timeline } from "../types/slicer.js";
 import type { Store } from "../types/store.js";
 import { type PivotLines, type PivotOutputRead, pivotChartView } from "./dashboard-chart.js";
@@ -70,11 +71,24 @@ export function hiddenPivotIndex(store: Store, owner: SheetId, id: string): numb
   return payload_of(store, sheet)?.hidden.get(id) ?? -1;
 }
 
-/** What the rows and columns of the pivot at `index` in a sheet's payload show. */
-export function pivotLinesOf(store: Store, sheet: SheetId, index: number): PivotLines {
+/** Whether the rows of `pivot`, not its columns, name the value field of a cell. */
+export function hasValuesOnRows(pivot: PivotDefinition | undefined): boolean {
+  return pivot?.valuesOnRows === true && pivot.values.length > 1;
+}
+
+/**
+ * What the columns of the pivot at `index` in a sheet's payload show, and its
+ * rows with `with_rows`: there can be many, and few readers need them.
+ */
+export function pivotLinesOf(
+  store: Store,
+  sheet: SheetId,
+  index: number,
+  with_rows: boolean,
+): PivotLines {
   const engine = storeEngine(store);
   return {
-    rows: engine?.pivotAxisLines(sheet, index, true) ?? [],
+    rows: with_rows ? (engine?.pivotAxisLines(sheet, index, true) ?? []) : [],
     columns: engine?.pivotAxisLines(sheet, index, false) ?? [],
   };
 }
@@ -166,7 +180,7 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
     output,
     pivot?.values.map(pivotValueNumberFormat) ?? [],
     axis_formats,
-    pivotLinesOf(store, owner, index),
+    pivotLinesOf(store, owner, index, hasValuesOnRows(pivot)),
   );
 }
 

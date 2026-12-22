@@ -21,6 +21,7 @@ import {
   applyPivotViews,
   dashboardItemTitle,
   dashboardsOf,
+  hasValuesOnRows,
   hiddenPivotIndex,
   pivotChartViewOf,
   pivotLabelFormatsOf,
@@ -57,7 +58,7 @@ function pivot_export(store: Store, sheet: SheetId, item: DashboardItem & { kind
       : pivot_output_content(
           output,
           formats,
-          pivotLinesOf(store, sheet, index),
+          pivotLinesOf(store, sheet, index, hasValuesOnRows(owner?.pivots?.[index])),
           pivotLabelFormatsOf(store, sheet, index, output),
         );
   const caption = dashboardItemTitle(store, sheet, item);
@@ -192,12 +193,13 @@ export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[]
       if (result?.status !== "ok" || result.cells.length === 0) continue;
       const formats = pivot.values.map((value) => pivotValueNumberFormat(value) ?? null);
       const label_at = pivotLabelFormatsOf(store, sheet.id, index, result);
-      const lines = pivotLinesOf(store, sheet.id, index);
+      const is_charted = charted.has(pivot.id);
+      const lines = pivotLinesOf(store, sheet.id, index, is_charted || hasValuesOnRows(pivot));
       const content = pivot_output_content(result, formats, lines, label_at);
       items.push({
         id: pivot.id,
         ...content,
-        ...(charted.has(pivot.id) ? { rowLines: lines.rows, columnLines: lines.columns } : {}),
+        ...(is_charted ? { rowLines: lines.rows, columnLines: lines.columns } : {}),
       });
     }
     if (items.length > 0) exports.push({ sheet: sheet.id, items });

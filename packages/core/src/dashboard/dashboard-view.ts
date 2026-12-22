@@ -40,6 +40,7 @@ import {
   dashboardsOf,
   hiddenPivotIndex,
   pivotChartViewOf,
+  hasValuesOnRows,
   pivotLabelFormatsOf,
   pivotLinesOf,
   pivotStyleLayoutOf,
@@ -510,7 +511,7 @@ function render_pivot(
   const formats = pivots[index]?.values.map(pivotValueNumberFormat);
   const label_at = pivotLabelFormatsOf(grid.store, sheet, index, result);
   const style = pivotStyleLayoutOf(grid.store, sheet, item.pivot);
-  const lines = pivotLinesOf(grid.store, sheet, index);
+  const lines = pivotLinesOf(grid.store, sheet, index, hasValuesOnRows(pivots[index]));
   body.appendChild(pivot_table(result, formats ?? [], lines, label_at, style));
 }
 

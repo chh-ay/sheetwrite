@@ -491,7 +491,9 @@ or area chart `kind`, `grouping` and `secondaryAxis`. An entry names its series
 by `items`, the items of the pivot's column fields, and `value`, the position of
 the value field. The format stays with its item when you sort the pivot, hide
 the item and show it again, or add other items, as a fill does in Excel. The
-other series take the chart's automatic colors by their place.
+other series take the chart's automatic colors by their place. When you reorder
+the pivot's `values`, update `value` here and `pivotValues`, because both are
+positions.
 
 ```ts partial="requires surrounding host state" title="Partial example"
 grid.setChart({

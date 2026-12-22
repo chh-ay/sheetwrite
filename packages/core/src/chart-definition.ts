@@ -27,6 +27,8 @@ export const MAX_CHARTS_PER_SHEET = 100;
 export const MAX_CHART_SERIES = 32;
 /** Series formats of one chart over a pivot, those of items not shown now included. */
 const MAX_PIVOT_SERIES_FORMATS = 1024;
+/** Items one such format names: one per column field of the pivot. */
+const MAX_PIVOT_SERIES_ITEMS = 256;
 /**
  * Most points resolved per series range. Cells are read in row-major order and
  * cells past this count are dropped; the series view reports `truncated`.
@@ -609,7 +611,10 @@ function sanitize_pivot_series(value: unknown): ChartPivotSeries[] | null {
     const { items, value: position } = format;
     if (typeof position !== "number" || !Number.isInteger(position)) return null;
     if (position < 0 || position >= MAX_CHART_SERIES) return null;
-    if (items !== undefined && !(Array.isArray(items) && items.every(is_pivot_item))) return null;
+    if (items !== undefined) {
+      if (!Array.isArray(items) || items.length > MAX_PIVOT_SERIES_ITEMS) return null;
+      if (!items.every(is_pivot_item)) return null;
+    }
 
     const key = JSON.stringify([position, items ?? []]);
     if (keys.has(key)) return null;

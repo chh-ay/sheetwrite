@@ -2525,9 +2525,9 @@ function pivot_table_xml(
       const name = pivot.itemNames?.find(
         (entry) => cache_of(entry.field) === field && samePivotItem(entry.item, item),
       )?.name;
-      const folded =
-        collapsed !== undefined &&
-        collapsed.all !== (collapsed.items ?? []).some((entry) => samePivotItem(entry, item));
+      // With `all`, the listed items are the ones that stay open.
+      const listed = collapsed?.items?.some((entry) => samePivotItem(entry, item)) === true;
+      const folded = collapsed !== undefined && (collapsed.all === true) !== listed;
       xml.append(
         `<item${name !== undefined ? ` n="${escapeXml(encodeXstring(name))}"` : ""} x="${index}"${hidden ? ' h="1"' : ""}${folded ? ' sd="0"' : ""}/>`,
       );
