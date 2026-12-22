@@ -30,6 +30,36 @@ fn data_store() -> (CellStore, u32) {
     (store, sheet)
 }
 
+/// OFFSET and a call of a name make the engine write the names of a formula
+/// out before it calculates it. A name inside its own formula ends that, or
+/// the reads double with each of 256 levels.
+#[test]
+fn names_that_use_one_another_are_written_out_once() {
+    let (mut store, sheet) = data_store();
+    store.set_formula(sheet, 0, 2, "=One", 0);
+    store.set_formula(sheet, 1, 2, "=IFERROR(One,7)", 0);
+    store.set_formula(sheet, 2, 2, "=SUM(Alone)", 0);
+    for (name, source) in [
+        ("Alone", "=IFERROR(Alone,1)+OFFSET(Data!$A$1,1,0)"),
+        ("Two", "=One+OFFSET(Data!$A$1,0,0)"),
+        ("One", "=Two+1"),
+    ] {
+        NAME_READS.with(|reads| reads.set(0));
+        assert!(store.set_named_formula(name, -1, source));
+        let reads = NAME_READS.with(Cell::get);
+        assert!(reads < 100, "{name} took {reads} reads of a name");
+    }
+
+    assert_eq!(shown_text(&store, sheet, 0, 2), "#NAME?");
+    assert_eq!(shown_text(&store, sheet, 1, 2), "7");
+    assert_eq!(shown_text(&store, sheet, 2, 2), "3");
+
+    // Each name twice in the other, and one of them called.
+    assert!(store.set_named_formula("Two", -1, "=IF(One>1,One,4)+OFFSET(Data!$A$1,0,0)"));
+    assert!(store.set_named_formula("One", -1, "=Two(2)+Two"));
+    assert_eq!(shown_text(&store, sheet, 0, 2), "#VALUE!");
+}
+
 #[test]
 fn a_dynamic_name_reads_the_range_its_formula_returns() {
     let (mut store, sheet) = data_store();

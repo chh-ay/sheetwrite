@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::calc::{
-    parse_a1, write_column_letters, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
+    parse_a1, write_column_letters, Ast, CellRef, Func, NameId, RangeFlags, RefFlags, SheetRef,
 };
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
@@ -393,7 +393,7 @@ impl CellStore {
     fn rewrite_references(&self, ast: &mut Ast, rewrite: RewriteAt, pass: &mut EvalPass<'_>) {
         let RewriteAt {
             at: EvalAt { sheet, depth },
-            scope,
+            ..
         } = rewrite;
         if depth > crate::types::FORMULA_RECURSION_LIMIT {
             return;
@@ -415,13 +415,9 @@ impl CellStore {
                 let body = &mut Rc::make_mut(definition).body;
                 self.rewrite_deferred(std::slice::from_mut(body), sheet, pass, depth);
             }
-            // The copy is only evaluated, never written back, so the name's
-            // formula, placed for the formula's cell, takes the node's place.
             Ast::DefinedName(id, _) => {
-                let formula = self.name_scope(sheet).read(*id).placed_formula();
-                if let Some(mut expression) = formula {
-                    self.rewrite_references(&mut expression, rewrite.deeper_in(scope), pass);
-                    *ast = expression;
+                if let Some(node) = self.written_out_name(*id, rewrite, pass) {
+                    *ast = node;
                 }
             }
             Ast::Func(..)
@@ -457,6 +453,28 @@ impl CellStore {
             }
             Ast::Parameter { .. } | Ast::RegexPattern(_) => {}
         }
+    }
+
+    /// What takes the place of a use of the name `id`: its formula, placed for
+    /// the formula's cell and rewritten. The copy is only evaluated, never
+    /// written back. `None` keeps the use, as for a named range.
+    ///
+    /// The read of the name lasts until the names in its formula are written
+    /// out too, so one that comes back to it finds it undefined. That becomes
+    /// an error in the copy, which is evaluated without the read.
+    fn written_out_name(
+        &self,
+        id: NameId,
+        rewrite: RewriteAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Ast> {
+        let read = self.name_scope(rewrite.at.sheet).read(id);
+        if let Some(error) = read.error() {
+            return Some(Ast::Error(error));
+        }
+        let mut formula = read.placed_formula()?;
+        self.rewrite_references(&mut formula, rewrite.deeper_in(rewrite.scope), pass);
+        Some(formula)
     }
 
     /// The node an OFFSET or INDIRECT call resolves to once its arguments
