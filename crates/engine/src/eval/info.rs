@@ -174,8 +174,7 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
-    /// The area that FORMULATEXT, ISFORMULA and CELL read: a reference, or
-    /// the first area of a union, as Excel reads `FORMULATEXT((A1,B1))`.
+    /// The first area of a union, as Excel reads `FORMULATEXT((A1,B1))`.
     fn first_area(
         &self,
         reference: &Ast,

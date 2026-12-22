@@ -133,10 +133,6 @@ fn aggregate_odd_options_skip_rows_hidden_by_hand_or_by_a_filter() {
     );
 }
 
-/// A function that returns part of a range, or one of its arguments, returns
-/// the reference, so its hidden rows and nested subtotals stay out. IFERROR
-/// and arithmetic return values, which AGGREGATE refuses (verified in Excel
-/// 16.0.20625).
 #[test]
 fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
     let formulas = [

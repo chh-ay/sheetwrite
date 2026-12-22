@@ -33,7 +33,6 @@ struct Options {
     skipped: SkippedCells,
 }
 
-/// AGGREGATE's two forms, which its function number chooses.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Form {
     /// Functions 1 to 13: up to 252 references.
@@ -43,7 +42,6 @@ enum Form {
 }
 
 impl Options {
-    /// `value`, or a blank for an error these options ignore.
     fn kept(&self, value: Value) -> Value {
         if self.ignores_errors && matches!(value, Value::Error(_)) {
             Value::Blank
@@ -170,10 +168,8 @@ fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, 
     Ok(apply_func(func, &values))
 }
 
-/// One data argument of AGGREGATE. Functions 1 to 13 read references only:
-/// `=AGGREGATE(9,0,{1,2})` and `=AGGREGATE(4,6,A1:A2*1)` are `#VALUE!`. The
-/// array form takes an array or a value too (verified in Excel 16.0.20625).
-/// An error that is the argument itself is the result, whatever the options.
+/// An argument that is an error itself is the result, even when the options
+/// ignore errors.
 fn push_data(
     argument: &Ast,
     form: Form,
@@ -200,8 +196,7 @@ fn push_data(
     }
 }
 
-/// The areas of a reference as one argument. Ignored cells become blanks,
-/// which every selectable function skips, and are not evaluated.
+/// Ignored cells become blanks, which every selectable function skips.
 fn push_reference(
     reference: &Reference,
     options: &Options,
@@ -215,7 +210,7 @@ fn push_reference(
     values.finish_arg_with_missing(count, 1, false)
 }
 
-/// The cells of `area`, and how many they are.
+/// Returns how many cells `area` has.
 fn push_area(
     area: CellRange,
     options: &Options,

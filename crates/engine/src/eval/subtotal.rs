@@ -157,7 +157,6 @@ impl CellStore {
     }
 }
 
-/// The references of one SUBTOTAL call, read in order.
 struct SubtotalReader<'a> {
     store: &'a CellStore,
     skipped: SkippedCells,
@@ -167,8 +166,6 @@ struct SubtotalReader<'a> {
 }
 
 impl SubtotalReader<'_> {
-    /// One argument, which must be a reference: an array or a value is
-    /// `#VALUE!` (verified in Excel 16.0.20625).
     fn argument(
         &mut self,
         argument: &Ast,
@@ -185,8 +182,6 @@ impl SubtotalReader<'_> {
         Ok(())
     }
 
-    /// One range, with the checks of the accumulator's range read. The rows
-    /// and nested subtotals that SUBTOTAL leaves out are not read.
     fn range(
         &mut self,
         range: CellRange,

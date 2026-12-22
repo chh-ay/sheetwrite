@@ -163,9 +163,7 @@ impl CellStore {
         value
     }
 
-    /// INDEX of a reference, `source`: the cells it selects in one of its
-    /// areas, counted over the whole written area. A position outside the
-    /// area, or an area number past the last, is `#REF!`.
+    /// INDEX of a reference: positions count over the whole written area.
     pub(super) fn index_reference(
         &self,
         arguments: &[Ast],

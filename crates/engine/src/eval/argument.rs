@@ -1,11 +1,6 @@
-//! What an argument evaluates to: a reference, an array or one value.
-//!
-//! Excel decides what a function reads from the value of an argument, not
-//! from how it is written. A range, a name, `INDEX(A1:B4,0,1)`,
-//! `IF(TRUE,A1:A4)`, `TAKE(A1:A4,2)` and a LAMBDA's parameter bound to a range
-//! are references alike, whose rows can be hidden and whose cells hold
-//! formulas. `A1:A4*1`, `+A1:A4`, `IFERROR(A1:A4,0)` and IF with an array
-//! condition are arrays (verified in Excel 16.0.20625).
+//! What an argument evaluates to. Whether it is a reference depends on its
+//! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
+//! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
 
 use crate::calc::{Ast, Func};
 use crate::store::names::NameScope;
@@ -19,10 +14,8 @@ use super::place::current_formula_origin;
 use super::reference::{is_runtime_reference, range_ast};
 use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 
-/// The cells a reference covers. None of them is read to find them.
 pub(super) enum Reference {
     Range(CellRange),
-    /// The areas of a union, in order.
     Union(Vec<CellRange>),
 }
 
@@ -35,7 +28,7 @@ impl Reference {
     }
 }
 
-/// What one argument evaluates to. An error is a [`Value`].
+/// An error is a [`Value`].
 pub(super) enum Argument {
     Reference(Reference),
     Array(EvalMatrix),
@@ -53,8 +46,6 @@ impl Argument {
         })
     }
 
-    /// The reference, where only one will do: `#VALUE!` for an array or a
-    /// value, and the error of an argument that is one.
     pub(super) fn into_reference(self) -> FormulaResult<Reference> {
         match self {
             Self::Reference(reference) => Ok(reference),
@@ -66,8 +57,7 @@ impl Argument {
         }
     }
 
-    /// `@argument`: the cell of a reference in the formula's row or column,
-    /// the top-left value of an array, or the value itself.
+    /// `@argument`
     pub(super) fn intersected(self) -> Self {
         match self {
             Self::Reference(Reference::Range(range)) => Self::range(
@@ -81,8 +71,6 @@ impl Argument {
         }
     }
 
-    /// The node that evaluates to this again, for a call that takes the
-    /// argument as part of its tree.
     fn into_node(self) -> Ast {
         match self {
             Self::Reference(Reference::Range(range)) => range_ast(range),
@@ -95,7 +83,6 @@ impl Argument {
     }
 }
 
-/// A call that can return a reference, and its parts.
 #[derive(Clone, Copy)]
 pub(super) struct ReferenceCall<'a> {
     node: &'a Ast,
@@ -117,9 +104,7 @@ const fn source_argument(func: Func) -> Option<usize> {
     }
 }
 
-/// Whether evaluating `ast` can give a reference. `false` is certain: the
-/// node gives an array or a value, so its own evaluation, which keeps what a
-/// LET binding computed, is the one to run.
+/// `false` is certain, `true` isn't.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node and function gives an array or a value; listing the other Ast and Func variants adds nothing"
@@ -163,9 +148,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
 }
 
 impl CellStore {
-    /// Evaluates `argument` once and tells whether it is a reference. A
-    /// reference's cells are not read. A 3-D reference is `#VALUE!`: only the
-    /// aggregates that Excel lets read one take it (`areas.rs`).
+    /// Evaluates `argument` once, without reading a reference's cells.
     pub(super) fn eval_argument(
         &self,
         argument: &Ast,
@@ -185,8 +168,6 @@ impl CellStore {
         self.eval_returned_reference(argument, at, pass)
     }
 
-    /// An argument that is neither a written reference nor a call that can
-    /// return one: an array or a value.
     fn eval_computed(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> Argument {
         let EvalAt { sheet, depth } = at;
         if ast_produces_array(argument, pass.shapes(self.name_scope(sheet))) {
@@ -199,8 +180,6 @@ impl CellStore {
         Argument::Value(self.eval_ast(argument, sheet, pass, depth))
     }
 
-    /// [`Self::eval_argument`] of a node that [`can_be_reference`]. A written
-    /// reference doesn't reach it.
     fn eval_returned_reference(
         &self,
         argument: &Ast,
@@ -250,8 +229,6 @@ impl CellStore {
         }
     }
 
-    /// `call`, a call of `func` that returns a reference or one of its
-    /// arguments.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "`can_be_reference` lists the functions that reach here; the rest are the branching functions"
@@ -314,8 +291,6 @@ impl CellStore {
         }
     }
 
-    /// The areas of a union's `parts`, in order. Each part must be a
-    /// reference.
     fn union_areas(
         &self,
         parts: &[Ast],
@@ -332,9 +307,7 @@ impl CellStore {
         Ok(areas)
     }
 
-    /// INDEX, TAKE, DROP, TRIMRANGE or XLOOKUP, which returns part of its
-    /// argument `source`: a reference when that is one, else values. The
-    /// source is evaluated once, and the call reads what it gave.
+    /// A call that returns part of its argument `source`.
     fn eval_selection(
         &self,
         call: ReferenceCall<'_>,
@@ -364,7 +337,6 @@ impl CellStore {
         self.eval_computed(&Ast::call(call.func, resolved), at, pass)
     }
 
-    /// The part of `source` that `call` returns.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "`source_argument` lists the functions that reach here"

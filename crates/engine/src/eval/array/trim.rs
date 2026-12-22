@@ -16,19 +16,15 @@ use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
 use super::{transformed_axis_bound, transformed_axis_start};
 
-/// The rows or columns kept, as indexes.
 type Span = Range<usize>;
 
-/// TRIMRANGE trim mode bits; [`CellStore::eval_trim_range`] gives the modes.
+/// The bits of a trim argument.
 const TRIM_LEADING: u8 = 1;
 const TRIM_TRAILING: u8 = 2;
 const TRIM_BOTH: u8 = TRIM_LEADING | TRIM_TRAILING;
 
 impl CellStore {
-    /// `TRIMRANGE(range, [trim_rows], [trim_cols])`: the range without its
-    /// leading and trailing blank rows and columns. Each trim argument is 0
-    /// (none), 1 (leading), 2 (trailing) or 3 (both, the default). A range
-    /// with no value left is `#REF!`, as in Excel.
+    /// A range with no value left is `#REF!`.
     #[inline(never)]
     pub(super) fn eval_trim_range(
         &self,
@@ -62,8 +58,6 @@ impl CellStore {
         ))
     }
 
-    /// The part of `source` that TRIMRANGE keeps, which stays a reference as
-    /// in Excel.
     #[inline(never)]
     fn eval_trimmed_reference(
         &self,
@@ -100,8 +94,6 @@ impl CellStore {
         self.eval_trimmed_reference(arguments, source, at, pass)
     }
 
-    /// The rows and columns of `source` that TRIMRANGE keeps, by its trim
-    /// arguments.
     fn trimmed_axes(
         &self,
         arguments: &[Ast],
@@ -132,7 +124,6 @@ impl CellStore {
         ))
     }
 
-    /// A TRIMRANGE trim argument, truncated to a whole number. `#VALUE!` outside 0 to 3.
     fn trim_mode(
         &self,
         mode_arg: Option<&Ast>,
@@ -152,8 +143,7 @@ impl CellStore {
         Ok(mode as u8)
     }
 
-    /// The part of `source` that `call`, a TAKE or a DROP, keeps. It stays a
-    /// reference as in Excel.
+    /// The part of `source` that `call`, a TAKE or a DROP, keeps.
     pub(in crate::eval) fn cut_reference(
         &self,
         call: ReferenceCall<'_>,
@@ -179,8 +169,7 @@ impl CellStore {
                 pass,
                 at.depth + 1,
             ))?);
-            // DROP of no rows keeps the range whole (verified in Excel
-            // 16.0.20625); TAKE of none is #CALC!.
+            // Unlike TAKE of none, which is #CALC!.
             if drop && requested == 0 {
                 return Ok((start, end));
             }
@@ -200,7 +189,6 @@ impl CellStore {
     }
 }
 
-/// The rows or columns that TRIMRANGE keeps, as a range of indexes.
 const fn trimmed_span(length: usize, first_filled: usize, last_filled: usize, mode: u8) -> Span {
     let start = if mode & TRIM_LEADING != 0 {
         first_filled

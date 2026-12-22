@@ -101,9 +101,8 @@ const CALL_WORK_LIMIT: usize = 2_000_000;
 /// The call record of no call: a LAMBDA created outside every call.
 const NO_CALL: u32 = u32::MAX;
 
-/// The cells a parameter's value was read from, when its argument was a
-/// reference. Excel passes a LAMBDA the reference itself: a function that
-/// takes one, such as SUBTOTAL or OFFSET, reads these cells, not the value.
+/// The cells a parameter's value was read from. Excel passes a LAMBDA the
+/// reference itself, so SUBTOTAL or OFFSET of the parameter needs them.
 pub(crate) type Source = Option<CellRange>;
 
 /// What one parameter holds during a call.
@@ -605,15 +604,12 @@ struct Callee {
     link: u32,
 }
 
-/// The array a helper walks, and the range it was read from when its
-/// argument was a reference.
 struct HelperSource {
     matrix: EvalMatrix,
     range: Source,
 }
 
 impl HelperSource {
-    /// Element `index`, in row-major order, as an argument.
     fn element(&self, index: usize) -> Slot {
         let source = self.range.map(|range| {
             let row = range.row_start + u32_from_usize(index.div_euclid(self.matrix.columns));
@@ -815,13 +811,11 @@ impl<'a, 'p> Context<'a, 'p> {
             }
             Argument::Array(matrix) => Slot::array(matrix, None),
             Argument::Value(Value::Error(error)) if is_array => return Err(error),
-            // The body was shaped for an array here, so one value is an
-            // array of one cell.
+            // The body was shaped for an array here.
             Argument::Value(value) if is_array => {
                 Slot::array(EvalMatrix::new(1, 1, vec![value]), None)
             }
-            // Any other error argument is bound as a value, so the body can handle
-            // it (`LAMBDA(x,IFERROR(x,0))(1/0)` is 0).
+            // The body can handle an error: `LAMBDA(x,IFERROR(x,0))(1/0)` is 0.
             Argument::Value(value) => Slot::element(value, None),
         })
     }
@@ -910,13 +904,9 @@ impl<'a, 'p> Context<'a, 'p> {
     }
 }
 
-/// Evaluates the body of a LAMBDA call as an argument.
 pub(in crate::eval) type EvalBody<'a> = dyn FnMut(&Ast, EvalAt, &mut EvalPass<'_>) -> Argument + 'a;
 
-/// A LAMBDA call as an argument: what `eval_body` gives for its body with the
-/// call's arguments bound, a reference too (`LAMBDA(r,OFFSET(r,1,0))(A2)` is
-/// A3). It stays in the primary module for the reason
-/// [`evaluate_call_family`] gives.
+/// It stays in the primary module for the reason [`evaluate_call_family`] gives.
 #[inline(never)]
 pub(in crate::eval) fn call_argument(
     store: &CellStore,
@@ -1150,7 +1140,6 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
     Ok(EvalMatrix::new(first.rows, first.columns, values))
 }
 
-/// Row or column `index` of `range`.
 fn line_of(range: CellRange, index: usize, by_row: bool) -> CellRange {
     let mut line = range;
     if by_row {

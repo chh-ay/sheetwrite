@@ -75,8 +75,6 @@ impl EvalMatrix {
             .unwrap_or(Value::Blank)
     }
 
-    /// The array as an array constant, for a call that takes it as part of
-    /// its tree.
     pub(super) fn into_node(mut self) -> Ast {
         Ast::Array(Box::new(ArrayLiteral {
             columns: u32_from_usize(self.columns),

@@ -75,11 +75,7 @@ impl CellStore {
         covered.ok_or(FormulaError::Value)
     }
 
-    /// XLOOKUP whose return argument is the reference `returned`: its cell,
-    /// row or column at the position where XLOOKUP finds its key, and what
-    /// `if_not_found` gives when the key is missing. The return range must be
-    /// as long as the lookup array, or as tall (as wide) for a lookup column
-    /// (row), which gives a whole row (column) of it.
+    /// XLOOKUP whose return argument is the reference `returned`.
     pub(super) fn xlookup_reference(
         &self,
         arguments: &[Ast],
