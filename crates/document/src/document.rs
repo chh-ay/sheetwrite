@@ -292,10 +292,16 @@ impl Document {
     /// The changes, with new objects that point only to sheets that exist. One
     /// that has its own place on a missing sheet is refused.
     fn on_existing_sheets(&self, changes: ObjectChanges) -> Result<ObjectChanges, DocumentRefusal> {
+        let missing = changes
+            .iter()
+            .find(|(key, object)| object.is_none() && self.objects.shared(key).is_none());
+        if let Some((key, _)) = missing {
+            return Err(ObjectRefusal::NotFound(key.clone()).into());
+        }
+
         let mut existing = changes;
         for (key, change) in existing.as_mut_slice() {
             let Some(object) = change else {
-                self.check_exists(key)?;
                 continue;
             };
 
@@ -303,21 +309,13 @@ impl Document {
             match object.without_missing_sheets(&self.tabs) {
                 WithoutMissingSheets::Same => {}
                 WithoutMissingSheets::Changed(changed) => *change = Some(changed.into()),
-                WithoutMissingSheets::OnMissingSheet(sheet_id) => {
+                WithoutMissingSheets::OnMissingSheet { sheet_id, .. } => {
                     return Err(DocumentRefusal::NoSuchSheet(sheet_id));
                 }
             }
         }
 
         Ok(existing)
-    }
-
-    fn check_exists(&self, key: &ObjectKey) -> Result<(), ObjectRefusal> {
-        if self.objects.shared(key).is_none() {
-            return Err(ObjectRefusal::NotFound(key.clone()));
-        }
-
-        Ok(())
     }
 
     fn check_sheet(&self, scope: &ObjectScope) -> Result<(), DocumentRefusal> {
@@ -340,7 +338,9 @@ impl Document {
                 match object.without_missing_sheets(&self.tabs) {
                     WithoutMissingSheets::Same => continue,
                     WithoutMissingSheets::Changed(changed) => Some(changed.into()),
-                    WithoutMissingSheets::OnMissingSheet(_) => None,
+                    WithoutMissingSheets::OnMissingSheet { left, .. } => {
+                        left.map(SharedObject::from)
+                    }
                 }
             };
 

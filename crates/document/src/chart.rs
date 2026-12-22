@@ -33,12 +33,16 @@ pub use labels::LegendPosition;
 pub use series::ChartSeries;
 pub use series::OwnPlot;
 pub use series::PivotChartData;
+pub use series::PivotSeries;
+pub use series::PivotSeriesList;
 pub use series::PlotType;
+pub use series::SeriesFormat;
 pub use series::SeriesList;
 pub use series::SeriesName;
 pub use series::SeriesSource;
 pub use series::SeriesValue;
 pub use series::SeriesValues;
+pub use series::ValueFieldPosition;
 pub use series::ValueFields;
 
 use crate::anchor::Anchor;

@@ -154,7 +154,7 @@ fn formula_edge_rules_give_the_excel_result() {
 }
 
 #[test]
-fn let_binding_and_expansion_limits_are_deterministic() {
+fn let_takes_126_names_and_long_chains_of_them() {
     fn bindings(count: usize) -> String {
         let mut source = String::from("=LET(");
         for index in 0..count {
@@ -182,14 +182,70 @@ fn let_binding_and_expansion_limits_are_deterministic() {
     let sheet = store.add_sheet(4, 4);
     store.set_formula(sheet, 0, 0, &bindings(126), 0);
     store.set_formula(sheet, 0, 1, &bindings(127), 0);
-    store.set_formula(sheet, 0, 2, &doubling(13), 0);
-    store.set_formula(sheet, 0, 3, &doubling(14), 0);
+    store.set_formula(sheet, 0, 2, &doubling(39), 0);
     store.recompute(sheet);
 
     assert_close(number(&store, sheet, 0, 0), 125.0);
     assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some("#VALUE!"));
-    assert_close(number(&store, sheet, 0, 2), 8192.0);
-    assert_eq!(string(&store, sheet, 0, 3).as_deref(), Some("#NUM!"));
+    assert_close(number(&store, sheet, 0, 2), 549_755_813_888.0);
+}
+
+/// Excel's results. `[1]` stands for sixteen steps from 1 that each double the
+/// one before, which are too long to write out as one expression.
+#[test]
+fn a_long_let_calculates_each_name_once() {
+    const CASES: [(&str, f64); 9] = [
+        ("=LET([RAND()],value_16-65536*value_0)", 0.0),
+        ("=SUM(LET([RANDARRAY(2)],value_16-65536*value_0))", 0.0),
+        (
+            "=LET(drawn,RAND(),[drawn+0],scaled,LAMBDA(x,x*drawn),value_16-65536*scaled(1))",
+            0.0,
+        ),
+        ("=LET(outer,LET([3],value_16),outer+1)", 196_609.0),
+        (
+            "=LET(factor,2,outer,LET(factor,3,[3*factor],value_16),outer+factor)",
+            589_826.0,
+        ),
+        (
+            "=LET([1],cell,INDEX(B1:C3,2,1),IFERROR(cell,7)+value_16)",
+            65_538.0,
+        ),
+        (
+            "=LET([1],cell,XLOOKUP(2,B1:B3,C1:C3),cell+ROW(cell)+value_16)",
+            65_558.0,
+        ),
+        ("=LET([1],cell,IF(B1>0,B2,B3),cell+value_16)", 65_538.0),
+        (
+            "=LET([1],add,LET(one,1,LAMBDA(x,x+one)),add(3)+value_16)",
+            65_540.0,
+        ),
+    ];
+
+    fn written_out(case: &str) -> String {
+        let (before, rest) = case.split_once('[').unwrap();
+        let (first, after) = rest.split_once(']').unwrap();
+        let mut formula = format!("{before}value_0,{first}");
+        for index in 1..=16 {
+            formula.push_str(&format!(",value_{index},value_{0}+value_{0}", index - 1));
+        }
+        formula + after
+    }
+
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 12);
+    for (row, (single, tenfold)) in [(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)].iter().enumerate() {
+        store.set_number(sheet, row, 1, *single, 0);
+        store.set_number(sheet, row, 2, *tenfold, 0);
+    }
+    for (row, (case, _)) in CASES.iter().enumerate() {
+        store.set_formula(sheet, row, 0, &written_out(case), 0);
+    }
+    store.recompute(sheet);
+
+    for (row, (case, expected)) in CASES.iter().enumerate() {
+        let shown = number(&store, sheet, row, 0);
+        assert!((shown - expected).abs() < 1e-6, "{case}: {shown}");
+    }
 }
 
 #[test]

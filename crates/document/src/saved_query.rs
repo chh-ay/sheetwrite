@@ -91,14 +91,17 @@ impl SavedQuery {
 }
 
 impl FollowsCells for SavedQuery {
-    /// The query stays, and loads nowhere.
+    /// Without the sheet it loads to, the query stays and loads nowhere.
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         match &self.output {
             Some(output) if tabs.tab(&output.start_cell.sheet_id).is_none() => {
-                WithoutMissingSheets::Changed(Self {
-                    output: None,
-                    ..self.clone()
-                })
+                WithoutMissingSheets::OnMissingSheet {
+                    sheet_id: output.start_cell.sheet_id.clone(),
+                    left: Some(Self {
+                        output: None,
+                        ..self.clone()
+                    }),
+                }
             }
             Some(_) | None => WithoutMissingSheets::Same,
         }

@@ -561,11 +561,13 @@ describe("pinned external XLSX behavioral vectors", () => {
     expect(imported_sheet.hyperlinks).toEqual([
       {
         id: "xlsx-hyperlink-1-1",
-        range: {
-          sheet: imported_sheet.id,
-          start: { row: 0, col: 0 },
-          end: { row: 0, col: 0 },
-        },
+        ranges: [
+          {
+            sheet: imported_sheet.id,
+            start: { row: 0, col: 0 },
+            end: { row: 0, col: 0 },
+          },
+        ],
         target: {
           kind: "external",
           url: "https://invalid.example/never-fetch",

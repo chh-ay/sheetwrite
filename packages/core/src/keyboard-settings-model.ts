@@ -47,6 +47,7 @@ export const COMMAND_GROUPS: readonly {
       ["replace", "Replace"],
       ["clearContents", "Clear Contents"],
       ["editNote", "Edit Note"],
+      ["insertFunction", "Insert Function"],
       ["selectAll", "Select All"],
       ["fillDown", "Fill Down"],
       ["fillRight", "Fill Right"],

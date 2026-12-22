@@ -327,8 +327,8 @@ impl WorkbookObjects {
         cells: ObjectMove<'_>,
         act: impl FnOnce(&mut Self, &MovedCells<'_>) -> T,
     ) -> Option<T> {
-        let [source, target] = sheets.map(|sheet| self.sheet_id(sheet).cloned());
-        let (source, target) = (source?, target?);
+        let source = self.sheet_id(sheets[0])?.clone();
+        let target = self.sheet_id(sheets[1])?.clone();
 
         Some(match cells {
             ObjectMove::Shift(shift) => act(self, &MovedCells::on_sheet(&source, shift)),

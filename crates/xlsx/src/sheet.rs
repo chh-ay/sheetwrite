@@ -18,7 +18,7 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{Problem, ProblemKind, Problems};
 use crate::shared_strings::SharedStrings;
-use crate::spreadsheet::{check_root, read_text, Rich};
+use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -125,7 +125,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     /// The next cells of the sheet, or `None` once the whole part was read. No two blocks overlap.
-    /// They come from left to right, one band of rows after another.
+    /// Of two in the same columns, the upper one comes first.
     pub fn next_block(&mut self, formulas: &mut impl FormulaText) -> Result<Option<PlacedBlock>> {
         loop {
             if let Some(block) = self.tiles.take_finished() {
@@ -178,14 +178,13 @@ impl<'a, I: Input> SheetReader<'a, I> {
     fn finish(&mut self) -> Result<()> {
         while !matches!(self.xml.next_token()?, Token::Finish) {}
 
-        self.tiles.finish_band();
+        self.tiles.finish();
         self.phase = Phase::Finished;
         Ok(())
     }
 
     fn read_row(&mut self, row: Row, formulas: &mut impl FormulaText) -> Result<()> {
         self.next_row = row.index() + 1;
-        self.tiles.start_row(row);
 
         let mut next_column = 0;
         loop {
@@ -442,13 +441,6 @@ fn read_value(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()
             Token::End | Token::Finish => return Ok(()),
         }
     }
-}
-
-fn parse_error(text: &str) -> Option<CellError> {
-    (0..)
-        .map_while(CellError::from_stored)
-        .filter(|error| *error != CellError::Busy)
-        .find(|error| error.shown_text() == text)
 }
 
 const fn size_of(area: Area) -> Option<BlockSize> {
