@@ -1,0 +1,72 @@
+//! What one cell reads and which formulas read it, as Excel's Trace Precedents
+//! and Trace Dependents show them.
+
+use sheetwrite_base::{Area, CellPos, Col, Row};
+
+use super::CellStore;
+use crate::eval::direct_readers;
+use crate::sheet_handle::SheetHandle;
+use crate::types::{AbsCellKey, CellRange};
+
+impl CellStore {
+    /// The cells and ranges that the formula in `cell` reads, each with the
+    /// handle of its sheet: single cells first, then ranges. Defined names and
+    /// table references are given as the cells they stand for. What INDIRECT
+    /// or OFFSET finds while it calculates is not listed. Empty for a cell
+    /// without a formula, also when a spill fills it.
+    pub fn precedents(&self, sheet: u32, cell: CellPos) -> Vec<(u32, Area)> {
+        let Some(entry) = self
+            .sheets
+            .get(SheetHandle::from_raw(sheet).index())
+            .and_then(|data| data.formulas.get(local(cell), &self.formula_slots))
+        else {
+            return Vec::new();
+        };
+
+        let cells =
+            entry.reads.cells.iter().map(|&read| {
+                CellRange::new(read.sheet, read.row, read.column, read.row, read.column)
+            });
+        cells
+            .chain(entry.reads.ranges.iter().copied())
+            .filter_map(|range| Some((range.sheet.raw(), area(range)?)))
+            .collect()
+    }
+
+    /// The formulas that read `cell` directly, alone or in a range, each with
+    /// the handle of its sheet, in the order of sheets, rows and columns. The
+    /// first call after an edit brings the dependency index up to date.
+    pub fn dependents(&mut self, sheet: u32, cell: CellPos) -> Vec<(u32, CellPos)> {
+        let handle = SheetHandle::from_raw(sheet);
+        if !self.is_live(handle) {
+            return Vec::new();
+        }
+
+        let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
+        let readers = direct_readers(index, &self.formula_slots, handle, &[local(cell)]);
+        let mut readers: Vec<AbsCellKey> = readers.into_iter().collect();
+        readers.sort_unstable_by_key(|reader| (reader.sheet, reader.row, reader.column));
+
+        readers
+            .into_iter()
+            .filter_map(|reader| Some((reader.sheet.raw(), position(reader.row, reader.column)?)))
+            .collect()
+    }
+}
+
+const fn local(cell: CellPos) -> (u32, u32) {
+    (cell.row.index(), cell.col.index())
+}
+
+fn position(row: u32, column: u32) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(row)?,
+        col: Col::new(column)?,
+    })
+}
+
+fn area(range: CellRange) -> Option<Area> {
+    let first = position(range.row_start, range.col_start)?;
+    let last = position(range.row_end, range.col_end)?;
+    Some(Area::new(first, last))
+}
