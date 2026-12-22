@@ -1293,7 +1293,7 @@
       "rate": "The interest rate for one period; divide a yearly rate by 12 for monthly payments.",
       "nper": "The total number of payments; 5 years of monthly payments are 60.",
       "pmt": "The payment made each period, the same every time; negative for money you pay.",
-      "fv": "The balance to be left after the last payment; 0 when left out.",
+      "fv": "What is left after the last payment: money you have is positive, a loan still owed negative; 0 when left out.",
       "type": "When payments are due: 0 = at the end of each period (default), 1 = at the start."
     }
   },
@@ -1315,7 +1315,7 @@
       "rate": "The interest rate for one period; divide a yearly rate by 12 for monthly payments.",
       "nper": "The total number of payments; 5 years of monthly payments are 60.",
       "pv": "The amount of the loan, or what the payments are worth today.",
-      "fv": "The balance to be left after the last payment; 0 when left out.",
+      "fv": "What is left after the last payment: money you have is positive, a loan still owed negative; 0 when left out.",
       "type": "When payments are due: 0 = at the end of each period (default), 1 = at the start."
     }
   },
@@ -1342,7 +1342,7 @@
       "nper": "The total number of payments; 5 years of monthly payments are 60.",
       "pmt": "The payment made each period, the same every time; negative for money you pay.",
       "pv": "The amount of the loan, or what the payments are worth today.",
-      "fv": "The balance to be left after the last payment; 0 when left out.",
+      "fv": "What is left after the last payment: money you have is positive, a loan still owed negative; 0 when left out.",
       "type": "When payments are due: 0 = at the end of each period (default), 1 = at the start.",
       "guess": "A number close to the result you expect, where the search starts; 10% when left out."
     }
@@ -1355,7 +1355,7 @@
       "per": "The payment to split, from 1 to nper.",
       "nper": "The total number of payments; 5 years of monthly payments are 60.",
       "pv": "The amount of the loan, or what the payments are worth today.",
-      "fv": "The balance to be left after the last payment; 0 when left out.",
+      "fv": "What is left after the last payment: money you have is positive, a loan still owed negative; 0 when left out.",
       "type": "When payments are due: 0 = at the end of each period (default), 1 = at the start."
     }
   },
@@ -1367,7 +1367,7 @@
       "per": "The payment to split, from 1 to nper.",
       "nper": "The total number of payments; 5 years of monthly payments are 60.",
       "pv": "The amount of the loan, or what the payments are worth today.",
-      "fv": "The balance to be left after the last payment; 0 when left out.",
+      "fv": "What is left after the last payment: money you have is positive, a loan still owed negative; 0 when left out.",
       "type": "When payments are due: 0 = at the end of each period (default), 1 = at the start."
     }
   },
@@ -1995,7 +1995,7 @@
       "rate": "The interest rate for one period; divide a yearly rate by 12 for monthly payments.",
       "pmt": "The payment made each period, the same every time; negative for money you pay.",
       "pv": "The amount of the loan, or what the payments are worth today.",
-      "fv": "The balance to be left after the last payment; 0 when left out.",
+      "fv": "What is left after the last payment: money you have is positive, a loan still owed negative; 0 when left out.",
       "type": "When payments are due: 0 = at the end of each period (default), 1 = at the start."
     }
   },
@@ -3309,7 +3309,7 @@
       "par": "The face value of the security; 1,000 when left empty.",
       "frequency": "Interest payments a year: 1 = yearly, 2 = every half year, 4 = every quarter.",
       "basis": "How days are counted: 0 = US 30/360 (default), 1 = actual/actual, 2 = actual/360, 3 = actual/365, 4 = European 30/360.",
-      "calc_method": "TRUE = count interest from the issue date (default), FALSE = from first_interest when settlement is later."
+      "calc_method": "TRUE = all interest since the issue date (default), FALSE = can leave out interest from before first_interest."
     }
   },
   "ACCRINTM": {
@@ -4015,7 +4015,7 @@
     "summary": "A number for the kind of an error value.",
     "syntax": "ERROR.TYPE(error_val)",
     "arguments": {
-      "error_val": "The error to find the number of, such as 2 for #DIV/0! or 7 for #N/A; others give #N/A."
+      "error_val": "The error to find the number of, such as 2 for #DIV/0! or 7 for #N/A; a value that is no error gives #N/A."
     }
   },
   "ISEVEN": {
