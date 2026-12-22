@@ -20,11 +20,7 @@ import {
   prepareMergeIndex,
   resetMergeIndexResourceStatsForTest,
 } from "../../packages/core/src/canvas-paint.js";
-import {
-  formatNumber,
-  getNumberFormatResourceStatsForTest,
-  resetNumberFormatResourcesForTest,
-} from "../../packages/core/src/number-format.js";
+import { formatNumber } from "../../packages/core/src/number-texts.js";
 import type { InstrumentedVisibleWindowView } from "../../packages/core/src/store/window-reader.js";
 import type { PanePaint } from "../../packages/core/src/types/render.js";
 
@@ -51,7 +47,6 @@ import {
   RENDER_SCENARIOS,
   RENDER_VIEWPORT,
   RENDER_WARMUP_SAMPLES,
-  type RenderResourceMetrics,
   type ScenarioId,
   type ScenarioResult,
   WINDOW_TRANSFER_SCENARIO_IDS,
@@ -88,12 +83,6 @@ const LONG_TEXT_SUFFIX = "x".repeat(192);
 const AMOUNT_NUMBER_FORMAT = "#,##0.00";
 const DATE_NUMBER_FORMAT = "mmm d, yyyy";
 const NUMBER_LOCALE = "en-US";
-
-/** The formatter caches the render protocol bounds; core's number-text cache is not one of them. */
-function format_resources(): RenderResourceMetrics {
-  const { numberTextEntries: _number_text, ...formatters } = getNumberFormatResourceStatsForTest();
-  return formatters;
-}
 
 interface PageConfiguration {
   readonly engine: EngineId;
@@ -493,10 +482,6 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
     this.grid.refresh();
   }
 
-  resetFormatResources(): void {
-    resetNumberFormatResourcesForTest();
-  }
-
   /**
    * One full frame, as `hot.render()` re-renders every visible cell from its
    * data: the visible window is read again and the canvas painted. Fails when
@@ -516,10 +501,6 @@ class SheetwriteAdapter implements RenderBenchDiagnosticAdapter {
       typeof amount === "number" ? formatNumber(amount, "#,##0.00", "en-US") : "",
       typeof date === "number" ? formatNumber(date, "mmm d, yyyy", "en-US") : "",
     ];
-  }
-
-  formatResources(): RenderResourceMetrics {
-    return format_resources();
   }
 
   private apply_patches(patches: readonly DocumentOp[]): void {
@@ -1094,20 +1075,12 @@ class HandsontableAdapter implements RenderBenchAdapter {
     this.hot.alter("remove_row", at, count);
   }
 
-  resetFormatResources(): void {
-    resetNumberFormatResourcesForTest();
-  }
-
   repaint(): void {
     this.hot.render();
   }
 
   formattedSentinels(): readonly [string, string] {
     return ["1,234.50", "Feb 29, 2024"];
-  }
-
-  formatResources(): RenderResourceMetrics {
-    return format_resources();
   }
 
   installFormulaDense(): void {

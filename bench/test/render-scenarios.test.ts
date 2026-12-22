@@ -116,15 +116,8 @@ function fake_adapter(faults: FakeFaults = {}): FakeAdapter {
       }
       values.splice(at, count);
     },
-    resetFormatResources: inert,
     repaint: inert,
     formattedSentinels: () => faults.formattedSentinels ?? ["1,234.50", "Feb 29, 2024"],
-    formatResources: () => ({
-      compiledFormats: 2,
-      numberFormatters: 0,
-      formatCacheEntries: 2,
-      numberFormatterCacheEntries: 0,
-    }),
     installFormulaDense: inert,
     clearFormulaDense: inert,
     installTextHeavy: inert,

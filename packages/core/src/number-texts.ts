@@ -185,7 +185,8 @@ function shown_number(
  * `1,234.50` for 1234.5 in `#,##0.00`. A text goes through the format's text
  * section. A date Excel cannot show is `#`, which fills its cell.
  *
- * The engine formats, so await `initSheetwrite()` or create a grid first.
+ * The engine formats, so this needs `initSheetwrite()` first; the React, Vue and
+ * Svelte components call it.
  *
  * @param value - The number, date serial or text.
  * @param format - An Excel number format code; General when left out.
