@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 
 use super::model::{clear, skipping, write, Model};
 use super::{problems, written};
-use crate::edits::apply::EditOptions;
+use crate::edits::apply::{check_edits, EditOptions};
+use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::problem::{ProblemCode, ProblemSeverity};
 
@@ -61,9 +62,18 @@ fn each_kind_of_rule_takes_its_own_values() {
         (r#"{"date":{}}"#, &["45000", "0.5"], &["\"today\"", "true"]),
         (r#"{"time":{"compare":{"less":0.5}}}"#, &["0.25"], &["0.5"]),
         // Excel counts the digits of a number.
-        (long, &["\"abc\"", "123", "1.5"], &["\"ab\"", "12", "true"]),
+        (
+            long,
+            &["\"abc\"", "123", "1.5"],
+            &["\"ab\"", "\"éé\"", "12", "true"],
+        ),
         (formula, &["6"], &["5", "\"six\""]),
         (r#"{"checkbox":{}}"#, &["true", "false"], &["1", "\"TRUE\""]),
+        (
+            r#"{"checkbox":{"checked":"done"}}"#,
+            &["\"done\"", "false"],
+            &["true", "0"],
+        ),
         (
             r#"{"checkbox":{"checked":"done","unchecked":0}}"#,
             &["\"done\"", "0"],
@@ -307,10 +317,50 @@ fn a_value_without_an_answer_is_refused() {
     };
 
     let result = apply(&mut model, &write("Data!A1:A3", "6"), &skipping());
-    assert_eq!(
-        problems(&result),
-        [(ProblemCode::Validation, Some(0), "Data!A3".to_owned())]
-    );
+    let last = [(ProblemCode::Validation, Some(0), "Data!A3".to_owned())];
+    assert_eq!(problems(&result), last);
+
+    // A bound that is a number needs no answer.
+    let bounds = r#""condition":{"decimal":{"compare":{"between":{"min":1,"max":"=$F$1"}}}}"#;
+    let mut bounded = Model {
+        answer_count_max: 2,
+        ..with_rule(bounds).with("s1", (0, 5), "Number(9.0)")
+    };
+    let result = apply(&mut bounded, &write("Data!A1:A3", "6"), &skipping());
+    assert_eq!(problems(&result), last);
+}
+
+#[test]
+fn a_bound_that_is_no_number_lets_every_number_pass() {
+    for kind in ["between", "notBetween"] {
+        let compare = format!(r#"{{"{kind}":{{"min":1,"max":"=$F$1"}}}}"#);
+        let rule = format!(r#""condition":{{"decimal":{{"compare":{compare}}}}}"#);
+        let mut model = with_rule(&rule).with("s1", (0, 5), "Text(\"many\")");
+        for value in ["0", "5"] {
+            let result = apply(
+                &mut model,
+                &write("Data!A1", value),
+                &EditOptions::default(),
+            );
+            assert_eq!(result.status, EditStatus::Changed, "{kind} {value}");
+        }
+    }
+}
+
+/// More cells than are asked about at once.
+#[test]
+fn a_wrong_value_is_found_in_every_part_of_a_large_block() {
+    let json =
+        r#"{"id":"v1","areas":["A1:A200000"],"alert":{"style":"stop"},"condition":{"decimal":{}}}"#;
+    let huge = super::Huge(Model::default().validate(json));
+    let rows: Vec<&str> = (0..200_000_u32)
+        .map(|row| if row % 90_000 == 5 { "[\"x\"]" } else { "[1]" })
+        .collect();
+    let edit = format!("[{}]", write("Data!A1", &format!("[{}]", rows.join(","))));
+
+    let result = check_edits(edits_from_json(&edit).unwrap(), &huge, &skipping());
+    let named: Vec<String> = problems(&result).into_iter().map(|(_, _, at)| at).collect();
+    assert_eq!(named, ["Data!A6", "Data!A90006", "Data!A180006"]);
 }
 
 /// Paste and fill, as in Excel. A lock holds for them too.
