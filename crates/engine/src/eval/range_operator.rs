@@ -18,7 +18,7 @@ use crate::types::{CellRange, FormulaError, ReadSet, KIND_EMPTY};
 use super::argument::{Argument, Reference};
 use super::matrix::{optional_ast, range_from_ast};
 use super::range_view::RangeView;
-use super::{range_union, sheet_envelopes, EvalAt, EvalPass};
+use super::{not_loaded, range_union, sheet_envelopes, EvalAt, EvalPass};
 
 /// The smallest range around `reads`, the reads of a range operator's
 /// operands, on each sheet they touch: a formula with the operator depends
@@ -148,7 +148,7 @@ impl CellStore {
         let filled = |row: usize, column: usize| {
             let (sheet_row, sheet_col) = (view.row_start + row, view.col_start + column);
             if !cells.is_loaded(sheet_row, sheet_col) {
-                return Err(FormulaError::Loading);
+                return Err(not_loaded::unread_cell());
             }
             Ok(cells.kind_at(cells.index(sheet_row, sheet_col)) != KIND_EMPTY)
         };

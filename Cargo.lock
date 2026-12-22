@@ -352,6 +352,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sheetwrite-delimited"
+version = "0.8.1"
+
+[[package]]
 name = "sheetwrite-document"
 version = "0.8.1"
 dependencies = [
@@ -365,6 +369,7 @@ dependencies = [
  "regex-lite",
  "rustc-hash",
  "sheetwrite-base",
+ "sheetwrite-delimited",
 ]
 
 [[package]]
@@ -380,6 +385,7 @@ name = "sheetwrite-queries"
 version = "0.8.1"
 dependencies = [
  "sheetwrite-base",
+ "sheetwrite-delimited",
  "unicode-normalization",
  "wasm-bindgen",
 ]
@@ -390,6 +396,7 @@ version = "0.8.1"
 dependencies = [
  "js-sys",
  "sheetwrite-base",
+ "sheetwrite-delimited",
  "sheetwrite-engine",
  "wasm-bindgen",
 ]

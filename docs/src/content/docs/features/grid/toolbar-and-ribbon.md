@@ -336,7 +336,7 @@ createGrid(host, {
 });
 ```
 
-Built-in action names: `bold`, `italic`, `underline`, `strikethrough`, `alignLeft`, `alignCenter`, `alignRight`, `alignTop`, `alignMiddle`, `alignBottom`, `wrap`, `textColor`, `fillColor`, `border`, `clearFormat`, `merge`, `unmerge`, `sortAsc`, `sortDesc`, `filter`, `exportCsv`, `exportXlsx`, `importXlsx`, `versionHistory`, `saveVersion`, `newDashboard`, `undo`, `redo` and `separator`. A built-in action renders the ribbon's command with that ID; `title` and `icon` replace its name and glyph in that toolbar only.
+Built-in action names: `bold`, `italic`, `underline`, `strikethrough`, `alignLeft`, `alignCenter`, `alignRight`, `alignTop`, `alignMiddle`, `alignBottom`, `wrap`, `textColor`, `fillColor`, `border`, `clearFormat`, `merge`, `unmerge`, `sortAsc`, `sortDesc`, `filter`, `downloadCsv`, `exportXlsx`, `importXlsx`, `versionHistory`, `saveVersion`, `newDashboard`, `undo`, `redo` and `separator`. A built-in action renders the ribbon's command with that ID; `title` and `icon` replace its name and glyph in that toolbar only.
 
 ### Toolbar options from earlier releases
 

@@ -3,6 +3,7 @@
 //! the check that a parameter list can declare a LAMBDA.
 
 use super::*;
+use crate::calc::LAMBDA_CALL;
 
 /// Numbers the parameter uses of every LAMBDA in `ast` (see
 /// [`Ast::Parameter`]). A LET name hides a parameter of the same name, and a
@@ -73,7 +74,7 @@ fn resolve_in(ast: &mut Ast, scopes: &mut Vec<Scope>) {
                 call.push(parameter(name, found));
                 call.extend(std::mem::take(arguments));
                 *ast = Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
-                    name: CALL.into(),
+                    name: LAMBDA_CALL.into(),
                     args: call.into(),
                 }));
             }
@@ -102,6 +103,7 @@ fn resolve_in(ast: &mut Ast, scopes: &mut Vec<Scope>) {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array(_) => {

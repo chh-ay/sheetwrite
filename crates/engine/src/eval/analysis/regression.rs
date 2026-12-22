@@ -547,6 +547,7 @@ fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetName { .. }
         | Ast::Array { .. } => false,
     }
