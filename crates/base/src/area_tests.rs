@@ -64,18 +64,16 @@ fn assert_without_all(area: Area, holes: &[Area]) {
 fn an_area_without_holes_keeps_each_other_cell_once() {
     let area = Area::new(cell(1, 1), cell(6, 6));
 
-    let holes = || {
-        (0..8).flat_map(|top| {
-            (0..8).flat_map(move |left| {
-                [(0, 0), (0, 3), (2, 0), (7, 7)].map(|(rows, columns)| {
-                    Area::new(cell(top, left), cell(top + rows, left + columns))
-                })
-            })
+    let corners = (0..8).flat_map(|top| (0..8).map(move |left| (top, left)));
+    let holes: Vec<Area> = corners
+        .flat_map(|(top, left)| {
+            [(0, 0), (0, 3), (2, 0), (7, 7)]
+                .map(|(rows, columns)| Area::new(cell(top, left), cell(top + rows, left + columns)))
         })
-    };
-    for one in holes() {
-        for other in holes() {
-            assert_without_all(area, &[one, other]);
+        .collect();
+    for one in &holes {
+        for other in &holes {
+            assert_without_all(area, &[*one, *other]);
         }
     }
 
@@ -84,7 +82,7 @@ fn an_area_without_holes_keeps_each_other_cell_once() {
         state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (state >> 16) % limit
     };
-    for count in 0..2_000 {
+    for count in 0_u32..2_000 {
         let holes: Vec<Area> = (0..count % 12)
             .map(|_| {
                 let (row, column) = (below(8), below(8));

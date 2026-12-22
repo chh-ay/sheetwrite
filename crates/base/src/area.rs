@@ -173,14 +173,14 @@ impl Area {
     /// top to bottom.
     #[must_use]
     pub fn without_all(self, holes: &[Self]) -> Vec<Self> {
-        let mut holes: Vec<Self> = holes
+        let mut taken: Vec<Self> = holes
             .iter()
             .filter_map(|hole| self.intersection(*hole))
             .collect();
-        holes.sort_unstable_by_key(|hole| (hole.first.row, hole.first.col));
+        taken.sort_unstable_by_key(|hole| (hole.first.row, hole.first.col));
 
         // Between two of these rows, the same holes are met on every row.
-        let mut starts: Vec<u32> = holes
+        let mut starts: Vec<u32> = taken
             .iter()
             .flat_map(|hole| [hole.first.row.0, hole.last.row.0 + 1])
             .chain([self.first.row.0])
@@ -190,7 +190,7 @@ impl Area {
 
         let mut pieces = Vec::new();
         let mut above = 0;
-        let mut waiting = holes.into_iter().peekable();
+        let mut waiting = taken.into_iter().peekable();
         let mut met: Vec<Self> = Vec::new();
 
         for (index, &first) in starts.iter().enumerate() {
@@ -267,8 +267,8 @@ impl Area {
 /// Makes the pieces from `above` longer where those from `band` on have the
 /// same columns, and says whether they did.
 fn join_bands(pieces: &mut Vec<Area>, above: usize, band: usize) -> bool {
-    let (upper, lower) = pieces.split_at_mut(band);
-    let upper = &mut upper[above..];
+    let (earlier, lower) = pieces.split_at_mut(band);
+    let upper = &mut earlier[above..];
     let same = upper.len() == lower.len()
         && upper
             .iter()
