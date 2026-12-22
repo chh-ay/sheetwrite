@@ -61,6 +61,11 @@ pub(super) struct Shown<'a> {
 }
 
 impl Shown<'_> {
+    /// False for TEXT, which knows no workbook locales.
+    pub(super) const fn is_for_cell(&self) -> bool {
+        self.table.is_some()
+    }
+
     pub(super) fn decimal(&self) -> &str {
         self.locale.map_or(".", |locale| locale.decimal.as_str())
     }

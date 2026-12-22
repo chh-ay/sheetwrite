@@ -48,7 +48,7 @@ impl RowBlock {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LoadRefusal {
+pub enum LoadRefusal {
     TooManyCells,
     OutOfMemory,
 }

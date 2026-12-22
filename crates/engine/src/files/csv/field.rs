@@ -2,7 +2,7 @@ use crate::eval::text_entry::{read_entry, Conventions, Entry, EntryFormat};
 use crate::types::FormulaError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Convert {
+pub enum Convert {
     /// Converts only what can be nothing else, so identifiers keep their digits.
     KeepIdentifiers,
     LikeExcel,
@@ -10,7 +10,7 @@ pub(crate) enum Convert {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ColumnType {
+pub enum ColumnType {
     Text,
     Number,
     Date,

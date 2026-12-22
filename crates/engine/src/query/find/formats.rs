@@ -59,13 +59,14 @@ pub(crate) struct FindFormats {
 }
 
 /// The table the host passes for one sheet.
-pub(crate) struct FormatTable {
-    pub(crate) locales: Vec<String>,
-    pub(crate) codes: Vec<String>,
-    pub(crate) style_codes: Vec<u32>,
-    pub(crate) column_codes: Vec<u32>,
-    pub(crate) column_tags: Vec<u32>,
-    pub(crate) formulas: bool,
+#[derive(Clone, Debug)]
+pub struct FormatTable {
+    pub locales: Vec<String>,
+    pub codes: Vec<String>,
+    pub style_codes: Vec<u32>,
+    pub column_codes: Vec<u32>,
+    pub column_tags: Vec<u32>,
+    pub formulas: bool,
 }
 
 impl FindFormats {
@@ -381,26 +382,10 @@ fn find_formats_drop_family(tables: Vec<FindFormats>) {
     _ = tables;
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Sets the number formats Find compares the formatted numbers of
-    /// `sheet` by, replacing any others. `locales` packs each locale the
-    /// columns use as `tag, decimal, group, dateSeparator, shortDate,
-    /// longTime, wholeDateShowsTime` (`1`, or empty when the formula bar shows
-    /// a whole date alone), then its 12 month names, 12 month abbreviations, 7 day names
-    /// and 7 day abbreviations from Sunday. `styleCodes[styleId]` is the
-    /// index into `codes` plus one of the style's number format, 0 for none;
-    /// `columnCodes[column]` the same for the column's own format, 0 for
-    /// General; `columnTags[column]` the index of its locale plus one, 0 for
-    /// US English. With `formulas`, a number is compared by the formula bar's
-    /// text. Returns `false`, changing nothing, for a malformed table, and
-    /// for one with a format while the text family, whose code formats, is
-    /// not resident: the call asks for it, and the host sends the table again
-    /// once it arrives.
-    #[wasm_bindgen(js_name = findTextsFormats)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet, the tables and the Look in flag as plain arguments, without building an object"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn find_texts_formats(
         &self,

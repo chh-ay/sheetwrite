@@ -77,7 +77,7 @@ const cargo_release_node = (id: string, cwd: string, ...extra: string[]): Comman
  * would be linked again by wasm-pack. It runs in `packages/wasm`, as that
  * build does, so the map path is the same.
  */
-const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --manifest-path ../../crates/engine/Cargo.toml --lib --release --target ${WASM_TARGET}`;
+const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --manifest-path ../../crates/wasm/Cargo.toml --lib --release --target ${WASM_TARGET}`;
 
 /**
  * The cargo builds inside the wasm-pack package builds. `build` runs them all
@@ -286,6 +286,10 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
   {
     id: "test:rust:delimited",
     command: ["cargo", "test", "--manifest-path", "crates/delimited/Cargo.toml"],
+  },
+  {
+    id: "test:rust:xlsx",
+    command: ["cargo", "test", "--manifest-path", "crates/xlsx/Cargo.toml"],
   },
   {
     id: "lint:rust",

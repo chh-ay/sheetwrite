@@ -9,21 +9,6 @@ pub(crate) fn serialize(ast: &Ast) -> String {
     out
 }
 
-/// Whether a reference must quote the sheet `name`, as in `'Q1 Sales'!A1`.
-pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return true;
-    };
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return true;
-    }
-    if chars.any(|ch| !(ch.is_ascii_alphanumeric() || ch == '_')) {
-        return true;
-    }
-    parse_a1(name).is_some()
-}
-
 fn write_structured_ref(
     table_name: Option<&str>,
     column_name: &str,
@@ -511,16 +496,6 @@ fn write_text(value: &str, out: &mut String) {
     out.push('"');
 }
 
-pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
-    if quoted {
-        out.push('\'');
-        out.push_str(&name.replace('\'', "''"));
-        out.push('\'');
-    } else {
-        out.push_str(name);
-    }
-}
-
 /// Writes the range between corners `start` and `end`, in the short form
 /// when it covers whole rows (`2:3`) or whole columns (`B:C`). A range over
 /// every cell is written as rows, as Excel writes `1:1048576`.
@@ -533,10 +508,10 @@ fn write_area(start: CellRef, end: CellRef, out: &mut String) {
         out.push_str(&(u64::from(end.row) + 1).to_string());
     } else if spans_all_rows(start.row, end.row) {
         write_absolute_marker(start.flags.col_abs(), out);
-        write_col(start.column, out);
+        write_column_letters(start.column, out);
         out.push(':');
         write_absolute_marker(end.flags.col_abs(), out);
-        write_col(end.column, out);
+        write_column_letters(end.column, out);
     } else {
         write_a1(start.row, start.column, start.flags, out);
         out.push(':');
@@ -554,24 +529,9 @@ fn write_a1(row: u32, column: u32, flags: RefFlags, out: &mut String) {
     if flags.col_abs() {
         out.push('$');
     }
-    write_col(column, out);
+    write_column_letters(column, out);
     if flags.row_abs() {
         out.push('$');
     }
     out.push_str(&(u64::from(row) + 1).to_string());
-}
-
-/// Append the A1 letters of a 0-based column (`0` → `A`, `26` → `AA`).
-pub(crate) fn write_col(mut column: u32, out: &mut String) {
-    let mut letters = [0u8; 7];
-    let mut index = letters.len();
-    loop {
-        index -= 1;
-        letters[index] = b'A' + (column % 26) as u8;
-        if column < 26 {
-            break;
-        }
-        column = column.div_euclid(26) - 1;
-    }
-    out.extend(letters[index..].iter().map(|&letter| char::from(letter)));
 }

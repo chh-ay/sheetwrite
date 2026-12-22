@@ -1,8 +1,6 @@
 //! Core admits a relationship's structure (tables, no cycle); the engine
 //! checks the key values, which change with the cells.
 
-use wasm_bindgen::prelude::wasm_bindgen;
-
 use super::CellStore;
 use crate::cells::payload_str_id;
 use crate::convert::u32_from_usize;
@@ -147,18 +145,7 @@ impl KeyColumn {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Replaces every relationship, measure, calculated column and date
-    /// column with the packed definitions: five strings each, `[id,
-    /// fromTable, fromColumn, toTable, toColumn]`, by stable table and column
-    /// IDs, `[id, homeTable, formula, "", name]` for a measure, `[id,
-    /// homeTable, formula, "\0", name]` for a calculated column, or `[id,
-    /// table, column, "\u{1}", ""]` for the date column of a date table.
-    /// `inactive` lists the record indices of the inactive relationships,
-    /// which filters follow only where a measure's `USERELATIONSHIP` turns
-    /// them on. Returns `false`, changing nothing, for a malformed payload.
-    #[wasm_bindgen(js_name = setRelationships)]
     pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
         if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
             || strings.len().div_euclid(RELATIONSHIP_STRIDE) > MAX_RELATIONSHIPS
@@ -196,14 +183,6 @@ impl CellStore {
         true
     }
 
-    /// `[code, firstRow, secondRow, unmatched]` for the relationship with
-    /// `id`, or an empty array for an unknown ID. Codes: 0 ok, 1 missing
-    /// table, 2 missing column, 3 and 4 a key of the wrong kind on the one
-    /// or the many side (`firstRow`), 5 a duplicate one-side key (both
-    /// rows). Rows are data-row offsets in their table. `unmatched` counts
-    /// the non-blank many-side keys that match no one-side row. The keys
-    /// are checked now, from the settled cell values.
-    #[wasm_bindgen(js_name = relationshipStatus)]
     pub fn relationship_status(&self, id: &str) -> Vec<u32> {
         // Only the pivot family fills the relationships.
         if self.relationships.is_none() {
@@ -212,12 +191,6 @@ impl CellStore {
         self.relationship_status_family(id)
     }
 
-    /// The `relationshipStatus` record of a relationship that is not saved:
-    /// the keys of `fromTable`'s `fromColumn` (the many side) checked against
-    /// those of `toTable`'s `toColumn` (the one side). A caller checks a
-    /// relationship with it before committing one. Empty while the pivot
-    /// family is not loaded; the call asks for it.
-    #[wasm_bindgen(js_name = relationshipKeyStatus)]
     pub fn relationship_key_status(
         &self,
         from_table: String,

@@ -379,20 +379,52 @@ export class CommandToolbar {
     this.popup.closeAll(false);
     this.show_available();
     this.more.hidden = true;
-    this.overflow_start = this.items.length;
-    const fits = (): boolean => this.row.scrollWidth <= this.row.clientWidth;
-    if (!fits()) this.fold_overflow(fits);
-    this.fitted_content = contentWidth(this.row);
+
+    // Every item is measured before any is hidden: a read after each change
+    // would lay the page out once per item.
+    const boxes = this.items.map((item) => item.getBoundingClientRect());
+    this.overflow_start = this.first_overflowing(boxes);
+    if (this.overflow_start < this.items.length) {
+      // The More button takes room from the row, so the row is read again with it.
+      this.more.hidden = false;
+      this.overflow_start = this.first_overflowing(boxes);
+      this.hide_overflow();
+    }
+
+    // As `contentWidth` reads it later: the summed widths of the items shown.
+    this.fitted_content = 0;
+    for (const [index, box] of boxes.entries()) {
+      if (this.items[index]?.hidden === false) this.fitted_content += box.width;
+    }
   }
 
-  /** Hide trailing items until `fits`. */
-  private fold_overflow(fits: () => boolean): void {
-    this.more.hidden = false;
-    while (this.overflow_start > 0 && !fits()) {
-      this.overflow_start -= 1;
-      const item = this.items[this.overflow_start];
-      if (item !== undefined) item.hidden = true;
+  /**
+   * Index of the first item that ends past the row's width; `items.length`
+   * when all fit. The items keep their size and start at the row's start, so
+   * hiding the ones after an item does not move it. An item's end is its
+   * distance from the first one's start, in either direction of writing. A
+   * scaled or zoomed host scales the boxes but not `clientWidth`, so the ends
+   * are taken back to the row's own pixels.
+   */
+  private first_overflowing(boxes: readonly DOMRectReadOnly[]): number {
+    const room = this.row.clientWidth;
+    const scale = this.row.getBoundingClientRect().width / this.row.offsetWidth;
+    let first: DOMRectReadOnly | null = null;
+    for (const [index, box] of boxes.entries()) {
+      if (box.width === 0) continue;
+
+      first ??= box;
+      const end = Math.max(first.right, box.right) - Math.min(first.left, box.left);
+      // `clientWidth` is a whole number, so a part of a pixel past it still fits.
+      if (Math.round(end / scale) > room) return index;
     }
+
+    return boxes.length;
+  }
+
+  /** Hide the items from `overflow_start` on. */
+  private hide_overflow(): void {
+    for (const item of this.items.slice(this.overflow_start)) item.hidden = true;
 
     // A separator never ends the visible row; skip unavailable commands to find it.
     let end = this.overflow_start - 1;

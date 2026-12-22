@@ -4,7 +4,7 @@ use super::field::{ColumnType, FieldValue};
 use crate::eval::text_entry::EntryFormat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ColumnRequest {
+pub enum ColumnRequest {
     Unset,
     Typed(ColumnType),
     Skip,
@@ -51,11 +51,11 @@ impl Kind {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Column {
-    pub(crate) request: ColumnRequest,
+pub struct Column {
+    pub request: ColumnRequest,
 
     /// A sampled field is an identifier, so every field stays text.
-    pub(crate) holds_identifiers: bool,
+    pub holds_identifiers: bool,
 
     /// First places below the first record, by [`Kind`]; blanks are not counted.
     kinds: [Occurrences; Kind::COUNT],
@@ -66,11 +66,11 @@ pub(crate) struct Column {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ColumnSummary {
+pub struct ColumnSummary {
     /// `None` for a column of blanks.
-    pub(crate) column_type: Option<ColumnType>,
-    pub(crate) format: EntryFormat,
-    pub(crate) others: Occurrences,
+    pub column_type: Option<ColumnType>,
+    pub format: EntryFormat,
+    pub others: Occurrences,
 }
 
 impl Column {
@@ -101,7 +101,7 @@ impl Column {
         self.kinds[kind.slot()].add(place);
     }
 
-    pub(crate) fn summary(&self) -> ColumnSummary {
+    pub fn summary(&self) -> ColumnSummary {
         let column_type = match self.request {
             ColumnRequest::Typed(column_type) => Some(column_type),
             ColumnRequest::Unset | ColumnRequest::Skip => self.commonest_type(),

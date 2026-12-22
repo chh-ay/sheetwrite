@@ -974,11 +974,17 @@ export type DocumentOp =
    * holds one little-endian `u32` per row of `range`, in base64.
    */
   | { op: "permuteRows"; range: Range; encoding: "u32le-base64-v1"; order: string }
-  | { op: "addRows"; sheet: SheetId; at: number; count: number }
-  | { op: "removeRows"; sheet: SheetId; at: number; count: number }
+  /**
+   * Insert or remove rows; references follow, as in Excel. With `atEnd`, the
+   * sheet only grows or shrinks and every formula stays as written. The rows are
+   * then the last ones, and `removeRows` is refused when one of them holds data.
+   */
+  | { op: "addRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
+  | { op: "removeRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
   | { op: "moveRows"; sheet: SheetId; from: number; count: number; to: number }
-  | { op: "addColumns"; sheet: SheetId; at: number; columns: Column[] }
-  | { op: "removeColumns"; sheet: SheetId; at: number; count: number }
+  /** Insert or remove columns; `atEnd` as for rows. */
+  | { op: "addColumns"; sheet: SheetId; at: number; columns: Column[]; atEnd?: boolean }
+  | { op: "removeColumns"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
   | { op: "moveColumns"; sheet: SheetId; from: number; count: number; to: number }
   /**
    * Move the cells of `range` so that its top-left cell lands on `to`, which

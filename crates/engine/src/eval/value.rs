@@ -10,9 +10,13 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
-use super::number_format::{coerced_text, format_number, general_text};
+use super::info::error_number;
+use super::number_format::{
+    coerced_text, format_number, format_text, general_text, is_malformed, significant,
+    significant_bounds,
+};
 pub(super) use text_value::read_date_time;
-use text_value::read_number;
+pub(super) use text_value::read_number;
 
 pub(crate) mod text_entry;
 mod text_value;
@@ -85,10 +89,39 @@ pub(crate) const fn boolean_text(value: bool) -> &'static str {
     }
 }
 
-/// A finite decimal number written plainly (`1e3`, `.5`, `-2`). Criteria
-/// operands read only this form, since criteria compare text cells as text.
-pub(super) fn plain_number(text: &str) -> Option<f64> {
-    sheetwrite_base::excel_decimal(text.trim())
+/// The numbers equal to one number at the 15 digits that operators and
+/// criteria compare. Bounds let a scan compare without rounding each cell.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct NumberBand {
+    pub(super) low: f64,
+    pub(super) high: f64,
+}
+
+impl NumberBand {
+    pub(super) fn around(number: f64) -> Self {
+        let (near, far) = significant_bounds(number.abs());
+        if number < 0.0 {
+            Self {
+                low: -far,
+                high: -near,
+            }
+        } else {
+            Self {
+                low: near,
+                high: far,
+            }
+        }
+    }
+
+    pub(super) fn compare(self, number: f64) -> Ordering {
+        if number < self.low {
+            Ordering::Less
+        } else if number > self.high {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    }
 }
 
 /// Excel's rule for reading text as a number ([`read_number`]): a number
@@ -151,18 +184,24 @@ pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
     }
 }
 
-/// Case-insensitive text order. ASCII text folds byte by byte without
-/// allocating, which is the common case for sheet text; anything else uses
-/// the lowercase mapping, whose length can change.
+/// Case-insensitive text order. ASCII folds byte by byte up to the first
+/// difference, without allocating. Another character before it needs the
+/// lowercase mapping, whose length can change.
 pub(crate) fn compare_text_case_insensitive(left: &str, right: &str) -> Ordering {
-    if left.is_ascii() && right.is_ascii() {
-        return left
-            .bytes()
-            .map(|byte| byte.to_ascii_lowercase())
-            .cmp(right.bytes().map(|byte| byte.to_ascii_lowercase()));
+    for (left_byte, right_byte) in left.bytes().zip(right.bytes()) {
+        if !left_byte.is_ascii() || !right_byte.is_ascii() {
+            return left.to_lowercase().cmp(&right.to_lowercase());
+        }
+
+        let ordering = left_byte
+            .to_ascii_lowercase()
+            .cmp(&right_byte.to_ascii_lowercase());
+        if ordering.is_ne() {
+            return ordering;
+        }
     }
 
-    left.to_lowercase().cmp(&right.to_lowercase())
+    left.len().cmp(&right.len())
 }
 
 pub(super) fn compare_values(
@@ -185,6 +224,57 @@ pub(super) fn compare_values(
         (Value::Bool(left), Value::Bool(right)) => Ok(left.cmp(right)),
         _ => Ok(value_rank(left_value).cmp(&value_rank(right_value))),
     }
+}
+
+/// Errors follow the other values; an empty cell is last in both directions.
+pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -> Ordering {
+    let ascending = match (left, right) {
+        (Value::Blank, Value::Blank) => return Ordering::Equal,
+        (Value::Blank, _) => return Ordering::Greater,
+        (_, Value::Blank) => return Ordering::Less,
+        (Value::Text(left_text), Value::Text(right_text)) => {
+            compare_text_case_insensitive(left_text, right_text)
+        }
+        (Value::Error(left_error), Value::Error(right_error)) => {
+            error_number(*left_error).cmp(&error_number(*right_error))
+        }
+        _ => {
+            compare_values(left, right).unwrap_or_else(|_| value_rank(left).cmp(&value_rank(right)))
+        }
+    };
+
+    if is_descending {
+        ascending.reverse()
+    } else {
+        ascending
+    }
+}
+
+/// Compares numbers at 15 digits; lookups, sorts and UNIQUE compare every bit.
+#[inline]
+pub(super) fn compare_operands(
+    left_value: &Value,
+    right_value: &Value,
+) -> Result<Ordering, FormulaError> {
+    let (Value::Number(left), Value::Number(right)) = (left_value, right_value) else {
+        return compare_values(left_value, right_value);
+    };
+
+    let distance = (left - right).abs();
+    // One unit of the 15th digit is at most 1E-14 of the number.
+    let ordering = if distance == 0.0 || distance > right.abs() * 1.1e-14 {
+        left.partial_cmp(right)
+    } else {
+        compare_significant(*left, *right)
+    };
+
+    ordering.ok_or(FormulaError::Num)
+}
+
+#[cold]
+#[inline(never)]
+fn compare_significant(left: f64, right: f64) -> Option<Ordering> {
+    significant(left).partial_cmp(&significant(right))
 }
 
 const fn value_rank(value: &Value) -> u8 {
@@ -223,15 +313,34 @@ pub(super) fn aggregate_number(
     }
 }
 
-/// TEXT: a date or time format, or an Excel number format code. A code this
-/// formatter cannot read gives the General text of the number.
+/// Text in a cell counts when it reads as a number, unlike in SUM.
+pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, FormulaError> {
+    if matches!(value, Value::Bool(_)) {
+        return Err(FormulaError::Value);
+    }
+
+    aggregate_number(value, false)
+}
+
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
-    let Value::Number(number) = value else {
-        return text_from_value(value).map(Cow::into_owned);
+    if is_malformed(format) {
+        return Err(if let Value::Error(error) = value {
+            *error
+        } else {
+            FormulaError::Value
+        });
+    }
+    let number = match value {
+        Value::Number(number) if number.is_finite() => *number,
+        Value::Number(_) => return Err(FormulaError::Num),
+        Value::Blank => 0.0,
+        Value::Text(text) => match read_number(text) {
+            Some(number) => number,
+            None => return Ok(format_text(text, format)),
+        },
+        Value::Bool(flag) => return Ok(format_text(boolean_text(*flag), format)),
+        Value::Error(error) => return Err(*error),
     };
 
-    if !number.is_finite() {
-        return Err(FormulaError::Num);
-    }
-    Ok(format_number(*number, format)?.unwrap_or_else(|| general_text(*number)))
+    Ok(format_number(number, format)?.unwrap_or_else(|| general_text(number)))
 }

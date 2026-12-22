@@ -2202,11 +2202,11 @@ export interface Grid extends Disposable {
   /** Open the cell editor at a view cell, optionally seeding text / selecting all. */
   beginEdit(row: number, col: number, initial?: string, selectAll?: boolean): void;
   /**
-   * Where Ctrl+Arrow would jump from (row, col). It is the data-run edge on the
-   * moved axis (row for vertical moves, col for horizontal), or null when the
-   * store is not columnar. Under an active sort/filter view, `row` is a view
-   * position and vertical moves return view positions. For apps building their
-   * own keymaps (`config.keyboard`).
+   * Where Ctrl+Arrow would jump from (row, col): the data-run edge on the moved
+   * axis (row for vertical moves, col for horizontal), `col` when `dRow` and
+   * `dCol` are both 0, or null when the store is not columnar. Under an active
+   * sort/filter view, `row` is a view position and vertical moves return view
+   * positions. For apps building their own keymaps (`config.keyboard`).
    */
   dataEdge(row: number, col: number, dRow: number, dCol: number): number | null;
   /** Set one row's persistent display height through document history. */

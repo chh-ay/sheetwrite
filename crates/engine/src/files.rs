@@ -2,4 +2,4 @@
 //! without cells; this module turns what they read into cells and gives them
 //! cells to write.
 
-pub(crate) mod csv;
+pub mod csv;

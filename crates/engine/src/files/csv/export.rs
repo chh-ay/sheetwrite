@@ -6,7 +6,7 @@ use crate::cells::{payload_num, payload_str_id};
 use crate::convert::usize_from_u32;
 use crate::eval::boolean_text;
 use crate::eval::text_entry::Conventions;
-use crate::query::find::formats::{FindFormats, FormattedText};
+use crate::query::find::formats::{FindFormats, FormatTable, FormattedText};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -15,7 +15,7 @@ use crate::types::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Content {
+pub enum Content {
     /// Reads back as the same value; text that would not gets quotes.
     Values,
 
@@ -26,17 +26,18 @@ pub(crate) enum Content {
     FormulaText,
 }
 
-pub(crate) struct ExportOptions {
-    pub(crate) write: WriteOptions,
-    pub(crate) content: Content,
+#[derive(Clone, Debug)]
+pub struct ExportOptions {
+    pub write: WriteOptions,
+    pub content: Content,
 
     /// Puts `'` before text that a spreadsheet may run as a formula.
-    pub(crate) prefix_formula_like_text: bool,
-    pub(crate) columns: Vec<u32>,
+    pub prefix_formula_like_text: bool,
+    pub columns: Vec<u32>,
 }
 
 /// Rows and columns up to the last cell with a value.
-pub(crate) fn used_size(
+pub fn used_size(
     store: &CellStore,
     sheet: SheetHandle,
     columns: &[u32],
@@ -69,7 +70,7 @@ pub(crate) fn used_size(
     (used_rows, used_columns)
 }
 
-pub(crate) struct Export {
+pub struct Export {
     writer: Writer,
     options: ExportOptions,
     formats: FindFormats,
@@ -82,14 +83,28 @@ pub(crate) struct Export {
     text: String,
 }
 
+impl std::fmt::Debug for Export {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Export").finish_non_exhaustive()
+    }
+}
+
 impl Export {
-    pub(crate) fn new(options: ExportOptions, formats: FindFormats) -> Self {
+    /// `None` when the format table doesn't fit the sheet.
+    pub fn new(
+        store: &CellStore,
+        sheet: SheetHandle,
+        options: ExportOptions,
+        table: FormatTable,
+    ) -> Option<Self> {
+        let formats = FindFormats::new(store, sheet, table)?;
         let forms = formats
             .codes()
             .iter()
             .map(|code| NumberForm::of_code(code))
             .collect();
-        Self {
+
+        Some(Self {
             writer: Writer::new(options.write),
             options,
             formats,
@@ -98,10 +113,10 @@ impl Export {
             formula_like: Occurrences::default(),
             place: Place::default(),
             text: String::new(),
-        }
+        })
     }
 
-    pub(crate) fn names(&mut self, names: &[String]) {
+    pub fn names(&mut self, names: &[String]) {
         for name in names {
             self.push_text(name);
         }
@@ -109,7 +124,7 @@ impl Export {
         self.end_record();
     }
 
-    pub(crate) fn rows(&mut self, store: &CellStore, sheet: SheetHandle, rows: &[u32]) {
+    pub fn rows(&mut self, store: &CellStore, sheet: SheetHandle, rows: &[u32]) {
         let Some(data) = store.sheets.get(sheet.index()) else {
             return;
         };
@@ -123,19 +138,19 @@ impl Export {
         }
     }
 
-    pub(crate) const fn pending_bytes(&self) -> usize {
+    pub const fn pending_bytes(&self) -> usize {
         self.writer.pending_bytes()
     }
 
-    pub(crate) fn take(&mut self) -> Vec<u8> {
+    pub fn take(&mut self) -> Vec<u8> {
         self.writer.take()
     }
 
-    pub(crate) const fn formula_like(&self) -> &Occurrences {
+    pub const fn formula_like(&self) -> &Occurrences {
         &self.formula_like
     }
 
-    pub(crate) const fn missing_characters(&self) -> &Occurrences {
+    pub const fn missing_characters(&self) -> &Occurrences {
         self.writer.missing_characters()
     }
 

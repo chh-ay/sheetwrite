@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-pub(crate) use super::text_value::DateOrder;
+pub use super::text_value::DateOrder;
 use super::text_value::{date_and_time, decimal, dressed_number, folded_digits};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,7 +14,7 @@ pub(crate) struct Entry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub(crate) enum EntryFormat {
+pub enum EntryFormat {
     General,
     Grouped,
     GroupedDecimals,
@@ -43,7 +43,7 @@ pub(crate) enum EntryFormat {
 }
 
 impl EntryFormat {
-    pub(crate) const ALL: [Self; 25] = [
+    pub const ALL: [Self; 25] = [
         Self::General,
         Self::Grouped,
         Self::GroupedDecimals,
@@ -72,12 +72,12 @@ impl EntryFormat {
     ];
 
     /// Its place in [`Self::ALL`].
-    pub(crate) const fn index(self) -> u32 {
+    pub const fn index(self) -> u32 {
         self as u32
     }
 
     /// Empty for General.
-    pub(crate) fn code(self, conventions: &Conventions) -> Cow<'static, str> {
+    pub fn code(self, conventions: &Conventions) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             Self::General => "",
             Self::Grouped => "#,##0",
@@ -107,7 +107,7 @@ impl EntryFormat {
         })
     }
 
-    pub(crate) const fn is_date(self) -> bool {
+    pub const fn is_date(self) -> bool {
         matches!(
             self,
             Self::ShortDate
@@ -118,7 +118,7 @@ impl EntryFormat {
         )
     }
 
-    pub(crate) const fn is_time(self) -> bool {
+    pub const fn is_time(self) -> bool {
         matches!(
             self,
             Self::Time
@@ -132,23 +132,23 @@ impl EntryFormat {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Conventions {
-    pub(crate) decimal: char,
-    pub(crate) group: char,
+pub struct Conventions {
+    pub decimal: char,
+    pub group: char,
 
     /// Read beside `/` and `-`.
-    pub(crate) date_separator: char,
-    pub(crate) date_order: DateOrder,
+    pub date_separator: char,
+    pub date_order: DateOrder,
 
     /// A number format code.
-    pub(crate) short_date: String,
+    pub short_date: String,
 }
 
 /// Tells a group separator that is a space from the space in `1 1/2`.
 const GROUP_DIGITS: usize = 3;
 
 impl Conventions {
-    pub(crate) fn us() -> Self {
+    pub fn us() -> Self {
         Self {
             decimal: '.',
             group: ',',
@@ -163,7 +163,7 @@ impl Conventions {
     }
 
     /// `None` when a sign of `text` is in no number of this locale.
-    pub(crate) fn us_number<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
+    pub fn us_number<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
         if self.has_us_signs() || !text.contains(|sign: char| self.is_number_sign(sign)) {
             return Some(Cow::Borrowed(text));
         }

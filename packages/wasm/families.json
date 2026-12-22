@@ -46,9 +46,7 @@
   },
   "lambda": {
     "paths": ["eval::analysis::lambda::"],
-    "entries": [
-      "eval::analysis::lambda::(shape::)?(shape|bound|evaluate|evaluate_matrix|reference)_family$"
-    ],
+    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"],
     "bit": 5
   },
   "text": {
@@ -90,7 +88,7 @@
     "requires": ["lambda"],
     "copies": [
       "^eval::literal_cell_value$",
-      "^eval::value::compare_values$",
+      "^eval::value::compare_sorted$",
       "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<",
       "^core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<alloc::collections::btree::map::BTreeMap<\\(u8, u64\\), u32>>>>$"
     ],

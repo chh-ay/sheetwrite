@@ -14,7 +14,7 @@ use crate::store::CellStore;
 use crate::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QuotedFields {
+pub enum QuotedFields {
     /// Also `""`, an empty text.
     KeepText,
 
@@ -34,48 +34,54 @@ fn needs_quotes(text: &str, delimiter: u8) -> bool {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct ImportOptions {
-    pub(crate) read: ReadOptions,
-    pub(crate) convert: Convert,
-    pub(crate) conventions: Conventions,
+pub struct ImportOptions {
+    pub read: ReadOptions,
+    pub convert: Convert,
+    pub conventions: Conventions,
 
     /// By the file's columns; the rest are [`ColumnRequest::Unset`].
-    pub(crate) columns: Vec<ColumnRequest>,
-    pub(crate) quoted_fields: QuotedFields,
-    pub(crate) first_rows_max: usize,
-    pub(crate) cells_max: usize,
+    pub columns: Vec<ColumnRequest>,
+    pub quoted_fields: QuotedFields,
+    pub first_rows_max: usize,
+    pub cells_max: usize,
 }
 
-pub(crate) type ImportError = ReadError<LoadRefusal>;
+pub type ImportError = ReadError<LoadRefusal>;
 
-pub(crate) struct Import {
+pub struct Import {
     reader: Reader,
     cells: CellSink,
 }
 
+impl std::fmt::Debug for Import {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Import").finish_non_exhaustive()
+    }
+}
+
 impl Import {
-    pub(crate) fn new(options: ImportOptions) -> Self {
+    pub fn new(options: ImportOptions) -> Self {
         Self {
             reader: Reader::new(options.read),
             cells: CellSink::new(options),
         }
     }
 
-    pub(crate) fn push(&mut self, bytes: &[u8]) -> Result<(), ImportError> {
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), ImportError> {
         self.reader.push(bytes, &mut self.cells)
     }
 
-    pub(crate) const fn rows_read(&self) -> usize {
+    pub const fn rows_read(&self) -> usize {
         self.reader.rows()
     }
 
-    pub(crate) fn finish(mut self) -> Result<LoadedFile, ImportError> {
+    pub fn finish(mut self) -> Result<LoadedFile, ImportError> {
         self.reader.finish(&mut self.cells)?;
         self.stop().map_err(ReadError::Refused)
     }
 
     /// For a preview: leaves out the record that the last chunk cut.
-    pub(crate) fn stop(mut self) -> Result<LoadedFile, LoadRefusal> {
+    pub fn stop(mut self) -> Result<LoadedFile, LoadRefusal> {
         self.cells.flush()?;
         Ok(LoadedFile {
             reader: self.reader,
@@ -84,48 +90,54 @@ impl Import {
     }
 }
 
-pub(crate) struct LoadedFile {
+pub struct LoadedFile {
     reader: Reader,
     cells: CellSink,
 }
 
+impl std::fmt::Debug for LoadedFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("LoadedFile").finish_non_exhaustive()
+    }
+}
+
 impl LoadedFile {
-    pub(crate) const fn size(&self) -> (usize, usize) {
+    pub const fn size(&self) -> (usize, usize) {
         (self.cells.load.rows(), self.cells.load.columns())
     }
 
-    pub(crate) const fn encoding(&self) -> (Encoding, EncodingSource) {
+    pub const fn encoding(&self) -> (Encoding, EncodingSource) {
         self.reader.encoding()
     }
 
     /// `None` when a preview stopped within the sample.
-    pub(crate) const fn dialect(&self) -> Option<Dialect> {
+    pub const fn dialect(&self) -> Option<Dialect> {
         self.cells.dialect
     }
 
-    pub(crate) const fn problems(&self) -> Option<&Problems> {
+    pub const fn problems(&self) -> Option<&Problems> {
         self.reader.problems()
     }
 
-    pub(crate) fn columns(&self) -> &[Column] {
+    pub fn columns(&self) -> &[Column] {
         &self.cells.columns
     }
 
-    pub(crate) const fn long_texts(&self) -> &Occurrences {
+    pub const fn long_texts(&self) -> &Occurrences {
         &self.cells.long_texts
     }
 
-    pub(crate) const fn used_formats(&self) -> u32 {
+    pub const fn used_formats(&self) -> u32 {
         self.cells.used_formats
     }
 
-    pub(crate) fn first_rows(&self) -> &[Vec<String>] {
+    pub fn first_rows(&self) -> &[Vec<String>] {
         &self.cells.first_rows
     }
 
     /// `sheet` holds nothing yet and is at least as large as [`Self::size`];
     /// `styles` has the store's style of each [`EntryFormat`].
-    pub(crate) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
+    pub fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
         let CellSink { load, formulas, .. } = self.cells;
         load.attach(store, sheet, styles);
         for formula in formulas {

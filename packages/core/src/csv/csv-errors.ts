@@ -30,8 +30,10 @@ function too_large(resource: keyof CsvLimits, limit: number, cell: string, hint:
 }
 
 /** The engine's `limit row column` as an error a caller can act on. */
-function read_failure(text: string, limits: CsvLimits): SheetwriteError {
-  const [name, row, column] = text.split(" ");
+/** The engine's refusals: what the file passes, and the row and column. */
+const REFUSAL = /^(rows|columns|field|quote|cells|memory) (\d+) (\d+)$/;
+
+function read_failure([, name, row, column]: RegExpExecArray, limits: CsvLimits): SheetwriteError {
   const cell = cellA1(Number(row), Number(column));
   const raise = "Raise the limit, or split the file.";
   switch (name) {
@@ -72,9 +74,8 @@ function read_failure(text: string, limits: CsvLimits): SheetwriteError {
 
 /** What to throw for a failure of a read that started in engine `generation`. */
 export function importFailure(error: unknown, limits: CsvLimits, generation: number): unknown {
-  // The engine throws its own refusals as plain strings.
-  if (typeof error === "string") return read_failure(error, limits);
-  return engineFailure(error, generation);
+  const refusal = error instanceof Error ? REFUSAL.exec(error.message) : null;
+  return refusal ? read_failure(refusal, limits) : engineFailure(error, generation);
 }
 
 /** Stops the engine for a trap; every other error is thrown as it is. */

@@ -430,7 +430,7 @@ test.describe("on a phone", () => {
 
 test("the Chart menu inserts the picked kind", async ({ page }) => {
   await open(page);
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill("A2:C8");
   await name_box.press("Enter");
   const ribbon = page.getByRole("region", { name: "Ribbon" });
@@ -449,7 +449,7 @@ test("Insert › PivotTable reads the current region of one cell, as Excel's dia
 }) => {
   await open(page);
   await page.getByRole("tab", { name: /^Orders/ }).click();
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill("D5");
   await name_box.press("Enter");
   const ribbon = page.getByRole("region", { name: "Ribbon" });

@@ -1,20 +1,12 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 /**
  * Changesets versions all engine packages together but only edits package.json.
- * Copy that fixed version into each Rust manifest and lockfile after versioning.
+ * Copy that fixed version into every Rust manifest and the lockfile after versioning.
  */
 const root = resolve(import.meta.dir, "..");
 const crates = resolve(root, "crates");
-
-/** Each crate's folder and the name in its manifest and the lockfile. */
-const VERSIONED_CRATES = [
-  { folder: "engine", name: "sheetwrite-wasm" },
-  { folder: "history", name: "sheetwrite-history" },
-  { folder: "queries", name: "sheetwrite-queries" },
-  { folder: "delimited", name: "sheetwrite-delimited" },
-] as const;
 
 /** Keep every Rust crate on the fixed version of the published engine packages. */
 export async function syncCrateVersion(): Promise<string> {
@@ -23,19 +15,22 @@ export async function syncCrateVersion(): Promise<string> {
   ) as {
     version: string;
   };
-  for (const { folder, name } of VERSIONED_CRATES) {
-    const package_version = `name = "${name}"\\nversion = "`;
+
+  for (const folder of (await readdir(crates)).sort()) {
+    const name = `sheetwrite-${folder}`;
+
     await replace_version(
       resolve(crates, folder, "Cargo.toml"),
-      new RegExp(`(\\[package\\]\\n${package_version})[^"]+"`),
+      new RegExp(`(\\[package\\]\\nname = "${name}"\\nversion = ")[^"]+"`, "u"),
       version,
     );
     await replace_version(
       resolve(root, "Cargo.lock"),
-      new RegExp(`(${package_version})[^"]+"`),
+      new RegExp(`(name = "${name}"\\nversion = ")[^"]+"`, "u"),
       version,
     );
   }
+
   return version;
 }
 

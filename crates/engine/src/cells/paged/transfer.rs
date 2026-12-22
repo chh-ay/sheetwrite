@@ -1,25 +1,19 @@
 //! A paged sheet's memory transfer: the page records, clean pages, dirty
 //! overlay, calculated blocks and pins, written and read in one fixed order.
 
-#[cfg(any(target_arch = "wasm32", test))]
 use std::cell::Cell;
 
-#[cfg(any(target_arch = "wasm32", test))]
 use super::super::transfer::{all_source_kinds, source_kind, INVALID_SOURCE_KIND};
-#[cfg(any(target_arch = "wasm32", test))]
 use super::{
     CalculatedBlock, Directory, DirtyBlock, DirtySlot, PageRecord, PageState, RevisionSlots,
     SingleBlock, BITS_PER_WORD, FREE_ENTRY,
 };
 use super::{CleanPage, PagedStorage};
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::slab_id::SlabId;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 
 /// The transfer error of a dirty row offset past a page.
-#[cfg(any(target_arch = "wasm32", test))]
 const INVALID_DIRTY_ROW: &str = "invalid transferred dirty row";
 
 impl PagedStorage {
@@ -131,7 +125,6 @@ impl PagedStorage {
         out.u32(u32::from(self.local));
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(in crate::cells) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let mut paged = Self::new(input.usize()?, input.usize()?, input.usize()?)?;
         paged.pages = Directory::read_transfer(input)?;
@@ -156,7 +149,6 @@ impl PagedStorage {
         Ok(paged)
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     fn read_page_records(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         for _ in 0..input.count()? {
             let mut fields = [0u32; 7];
@@ -183,7 +175,6 @@ impl PagedStorage {
 
     /// Reads the clean pages and their free list. Each page holds a whole
     /// chunk of rows, or none when it is free.
-    #[cfg(any(target_arch = "wasm32", test))]
     fn read_clean_pages(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         let rows = self.chunk_rows;
         for _ in 0..input.count()? {
@@ -230,7 +221,6 @@ impl PagedStorage {
 
     /// Reads the dirty overlay: its directory, blocks, single-cell blocks,
     /// slots and revision lists, with their free lists.
-    #[cfg(any(target_arch = "wasm32", test))]
     fn read_dirty_overlay(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         self.dirty = Directory::read_transfer(input)?;
         for _ in 0..input.count()? {
@@ -289,7 +279,6 @@ impl PagedStorage {
 
     /// Reads the calculated-value overlay: its directory and blocks, with
     /// their free list.
-    #[cfg(any(target_arch = "wasm32", test))]
     fn read_calculated_blocks(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         self.calculated = Directory::read_transfer(input)?;
         for _ in 0..input.count()? {

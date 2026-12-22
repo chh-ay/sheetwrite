@@ -38,12 +38,13 @@ macro_rules! assert_size {
 mod calc;
 mod cell_move;
 mod cells;
+mod clock;
 mod data_model;
 mod dax;
 mod derived;
 mod eval;
 mod families;
-mod files;
+pub mod files;
 mod float_text;
 mod formula_reads;
 mod formula_rewrite;
@@ -73,6 +74,8 @@ mod window;
 #[cfg(test)]
 mod cell_move_tests;
 #[cfg(test)]
+mod clock_tests;
+#[cfg(test)]
 mod formula_rewrite_tests;
 #[cfg(test)]
 mod formula_tokens_tests;
@@ -80,29 +83,43 @@ mod formula_tokens_tests;
 mod permute_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transfer_tests;
 
 use sheetwrite_base::number_conversion as convert;
 
+pub use clock::ChosenClock;
+pub use clock::Clock;
+pub use clock::ClockConflict;
+pub use clock::SYSTEM_CLOCK;
+pub use dax::check_dax_syntax;
+pub use dax::rename_dax_reference;
+pub use eval::custom::CustomArgument;
+pub use eval::custom::CustomCallOrigin;
+pub use eval::custom::CustomFunction;
+pub use eval::custom::CustomImplementation;
 pub use families::{set_resident_families, take_pending_families};
-pub use files::csv::csv_used_size;
-pub use files::csv::CsvExport;
-pub use files::csv::CsvImport;
-pub use files::csv::CsvSheet;
+pub use formula_rewrite::formula_after_edit;
+pub use formula_rewrite::range_after_cell_move;
+pub use formula_rewrite::remove_formula_sheet;
+pub use formula_rewrite::rename_formula_sheet;
+pub use formula_rewrite::rename_structured_reference;
+pub use formula_rewrite::translate_formula;
 pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 pub use query::distinct::DistinctColumn;
+pub use sheet_handle::SheetHandle;
 pub use stack::set_family_stack;
+pub use store::lost_formulas::LostFormulas;
+pub use store::lost_formulas::MoveLosses;
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
 pub use store::{CellOut, CellSnapshot, CellStore};
+pub use transfer::TransferSource;
+pub use types::CellKey;
+pub use types::Value;
 pub use window::WindowView;
 
-/// Names the engine accepts.
-/// @enginePublic The formula contract checks the engine's names against the function inventory.
-#[wasm_bindgen::prelude::wasm_bindgen(
-    js_name = functionNames,
-    return_description = "Every name once, sorted."
-)]
 #[must_use]
 pub fn function_names() -> Vec<String> {
     calc::function_names()

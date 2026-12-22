@@ -4,7 +4,7 @@
 // the canvas; its only motion is an opt-in CSS shimmer. It is drawn from the
 // numbers the grid paints with, so the first frame lands on its lines.
 
-import { DEFAULT_COL_WIDTH } from "./column-width.js";
+import { DEFAULT_COL_WIDTH } from "./blank-lines.js";
 import { h } from "./dom.js";
 import { adaptiveRowHeaderWidth, DEFAULT_THEME } from "./grid.js";
 import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";

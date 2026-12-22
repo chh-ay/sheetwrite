@@ -10,7 +10,7 @@ use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
 use crate::cells::{payload_num, payload_str_id};
 use crate::convert::u32_from_usize;
 use crate::eval::text_entry::{Conventions, EntryFormat};
-use crate::query::find::formats::{FindFormats, FormatTable};
+use crate::query::find::formats::FormatTable;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
@@ -106,6 +106,8 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
 
     let shape = &store.sheets[sheet].cells;
     let mut export = Export::new(
+        store,
+        sheet,
         ExportOptions {
             write: WriteOptions {
                 delimiter: b',',
@@ -117,8 +119,9 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
             prefix_formula_like_text: false,
             columns: (0..u32_from_usize(shape.n_cols())).collect(),
         },
-        FindFormats::new(store, sheet, table).expect("a whole table"),
-    );
+        table,
+    )
+    .expect("a whole table");
     let rows: Vec<u32> = (0..u32_from_usize(shape.row_count())).collect();
     export.rows(store, sheet, &rows);
     export.take()

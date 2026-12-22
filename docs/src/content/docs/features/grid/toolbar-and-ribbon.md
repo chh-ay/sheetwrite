@@ -170,7 +170,7 @@ The same glyphs show outside the ribbon:
 
 Three features add no ribbon command, because the user reaches them in cells or files that the ribbon already covers:
 
-- Formula autocomplete and the argument guide work in the cell and formula bar editors.
+- Formula autocomplete and the argument guide work in the cell and formula bar editors. The formula bar's [Cancel, Enter and Insert Function buttons](/docs/features/grid/editing-and-clipboard/#formula-bar) work with the ribbon, the toolbar or neither.
 - Array formula editing changes how edits inside a spill behave.
 - XLSX chart import and export use Insert › Charts and Export XLSX.
 

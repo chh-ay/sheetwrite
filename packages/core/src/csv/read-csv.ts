@@ -1,7 +1,7 @@
 import type { CsvImport, CsvSheet } from "@sheetwrite/wasm";
 
 import { colToA1 } from "../a1.js";
-import { DEFAULT_COL_WIDTH } from "../column-width.js";
+import { DEFAULT_COL_WIDTH } from "../blank-lines.js";
 import {
   engineFailedError,
   engineGeneration,
