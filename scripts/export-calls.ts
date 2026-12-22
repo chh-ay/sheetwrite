@@ -316,6 +316,9 @@ async function call(entry: Export, index: number): Promise<{ result: unknown; st
       called = failure(error);
     }
 
+    // A call that was refused must leave a store that can still be edited, not only read.
+    store.setNumber?.(sheets[0], 30, 7, 42, 0);
+    store.commitSources?.();
     const state = state_of(store);
     store.free?.();
     return { result: called, state };

@@ -254,4 +254,4 @@ export interface Surface {
 }
 
 /** Raise this when a step, an observation or what a step does changes. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 3;
