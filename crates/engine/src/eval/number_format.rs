@@ -990,7 +990,6 @@ struct Digits<'a> {
     group: &'a str,
 }
 
-/// An integer digit, or the locale's group separator for [`grouped`]'s `,`.
 /// `.0` has no place for whole digits and writes them all the same.
 const fn unplaced_integer<'a>(integer: &'a [u8], layout: &Layout) -> &'a [u8] {
     if layout.integer_placeholders == 0 {
@@ -1006,6 +1005,7 @@ fn push_integer(integer: &[u8], group: &str, text: &mut String) {
     }
 }
 
+/// An integer digit, or the locale's group separator for [`grouped`]'s `,`.
 fn push_integer_byte(byte: u8, group: &str, text: &mut String) {
     if byte == b',' {
         text.push_str(group);
