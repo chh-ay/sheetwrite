@@ -201,21 +201,13 @@ impl ColumnTexts {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Starts building the number texts of `sheet` for Find, dropping any
-    /// others; [`Self::find_texts_build`] builds them.
-    #[wasm_bindgen(js_name = findTextsStart)]
     pub fn find_texts_start(&self, sheet: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let formats = formats_generation(self, handle);
         NUMBER_TEXTS.set(Some(NumberTexts::new(self, handle, formats)));
     }
 
-    /// Builds the next `cells` cells' number texts. Returns whether the
-    /// sheet's texts are built (or skipped, past their byte ceiling); a
-    /// change to what cells hold starts them again.
-    #[wasm_bindgen(js_name = findTextsBuild)]
     pub fn find_texts_build(&self, cells: usize) -> bool {
         let session_sheet =
             NUMBER_TEXTS.with_borrow(|session| session.as_ref().map(|texts| texts.sheet));
@@ -231,8 +223,6 @@ impl CellStore {
         })
     }
 
-    /// Drops the number texts and the formats, as the find bar closes.
-    #[wasm_bindgen(js_name = findTextsEnd)]
     pub fn find_texts_end(&self) {
         NUMBER_TEXTS.set(None);
         formats::clear_find_formats();

@@ -3,20 +3,10 @@
 
 use super::*;
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Ctrl+Arrow destination: from `(row, column)` stepping by `(d_row, d_col)`
-    /// (exactly one of them ±1), return the destination row (vertical moves) or
-    /// column (horizontal moves), Google Sheets semantics:
-    ///
-    /// - current and adjacent cell non-empty → end of the contiguous non-empty
-    ///   run;
-    /// - otherwise → the next non-empty cell in that direction;
-    /// - nothing ahead → the sheet edge.
-    #[wasm_bindgen(js_name = dataEdge)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the cell and direction as numbers, without building an object per keypress"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn data_edge(&self, sheet: u32, row: usize, column: usize, d_row: i32, d_col: i32) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
@@ -32,69 +22,30 @@ impl CellStore {
         }
 
         let vertical = d_row != 0;
-        let (position, limit, step) = if vertical {
-            (row, data.cells.row_count(), d_row.signum() as isize)
+        let (position, limit, direction) = if vertical {
+            (row, data.cells.row_count(), d_row)
         } else {
-            (column, data.cells.n_cols(), d_col.signum() as isize)
+            (column, data.cells.n_cols(), d_col)
         };
 
         // Column-major layout: vertical scans walk a contiguous column slice,
         // horizontal scans stride by `row_count`.
-        let index_of = |scan_position: usize| -> usize {
-            if vertical {
+        let occupied = |scan_position: usize| {
+            let index = if vertical {
                 column * data.cells.row_count() + scan_position
             } else {
                 scan_position * data.cells.row_count() + row
-            }
-        };
-        let occupied = |scan_position: usize| -> bool {
-            data.cells.kind_at(index_of(scan_position)) != KIND_EMPTY
-        };
-
-        let last = limit - 1;
-        let next = position as isize + step;
-        if next < 0 || next as usize > last {
-            return if step < 0 { 0 } else { last as u32 };
-        }
-        let next_index = next as usize;
-
-        if occupied(position) && occupied(next_index) {
-            // The last occupied cell of the run that starts at `next_index`.
-            let mut run_end = next_index;
-            let ahead = |cell: usize| {
-                let next = cell as isize + step;
-                (next >= 0 && next as usize <= last && occupied(next as usize))
-                    .then_some(next as usize)
             };
-            while let Some(next) = ahead(run_end) {
-                run_end = next;
-            }
-            return run_end as u32;
-        }
 
-        let mut scan_position = next_index as isize;
-        while scan_position >= 0 && scan_position as usize <= last {
-            if occupied(scan_position as usize) {
-                return scan_position as u32;
-            }
-            scan_position += step;
-        }
-        if step < 0 {
-            0
-        } else {
-            last as u32
-        }
+            data.cells.kind_at(index) != KIND_EMPTY
+        };
+
+        edge_scan(position, limit, direction.signum() as isize, occupied) as u32
     }
 
-    /// `dataEdge` in a view order, where `order[i]` is the data row shown at
-    /// view position `i` and `row` is a view position. A vertical move scans
-    /// view positions and returns one; a horizontal move returns a column, as
-    /// `dataEdge` does on the data row at `row`. 0 when the sheet, the
-    /// position or the column does not exist.
-    #[wasm_bindgen(js_name = dataEdgeOrdered)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the order, cell and direction as plain arguments, without building an object per keypress"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn data_edge_ordered(
         &self,
@@ -131,6 +82,7 @@ impl CellStore {
     }
 }
 
+/// The edge from `at` in steps of 1 or -1; with a step of 0, `at` itself.
 fn edge_scan(mut at: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
     if limit == 0 || step == 0 {
         return at.min(limit.saturating_sub(1));

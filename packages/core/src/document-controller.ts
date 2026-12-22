@@ -7,7 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
-import { axisResize, type AxisResize, isResizeOperation } from "./axis-resize.js";
+import { axisResize, isResizeOperation, placedAtEnds } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -33,6 +33,7 @@ import {
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
 import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
+import { itemsOf } from "./history-items.js";
 import {
   type HistoryAction,
   type HistoryResourceStats,
@@ -121,7 +122,7 @@ export interface DocumentControllerOptions {
 
 export class DocumentController {
   private readonly history = new UndoManager();
-  private applying_history = false;
+  private applying_history: "undo" | "redo" | null = null;
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
 
   constructor(private readonly options: DocumentControllerOptions) {
@@ -163,6 +164,9 @@ export class DocumentController {
     if (atomic) markAtomicBatch(patches);
     const admitted = admitTransactionResources(patches, limits, resource_validation, owned);
 
+    const { sheets } = this.options.store.getWorkbook();
+    const names_before = new Map(sheets.map(({ id, name }) => [id, name]));
+
     const capture_replay = takeTransactionReplayRollbackRequest(operations);
     const inverses = capture_replay ? this.inverses("rollback") : undefined;
     let outcome: ApplyTransactionResult;
@@ -184,13 +188,10 @@ export class DocumentController {
 
     if (outcome.status === "applied" && inverses) {
       const inverse = inverses.take(outcome.transaction.patches);
-      const rebases: Array<{ edit: AxisResize; extent: number }> = [];
-      this.rebase_history_for(outcome.transaction.patches, (edit, extent) => {
-        rebases.push({ edit, extent });
-      });
+      const moves = this.history_moves(outcome.transaction.patches, names_before);
       setTransactionReplayRollback(outcome.transaction, {
         commit: () => {
-          for (const { edit, extent } of rebases) this.history.rebaseAxis(edit, extent);
+          for (const move of moves) move();
         },
         rollback: () => {
           if (!inverse) throw new Error("A replayed transaction has no inverse");
@@ -202,17 +203,16 @@ export class DocumentController {
       inverses?.dispose();
       // A replay rebases history in its `commit` callback, once every stored
       // record has applied. Any other applied transaction rebases it now.
-      if (outcome.status === "applied") this.rebase_history_for(outcome.transaction.patches);
+      if (outcome.status === "applied") {
+        for (const move of this.history_moves(outcome.transaction.patches, names_before)) move();
+      }
     }
 
     return outcome;
   }
 
   /**
-   * Commit `input` as one undoable transaction. `trailingInverse` runs at the
-   * end of this transaction's undo, after every captured inverse: history
-   * restore uses it to put back sources that an inverse insert alone cannot.
-   * `join`, the {@link historyJoin} taken right after the commit before it,
+   * Commit `input` as one undoable transaction. `join`, the {@link historyJoin} taken right after the commit before it,
    * records this one in that commit's undo step instead of a step of its
    * own; anything between the two makes it a step of its own (see
    * `UndoManager.push`). Grid-internal: it is not reachable from
@@ -222,7 +222,6 @@ export class DocumentController {
     input: DocumentOp[],
     reason: CommitReason,
     admitted?: AdmittedTransactionResources,
-    trailingInverse: readonly DocumentOp[] = [],
     join?: object | null,
   ): ApplyTransactionResult {
     const atomic = isAtomicBatch(input);
@@ -262,12 +261,9 @@ export class DocumentController {
 
     const admission = this.options.admitTransaction?.(patches);
     if (admission && !admission.ok) {
-      this.options.onMutationRejected([admission.issue]);
-      return {
-        status: "rejected",
-        epoch: this.options.epoch(),
-        issues: [admission.issue],
-      };
+      const issue = this.with_undo_note(admission.issue);
+      this.options.onMutationRejected([issue]);
+      return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
     }
 
     if (admission && (!this.options.trustedResourceCallbacks || admission.inspectedOperations)) {
@@ -334,10 +330,6 @@ export class DocumentController {
     }
 
     const inverse: HistoryAction = [...grown.inverse, ...taken.action];
-    for (const operation of trailingInverse) {
-      inverse.push({ kind: "patches", patches: [operation] });
-    }
-
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
     this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 
@@ -374,17 +366,23 @@ export class DocumentController {
       throw error;
     }
 
-    if (outcome?.status === "applied") return;
-
-    // The restore payload and the transaction limits never change, so these
-    // rejections repeat on every retry; keeping the entry would block every
-    // older undo behind it. Other rejections, such as a full sync queue, can
-    // pass later, so those entries stay.
-    if (outcome?.status === "rejected" && outcome.issues.some(exceeds_transaction_limit)) {
-      this.history.discardUndone();
-    } else {
+    // A step that can apply later stays: it holds the only copy of what it restores. One that is too
+    // large never applies, and would block every step before it.
+    if (outcome?.status === "rejected" && outcome.issues.some(is_too_large)) {
+      this.history.giveUpUndone();
+    } else if (outcome?.status !== "applied") {
       this.history.restoreUndo();
     }
+  }
+
+  /** Says that the steps before a too large undo go with it (see `UndoManager.giveUpUndone`). */
+  private with_undo_note(issue: MutationIssue): MutationIssue {
+    const goes_with_older =
+      this.applying_history === "undo" && is_too_large(issue) && this.history.undoneMovesCells;
+    if (!goes_with_older) return issue;
+
+    const note = "This change and the ones before it can no longer be undone.";
+    return { ...issue, message: `${issue.message}. ${note}` };
   }
 
   redo(): void {
@@ -563,7 +561,7 @@ export class DocumentController {
         return cells.range(patch.range);
 
       case "addRows":
-        return [{ op: "removeRows", sheet: patch.sheet, at: patch.at, count: patch.count }];
+        return [{ ...patch, op: "removeRows" }];
 
       case "removeRows": {
         const sheet = this.sheet_by_id(patch.sheet);
@@ -576,7 +574,7 @@ export class DocumentController {
               }
             : null;
         return [
-          { op: "addRows", sheet: patch.sheet, at: patch.at, count: patch.count },
+          { ...patch, op: "addRows" },
           ...(range ? cells.range(range) : []),
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
           ...this.auto_filter_restore(patch.sheet),
@@ -607,6 +605,7 @@ export class DocumentController {
             sheet: patch.sheet,
             at: patch.at,
             count: patch.columns.length,
+            ...(patch.atEnd ? { atEnd: true } : {}),
           },
         ];
 
@@ -627,6 +626,7 @@ export class DocumentController {
             sheet: patch.sheet,
             at: patch.at,
             columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
+            ...(patch.atEnd ? { atEnd: true } : {}),
           },
           ...(range ? cells.range(range) : []),
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
@@ -1117,11 +1117,16 @@ export class DocumentController {
 
   /** A range that lost a moved row or column at its edge does not get it back from the move back. */
   private move_losses(
-    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
+    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>,
     cells: HistoryCells,
-  ): DocumentOp[] {
-    const losses = storeEngine(this.options.store)?.moveLosses(patch) ?? [];
-    return losses.flatMap((addr) => cells.cells(addr.sheet, [addr]));
+  ): InversePart[] {
+    const lost = storeEngine(this.options.store)?.moveLosses(patch);
+    if (!lost) return [];
+
+    return [
+      ...lost.names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
+      ...lost.cells.flatMap((addr) => cells.cells(addr.sheet, [addr])),
+    ];
   }
 
   /** The move back, then what it cannot restore: what the block landed on, and formulas that lost a reference. */
@@ -1131,7 +1136,6 @@ export class DocumentController {
     const blocks = move.shift ? movedCellBounds(patch) : [to, from];
     const landed = blocks[0]!;
     const deleted = move.shift ? shiftDeletedCells(move) : to;
-    const engine = storeEngine(this.options.store);
     const sheet = this.sheet_by_id(to.sheet);
     const meets_target = (range: Range) => rangesIntersect(range, landed);
     // A conditional format has no ID, so each sheet gets its whole list back.
@@ -1183,7 +1187,7 @@ export class DocumentController {
           return deleted !== null && rangesIntersect(deleted, cells) && !went_along;
         })
         .map((merge): DocumentOp => ({ op: "addMerge", sheet: to.sheet, merge: { ...merge } })),
-      ...(engine?.moveCellsLosses(patch) ?? []).flatMap((addr) => cells.cells(addr.sheet, [addr])),
+      ...this.move_losses(patch, cells),
     ];
   }
 
@@ -1346,11 +1350,11 @@ export class DocumentController {
       .sheets.flatMap(({ id }) => cells.cells(id, engine.sheetSpanFormulaCells(id)));
   }
 
-  /** Moves the steps past the row and column edits a peer made; a deleted anchor falls back inside the sheet as it stood after its own edit. */
-  private rebase_history_for(
+  /** What moves the steps past a peer's edits; a deleted anchor falls back inside the sheet as it stood after its own edit. */
+  private history_moves(
     patches: readonly DocumentOp[],
-    defer?: (edit: AxisResize, extent: number) => void,
-  ): void {
+    names_before: ReadonlyMap<SheetId, string>,
+  ): (() => void)[] {
     const extents = new Map<SheetId, { row: number; col: number }>();
     for (const patch of patches) {
       const edit = isResizeOperation(patch) ? axisResize(patch) : null;
@@ -1365,32 +1369,59 @@ export class DocumentController {
       extent[edit.axis] -= edit.delta;
     }
 
+    const names = new Map(names_before);
+    const moves: (() => void)[] = [];
+
     for (const patch of patches) {
+      if (patch.op === "renameSheet") {
+        const { sheet, name } = patch;
+        const before = names.get(sheet) ?? name;
+        names.set(sheet, name);
+        moves.push(() => this.history.renameSheet(sheet, before, name));
+        continue;
+      }
+
+      const items = itemsOf(patch);
+      if (items.length > 0) {
+        moves.push(() => this.history.keepPeerItems(items));
+        continue;
+      }
+
       const edit = isResizeOperation(patch) ? axisResize(patch) : null;
       const extent = edit && extents.get(edit.sheet);
       if (!edit || !extent) continue;
 
       extent[edit.axis] += edit.delta;
-      if (defer) defer(edit, extent[edit.axis]);
-      else this.history.rebaseAxis(edit, extent[edit.axis]);
+      const lines = extent[edit.axis];
+      const name = names.get(edit.sheet) ?? "";
+      moves.push(() => this.history.rebaseAxis(edit, lines, name));
     }
+
+    return moves;
   }
 
   private apply_history_patches(
     step: HistoryStep,
     reason: "undo" | "redo",
   ): ApplyTransactionResult | null {
-    this.applying_history = true;
+    this.applying_history = reason;
     let outcome: ApplyTransactionResult;
     const preparation = new TransactionPreparation();
     try {
-      const patches = materializeHistoryAction(step.action, preparation);
+      const patches = placedAtEnds(
+        materializeHistoryAction(step.action, preparation),
+        (id, axis) => {
+          const sheet = this.sheet_by_id(id);
+          return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
+        },
+      );
       if (patches.length === 0) return null;
+
       const fitted = this.fit_history_patches(patches, preparation);
       outcome = this.commit(fitted.patches, reason, fitted.admitted);
     } finally {
       preparation.dispose();
-      this.applying_history = false;
+      this.applying_history = null;
     }
     if (outcome.status !== "applied") return outcome;
     this.options.onHistoryApplied(outcome.transaction.patches, {
@@ -1495,7 +1526,8 @@ export class DocumentController {
   }
 
   /** Undo and redo have no caller to read the result, so they report it through `mutation-rejected`. */
-  private reject_resources(issue: MutationIssue): ApplyTransactionResult {
+  private reject_resources(refusal: MutationIssue): ApplyTransactionResult {
+    const issue = this.with_undo_note(refusal);
     if (this.applying_history) this.options.onMutationRejected([issue]);
     return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
@@ -1528,7 +1560,8 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
   );
 }
 
-function exceeds_transaction_limit(issue: MutationIssue): boolean {
+/** Whether an operation passes a limit that stays the same, so that it is refused every time. */
+function is_too_large(issue: MutationIssue): boolean {
   return (
     issue.kind === "resource-limit" &&
     (issue.resource === "operations" ||

@@ -28,6 +28,7 @@ const CRATE_PACKAGES: Readonly<Record<string, string>> = {
   "crates/document/": "@sheetwrite/wasm",
   "crates/engine/": "@sheetwrite/wasm",
   "crates/history/": "@sheetwrite/wasm",
+  "crates/wasm/": "@sheetwrite/wasm",
   "crates/queries/": "@sheetwrite/queries",
 };
 

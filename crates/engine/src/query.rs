@@ -8,8 +8,6 @@ use std::ops::Range;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use wasm_bindgen::prelude::*;
-
 use crate::cells::{
     dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
 };
@@ -52,25 +50,15 @@ thread_local! {
 const FILTER_CASE_INSENSITIVE: bool = true;
 const FILTER_WHOLE_CELL: bool = false;
 
-#[wasm_bindgen]
 impl CellStore {
-    /// `[contains cache constructions, owned distinct strings]`.
-    /// @enginePublic Benchmarks check contains-cache construction and owned distinct strings.
-    #[wasm_bindgen(js_name = queryResourceStats)]
     pub fn query_resource_stats(&self) -> Vec<f64> {
         QUERY_STATS.with(|stats| stats.get().into_iter().map(|value| value as f64).collect())
     }
 
-    /// Zeroes the counters that `queryResourceStats` reports.
-    ///
-    /// @enginePublic Reset the resource counters before each benchmark probe.
-    #[wasm_bindgen(js_name = resetQueryResourceStats)]
     pub fn reset_query_resource_stats(&self) {
         QUERY_STATS.with(|stats| stats.set([0, 0]));
     }
 
-    /// Data-row indices whose column text contains `needle` (case-insensitive).
-    #[wasm_bindgen(js_name = filterRows)]
     pub fn filter_rows(&self, sheet: u32, column: usize, needle: &str) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -419,19 +407,10 @@ fn run_covering<'cache, 'data>(
     run
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// The rows of `sheet` sorted by the columns `columns`, the first column
-    /// deciding first. Key `i` sorts ascending unless `ascending[i]` is 0; a
-    /// missing entry sorts ascending. Key `i` orders text by a custom list
-    /// when `list_lengths[i]` is above 0: the next that many of
-    /// `list_entries`. When `candidates` is not empty, only those rows take
-    /// part. Equal rows keep their order. Empty when the sheet or a column
-    /// does not exist.
-    #[wasm_bindgen(js_name = sortRowsMulti)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn sort_rows_multi(
         &self,
@@ -480,31 +459,9 @@ impl CellStore {
             .collect()
     }
 
-    /// The rows of `sheet` that pass every column filter. Filter `i` reads
-    /// column `columns[i]`, and `kinds[i]` says what it keeps:
-    ///
-    /// - 0, a value list: its next `num_counts[i]` numbers in `value_nums` and
-    ///   next `text_counts[i]` texts in `value_texts` (booleans as `\0TRUE` and
-    ///   `\0FALSE`); the low bit of `flags[i]` also keeps empty cells.
-    /// - 1, text that contains its one text in `value_texts`; a nonzero
-    ///   `flags[i]` matches case.
-    /// - 2, numbers compared with `nums[i]`; `flags[i]` is 0 `>`, 1 `>=`, 2 `<`,
-    ///   3 `<=`, 4 `=`, anything else `<>`.
-    /// - 3, empty cells; 4, cells that are not empty.
-    /// - 5, Excel's custom filter: its next `text_counts[i]` texts in
-    ///   `value_texts` are COUNTIF criteria (`">5"`, `"=ab*"`); with the low
-    ///   bit of `flags[i]` set, a row that meets any of them passes, else it
-    ///   must meet all. A criterion that does not parse gives no rows.
-    /// - 6, dates in some months of any year, as Excel's "All Dates in the
-    ///   Period": its next `num_counts[i]` numbers in `value_nums` are the
-    ///   months it keeps, 1 to 12. Numbers that are not dates and other
-    ///   cells do not match.
-    ///
-    /// Empty when the sheet or a column does not exist.
-    #[wasm_bindgen(js_name = filterRowsMulti)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn filter_rows_multi(
         &self,
