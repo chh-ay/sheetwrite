@@ -48,6 +48,28 @@ fn parse_rejects_deeply_nested_parentheses() {
     assert!(parse(&src).is_err());
 }
 
+/// Each call goes around the tree so far, also in an argument or a callee.
+#[test]
+fn a_long_chain_of_calls_does_not_parse() {
+    let calls = |count: usize| "()".repeat(count);
+    for (source, parses) in [
+        (format!("=LAMBDA(x,x){}", calls(40)), true),
+        (format!("=LAMBDA(x,x){}", calls(4_000)), false),
+        (format!("=-LAMBDA(x,x){}%", calls(4_000)), false),
+        (format!("=SUM(1,LAMBDA(x,x){})", calls(4_000)), false),
+        (format!("=A1:LAMBDA(x,x){}", calls(4_000)), false),
+        (format!("=(LAMBDA(x,x){}){}", calls(40), calls(40)), false),
+        (
+            format!("=LAMBDA(x,x)(LAMBDA(x,x){}){}", calls(40), calls(40)),
+            false,
+        ),
+        // Side by side, chains don't add up.
+        (format!("=LAMBDA(x,x){0}+LAMBDA(x,x){0}", calls(40)), true),
+    ] {
+        assert_eq!(parse(&source).is_ok(), parses, "{}", &source[..20]);
+    }
+}
+
 /// A space is an intersection after a closing parenthesis and before a
 /// deleted reference or a quoted sheet name, as Excel reads it.
 #[test]

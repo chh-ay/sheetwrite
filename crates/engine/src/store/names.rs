@@ -34,7 +34,7 @@ mod tables;
 mod uses;
 
 use order::FormulaPosition;
-use size::{levels, read_size};
+use size::read_size;
 use uses::{
     add_users, follows_names, holds_lambda, is_positional, name_use, name_users_family,
     reference_target, walk, ChangedNames, NameUse,
@@ -1337,7 +1337,7 @@ fn set_bound_expression(formula: &mut Definition, expression: Ast) {
     } else {
         relative_reach(&formula.expression)
     };
-    formula.levels = levels(&formula.expression);
+    formula.levels = formula.expression.levels();
     formula.nodes = 1;
 }
 

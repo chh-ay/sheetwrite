@@ -596,6 +596,16 @@ impl Ast {
         }
     }
 
+    /// How deep the nodes of the tree nest, without the names in it.
+    pub(crate) fn levels(&self) -> usize {
+        let mut deepest = 0;
+        self.any_child(&mut |child| {
+            deepest = deepest.max(child.levels());
+            false
+        });
+        deepest + 1
+    }
+
     /// Run `visit` on every direct child expression, as [`Ast::any_child`]
     /// finds them, and return whether any visit reported a change. Every
     /// child is visited, so one rewrite does not stop the others. A call or
