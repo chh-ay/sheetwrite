@@ -240,11 +240,11 @@ class CrateReader {
     const source = this.read(file);
     if (source === undefined) throw new Error(`${file}: no such file`);
     const tokens = tokenize(source);
-    this.readItems(tokens, 0, tokens.length, { file, module });
+    this.read_items(tokens, 0, tokens.length, { file, module });
   }
 
   /** The file of the module `path`, whose parent is in `parent_file`. */
-  private moduleFile(parent_file: string, path: readonly string[]): string {
+  private module_file(parent_file: string, path: readonly string[]): string {
     const name = path.at(-1) ?? "";
     const is_folder_file = /(?:^|\/)(?:lib|main|mod)\.rs$/u.test(parent_file);
     const folder = is_folder_file
@@ -260,18 +260,18 @@ class CrateReader {
     return found;
   }
 
-  private readItems(
+  private read_items(
     tokens: readonly Token[],
     start: number,
     end: number,
     place: { file: string; module: string[] },
   ): void {
     let at = start;
-    while (at < end) at = this.readItem(tokens, at, place);
+    while (at < end) at = this.read_item(tokens, at, place);
   }
 
   /** Reads what starts at `at` and returns the index after it. */
-  private readItem(
+  private read_item(
     tokens: readonly Token[],
     at: number,
     place: { file: string; module: string[] },
@@ -284,17 +284,17 @@ class CrateReader {
         tokens[first]?.text === "cfg" && !holds_without_tests(tokens.slice(first + 2, end - 2));
       return is_for_tests ? item_end(tokens, end) : end;
     }
-    if (text === "mod") return this.readModule(tokens, at, place);
+    if (text === "mod") return this.read_module(tokens, at, place);
     if (text === "use" && next !== "<") {
       const { paths, end } = use_tree(tokens, at + 1, []);
-      for (const { segments, name, line } of paths) this.addPath(place, segments, line, name);
+      for (const { segments, name, line } of paths) this.add_path(place, segments, line, name);
       return end;
     }
-    if (next === "::" && PATH_ROOT.test(text)) return this.readPath(tokens, at, place);
+    if (next === "::" && PATH_ROOT.test(text)) return this.read_path(tokens, at, place);
     return at + 1;
   }
 
-  private readModule(
+  private read_module(
     tokens: readonly Token[],
     at: number,
     place: { file: string; module: string[] },
@@ -305,15 +305,15 @@ class CrateReader {
     const module = [...place.module, name];
     if (place.module.length === 0) this.modules.push(name);
     if (body === ";") {
-      this.readFile(this.moduleFile(place.file, module), module);
+      this.readFile(this.module_file(place.file, module), module);
       return at + 3;
     }
     const end = closing_index(tokens, at + 2);
-    this.readItems(tokens, at + 3, end - 1, { file: place.file, module });
+    this.read_items(tokens, at + 3, end - 1, { file: place.file, module });
     return end;
   }
 
-  private readPath(
+  private read_path(
     tokens: readonly Token[],
     start: number,
     place: { file: string; module: string[] },
@@ -326,11 +326,11 @@ class CrateReader {
     }
     // `pub(in crate::store)` says who may use an item, and uses nothing.
     const is_visibility = tokens[start - 1]?.text === "in" && tokens[start - 2]?.text === "(";
-    if (!is_visibility) this.addPath(place, segments, tokens[start]?.line ?? 0);
+    if (!is_visibility) this.add_path(place, segments, tokens[start]?.line ?? 0);
     return at;
   }
 
-  private addPath(
+  private add_path(
     { file, module }: { file: string; module: string[] },
     segments: string[],
     line: number,

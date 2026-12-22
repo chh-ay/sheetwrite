@@ -230,7 +230,12 @@ async function cargo_metadata(): Promise<CargoMetadata> {
     cwd: root,
     stdin: "ignore",
     failure: ({ stderr, exitCode: exit_code }) =>
-      `${command.join(" ")} failed (exit ${exit_code}): ${stderr.trim()}`,
+      [
+        `\`${command.join(" ")}\` failed (exit ${exit_code}):`,
+        stderr.trim(),
+        "If Cargo.lock is out of date, run `cargo update --workspace` and commit Cargo.lock.",
+        "Otherwise fix the Cargo.toml that cargo names above.",
+      ].join("\n"),
   });
   return JSON.parse(output) as CargoMetadata;
 }
@@ -246,7 +251,14 @@ function read_modules(crate: CargoMetadata["packages"][number]): CrateModules {
 }
 
 async function main(): Promise<void> {
-  const metadata = await cargo_metadata();
+  let metadata: CargoMetadata;
+  try {
+    metadata = await cargo_metadata();
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+    return;
+  }
   const allowed = await readJson<Record<string, string[][]>>(cycles_path);
   const issues = crateDependencyIssues(metadata, CRATE_RULES);
   const current: Record<string, string[][]> = {};
