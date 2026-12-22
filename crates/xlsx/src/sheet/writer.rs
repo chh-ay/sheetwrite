@@ -96,6 +96,8 @@ impl<'a, O: Output> SheetWriter<'a, O> {
             element.extend_from_slice(b"\"/>");
             markup.raw(&element);
         }
+        // Without a view, Excel halves the row heights the file sets.
+        markup.raw(b"<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>");
         worksheet.head.push_fields(&mut markup)?;
         self.xml = markup.finish();
         self.xml.extend_from_slice(b"<sheetData>");
