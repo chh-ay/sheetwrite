@@ -174,6 +174,17 @@ describe("canonical workbook tables", () => {
     expect(() => assertWorkbookTables(workbook([candidate]).sheets)).toThrow(SheetwriteError);
   });
 
+  it("takes a totals-row label as long as a cell's text", () => {
+    const labelled = (length: number) => {
+      const candidate = table();
+      const column = candidate.columns[0];
+      if (!column) throw new Error("table fixture has no first column");
+      column.totalsRowLabel = "x".repeat(length);
+      return validateWorkbookSnapshot(snapshot([candidate])).ok;
+    };
+    expect([labelled(32_767), labelled(32_768)]).toEqual([true, false]);
+  });
+
   it("updates and explicitly removes persisted table rules without losing column formulas", () => {
     const candidate = table();
     const column = candidate.columns[0];
