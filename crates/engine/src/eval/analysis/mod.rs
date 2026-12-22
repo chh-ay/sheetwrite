@@ -145,11 +145,18 @@ macro_rules! array_hooks {
     }};
 }
 
-/// Whether a LAMBDA call is in progress and the stack of the code that
-/// asks has too little left to go deeper. Inlined, so a family's hook asks
-/// about the family's own stack.
+/// Whether the stack of the code that asks has too little left to go deeper.
+/// A family's stack is small enough for names that use one another to fill
+/// it; the primary module's only fills in a LAMBDA call. Inlined, so a
+/// family's hook asks about the family's own stack.
 #[inline(always)]
 pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
+    call_stack_low(pass) || crate::stack::family_low()
+}
+
+/// [`stack_low`] while a LAMBDA call is in progress, else `false`.
+#[inline(always)]
+pub(in crate::eval) fn call_stack_low(pass: &EvalPass<'_>) -> bool {
     pass.results
         .call_frame()
         .is_some_and(lambda::CallFrame::stack_low)

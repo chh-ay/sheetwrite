@@ -395,11 +395,11 @@ impl CellStore {
     }
 }
 
-/// `#NUM!` when a LAMBDA call is in progress with too little stack left to
-/// go deeper. Inlined, so a family's code asks about its own stack.
+/// `#NUM!` when too little stack is left to go deeper. Inlined, so a family's
+/// code asks about its own stack.
 #[inline(always)]
 pub(super) fn check_stack(pass: &EvalPass<'_>) -> Result<(), FormulaError> {
-    if stack_low(pass) {
+    if super::analysis::stack_low(pass) {
         Err(FormulaError::Num)
     } else {
         Ok(())
@@ -411,16 +411,10 @@ pub(super) fn check_stack(pass: &EvalPass<'_>) -> Result<(), FormulaError> {
 /// asking at every level cost the lambda-call and named-lambda rows 3%.
 const STACK_CHECK_MASK: usize = 0b11;
 
-/// [`stack_low`] for the evaluator at level `depth`, which asks only at
-/// every fourth level.
+/// Whether a LAMBDA call is in progress with too little stack left to go
+/// deeper, for the evaluator at level `depth`, which asks only at every
+/// fourth level.
 #[inline(always)]
 pub(super) fn stack_low_at(pass: &EvalPass<'_>, depth: usize) -> bool {
-    depth & STACK_CHECK_MASK == 0 && stack_low(pass)
-}
-
-/// Whether a LAMBDA call is in progress with too little stack left to go
-/// deeper.
-#[inline(always)]
-pub(super) fn stack_low(pass: &EvalPass<'_>) -> bool {
-    super::analysis::stack_low(pass)
+    depth & STACK_CHECK_MASK == 0 && super::analysis::call_stack_low(pass)
 }
