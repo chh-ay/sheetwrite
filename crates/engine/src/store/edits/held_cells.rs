@@ -1,20 +1,19 @@
 //! What cells hold now, compared with what an edit writes.
 
-use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellError, CellPos};
-use sheetwrite_document::{BlockCell, CellBlock, CellOffset, CellStep, NoRoom, SheetArea, SheetId};
+use sheetwrite_document::{BlockCell, CellBlock, CellOffset, SheetArea, SheetId};
 
 use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet::SheetData;
 use crate::store::CellStore;
 use crate::types::{
     string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
 
-/// By sheet, so that a long list of steps isn't counted again for each one.
-type CountedCells<'s> = FxHashMap<&'s SheetId, FxHashSet<(u32, u32)>>;
+/// The row and the column.
+pub(super) type Place = (u32, u32);
 
 /// Down each column.
 pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> {
@@ -127,39 +126,29 @@ impl CellStore {
         self.sheets.get(self.sheet_with_id(&area.sheet_id)?.index())
     }
 
-    pub(super) fn check_room_for(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
-        let mut counted = CountedCells::default();
-        steps
-            .iter()
-            .try_for_each(|step| self.check_room_on_sheet(step.area(), &mut counted))
-    }
-
-    /// `counted` has the cells of the earlier steps: a cell counts once.
-    fn check_room_on_sheet<'s>(
+    /// The cells with content of their own. A clear changes no others.
+    pub(super) fn filled_cells(
         &self,
-        area: &'s SheetArea,
-        counted: &mut CountedCells<'s>,
-    ) -> Result<(), NoRoom> {
-        let Some(cells) = self.sheet_data(area).map(|data| &data.cells) else {
-            return Ok(());
-        };
-        let Some(count_max) = cells.unsaved_cells_max() else {
-            return Ok(());
-        };
+        sheet_id: &SheetId,
+        area: Area,
+    ) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let [r0, c0, r1, c1] = places_of(area);
+        let sheet = self.sheet_with_id(sheet_id);
+        let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
 
-        let held = cells.paged_stats().map_or(0, |stats| stats.dirty_cells);
-        let of_sheet = counted.entry(&area.sheet_id).or_default();
-        let is_unsaved =
-            |(row, column)| cells.is_cell_dirty(usize_from_u32(row), usize_from_u32(column));
-
-        // A clear can name millions of cells, so this stops at the first too many.
-        for cell in cells_of(area.area).filter(|cell| !is_unsaved(*cell)) {
-            of_sheet.insert(cell);
-            if held + of_sheet.len() > count_max {
-                return Err(NoRoom::UnsavedCells { count_max });
-            }
-        }
-
-        Ok(())
+        data.into_iter().flat_map(move |own| {
+            let cells = &own.cells;
+            let has_source = |row, column| {
+                cells
+                    .loaded_source_at(row, column)
+                    .is_some_and(|(kind, _)| kind != KIND_EMPTY)
+            };
+            (c0..=c1).flat_map(move |column| {
+                cells
+                    .filled_rows(column, r0..r1 + 1)
+                    .filter(move |row| has_source(*row, column))
+                    .map(move |row| (u32_from_usize(row), u32_from_usize(column)))
+            })
+        })
     }
 }
