@@ -1,12 +1,9 @@
-use sheetwrite_base::cell_kind::{
-    KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
-use sheetwrite_base::CellError;
+use sheetwrite_base::{CellError, CellKind};
 
 use super::{
-    position_in, BlockParts, BlockSize, CellBlock, CellOffset, Content, FormulaCell, Shape, Stored,
-    KIND_NOT_LOADED,
+    position_in, BlockKind, BlockParts, BlockSize, CellBlock, CellOffset, Content, FormulaCell,
+    Shape, Stored,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,16 +26,24 @@ pub enum CellSource {
 impl CellSource {
     fn stored(self) -> Stored {
         let (kind, payload) = match self {
-            Self::Blank => (KIND_EMPTY, 0),
-            Self::Number(number) => (KIND_NUMBER, number.to_bits()),
-            Self::Text(TextId(index)) => (KIND_STRING, u64::from(index)),
-            Self::Bool(is_true) => (KIND_BOOL, u64::from(is_true)),
-            Self::Error(error) => (KIND_ERROR, u64::from(u32_from_usize(error.slot()))),
-            Self::Formula(FormulaId(index)) => (KIND_FORMULA, u64::from(index)),
-            Self::NotLoaded => (KIND_NOT_LOADED, 0),
+            Self::Blank => (CellKind::Empty, 0),
+            Self::Number(number) => (CellKind::Number, number.to_bits()),
+            Self::Text(TextId(index)) => (CellKind::String, u64::from(index)),
+            Self::Bool(is_true) => (CellKind::Bool, u64::from(is_true)),
+            Self::Error(error) => (CellKind::Error, u64::from(u32_from_usize(error.slot()))),
+            Self::Formula(FormulaId(index)) => (CellKind::Formula, u64::from(index)),
+            Self::NotLoaded => {
+                return Stored {
+                    kind: BlockKind::NotLoaded,
+                    payload: 0,
+                }
+            }
         };
 
-        Stored { kind, payload }
+        Stored {
+            kind: BlockKind::Loaded(kind),
+            payload,
+        }
     }
 }
 
@@ -74,7 +79,7 @@ impl CellBlockBuilder {
         let mut styles = Vec::new();
 
         if parts.has_content() {
-            fill(&mut content.kinds, cell_count, KIND_EMPTY)?;
+            fill(&mut content.kinds, cell_count, BlockKind::BLANK)?;
             fill(&mut content.payloads, cell_count, 0)?;
         }
         if parts.has_styles() {

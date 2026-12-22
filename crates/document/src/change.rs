@@ -2,8 +2,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::shift::{Cut, Shift};
-use sheetwrite_base::{Area, Axis, CellPos, Col};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 

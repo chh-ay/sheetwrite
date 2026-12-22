@@ -4,7 +4,7 @@
 use sheetwrite_base::number_conversion::{div_floor, u32_from_usize, usize_from_u32};
 
 use super::texts::Texts;
-use super::{BlockParts, BlockSize, CellBlock, Content, FormulaCell, Shape, Stored};
+use super::{BlockKind, BlockParts, BlockSize, CellBlock, Content, FormulaCell, Shape, Stored};
 
 const TAG: u32 = u32::from_le_bytes(*b"SWCB");
 /// Raise it with every change to the layout or its meaning.
@@ -33,19 +33,24 @@ trait Entry: Copy + PartialEq {
     const ZEROS_MIN: usize = div_floor(2 * RUN_HEADER_BYTES, Self::BYTES) + 1;
 
     fn write(entries: &[Self], out: &mut Vec<u8>);
-    fn append(bytes: &[u8], entries: &mut Vec<Self>);
+    /// `None` for bytes that are no entry.
+    fn append(bytes: &[u8], entries: &mut Vec<Self>) -> Option<()>;
 }
 
-impl Entry for u8 {
-    const ZERO: Self = 0;
+impl Entry for BlockKind {
+    const ZERO: Self = Self::BLANK;
     const BYTES: usize = 1;
 
     fn write(entries: &[Self], out: &mut Vec<u8>) {
-        out.extend_from_slice(entries);
+        out.extend(entries.iter().map(|kind| kind.byte()));
     }
 
-    fn append(bytes: &[u8], entries: &mut Vec<Self>) {
-        entries.extend_from_slice(bytes);
+    fn append(bytes: &[u8], entries: &mut Vec<Self>) -> Option<()> {
+        for &byte in bytes {
+            entries.push(Self::from_byte(byte)?);
+        }
+
+        Some(())
     }
 }
 
@@ -57,9 +62,11 @@ impl Entry for u32 {
         out.extend(entries.iter().flat_map(|entry| entry.to_le_bytes()));
     }
 
-    fn append(bytes: &[u8], entries: &mut Vec<Self>) {
+    fn append(bytes: &[u8], entries: &mut Vec<Self>) -> Option<()> {
         let words = bytes.as_chunks::<4>().0;
         entries.extend(words.iter().map(|word| Self::from_le_bytes(*word)));
+
+        Some(())
     }
 }
 
@@ -71,9 +78,11 @@ impl Entry for u64 {
         out.extend(entries.iter().flat_map(|entry| entry.to_le_bytes()));
     }
 
-    fn append(bytes: &[u8], entries: &mut Vec<Self>) {
+    fn append(bytes: &[u8], entries: &mut Vec<Self>) -> Option<()> {
         let words = bytes.as_chunks::<8>().0;
         entries.extend(words.iter().map(|word| Self::from_le_bytes(*word)));
+
+        Some(())
     }
 }
 
@@ -157,7 +166,7 @@ fn write_formula(out: &mut Vec<u8>, formula: &FormulaCell) {
 
     out.push(u8::from(formula.saved.is_some()));
     if let Some(saved) = formula.saved {
-        out.push(saved.kind);
+        out.push(saved.kind.byte());
         out.extend_from_slice(&saved.payload.to_le_bytes());
     }
 }
@@ -270,7 +279,7 @@ impl<'a> Input<'a> {
                 entries.resize(entries.len() + run_count, T::ZERO);
             } else {
                 let byte_count = run_count.checked_mul(T::BYTES).ok_or(ReadError::Damaged)?;
-                T::append(self.take(byte_count)?, entries);
+                T::append(self.take(byte_count)?, entries).ok_or(ReadError::Damaged)?;
             }
         }
 
@@ -307,7 +316,7 @@ impl<'a> Input<'a> {
             },
             saved: if self.flag()? {
                 Some(Stored {
-                    kind: self.u8()?,
+                    kind: BlockKind::from_byte(self.u8()?).ok_or(ReadError::Damaged)?,
                     payload: self.u64()?,
                 })
             } else {

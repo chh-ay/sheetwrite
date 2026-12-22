@@ -33,7 +33,7 @@ fn random_value(random: &mut Random, builder: &mut CellBlockBuilder) -> CellSour
         0 => CellSource::Number(f64::from(random.below(1000))),
         1 => CellSource::Number(-0.1 * f64::from(random.below(1000))),
         2 => CellSource::Bool(random.below(2) == 1),
-        3 => CellSource::Error(CellError::from_slot(u64::from(random.below(11))).unwrap()),
+        3 => CellSource::Error(CellError::from_stored(u64::from(random.below(11))).unwrap()),
         4 => CellSource::Blank,
         _ => {
             let text = TEXTS[usize_from_u32(random.below(5))];

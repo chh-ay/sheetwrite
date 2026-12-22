@@ -4,18 +4,41 @@ mod texts;
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::cell_kind::{
-    is_source_kind, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-};
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::CellError;
+use sheetwrite_base::{CellError, CellKind};
 
 use texts::Texts;
 
-const KIND_NOT_LOADED: u8 = 16;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BlockKind {
+    Loaded(CellKind),
+    NotLoaded,
+}
+
+impl BlockKind {
+    pub(crate) const BLANK: Self = Self::Loaded(CellKind::Empty);
+
+    const NOT_LOADED_BYTE: u8 = 16;
+
+    pub(crate) const fn byte(self) -> u8 {
+        match self {
+            Self::Loaded(kind) => kind.byte(),
+            Self::NotLoaded => Self::NOT_LOADED_BYTE,
+        }
+    }
+
+    pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
+        match CellKind::from_byte(byte) {
+            Some(kind) => Some(Self::Loaded(kind)),
+            None if byte == Self::NOT_LOADED_BYTE => Some(Self::NotLoaded),
+            None => None,
+        }
+    }
+}
+
 const _: () = assert!(
-    !is_source_kind(KIND_NOT_LOADED),
-    "a cell that is not loaded never reads as a stored kind"
+    CellKind::from_byte(BlockKind::NOT_LOADED_BYTE).is_none() && size_of::<BlockKind>() == 1,
+    "a cell that is not loaded has a byte of its own, and a kind takes one byte"
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +98,7 @@ impl BlockParts {
 /// the block's texts or formulas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stored {
-    pub(crate) kind: u8,
+    pub(crate) kind: BlockKind,
     pub(crate) payload: u64,
 }
 
@@ -89,7 +112,7 @@ pub(crate) struct FormulaCell {
 /// Column by column, because the engine reads sheets that way.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Content {
-    pub(crate) kinds: Vec<u8>,
+    pub(crate) kinds: Vec<BlockKind>,
     pub(crate) payloads: Vec<u64>,
     pub(crate) texts: Texts,
     pub(crate) formulas: Vec<FormulaCell>,
@@ -106,22 +129,22 @@ impl Content {
     pub(crate) fn is_valid_value(&self, stored: Stored) -> bool {
         let Stored { kind, payload } = stored;
         match kind {
-            KIND_EMPTY => payload == 0,
-            KIND_NUMBER => f64::from_bits(payload).is_finite(),
-            KIND_STRING => self.texts.contains(payload),
-            KIND_BOOL => payload <= 1,
-            KIND_ERROR => CellError::from_slot(payload).is_some(),
-            _ => false,
+            BlockKind::Loaded(CellKind::Empty) => payload == 0,
+            BlockKind::Loaded(CellKind::Number) => f64::from_bits(payload).is_finite(),
+            BlockKind::Loaded(CellKind::String) => self.texts.contains(payload),
+            BlockKind::Loaded(CellKind::Bool) => payload <= 1,
+            BlockKind::Loaded(CellKind::Error) => CellError::from_stored(payload).is_some(),
+            BlockKind::Loaded(CellKind::Formula) | BlockKind::NotLoaded => false,
         }
     }
 
     pub(crate) fn is_valid(&self, stored: Stored) -> bool {
         match stored.kind {
-            KIND_FORMULA => {
+            BlockKind::Loaded(CellKind::Formula) => {
                 usize::try_from(stored.payload).is_ok_and(|position| position < self.formulas.len())
             }
-            KIND_NOT_LOADED => stored.payload == 0,
-            _ => self.is_valid_value(stored),
+            BlockKind::NotLoaded => stored.payload == 0,
+            BlockKind::Loaded(_) => self.is_valid_value(stored),
         }
     }
 
@@ -129,17 +152,20 @@ impl Content {
     fn decode(&self, stored: Stored) -> Option<BlockCell<'_>> {
         let Stored { kind, payload } = stored;
         let cell = match kind {
-            KIND_EMPTY => BlockCell::Blank,
-            KIND_NUMBER => BlockCell::Number(f64::from_bits(payload)),
-            KIND_STRING => BlockCell::Text(self.texts.get(u32::try_from(payload).ok()?)?),
-            KIND_BOOL => BlockCell::Bool(payload != 0),
-            KIND_ERROR => BlockCell::Error(CellError::from_slot(payload)?),
-            KIND_FORMULA => BlockCell::Formula(BlockFormula {
+            BlockKind::Loaded(CellKind::Empty) => BlockCell::Blank,
+            BlockKind::Loaded(CellKind::Number) => BlockCell::Number(f64::from_bits(payload)),
+            BlockKind::Loaded(CellKind::String) => {
+                BlockCell::Text(self.texts.get(u32::try_from(payload).ok()?)?)
+            }
+            BlockKind::Loaded(CellKind::Bool) => BlockCell::Bool(payload != 0),
+            BlockKind::Loaded(CellKind::Error) => {
+                BlockCell::Error(CellError::from_stored(payload)?)
+            }
+            BlockKind::Loaded(CellKind::Formula) => BlockCell::Formula(BlockFormula {
                 content: self,
                 formula: self.formulas.get(usize::try_from(payload).ok()?)?,
             }),
-            KIND_NOT_LOADED => BlockCell::NotLoaded,
-            _ => return None,
+            BlockKind::NotLoaded => BlockCell::NotLoaded,
         };
 
         Some(cell)
