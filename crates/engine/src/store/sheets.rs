@@ -123,6 +123,10 @@ impl CellStore {
         let Some(name_key) = self.admitted_sheet_name_key(handle, name) else {
             return false;
         };
+        // First, because the objects can refuse.
+        if !self.objects.rename_sheet(&self.sheet_names[handle], name) {
+            return false;
+        }
 
         let mut affected = Vec::new();
 
@@ -151,7 +155,6 @@ impl CellStore {
         }
         self.sheet_lookup.insert(name_key, handle);
         self.rename_sheet_in_named_formulas(handle, &old_name, name);
-        self.objects.rename_sheet(&old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -165,10 +168,12 @@ impl CellStore {
     }
 
     /// Tombstone a stable sheet handle and invalidate every formula reference to it.
+    /// Returns false, changing nothing, for a sheet that is gone or when an object
+    /// refuses; `takeMovedObjects` says which.
     #[wasm_bindgen(js_name = removeSheet)]
     pub fn remove_sheet(&mut self, sheet: u32) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        if !self.is_live(handle) {
+        if !self.is_live(handle) || !self.remove_objects_of_sheet(handle) {
             return false;
         }
 
@@ -216,7 +221,6 @@ impl CellStore {
             self.add_names_over_tables(&mut changed_names);
         }
 
-        self.remove_objects_of_sheet(handle);
         self.sheet_ids.retain(|_, held| *held != handle);
         self.sheet_lookup.retain(|_, held| *held != handle);
         self.sheet_names[handle].clear();

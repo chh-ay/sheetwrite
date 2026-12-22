@@ -118,6 +118,29 @@ fn a_reference_changes_its_sheet_with_the_cut() {
     assert_eq!(formulas(&store, sheets[1]), ["=$B9>H$1"]);
 }
 
+/// A formula has at most 8,192 characters, and the new name is longer.
+#[test]
+fn a_sheet_keeps_its_name_when_a_rule_has_no_room_for_a_new_one() {
+    let long = format!("='My plan'!$B$2{}", "+1".repeat(4_085));
+    let (mut store, [sheet, plan]) = store_with_a_format(&long);
+    store.set_formula(sheet.raw(), 0, 0, "='My plan'!A1", 0);
+
+    assert!(!store.rename_sheet(plan.raw(), "s2", "My plan for the next year"));
+    let answer = store.take_moved_objects().unwrap();
+    assert!(answer.contains("formula-too-long"), "{answer}");
+    assert_eq!(formulas(&store, sheet), [long]);
+    assert_eq!(
+        store.formula_source(sheet.raw(), 0, 0).as_deref(),
+        Some("='My plan'!A1")
+    );
+
+    assert!(store.rename_sheet(plan.raw(), "s2", "Plan"));
+    assert_eq!(
+        store.formula_source(sheet.raw(), 0, 0).as_deref(),
+        Some("=Plan!A1")
+    );
+}
+
 #[test]
 fn formulas_of_rules_follow_a_renamed_and_a_removed_sheet() {
     let (mut store, [sheet, plan]) = store_with_a_format("='My plan'!$B$2>data!$C$1");

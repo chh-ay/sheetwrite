@@ -145,14 +145,15 @@ impl CellStore {
         self.objects.follow(sheets, cells, names)
     }
 
-    /// Before the sheet loses its name, which formulas are found by.
-    pub(super) fn remove_objects_of_sheet(&mut self, sheet: SheetHandle) {
+    /// Before the sheet loses its name, which formulas are found by. Returns
+    /// `false`, changing nothing, when an object refuses.
+    pub(super) fn remove_objects_of_sheet(&mut self, sheet: SheetHandle) -> bool {
         let names = SheetNames {
             by_name: &self.sheet_lookup,
             names: &self.sheet_names,
         };
 
-        self.objects.remove_sheet(sheet, names);
+        self.objects.remove_sheet(sheet, names)
     }
 
     /// Puts the objects back when their cells couldn't move after all.
@@ -217,24 +218,36 @@ impl WorkbookObjects {
             && self.document.change_from_json(objects).is_ok()
     }
 
-    /// Removes the objects of the sheet. `takeMovedObjects` gives the undo.
-    fn remove_sheet(&mut self, sheet: SheetHandle, names: SheetNames<'_>) {
+    /// Removes the objects of the sheet. `takeMovedObjects` gives the undo, or the
+    /// reason when this returns `false`.
+    fn remove_sheet(&mut self, sheet: SheetHandle, names: SheetNames<'_>) -> bool {
         let Some(sheet_id) = self.sheet_id(sheet).cloned() else {
-            return;
+            return true;
         };
 
         let formulas = names.formulas(&self.sheet_ids);
         self.last_move = without_moving(self.document.remove_sheet(&sheet_id, &formulas));
+        if self.has_refused() {
+            return false;
+        }
+
         self.sheet_ids[sheet.index()] = None;
+        true
     }
 
     /// Writes the new name of a sheet in the formulas. `takeMovedObjects` gives
-    /// the undo.
-    pub(crate) fn rename_sheet(&mut self, before: &str, after: &str) {
+    /// the undo, or the reason when this returns `false`.
+    pub(crate) fn rename_sheet(&mut self, before: &str, after: &str) -> bool {
         let renamed = self
             .document
             .change_formulas(&|formula| rename_formula_sheet(formula, before, after));
         self.last_move = without_moving(renamed);
+
+        !self.has_refused()
+    }
+
+    const fn has_refused(&self) -> bool {
+        matches!(self.last_move, LastMove::Refused(_))
     }
 
     fn merge_across_frozen_lines(&self, moved: &MovedObjects) -> Option<ObjectKey> {
