@@ -187,6 +187,7 @@ import {
   workbookSlicers,
 } from "../slicers.js";
 import { StyleDictionary } from "../style-dictionary.js";
+import type { TransactionInverses } from "../transaction-inverses.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
   CellErrorCode,
@@ -318,7 +319,7 @@ import {
   validValidationRules,
   visibleSheetNeighbor,
 } from "./ranges.js";
-import { type SetRun, setRunAt } from "./set-runs.js";
+import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
@@ -731,7 +732,7 @@ export interface StoreDataEngineEffects {
    * target gone or out of bounds, or nothing to change) is not a refusal: a
    * remote operation racing a structural edit lands that way on every peer.
    */
-  readonly refused?: { readonly operationIndex: number; readonly message: string };
+  readonly refused?: Extract<MutationIssue, { kind: "invalid-operation" | "incomplete-data" }>;
 }
 
 /** Refusal messages, in Excel's words where Excel has one. */
@@ -3818,12 +3819,17 @@ export class StoreDataEngine {
       captureDetailedChanges = false,
       trustedHistory = false,
       replayPivotSources = false,
+      inverses,
+      inverseCount = inverses ? patches.length : 0,
     }: {
       remoteLoad: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
       replayPivotSources?: boolean;
+      /** Reads the inverse of each of the first `inverseCount` operations just before it applies. */
+      inverses?: TransactionInverses;
+      inverseCount?: number;
     },
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
@@ -3846,9 +3852,16 @@ export class StoreDataEngine {
       // A paged sheet can refuse a block midway, once its dirty cells run out.
       const writes_runs = this.storage_options.storage !== "paged";
       let single_until = 0;
+      let inverses_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
+        if (operation_index >= inverses_until && operation_index < inverseCount) {
+          inverses_until = endOfSets(patches, operation_index);
+          const operations = patches.slice(operation_index, inverses_until);
+          refused = inverses?.before(operations, operation_index) ?? undefined;
+          if (refused) break;
+        }
         const run =
           patch.op === "set" &&
           writes_runs &&
@@ -3872,7 +3885,12 @@ export class StoreDataEngine {
         this.refusal = null;
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
-          refused = { operationIndex: operation_index, message: this.refusal };
+          refused = {
+            kind: "invalid-operation",
+            severity: "error",
+            operationIndex: operation_index,
+            message: this.refusal,
+          };
           break;
         }
         if (rewrites.length > 0) {
