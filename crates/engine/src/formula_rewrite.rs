@@ -10,9 +10,9 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, parse_a1, rewrite_own_sheet_axis, sheet_name_key, translate_relative_refs,
-    write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, CellRef, Func,
-    NodeVisit, Tok, WrittenNames,
+    area, lex_token, parse_a1, rewrite_own_sheet_axis, sheet_name_key, sheet_name_needs_quotes,
+    translate_relative_refs, write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, Axis,
+    AxisChange, CellRef, Func, NodeVisit, Tok, WrittenNames,
 };
 use crate::cell_move::{area_at, area_between, move_cell_refs, shifted_cells, CellMove};
 use crate::sheet_handle::SheetHandle;
@@ -336,6 +336,80 @@ pub fn rename_structured_reference(
             out.push_str(to);
             copied = replaced.end;
         }
+    }
+
+    out.push_str(&source[copied..]);
+    out
+}
+
+/// Write the new name of a renamed sheet in each reference and qualified name
+/// of a formula, also at either end of a 3-D reference. A reference into another
+/// workbook stays. Sheet names match without case.
+#[wasm_bindgen(
+    js_name = renameFormulaSheet,
+    return_description = "The formula with the new name; the text unchanged when it can't be read as a formula."
+)]
+#[expect(
+    unreachable_pub,
+    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
+)]
+pub fn rename_formula_sheet(
+    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
+    #[wasm_bindgen(param_description = "Name of the sheet before.")] from: &str,
+    #[wasm_bindgen(param_description = "Name of the sheet now.")] to: &str,
+) -> String {
+    let Some(lexemes) = lex(source) else {
+        return source.to_owned();
+    };
+
+    let renamed = sheet_name_key(from);
+    let mut out = String::with_capacity(source.len());
+    let mut copied = 0;
+
+    for reference in references(&lexemes) {
+        let first = lexemes.partition_point(|lexeme| lexeme.start < reference.start);
+        let Some(bang) = lexemes[first..]
+            .iter()
+            .take_while(|lexeme| lexeme.end <= reference.end)
+            .find(|lexeme| matches!(lexeme.tok, Tok::Bang))
+        else {
+            continue;
+        };
+
+        let written = &source[reference.start..bang.start];
+        let sheets = written
+            .strip_prefix('\'')
+            .and_then(|inner| inner.strip_suffix('\''))
+            .map_or_else(|| written.to_owned(), |inner| inner.replace("''", "'"));
+        if sheets.contains('[')
+            || !sheets
+                .split(':')
+                .any(|sheet| sheet_name_key(sheet) == renamed)
+        {
+            continue;
+        }
+
+        let names: Vec<&str> = sheets
+            .split(':')
+            .map(|sheet| {
+                if sheet_name_key(sheet) == renamed {
+                    to
+                } else {
+                    sheet
+                }
+            })
+            .collect();
+        let quoted = names.iter().any(|name| sheet_name_needs_quotes(name));
+
+        out.push_str(&source[copied..reference.start]);
+        if quoted {
+            out.push('\'');
+            out.push_str(&names.join(":").replace('\'', "''"));
+            out.push('\'');
+        } else {
+            out.push_str(&names.join(":"));
+        }
+        copied = bang.start;
     }
 
     out.push_str(&source[copied..]);
