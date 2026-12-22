@@ -539,7 +539,7 @@ export interface StoreDataEngineEffects {
 
 /** Refusal messages, in Excel's words where Excel has one. */
 const REFUSED_OFF_SHEET =
-  "To prevent possible loss of data, cells that hold a note, link, rule, merged cell or name can't be shifted off the sheet.";
+  "To prevent possible loss of data, a note, link or merged cell can't be shifted off the sheet.";
 const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
@@ -5079,7 +5079,7 @@ export class StoreDataEngine {
       return this.refuse(REFUSED_OWNED);
     }
 
-    if (pushesOffSheet(this.workbook, move)) return this.refuse(REFUSED_OFF_SHEET);
+    if (pushesOffSheet(from_sheet, move)) return this.refuse(REFUSED_OFF_SHEET);
 
     const merges = movedMerges(from_sheet, to_sheet, move);
     if (!merges || merges.to.some((merge) => mergeCrossesFreeze(to_sheet, merge))) {
@@ -5114,9 +5114,17 @@ export class StoreDataEngine {
     );
     if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
+    const names_before = this.workbook.namedRanges;
     followCells(this.workbook, move);
     this.refresh_named_formulas();
-    if (move.shift) this.end_names_at_the_edge(from.sheet);
+    if (move.shift) {
+      // The engine lets a named range run past the sheet's last row or column.
+      for (const [index, name] of (this.workbook.namedRanges ?? []).entries()) {
+        if (names_before?.[index]?.range && name !== names_before[index]) {
+          this.sync_named_range(name);
+        }
+      }
+    }
 
     for (const sheet of new Set([from.sheet, to.sheet])) {
       this.spill_blockers_dirty.add(sheet);
@@ -5126,18 +5134,6 @@ export class StoreDataEngine {
       for (const block of before) this.push_permuted_changes(block.bounds, block.cells, changes);
     }
     return true;
-  }
-
-  /** The engine lets a range run past the sheet's last row or column; a name ends there. */
-  private end_names_at_the_edge(sheet: SheetId): void {
-    const { rowCount: rows, columns } = this.sheets.sheetMeta(sheet);
-    for (const name of this.workbook.namedRanges ?? []) {
-      const { range } = name;
-      if (range?.sheet !== sheet) continue;
-      if (range.end.row === rows - 1 || range.end.col === columns.length - 1) {
-        this.sync_named_range(name);
-      }
-    }
   }
 
   /** Refuse the operation being applied: see {@link StoreDataEngineEffects.refused}. */

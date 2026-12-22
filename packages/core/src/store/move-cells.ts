@@ -137,14 +137,16 @@ function range_after_move(range: Range, move: CellBlockMove): Range | null {
 
 /**
  * `range` after `move`, as the document keeps it: a formula may read past the
- * sheet's last row or column, but a rule, name or note ends there. See
- * {@link pushesOffSheet} for a range that would start past it.
+ * sheet's last row or column, but a rule, name or chart source ends there.
+ * Null when a shift pushes all of it off the sheet; as in Excel, a name then
+ * reads `#REF!` and a rule goes. See {@link pushesOffSheet} for what stops it.
  */
 function moved_range(range: Range, move: CellBlockMove): Range | null {
   const after = range_after_move(range, move);
   if (!move.shift || after === null || after === range) return after;
 
   const { last } = move;
+  if (after.start.row > last.row || after.start.col > last.col) return null;
   if (after.end.row <= last.row && after.end.col <= last.col) return after;
 
   return {
@@ -153,29 +155,18 @@ function moved_range(range: Range, move: CellBlockMove): Range | null {
   };
 }
 
-/** Whether a shift would push a note, link, rule, merged cell or named range off the sheet as a whole. */
-export function pushesOffSheet(workbook: Workbook, move: CellBlockMove): boolean {
-  const { from, to, shift, last } = move;
+/** Whether a shift would push a whole note, link or merged cell off the sheet, which Excel refuses. */
+export function pushesOffSheet(sheet: Sheet, move: CellBlockMove): boolean {
+  const { from, to, shift } = move;
   if (!shift || (to.start.row <= from.start.row && to.start.col <= from.start.col)) return false;
-
-  const sheet = workbook.sheets.find(({ id }) => id === from.sheet);
-  if (!sheet) return false;
 
   const ranges = [
     ...(sheet.notes ?? []).map(({ addr }) => cellRange(addr)),
     ...(sheet.hyperlinks ?? []).map((link) => link.range),
-    ...(sheet.validationRules ?? []).map((rule) => rule.range),
-    ...(sheet.conditionalFormats ?? []).flatMap(ruleAreas),
     ...(sheet.merges ?? []).map((merge) => merge_range(sheet.id, merge)),
-    ...(workbook.namedRanges ?? []).flatMap(({ range }) =>
-      range?.sheet === sheet.id ? [range] : [],
-    ),
   ];
 
-  return ranges.some((range) => {
-    const after = range_after_move(range, move);
-    return after !== null && (after.start.row > last.row || after.start.col > last.col);
-  });
+  return ranges.some((range) => moved_range(range, move) === null);
 }
 
 /**

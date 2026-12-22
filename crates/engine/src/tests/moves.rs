@@ -53,10 +53,10 @@ fn a_range_follows_excel_rules_for_a_moved_block() {
         after_row_move("=SUM(Data!A2:A3)", 1, 2, 6),
         "=SUM(Data!A7:A8)"
     );
-    // The last row of the range moves out: the range loses it.
+    // The last row of the range moves down out of it: the range follows it.
     assert_eq!(
         after_row_move("=SUM(Data!A1:A4)", 3, 1, 5),
-        "=SUM(Data!A1:A3)"
+        "=SUM(Data!A1:A6)"
     );
     // The first row of the range moves out: the range loses it.
     assert_eq!(
