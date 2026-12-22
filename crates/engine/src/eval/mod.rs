@@ -54,6 +54,7 @@ mod range_view;
 mod recompute;
 mod reference;
 pub(crate) mod regex_patterns;
+mod row_column;
 mod shape;
 mod statistic_args;
 pub(crate) mod statistics;

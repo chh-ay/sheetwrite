@@ -1,0 +1,141 @@
+//! ROW and COLUMN of a reference to several cells. The values were recorded in
+//! Excel 16.0.20625, except where a comment says otherwise.
+
+use super::*;
+use crate::tests::support::set_header_table;
+
+#[test]
+fn row_and_column_list_every_row_or_column() {
+    let cases: &[SpillCase<'_>] = &[
+        ("=ROW(Data!A1:A6)", 1, &["1", "2", "3", "4", "5", "6"]),
+        ("=COLUMN(A1:C1)", 3, &["1", "2", "3"]),
+        ("=ROW(1:3)", 1, &["1", "2", "3"]),
+        ("=ROW(DROP(Data!A1:A6,1))", 1, &["2", "3", "4", "5", "6"]),
+        ("=ROW(TAKE(Data!A1:A6,3))", 1, &["1", "2", "3"]),
+        (
+            "=ROW(INDEX(Data!A1:A6,0,0))",
+            1,
+            &["1", "2", "3", "4", "5", "6"],
+        ),
+        ("=ROW(IF(TRUE,Data!A2:A3))", 1, &["2", "3"]),
+        (
+            "=ROW(CHOOSE(1,Data!A1:A6,Data!A1))",
+            1,
+            &["1", "2", "3", "4", "5", "6"],
+        ),
+        (
+            "=ROW(LET(x,Data!A1:A6,x))",
+            1,
+            &["1", "2", "3", "4", "5", "6"],
+        ),
+        (
+            "=ROW(LAMBDA(x,x)(Data!A1:A6))",
+            1,
+            &["1", "2", "3", "4", "5", "6"],
+        ),
+        // Not recorded: the same list through a reference found at run time.
+        ("=ROW(OFFSET(Data!A1,1,0,3))", 1, &["2", "3", "4"]),
+        ("=ROW(INDIRECT(\"2:4\"))", 1, &["2", "3", "4"]),
+        ("=COLUMN(OFFSET(Data!A1,0,1,1,3))", 3, &["2", "3", "4"]),
+    ];
+
+    assert_spills(cases);
+}
+
+#[test]
+fn a_reference_to_one_row_or_column_gives_one_number() {
+    assert_spills(&[
+        ("=COLUMN(Data!A1:A6)", 1, &["1", ""]),
+        ("=ROW(Data!A2:C2)", 2, &["2", ""]),
+        // As a list of one number, it would make WRAPROWS give one cell.
+        (
+            "=WRAPROWS(Data!A1:A3,2,ROW(Data!A1:A1))",
+            2,
+            &["1", "2", "3", "1"],
+        ),
+    ]);
+
+    assert_results(&[
+        ("=ROW(LAMBDA(x,x))", "#VALUE!"),
+        ("=COLUMN(LAMBDA(x,x))", "#VALUE!"),
+        ("=ROW((Data!A1:A2,Data!A4))", "#REF!"),
+        ("=@ROW(Data!A2:A4)", "2"),
+    ]);
+}
+
+/// `Data` has 12 rows and 6 columns, so the values of these ranges end sooner
+/// than the ranges do.
+#[test]
+fn a_list_is_as_long_as_its_reference_or_the_values_beside_it() {
+    assert_results(&[
+        ("=SUM(ROW(A:A))", "549756338176"),
+        ("=ROWS(ROW(A:A))", "1048576"),
+        ("=COLUMNS(COLUMN(1:1))", "16384"),
+        // The rest follows from the lists by arithmetic.
+        ("=SUMPRODUCT(ROW(1:365))", "66795"),
+        ("=SUMPRODUCT((Data!A1:A1000=2)*ROW(Data!A1:A1000))", "2"),
+        ("=SUMPRODUCT((Data!B1:B1000=20)*ROW(1:1000))", "2"),
+        ("=MAX((Data!A:A<>\"\")*ROW(Data!A:A))", "3"),
+        ("=LET(x,Data!A1:A1000,SUMPRODUCT((x=3)*ROW(x)))", "3"),
+    ]);
+}
+
+/// By arithmetic from the recorded lists: how workbooks use ROW and COLUMN.
+#[test]
+fn lists_of_rows_work_inside_other_functions() {
+    assert_results(&[
+        ("=SUMPRODUCT(ROW(Data!A1:A5))", "15"),
+        ("=SUMPRODUCT((MOD(ROW(Data!A1:A3),2)=1)*Data!B1:B3)", "40"),
+        ("=SUM(LARGE(Data!B1:B3,ROW(Data!A1:A2)))", "50"),
+        ("=SUM(SMALL(Data!B1:B3,ROW(INDIRECT(\"1:2\"))))", "30"),
+        (
+            "=INDEX(Data!B1:B3,SMALL(IF(Data!A1:A3>1,ROW(Data!A1:A3)),2))",
+            "30",
+        ),
+        ("=SUMPRODUCT((MOD(COLUMN(Data!A1:C1),2)=1)*Data!A1:C1)", "5"),
+        ("=SUM(--MID(1234,ROW(1:4),1))", "10"),
+    ]);
+}
+
+#[test]
+fn row_lists_the_rows_of_a_name_and_of_a_table_column() {
+    let (mut store, report) = data_workbook(8, 8);
+    assert!(store.set_named_range("Spot", -1, 1, 1, 0, 2, 0));
+    assert!(set_header_table(
+        &mut store,
+        ("t1", "Sales"),
+        1,
+        [0, 0, 3, 1],
+        &[("a", "Item"), ("b", "Amount")],
+    ));
+    store.set_formula(report, 0, 0, "=ROW(Spot)", 0);
+    store.set_formula(report, 0, 1, "=ROW(Sales[Amount])", 0);
+    store.commit_sources();
+
+    let column = |column| [0, 1, 2].map(|row| shown(&store, report, row, column));
+    assert_eq!(column(0), ["2", "3", ""]);
+    assert_eq!(column(1), ["2", "3", "4"]);
+}
+
+#[test]
+fn a_blocked_list_shows_spill_and_an_edit_changes_its_length() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 8);
+    store.set_number(sheet, 1, 2, 5.0, 0);
+    store.set_formula(sheet, 0, 2, "=ROW(A1:A3)", 0);
+    store.set_formula(sheet, 0, 3, "=SUM(ROW(A5:A6))", 0);
+    store.commit_sources();
+    assert_eq!(shown(&store, sheet, 0, 2), "#SPILL!");
+
+    store.clear_cell(sheet, 1, 2, 0);
+    store.recompute(sheet);
+    assert_eq!(
+        [0, 1, 2].map(|row| shown(&store, sheet, row, 2)),
+        ["1", "2", "3"]
+    );
+    assert_eq!(shown(&store, sheet, 0, 3), "11");
+
+    store.remove_rows(sheet, 5, 1);
+    store.recompute(sheet);
+    assert_eq!(shown(&store, sheet, 0, 3), "5");
+}

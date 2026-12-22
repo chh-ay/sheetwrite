@@ -466,6 +466,16 @@ impl CellStore {
                 self.formula_info_matrix(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
             }
             // Out of line; `eval_lifted_family` says why.
+            Ast::Func(func @ (Func::Row | Func::Column), arguments, _)
+                if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
+            {
+                self.coordinate_matrix(
+                    *func == Func::Row,
+                    arguments,
+                    EvalAt::new(sheet, depth + 1),
+                    pass,
+                )
+            }
             Ast::Func(..) => self.eval_lifted_family(ast, sheet, pass, depth + 1)?,
             _ => return None,
         };

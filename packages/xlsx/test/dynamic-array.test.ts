@@ -265,6 +265,30 @@ describe("dynamic arrays in XLSX", () => {
     ]);
   });
 
+  it("lists the rows of ROW only where the file says so: an old formula keeps its one number", async () => {
+    const bytes = dynamic_array_file(
+      '<row r="1"><c r="A1"><f>ROW(D1:D3)</f><v>1</v></c><c r="B1" cm="1"><f t="array" ref="B1:B3">ROW(D1:D3)</f><v>1</v></c>' +
+        '<c r="C1"><f>SUMPRODUCT(ROW(D1:D3))</f><v>6</v></c></row>' +
+        '<row r="2"><c r="B2"><v>2</v></c></row><row r="3"><c r="B3"><v>3</v></c></row>',
+    );
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes);
+
+    expect(filled_cells(imported)).toEqual([
+      { row: 0, col: 0, value: formula("=@ROW(D1:D3)") },
+      { row: 0, col: 1, value: formula("=ROW(D1:D3)") },
+      { row: 0, col: 2, value: formula("=SUMPRODUCT(ROW(D1:D3))") },
+    ]);
+
+    const store = SheetwriteStore.fromSnapshot(imported);
+    const sheet_id = imported.sheets[0]!.id;
+    const column = (col: number) =>
+      [0, 1, 2].map((row) => store.getCell({ sheet: sheet_id, row, col }).resolved);
+    expect(column(0)).toEqual([1, null, null]);
+    expect(column(1)).toEqual([1, 2, 3]);
+    expect(column(2)).toEqual([6, null, null]);
+    store.dispose();
+  });
+
   it("refuses a dynamic array that overlaps another, with a warning, and keeps its saved values", async () => {
     const bytes = dynamic_array_file(
       '<row r="1"><c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c></row>' +

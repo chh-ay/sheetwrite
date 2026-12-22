@@ -776,49 +776,6 @@ impl CellStore {
         Ok(self.eval_ast(selected, sheet, pass, depth + 1))
     }
 
-    /// ROW or COLUMN([reference]): the 1-based row or column of the
-    /// reference's first cell, or of the formula's own cell.
-    fn eval_coordinate(
-        &self,
-        is_row: bool,
-        arguments: &[Ast],
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<Value, FormulaError> {
-        if arguments.len() > 1 {
-            return Err(FormulaError::Value);
-        }
-        let coordinate = if let Some(reference) = arguments.first() {
-            let range = match (
-                range_from_ast(reference, self.name_scope(at.sheet)),
-                reference,
-            ) {
-                (Some(range), _) => range,
-                (None, Ast::Func(func, arguments, _)) if is_runtime_reference(*func) => {
-                    self.runtime_range(*func, arguments, at.deeper(), pass)?
-                }
-                // A union is #REF! here (verified in Excel 16.0.20625).
-                (None, Ast::InvalidRef | Ast::Func(Func::Union, ..)) => {
-                    return Err(FormulaError::Ref)
-                }
-                (None, _) => return Err(FormulaError::Value),
-            };
-            if is_row {
-                range.row_start
-            } else {
-                range.col_start
-            }
-        } else {
-            let (row, column) = current_formula_origin().ok_or(FormulaError::Value)?;
-            if is_row {
-                row
-            } else {
-                column
-            }
-        };
-        Ok(Value::number(f64::from(coordinate) + 1.0))
-    }
-
     /// ROWS or COLUMNS(array). A written reference has its shape without its
     /// cells, which keeps `ROWS(A:A)` at 1048576 instead of the used rows.
     fn eval_extent(

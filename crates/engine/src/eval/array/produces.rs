@@ -121,6 +121,9 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         Ast::Func(Func::FormulaText | Func::IsFormula, arguments, _) => arguments
             .first()
             .is_some_and(|reference| ast_produces_array(first_area(reference), _shapes)),
+        Ast::Func(func @ (Func::Row | Func::Column), arguments, _) => arguments
+            .first()
+            .is_some_and(|reference| lists_coordinates(*func, reference, _shapes)),
         // A selecting argument that is an array lifts the call; an array in
         // another argument is what the call can return.
         Ast::Func(
@@ -295,12 +298,27 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
         // An edit can shrink its list to one cell, which returns more cells.
         Func::XLookup => Shape::any([value_args_shape(func, arguments), Shape::Dynamic]),
+        // An edit can change how many rows the range has.
+        Func::Row | Func::Column => match arguments.first() {
+            Some(Ast::Range(..) | Ast::AbsRange(..)) => Shape::Dynamic,
+            reference => reference.map_or(Shape::Scalar, node_shape),
+        },
         // One result for each cell of the reference, or of a union's first
         // area.
         Func::FormulaText | Func::IsFormula => arguments
             .first()
             .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
         _ => value_args_shape(func, arguments),
+    }
+}
+
+/// Whether ROW or COLUMN of `reference` gives more than one number: ROW of
+/// `A1:C1` is 1.
+fn lists_coordinates(func: Func, reference: &Ast, shapes: Shapes<'_>) -> bool {
+    match (written_extent(reference), func) {
+        (Some(Extent { rows, .. }), Func::Row) => rows > 1,
+        (Some(Extent { columns, .. }), _) => columns > 1,
+        (None, _) => ast_produces_array(reference, shapes),
     }
 }
 

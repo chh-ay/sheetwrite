@@ -237,6 +237,7 @@ impl CellStore {
             }
             Func::Index => self.size_bound(source, sheet).or_smaller(),
             Func::FormulaText | Func::IsFormula => self.size_bound(first_area(source), sheet),
+            Func::Row | Func::Column => self.coordinates_bound(func == Func::Row, source, sheet),
             Func::Transpose => self
                 .argument_bound(source, sheet)
                 .and_then(|extent| SizeBound::exactly(extent.columns, extent.rows)),
