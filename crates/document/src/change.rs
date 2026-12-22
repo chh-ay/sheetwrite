@@ -106,6 +106,9 @@ pub enum ChangeRefusal {
     NoSuchSheet(SheetId),
     /// The sheet is too small now.
     OutsideSheet(SheetArea),
+    /// Only the style of a cell would change whose content isn't loaded. It can work
+    /// later, when the cell is loaded.
+    NotLoaded(SheetArea),
     /// It moves cells or changes objects, which isn't done here. It never works.
     NotOnlyCells,
 }

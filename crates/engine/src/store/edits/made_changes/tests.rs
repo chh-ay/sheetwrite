@@ -386,19 +386,53 @@ fn a_list_is_saved_as_one() {
     assert!(store.paged_dirty_coordinates(0).is_empty());
 }
 
+fn colour(number: u32) -> CellBlock {
+    let size = BlockSize::new(1, 1).unwrap();
+    let mut built = CellBlockBuilder::new(size, BlockParts::Styles).unwrap();
+    let first = CellOffset { row: 0, column: 0 };
+    built.set_style(first, number).unwrap();
+    built.finish()
+}
+
+/// It would be saved as a blank over what the source has.
+#[test]
+fn a_cell_that_is_not_loaded_gets_no_colour() {
+    let number = block(1, 1, &[Content::Number(1.0)], None);
+    let scattered = Change::ScatteredCells {
+        sheet: sheet_id(),
+        cells: ScatteredCells::new(vec![at(1, 1)], colour(7)).unwrap(),
+    };
+
+    for changes in [
+        vec![cells((1, 1), colour(7))],
+        vec![scattered],
+        vec![cells((1, 1), number), cells((1, 1), colour(7))],
+    ] {
+        let mut store = store(Some(100));
+        let before = seen(&store);
+        let refused = store.make_changes(&changes).map(|made| made.revision);
+        let not_loaded = ChangeRefusal::NotLoaded(area((1, 1), (1, 1)));
+        assert_eq!(refused, Err(not_loaded));
+        assert_eq!(seen(&store), before);
+        assert!(store.paged_dirty_coordinates(0).is_empty());
+
+        load_all(&mut store);
+        let undo = store.make_changes(&changes).unwrap().undo;
+        assert_eq!(store.cell_style_id(0, 1, 1), 7);
+        take_back(&mut store, &undo);
+        let text = store.get_cell(0, 1, 1).string();
+        assert_eq!(text.as_deref(), Some("from the file"));
+        assert_eq!(store.cell_style_id(0, 1, 1), 0);
+    }
+}
+
 /// An undo of colours must not bring back a number that someone else replaced.
 #[test]
 fn an_undo_leaves_the_parts_alone_that_the_change_did_not_write() {
     let mut store = store(None);
     store.set_number(0, 0, 0, 1.0, 3);
-    let size = BlockSize::new(1, 1).unwrap();
-    let mut colours = CellBlockBuilder::new(size, BlockParts::Styles).unwrap();
-    colours
-        .set_style(CellOffset { row: 0, column: 0 }, 7)
-        .unwrap();
-
     let undo = store
-        .make_changes(&[cells((0, 0), colours.finish())])
+        .make_changes(&[cells((0, 0), colour(7))])
         .unwrap()
         .undo;
     assert_eq!(store.cell_style_id(0, 0, 0), 7);

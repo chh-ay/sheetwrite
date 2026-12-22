@@ -55,6 +55,7 @@ impl CellStore {
             .iter()
             .map(|change| self.cell_write(change))
             .collect::<Result<_, _>>()?;
+        self.check_kept_content(&writes)?;
         let room = self.room_for(&writes).map_err(ChangeRefusal::NoRoom)?;
 
         // Each holds what its cells had before the first write, so an undo gives
@@ -157,6 +158,36 @@ impl CellStore {
                 area,
             }))
         }
+    }
+
+    /// A write of styles leaves the content of its cells, so it must be known. An
+    /// unsaved cell keeps all of it, and saving would replace the source's.
+    fn check_kept_content(&self, writes: &[CellWrite<'_>]) -> Result<(), ChangeRefusal> {
+        let not_loaded = writes.iter().find_map(|write| {
+            let cells = &self.sheets[write.sheet].cells;
+            let is_unknown = |&(row, column): &Place| {
+                !cells.is_loaded(usize_from_u32(row), usize_from_u32(column))
+            };
+
+            let first = match write.cells {
+                WrittenCells::Block(area, block) if block.content().is_none() => {
+                    cells_of(area).find(is_unknown)
+                }
+                WrittenCells::Scattered(all) if all.block().content().is_none() => {
+                    all.places().iter().copied().map(place).find(is_unknown)
+                }
+                WrittenCells::Block(..) | WrittenCells::Scattered(_) | WrittenCells::Cleared(_) => {
+                    None
+                }
+            }?;
+
+            Some(SheetArea {
+                sheet_id: write.sheet_id.clone(),
+                area: area_between(first, first)?,
+            })
+        });
+
+        not_loaded.map_or(Ok(()), |area| Err(ChangeRefusal::NotLoaded(area)))
     }
 
     fn room_for<'c>(&self, writes: &[CellWrite<'c>]) -> Result<NeededRoom<'c>, NoRoom> {

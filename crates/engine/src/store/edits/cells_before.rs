@@ -17,7 +17,7 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
-    string_from_pool_ref, KIND_BOOL, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
 
 /// The block that is filled, and the texts of the store that are in it already.
@@ -125,9 +125,10 @@ impl CellStore {
         Ok(match kind {
             KIND_NUMBER => CellSource::Number(payload_num(payload)),
             KIND_BOOL => CellSource::Bool(payload_num(payload) != 0.0),
-            KIND_ERROR => {
-                CellError::from_stored(payload).map_or(CellSource::Blank, CellSource::Error)
-            }
+            KIND_EMPTY => CellSource::Blank,
+            KIND_ERROR => CellSource::Error(
+                CellError::from_stored(payload).ok_or(BlockError::InvalidContent)?,
+            ),
             KIND_STRING => {
                 let id = payload_str_id(payload);
                 let text_id = match before.known_texts.entry(id) {
@@ -156,7 +157,8 @@ impl CellStore {
                     saved: None,
                 })?)
             }
-            _ => CellSource::Blank,
+            // An undo must not turn what it can't read into a blank.
+            _ => return Err(BlockError::InvalidContent),
         })
     }
 }
