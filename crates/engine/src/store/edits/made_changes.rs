@@ -1,6 +1,6 @@
 //! Makes changes to cells, and gives back what undoes them.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellError, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset,
@@ -8,7 +8,7 @@ use sheetwrite_document::{
     TextId, Undo,
 };
 
-use super::held_cells::cells_of;
+use super::held_cells::{cells_of, CountedCells};
 use crate::cell_move::area_between;
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -67,7 +67,7 @@ impl CellStore {
     }
 
     fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal> {
-        let mut counted = FxHashSet::default();
+        let mut counted = CountedCells::default();
 
         for change in changes {
             match change {

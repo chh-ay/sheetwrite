@@ -5,7 +5,8 @@ use std::rc::Rc;
 use rustc_hash::FxHashSet;
 use sheetwrite_document::{CellInput, Formula, RuleAnswer, RuleValue, TriedCell};
 
-use crate::calc::{ArrayLiteral, Ast};
+use super::rule_formulas::{reads_single_cells, reads_whole_ranges};
+use crate::calc::{ArrayLiteral, Ast, Func};
 use crate::cells::{encode_num, encode_str_id};
 use crate::convert::usize_from_u32;
 use crate::eval::matrix::range_from_ast;
@@ -13,6 +14,7 @@ use crate::eval::{cell_value, settled_cell_value};
 use crate::formula_rewrite::translate_formula;
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
+use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, Value, KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING};
 use crate::window::{CoveredCell, FormulaRule};
@@ -82,11 +84,12 @@ impl CellStore {
             sheet,
             at: (row, column),
             value,
-            is_in_range: false,
+            names: self.name_scope(sheet),
+            is_told: true,
         };
         let mut seen = rule.seen_from(covered);
-        own_cell.write_into(&mut seen);
-        if own_cell.is_in_range {
+        own_cell.write_into(&mut seen, TakesValue::Yes);
+        if !own_cell.is_told {
             return None;
         }
 
@@ -103,48 +106,73 @@ impl CellStore {
         written_at: (u32, u32),
         cells: &[TriedCell<'_>],
     ) -> Vec<RuleAnswer> {
-        // Without a relative reference, every cell has the same list.
-        if translate_formula(source.as_str(), 1, 1) == source.as_str() {
-            let list = self.list_named_by(sheet, source.as_str());
+        let is_same_for_all = translate_formula(source.as_str(), 1, 1) == source.as_str()
+            && self.names_same_cells_everywhere(source, sheet);
+        if is_same_for_all {
+            let list = self.list_named_by(sheet, source.as_str(), written_at);
             return cells
                 .iter()
                 .map(|tried| list.answer(&tried.value))
                 .collect();
         }
 
-        let mut known: Option<(String, List)> = None;
         cells
             .iter()
             .map(|tried| {
+                let at = (tried.at.row.index(), tried.at.col.index());
                 let distance = |from: u32, to: u32| to.wrapping_sub(from).cast_signed();
                 let seen = translate_formula(
                     source.as_str(),
-                    distance(written_at.0, tried.at.row.index()),
-                    distance(written_at.1, tried.at.col.index()),
+                    distance(written_at.0, at.0),
+                    distance(written_at.1, at.1),
                 );
-
-                // Cells beside each other often have the same list.
-                let list = match known.take() {
-                    Some((text, list)) if text == seen => list,
-                    _ => self.list_named_by(sheet, &seen),
-                };
-                let answer = list.answer(&tried.value);
-                known = Some((seen, list));
-                answer
+                self.list_named_by(sheet, &seen, at).answer(&tried.value)
             })
             .collect()
     }
 
-    fn list_named_by(&self, sheet: SheetHandle, source: &str) -> List {
-        let entry = self.parse_formula_entry(source, sheet, 0, 0);
-        let named = entry
-            .ast
-            .and_then(|ast| range_from_ast(&ast, self.name_scope(sheet)));
+    /// Whether a source without relative references names the same cells in every
+    /// cell. `ROW()` in it, or a name with a formula of its own, can differ.
+    fn names_same_cells_everywhere(&self, source: &Formula, sheet: SheetHandle) -> bool {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "every other node differs only through its children"
+        )]
+        fn can_differ(node: &Ast, names: NameScope<'_>) -> bool {
+            match node {
+                Ast::Func(Func::Row | Func::Column, arguments, _) if arguments.is_empty() => true,
+                Ast::Func(Func::Cell | Func::Single, ..) => true,
+                Ast::DefinedName(..) => range_from_ast(node, names).is_none(),
+                _ => node.any_child(&mut |child| can_differ(child, names)),
+            }
+        }
 
-        named.map_or_else(
-            || List::Entries(FxHashSet::default()),
-            |range| self.list_in(&range),
-        )
+        let entry = self.parse_formula_entry(source.as_str(), sheet, 0, 0);
+        let names = self.name_scope(sheet);
+        entry.ast.is_some_and(|ast| !can_differ(&ast, names))
+    }
+
+    fn list_named_by(&self, sheet: SheetHandle, source: &str, at: (u32, u32)) -> List {
+        let entry = self.parse_formula_entry(source, sheet, at.0, at.1);
+        let Some(ast) = entry.ast else {
+            return List::Entries(FxHashSet::default());
+        };
+        if let Some(range) = range_from_ast(&ast, self.name_scope(sheet)) {
+            return self.list_in(&range);
+        }
+
+        // Such as `INDIRECT`, with which one list depends on another cell.
+        match self.values_named_by(&ast, sheet, at) {
+            Ok(values) => {
+                let entries = values.iter().take(LIST_ENTRIES_MAX);
+                if entries.clone().any(is_not_loaded) {
+                    return List::NotLoaded;
+                }
+                List::Entries(entries.filter_map(key_of).collect())
+            }
+            Err(CellError::Loading | CellError::GettingData) => List::NotLoaded,
+            Err(_) => List::Entries(FxHashSet::default()),
+        }
     }
 
     fn list_in(&self, range: &CellRange) -> List {
@@ -230,51 +258,130 @@ struct OwnCell<'v> {
     sheet: SheetHandle,
     at: (u32, u32),
     value: &'v CellInput<'v>,
-    /// A range that the formula reads covers the cell.
-    is_in_range: bool,
+    names: NameScope<'v>,
+    /// Whether the formula with the value says the same as the cell would.
+    is_told: bool,
+}
+
+/// Whether a value in place of a cell means the same there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TakesValue {
+    Yes,
+    /// The function wants the cell itself, or counts a text in a cell in another
+    /// way than a written one.
+    No,
 }
 
 impl OwnCell<'_> {
-    /// Puts the value where the formula names the cell.
+    /// Puts the value where the formula names the cell. Returns whether it did.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "every other node is walked through its children"
+        reason = "what isn't known to be safe can't be told"
     )]
-    fn write_into(&mut self, node: &mut Ast) -> bool {
-        let covers = |r0: u32, c0: u32, r1: u32, c1: u32| {
-            (r0..=r1).contains(&self.at.0) && (c0..=c1).contains(&self.at.1)
-        };
+    fn write_into(&mut self, node: &mut Ast, takes_value: TakesValue) -> bool {
+        match node {
+            Ast::Cell(..) | Ast::AbsCell(..) => self.write_in_place(node, takes_value),
+            Ast::Range(..) | Ast::AbsRange(..) | Ast::DefinedName(..) | Ast::Structured(_) => {
+                self.is_told &= self.is_beside(node);
+                false
+            }
+            Ast::Num(_)
+            | Ast::Str(_)
+            | Ast::Bool(_)
+            | Ast::Error(_)
+            | Ast::Missing
+            | Ast::InvalidRef
+            | Ast::Array(_) => false,
+            Ast::Bin(..)
+            | Ast::Cmp(..)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..) => {
+                node.fold_children_mut(&mut |child| self.write_into(child, TakesValue::Yes))
+            }
+            Ast::Func(function, ..)
+                if reads_single_cells(*function) || reads_whole_ranges(*function) =>
+            {
+                let called = *function;
+                let mut place = 0;
+                node.fold_children_mut(&mut |child| {
+                    let argument = argument_takes_value(called, place);
+                    place += 1;
+                    self.write_into(child, argument)
+                })
+            }
+            _ => {
+                self.is_told = false;
+                false
+            }
+        }
+    }
 
-        let is_own = match *node {
-            Ast::Cell(row, column, _) => (row, column) == self.at,
-            Ast::AbsCell(named, row, column, _) => {
-                named.handle == self.sheet && (row, column) == self.at
-            }
-            Ast::Range(r0, c0, r1, c1, _) => {
-                self.is_in_range |= covers(r0, c0, r1, c1);
-                false
-            }
-            Ast::AbsRange(named, r0, c0, r1, c1, _) => {
-                self.is_in_range |= named.handle == self.sheet && covers(r0, c0, r1, c1);
-                false
-            }
-            _ => return node.fold_children_mut(&mut |child| self.write_into(child)),
-        };
-        if is_own {
-            *node = match self.value {
-                CellInput::Number(number) => Ast::Num(*number),
-                CellInput::Bool(is_true) => Ast::Bool(*is_true),
-                CellInput::Text(text) => Ast::Str(text.as_ref().into()),
-                // What an empty cell gives. A missing argument would be something else.
-                CellInput::Blank | CellInput::Formula(_) | CellInput::Error(_) => {
-                    Ast::Array(Box::new(ArrayLiteral {
-                        columns: 1,
-                        values: Rc::from([Value::Blank]),
-                    }))
-                }
-            };
+    fn write_in_place(&mut self, node: &mut Ast, takes_value: TakesValue) -> bool {
+        if self.is_beside(node) {
+            return false;
+        }
+        if takes_value == TakesValue::No {
+            self.is_told = false;
+            return false;
         }
 
-        is_own
+        *node = match self.value {
+            CellInput::Number(number) => Ast::Num(*number),
+            CellInput::Bool(is_true) => Ast::Bool(*is_true),
+            CellInput::Text(text) => Ast::Str(text.as_ref().into()),
+            // What an empty cell gives. A missing argument would be something else.
+            CellInput::Blank | CellInput::Formula(_) | CellInput::Error(_) => {
+                Ast::Array(Box::new(ArrayLiteral {
+                    columns: 1,
+                    values: Rc::from([Value::Blank]),
+                }))
+            }
+        };
+        true
+    }
+
+    /// Whether the node names cells, and not this one.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is a name or a table, which the store resolves"
+    )]
+    fn is_beside(&self, node: &Ast) -> bool {
+        let (row, column) = self.at;
+        match *node {
+            Ast::Cell(own_row, own_column, _) => (own_row, own_column) != self.at,
+            Ast::AbsCell(named, own_row, own_column, _) => {
+                named.handle != self.sheet || (own_row, own_column) != self.at
+            }
+            Ast::Range(r0, c0, r1, c1, _) => {
+                !((r0..=r1).contains(&row) && (c0..=c1).contains(&column))
+            }
+            _ => range_from_ast(node, self.names).is_some_and(|range| {
+                range.sheet != self.sheet
+                    || !(range.row_start..=range.row_end).contains(&row)
+                    || !(range.col_start..=range.col_end).contains(&column)
+            }),
+        }
+    }
+}
+
+/// `COUNTIF` compares with its second argument, and the lookups look for their
+/// first.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the other functions take a value in every place or in none"
+)]
+const fn argument_takes_value(function: Func, place: usize) -> TakesValue {
+    let is_value = match function {
+        Func::CountIf | Func::CountIfs => place % 2 == 1,
+        Func::Match | Func::VLookup | Func::HLookup => place != 1,
+        _ => reads_single_cells(function),
+    };
+
+    if is_value {
+        TakesValue::Yes
+    } else {
+        TakesValue::No
     }
 }

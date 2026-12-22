@@ -237,7 +237,7 @@ fn all_children_name_all(node: &Ast) -> bool {
 
 /// Functions that take a range as a whole and read nothing beside it. `SUMIF`
 /// isn't one: its sum range can be shorter than what it adds up.
-const fn reads_whole_ranges(function: Func) -> bool {
+pub(super) const fn reads_whole_ranges(function: Func) -> bool {
     matches!(
         function,
         Func::Sum
@@ -257,7 +257,7 @@ const fn reads_whole_ranges(function: Func) -> bool {
     )
 }
 
-const fn reads_single_cells(function: Func) -> bool {
+pub(super) const fn reads_single_cells(function: Func) -> bool {
     matches!(
         function,
         Func::If
