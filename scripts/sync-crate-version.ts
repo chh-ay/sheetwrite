@@ -8,6 +8,14 @@ import { resolve } from "node:path";
 const root = resolve(import.meta.dir, "..");
 const crates = resolve(root, "crates");
 
+/** Each crate's folder and the name in its manifest and the lockfile. */
+const VERSIONED_CRATES = [
+  { folder: "engine", name: "sheetwrite-wasm" },
+  { folder: "history", name: "sheetwrite-history" },
+  { folder: "queries", name: "sheetwrite-queries" },
+  { folder: "delimited", name: "sheetwrite-delimited" },
+] as const;
+
 /** Keep every Rust crate on the fixed version of the published engine packages. */
 export async function syncCrateVersion(): Promise<string> {
   const { version } = JSON.parse(
@@ -15,36 +23,19 @@ export async function syncCrateVersion(): Promise<string> {
   ) as {
     version: string;
   };
-  await replace_version(
-    resolve(crates, "engine/Cargo.toml"),
-    /(\[package\]\nname = "sheetwrite-wasm"\nversion = ")[^"]+"/,
-    version,
-  );
-  await replace_version(
-    resolve(root, "Cargo.lock"),
-    /(name = "sheetwrite-wasm"\nversion = ")[^"]+"/,
-    version,
-  );
-  await replace_version(
-    resolve(crates, "history/Cargo.toml"),
-    /(\[package\]\nname = "sheetwrite-history"\nversion = ")[^"]+"/,
-    version,
-  );
-  await replace_version(
-    resolve(root, "Cargo.lock"),
-    /(name = "sheetwrite-history"\nversion = ")[^"]+"/,
-    version,
-  );
-  await replace_version(
-    resolve(crates, "queries/Cargo.toml"),
-    /(\[package\]\nname = "sheetwrite-queries"\nversion = ")[^"]+"/,
-    version,
-  );
-  await replace_version(
-    resolve(root, "Cargo.lock"),
-    /(name = "sheetwrite-queries"\nversion = ")[^"]+"/,
-    version,
-  );
+  for (const { folder, name } of VERSIONED_CRATES) {
+    const package_version = `name = "${name}"\\nversion = "`;
+    await replace_version(
+      resolve(crates, folder, "Cargo.toml"),
+      new RegExp(`(\\[package\\]\\n${package_version})[^"]+"`),
+      version,
+    );
+    await replace_version(
+      resolve(root, "Cargo.lock"),
+      new RegExp(`(${package_version})[^"]+"`),
+      version,
+    );
+  }
   return version;
 }
 

@@ -208,6 +208,29 @@ fn encodings_are_found_from_a_mark_or_the_bytes() {
     }
 }
 
+/// The records before the first character past ASCII are ASCII, which both
+/// encodings write alike, so they were right whichever one is found later.
+#[test]
+fn the_first_character_past_ascii_decides_however_late_it_comes() {
+    let options = ReadOptions {
+        limits: Limits {
+            rows_max: 1_048_576,
+            ..LIMITS
+        },
+        ..FOUND
+    };
+    let line = b"12345,plain text\n";
+    let mut bytes = line.repeat(10_000_000_usize.div_ceil(line.len()));
+    let rows = bytes.len().div_euclid(line.len());
+    bytes.extend_from_slice(b"1,\xE9t\xE9\n");
+    let (file, encoding, problems) = read_chunks(bytes.chunks(65_536), options).unwrap();
+
+    assert_eq!(encoding, (Encoding::Windows1252, EncodingSource::Guessed));
+    assert_eq!(file.records[rows - 1], ["12345", "plain text"]);
+    assert_eq!(file.records[rows], ["1", "été"]);
+    assert_eq!(problems, Problems::default());
+}
+
 #[test]
 fn problems_name_the_record_and_the_field() {
     let place = |row, column| Place { row, column };

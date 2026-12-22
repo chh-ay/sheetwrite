@@ -47,6 +47,11 @@ const RUST_CRATES = [
     directory: "crates/queries",
     testArguments: [],
   },
+  {
+    name: "delimited",
+    directory: "crates/delimited",
+    testArguments: [],
+  },
 ] as const;
 
 async function files_recursively(root: string): Promise<string[]> {
