@@ -7,7 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
-import { axisResize, isResizeOperation, placedAtEnds } from "./axis-resize.js";
+import { axisChange, isSwap, placedAtEnds } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -33,7 +33,7 @@ import {
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
 import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
-import { itemsOf } from "./history-items.js";
+import { itemsOf, PeerItems, type StepItem } from "./history-items.js";
 import {
   type HistoryAction,
   type HistoryResourceStats,
@@ -1362,7 +1362,7 @@ export class DocumentController {
   ): (() => void)[] {
     const extents = new Map<SheetId, { row: number; col: number }>();
     for (const patch of patches) {
-      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
+      const edit = axisChange(patch);
       if (!edit) continue;
 
       let extent = extents.get(edit.sheet);
@@ -1371,14 +1371,31 @@ export class DocumentController {
         extent = { row: sheet?.rowCount ?? 0, col: sheet?.columns.length ?? 0 };
         extents.set(edit.sheet, extent);
       }
-      extent[edit.axis] -= edit.delta;
+      if (!isSwap(edit)) extent[edit.axis] -= edit.delta;
     }
 
     const names = new Map(names_before);
     const moves: (() => void)[] = [];
 
+    let items: StepItem[] = [];
+    // Items that a peer wrote between two other edits go through the steps together.
+    const keep_items = (): void => {
+      if (items.length === 0) return;
+
+      const written = new PeerItems(items);
+      moves.push(() => this.history.keepPeerItems(written));
+      items = [];
+    };
+
     for (const patch of patches) {
+      const written = itemsOf(patch);
+      if (written.length > 0) {
+        items.push(...written);
+        continue;
+      }
+
       if (patch.op === "renameSheet") {
+        keep_items();
         const { sheet, name } = patch;
         const before = names.get(sheet) ?? name;
         names.set(sheet, name);
@@ -1386,22 +1403,18 @@ export class DocumentController {
         continue;
       }
 
-      const items = itemsOf(patch);
-      if (items.length > 0) {
-        moves.push(() => this.history.keepPeerItems(items));
-        continue;
-      }
-
-      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
+      const edit = axisChange(patch);
       const extent = edit && extents.get(edit.sheet);
       if (!edit || !extent) continue;
 
-      extent[edit.axis] += edit.delta;
+      keep_items();
+      if (!isSwap(edit)) extent[edit.axis] += edit.delta;
       const lines = extent[edit.axis];
       const name = names.get(edit.sheet) ?? "";
       moves.push(() => this.history.rebaseAxis(edit, lines, name));
     }
 
+    keep_items();
     return moves;
   }
 

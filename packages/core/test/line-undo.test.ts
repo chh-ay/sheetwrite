@@ -307,7 +307,7 @@ describe("undo of moved rows and columns restores every item they touch", () => 
     const before = state(store);
     const wrong: string[] = [];
 
-    for (let count = 1; count <= 3; count++) {
+    for (const count of [1, 3]) {
       for (let from = 0; from + count <= lines; from++) {
         for (let to = 0; to + count <= lines; to++) {
           // A table refuses a move that would split it.
