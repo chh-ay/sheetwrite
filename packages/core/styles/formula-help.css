@@ -25,7 +25,7 @@
 
 .sheetwrite-formula-guide,
 .sheetwrite-formula-preview,
-.sheetwrite-assist {
+.sheetwrite-formula-help > .sheetwrite-menu {
   margin: 0;
   pointer-events: auto;
 }
@@ -53,13 +53,17 @@
   margin-top: var(--sheetwrite-space-xs);
 }
 
-/* Seven and a half rows, so the cut row shows the list scrolls. */
+/* The script sets a height of whole rows, and a swipe stops at one. The menu
+   around the list has the inset, so no strip of the next row shows in it. */
 .sheetwrite-assist {
   min-width: calc(var(--sheetwrite-width-sm) * 2 / 3);
-  max-height: calc(7.5 * var(--sheetwrite-size-control));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
 }
 
 .sheetwrite-assist > .sheetwrite-row {
+  scroll-snap-align: start;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -72,13 +76,7 @@
 /* On a phone a function's row is the compact two-line row: its name over
    its description in small secondary text. */
 @media (max-width: 37.5em) {
-  .sheetwrite-assist {
-    max-height: calc(4.5 * var(--sheetwrite-size-touch));
-  }
-
   .sheetwrite-assist > .sheetwrite-row:not([data-kind="choice"], [title=""])[title] {
-    /* The list scrolls; its rows don't shrink over their second line. */
-    flex: none;
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
@@ -111,6 +109,7 @@
   margin: 0;
   overflow: hidden;
   white-space: pre;
+  overflow-wrap: break-word;
   border-style: solid;
   border-color: transparent;
   background: transparent;

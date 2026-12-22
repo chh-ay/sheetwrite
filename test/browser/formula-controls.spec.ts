@@ -11,7 +11,7 @@ const CONTROL_HEIGHT_PX = 32;
 /** shell.css sizes the name box to four control heights under a fine pointer. */
 const NAME_BOX_WIDTH_PX = 4 * CONTROL_HEIGHT_PX;
 /** Longer than the field is wide, so a wrapping field would grow a line. */
-const LONG_FORMULA = `=SUM(${Array.from({ length: 40 }, (_, index) => `A${index + 1}`).join(",")})`;
+const LONG_FORMULA = `=SUM(${Array.from({ length: 40 }, (_, index) => 1000 + index).join(",")})`;
 
 const TOUCH_TARGET_PX = 44;
 
@@ -168,8 +168,79 @@ test("the name box lists the sheet's names, then the tables, and goes to one @fi
   await expect_ready(page, "first", "Widget");
 });
 
+test("the arrow and Ctrl+Shift+U expand the bar over its whole text, and back @fixture", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  const field = page.locator(".sheetwrite-shell-formula");
+  const hidden = () =>
+    field.evaluate((element) => ({
+      right: element.scrollWidth - element.clientWidth,
+      below: element.scrollHeight - element.clientHeight,
+    }));
+  await field.fill(LONG_FORMULA);
+  await page.getByRole("button", { name: "Enter" }).click();
+  expect((await hidden()).right).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "Expand Formula Bar" }).click();
+  await expect.poll(hidden).toEqual({ right: 0, below: 0 });
+
+  // Also from the cell editor, which keeps its edit.
+  await page.keyboard.type("draft");
+  await page.keyboard.press("Control+Shift+U");
+  await expect(page.getByRole("button", { name: "Expand Formula Bar" })).toBeVisible();
+  await expect(field).toHaveValue("draft");
+  expect((await field_look(page, ".sheetwrite-shell-formula")).height).toBeCloseTo(
+    CONTROL_HEIGHT_PX,
+    0,
+  );
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true });
+
+  test("the arrow shows only while the text does not fit @fixture", async ({ page }) => {
+    await open_at_a1(page);
+    const arrow = page.getByRole("button", { name: "Expand Formula Bar" });
+    await expect(arrow).toBeHidden();
+
+    await page.locator(".sheetwrite-shell-formula").fill(LONG_FORMULA);
+    await page.getByRole("button", { name: "Enter" }).tap();
+    await expect(arrow).toBeVisible();
+    const box = await arrow.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
+    expect(box?.height).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
+  });
+
+  // The short window stands in for a phone's keyboard, which leaves as little room.
+  for (const height of [700, 260]) {
+    test(`the function list shows whole rows in ${height} px, each description once @fixture`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 320, height });
+      await open_at_a1(page);
+      await page.keyboard.press("Delete");
+      await page.getByRole("button", { name: "Insert Function" }).tap();
+      await expect(page.getByRole("option").first()).toBeVisible();
+
+      const cut_rows = () =>
+        page.getByRole("listbox", { name: "Formula AutoComplete" }).evaluate((list) => {
+          const shown = list.getBoundingClientRect();
+          const bottom = Math.min(shown.bottom, window.innerHeight);
+          return [...list.children].filter((row) => {
+            const { top, bottom: end } = row.getBoundingClientRect();
+            const is_cut_above = top < shown.top - 1 && end > shown.top + 1;
+            const is_cut_below = top < bottom - 1 && end > bottom + 1;
+            return is_cut_above || is_cut_below;
+          }).length;
+        });
+      expect(await cut_rows()).toBe(0);
+      await expect(page.locator(".sheetwrite-formula-guide")).toBeHidden();
+
+      for (let step = 0; step < 9; step++) await page.keyboard.press("ArrowDown");
+      await expect.poll(cut_rows).toBe(0);
+    });
+  }
 
   test("an edit brings up whole touch targets without moving the sheet @fixture", async ({
     page,

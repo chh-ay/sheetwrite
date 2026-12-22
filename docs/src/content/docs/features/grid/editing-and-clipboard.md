@@ -156,6 +156,8 @@ The buttons before the text are Excel's:
 - **Cancel** drops the edit, as Escape does. **Enter** stores it and keeps the cell selected; when several cells are selected, the next one becomes the active cell. Both follow an edit in the cell or in the bar, and are grey while nothing is edited. On a phone, which has no Escape key, they take the name box's place during an edit.
 - **Insert Function** (_fx_) starts a formula and lists every function. During an edit it lists them at the caret. On a cell with a formula it opens the formula with its argument guide.
 
+The arrow after the text, or **Ctrl+Shift+U** in the grid or the bar, expands the bar to several lines, so a long formula wraps and shows whole; the same again makes it one line. On a phone the arrow shows only while the text does not fit.
+
 The arrow in the name box, or **Alt+Down** in it, lists the names and tables you can go to. As in Excel, the list holds the workbook's names and the active sheet's own from A to Z, then the tables; a name for a constant is left out. Choosing one selects its range, also on another sheet.
 
 `createSpreadsheetShell` shows the whole row. To put it in your own layout, call `createNameBox` and `createFormulaBar` with the same row element; the buttons come with the bar:

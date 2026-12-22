@@ -142,6 +142,15 @@
   background-clip: padding-box;
 }
 
+.sheetwrite-formula-bar[data-expanded] > .sheetwrite-shell-formula {
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.sheetwrite-formula-bar[data-expanded] > .sheetwrite-formula-expand > .sheetwrite-chevron {
+  rotate: 180deg;
+}
+
 .sheetwrite-formula-button[data-action="cancel"]:not(:disabled) {
   color: var(--sheetwrite-color-text-danger);
 }
@@ -162,10 +171,13 @@
 }
 
 /* A phone has no room for the name box and three buttons beside a formula.
-   Cancel and Enter show while they do something, in the name box's place. */
+   Cancel and Enter show while they do something, in the name box's place, and
+   the arrow while it shows more of the text. The expanded bar takes that place
+   too, so its lines are not broken inside a name. */
 @media (max-width: 37.5em) {
   .sheetwrite-formula-bar:not([data-editing]) > .sheetwrite-formula-button[data-action],
-  .sheetwrite-name-box:has(~ .sheetwrite-formula-bar[data-editing]) {
+  .sheetwrite-formula-bar:not([data-expanded], [data-overflowing]) > .sheetwrite-formula-expand,
+  .sheetwrite-name-box:has(~ .sheetwrite-formula-bar:is([data-editing], [data-expanded])) {
     display: none;
   }
 }

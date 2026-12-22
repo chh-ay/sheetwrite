@@ -18,12 +18,14 @@ import {
   editorLineCount,
   insertEditorLineBreak,
   sizeEditorTextarea,
+  sizeWrappedTextarea,
 } from "../editor-textarea.js";
 import type { EditNavigate } from "../editor.js";
 import { FormulaAssist } from "../formula-assist.js";
 import { dialogHostOf } from "../grid-dialogs.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
+import { fillsScreen } from "../menu-surface.js";
 import { formulaNameKey, NAME_ORDER, sheetNameKey } from "../name-key.js";
 import { parseRangeText } from "../panels/range-text.js";
 import { Scope } from "../scope.js";
@@ -750,6 +752,9 @@ export interface FormulaBarPiece extends ShellPiece {
  */
 type BarEdit = "none" | "bar" | "cell";
 
+/** Lines the expanded formula bar shows, also for a shorter text, as Excel's does. */
+const EXPANDED_LINES = 3;
+
 /**
  * Creates a formula bar that edits the focused cell. It shows the cell's
  * formula, or its text, and commits on Enter as one undoable change. It writes
@@ -760,6 +765,10 @@ type BarEdit = "none" | "bar" | "cell";
  * started in the cell or in the bar, and are grey while nothing is edited.
  * Insert Function lists the functions at the caret, starting a formula when
  * the cell has none.
+ *
+ * The arrow after the text, or Ctrl+Shift+U in the bar or the grid, expands
+ * the bar to several lines that wrap, and back. On a phone the arrow shows
+ * only while the text does not fit.
  *
  * During a cell edit the bar and the cell editor share one draft, as in
  * Excel: typing in the editor shows in the bar keystroke by keystroke, and
@@ -816,6 +825,18 @@ export function createFormulaBar(
     insert_function(),
   );
 
+  const expand_button = h(
+    "button",
+    {
+      type: "button",
+      class: "sheetwrite-icon-button sheetwrite-formula-button sheetwrite-formula-expand",
+      "data-variant": "ghost",
+      "aria-keyshortcuts": "Control+Shift+U",
+      on: { click: () => set_expanded(!is_expanded) },
+    },
+    h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
+  );
+
   const bar = h(
     "div",
     { class: "sheetwrite-field sheetwrite-formula-bar", [EDIT_SURFACE_ATTRIBUTE]: "" },
@@ -823,6 +844,7 @@ export function createFormulaBar(
     enter_button,
     function_button,
     input,
+    expand_button,
   );
 
   const assist = new FormulaAssist({
@@ -843,6 +865,7 @@ export function createFormulaBar(
   const draft = editDraftFor(grid);
   let edit: BarEdit = "none";
   let sized_lines = -1;
+  let is_expanded = false;
 
   const set_edit = (next: BarEdit): void => {
     if (next === edit) return;
@@ -854,9 +877,45 @@ export function createFormulaBar(
     bar.toggleAttribute("data-editing", !is_idle);
   };
 
+  /** Whether a phone needs the arrow: the text is wider than the field and the arrow's place. */
+  const mark_overflow = (): void => {
+    if (!fillsScreen()) return;
+
+    const room = input.clientWidth + expand_button.offsetWidth;
+    bar.toggleAttribute("data-overflowing", input.scrollWidth > room);
+  };
+
   const size = (): void => {
-    sizeEditorTextarea(input);
+    if (is_expanded) {
+      sizeWrappedTextarea(input, EXPANDED_LINES);
+    } else {
+      sizeEditorTextarea(input);
+      mark_overflow();
+    }
+
     sized_lines = editorLineCount(input.value);
+  };
+
+  const set_expanded = (next: boolean): void => {
+    is_expanded = next;
+    bar.toggleAttribute("data-expanded", next);
+
+    const name = next ? "Collapse Formula Bar" : "Expand Formula Bar";
+    expand_button.setAttribute("aria-label", name);
+    expand_button.title = `${name} (Ctrl+Shift+U)`;
+
+    size();
+    if (document.activeElement === input) assist.update();
+  };
+
+  /** Ctrl+Shift+U, also on a Mac, as in Excel. */
+  const on_expand_key = (event: KeyboardEvent): void => {
+    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
+    if (event.key.toLowerCase() !== "u") return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    set_expanded(!is_expanded);
   };
 
   const refresh = (): void => {
@@ -990,8 +1049,8 @@ export function createFormulaBar(
     if (document.activeElement === input || input.value === text) return;
     input.value = text;
     dirty = true;
-    // Typing within a line keeps the bar's height, so it is laid out only at a line break.
-    if (editorLineCount(text) !== sized_lines) size();
+    // Typing within a line keeps a collapsed bar's height, so it is laid out only at a line break.
+    if (is_expanded || editorLineCount(text) !== sized_lines) size();
   };
   /**
    * Edit an active cell the view hides, which has no cell editor: the bar
@@ -1035,6 +1094,32 @@ export function createFormulaBar(
   input.addEventListener("blur", on_blur, { signal });
   bar.addEventListener("focusout", on_focus_out, { signal });
   bar.addEventListener("mousedown", on_press, { signal });
+
+  // Before the cell editor, which keeps its keys to itself.
+  bar.addEventListener("keydown", on_expand_key, { capture: true, signal });
+  dialogHostOf(grid)?.host.addEventListener("keydown", on_expand_key, { capture: true, signal });
+
+  // A new width wraps the text anew, or leaves it more or less room. In the
+  // next frame, because the new height is a resize of the observed bar.
+  if (typeof ResizeObserver === "function") {
+    let frame = 0;
+    let sized_width = 0;
+    const resized = new ResizeObserver(() => {
+      if (bar.clientWidth === sized_width) return;
+      sized_width = bar.clientWidth;
+
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (is_expanded) size();
+        else mark_overflow();
+      });
+    });
+    resized.observe(bar);
+    lifetime.add(() => {
+      resized.disconnect();
+      cancelAnimationFrame(frame);
+    });
+  }
   lifetime.add(grid.on("selection", refresh));
   lifetime.add(grid.on("change", refresh));
   lifetime.add(grid.on("active-sheet", refresh));
@@ -1043,6 +1128,7 @@ export function createFormulaBar(
   }
   host.appendChild(bar);
   refresh();
+  set_expanded(false);
   lifetime.add(() => bar.remove());
   lifetime.add(() => assist.detach());
 
