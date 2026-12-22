@@ -82,6 +82,19 @@ impl Document {
         })
     }
 
+    /// Removes the objects of a sheet that goes, and breaks what points to it.
+    /// Returns the changes that undo it.
+    pub fn remove_sheet(&mut self, sheet_id: &SheetId) -> Result<ObjectChanges, ObjectRefusal> {
+        let changes = self.changes_of_move(&MovedCells::remove_sheet(sheet_id))?;
+        Ok(self.objects.apply(changes))
+    }
+
+    /// Puts the objects back after [`Self::move_cells`], when the cells couldn't
+    /// move after all.
+    pub fn take_back(&mut self, moved: MovedObjects) {
+        self.objects.apply(moved.previous);
+    }
+
     /// Adds the changed objects to `previous`, as they were before the move. If
     /// the changes are refused, all of `previous` is taken back.
     fn change_after_move(

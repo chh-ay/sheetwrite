@@ -94,6 +94,9 @@ impl CellStore {
         let Some(name_key) = self.admitted_sheet_name_key(handle, name) else {
             return false;
         };
+        if !self.objects.name_sheet(handle, id) {
+            return false;
+        }
 
         self.sheet_ids.retain(|_, held| *held != handle);
         self.sheet_lookup.retain(|_, held| *held != handle);
@@ -219,6 +222,7 @@ impl CellStore {
         // A cell reference into the removed sheet has no target left.
         self.drop_invalid_references();
         self.conditional_rules.remove_sheet(handle);
+        self.objects.remove_sheet(handle);
         self.sheet_alive[handle] = false;
         self.forget_pivot_sheet(handle);
         if let Some(order) = &mut self.sheet_order {

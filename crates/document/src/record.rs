@@ -41,6 +41,32 @@ pub enum RecordError {
     UnknownField(String),
 }
 
+impl RecordError {
+    /// The stable name of the reason, for programs.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NotJson => "not-json",
+            Self::MissingField(_) => "missing-field",
+            Self::InvalidField(_) => "invalid-field",
+            Self::TooManyEntries { .. } => "too-many-entries",
+            Self::UnknownField(_) => "unknown-field",
+        }
+    }
+
+    /// The path of the field.
+    #[must_use]
+    pub fn field(&self) -> Option<&str> {
+        match self {
+            Self::NotJson => None,
+            Self::MissingField(field)
+            | Self::InvalidField(field)
+            | Self::TooManyEntries { field, .. }
+            | Self::UnknownField(field) => Some(field),
+        }
+    }
+}
+
 pub trait Record: Sized {
     /// A field that may be left out reads as `null` then.
     const CAN_BE_LEFT_OUT: bool = false;

@@ -291,6 +291,12 @@ impl CellStore {
         store.read_tab_order(&mut input)?;
         store.sheet_lookup = read_names(&mut input, sheets)?;
         store.sheet_ids = read_names(&mut input, sheets)?;
+        if !store
+            .objects
+            .read_transfer(&store.sheet_ids, &input.text()?)
+        {
+            return Err("invalid transferred objects".into());
+        }
         store.read_defined_names(&mut input)?;
         store.read_tables(&mut input)?;
 
@@ -433,6 +439,7 @@ impl CellStore {
             sheet_order: _, // `tab_order` below
             sheet_lookup,
             sheet_ids,
+            objects,
             strings,
             formula_slots: _, // as `sheets`
             graph,
@@ -481,6 +488,7 @@ impl CellStore {
 
         write_names(&mut out, sheet_lookup);
         write_names(&mut out, sheet_ids);
+        out.text(&objects.as_transfer());
         self.write_defined_names(&mut out);
         self.write_tables(&mut out);
 

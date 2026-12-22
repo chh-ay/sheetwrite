@@ -127,6 +127,7 @@ dependencies = [
  "regex-lite",
  "rustc-hash",
  "sheetwrite-base",
+ "sheetwrite-document",
  "wasm-bindgen",
 ]
 

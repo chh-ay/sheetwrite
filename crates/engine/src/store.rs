@@ -33,6 +33,7 @@ use crate::types::{
 };
 use crate::window::ConditionalRules;
 use names::NameScope;
+use objects::WorkbookObjects;
 
 mod always_calculated;
 #[cfg(test)]
@@ -60,6 +61,9 @@ mod model_source;
 mod time_intelligence_tests;
 pub(crate) use model_source::model_error;
 pub(crate) mod names;
+mod objects;
+#[cfg(test)]
+mod objects_tests;
 pub(crate) mod pivot_output;
 #[cfg(test)]
 mod pivot_tests;
@@ -109,6 +113,7 @@ pub struct CellStore {
     sheet_order: Option<Box<Vec<SheetHandle>>>,
     pub(crate) sheet_lookup: FxHashMap<String, SheetHandle>,
     pub(crate) sheet_ids: FxHashMap<String, SheetHandle>,
+    objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
     /// Stable ids keep formula passes independent of address-index allocation.
     pub(crate) formula_slots: FormulaStore,
@@ -198,6 +203,7 @@ impl CellStore {
             sheet_order: None,
             sheet_lookup: FxHashMap::default(),
             sheet_ids: FxHashMap::default(),
+            objects: Box::default(),
             strings: StringStorage::new(),
             formula_slots: FormulaStore::default(),
             formula_results: None,

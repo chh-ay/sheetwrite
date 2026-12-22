@@ -10,7 +10,7 @@ use crate::merge::Merge;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::note::Note;
 use crate::protected_range::ProtectedRange;
-use crate::record::{choice, Fields, ObjectWriter};
+use crate::record::{choice, Fields, ObjectWriter, Record};
 use crate::saved_query::SavedQuery;
 
 /// Each type is a `record!` with a field `id: ObjectId`, implements
@@ -91,6 +91,12 @@ macro_rules! document_objects {
             ) -> Self {
                 match object_type {
                     $(ObjectType::$variant => Self::$variant(fields.field(name))),*
+                }
+            }
+
+            pub(crate) fn write(&self, out: &mut String) {
+                match self {
+                    $(Self::$variant(object) => object.write(out)),*
                 }
             }
 

@@ -37,6 +37,7 @@ enum Movement<'a> {
         sheet_id: &'a SheetId,
         places: RowPlaces<'a>,
     },
+    RemoveSheet(&'a SheetId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +104,7 @@ enum EffectOnSheet<'a> {
     CutAway(Cut),
     PastedOver(Cut),
     Sorted(RowPlaces<'a>),
+    Removed,
 }
 
 impl<'a> MovedCells<'a> {
@@ -133,6 +135,11 @@ impl<'a> MovedCells<'a> {
         })
     }
 
+    /// Nothing brings these cells back, so [`Self::reversed`] is the same again.
+    pub(crate) const fn remove_sheet(sheet_id: &'a SheetId) -> Self {
+        Self(Movement::RemoveSheet(sheet_id))
+    }
+
     pub(crate) const fn is_sort(&self) -> bool {
         matches!(self.0, Movement::Sort { .. })
     }
@@ -161,12 +168,13 @@ impl<'a> MovedCells<'a> {
                 sheet_id,
                 places: places.reversed(),
             },
+            Movement::RemoveSheet(sheet_id) => Movement::RemoveSheet(sheet_id),
         })
     }
 
     pub(crate) const fn target_sheet_id(&self) -> Option<&SheetId> {
         match self.0 {
-            Movement::OnSheet { .. } | Movement::Sort { .. } => None,
+            Movement::OnSheet { .. } | Movement::Sort { .. } | Movement::RemoveSheet(_) => None,
             Movement::ToOtherSheet {
                 target_sheet_id, ..
             } => Some(target_sheet_id),
@@ -183,6 +191,9 @@ impl<'a> MovedCells<'a> {
                 sheet_id: edited,
                 places,
             } => (sheet_id == edited).then_some(EffectOnSheet::Sorted(places)),
+            Movement::RemoveSheet(removed) => {
+                (sheet_id == removed).then_some(EffectOnSheet::Removed)
+            }
             Movement::ToOtherSheet {
                 source_sheet_id,
                 target_sheet_id,
@@ -219,6 +230,7 @@ impl<'a> MovedCells<'a> {
                 AfterMove::on_own_sheet(areas.replaced(|area| area.without(cut.target())))
             }
             Some(EffectOnSheet::Sorted(places)) => areas_after_sort(places, areas),
+            Some(EffectOnSheet::Removed) => AfterMove::on_own_sheet(None),
         };
 
         let has_too_many = matches!(
@@ -265,6 +277,7 @@ impl<'a> MovedCells<'a> {
             }
             Some(EffectOnSheet::PastedOver(cut)) => pasted_over(cut, area),
             Some(EffectOnSheet::Sorted(places)) => area_after_sort(places, area),
+            Some(EffectOnSheet::Removed) => AfterMove::on_own_sheet(None),
         };
 
         after.unless_same(&area)
@@ -281,6 +294,7 @@ impl<'a> MovedCells<'a> {
 
         match self.effect_on(sheet_id) {
             None | Some(EffectOnSheet::Sorted(_)) => Some(reference.clone()),
+            Some(EffectOnSheet::Removed) => None,
             Some(EffectOnSheet::Shift(shift)) => match shift.carry(*area) {
                 Carried::Same => Some(reference.clone()),
                 Carried::At(followed) => Some(on(sheet_id, followed)),
