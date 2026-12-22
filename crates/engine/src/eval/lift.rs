@@ -5,13 +5,13 @@
 
 use std::rc::Rc;
 
-use crate::calc::{value_args, ArrayLiteral, Ast, Func};
+use crate::calc::{value_args, ArrayLiteral, Ast, Func, Shape};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
-use super::array::{ast_produces_array, Shapes};
+use super::array::{ast_produces_array, call_shape, Shapes};
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::reference::is_runtime_reference;
@@ -227,23 +227,7 @@ impl CellStore {
         let (mut rows, mut columns) = (1, 1);
         for (index, argument) in arguments.iter().enumerate() {
             if value_args.takes(index) {
-                let shape = match self.argument_shape(argument, formula_sheet, pass) {
-                    Ok(shape) => shape,
-                    // The size isn't known, or the value isn't there yet.
-                    Err(
-                        error @ (FormulaError::Value
-                        | FormulaError::Loading
-                        | FormulaError::Circular),
-                    ) => return Err(error),
-                    // Any other error is a value in every element.
-                    Err(_) => ArrayShape::CELL,
-                };
-                if value_args.refuses_ranges
-                    && shape.cells > 1
-                    && self.can_be_reference(argument, at, pass)
-                {
-                    return Err(FormulaError::Value);
-                }
+                let shape = self.operand_shape(argument, value_args, at, pass)?;
                 rows = rows.max(shape.rows);
                 columns = columns.max(shape.columns);
             }
@@ -259,21 +243,54 @@ impl CellStore {
         ArrayShape::of(rows, columns).map(Some)
     }
 
+    /// The shape of one argument that takes one value, before evaluation.
+    fn operand_shape(
+        &self,
+        argument: &Ast,
+        value_args: ValueArgs,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<ArrayShape> {
+        let shape = match self.argument_shape(argument, at.sheet, pass) {
+            Ok(shape) => shape,
+            // The size isn't known, or the value isn't there yet.
+            Err(error @ (FormulaError::Value | FormulaError::Loading | FormulaError::Circular)) => {
+                return Err(error)
+            }
+            // Any other error is a value in every element.
+            Err(_) => ArrayShape::CELL,
+        };
+        if value_args.refuses_ranges && shape.cells > 1 && self.can_be_reference(argument, at, pass)
+        {
+            return Err(FormulaError::Value);
+        }
+        Ok(shape)
+    }
+
     /// One argument that takes one value, evaluated once for every element:
     /// its array, or its value. An array that fails as a whole is that error
     /// in every element.
     fn lifted_operand(
         &self,
         argument: &Ast,
-        sheet: SheetHandle,
+        value_args: ValueArgs,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Operand {
-        match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
+    ) -> FormulaResult<Operand> {
+        let EvalAt { sheet, depth } = at;
+        let operand = match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
             Some(Ok(matrix)) => Operand::Array(matrix),
             Some(Err(error)) => Operand::Scalar(Value::Error(error)),
             None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
+        };
+        let (rows, columns) = operand.shape();
+        if value_args.refuses_ranges
+            && rows * columns > 1
+            && self.can_be_reference(argument, at, pass)
+        {
+            return Err(FormulaError::Value);
         }
+        Ok(operand)
     }
 
     /// The lifted call: the arguments that take one value evaluated once and
@@ -296,15 +313,11 @@ impl CellStore {
         let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for (index, argument) in arguments.iter().enumerate() {
             let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
-            let operand = lifted.then(|| self.lifted_operand(argument, sheet, pass, depth));
+            let operand = lifted
+                .then(|| self.lifted_operand(argument, value_args, at, pass))
+                .transpose()?;
             if let Some(evaluated) = &operand {
                 let (operand_rows, operand_cols) = evaluated.shape();
-                if value_args.refuses_ranges
-                    && operand_rows * operand_cols > 1
-                    && self.can_be_reference(argument, at, pass)
-                {
-                    return Err(FormulaError::Value);
-                }
                 rows = rows.max(operand_rows);
                 columns = columns.max(operand_cols);
                 operand_bytes = operand_bytes
@@ -320,8 +333,8 @@ impl CellStore {
             })
         {
             let element = element_args(arguments, &operands, 0, 0);
-            if let Some(array) = self.eval_array_function(func, &element, at, pass) {
-                return array;
+            if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) {
+                return self.eval_array_function(func, &element, at, pass);
             }
         }
 
@@ -338,27 +351,24 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
-    /// The whole array of a function that returns one, `None` for any other.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "SEQUENCE and the analysis functions are the only ones that return an array and take one value"
-    )]
+    /// The whole array of a function that [returns one](returns_array).
     fn eval_array_function(
         &self,
         func: Func,
         element: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<Result<EvalMatrix, FormulaError>> {
-        match func {
-            Func::Sequence => Some(self.eval_sequence(element, at.sheet, pass, at.depth + 1)),
-            Func::Analysis(id) => {
-                let shapes = pass.shapes(self.name_scope(at.sheet));
-                let hooks = super::analysis::array_hooks(id, element, shapes)?;
-                Some((hooks.evaluate)(self, id, element, at.deeper(), pass))
-            }
-            _ => None,
+    ) -> Result<EvalMatrix, FormulaError> {
+        if func == Func::Sequence {
+            return self.eval_sequence(element, at.sheet, pass, at.depth + 1);
         }
+        // No other core function returns an array and takes one value.
+        let Func::Analysis(id) = func else {
+            return Err(FormulaError::Value);
+        };
+        let shapes = pass.shapes(self.name_scope(at.sheet));
+        let hooks = super::analysis::array_hooks(id, element, shapes).ok_or(FormulaError::Value)?;
+        (hooks.evaluate)(self, id, element, at.deeper(), pass)
     }
 
     /// Whether one element of `argument` is one value to Excel. A one-cell
@@ -448,11 +458,11 @@ impl CellStore {
     }
 }
 
-/// Whether a call of `func` returns an array of its own, not one value.
+/// Whether a call of `func` returns an array of its own, not one value: a
+/// function that does so without any argument, or a family's array hooks.
 fn returns_array(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
-    match func {
-        Func::Sequence => true,
-        Func::Analysis(id) => super::analysis::array_hooks(id, arguments, shapes).is_some(),
-        _ => false,
+    if let Func::Analysis(id) = func {
+        return super::analysis::array_hooks(id, arguments, shapes).is_some();
     }
+    call_shape(func, &[]) == Shape::Array
 }
