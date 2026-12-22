@@ -451,7 +451,7 @@ impl CellStore {
         self.edit.begin_load();
     }
 
-    pub const fn begin_remote_load(&mut self) {
+    pub const fn begin_peer_edit(&mut self) {
         self.edit.begin_peer_edit();
     }
 
@@ -461,7 +461,7 @@ impl CellStore {
     )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -481,7 +481,7 @@ impl CellStore {
     )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -511,7 +511,7 @@ impl CellStore {
         if FormulaError::from_stored(slot.into()).is_none() {
             return false;
         }
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -536,7 +536,7 @@ impl CellStore {
             return;
         }
 
-        let dirty_revision = self.edit.cell_revision();
+        let dirty_revision = self.edit.next_cell_revision();
         let Some(existing) = self.sheets.get(handle.index()) else {
             return;
         };
@@ -565,7 +565,7 @@ impl CellStore {
 
     pub fn clear_cell(&mut self, sheet: u32, row: usize, column: usize, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -854,7 +854,7 @@ impl CellStore {
         let Some(key) = cell_key(row, column) else {
             return f64::NAN;
         };
-        let dirty_revision = self.edit.cell_revision();
+        let dirty_revision = self.edit.next_cell_revision();
         let Some(data) = self.sheets.get(handle.index()) else {
             return f64::NAN;
         };
@@ -929,9 +929,10 @@ impl CellStore {
         } else {
             self.recompute_changed();
         }
-        self.edit.end_edit();
 
+        // An edit goes on after a load inside it.
         if ended_load.is_none() {
+            self.edit.end_edit();
             self.maybe_collect_strings();
         }
         self.recalculated_rect_count()
@@ -1209,7 +1210,7 @@ impl CellStore {
         );
         match mode {
             WriteMode::Load => sheet_data.formulas.mark_all_dirty(),
-            WriteMode::PeerEdit => sheet_data.formulas.mark_remote_cells_dirty([key]),
+            WriteMode::PeerEdit => sheet_data.formulas.mark_peer_cells_dirty([key]),
             WriteMode::Edit { .. } => sheet_data.formulas.mark_cell_dirty(key),
             WriteMode::RangeEdit { .. } => {}
         }

@@ -34,6 +34,10 @@ export type CellCommand = Extract<
   | "unhideRows"
   | "hideColumns"
   | "unhideColumns"
+  | "moveRowUp"
+  | "moveRowDown"
+  | "moveColumnLeft"
+  | "moveColumnRight"
   | "insertCells"
   | "deleteCells"
   | "formatCells"
@@ -111,6 +115,12 @@ export function runCellCommand(host: CellCommandsHost, command: CellCommand): vo
     case "unhideRows":
     case "unhideColumns":
       unhide_in_selection(host, command === "unhideRows");
+      break;
+    case "moveRowUp":
+    case "moveRowDown":
+    case "moveColumnLeft":
+    case "moveColumnRight":
+      actions[command]();
       break;
     case "insertCells":
     case "deleteCells":

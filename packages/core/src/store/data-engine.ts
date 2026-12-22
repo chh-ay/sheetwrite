@@ -609,6 +609,8 @@ export class StoreDataEngine {
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
   private own_edit = false;
+  /** Whether an undo, a redo or someone else's edit applies now: all did apply once before. */
+  private is_replay = false;
 
   /** Set while a row or column edit that undo has to take back applies. */
   private undo_record: UndoRecord | null = null;
@@ -3592,6 +3594,7 @@ export class StoreDataEngine {
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
     this.own_edit = ownEdit;
+    this.is_replay = replayPivotSources;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
     let refused: StoreDataEngineEffects["refused"];
@@ -5059,6 +5062,7 @@ export class StoreDataEngine {
       bounds.start.col,
       cols,
       order,
+      !this.own_edit || this.is_replay,
     );
     if (status !== 0) return this.refuse_move(status);
 

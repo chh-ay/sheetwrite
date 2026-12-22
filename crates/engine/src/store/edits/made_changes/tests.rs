@@ -169,6 +169,7 @@ fn make_by_cell(
         let style = random
             .style
             .unwrap_or_else(|| store.cell_style_id(0, row, column));
+
         match content {
             Content::Blank => store.clear_cell(0, row, column, style),
             Content::Number(number) => store.set_number(0, row, column, *number, style),

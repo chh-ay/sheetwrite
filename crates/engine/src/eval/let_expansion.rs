@@ -7,7 +7,10 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::lift::literal;
 use super::matrix::range_from_ast;
-use super::{EvalAt, EvalPass, LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
+use super::{EvalAt, EvalPass};
+
+const LET_BINDING_LIMIT: usize = 126;
+const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
 
 /// One LET binding in scope during an expansion.
 #[derive(Clone, Copy)]

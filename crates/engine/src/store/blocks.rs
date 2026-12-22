@@ -981,7 +981,7 @@ impl CellStore {
         if mode == WriteMode::Load {
             sheet_data.formulas.mark_all_dirty();
         } else if mode == WriteMode::PeerEdit {
-            sheet_data.formulas.mark_remote_cells_dirty(keys());
+            sheet_data.formulas.mark_peer_cells_dirty(keys());
         } else if block.offsets.len() == block.dimensions.0 * block.dimensions.1 {
             if let Some(rect) = DirtyRect::new(
                 block.start.0,
