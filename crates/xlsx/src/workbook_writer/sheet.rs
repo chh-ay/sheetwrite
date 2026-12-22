@@ -4,63 +4,63 @@ use std::iter::{Flatten, Peekable};
 use std::ops::RangeInclusive;
 use std::vec;
 
+use rustc_hash::FxHashSet;
 use sheetwrite_base::a1_notation::write_area;
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Row};
 
 use super::tables::{NewTable, TableRow};
-use super::{content_type, relationship, root, Contents, WorkbookWriter, BUFFER_BYTES};
-use crate::error::{Result, SheetFault};
+use super::{
+    content_type, relationship, root, Contents, NewWorkbook, WorkbookWriter, BUFFER_BYTES,
+};
+use crate::error::{Error, Result, SheetFault};
 use crate::package::relationships::Target;
 use crate::package::NewPart;
-use crate::sheet::{write_cell, WrittenCell, WrittenFormula, WrittenValue};
-use crate::tables::Table;
+use crate::sheet::{fills_from, write_cell, WrittenCell, WrittenFormula, WrittenValue};
 use crate::workbook::Visibility;
 
 #[derive(Debug, Clone, Copy)]
 pub struct NewSheet<'a> {
-    /// Another one than each sheet before it, in small letters too.
     pub name: &'a str,
     pub visibility: Visibility,
     /// The area with all cells, if it is known. Excel finds it itself.
     pub used_area: Option<Area>,
-    /// The first and last row of each run of hidden rows, from the top down.
+    /// The first and last row of each run of hidden rows, from the top down. Excel takes all of
+    /// them for rows that a person hid, not a filter.
     pub hidden_rows: &'a [[u32; 2]],
-    /// The tables on this sheet. What a totals row shows is taken from its cells.
-    pub tables: &'a [Table],
 }
 
 type HiddenRows = Peekable<Flatten<vec::IntoIter<RangeInclusive<u32>>>>;
 
 /// A sheet that takes its cells by row and then by column. [`Self::finish`] gives the workbook
 /// back.
-pub struct SheetWriter<W> {
+pub struct SheetWriter<'a, W> {
     part: NewPart<W>,
+    workbook: NewWorkbook<'a>,
+    name: &'a str,
     contents: Contents,
     xml: String,
     open_row: Option<Row>,
     last_cell: Option<CellPos>,
     /// The hidden rows that aren't written yet.
     hidden_rows: HiddenRows,
+    /// The areas that formulas fill, from the open row on.
+    filled_areas: Vec<Area>,
+    /// The shared formulas whose first cell was written.
+    shared_formulas: FxHashSet<u32>,
     tables: Vec<NewTable>,
     /// The tables with their header or totals in the open row.
     tables_in_row: Vec<(usize, TableRow)>,
 }
 
-impl<W: Write> SheetWriter<W> {
+impl<'a, W: Write> SheetWriter<'a, W> {
     pub(super) fn start(
         part: NewPart<W>,
+        workbook: NewWorkbook<'a>,
         contents: Contents,
-        sheet: &NewSheet<'_>,
-    ) -> Result<Self> {
-        let are_in_order = sheet
-            .hidden_rows
-            .windows(2)
-            .all(|runs| runs[0][1] < runs[1][0]);
-        let last_row = sheet.hidden_rows.last().map_or(0, |run| run[1]);
-        if !are_in_order || Row::new(last_row).is_none() {
-            return Err(SheetFault::RowOrder.into());
-        }
-
+        index: usize,
+        sheet: &NewSheet<'a>,
+    ) -> Self {
         let runs = sheet.hidden_rows.iter().map(|&[first, last]| first..=last);
         let hidden_rows: Vec<_> = runs.collect();
 
@@ -72,23 +72,30 @@ impl<W: Write> SheetWriter<W> {
         }
         xml.push_str("<sheetData>");
 
-        Ok(Self {
+        let tables = workbook.tables.iter();
+        let on_sheet = tables.filter(|table| table.sheet == index);
+
+        Self {
             part,
+            workbook,
+            name: sheet.name,
             contents,
             xml,
             open_row: None,
             last_cell: None,
             hidden_rows: hidden_rows.into_iter().flatten().peekable(),
-            tables: sheet.tables.iter().map(NewTable::new).collect(),
+            filled_areas: Vec::new(),
+            shared_formulas: FxHashSet::default(),
+            tables: on_sheet.map(NewTable::new).collect(),
             tables_in_row: Vec::new(),
-        })
+        }
     }
 
-    /// Fails for a cell that doesn't come after the one before, because Excel opens no such sheet.
+    /// Fails for a cell with which the file couldn't be opened, such as one that doesn't come after
+    /// the one before.
     pub fn write_cell(&mut self, cell: &WrittenCell<'_>) -> Result<()> {
-        if self.last_cell.is_some_and(|before| before >= cell.at) {
-            return Err(SheetFault::RowOrder.into());
-        }
+        self.check_cell(cell)
+            .map_err(|fault| self.refused(fault, cell.at))?;
 
         self.last_cell = Some(cell.at);
         if cell.is_nothing() {
@@ -100,10 +107,10 @@ impl<W: Write> SheetWriter<W> {
         }
 
         for &(table, row) in &self.tables_in_row {
-            self.tables[table].notice(row, cell)?;
+            let noticed = self.tables[table].notice(row, cell);
+            noticed.map_err(|fault| self.refused(fault, cell.at))?;
         }
 
-        self.contents.last_style = self.contents.last_style.max(cell.style);
         self.contents.has_spills |= matches!(cell.formula, Some(WrittenFormula::Spilling { .. }));
         let value = if let WrittenValue::TypedText(text) = cell.value {
             WrittenValue::SharedText(self.contents.strings.index_of(text))
@@ -114,7 +121,54 @@ impl<W: Write> SheetWriter<W> {
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<WorkbookWriter<W>> {
+    fn check_cell(&mut self, cell: &WrittenCell<'_>) -> Result<(), SheetFault> {
+        if self.last_cell.is_some_and(|before| before >= cell.at) {
+            return Err(SheetFault::RowOrder);
+        }
+
+        if usize_from_u32(cell.style) >= self.workbook.cell_formats.len().max(1) {
+            return Err(SheetFault::Style);
+        }
+
+        // The shared texts are the writer's own, which gives them their places.
+        if matches!(cell.value, WrittenValue::SharedText(_)) {
+            return Err(SheetFault::SharedString);
+        }
+
+        let mut filled = self.filled_areas.iter();
+        if cell.formula.is_some() && filled.any(|area| area.contains(cell.at)) {
+            return Err(SheetFault::Formula);
+        }
+
+        let is_complete = match cell.formula {
+            None => true,
+            Some(WrittenFormula::Normal(text)) => !text.is_empty(),
+            Some(
+                WrittenFormula::Array { area, text } | WrittenFormula::Spilling { area, text },
+            ) => {
+                self.filled_areas.push(area);
+                !text.is_empty() && fills_from(area, cell.at)
+            }
+            Some(WrittenFormula::SharedFirst { index, area, text }) => {
+                let is_new = self.shared_formulas.insert(index);
+                is_new && !text.is_empty() && area.contains(cell.at)
+            }
+            Some(WrittenFormula::SharedUse { index }) => self.shared_formulas.contains(&index),
+            // Nobody knows here what it says.
+            Some(WrittenFormula::Xml(_)) => false,
+        };
+        is_complete.then_some(()).ok_or(SheetFault::Formula)
+    }
+
+    #[cold]
+    fn refused(&self, fault: SheetFault, at: CellPos) -> Error {
+        let mut subject = format!("the cell {}!", self.name);
+        write_area(Area::new(at, at), &mut subject);
+        Error::from(fault).about(subject)
+    }
+
+    /// Fails while a table lacks a cell of its header.
+    pub fn finish(mut self) -> Result<WorkbookWriter<'a, W>> {
         self.close_row();
         while let Some(row) = self.hidden_rows.next() {
             self.write_hidden_row(row)?;
@@ -149,6 +203,7 @@ impl<W: Write> SheetWriter<W> {
 
         Ok(WorkbookWriter {
             package,
+            workbook: self.workbook,
             contents: self.contents,
         })
     }
@@ -166,6 +221,7 @@ impl<W: Write> SheetWriter<W> {
             .push_str(&format!("<row r=\"{}\"{mark}>", row.index() + 1));
         self.open_row = Some(row);
 
+        self.filled_areas.retain(|area| area.last().row >= row);
         self.tables_in_row.clear();
         let tables = self.tables.iter().enumerate();
         self.tables_in_row
@@ -197,7 +253,7 @@ impl<W: Write> SheetWriter<W> {
     }
 }
 
-impl<W> fmt::Debug for SheetWriter<W> {
+impl<W> fmt::Debug for SheetWriter<'_, W> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("SheetWriter")

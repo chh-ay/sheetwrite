@@ -302,7 +302,7 @@ fn names_what_an_unreadable_file_is() {
 
 #[test]
 fn refuses_a_file_that_expands_too_far() {
-    let file = write_package(&[("a.xml", &[b' '; 1_000_000])]);
+    let file = write_package(&[("a.xml", &[b' '; 2_000_000])]);
     let limit_of = |error: &Error| {
         if let ErrorKind::TooLarge(excess) = error.kind() {
             Some(excess.limit)
@@ -319,7 +319,7 @@ fn refuses_a_file_that_expands_too_far() {
     assert_eq!(limit_of(&bomb), Some(Limit::CompressionRatio));
 
     let limits = Limits {
-        inflated_bytes_max: 999_999,
+        inflated_bytes_max: 1_999_999,
         compression_ratio_max: 10_000,
     };
 

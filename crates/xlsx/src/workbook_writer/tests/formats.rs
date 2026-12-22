@@ -8,10 +8,8 @@ use sheetwrite_document::{
     VerticalAlignment,
 };
 
-use super::{cell, inside, open, part, PLAIN_SHEET};
-use crate::{
-    ErrorKind, Result, SheetFault, WorkbookParts, WorkbookWriter, WrittenCell, WrittenValue,
-};
+use super::{cell, inside, open, part, write, PLAIN_SHEET};
+use crate::{ErrorKind, NewWorkbook, Result, SheetFault, WrittenCell, WrittenValue};
 
 const RED: Color = Color::Rgb {
     color: Rgb {
@@ -23,15 +21,16 @@ const RED: Color = Color::Rgb {
 };
 
 fn write_formats(cell_formats: &[Style], used: u32) -> Result<Vec<u8>> {
-    let mut sheet = WorkbookWriter::new(Vec::new()).start_sheet(&PLAIN_SHEET)?;
-    sheet.write_cell(&WrittenCell {
+    let workbook = NewWorkbook {
+        sheets: &[PLAIN_SHEET],
+        cell_formats,
+        ..NewWorkbook::default()
+    };
+    let styled = WrittenCell {
         style: used,
         ..cell("A1", WrittenValue::Number(1.0))
-    })?;
-    sheet.finish()?.finish(&WorkbookParts {
-        cell_formats,
-        ..WorkbookParts::default()
-    })
+    };
+    write(workbook, &[&[styled]])
 }
 
 fn assert_read_back(formats: &[Style]) {

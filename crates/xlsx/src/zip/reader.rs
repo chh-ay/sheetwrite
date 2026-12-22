@@ -290,11 +290,17 @@ fn parse_directory(directory: &[u8], end: &EndRecord, limits: &Limits) -> Result
     Ok(entries)
 }
 
+/// A part up to this size does no harm, and one long text of equal characters compresses as well as
+/// a bomb. `Limits::inflated_bytes_max` holds for all parts together.
+const HARMLESS_BYTES: u64 = 1024 * 1024;
+
 /// Refuses an entry that expands too far for its size, as a ZIP bomb does.
 fn check_ratio(entry: &Entry, limits: &Limits) -> Result<()> {
     let compressed_bytes = u64::from(entry.compressed_bytes);
     let inflated_bytes = u64::from(entry.inflated_bytes);
-    if inflated_bytes > compressed_bytes.saturating_mul(limits.compression_ratio_max) {
+    if inflated_bytes > HARMLESS_BYTES
+        && inflated_bytes > compressed_bytes.saturating_mul(limits.compression_ratio_max)
+    {
         return Err(Excess {
             limit: Limit::CompressionRatio,
             max: limits.compression_ratio_max,

@@ -1,6 +1,7 @@
 //! Writes a new workbook from front to back. The cells of a sheet go to the output as they come, so
 //! a sheet of any length takes little memory.
 
+mod check;
 mod formats;
 mod linked_workbooks;
 mod shared_strings;
@@ -10,9 +11,9 @@ mod tables;
 use std::fmt;
 use std::io::Write;
 
-use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::Style;
 
+use self::check::check_workbook;
 use self::formats::formats_xml;
 use self::linked_workbooks::write_linked_workbook;
 use self::shared_strings::NewSharedStrings;
@@ -20,11 +21,12 @@ pub use self::sheet::NewSheet;
 pub use self::sheet::SheetWriter;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
-use crate::error::{Result, SheetFault};
+use crate::error::{Error, Result, SheetFault};
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::Target;
 use crate::package::{NewPart, PackageWriter};
 use crate::spreadsheet::MAIN_NAMESPACE;
+use crate::tables::Table;
 use crate::workbook::Visibility;
 use crate::xml::text::push_escaped;
 use crate::xml::XML_DECLARATION;
@@ -50,39 +52,53 @@ const SPILL_METADATA: &str = concat!(
     "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>",
 );
 
+/// A workbook to write, all of it but the cells.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NewWorkbook<'a> {
+    /// In the order of the tabs.
+    pub sheets: &'a [NewSheet<'a>],
+    /// A cell's `style` is a place in this list. The first is for all cells that name none.
+    pub cell_formats: &'a [Style],
+    pub date_system: DateSystem,
+    pub names: &'a [DefinedName],
+    /// Their columns need the same names as the cells of the header. What a totals row shows is
+    /// taken from its cells.
+    pub tables: &'a [Table],
+    /// Formulas refer to them by number: `[1]` is the first. A link to a running program, `None`,
+    /// can't be written.
+    pub linked_workbooks: &'a [Option<LinkedWorkbook>],
+    /// Whether Excel calculates all formulas when it opens the file.
+    pub recalculates_on_open: bool,
+}
+
+impl<'a> NewWorkbook<'a> {
+    /// Starts the file. A workbook that this crate or Excel couldn't open is refused before
+    /// anything goes to `output`.
+    pub fn write_to<W: Write>(self, output: W) -> Result<WorkbookWriter<'a, W>> {
+        check_workbook(&self)?;
+
+        Ok(WorkbookWriter {
+            package: PackageWriter::new(output),
+            workbook: self,
+            contents: Contents::default(),
+        })
+    }
+}
+
 /// A workbook between two sheets.
-pub struct WorkbookWriter<W> {
+pub struct WorkbookWriter<'a, W> {
     package: PackageWriter<W>,
+    workbook: NewWorkbook<'a>,
     contents: Contents,
 }
 
 /// What the sheets so far leave to write at the end.
 #[derive(Default)]
 struct Contents {
-    sheets: Vec<ListedSheet>,
+    sheet_count: usize,
     strings: NewSharedStrings,
     table_count: u32,
     has_spills: bool,
-    /// The highest place of a format that a cell uses.
-    last_style: u32,
-}
-
-struct ListedSheet {
-    name: String,
-    visibility: Visibility,
-}
-
-/// What belongs to the workbook as a whole.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct WorkbookParts<'a> {
-    /// A cell's `style` is a place in this list. The first is for all cells that name none.
-    pub cell_formats: &'a [Style],
-    pub date_system: DateSystem,
-    pub names: &'a [DefinedName],
-    /// Formulas refer to them by number: `[1]` is the first.
-    pub linked_workbooks: &'a [LinkedWorkbook],
-    /// Whether Excel calculates all formulas when it opens the file.
-    pub recalculates_on_open: bool,
 }
 
 /// A part beside the sheets that the workbook refers to.
@@ -108,40 +124,39 @@ const METADATA: SidePart = SidePart {
     content_type: "sheetMetadata",
 };
 
-impl<W: Write> WorkbookWriter<W> {
-    pub fn new(output: W) -> Self {
-        Self {
-            package: PackageWriter::new(output),
-            contents: Contents::default(),
-        }
-    }
+impl<'a, W: Write> WorkbookWriter<'a, W> {
+    /// Starts the next sheet of the workbook. Fails after the last one.
+    pub fn start_sheet(mut self) -> Result<SheetWriter<'a, W>> {
+        let index = self.contents.sheet_count;
+        let sheet = self.workbook.sheets.get(index).ok_or(SheetFault::Listing)?;
+        self.contents.sheet_count += 1;
 
-    /// Starts the next sheet, in the order of the tabs.
-    pub fn start_sheet(mut self, sheet: &NewSheet<'_>) -> Result<SheetWriter<W>> {
-        self.contents.sheets.push(ListedSheet {
-            name: sheet.name.to_owned(),
-            visibility: sheet.visibility,
-        });
-
-        let part_name = sheet_part_name(self.contents.sheets.len());
+        let part_name = sheet_part_name(self.contents.sheet_count);
         let part = self
             .package
             .start_part(&part_name, &content_type("worksheet"))?;
-        SheetWriter::start(part, self.contents, sheet)
+        Ok(SheetWriter::start(
+            part,
+            self.workbook,
+            self.contents,
+            index,
+            sheet,
+        ))
     }
 
-    pub fn finish(self, parts: &WorkbookParts<'_>) -> Result<W> {
+    /// Fails while a sheet is missing.
+    pub fn finish(self) -> Result<W> {
         let Self {
             mut package,
+            workbook,
             contents,
         } = self;
-
-        // Excel opens no workbook in which a cell names a format that isn't there.
-        if usize_from_u32(contents.last_style) >= parts.cell_formats.len().max(1) {
-            return Err(SheetFault::Style.into());
+        if let Some(missing) = workbook.sheets.get(contents.sheet_count) {
+            let subject = format!("the sheet {} wasn't written", missing.name);
+            return Err(Error::from(SheetFault::Listing).about(subject));
         }
 
-        let formats = formats_xml(parts.cell_formats)?;
+        let formats = formats_xml(workbook.cell_formats);
         package = write_part(package, FORMATS.name, FORMATS.content_type, &formats)?;
         let mut side_parts = vec![FORMATS];
         if !contents.strings.is_empty() {
@@ -157,8 +172,8 @@ impl<W: Write> WorkbookWriter<W> {
             side_parts.push(METADATA);
         }
 
-        let mut link_names = Vec::with_capacity(parts.linked_workbooks.len());
-        for (index, linked) in parts.linked_workbooks.iter().enumerate() {
+        let mut link_names = Vec::with_capacity(workbook.linked_workbooks.len());
+        for (index, linked) in workbook.linked_workbooks.iter().flatten().enumerate() {
             let name = format!("xl/externalLinks/externalLink{}.xml", index + 1);
             let part = package.start_part(&name, &content_type("externalLink"))?;
             package = write_linked_workbook(part, linked)?;
@@ -176,65 +191,62 @@ impl<W: Write> WorkbookWriter<W> {
             part.relate(&relationship(side_part.relationship), target)?;
         }
 
-        let xml = contents.workbook_xml(&mut part, &link_names, parts)?;
+        let xml = workbook_xml(&mut part, &link_names, &workbook)?;
         part.write(xml.as_bytes())?;
         part.finish()?.finish()
     }
 }
 
-impl Contents {
-    fn workbook_xml<W: Write>(
-        &self,
-        part: &mut NewPart<W>,
-        link_names: &[String],
-        parts: &WorkbookParts<'_>,
-    ) -> Result<String> {
-        let mut xml = root("workbook");
-        if parts.date_system == DateSystem::From1904 {
-            xml.push_str("<workbookPr date1904=\"1\"/>");
-        }
-
-        xml.push_str("<sheets>");
-        for (index, sheet) in self.sheets.iter().enumerate() {
-            let target = Target::Part(sheet_part_name(index + 1));
-            let id = part.relate(&relationship("worksheet"), target)?;
-            xml.push_str("<sheet name=\"");
-            push_escaped(&mut xml, &sheet.name);
-            xml.push_str(&format!("\" sheetId=\"{}\"", index + 1));
-            xml.push_str(match sheet.visibility {
-                Visibility::Visible => "",
-                Visibility::Hidden => " state=\"hidden\"",
-                Visibility::VeryHidden => " state=\"veryHidden\"",
-            });
-            xml.push_str(&format!(" r:id=\"{id}\"/>"));
-        }
-        xml.push_str("</sheets>");
-
-        if !link_names.is_empty() {
-            xml.push_str("<externalReferences>");
-            for name in link_names {
-                let target = Target::Part(name.clone());
-                let id = part.relate(&relationship("externalLink"), target)?;
-                xml.push_str(&format!("<externalReference r:id=\"{id}\"/>"));
-            }
-            xml.push_str("</externalReferences>");
-        }
-
-        if !parts.names.is_empty() {
-            xml.push_str("<definedNames>");
-            for defined in parts.names {
-                push_name(&mut xml, defined);
-            }
-            xml.push_str("</definedNames>");
-        }
-
-        if parts.recalculates_on_open {
-            xml.push_str("<calcPr fullCalcOnLoad=\"1\"/>");
-        }
-
-        xml.push_str("</workbook>");
-        Ok(xml)
+fn workbook_xml<W: Write>(
+    part: &mut NewPart<W>,
+    link_names: &[String],
+    workbook: &NewWorkbook<'_>,
+) -> Result<String> {
+    let mut xml = root("workbook");
+    if workbook.date_system == DateSystem::From1904 {
+        xml.push_str("<workbookPr date1904=\"1\"/>");
     }
+
+    xml.push_str("<sheets>");
+    for (index, sheet) in workbook.sheets.iter().enumerate() {
+        let target = Target::Part(sheet_part_name(index + 1));
+        let id = part.relate(&relationship("worksheet"), target)?;
+        xml.push_str("<sheet name=\"");
+        push_escaped(&mut xml, sheet.name);
+        xml.push_str(&format!("\" sheetId=\"{}\"", index + 1));
+        xml.push_str(match sheet.visibility {
+            Visibility::Visible => "",
+            Visibility::Hidden => " state=\"hidden\"",
+            Visibility::VeryHidden => " state=\"veryHidden\"",
+        });
+        xml.push_str(&format!(" r:id=\"{id}\"/>"));
+    }
+    xml.push_str("</sheets>");
+
+    if !link_names.is_empty() {
+        xml.push_str("<externalReferences>");
+        for name in link_names {
+            let target = Target::Part(name.clone());
+            let id = part.relate(&relationship("externalLink"), target)?;
+            xml.push_str(&format!("<externalReference r:id=\"{id}\"/>"));
+        }
+        xml.push_str("</externalReferences>");
+    }
+
+    if !workbook.names.is_empty() {
+        xml.push_str("<definedNames>");
+        for defined in workbook.names {
+            push_name(&mut xml, defined);
+        }
+        xml.push_str("</definedNames>");
+    }
+
+    if workbook.recalculates_on_open {
+        xml.push_str("<calcPr fullCalcOnLoad=\"1\"/>");
+    }
+
+    xml.push_str("</workbook>");
+    Ok(xml)
 }
 
 fn push_name(xml: &mut String, defined: &DefinedName) {
@@ -288,11 +300,11 @@ fn write_part<W: Write>(
     part.finish()
 }
 
-impl<W> fmt::Debug for WorkbookWriter<W> {
+impl<W> fmt::Debug for WorkbookWriter<'_, W> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("WorkbookWriter")
-            .field("sheet_count", &u32_from_usize(self.contents.sheets.len()))
+            .field("sheet_count", &self.contents.sheet_count)
             .finish_non_exhaustive()
     }
 }

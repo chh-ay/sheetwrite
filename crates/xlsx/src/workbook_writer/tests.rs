@@ -2,6 +2,8 @@
 
 mod copies;
 mod formats;
+mod random_workbooks;
+mod refusals;
 
 use std::io::Cursor;
 
@@ -9,10 +11,10 @@ use sheetwrite_base::{CellError, CellPos};
 
 use crate::address::{parse_area, parse_cell};
 use crate::{
-    ColumnFormula, ColumnTotal, DateSystem, DefinedName, ErrorKind, Limits, LinkedCell,
-    LinkedSheet, LinkedValue, LinkedWorkbook, NewSheet, PackageReader, Result, SheetFault, Table,
-    TableColumn, TotalFunction, Visibility, WorkbookParts, WorkbookReader, WorkbookWriter,
-    WrittenCell, WrittenFormula, WrittenValue,
+    ColumnFormula, ColumnTotal, DateSystem, DefinedName, ErrorKind, Limits, LinkedCell, LinkedName,
+    LinkedSheet, LinkedValue, LinkedWorkbook, NewSheet, NewWorkbook, PackageReader, Result,
+    SheetFault, Table, TableColumn, TotalFunction, Visibility, WorkbookReader, WrittenCell,
+    WrittenFormula, WrittenValue,
 };
 
 const PLAIN_SHEET: NewSheet<'_> = NewSheet {
@@ -20,7 +22,6 @@ const PLAIN_SHEET: NewSheet<'_> = NewSheet {
     visibility: Visibility::Visible,
     used_area: None,
     hidden_rows: &[],
-    tables: &[],
 };
 
 fn at(address: &str) -> CellPos {
@@ -44,13 +45,34 @@ fn formula<'a>(address: &str, text: &'a str, value: WrittenValue<'a>) -> Written
     }
 }
 
-fn write_sheet(sheet: &NewSheet<'_>, cells: &[WrittenCell<'_>]) -> Result<Vec<u8>> {
-    let mut writer = WorkbookWriter::new(Vec::new()).start_sheet(sheet)?;
-    for written in cells {
-        writer.write_cell(written)?;
+fn write(workbook: NewWorkbook<'_>, cells: &[&[WrittenCell<'_>]]) -> Result<Vec<u8>> {
+    let mut writer = workbook.write_to(Vec::new())?;
+    for of_sheet in cells {
+        let mut sheet = writer.start_sheet()?;
+        for cell in *of_sheet {
+            sheet.write_cell(cell)?;
+        }
+        writer = sheet.finish()?;
     }
 
-    writer.finish()?.finish(&WorkbookParts::default())
+    writer.finish()
+}
+
+fn write_sheet(sheet: &NewSheet<'_>, cells: &[WrittenCell<'_>]) -> Result<Vec<u8>> {
+    write_with_tables(&[], sheet, cells)
+}
+
+fn write_with_tables(
+    tables: &[Table],
+    sheet: &NewSheet<'_>,
+    cells: &[WrittenCell<'_>],
+) -> Result<Vec<u8>> {
+    let workbook = NewWorkbook {
+        sheets: std::slice::from_ref(sheet),
+        tables,
+        ..NewWorkbook::default()
+    };
+    write(workbook, &[cells])
 }
 
 fn open(file: Vec<u8>) -> WorkbookReader<Cursor<Vec<u8>>> {
@@ -142,26 +164,13 @@ fn hidden_rows_are_marked_with_and_without_cells() {
     }
 }
 
-#[test]
-fn a_workbook_reads_back_with_its_sheets_names_and_links() {
-    let name = |name: &str, sheet, formula: &str| DefinedName {
-        name: name.to_owned(),
-        sheet,
-        formula: formula.to_owned(),
-        is_hidden: sheet.is_some(),
-        comment: sheet.map(|_| "a \"note\"".to_owned()),
-    };
-    let names = [
-        name("Rate", None, "'A & B'!$A$1&\"<\""),
-        name("Rate", Some(1), "5"),
-        name("_xlnm.Print_Area", Some(0), "'A & B'!$A$1:$B$2"),
-    ];
+fn two_links() -> [Option<LinkedWorkbook>; 2] {
     let cell_of = |address: &str, value| LinkedCell {
         at: at(address),
         value,
     };
-    let links = [
-        LinkedWorkbook {
+    [
+        Some(LinkedWorkbook {
             address: "Budget%202024.xlsx".to_owned(),
             sheets: vec![
                 LinkedSheet {
@@ -178,35 +187,62 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
                     cells: Vec::new(),
                 },
             ],
-        },
-        LinkedWorkbook {
+            names: vec![
+                LinkedName {
+                    name: "Total".to_owned(),
+                    sheet: None,
+                    formula: "'Plan & <Co>'!$A$1".to_owned(),
+                },
+                LinkedName {
+                    name: "Own".to_owned(),
+                    sheet: Some(1),
+                    formula: "5".to_owned(),
+                },
+            ],
+        }),
+        Some(LinkedWorkbook {
             address: "https://example.com/a?b=1&c=2".to_owned(),
             sheets: Vec::new(),
-        },
-    ];
+            names: Vec::new(),
+        }),
+    ]
+}
 
-    let mut workbook = WorkbookWriter::new(Vec::new());
+#[test]
+fn a_workbook_reads_back_with_its_sheets_names_and_links() {
+    let name = |name: &str, sheet, formula: &str| DefinedName {
+        name: name.to_owned(),
+        sheet,
+        formula: formula.to_owned(),
+        is_hidden: sheet.is_some(),
+        comment: sheet.map(|_| "a \"note\"".to_owned()),
+    };
+    let names = [
+        name("Rate", None, "'A & B'!$A$1&\"<\""),
+        name("Rate", Some(1), "5"),
+        name("_xlnm.Print_Area", Some(0), "'A & B'!$A$1:$B$2"),
+    ];
+    let links = two_links();
+
     let sheets = [
         ("A & B", Visibility::Visible),
         ("Hidden", Visibility::Hidden),
         ("Deep", Visibility::VeryHidden),
     ];
-    for (sheet_name, visibility) in sheets {
-        let sheet = NewSheet {
-            name: sheet_name,
-            visibility,
-            ..PLAIN_SHEET
-        };
-        workbook = workbook.start_sheet(&sheet).unwrap().finish().unwrap();
-    }
-    let parts = WorkbookParts {
-        cell_formats: &[],
+    let new_sheets = sheets.map(|(name, visibility)| NewSheet {
+        name,
+        visibility,
+        ..PLAIN_SHEET
+    });
+    let workbook = NewWorkbook {
+        sheets: &new_sheets,
         date_system: DateSystem::From1904,
         names: &names,
         linked_workbooks: &links,
         recalculates_on_open: true,
+        ..NewWorkbook::default()
     };
-    let read = open(workbook.finish(&parts).unwrap());
+    let read = open(write(workbook, &[&[], &[], &[]]).unwrap());
 
     let listed: Vec<_> = read
         .sheets()
@@ -216,7 +252,7 @@ fn a_workbook_reads_back_with_its_sheets_names_and_links() {
     assert_eq!(listed, sheets);
     assert_eq!(read.date_system(), DateSystem::From1904);
     assert_eq!(read.names(), names);
-    assert_eq!(read.linked_workbooks(), links.map(Some));
+    assert_eq!(read.linked_workbooks(), links);
     assert_eq!(read.problems().count(), 0);
 }
 
@@ -271,14 +307,11 @@ fn a_table_says_of_its_totals_row_what_the_cells_hold() {
             area: parse_area(b"A1:A3").unwrap(),
             has_header_row: true,
             has_totals_row: true,
+            is_filtered: false,
             columns: vec![column(
                 "Net [EUR]",
                 Some(ColumnTotal::Function(TotalFunction::Max)),
             )],
-        };
-        let sheet = NewSheet {
-            tables: std::slice::from_ref(&table),
-            ..PLAIN_SHEET
         };
         let cells = [
             cell("A1", WrittenValue::TypedText("Net [EUR]")),
@@ -289,7 +322,8 @@ fn a_table_says_of_its_totals_row_what_the_cells_hold() {
             },
         ];
 
-        let read = open(write_sheet(&sheet, &cells).unwrap());
+        let tables = std::slice::from_ref(&table);
+        let read = open(write_with_tables(tables, &PLAIN_SHEET, &cells).unwrap());
 
         let expected_table = Table {
             columns: vec![column("Net [EUR]", expected)],
@@ -311,6 +345,7 @@ fn a_table_needs_its_column_names_in_the_cells() {
         area: parse_area(b"A1:B2").unwrap(),
         has_header_row: true,
         has_totals_row: false,
+        is_filtered: false,
         columns: vec![
             column("a\nb\tc \"<", None),
             TableColumn {
@@ -319,21 +354,20 @@ fn a_table_needs_its_column_names_in_the_cells() {
             },
         ],
     };
-    let sheet = NewSheet {
-        tables: std::slice::from_ref(&table),
-        ..PLAIN_SHEET
+    let write_table = |cells: &[WrittenCell<'_>]| {
+        write_with_tables(std::slice::from_ref(&table), &PLAIN_SHEET, cells)
     };
     let first = cell("A1", WrittenValue::TypedText("a\nb\tc \"<"));
     let second = cell("B1", WrittenValue::TypedText("_x000A_"));
 
-    let file = write_sheet(&sheet, &[first, second]).unwrap();
+    let file = write_table(&[first, second]).unwrap();
     assert!(part(&file, "xl/tables/table1.xml").contains("name=\"a_x000A_b_x0009_c &quot;&lt;\""));
     assert_eq!(open(file).tables(), std::slice::from_ref(&table));
 
     let other = cell("B1", WrittenValue::TypedText("Other"));
     let number = cell("B1", WrittenValue::Number(1.0));
     for cells in [&[first][..], &[first, other], &[first, number]] {
-        let fault = write_sheet(&sheet, cells).unwrap_err();
+        let fault = write_table(cells).unwrap_err();
         assert_eq!(fault.kind(), ErrorKind::Sheet(SheetFault::Table));
     }
 }

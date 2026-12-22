@@ -28,7 +28,11 @@ pub(super) fn write_linked_workbook<W: Write>(
             xml.push_str("\"/>");
         }
 
-        xml.push_str("</sheetNames><sheetDataSet>");
+        xml.push_str("</sheetNames>");
+    }
+    push_names(&mut xml, linked);
+    if !linked.sheets.is_empty() {
+        xml.push_str("<sheetDataSet>");
         for (index, sheet) in linked.sheets.iter().enumerate() {
             xml.push_str(&format!("<sheetData sheetId=\"{index}\">"));
             push_cells(&mut xml, sheet);
@@ -40,6 +44,26 @@ pub(super) fn write_linked_workbook<W: Write>(
     xml.push_str("</externalBook></externalLink>");
     part.write(xml.as_bytes())?;
     part.finish()
+}
+
+fn push_names(xml: &mut String, linked: &LinkedWorkbook) {
+    if linked.names.is_empty() {
+        return;
+    }
+
+    xml.push_str("<definedNames>");
+    for defined in &linked.names {
+        xml.push_str("<definedName name=\"");
+        push_escaped(xml, &defined.name);
+        xml.push_str("\" refersTo=\"=");
+        push_escaped(xml, &defined.formula);
+        xml.push('"');
+        if let Some(sheet) = defined.sheet {
+            xml.push_str(&format!(" sheetId=\"{sheet}\""));
+        }
+        xml.push_str("/>");
+    }
+    xml.push_str("</definedNames>");
 }
 
 fn push_cells(xml: &mut String, sheet: &LinkedSheet) {

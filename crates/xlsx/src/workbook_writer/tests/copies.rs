@@ -6,9 +6,8 @@ use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{BlockCell, CellOffset, Style};
 
 use crate::{
-    FileFormula, FormulaKind, FormulaText, Limits, LinkedWorkbook, NewSheet, PlacedBlock, Result,
-    Table, WorkbookParts, WorkbookReader, WorkbookWriter, WrittenCell, WrittenFormula,
-    WrittenValue,
+    FileFormula, FormulaKind, FormulaText, Limits, NewSheet, NewWorkbook, PlacedBlock, Result,
+    Table, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 /// Keeps the kind of a formula in front of its text.
@@ -36,8 +35,8 @@ enum Value {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Cell {
-    at: CellPos,
+pub(super) struct Cell {
+    pub(super) at: CellPos,
     style: u32,
     /// Its kind and text, and the area it fills.
     formula: Option<(String, Area)>,
@@ -61,12 +60,12 @@ fn moved(from: CellPos, rows: u32, columns: u32) -> CellPos {
     }
 }
 
-type OpenWorkbook<'a> = WorkbookReader<Cursor<&'a [u8]>>;
+pub(super) type OpenWorkbook<'a> = WorkbookReader<Cursor<&'a [u8]>>;
 
 /// The cells of a sheet, by row and column.
-type Cells = Vec<Cell>;
+pub(super) type Cells = Vec<Cell>;
 
-fn read_sheets(workbook: &mut OpenWorkbook<'_>) -> Result<Vec<Cells>> {
+pub(super) fn read_sheets(workbook: &mut OpenWorkbook<'_>) -> Result<Vec<Cells>> {
     let mut sheets = Vec::new();
     for index in 0..workbook.sheets().len() {
         let mut cells = Vec::new();
@@ -119,6 +118,17 @@ fn cells_of(placed: &PlacedBlock) -> Cells {
     cells.filter(is_something).collect()
 }
 
+/// The tables, without what their filters hide, which isn't written.
+fn unfiltered(workbook: &OpenWorkbook<'_>) -> Vec<Table> {
+    let tables = workbook.tables().iter().cloned();
+    tables
+        .map(|table| Table {
+            is_filtered: false,
+            ..table
+        })
+        .collect()
+}
+
 /// Every format of the workbook, in its place.
 fn formats(workbook: &OpenWorkbook<'_>) -> Vec<Style> {
     (0..workbook.cell_format_count())
@@ -162,39 +172,35 @@ fn written(cell: &Cell) -> WrittenCell<'_> {
 }
 
 fn copy(workbook: &OpenWorkbook<'_>, sheets: &[Cells]) -> Result<Vec<u8>> {
-    let mut writer = WorkbookWriter::new(Vec::new());
-    for (index, (sheet, cells)) in workbook.sheets().iter().zip(sheets).enumerate() {
-        let on_sheet = workbook
-            .tables()
-            .iter()
-            .filter(|table| table.sheet == index);
-        let tables: Vec<Table> = on_sheet.cloned().collect();
-        let mut sheet_writer = writer.start_sheet(&NewSheet {
+    let listed = workbook.sheets().iter();
+    let new_sheets: Vec<_> = listed
+        .map(|sheet| NewSheet {
             name: &sheet.name,
             visibility: sheet.visibility,
             used_area: None,
             hidden_rows: &[],
-            tables: &tables,
-        })?;
-        for cell in cells {
-            sheet_writer.write_cell(&written(cell))?;
-        }
-        writer = sheet_writer.finish()?;
-    }
-
-    let links: Vec<LinkedWorkbook> = workbook
-        .linked_workbooks()
-        .iter()
-        .flatten()
-        .cloned()
+        })
         .collect();
-    writer.finish(&WorkbookParts {
+    let new_workbook = NewWorkbook {
+        sheets: &new_sheets,
         cell_formats: &formats(workbook),
         date_system: workbook.date_system(),
         names: workbook.names(),
-        linked_workbooks: &links,
+        tables: workbook.tables(),
+        linked_workbooks: workbook.linked_workbooks(),
         recalculates_on_open: false,
-    })
+    };
+
+    let mut writer = new_workbook.write_to(Vec::new())?;
+    for cells in sheets {
+        let mut sheet = writer.start_sheet()?;
+        for cell in cells {
+            sheet.write_cell(&written(cell))?;
+        }
+        writer = sheet.finish()?;
+    }
+
+    writer.finish()
 }
 
 /// Every workbook of the repository that the reader opens is written from what it read, and then
@@ -225,10 +231,13 @@ fn a_copy_of_every_workbook_reads_the_same() {
 
             assert_eq!(read_sheets(&mut read).unwrap(), sheets, "{name}");
             assert_eq!(formats(&read), formats(&original), "{name}");
-            assert_eq!(read.tables(), original.tables(), "{name}");
+            assert_eq!(unfiltered(&read), unfiltered(&original), "{name}");
             assert_eq!(read.names(), original.names(), "{name}");
-            let links = original.linked_workbooks().iter().flatten();
-            assert!(read.linked_workbooks().iter().flatten().eq(links), "{name}");
+            assert_eq!(
+                read.linked_workbooks(),
+                original.linked_workbooks(),
+                "{name}"
+            );
             copied_count += 1;
         }
     }

@@ -9,12 +9,9 @@ use sheetwrite_document::{
 };
 
 use super::root;
-use crate::error::{Result, SheetFault};
 use crate::sheet::push_number;
 use crate::xml::text::push_escaped;
 
-/// Excel opens no workbook with more.
-const FORMATS_MAX: usize = 65_490;
 /// The ids below are Excel's own formats.
 const FIRST_OWN_NUMBER_FORMAT: usize = 164;
 /// Excel takes the first two fills for these, whatever a file says.
@@ -25,11 +22,7 @@ const FIRST_FILLS: [&str; 2] = [
 
 /// The part with the formats of the cells, each at its place in `listed`. The first one is also
 /// the format of cells that name none, and its font is the workbook's usual one.
-pub(super) fn formats_xml(listed: &[Style]) -> Result<String> {
-    if listed.len() > FORMATS_MAX {
-        return Err(SheetFault::TooManyStyles.into());
-    }
-
+pub(super) fn formats_xml(listed: &[Style]) -> String {
     let usual = [Style::default()];
     let formats = if listed.is_empty() { &usual } else { listed };
 
@@ -54,7 +47,7 @@ pub(super) fn formats_xml(listed: &[Style]) -> Result<String> {
         "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>\
          </cellStyles></styleSheet>",
     );
-    Ok(xml)
+    xml
 }
 
 #[derive(Default)]

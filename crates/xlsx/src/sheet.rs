@@ -485,6 +485,12 @@ impl CellType {
     }
 }
 
+/// Whether the formula in `at` may fill the area. Excel takes no formula that fills one it doesn't
+/// start.
+pub(crate) fn fills_from(area: Area, at: CellPos) -> bool {
+    area.first() == at
+}
+
 impl FormulaTag {
     fn parse(tag: StartTag<'_>, at: CellPos) -> Result<Self, SheetFault> {
         let attribute = |name: &[u8]| tag.attribute(name).map(|value| value.bytes());
@@ -497,7 +503,7 @@ impl FormulaTag {
             Some(b"array") => {
                 area = Some(match attribute(b"ref") {
                     Some(written) => parse_area(written)
-                        .filter(|filled| filled.first() == at)
+                        .filter(|filled| fills_from(*filled, at))
                         .ok_or(SheetFault::Formula)?,
                     None => Area::new(at, at),
                 });

@@ -6,7 +6,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::Row;
 
 use super::root;
-use crate::error::{Result, SheetFault};
+use crate::error::{Error, Result, SheetFault};
 use crate::escaped_text::push_attribute_text;
 use crate::sheet::{WrittenCell, WrittenFormula, WrittenValue};
 use crate::tables::{ColumnFormula, ColumnTotal, Table, TableColumn, TotalFunction};
@@ -52,7 +52,11 @@ impl NewTable {
     }
 
     /// Takes note of a cell in the header or the totals row of the table, or beside it.
-    pub(super) fn notice(&mut self, row: TableRow, cell: &WrittenCell<'_>) -> Result<()> {
+    pub(super) fn notice(
+        &mut self,
+        row: TableRow,
+        cell: &WrittenCell<'_>,
+    ) -> Result<(), SheetFault> {
         if !self.table.area.contains(cell.at) {
             return Ok(());
         }
@@ -65,7 +69,7 @@ impl NewTable {
             TableRow::Header => {
                 if cell.formula.is_some() || cell.value != WrittenValue::TypedText(&own_column.name)
                 {
-                    return Err(SheetFault::Table.into());
+                    return Err(SheetFault::Table);
                 }
 
                 self.written_header_count += 1;
@@ -80,7 +84,8 @@ impl NewTable {
     pub(super) fn xml(&self, id: u32) -> Result<String> {
         let table = &self.table;
         if table.has_header_row && self.written_header_count != table.columns.len() {
-            return Err(SheetFault::Table.into());
+            let subject = format!("the header cells of the table {}", table.name);
+            return Err(Error::from(SheetFault::Table).about(subject));
         }
 
         let mut xml = root("table");
@@ -119,7 +124,7 @@ fn total_of(
     table_name: &str,
     column_name: &str,
     cell: &WrittenCell<'_>,
-) -> Result<Option<ColumnTotal>> {
+) -> Result<Option<ColumnTotal>, SheetFault> {
     let formula = |text: &str, is_array| {
         ColumnTotal::Formula(ColumnFormula {
             text: text.to_owned(),
@@ -139,12 +144,12 @@ fn total_of(
         }
         // Their text isn't known here.
         Some(WrittenFormula::SharedUse { .. } | WrittenFormula::Xml(_)) => {
-            return Err(SheetFault::Table.into());
+            return Err(SheetFault::Table);
         }
         None => match cell.value {
             WrittenValue::Blank => return Ok(None),
             WrittenValue::TypedText(text) => ColumnTotal::Label(text.to_owned()),
-            WrittenValue::SharedText(_) => return Err(SheetFault::Table.into()),
+            WrittenValue::SharedText(_) => return Err(SheetFault::Table),
             // Excel keeps any value under a function of its list, and refuses one under none.
             WrittenValue::Number(_)
             | WrittenValue::Bool(_)
