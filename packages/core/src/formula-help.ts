@@ -7,6 +7,7 @@ import { h } from "./dom.js";
 import {
   analyzeFormula,
   argumentOf,
+  functionCompletion,
   type FormulaAnalysis,
   type FormulaCall,
   type FormulaCompletion,
@@ -373,6 +374,8 @@ export class FormulaHelp {
   private active_index = 0;
   /** The text at which Escape closed the list; the list stays closed until the text changes. */
   private dismissed_text: string | null = null;
+  /** The text at which every function is listed, until it changes or Escape closes the list. */
+  private listing_text: string | null = null;
   /** The call at the caret and the errors shown, which the guide reads. */
   private call: FormulaCall | null = null;
   private diagnostics: readonly FormulaDiagnostic[] = [];
@@ -459,12 +462,20 @@ export class FormulaHelp {
     this.guide_text = "";
     this.completion = null;
     this.dismissed_text = null;
+    this.listing_text = null;
     this.ghost?.close();
     clearTimeout(this.announce_timer);
     this.ghost_status = null;
     this.announced = "";
     this.ghost = null;
     this.analysis = null;
+  }
+
+  /** List every function at the caret, as if the start of its name were typed. */
+  listFunctions(): void {
+    this.dismissed_text = null;
+    this.listing_text = this.field?.value ?? null;
+    this.update();
   }
 
   /** Show help for the field's current text and caret. */
@@ -488,6 +499,7 @@ export class FormulaHelp {
       text.length,
     );
     if (this.dismissed_text !== null && this.dismissed_text !== text) this.dismissed_text = null;
+    if (this.listing_text !== text) this.listing_text = null;
     const collapsed = field.selectionStart === field.selectionEnd;
     const ghost = this.ghost?.update(text, collapsed ? cursor : -1, analysis) ?? null;
 
@@ -498,7 +510,10 @@ export class FormulaHelp {
         : analyzeFormula(text + ghost.text, text.length, this.functions, this.names);
     this.paint_references(painted.references, text.length);
     this.paint_text(field, text, analysis.references, diagnostics, ghost?.text ?? "");
-    this.show_completion(this.dismissed_text === null ? analysis.completion : null);
+    const completion =
+      analysis.completion ??
+      (this.listing_text === null ? null : functionCompletion(this.functions, cursor));
+    this.show_completion(this.dismissed_text === null ? completion : null);
     if (ghost !== null && ghost.listIndex !== null && this.completion !== null) {
       this.active_index = ghost.listIndex;
       this.render_active();

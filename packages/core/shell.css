@@ -55,46 +55,108 @@
   border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
-/* The name box fits a reference such as AB1048 at any text size, and on a
-   fine pointer a defined name of about 11 characters, as Excel's does; a
-   longer name ends in an ellipsis, and formula-controls.ts puts it whole in
-   the tooltip. On a coarse pointer the control height is already a touch
-   target's, so the narrower box leaves the formula field its width. It stays
-   one control high in a taller host row. Rules on a primitive are qualified
+/* The name box fits a reference such as AB1048 beside its arrow at any text
+   size, and on a fine pointer a defined name of about 11 characters, as
+   Excel's does; a longer name ends in an ellipsis, and formula-controls.ts
+   puts it whole in the tooltip. On a coarse pointer the control height is
+   already a touch target's, so the narrower box leaves the formula field its
+   width. It stays on the bar's first line. Rules on a primitive are qualified
    by the primitive's class, so they win wherever a bundler puts this file
    relative to primitives.css, inside a shell or not. */
-.sheetwrite-input.sheetwrite-shell-namebox {
+.sheetwrite-field.sheetwrite-name-box {
   flex: none;
-  align-self: center;
-  width: calc(3.5 * var(--sheetwrite-size-control));
-  text-align: center;
+  align-self: flex-start;
+  gap: 0;
+  width: calc(4 * var(--sheetwrite-size-control));
+  padding: 0;
+}
+
+.sheetwrite-field-input.sheetwrite-shell-namebox {
+  padding-inline-start: var(--sheetwrite-pad-inline);
   text-overflow: ellipsis;
 }
 
+.sheetwrite-name-box > .sheetwrite-icon-button[data-variant] {
+  flex: none;
+  align-self: stretch;
+  min-width: calc(0.75 * var(--sheetwrite-size-control));
+  color: var(--sheetwrite-color-text-secondary);
+}
+
 @media (pointer: coarse) {
-  .sheetwrite-input.sheetwrite-shell-namebox {
-    width: calc(2.25 * var(--sheetwrite-size-control));
+  .sheetwrite-field.sheetwrite-name-box {
+    width: calc(2.5 * var(--sheetwrite-size-control));
+  }
+
+  .sheetwrite-field-input.sheetwrite-shell-namebox {
+    padding-inline-start: var(--sheetwrite-space-sm);
+  }
+
+  .sheetwrite-name-box > .sheetwrite-icon-button[data-variant] {
+    min-width: var(--sheetwrite-size-control);
   }
 }
 
-.sheetwrite-shell-fx {
-  flex: none;
-  padding: 0 var(--sheetwrite-space-xs);
-  /* A colour, not opacity: it reaches 4.5:1 on the bar in both themes. */
-  color: var(--sheetwrite-color-text-tertiary);
-  font-style: italic;
+/* The names and tables, at most ten rows before the list scrolls. */
+.sheetwrite-menu.sheetwrite-name-list {
+  position: fixed;
+  z-index: var(--sheetwrite-z-float);
+  max-width: var(--sheetwrite-width-sm);
+  max-height: calc(10 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
 }
 
-/* The formula bar is one control high, its line centred in it, and
-   formula-controls.ts grows it by a line per line of text. */
-.sheetwrite-textarea.sheetwrite-shell-formula {
+.sheetwrite-name-list-empty {
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
+  color: var(--sheetwrite-color-text-tertiary);
+  white-space: nowrap;
+}
+
+/* The formula bar is one field, as Excel's is: Cancel, Enter and Insert
+   Function, then the text. It is one control high, and grows by a line per
+   line of text while the buttons stay on the first. */
+.sheetwrite-field.sheetwrite-formula-bar {
   flex: 1;
-  min-width: 0;
+  align-items: flex-start;
+  gap: 0;
+  padding: 0;
+}
+
+/* A button is as tall as the bar, a whole touch target on a coarse pointer;
+   the transparent border keeps its hover fill off the bar's frame. */
+.sheetwrite-formula-bar > .sheetwrite-formula-button.sheetwrite-icon-button {
+  flex: none;
+  min-width: var(--sheetwrite-size-control);
   min-height: var(--sheetwrite-size-control);
-  padding-block: calc((var(--sheetwrite-size-control) - 1lh) / 2 - var(--sheetwrite-hairline));
+  margin-block: calc(-1 * var(--sheetwrite-hairline));
+  border: var(--sheetwrite-space-xs) solid transparent;
+  background-clip: padding-box;
+}
+
+.sheetwrite-formula-button[data-action="cancel"]:not(:disabled) {
+  color: var(--sheetwrite-color-text-danger);
+}
+
+.sheetwrite-formula-button[data-action="enter"]:not(:disabled) {
+  color: var(--sheetwrite-color-text-success);
+}
+
+/* Its line sits in the middle of one control's height; the bar draws the frame. */
+.sheetwrite-field-input.sheetwrite-shell-formula {
+  min-height: var(--sheetwrite-size-control);
+  padding-block: calc((var(--sheetwrite-size-control) - 1lh) / 2);
+  padding-inline: var(--sheetwrite-space-xs) var(--sheetwrite-pad-inline);
   overflow: auto;
   white-space: pre;
   resize: none;
+}
+
+/* A phone has no room for the name box and three buttons beside a formula.
+   Cancel and Enter show while they do something, in the name box's place. */
+@media (max-width: 37.5em) {
+  .sheetwrite-formula-bar:not([data-editing]) > .sheetwrite-formula-button[data-action],
+  .sheetwrite-name-box:has(~ .sheetwrite-formula-bar[data-editing]) {
+    display: none;
+  }
 }
 
 .sheetwrite-shell-grid {

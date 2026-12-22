@@ -264,6 +264,27 @@ function completion_order(
   return ranked.map(({ item }) => item);
 }
 
+/** Every function, to insert at `cursor`, from A to Z; null until the functions have loaded. */
+export function functionCompletion(
+  functions: readonly FormulaFunctionMetadata[],
+  cursor: number,
+): FormulaCompletion | null {
+  if (functions.length === 0) return null;
+  const matches = functions.map(function_item);
+  matches.sort((left, right) => (left.name < right.name ? -1 : 1));
+  return { from: cursor, to: cursor, matches };
+}
+
+function function_item(fn: FormulaFunctionMetadata): FormulaCompletionItem {
+  return {
+    kind: "function",
+    name: fn.name,
+    insert: `${fn.name}(`,
+    description: fn.description,
+    function: fn,
+  };
+}
+
 /** Whether `name` starts with `prefix`, ignoring letter case. */
 function starts_with(name: string, prefix: string): boolean {
   return name.slice(0, prefix.length).toUpperCase() === prefix.toUpperCase();
@@ -290,14 +311,7 @@ function name_completion(
   const prefix = token.text.slice(0, cursor - token.from);
   const matches: FormulaCompletionItem[] = [];
   for (const fn of functions) {
-    if (!starts_with(fn.name, prefix)) continue;
-    matches.push({
-      kind: "function",
-      name: fn.name,
-      insert: `${fn.name}(`,
-      description: fn.description,
-      function: fn,
-    });
+    if (starts_with(fn.name, prefix)) matches.push(function_item(fn));
   }
   for (const name of names.names) {
     if (starts_with(name, prefix)) {

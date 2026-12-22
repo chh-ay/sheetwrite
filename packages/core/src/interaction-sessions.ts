@@ -1302,12 +1302,22 @@ export class InteractionSessions {
     return true;
   }
 
+  /** The caret in the cell editor's text; null while it is closed. */
+  get editCaret(): number | null {
+    return this.active_editor === this.editor ? this.editor.caret : null;
+  }
+
   /**
-   * Commit the open cell edit in place, as Enter does in a formula bar. False
-   * when the edit stays open: its formula does not parse.
+   * Commit the open cell edit and move by `navigate`. Without it, as Excel's
+   * Enter button does: one cell stays selected, and in a selection of several
+   * the next one becomes active, as after the Enter key. False when the edit
+   * stays open: its formula does not parse.
    */
-  commitEdit(): boolean {
-    return this.active_editor !== this.editor || this.editor.commit("none");
+  commitEdit(navigate?: EditNavigate): boolean {
+    if (this.active_editor !== this.editor) return true;
+    const rect = this.active_rect();
+    const has_several = rect !== null && (rect.r0 !== rect.r1 || rect.c0 !== rect.c1);
+    return this.editor.commit(navigate ?? (has_several ? "down" : "none"));
   }
 
   /** Cancel the open cell edit; both the editor and any formula bar show the stored value again. */

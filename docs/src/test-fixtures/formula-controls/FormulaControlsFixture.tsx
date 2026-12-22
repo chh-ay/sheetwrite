@@ -8,6 +8,10 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 const ROW_STYLE = { display: "flex", "align-items": "center", gap: "8px", width: "600px" };
 const GRID_HOST_STYLE = { height: "200px", width: "600px" };
 
+function cell_range(sheet: string, row: number, col: number) {
+  return { sheet, start: { row, col }, end: { row, col } };
+}
+
 export function FormulaControlsFixture() {
   let row: HTMLDivElement | undefined;
   let grid_host: HTMLDivElement | undefined;
@@ -27,6 +31,38 @@ export function FormulaControlsFixture() {
             rowCount: 2,
             columns: [{ key: "item", header: "Item", type: "text", width: 140 }],
           },
+          {
+            id: "sheet2",
+            name: "Sheet2",
+            rowCount: 4,
+            columns: [
+              { key: "item", header: "Item", type: "text", width: 140 },
+              { key: "stock", header: "Stock", type: "number", width: 140 },
+            ],
+            tables: [
+              {
+                id: "orders",
+                name: "Orders",
+                range: {
+                  sheet: "sheet2",
+                  start: { row: 0, col: 0 },
+                  end: { row: 2, col: 1 },
+                },
+                headerRow: true,
+                totalsRow: false,
+                columns: [
+                  { id: "item", name: "Item" },
+                  { id: "stock", name: "Stock" },
+                ],
+              },
+            ],
+          },
+        ],
+        namedRanges: [
+          { name: "Total", range: cell_range("sheet2", 3, 1) },
+          { name: "first", range: cell_range("sheet1", 0, 0) },
+          { name: "Rate", formula: "=0.07" },
+          { name: "hers", scope: "sheet2", range: cell_range("sheet2", 1, 1) },
         ],
       },
       data: { rowCount: 2, columns: { item: ["Widget", "Gadget"] } },

@@ -149,7 +149,24 @@ Successful completion emits `change`, then `edit-commit`, then the navigation's 
 
 ### Formula bar
 
-During an edit the cell editor and the formula bar ([`createFormulaBar`](/docs/api/core-shell/create-formula-bar/)) share one draft, as in Excel. Every keystroke, paste, IME step, undo or picked reference in the cell editor shows in the bar, and typing in the bar shows in the cell, which opens its editor without taking focus. Escape in either cancels the edit and both show the stored value again; Enter in either commits. Moving focus between the two keeps the edit open.
+During an edit the cell editor and the formula bar ([`createFormulaBar`](/docs/api/core-shell/create-formula-bar/)) share one draft, as in Excel. Every keystroke, paste, IME step, undo or picked reference in the cell editor shows in the bar, and typing in the bar shows in the cell, which opens its editor without taking focus. Escape in either cancels the edit and both show the stored value again; Enter in either commits and moves on. Moving focus between the two keeps the edit open.
+
+The buttons before the text are Excel's:
+
+- **Cancel** drops the edit, as Escape does. **Enter** stores it and keeps the cell selected; when several cells are selected, the next one becomes the active cell. Both follow an edit in the cell or in the bar, and are grey while nothing is edited. On a phone, which has no Escape key, they take the name box's place during an edit.
+- **Insert Function** (_fx_) starts a formula and lists every function. During an edit it lists them at the caret. On a cell with a formula it opens the formula with its argument guide.
+
+The arrow in the name box, or **Alt+Down** in it, lists the names and tables you can go to. As in Excel, the list holds the workbook's names and the active sheet's own from A to Z, then the tables; a name for a constant is left out. Choosing one selects its range, also on another sheet.
+
+`createSpreadsheetShell` shows the whole row. To put it in your own layout, call `createNameBox` and `createFormulaBar` with the same row element; the buttons come with the bar:
+
+```ts prelude="core" partial="requires a grid and a flex row element" title="The name box and formula bar in your own layout"
+import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
+
+const nameBox = createNameBox(row, grid);
+const formulaBar = createFormulaBar(row, grid);
+formulaBar.field.placeholder = "Select a cell";
+```
 
 To supply your own editor, see [Custom editors](/docs/features/grid/custom-editors/).
 

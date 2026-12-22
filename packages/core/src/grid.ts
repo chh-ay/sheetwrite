@@ -1147,7 +1147,8 @@ export class GridImpl implements Grid {
         return () => this.edit_draft_listeners.delete(listener);
       },
       setText: (text, start, end) => this.interactions.setEditText(text, start, end),
-      commit: () => this.interactions.commitEdit(),
+      caret: () => this.interactions.editCaret,
+      commit: (navigate) => this.interactions.commitEdit(navigate),
       cancel: () => this.interactions.cancelEdit(),
     });
 
