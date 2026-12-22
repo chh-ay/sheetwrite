@@ -281,9 +281,11 @@ export class SelectionModel {
     for (let index = this.regions.length - 1; index >= 0; index--) {
       const rect = this.regions[index]?.rect;
       if (rect === undefined) continue;
+
       if (active.row < rect.r0 || active.row > rect.r1) continue;
       if (active.col >= rect.c0 && active.col <= rect.c1) return rect;
     }
+
     return null;
   }
 

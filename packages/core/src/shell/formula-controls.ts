@@ -350,6 +350,7 @@ export function createNameBox(
     autocomplete: "off",
     spellcheck: false,
   });
+
   // Out of the tab order, as a combobox's arrow is: Alt+Down in the field opens the list.
   const arrow = h(
     "button",
@@ -363,6 +364,7 @@ export function createNameBox(
     },
     h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
   );
+
   const box = h("div", "sheetwrite-field sheetwrite-name-box", input, arrow);
 
   let committed = "";
@@ -655,11 +657,13 @@ export function createNameBox(
       list.close();
       return;
     }
+
     // A finger picks from the list: the focus would bring its keyboard up over it.
     if (!(event instanceof PointerEvent && event.pointerType === "touch")) {
       input.focus();
       input.select();
     }
+
     show_list();
   };
 
@@ -669,7 +673,9 @@ export function createNameBox(
       event.stopPropagation();
       return;
     }
+
     list?.close();
+
     if (event.key === "ArrowDown" && event.altKey) {
       event.preventDefault();
       event.stopPropagation();
@@ -696,6 +702,7 @@ export function createNameBox(
   input.addEventListener("blur", () => list?.close(), { signal });
   arrow.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
   arrow.addEventListener("click", on_arrow, { signal });
+
   // During an edit Excel's arrow lists functions, which Insert Function does here.
   lifetime.add(
     grid.on("cell-mode", ({ mode }) => {
@@ -795,16 +802,20 @@ export function createFormulaBar(
       },
       h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }, iconNode(icon, icons)),
     );
+
   const cancel_button = bar_button("Cancel", "Cancel (Esc)", "close", () => {
     restore();
     focus_grid();
   });
   cancel_button.dataset.action = "cancel";
+
   const enter_button = bar_button("Enter", "Enter", "enterFormula", () => commit());
   enter_button.dataset.action = "enter";
+
   const function_button = bar_button("Insert Function", "Insert Function", "insertFunction", () =>
     insert_function(),
   );
+
   const bar = h(
     "div",
     { class: "sheetwrite-field sheetwrite-formula-bar", [EDIT_SURFACE_ATTRIBUTE]: "" },
@@ -836,6 +847,7 @@ export function createFormulaBar(
   const set_edit = (next: BarEdit): void => {
     if (next === edit) return;
     edit = next;
+
     const is_idle = next === "none";
     cancel_button.disabled = is_idle;
     enter_button.disabled = is_idle;
@@ -865,6 +877,7 @@ export function createFormulaBar(
       draft?.cancel();
       return;
     }
+
     input.value = committed;
     size();
     assist.update();
@@ -874,10 +887,14 @@ export function createFormulaBar(
   const commit = (navigate?: EditNavigate): void => {
     if (read_only || !snapshot) return;
     if (edit !== "cell") share_text();
+
     if (edit === "cell") {
       // A formula that does not parse stays in the bar to be fixed, as in Excel.
       if (draft?.commit(navigate) === false) return;
-    } else commitCellInput(grid, snapshot, input.value);
+    } else {
+      commitCellInput(grid, snapshot, input.value);
+    }
+
     dirty = false;
     focus_grid();
   };
@@ -931,12 +948,14 @@ export function createFormulaBar(
     const last_call_end = text.lastIndexOf(")");
     let caret = draft?.caret() ?? input.selectionEnd;
     if (is_stored) caret = last_call_end < 0 ? text.length : last_call_end;
+
     input.focus();
     if (!is_formula) {
       input.value = "=";
       caret = 1;
       on_input();
     }
+
     input.setSelectionRange(caret, caret);
     if (is_formula && is_stored) assist.update();
     else assist.listFunctions();
@@ -949,11 +968,14 @@ export function createFormulaBar(
     // the grid, so the guide cannot inherit the grid's colours.
     assist.attach(input, grid.getTheme());
   };
+
   const on_blur = (): void => assist.detach();
+
   const on_focus_out = (event: FocusEvent): void => {
     const target = event.relatedTarget;
     if (edit === "bar" && !(target instanceof Node && bar.contains(target))) set_edit("none");
   };
+
   // A press on a button or the frame keeps the focus in the field that holds
   // the edit: a blur there would store the edit before Cancel could drop it.
   // The press is cancelled at mousedown, which mouse, touch and pen all fire;

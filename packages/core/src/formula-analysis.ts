@@ -270,6 +270,7 @@ export function functionCompletion(
   cursor: number,
 ): FormulaCompletion | null {
   if (functions.length === 0) return null;
+
   const matches = functions.map(function_item);
   matches.sort((left, right) => (left.name < right.name ? -1 : 1));
   return { from: cursor, to: cursor, matches };

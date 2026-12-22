@@ -69,6 +69,8 @@
   gap: 0;
   width: calc(4 * var(--sheetwrite-size-control));
   padding: 0;
+  /* The field fills the box up to its arrow, so its text needs no nudge. */
+  --sheetwrite-edge-label: 0px;
 }
 
 .sheetwrite-field-input.sheetwrite-shell-namebox {
@@ -92,8 +94,11 @@
     padding-inline-start: var(--sheetwrite-space-sm);
   }
 
+  /* A whole touch target, over the box's frame. */
   .sheetwrite-name-box > .sheetwrite-icon-button[data-variant] {
     min-width: var(--sheetwrite-size-control);
+    min-height: var(--sheetwrite-size-control);
+    margin-block: calc(-1 * var(--sheetwrite-hairline));
   }
 }
 

@@ -10,7 +10,7 @@ await page.goto(path);
 await page.getByRole("button", { name: ready }).waitFor({ timeout: 30_000 });
 if (sheet_tab) await page.getByRole("tab", { name: sheet_tab, exact: true }).click();
 if (reference) {
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill(reference);
   await name_box.press("Enter");
 }

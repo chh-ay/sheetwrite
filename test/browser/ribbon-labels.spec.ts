@@ -203,7 +203,7 @@ test("in a table, the contextual Table Design tab and its commands show whole la
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await spreadsheetShowcaseReady(page);
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill("B2");
   await name_box.press("Enter");
   await page.getByRole("tab", { name: "Insert" }).click();
@@ -289,7 +289,7 @@ test("in a pivot, the contextual PivotTable Analyze and Design tabs and their co
     timeout: 30_000,
   });
   // The showcase opens on Summary, whose pivot starts at A1.
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill("B3");
   await name_box.press("Enter");
   await expect(page.getByRole("tab", { name: "PivotTable Analyze" })).toBeVisible();

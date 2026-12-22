@@ -26,7 +26,7 @@ async function open(page: Page, width = 1_440): Promise<void> {
 }
 
 async function select(page: Page, reference: string): Promise<void> {
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill(reference);
   await name_box.press("Enter");
 }

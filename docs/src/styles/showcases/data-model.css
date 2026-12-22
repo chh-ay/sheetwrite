@@ -4,6 +4,7 @@
    column H), so a narrower Name Box leaves the whole formula in view. */
 @media (pointer: coarse) and (max-width: 37.5em) {
   .sw-showcase__grid .sheetwrite-field.sheetwrite-name-box {
-    width: calc(2 * var(--sheetwrite-size-control));
+    /* The field and its arrow, a touch target each, inside the box's frame. */
+    width: calc(2 * var(--sheetwrite-size-control) + 2 * var(--sheetwrite-hairline));
   }
 }

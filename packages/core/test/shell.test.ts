@@ -483,6 +483,7 @@ describe("createNameBox", () => {
       ],
     });
     expect(named.status).toBe("applied");
+
     const selection = grid.getSelection();
     const shown = input.value;
     const press = (key: string, alt_key = false): void => {
@@ -496,6 +497,7 @@ describe("createNameBox", () => {
 
     press("ArrowDown");
     expect(input.value).toBe("alpha");
+
     press("Escape");
     expect(input.getAttribute("aria-expanded")).toBe("false");
     expect(input.value).toBe(shown);

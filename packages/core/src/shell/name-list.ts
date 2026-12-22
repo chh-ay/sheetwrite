@@ -35,6 +35,7 @@ export interface NameList {
 export function openNameList(options: NameListOptions): NameList {
   const { anchor, field, host, names, onMove: on_move, onPick: on_pick } = options;
   const id = `sheetwrite-name-list-${++list_serial}`;
+
   const rows: readonly HTMLElement[] = names.map((name, index) =>
     h(
       "div",
@@ -44,6 +45,7 @@ export function openNameList(options: NameListOptions): NameList {
   );
   const content =
     rows.length > 0 ? rows : [h("div", "sheetwrite-name-list-empty", "No names or tables")];
+
   const list = h(
     "div",
     {
@@ -58,6 +60,7 @@ export function openNameList(options: NameListOptions): NameList {
 
   let active = -1;
   let open = true;
+
   const close = (): void => {
     if (!open) return;
     open = false;
@@ -65,12 +68,15 @@ export function openNameList(options: NameListOptions): NameList {
     field.setAttribute("aria-expanded", "false");
     field.removeAttribute("aria-controls");
     field.removeAttribute("aria-activedescendant");
+
     leave(list, () => list.remove());
     options.onClose();
   };
+
   const pick = (index: number): void => {
     const name = names[index];
     if (name === undefined) return;
+
     close();
     on_pick(name);
   };
@@ -82,6 +88,7 @@ export function openNameList(options: NameListOptions): NameList {
     const row = event.target instanceof Element ? event.target.closest("[role=option]") : null;
     if (row instanceof HTMLElement) pick(rows.indexOf(row));
   });
+
   const listening = floatUnder(anchor, list, host, close);
   field.setAttribute("aria-expanded", "true");
   field.setAttribute("aria-controls", id);
@@ -93,6 +100,7 @@ export function openNameList(options: NameListOptions): NameList {
         pick(active);
         return true;
       }
+
       const next = listStep(event.key, active, rows.length, { wrap: false, page: PAGE_NAMES });
       const row = next === null ? undefined : rows[next];
       const name = next === null ? undefined : names[next];
@@ -103,10 +111,12 @@ export function openNameList(options: NameListOptions): NameList {
         previous.removeAttribute("data-active");
         previous.setAttribute("aria-selected", "false");
       }
+
       active = next;
       row.dataset.active = "";
       row.setAttribute("aria-selected", "true");
       field.setAttribute("aria-activedescendant", row.id);
+
       showInSurface(list, row);
       on_move(name);
       return true;

@@ -32,7 +32,7 @@ test("the tabs give way to half the row, then the status drops parts, Sum last",
     }
     grid?.setActiveSheet("sales");
   });
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill("A1:G50");
   await name_box.press("Enter");
   await expect(page.locator(".sheetwrite-shell-status")).toContainText("Sum:");
@@ -103,7 +103,7 @@ test("the selection summary keeps clear of the row's end and names the whole lin
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/showcases/spreadsheet/");
   await spreadsheetShowcaseReady(page);
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill("A1:G12");
   await name_box.press("Enter");
   const status = page.locator(".sheetwrite-shell-status");

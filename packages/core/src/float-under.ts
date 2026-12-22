@@ -28,6 +28,7 @@ export function floatUnder(
   surface.style.minWidth = `${placed.width}px`;
   surface.style.left = "0px";
   surface.style.top = "0px";
+
   const origin = fitPopup(surface, placed, PLACEMENT);
   const { left, top } = popupPosition(placed, origin, PLACEMENT);
   surface.style.left = `${left - origin.left}px`;
@@ -44,6 +45,7 @@ export function floatUnder(
     },
     { capture: true, signal },
   );
+
   document.addEventListener(
     "scroll",
     (event) => {
@@ -55,6 +57,7 @@ export function floatUnder(
     },
     { capture: true, signal },
   );
+
   window.addEventListener("resize", dismiss, { signal });
   return listening;
 }

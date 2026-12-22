@@ -6,6 +6,8 @@ The formula bar has Excel's Cancel, Enter and Insert Function buttons. Cancel dr
 
 Pressing the Enter key in the formula bar now moves to the next cell, as in Excel; it stayed on the cell before.
 
+The name box now has the role `combobox`, because it has a list. If your tests find it with `getByRole("textbox")`, look for `"combobox"` instead.
+
 If you place the row yourself with `createNameBox` and `createFormulaBar`, the buttons and the arrow come with them; remove your own "fx" label. The text fields are now `piece.field`, and `piece.element` is the box around the field and its buttons:
 
 ```ts

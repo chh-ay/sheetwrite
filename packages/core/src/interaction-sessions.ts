@@ -1315,6 +1315,7 @@ export class InteractionSessions {
    */
   commitEdit(navigate?: EditNavigate): boolean {
     if (this.active_editor !== this.editor) return true;
+
     const rect = this.deps.selection().activeRect;
     const has_several = rect !== null && (rect.r0 !== rect.r1 || rect.c0 !== rect.c1);
     return this.editor.commit(navigate ?? (has_several ? "down" : "none"));
