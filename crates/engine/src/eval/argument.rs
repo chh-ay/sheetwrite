@@ -104,6 +104,16 @@ const fn source_argument(func: Func) -> Option<usize> {
     }
 }
 
+/// Whether `argument` of a call of `func` chooses which cells of the source
+/// the call returns.
+fn is_position(func: Func, argument: usize) -> bool {
+    if func == Func::XLookup {
+        matches!(argument, 0 | 4 | 5)
+    } else {
+        argument != 0
+    }
+}
+
 /// `false` is certain, `true` isn't.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -127,6 +137,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
                     .with_formula(|formula| can_be_reference(formula, names))
                     .unwrap_or_default()
         }
+
         Ast::LetSlot { expression, .. } => can_be_reference(expression, names),
         Ast::UnknownFunc(call) => call.name == super::analysis::lambda::CALL,
         Ast::Func(func, arguments, _) => {
@@ -135,6 +146,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
                     .get(source)
                     .is_some_and(|argument| can_be_reference(argument, names));
             }
+
             match func {
                 Func::AnchorArray | Func::Union | Func::Intersect | Func::Single => true,
                 Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose => arguments
@@ -158,13 +170,16 @@ impl CellStore {
         if at.depth > FORMULA_RECURSION_LIMIT {
             return Argument::error(FormulaError::Num);
         }
+
         let names = self.name_scope(at.sheet);
         if let Some(range) = range_from_ast(argument, names) {
             return Argument::range(Ok(range));
         }
+
         if !can_be_reference(argument, names) {
             return self.eval_computed(argument, at, pass);
         }
+
         self.eval_returned_reference(argument, at, pass)
     }
 
@@ -177,6 +192,7 @@ impl CellStore {
                     .map_or_else(Argument::error, Argument::Array);
             }
         }
+
         Argument::Value(self.eval_ast(argument, sheet, pass, depth))
     }
 
@@ -194,6 +210,7 @@ impl CellStore {
             Ast::InvalidRef | Ast::SheetCell(_) | Ast::SheetRange(_) => {
                 Argument::error(FormulaError::Ref)
             }
+
             Ast::LetSlot { expression, .. } => self.eval_argument(expression, at.deeper(), pass),
             Ast::DefinedName(id, _) => {
                 let formula = self.name_scope(at.sheet).read(*id).placed_formula();
@@ -202,6 +219,7 @@ impl CellStore {
                     None => self.eval_computed(argument, at, pass),
                 }
             }
+
             Ast::Parameter { .. } => {
                 match super::analysis::lambda::parameter_reference(
                     pass.results.call_frame(),
@@ -224,6 +242,7 @@ impl CellStore {
                     func: *func,
                     arguments,
                 };
+
                 match source_argument(*func).and_then(|source| arguments.get(source)) {
                     Some(source) => self.eval_selection(call, source, at, pass),
                     None => self.eval_reference_call(call, at, pass),
@@ -277,6 +296,7 @@ impl CellStore {
                 {
                     self.eval_computed(node, at, pass)
                 }
+
                 Ok(ExpandedLet { ast, slots }) => {
                     let enclosing = pass.results.let_frame_mut().open_expanded(slots);
                     let evaluated = self.eval_argument(&ast, at.deeper(), pass);
@@ -308,6 +328,7 @@ impl CellStore {
                 Reference::Union(inner) => areas.extend(inner),
             }
         }
+
         Ok(areas)
     }
 
@@ -319,6 +340,15 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Argument {
+        // Excel returns one reference for each position of an array, which a
+        // `Reference` can't hold. The first one alone would be a wrong total.
+        let shapes = pass.shapes(self.name_scope(at.sheet));
+        if call.arguments.iter().enumerate().any(|(index, argument)| {
+            is_position(call.func, index) && ast_produces_array(argument, shapes)
+        }) {
+            return self.eval_computed(call.node, at, pass);
+        }
+
         let evaluated = match self.eval_argument(source, at.deeper(), pass) {
             Argument::Reference(reference) => {
                 return self.selected_reference(call, reference, at, pass);
@@ -327,6 +357,7 @@ impl CellStore {
             Argument::Value(Value::Error(error)) => return Argument::error(error),
             evaluated @ (Argument::Array(_) | Argument::Value(_)) => evaluated.into_node(),
         };
+
         let resolved = call
             .arguments
             .iter()
@@ -358,9 +389,11 @@ impl CellStore {
         if func == Func::Index {
             return Argument::range(self.index_reference(arguments, &source, at, pass));
         }
+
         let Reference::Range(range) = source else {
             return Argument::error(FormulaError::Value);
         };
+
         match func {
             Func::XLookup => self.xlookup_reference(arguments, range, at, pass),
             Func::TrimRange => Argument::range(self.trim_reference(arguments, range, at, pass)),

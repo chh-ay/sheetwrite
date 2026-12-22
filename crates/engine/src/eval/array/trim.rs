@@ -69,6 +69,7 @@ impl CellStore {
         if !(1..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+
         let cells = self.eval_range_matrix(source, pass, at.depth + 1)?;
         let (rows, columns) = self.trimmed_axes(arguments, &cells, at, pass)?;
         Ok(CellRange::new(
@@ -91,6 +92,7 @@ impl CellStore {
         if !crate::families::is_resident(crate::families::Module::Array) {
             return Err(FormulaError::Loading);
         }
+
         self.eval_trimmed_reference(arguments, source, at, pass)
     }
 
@@ -106,6 +108,7 @@ impl CellStore {
         let filled = |row: usize, column: usize| {
             !matches!(source.get(row, column), Some(Value::Blank) | None)
         };
+
         let filled_rows: Vec<usize> = (0..source.rows)
             .filter(|&row| (0..source.columns).any(|column| filled(row, column)))
             .collect();
@@ -115,9 +118,11 @@ impl CellStore {
         let (Some(&first_row), Some(&last_row)) = (filled_rows.first(), filled_rows.last()) else {
             return Err(FormulaError::Ref);
         };
+
         let (Some(&first_col), Some(&last_col)) = (filled_cols.first(), filled_cols.last()) else {
             return Err(FormulaError::Ref);
         };
+
         Ok((
             trimmed_span(source.rows, first_row, last_row, trim_rows),
             trimmed_span(source.columns, first_col, last_col, trim_cols),
@@ -133,6 +138,7 @@ impl CellStore {
         let Some(argument) = mode_arg else {
             return Ok(TRIM_BOTH);
         };
+
         let mode =
             number_from_value(&self.eval_ast(argument, at.sheet, pass, at.depth + 1))?.trunc();
 
@@ -158,25 +164,30 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+
         let mut kept = |index: usize, start: u32, end: u32| -> FormulaResult<(u32, u32)> {
             let size = usize_from_u32(end - start) + 1;
             let Some(count_arg) = optional_ast(arguments, index) else {
                 return Ok((start, end));
             };
+
             let requested = i64::from(integer_arg(&self.scalar_array_arg(
                 count_arg,
                 at.sheet,
                 pass,
                 at.depth + 1,
             ))?);
+
             // Unlike TAKE of none, which is #CALC!.
             if drop && requested == 0 {
                 return Ok((start, end));
             }
+
             let length = transformed_axis_bound(size, requested, drop)?;
             let first = start + u32_from_usize(transformed_axis_start(size, requested, drop));
             Ok((first, first + u32_from_usize(length) - 1))
         };
+
         let (row_start, row_end) = kept(1, source.row_start, source.row_end)?;
         let (col_start, col_end) = kept(2, source.col_start, source.col_end)?;
         Ok(CellRange::new(
@@ -195,6 +206,7 @@ const fn trimmed_span(length: usize, first_filled: usize, last_filled: usize, mo
     } else {
         0
     };
+
     let end = if mode & TRIM_TRAILING != 0 {
         last_filled + 1
     } else {

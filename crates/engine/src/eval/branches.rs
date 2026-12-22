@@ -247,6 +247,7 @@ impl CellStore {
         {
             return None;
         }
+
         let picked = kind.pick(arguments, |index| {
             self.eval_ast(&arguments[index], at.sheet, pass, at.depth + 1)
         });

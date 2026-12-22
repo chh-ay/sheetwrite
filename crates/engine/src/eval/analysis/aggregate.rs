@@ -157,6 +157,11 @@ fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, 
         Form::Array => &arguments[FIRST_DATA_ARGUMENT..=FIRST_DATA_ARGUMENT],
         Form::Reference => &arguments[FIRST_DATA_ARGUMENT..],
     };
+
+    if data.iter().any(|argument| matches!(argument, Ast::Missing)) {
+        return Err(FormulaError::Value);
+    }
+
     let mut values = FuncAccumulator::default();
     for argument in data {
         push_data(argument, form, &options, context, &mut values)?;
