@@ -201,7 +201,7 @@
       "id": 28,
       "status": "ported",
       "source": "exceljs:spec/integration/worksheet-xlsx-writer.spec.js#Merge Cells",
-      "testName": "pinned external XLSX behavioral vectors > ports case 28: writes merged cells and refuses overlapping merges"
+      "testName": "pinned external XLSX behavioral vectors > ports case 28: writes merged cells and leaves out one that overlaps, with a warning"
     },
     {
       "id": 29,

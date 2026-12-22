@@ -28,7 +28,7 @@ const opened_snapshots = new WeakMap<object, CheckedSnapshot>();
 
 /** What `checkBuiltWorkbookSnapshot` returns: the check of the accepted snapshot, or the errors. */
 export type BuiltSnapshotCheck =
-  | { ok: true; checked: CheckedSnapshot }
+  | { ok: true; checked: CheckedSnapshot; repairs?: DocumentValidationError[] }
   | { ok: false; errors: DocumentValidationError[] };
 
 /**
@@ -52,7 +52,12 @@ export function checkBuiltWorkbookSnapshot(
     options,
   );
   if (!result.ok) return result;
-  return { ok: true, checked: new CheckedSnapshot(result.value, serialized_bytes) };
+
+  return {
+    ok: true,
+    checked: new CheckedSnapshot(result.value, serialized_bytes),
+    ...(result.repairs ? { repairs: result.repairs } : {}),
+  };
 }
 
 /**

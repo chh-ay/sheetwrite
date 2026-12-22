@@ -6,6 +6,7 @@
 // state. Callers: the store and its data engine, the document controller, the
 // codec, persistence and the history archive.
 
+import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
@@ -57,6 +58,7 @@ import {
   MAX_HYPERLINKS_PER_SHEET,
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
+import { mergesToLeaveOut } from "./merge-repair.js";
 import { formulaNameKey } from "./name-key.js";
 import { upgradeOldSnapshot } from "./old-saves.js";
 import { patchSheetId } from "./operation-facts.js";
@@ -3688,16 +3690,14 @@ function validate_json_safe_snapshot(
       merges.push(merge);
     }
 
-    const overlapping_merges = overlappingMergeIndices(merges);
-    for (let merge_index = 0; merge_index < overlapping_merges.length; merge_index++) {
-      if (!overlapping_merges[merge_index]) continue;
-      invalid(
-        errors,
-        `${path}.merges[${merge_index}]`,
-        "Merged regions may not overlap",
-        "overlapping-merge",
-      );
+    const is_left_out = mergesToLeaveOut(merges, overlappingMergeIndices(merges));
+    for (const [index, { r0, c0, r1, c1 }] of merges.entries()) {
+      if (!is_left_out[index]) continue;
+      const cells = rangeA1({ row: r0, col: c0 }, { row: r1, col: c1 });
+      const problem = `The merge ${cells} overlaps an earlier one and is left out`;
+      invalid(repairs, `${path}.merges[${index}]`, problem, "overlapping-merge");
     }
+    const kept_merges = merges.filter((_merge, index) => !is_left_out[index]);
 
     // Only a sheet with a duplicate address pays for the Set that names each
     // duplicate in cell order.
@@ -3852,7 +3852,7 @@ function validate_json_safe_snapshot(
 
     const normalized_sheet: SheetSnapshot = {
       ...sheet,
-      merges: merges.length > 0 ? merges : undefined,
+      merges: kept_merges.length > 0 ? kept_merges : undefined,
       activeCell: sheet.activeCell && { ...sheet.activeCell },
       split: sheet.split && structuredClone(sheet.split),
       conditionalFormats: sheet.conditionalFormats
