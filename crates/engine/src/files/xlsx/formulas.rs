@@ -3,6 +3,7 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
 
 use super::linked_workbooks::LinkedWorkbooks;
+use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
 use crate::formula_rewrite::translate_formula;
 use crate::formula_xlsx::formula_from_file;
@@ -48,13 +49,14 @@ enum Source {
 struct Written {
     /// In the editor's spelling, with `=`.
     text: String,
-    has_unread_link: bool,
+    /// It reads another file's cells, or a server or program, and only its saved result is there.
+    is_outside: bool,
 }
 
 impl Written {
-    /// `None` for a formula that would read another file's cells, which aren't there.
+    /// `None` for a formula that Sheetwrite can't calculate.
     fn parse(&self, store: &CellStore, sheet: SheetHandle, at: CellKey) -> Option<FormulaEntry> {
-        (!self.has_unread_link).then(|| store.parse_file_formula(&self.text, sheet, at))
+        (!self.is_outside).then(|| store.parse_file_formula(&self.text, sheet, at))
     }
 }
 
@@ -91,7 +93,7 @@ impl FormulaText for FormulaReader<'_> {
             let changed = formula_from_file(&linked.text, is_dynamic, table);
             Written {
                 text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
-                has_unread_link: linked.has_unread_link,
+                is_outside: linked.has_unread_link || reads_outside_data(formula.text),
             }
         };
 
@@ -159,7 +161,7 @@ impl SheetFormulas {
                 // A group without its first cell has no formula to copy.
                 Source::SharedUse(group) => {
                     let first = groups.get(&group);
-                    let entry = first.and_then(|first| first.copied_to(store, sheet, at));
+                    let entry = first.and_then(|copied| copied.copied_to(store, sheet, at));
                     (entry, None, Some(group))
                 }
             };
@@ -167,14 +169,13 @@ impl SheetFormulas {
             let Saved { style, mut result } = self.saved.remove(&at).unwrap_or_default();
             let is_unreadable = entry.as_ref().is_none_or(|parsed| parsed.ast.is_none());
             if is_unreadable {
-                let first = group.and_then(|group| groups.get(&group));
+                let first = group.and_then(|index| groups.get(&index));
                 let text = own_text.or_else(|| Some(first?.text_at(at)));
                 let shown = text.unwrap_or_default();
-                if entry.is_none() && result.is_none() && !shown.is_empty() {
-                    // Nothing else of the formula would be left.
-                    result = Some(SavedResult::Text(shown.clone()));
-                }
-
+                // Without a saved result, nothing else of the formula would be left.
+                let only_text = (entry.is_none() && !shown.is_empty())
+                    .then(|| SavedResult::Text(shown.clone()));
+                result = result.or(only_text);
                 unreadable.push(Unreadable { at, text: shown });
             }
 

@@ -6,6 +6,7 @@ import {
   XlsxCells,
   XlsxResourceError,
 } from "@sheetwrite/core/codec";
+import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import type { CellRect } from "./cell-reference.js";
 import { readerFailure } from "./reader-values.js";
@@ -17,6 +18,10 @@ const SHEET_CELLS_MAX = 20_000_000;
 
 /** The number of a link that the engine didn't read, as a file writes it: `[1]`. */
 const READS_LINK = /\[\d+\]/;
+
+function reads_outside(formula: string): boolean {
+  return READS_LINK.test(formula) || formulaCallsExternalData(formula);
+}
 
 /** Reads the cells of the file. The caller has to `dispose` them, or give them to a store. */
 export async function readCells(
@@ -192,7 +197,7 @@ export function cellsForSnapshot(
     onProblem: ({ kind, name, cell, formula }) => {
       if (kind !== "formula") return;
       emitWarning(context, {
-        code: READS_LINK.test(formula) ? "external-formula" : "formula-loss",
+        code: reads_outside(formula) ? "external-formula" : "formula-loss",
         message: `Formula ${formula} can't be calculated here; the cell keeps its saved value`,
         sheet: name,
         cell,

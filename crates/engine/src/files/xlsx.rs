@@ -11,6 +11,9 @@ mod linked_workbooks;
 #[cfg(test)]
 mod loading_tests;
 mod names;
+mod outside_data;
+#[cfg(test)]
+mod outside_data_tests;
 mod reach;
 mod sheet;
 mod sheet_size;

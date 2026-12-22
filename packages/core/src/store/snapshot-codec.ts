@@ -18,14 +18,13 @@ import type {
   XlsxSourceSnapshot,
 } from "../types/document.js";
 import type { WorkbookMedia } from "../types/picture.js";
-import type { SnapshotCells } from "../xlsx-cells.js";
 import type { StoreWindowReader } from "./window-reader.js";
 
 export interface DecodedWorkbookSnapshot {
   readonly snapshot: WorkbookSnapshot;
   readonly workbook: Workbook;
   /** The cells of a snapshot that has none. */
-  readonly cells: SnapshotCells | undefined;
+  readonly cells: CheckedSnapshot["cells"];
 }
 
 /**

@@ -373,6 +373,26 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
   });
 
+  it("keeps the saved value of a formula that asks a server or another program, and warns", async () => {
+    const formulas = ['_xlfn.WEBSERVICE("https://example.com/")', 'RTD("server",,"topic")'];
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const rows = formulas.map(
+      (source, row) =>
+        `<row r="${row + 1}"><c r="A${row + 1}" t="str"><f>${source}</f><v>saved</v></c></row>`,
+    );
+
+    const imported = await backend.fromXlsxWorkbook(
+      one_sheet(`<sheetData>${rows.join("")}</sheetData>`),
+      { onWarning: on_warning },
+    );
+
+    expect(valuesOf(imported)).toEqual([literal("saved"), literal("saved")]);
+    expect(warnings.map((warning) => [warning.code, warning.cell])).toEqual([
+      ["external-formula", "A1"],
+      ["external-formula", "A2"],
+    ]);
+  });
+
   describe("external workbook links", () => {
     const LINK_PART = "xl/externalLinks/externalLink1.xml";
     const link_part = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><externalLink xmlns="${TRANSITIONAL_MAIN}" xmlns:r="${TRANSITIONAL_REL}"><externalBook r:id="rId1"><sheetNames><sheetName val="Annual Plan"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="10"><cell r="C10"><v>7</v></cell><cell r="D10" t="str"><v>North</v></cell></row><row r="11"><cell r="C11"><v>5</v></cell><cell r="D11" t="e"><v>#N/A</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>`;

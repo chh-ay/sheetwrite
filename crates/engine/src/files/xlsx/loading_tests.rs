@@ -331,8 +331,8 @@ fn only_cells_of_the_file_get_its_first_format() {
     let attached = workbook.attach(&mut store, &[7]).expect("the cells fit");
 
     let sheet = attached.sheets[0];
-    let styles = [(0, 0), (0, 1), (1, 1), (2, 2)];
-    let styles = styles.map(|(row, column)| store.get_cell(sheet, row, column).style());
+    let cells = [(0, 0), (0, 1), (1, 1), (2, 2)];
+    let styles = cells.map(|(row, column)| store.get_cell(sheet, row, column).style());
     assert_eq!(styles, [7, 0, 0, 7]);
 }
 

@@ -537,7 +537,7 @@ export class ZipReader {
     };
   }
 
-  async *chunks(name: string): AsyncGenerator<Uint8Array> {
+  async *#chunks(name: string): AsyncGenerator<Uint8Array> {
     const entry = this.#entry(name);
     if (entry.method === 0 && entry.compressedSize !== entry.uncompressedSize)
       fail(`stored size mismatch for ${name}`);
@@ -619,7 +619,7 @@ export class ZipReader {
   async read(name: string): Promise<Uint8Array> {
     const output = new Uint8Array(this.#entry(name).uncompressedSize);
     let offset = 0;
-    for await (const chunk of this.chunks(name)) {
+    for await (const chunk of this.#chunks(name)) {
       output.set(chunk, offset);
       offset += chunk.length;
     }

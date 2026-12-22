@@ -209,13 +209,13 @@ impl LoadedSheet {
         for ((column, column_formats), column_index) in columns.zip(format_columns).zip(first.1..) {
             for ((cell, style), row) in column.zip(column_formats).zip(first.0..) {
                 self.column_formats.add(column_index, *style, &cell);
-                let is_unset = *style == 0 && matches!(cell, BlockCell::Blank);
+                let loaded_style = loaded_style(*style, &cell);
                 let shifted = shift(cell, *style, dates);
                 let (kind, payload) = self.value(shifted, (row, column_index), *style, dates);
                 cells.push(StyledCell {
                     kind,
                     payload,
-                    style: if is_unset { 0 } else { *style + 1 },
+                    style: loaded_style,
                 });
             }
         }
@@ -341,6 +341,15 @@ impl SheetContent {
     pub(super) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
         self.load.attach(store, sheet, styles);
         self.hidden.attach(store, sheet);
+    }
+}
+
+/// See [`LoadedSheet::load`].
+const fn loaded_style(format: u32, cell: &BlockCell<'_>) -> u32 {
+    if format == 0 && matches!(cell, BlockCell::Blank) {
+        0
+    } else {
+        format + 1
     }
 }
 

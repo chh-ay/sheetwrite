@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+export { addSnapshotCells } from "./add-snapshot-cells.js";
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
 export { CELL_ERROR_CODES } from "./cell-error.js";
 export {
@@ -120,7 +121,6 @@ export {
 } from "./workbook-table.js";
 export { withXlsxFormulaEngine } from "./xlsx-formulas.js";
 export {
-  addSnapshotCells,
   type SnapshotCells,
   type XlsxCellProblem,
   XlsxCells,
