@@ -192,7 +192,6 @@ import { StyleDictionary } from "../style-dictionary.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
   CellErrorCode,
-  CellFormat,
   CellScalar,
   CellStyle,
   CellValue,
