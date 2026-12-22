@@ -1,6 +1,6 @@
 // What a step writes beside the cells: notes, merges, names, rules, links and the settings of rows
 // and sheets. Undo never writes one of them over a peer's work: a step leaves an item out once a
-// peer wrote the same item, or moved the rows or columns it lies on.
+// peer wrote the same item.
 
 import { type AxisChange, axisChange, indexAfterChange } from "./axis-resize.js";
 import { ruleAreas } from "./conditional-format.js";
@@ -208,11 +208,6 @@ function moves({ range, along }: Place, edit: AxisChange): boolean {
   const after = range_after(range, edit);
   const key = edit.axis;
   return after?.start[key] !== range.start[key] || after.end[key] !== range.end[key];
-}
-
-/** `operation` without the items that lie on rows or columns that a peer's `edit` moves. */
-export function withoutMovedItems(operation: DocumentOp, edit: AxisChange): DocumentOp | null {
-  return without_items(operation, (item) => item.places.some((place) => moves(place, edit)));
 }
 
 function item_after(item: StepItem, edit: AxisChange): StepItem {
