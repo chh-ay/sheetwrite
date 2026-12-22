@@ -7,7 +7,7 @@ use std::slice::Iter;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::a1_notation::write_area;
-use sheetwrite_base::{Area, CellPos, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Row};
 
 use super::filled_columns::FilledColumns;
 use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula, WrittenValue};
@@ -416,7 +416,8 @@ impl Rewriter<'_, '_> {
             }
             NewContent::ResultWithArea { value, area } => {
                 self.filled.add(area);
-                let formula = self.formula_with_area(cell, area);
+                let is_blocked = value == WrittenValue::Error(CellError::Spill);
+                let formula = self.formula_with_area(cell, area, is_blocked);
                 self.replace_cell(cell, formula.as_deref().map(WrittenFormula::Xml), value);
             }
         }
@@ -493,12 +494,25 @@ impl<'a> Rewriter<'a, '_> {
         })
     }
 
-    fn formula_with_area(&mut self, cell: &OldCell, area: Area) -> Option<String> {
+    fn formula_with_area(
+        &mut self,
+        cell: &OldCell,
+        area: Area,
+        is_blocked: bool,
+    ) -> Option<String> {
         let Some(formula) = cell.formula.as_ref().filter(|old| old.area.is_some()) else {
             return self.kept_formula(cell);
         };
 
-        let mut written = format!("{} ref=\"", formula.open_tag);
+        let mut written = formula.open_tag.clone();
+        // What `BLOCKED_SPILL` says of a new formula, but this one may have a part of it.
+        for name in ["aca", "ca"] {
+            if is_blocked && !written.contains(&format!(" {name}=")) {
+                written.push_str(&format!(" {name}=\"1\""));
+            }
+        }
+
+        written.push_str(" ref=\"");
         write_area(area, &mut written);
         written.push_str("\">");
         push_cell_text(&mut written, &formula.text);
@@ -508,7 +522,8 @@ impl<'a> Rewriter<'a, '_> {
 
     fn written_formula(&self, text: &str) -> String {
         let mut written = String::new();
-        write_formula(&mut written, &self.prefix, &WrittenFormula::Normal(text));
+        let formula = WrittenFormula::Normal(text);
+        write_formula(&mut written, &self.prefix, &formula, WrittenValue::Blank);
         written
     }
 
@@ -589,7 +604,9 @@ impl<'a> Rewriter<'a, '_> {
         self.copy_until(cell.start);
         // A formula that stays keeps its mark.
         let attributes = match formula {
-            Some(WrittenFormula::Xml(_)) => format!("{}{}", cell.kept.of_cell, cell.kept.of_formula),
+            Some(WrittenFormula::Xml(_)) => {
+                format!("{}{}", cell.kept.of_cell, cell.kept.of_formula)
+            }
             _ => cell.kept.of_cell.clone(),
         };
 

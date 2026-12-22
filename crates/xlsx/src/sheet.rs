@@ -1,13 +1,6 @@
 pub(crate) mod changed_cells;
 mod filled_columns;
 mod tiles;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the writer and changes inside a file are built on it next"
-    )
-)]
 mod written_cell;
 
 use std::fmt;
@@ -15,9 +8,11 @@ use std::fmt;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
 use sheetwrite_document::BlockSize;
 
+pub use self::changed_cells::{CellChange, NewContent};
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
+pub use self::written_cell::WrittenValue;
 use crate::address::{parse_area, parse_cell};
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;

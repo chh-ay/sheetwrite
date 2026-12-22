@@ -57,7 +57,7 @@ pub(crate) enum WrittenFormula<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum WrittenValue<'a> {
+pub enum WrittenValue<'a> {
     Blank,
     Number(f64),
     Bool(bool),
@@ -119,7 +119,7 @@ const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
     }
 }
 
-fn write_formula(
+pub(super) fn write_formula(
     xml: &mut String,
     prefix: &str,
     formula: &WrittenFormula<'_>,

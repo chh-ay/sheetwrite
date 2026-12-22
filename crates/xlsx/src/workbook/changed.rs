@@ -60,7 +60,10 @@ impl<F: Read + Seek> WorkbookReader<F> {
                 has_other_formulas: has_others,
             } = change_cells(&old, &part, change.cells, &mut move_formula)?;
             has_other_formulas |= has_others;
-            parts.insert(part.to_ascii_lowercase(), PartChange::Replace(xml.into_bytes()));
+            parts.insert(
+                part.to_ascii_lowercase(),
+                PartChange::Replace(xml.into_bytes()),
+            );
         }
 
         if has_other_formulas {
@@ -72,7 +75,10 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
     /// Excel's list of the cells with formulas. It repairs a file whose list names another cell,
     /// and makes the list again when there is none.
-    fn remove_calculation_chain(&mut self, parts: &mut FxHashMap<String, PartChange>) -> Result<()> {
+    fn remove_calculation_chain(
+        &mut self,
+        parts: &mut FxHashMap<String, PartChange>,
+    ) -> Result<()> {
         let relationships = self.package.relationships(&self.main_part)?;
         let Some(chain) = related_part(&relationships, "calcChain") else {
             return Ok(());
@@ -97,7 +103,10 @@ impl<F: Read + Seek> WorkbookReader<F> {
             (CONTENT_TYPES_ENTRY, other_types),
             (&relationships_part, other_relationships),
         ] {
-            parts.insert(name.to_ascii_lowercase(), PartChange::Replace(xml.into_bytes()));
+            parts.insert(
+                name.to_ascii_lowercase(),
+                PartChange::Replace(xml.into_bytes()),
+            );
         }
 
         Ok(())
@@ -127,3 +136,6 @@ fn without_elements(xml: &str, unwanted: impl Fn(StartTag<'_>) -> bool) -> Resul
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
