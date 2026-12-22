@@ -1,8 +1,10 @@
 mod by_row;
 
 use crate::ids::{ObjectId, ObjectScope};
+use crate::moved_cells::LineEdit;
 use crate::object::change::{ChangedObject, ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
+use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use by_row::ObjectsByRow;
@@ -113,6 +115,29 @@ impl Objects {
         }
 
         changes
+    }
+
+    /// Moves the objects in place that the edit back restores exactly, and leaves
+    /// the others. Returns which lists changed.
+    pub(crate) fn shift(&mut self, edit: &LineEdit) -> Vec<(ObjectScope, ObjectType)> {
+        let mut changed = Vec::new();
+        for list in &mut self.lists {
+            let mut is_changed = false;
+            for object in &mut list.objects {
+                if let Shifted::To(places) = object.shifted(&list.scope, edit) {
+                    // It holds the objects too, and each would be copied.
+                    list.by_row = None;
+                    object.to_mut().shift_to(places);
+                    is_changed = true;
+                }
+            }
+
+            if is_changed {
+                changed.push((list.scope.clone(), list.object_type));
+            }
+        }
+
+        changed
     }
 
     fn list(&self, scope: &ObjectScope, object_type: ObjectType) -> Option<&ObjectList> {

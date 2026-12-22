@@ -109,11 +109,7 @@ impl CellStore {
     pub fn take_moved_objects(&mut self) -> Option<String> {
         match std::mem::take(&mut self.objects.last_move) {
             LastMove::Untouched => None,
-            LastMove::Moved(moved) => {
-                let is_untouched =
-                    moved.previous.is_empty() && moved.not_restored_by_moving_back.is_empty();
-                (!is_untouched).then(|| move_answer(&moved))
-            }
+            LastMove::Moved(moved) => (!moved.is_empty()).then(|| move_answer(&moved)),
             LastMove::Refused(error) => Some(refusal_answer(&error)),
         }
     }
@@ -237,7 +233,7 @@ impl WorkbookObjects {
             Ok(undo) => LastMove::Moved(MovedObjects {
                 previous: undo.clone(),
                 not_restored_by_moving_back: undo,
-                after_moving_back: ObjectChanges::default(),
+                ..MovedObjects::default()
             }),
             Err(refusal) => LastMove::Refused(refusal.into()),
         };

@@ -1,6 +1,7 @@
 pub(crate) mod change;
 pub(crate) mod refusal;
 pub(crate) mod shared;
+pub(crate) mod shifted;
 
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;

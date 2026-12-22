@@ -62,6 +62,41 @@ enum Movement<'a> {
     },
 }
 
+/// Whole rows or columns that are inserted or removed on one sheet, with the edit
+/// back. An area has at most one place afterwards, and no object refuses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LineEdit {
+    sheet_id: SheetId,
+    there: LineShift,
+    back: LineShift,
+}
+
+impl LineEdit {
+    pub(crate) fn reversed(self) -> Self {
+        Self {
+            sheet_id: self.sheet_id,
+            there: self.back,
+            back: self.there,
+        }
+    }
+
+    pub(crate) fn is_on(&self, sheet_id: &SheetId) -> bool {
+        self.sheet_id == *sheet_id
+    }
+
+    /// Where the area is afterwards; `None` when the edit back doesn't restore it.
+    pub(crate) fn carry(&self, area: Area) -> Option<Area> {
+        let carried = |shift: LineShift, before: Area| match Shift::Lines(shift).carry(before) {
+            Carried::Same => Some(before),
+            Carried::At(after) => Some(after),
+            Carried::Gone => None,
+        };
+
+        let after = carried(self.there, area)?;
+        (carried(self.back, after)? == area).then_some(after)
+    }
+}
+
 pub(crate) struct CutBetweenSheets<'a> {
     pub(crate) source_id: &'a SheetId,
     pub(crate) target_id: &'a SheetId,
@@ -230,6 +265,19 @@ impl<'a> MovedCells<'a> {
                     ..
                 }
         )
+    }
+
+    pub(crate) fn line_edit(&self) -> Option<LineEdit> {
+        let (sheet_id, Shift::Lines(there)) = self.shift_on_sheet()? else {
+            return None;
+        };
+
+        let is_line_edit = matches!(there, LineShift::Insert(_) | LineShift::Remove(_));
+        is_line_edit.then(|| LineEdit {
+            sheet_id: sheet_id.clone(),
+            there,
+            back: there.reversed(),
+        })
     }
 
     pub(crate) const fn shift_on_sheet(&self) -> Option<(&SheetId, Shift)> {

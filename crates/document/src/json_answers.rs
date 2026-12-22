@@ -50,7 +50,7 @@ impl Document {
 #[must_use]
 pub fn change_answer(undo: &ObjectChanges) -> String {
     let mut out = "{".to_owned();
-    write_changed_places(&mut out, undo);
+    write_changed_places(&mut out, undo, &[]);
     write_changes(&mut out, "undo", undo);
     out.push('}');
     out
@@ -62,7 +62,8 @@ pub fn change_answer(undo: &ObjectChanges) -> String {
 #[must_use]
 pub fn move_answer(moved: &MovedObjects) -> String {
     let mut out = "{".to_owned();
-    write_changed_places(&mut out, &moved.previous);
+    let shifted = moved.shifted.as_ref().map_or(&[][..], |all| &all.lists);
+    write_changed_places(&mut out, &moved.previous, shifted);
     write_changes(&mut out, "undo", &moved.not_restored_by_moving_back);
     write_changes(&mut out, "afterMovingBack", &moved.after_moving_back);
     out.push('}');
@@ -76,12 +77,21 @@ fn write_changes(out: &mut String, name: &str, changes: &ObjectChanges) {
     changes.write(out);
 }
 
-fn write_changed_places(out: &mut String, changed: &ObjectChanges) {
+fn write_changed_places(
+    out: &mut String,
+    changed: &ObjectChanges,
+    shifted: &[(ObjectScope, ObjectType)],
+) {
+    let changed_places = changed.iter().map(|(key, _)| (&key.scope, key.object_type));
+    let mut places: Vec<_> = changed_places.collect();
     // The keys are in the order of their scopes and types.
-    let mut places: Vec<_> = changed
-        .iter()
-        .map(|(key, _)| (&key.scope, key.object_type))
-        .collect();
+    places.dedup();
+    places.extend(
+        shifted
+            .iter()
+            .map(|(scope, object_type)| (scope, *object_type)),
+    );
+    places.sort_unstable();
     places.dedup();
 
     out.push_str("\"changed\":[");

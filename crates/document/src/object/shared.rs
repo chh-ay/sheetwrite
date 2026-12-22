@@ -21,3 +21,10 @@ impl Deref for SharedObject {
         &self.0
     }
 }
+
+impl SharedObject {
+    /// Copies the object first if anyone else holds it.
+    pub(crate) fn to_mut(&mut self) -> &mut DocumentObject {
+        Rc::make_mut(&mut self.0)
+    }
+}

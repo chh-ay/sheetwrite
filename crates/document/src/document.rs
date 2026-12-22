@@ -1,11 +1,13 @@
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
 use crate::images::{Image, ImageId, ImageRefusal, Images};
-use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, LineEdit, MoveRefusal, MovedCells, WithoutMissingSheets};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::shared::SharedObject;
+use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
@@ -46,21 +48,42 @@ pub enum DocumentRefusal {
 /// What moving cells did to the document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MovedDocument {
-    /// The changed objects as they were before.
+    /// The changed objects as they were before, without the shifted ones.
     pub previous_objects: ObjectChanges,
+    pub shifted_objects: Option<ShiftedObjects>,
     /// What an undo has to change after it has moved the cells back.
     pub not_restored_by_moving_back: DocumentChanges,
 }
 
-/// What moving cells did to the objects.
+/// The objects that inserted or removed lines moved in place. The edit back
+/// restores each of them, so there is no record of them one by one.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShiftedObjects {
+    edit: LineEdit,
+    pub(crate) lists: Vec<(ObjectScope, ObjectType)>,
+}
+
+/// What moving cells did to the objects.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedObjects {
-    /// The changed objects as they were before.
+    /// The changed objects as they were before, without the shifted ones.
     pub previous: ObjectChanges,
+    pub shifted: Option<ShiftedObjects>,
     /// What an undo has to change after it has moved the cells back.
     pub not_restored_by_moving_back: ObjectChanges,
     /// The same objects as moving the cells back leaves them.
     pub after_moving_back: ObjectChanges,
+}
+
+impl MovedObjects {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        let has_shifted = self
+            .shifted
+            .as_ref()
+            .is_some_and(|all| !all.lists.is_empty());
+        self.previous.is_empty() && self.not_restored_by_moving_back.is_empty() && !has_shifted
+    }
 }
 
 /// The tabs change before the objects, as in [`DocumentChanges`].
@@ -391,6 +414,7 @@ impl Document {
         let objects = self.move_objects(moved, changes)?;
         Ok(MovedDocument {
             previous_objects: objects.previous,
+            shifted_objects: objects.shifted,
             not_restored_by_moving_back: DocumentChanges {
                 tabs: Vec::new(),
                 settings: self.move_settings(moved),
@@ -401,7 +425,12 @@ impl Document {
 
     /// Takes [`Self::move_cells`] back, when the cells couldn't move after all.
     pub fn take_back(&mut self, moved: &MovedCells<'_>, outcome: MovedDocument) {
-        self.objects.apply(outcome.previous_objects);
+        self.take_back_objects(MovedObjects {
+            previous: outcome.previous_objects,
+            shifted: outcome.shifted_objects,
+            not_restored_by_moving_back: outcome.not_restored_by_moving_back.objects,
+            after_moving_back: ObjectChanges::default(),
+        });
         self.move_settings(&moved.reversed());
         self.restore_settings(outcome.not_restored_by_moving_back.settings);
     }
@@ -409,6 +438,59 @@ impl Document {
     /// [`Self::move_cells`] without the settings, as
     /// [`Self::change_tabs_and_objects`].
     pub fn move_objects(
+        &mut self,
+        moved: &MovedCells<'_>,
+        changes: ObjectChanges,
+    ) -> Result<MovedObjects, DocumentRefusal> {
+        match moved.line_edit() {
+            Some(edit) if changes.is_empty() => Ok(self.move_with_lines(moved, edit)?),
+            _ => self.move_and_record(moved, changes),
+        }
+    }
+
+    /// [`Self::move_objects`] for a sheet with any number of objects: only those
+    /// that the edit back doesn't restore cost memory.
+    fn move_with_lines(
+        &mut self,
+        moved: &MovedCells<'_>,
+        edit: LineEdit,
+    ) -> Result<MovedObjects, ObjectRefusal> {
+        let back = moved.reversed();
+        let mut changes = ObjectChanges::default();
+        let mut outcome = MovedObjects::default();
+
+        for (scope, object) in self.objects.all() {
+            if object.shifted(scope, &edit) != Shifted::NeedsRecord {
+                continue;
+            }
+
+            let after = object_after(object, scope, moved)?;
+            let returned = match &after {
+                Some(there) => object_after(there, scope, &back)?,
+                None => None,
+            };
+
+            let key = ObjectKey::of(object, scope);
+            if returned.as_ref() != Some(object) {
+                let restored = Some(object.clone());
+                outcome
+                    .not_restored_by_moving_back
+                    .push(key.clone(), restored);
+                outcome.after_moving_back.push(key.clone(), returned);
+            }
+
+            if after.as_ref() != Some(object) {
+                changes.push(key, after);
+            }
+        }
+
+        let lists = self.objects.shift(&edit);
+        outcome.shifted = Some(ShiftedObjects { edit, lists });
+        outcome.previous = self.objects.apply(changes);
+        Ok(outcome)
+    }
+
+    fn move_and_record(
         &mut self,
         moved: &MovedCells<'_>,
         changes: ObjectChanges,
@@ -449,6 +531,7 @@ impl Document {
 
         Ok(MovedObjects {
             previous,
+            shifted: None,
             not_restored_by_moving_back,
             after_moving_back,
         })
@@ -456,6 +539,12 @@ impl Document {
 
     /// Takes [`Self::move_objects`] back.
     pub fn take_back_objects(&mut self, moved: MovedObjects) {
+        if let Some(ShiftedObjects { edit, .. }) = moved.shifted {
+            self.objects.shift(&edit.reversed());
+            // The edit back can also move an object that the edit left in place.
+            self.objects.apply(moved.not_restored_by_moving_back);
+        }
+
         self.objects.apply(moved.previous);
     }
 
@@ -494,11 +583,7 @@ impl Document {
                     arrivals.extend(on_target_sheet);
                 }
                 AfterMove::Refused(refusal) => {
-                    let key = ObjectKey::of(object, scope);
-                    return Err(match refusal {
-                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
-                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
-                    });
+                    return Err(refusal_of(refusal, ObjectKey::of(object, scope)));
                 }
             }
         }
@@ -546,6 +631,26 @@ impl Document {
         }
 
         arrived.put(key, object.into());
+    }
+}
+
+/// For an edit of one sheet; `None` when the object goes.
+fn object_after(
+    object: &SharedObject,
+    scope: &ObjectScope,
+    moved: &MovedCells<'_>,
+) -> Result<Option<SharedObject>, ObjectRefusal> {
+    match object.after_move(scope, moved) {
+        AfterMove::Same => Ok(Some(object.clone())),
+        AfterMove::Changed { on_own_sheet, .. } => Ok(on_own_sheet.map(SharedObject::from)),
+        AfterMove::Refused(refusal) => Err(refusal_of(refusal, ObjectKey::of(object, scope))),
+    }
+}
+
+const fn refusal_of(refusal: MoveRefusal, key: ObjectKey) -> ObjectRefusal {
+    match refusal {
+        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
+        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
     }
 }
 

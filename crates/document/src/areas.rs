@@ -16,6 +16,10 @@ impl Areas {
         is_valid.then_some(Self(areas))
     }
 
+    pub(crate) fn one(area: Area) -> Self {
+        Self(vec![area])
+    }
+
     #[must_use]
     pub fn as_slice(&self) -> &[Area] {
         &self.0

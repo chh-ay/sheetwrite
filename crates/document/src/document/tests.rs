@@ -7,6 +7,7 @@ use crate::areas::Areas;
 use crate::change::{RowOrder, SheetArea};
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
+use crate::json_answers::move_answer;
 use crate::link::{Link, LinkTarget};
 use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::MovedCells;
@@ -599,6 +600,52 @@ fn areas_are_valid(object: &DocumentObject) -> bool {
     };
 
     Areas::new(areas.as_slice().to_vec()).is_some()
+}
+
+/// Shifting objects in place gives the document, the undo and the refusals that
+/// recording each change gives, and it can be taken back.
+#[test]
+fn shifting_in_place_equals_recording_every_change() {
+    let mut random = Random(23);
+    let sheet = SheetId::new("s1").unwrap();
+    let (mut shifted_count, mut recorded_count) = (0, 0);
+    for round in 0..4_000 {
+        let mut document = Document::with_sheets(&["s1", "s2"]);
+        for _ in 0..random.below(12) {
+            let scope = ObjectScope::Sheet(random.sheet_id());
+            let put = put_on(&scope, random.object());
+            // One that overlaps an earlier one is refused and left out.
+            drop(document.change(changes(vec![put])));
+        }
+
+        let moved = MovedCells::on_sheet(&sheet, random.shift());
+        let Some(edit) = moved.line_edit() else {
+            continue;
+        };
+
+        let before = document.clone();
+        let mut recorded = document.clone();
+        let of_record = recorded
+            .move_and_record(&moved, ObjectChanges::default())
+            .unwrap();
+        let in_place = document.move_with_lines(&moved, edit).unwrap();
+
+        assert_eq!(document, recorded, "round {round}: {moved:?}");
+        assert_eq!(
+            in_place.not_restored_by_moving_back, of_record.not_restored_by_moving_back,
+            "round {round}: {moved:?}"
+        );
+        assert_eq!(in_place.after_moving_back, of_record.after_moving_back);
+        assert_eq!(move_answer(&in_place), move_answer(&of_record));
+
+        shifted_count += in_place.shifted.as_ref().map_or(0, |all| all.lists.len());
+        recorded_count += usize::from(!in_place.previous.is_empty());
+        document.take_back_objects(in_place);
+        assert_eq!(document, before, "round {round}: {moved:?}");
+    }
+
+    assert!(shifted_count > 1_000, "{shifted_count}");
+    assert!(recorded_count > 100, "{recorded_count}");
 }
 
 /// Whatever an edit does to the objects, moving the cells back and then changing
