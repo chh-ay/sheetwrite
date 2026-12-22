@@ -630,3 +630,42 @@ fn a_piece_gets_the_lowest_free_id_and_keeps_the_priority() {
         expected.map(|(id, priority, first)| (id.to_owned(), priority, cell(first)))
     );
 }
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+/// Without joining, two rules become hundreds. How many there can be depends on
+/// the rows that they look ahead.
+#[test]
+fn a_thousand_edits_leave_few_rules() {
+    let rules = [("s1", "A2:A900", "=$B4>C$1"), ("s1", "A2:A900", "=$B2>0")];
+    let mut document = with_rules(ObjectType::ConditionalFormat, &rules);
+    let mut random = Random(7);
+    let mut most = 0;
+
+    for _ in 0..1_000 {
+        let first = 3 + random.below(800);
+        let last = first + random.below(4);
+        let verb = if random.below(2) == 0 {
+            "insert"
+        } else {
+            "delete"
+        };
+        edit(&mut document, &format!("{verb} rows {first}:{last}")).unwrap();
+        most = most.max(objects(&document).len());
+    }
+
+    let own_row = objects(&document).into_iter().filter(|(_, object)| {
+        matches!(object, DocumentObject::ConditionalFormat(format) if format.priority.get() == 2)
+    });
+    assert_eq!(own_row.count(), 1);
+    assert!(most < 60, "{most} rules");
+}

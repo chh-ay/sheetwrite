@@ -129,6 +129,10 @@ impl FollowsCells for ValidationRule {
         moved.follow_formulas(scope, self, formulas)
     }
 
+    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Option<Self> {
+        Some(self.with(Some(self.areas.clone()), change))
+    }
+
     fn rule_areas(&self) -> Option<&Areas> {
         Some(&self.areas)
     }

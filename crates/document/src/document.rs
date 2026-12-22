@@ -5,7 +5,7 @@ pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 
-use crate::formula::FormulaReferences;
+use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
 use crate::moved_cells::{MoveRefusal, MovedCells};
@@ -107,6 +107,34 @@ impl Document {
         formulas: &dyn FormulaReferences,
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let changes = self.changes_of_move(&MovedCells::remove_sheet(sheet_id), formulas)?;
+        Ok(self.objects.apply(changes))
+    }
+
+    /// Changes the text of every formula, as the new name of a sheet, a table or a
+    /// column does. Returns the changes that undo it.
+    pub fn change_formulas(
+        &mut self,
+        change: &dyn Fn(&str) -> String,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
+        let mut changes = ObjectChanges::default();
+        for (key, object) in self.objects.all() {
+            let mut is_too_long = false;
+            let after = object.with_formulas(&mut |formula| {
+                Formula::new(&change(formula.as_str())).unwrap_or_else(|| {
+                    is_too_long = true;
+                    formula.clone()
+                })
+            });
+
+            if is_too_long {
+                return Err(ObjectRefusal::FormulaTooLong(key.clone()));
+            }
+
+            if let Some(changed) = after.filter(|changed| changed != object) {
+                changes.0.insert(key.clone(), Some(changed));
+            }
+        }
+
         Ok(self.objects.apply(changes))
     }
 
@@ -247,6 +275,6 @@ const fn refusal_of(refusal: MoveRefusal, key: ObjectKey) -> ObjectRefusal {
 }
 
 #[cfg(test)]
-mod recorded_edits;
+pub(crate) mod recorded_edits;
 #[cfg(test)]
 mod tests;

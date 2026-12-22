@@ -15,11 +15,11 @@ use crate::object::DocumentObject;
 use crate::sorted_rows::{RowOrder, SortedRows};
 use crate::{Document, MovedObjects};
 
-pub(super) fn sheet(name: &str) -> SheetId {
+pub(crate) fn sheet(name: &str) -> SheetId {
     SheetId::new(name).unwrap()
 }
 
-pub(super) fn cell(name: &str) -> CellPos {
+pub(crate) fn cell(name: &str) -> CellPos {
     let digits_start = name.find(|character: char| character.is_ascii_digit());
     let (letters, digits) = name.split_at(digits_start.unwrap());
 
@@ -29,7 +29,7 @@ pub(super) fn cell(name: &str) -> CellPos {
     }
 }
 
-pub(super) fn area(name: &str) -> Area {
+pub(crate) fn area(name: &str) -> Area {
     let (first, last) = name.split_once(':').unwrap_or((name, name));
 
     Area::new(cell(first), cell(last))
@@ -123,7 +123,7 @@ fn read(edit: &str) -> Edit {
 
 /// Makes the edit and its undo, which must give every object back as it was. The
 /// document is left as the edit makes it.
-pub(super) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRefusal> {
+pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRefusal> {
     let (sheet_name, words) = words.split_once(": ").unwrap_or(("s1", words));
     let (own, edit) = (sheet(sheet_name), read(words));
     let target = match &edit {
@@ -149,7 +149,7 @@ pub(super) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRef
     Ok(())
 }
 
-pub(super) fn objects(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
+pub(crate) fn objects(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
     let all = document.objects().all();
 
     all.map(|(key, object)| (key.scope.clone(), object.clone()))

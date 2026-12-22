@@ -1,4 +1,8 @@
 use super::NameText;
+use crate::document::recorded_edits::{edit, objects};
+use crate::object::change::ObjectChanges;
+use crate::record::from_json;
+use crate::Document;
 
 /// Recorded in Excel 16.0 (build 20625).
 #[test]
@@ -31,5 +35,62 @@ fn a_name_is_what_excel_takes() {
     ];
     for name in refused {
         assert_eq!(NameText::new(name), None, "{name}");
+    }
+}
+
+/// Recorded in Excel: a name follows its cells, and is broken when they go. Its
+/// formula is written for A1, also when rows above the cells that use it go.
+#[test]
+fn a_name_follows_its_cells() {
+    let cells = r#"{"cells":{"sheetId":"s1","first":{"rowIndex":1,"columnIndex":1},"last":{"rowIndex":5,"columnIndex":1}}}"#;
+    let cases = [
+        (
+            cells,
+            "insert rows 3:4",
+            Some(
+                r#"{"cells":{"sheetId":"s1","first":{"rowIndex":1,"columnIndex":1},"last":{"rowIndex":7,"columnIndex":1}}}"#,
+            ),
+        ),
+        (
+            cells,
+            "cut B2:B6 to Other!D1",
+            Some(
+                r#"{"cells":{"sheetId":"Other","first":{"rowIndex":0,"columnIndex":3},"last":{"rowIndex":4,"columnIndex":3}}}"#,
+            ),
+        ),
+        (cells, "delete rows 1:9", Some(r##"{"formula":"=#REF!"}"##)),
+        (cells, "Other: delete rows 1:9", None),
+        (
+            r#"{"formula":"=SUM(s1!$B$2:$B$6)*2"}"#,
+            "delete rows 3:3",
+            Some(r#"{"formula":"=SUM(s1!$B$2:$B$5)*2"}"#),
+        ),
+        (
+            r#"{"formula":"=SUM(s1!$B$2:$B$6)*2"}"#,
+            "delete rows 1:9",
+            Some(r##"{"formula":"=SUM(#REF!)*2"}"##),
+        ),
+        (r#"{"formula":"=LAMBDA(x,x*1.2)"}"#, "delete rows 1:9", None),
+    ];
+
+    for (target, words, expected) in cases {
+        let name = |target: &str| {
+            let json =
+                format!(r#"[{{"type":"name","put":{{"id":"n","name":"Net","target":{target}}}}}]"#);
+            from_json::<ObjectChanges>(&json).unwrap()
+        };
+        let mut document = Document::default();
+        document.change(name(target)).unwrap();
+        edit(&mut document, words).unwrap();
+
+        let mut expected_document = Document::default();
+        expected_document
+            .change(name(expected.unwrap_or(target)))
+            .unwrap();
+        assert_eq!(
+            objects(&document),
+            objects(&expected_document),
+            "{words} of {target}"
+        );
     }
 }

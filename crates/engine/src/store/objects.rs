@@ -1,8 +1,9 @@
 //! Notes, links, merges and the other objects of the workbook. The document
 //! holds them; the engine tells it when cells move, before it moves them.
 
+use super::object_formulas::ObjectFormulas;
 use super::*;
-use crate::formula_rewrite::shift_from;
+use crate::formula_rewrite::{rename_formula_sheet, shift_from};
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json, move_answer, objects_answer, refusal_answer,
@@ -110,7 +111,7 @@ impl CellStore {
     /// Follows cells that move on one sheet. Returns `false`, changing nothing,
     /// when an object refuses the edit; the cells must stay then.
     pub(crate) fn objects_follow_shift(&mut self, sheet: SheetHandle, shift: Shift) -> bool {
-        self.objects.follow([sheet; 2], &ObjectMove::Shift(shift))
+        self.follow_with_objects([sheet; 2], &ObjectMove::Shift(shift))
     }
 
     /// [`Self::objects_follow_shift`] for a block that is cut and pasted.
@@ -119,8 +120,7 @@ impl CellStore {
         source_and_target: [SheetHandle; 2],
         cut: Cut,
     ) -> bool {
-        self.objects
-            .follow(source_and_target, &ObjectMove::Cut(cut))
+        self.follow_with_objects(source_and_target, &ObjectMove::Cut(cut))
     }
 
     /// [`Self::objects_follow_shift`] for the rows of `area` in a new order.
@@ -133,13 +133,48 @@ impl CellStore {
         let sorted = RowOrder::from_permutation(order.to_vec())
             .and_then(|row_order| SortedRows::new(area, &row_order));
 
-        sorted.is_some_and(|rows| self.objects.follow([sheet; 2], &ObjectMove::Sort(&rows)))
+        sorted.is_some_and(|rows| self.follow_with_objects([sheet; 2], &ObjectMove::Sort(&rows)))
+    }
+
+    fn follow_with_objects(&mut self, sheets: [SheetHandle; 2], cells: &ObjectMove<'_>) -> bool {
+        let names = SheetNames {
+            by_name: &self.sheet_lookup,
+            names: &self.sheet_names,
+        };
+
+        self.objects.follow(sheets, cells, names)
+    }
+
+    /// Before the sheet loses its name, which formulas are found by.
+    pub(super) fn remove_objects_of_sheet(&mut self, sheet: SheetHandle) {
+        let names = SheetNames {
+            by_name: &self.sheet_lookup,
+            names: &self.sheet_names,
+        };
+
+        self.objects.remove_sheet(sheet, names);
     }
 
     /// Puts the objects back when their cells couldn't move after all.
     pub(crate) fn take_back_objects(&mut self) {
         if let LastMove::Moved(moved) = std::mem::take(&mut self.objects.last_move) {
             self.objects.document.take_back(moved);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SheetNames<'a> {
+    by_name: &'a FxHashMap<String, SheetHandle>,
+    names: &'a [String],
+}
+
+impl<'a> SheetNames<'a> {
+    const fn formulas(self, sheet_ids: &'a [Option<SheetId>]) -> ObjectFormulas<'a> {
+        ObjectFormulas {
+            sheet_by_name: self.by_name,
+            sheet_names: self.names,
+            sheet_ids,
         }
     }
 }
@@ -183,20 +218,23 @@ impl WorkbookObjects {
     }
 
     /// Removes the objects of the sheet. `takeMovedObjects` gives the undo.
-    pub(crate) fn remove_sheet(&mut self, sheet: SheetHandle) {
-        let removed = self.sheet_ids.get_mut(sheet.index()).and_then(Option::take);
-        let Some(sheet_id) = removed else {
+    fn remove_sheet(&mut self, sheet: SheetHandle, names: SheetNames<'_>) {
+        let Some(sheet_id) = self.sheet_id(sheet).cloned() else {
             return;
         };
 
-        self.last_move = match self.document.remove_sheet(&sheet_id) {
-            Ok(previous) => LastMove::Moved(MovedObjects {
-                not_restored_by_moving_back: previous.clone(),
-                previous,
-                after_moving_back: ObjectChanges::default(),
-            }),
-            Err(refusal) => LastMove::Refused(refusal.into()),
-        };
+        let formulas = names.formulas(&self.sheet_ids);
+        self.last_move = without_moving(self.document.remove_sheet(&sheet_id, &formulas));
+        self.sheet_ids[sheet.index()] = None;
+    }
+
+    /// Writes the new name of a sheet in the formulas. `takeMovedObjects` gives
+    /// the undo.
+    pub(crate) fn rename_sheet(&mut self, before: &str, after: &str) {
+        let renamed = self
+            .document
+            .change_formulas(&|formula| rename_formula_sheet(formula, before, after));
+        self.last_move = without_moving(renamed);
     }
 
     fn merge_across_frozen_lines(&self, moved: &MovedObjects) -> Option<ObjectKey> {
@@ -220,7 +258,12 @@ impl WorkbookObjects {
         moved.previous.iter().find_map(|(key, _)| crosses(key))
     }
 
-    fn follow(&mut self, sheets: [SheetHandle; 2], cells: &ObjectMove<'_>) -> bool {
+    fn follow(
+        &mut self,
+        sheets: [SheetHandle; 2],
+        cells: &ObjectMove<'_>,
+        names: SheetNames<'_>,
+    ) -> bool {
         self.last_move = LastMove::Untouched;
 
         // A sheet without an id has no objects.
@@ -235,7 +278,11 @@ impl WorkbookObjects {
             ObjectMove::Sort(rows) => MovedCells::sort(source, rows),
         };
 
-        match self.document.move_cells(&moved, ObjectChanges::default()) {
+        let formulas = names.formulas(&self.sheet_ids);
+        match self
+            .document
+            .move_cells(&moved, ObjectChanges::default(), &formulas)
+        {
             Ok(objects) => {
                 // Inserted and removed lines move the edge along.
                 let moves_edge = matches!(
@@ -262,5 +309,18 @@ impl WorkbookObjects {
                 false
             }
         }
+    }
+}
+
+/// For a change after which no cells are moved back.
+fn without_moving(change: Result<ObjectChanges, ObjectRefusal>) -> LastMove {
+    match change {
+        Ok(previous) if previous.is_empty() => LastMove::Untouched,
+        Ok(previous) => LastMove::Moved(MovedObjects {
+            not_restored_by_moving_back: previous.clone(),
+            previous,
+            after_moving_back: ObjectChanges::default(),
+        }),
+        Err(refusal) => LastMove::Refused(refusal.into()),
     }
 }

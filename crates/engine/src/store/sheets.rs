@@ -151,6 +151,7 @@ impl CellStore {
         }
         self.sheet_lookup.insert(name_key, handle);
         self.rename_sheet_in_named_formulas(handle, &old_name, name);
+        self.objects.rename_sheet(&old_name, name);
         for pending_sheet in self.bind_pending_sheet_formulas(name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
@@ -215,6 +216,7 @@ impl CellStore {
             self.add_names_over_tables(&mut changed_names);
         }
 
+        self.remove_objects_of_sheet(handle);
         self.sheet_ids.retain(|_, held| *held != handle);
         self.sheet_lookup.retain(|_, held| *held != handle);
         self.sheet_names[handle].clear();
@@ -223,7 +225,6 @@ impl CellStore {
         }
         self.sheets[handle] = SheetData::empty();
         self.conditional_rules.remove_sheet(handle);
-        self.objects.remove_sheet(handle);
         self.sheet_alive[handle] = false;
         self.forget_pivot_sheet(handle);
         if let Some(order) = &mut self.sheet_order {

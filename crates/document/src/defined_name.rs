@@ -75,6 +75,10 @@ impl FollowsCells for DefinedName {
             NameTarget::Formula(_) => moved.follow_formulas(scope, self, formulas),
         }
     }
+
+    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Option<Self> {
+        Some(self.with(None, change))
+    }
 }
 
 impl HoldsFormulas for DefinedName {

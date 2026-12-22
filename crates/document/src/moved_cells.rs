@@ -10,7 +10,7 @@ pub(crate) use tables::TableCells;
 use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, PartShift, Shift};
 
 use crate::areas::Areas;
-use crate::formula::FormulaReferences;
+use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectScope, SheetId};
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::{RowPlaces, SortedRows};
@@ -31,6 +31,12 @@ pub(crate) trait FollowsCells: Clone {
         _formulas: &dyn FormulaReferences,
     ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
         self.after_move(scope, moved).into_pieces()
+    }
+
+    /// The same object with `change` called for each formula; `None` for a type
+    /// without formulas.
+    fn with_formulas(&self, _change: &mut dyn FnMut(&Formula) -> Formula) -> Option<Self> {
+        None
     }
 
     /// The cells of a rule; `None` for every other type.

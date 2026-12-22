@@ -7,7 +7,7 @@ use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
 use crate::defined_name::DefinedName;
-use crate::formula::FormulaReferences;
+use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::Link;
 use crate::merge::Merge;
@@ -82,6 +82,15 @@ macro_rules! document_objects {
                 }
             }
 
+            pub(crate) fn with_formulas(
+                &self,
+                change: &mut dyn FnMut(&Formula) -> Formula,
+            ) -> Option<Self> {
+                match self {
+                    $(Self::$variant(object) => object.with_formulas(change).map(Self::$variant)),*
+                }
+            }
+
             pub(crate) fn rule_areas(&self) -> Option<&Areas> {
                 match self {
                     $(Self::$variant(object) => object.rule_areas()),*
@@ -153,3 +162,6 @@ document_objects! {
     StoredTable = "storedTable" on Workbook,
     SavedQuery = "savedQuery" on Workbook,
 }
+
+#[cfg(test)]
+mod rule_json_tests;
