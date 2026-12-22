@@ -105,8 +105,12 @@ fn excel_reads_every_field_as_when_it_opens_the_file() {
         ("+A1", FieldValue::Formula),
         ("@SUM(1)", FieldValue::Formula),
         ("@name", FieldValue::Text),
+        (
+            &"1".repeat(255),
+            number(1.111_111_111_111_11e254, EntryFormat::General),
+        ),
         (&"1".repeat(256), FieldValue::Text),
-        (&format!("={}1", "1+".repeat(150)), FieldValue::Text),
+        (&format!("={}1", "1+".repeat(150)), FieldValue::Formula),
         ("=", FieldValue::Text),
         ("-", FieldValue::Text),
         (" TRUE ", FieldValue::Text),

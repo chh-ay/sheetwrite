@@ -111,17 +111,16 @@ fn word(text: &str) -> Option<FieldValue> {
     }
 }
 
-/// Excel keeps a longer field as text, be it digits or a formula.
-const LONGEST_CONVERTED: usize = 255;
+/// Excel keeps a longer number as text; a formula may be longer.
+const LONGEST_NUMBER: usize = 255;
 
 fn excel(text: &str, conventions: &Conventions) -> FieldValue {
-    if text.len() > LONGEST_CONVERTED && text.encode_utf16().count() > LONGEST_CONVERTED {
-        return FieldValue::Text;
-    }
     if let Some(value) = word(text) {
         return value;
     }
-    if let Some(entry) = has_digit(text)
+    let may_be_number = has_digit(text)
+        && (text.len() <= LONGEST_NUMBER || text.encode_utf16().count() <= LONGEST_NUMBER);
+    if let Some(entry) = may_be_number
         .then(|| read_entry(text, conventions))
         .flatten()
     {
