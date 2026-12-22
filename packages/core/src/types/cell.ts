@@ -190,23 +190,28 @@ export interface CellStyle {
   border?: CellBorders;
 }
 
-/** Browser-safe external target or stable workbook-internal range target. */
+/**
+ * Where a link goes: a browser-safe URL, or a range in this workbook that follows
+ * its cells. A link is `broken` once the cells it went to have been deleted.
+ */
 export type HyperlinkTarget =
   | { kind: "external"; url: string }
-  | { kind: "internal"; range: Range };
+  | { kind: "internal"; range: Range }
+  | { kind: "broken" };
 
 /** Bounded serializable hyperlink metadata applied to one cell or range. */
 export interface CellHyperlink {
   /** Stable identity used by operations, history, and collaboration rebase. */
   id: string;
-  /** Cells the link is attached to. */
-  range: Range;
+  /**
+   * Cells the link is attached to: 1 to 1,024 ranges that don't overlap. They
+   * follow their cells, so moving a part of them away leaves several.
+   */
+  ranges: Range[];
   /** Where the link goes: a URL, or a range in this workbook. */
   target: HyperlinkTarget;
   /** Optional accessible/OOXML display label; the cell value is still what counts. */
   display?: string;
-  /** Optional override merged over the deterministic blue/underline link style. */
-  style?: CellStyle;
 }
 
 /**

@@ -90,7 +90,7 @@ fn a_refusal_names_the_field() {
         assert_eq!(with("\"B3\"", cell), invalid("cell"), "{cell}");
     }
 
-    assert_eq!(with("n1", " "), invalid("id"));
+    assert_eq!(with("n1", ""), invalid("id"));
 
     let long_name = format!("\"{}\":1,\"id\"", "é".repeat(100_000));
     assert_eq!(with("\"id\"", &long_name), Some(unknown(&"é".repeat(64))));

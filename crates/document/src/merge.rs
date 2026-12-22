@@ -1,7 +1,7 @@
 use sheetwrite_base::{Area, CellPos};
 
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, FollowsCells, MoveRefusal, MovedCells, WithoutMissingSheets};
 use crate::record::{record, Input, Record};
 use crate::tabs::Tabs;
 
@@ -67,6 +67,12 @@ impl FollowsCells for Merge {
                 on_own_sheet: on_own_sheet.and_then(with_area),
                 on_target_sheet: on_target_sheet.and_then(with_area),
             },
+            AfterMove::Refused(MoveRefusal::Torn) if moved.takes_apart(self.area.area()) => {
+                AfterMove::Changed {
+                    on_own_sheet: None,
+                    on_target_sheet: None,
+                }
+            }
             AfterMove::Refused(refusal) => AfterMove::Refused(refusal),
         }
     }

@@ -1,5 +1,6 @@
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { restoreBlockFacts } from "../restore-block.js";
+import { textFault } from "../text-limits.js";
 import type { CellValue } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type {
@@ -20,6 +21,7 @@ import {
   type ValidationReads,
 } from "../validation-rule.js";
 import { ListDrafts } from "./list-drafts.js";
+import { protectedRangesAfterMove } from "./object-changes.js";
 import { ProtectionIndex } from "./protection-index.js";
 import {
   cellRange,
@@ -147,6 +149,16 @@ export class StoreMutationPolicy {
       // and copied without spreading them into arguments, which overflows the stack.
       let patch_issues: MutationIssue[] = [];
       const sheet_id = patchSheetId(patch);
+      const follow_move = () => {
+        if (!sheet_id || patch.op !== "moveCells") return;
+        protections_by_sheet.set(
+          sheet_id,
+          protectedRangesAfterMove(protections_for(sheet_id), patch),
+        );
+      };
+      // Undo returns to where the protected cells were, so they move back before the check.
+      if (commit_reason === "undo") follow_move();
+
       if (sheet_id) {
         patch_issues = patch_issues.concat(
           this.protection_issues(
@@ -176,19 +188,19 @@ export class StoreMutationPolicy {
         );
       }
       // History replays what was already allowed.
-      const pivot_refusal =
-        patch.op === "setPivot" &&
-        commit_reason !== "undo" &&
-        commit_reason !== "redo" &&
-        commit_reason !== "restore"
+      const is_replayed =
+        commit_reason === "undo" || commit_reason === "redo" || commit_reason === "restore";
+      const refusal = is_replayed
+        ? undefined
+        : patch.op === "setPivot"
           ? this.pivotRefusal(patch.pivot)
-          : undefined;
-      if (pivot_refusal !== undefined) {
+          : textFault(patch);
+      if (refusal !== undefined) {
         patch_issues = patch_issues.concat({
           kind: "invalid-operation",
           severity: "error",
           operationIndex: operation_index,
-          message: pivot_refusal,
+          message: refusal,
         });
       }
 
@@ -204,6 +216,7 @@ export class StoreMutationPolicy {
       if (rejected) continue;
 
       allowed.push(patch);
+      if (commit_reason === "redo") follow_move();
 
       if (patch.op === "setValidationRule") {
         rules_by_sheet.set(patch.sheet, drafts.upsert(rules_for(patch.sheet), patch.rule));
@@ -340,7 +353,11 @@ export class StoreMutationPolicy {
           kind: "protection",
           severity: "error",
           protectedRangeId: protected_range.id,
-          range: normalizedRange(protected_range.range),
+          range: normalizedRange(
+            protected_range.ranges.find((range) =>
+              affected.some((edited) => rangesIntersect(edited, range)),
+            ) ?? protected_range.ranges[0]!,
+          ),
           operationIndex: operation_index,
           message: protected_range.label
             ? `Protected range "${protected_range.label}" denied this mutation`
@@ -380,13 +397,13 @@ export class StoreMutationPolicy {
         ];
 
       case "setHyperlink":
-        return [normalizedRange(patch.hyperlink.range)];
+        return patch.hyperlink.ranges.map(normalizedRange);
 
       case "removeHyperlink": {
         const hyperlink = this.sheet(patch.sheet)?.hyperlinks?.find(
           (candidate) => candidate.id === patch.id,
         );
-        return hyperlink ? [normalizedRange(hyperlink.range)] : [];
+        return hyperlink?.ranges.map(normalizedRange) ?? [];
       }
 
       case "setValidationRule":
