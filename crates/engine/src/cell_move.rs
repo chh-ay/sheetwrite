@@ -346,7 +346,7 @@ impl CellStore {
             return BLOCK_OK;
         }
 
-        let revision = self.edit.cell_revision();
+        let revision = self.edit.next_cell_revision();
         if revision.is_some() && !self.can_dirty(&edit) {
             return BLOCK_RESOURCE_LIMIT;
         }
@@ -484,7 +484,7 @@ impl CellStore {
             && column
                 .checked_add(columns)
                 .is_some_and(|end| end <= sheet_cols);
-        fits && (self.edit.is_loading()
+        fits && (self.edit.writes_saved_cells()
             || data
                 .cells
                 .range_fully_loaded(row, column, row + rows - 1, column + columns - 1))

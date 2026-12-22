@@ -248,6 +248,11 @@ pub struct BlockContent<'a> {
 }
 
 impl<'a> BlockContent<'a> {
+    #[must_use]
+    pub const fn formula_count(self) -> usize {
+        self.content.formulas.len()
+    }
+
     /// `None` outside the block.
     #[must_use]
     pub fn cell(self, at: CellOffset) -> Option<BlockCell<'a>> {

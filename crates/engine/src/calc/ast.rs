@@ -632,6 +632,17 @@ impl Ast {
         }
     }
 
+    /// The most calls of a value (`LAMBDA(x,x)(1)`) that go around one another.
+    pub(crate) fn nested_calls(&self) -> usize {
+        let mut deepest = 0;
+        self.any_child(&mut |child| {
+            deepest = deepest.max(child.nested_calls());
+            false
+        });
+        let is_call = matches!(self, Self::UnknownFunc(call) if call.name == LAMBDA_CALL);
+        deepest + usize::from(is_call)
+    }
+
     /// Run `visit` on every direct child expression, as [`Ast::any_child`]
     /// finds them, and return whether any visit reported a change. Every
     /// child is visited, so one rewrite does not stop the others. A call or

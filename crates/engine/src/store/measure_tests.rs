@@ -531,6 +531,58 @@ fn measure_errors_show_in_their_cells_and_a_missing_measure_at_the_anchor() {
     assert_ne!(fixture.store.pivot_status(fixture.output)[0], 0);
 }
 
+/// A chain of operators is calculated in a loop, however long; nesting has a
+/// limit and is an error past it.
+#[test]
+fn a_measure_as_long_as_excel_allows_is_a_value_or_an_error() {
+    let repeat = |head: &str, part: &str, tail: &str| {
+        let count = (8_192 - head.len() - tail.len()).div_euclid(part.len());
+        format!("{head}{}{tail}", part.repeat(count))
+    };
+    let too_deep = Value::Error(FormulaError::Value);
+    let cases = [
+        (repeat("=1", "+1", ""), Value::Number(4_096.0)),
+        (repeat("=1", "*1", ""), Value::Number(1.0)),
+        (repeat("=TRUE", "&&TRUE", ""), Value::Bool(true)),
+        (repeat("=1", " IN {1}", ""), Value::Bool(true)),
+        (
+            repeat("=CALCULATE(1,orders[qty]>0", "+0", ")"),
+            Value::Number(1.0),
+        ),
+        (repeat("=1", "^1", ""), too_deep.clone()),
+        (repeat("=", "NOT ", "TRUE"), too_deep.clone()),
+        (repeat("=", "+-", "1"), too_deep.clone()),
+        (repeat("=", "(", "1"), too_deep.clone()),
+        (repeat("=", "VAR a=1 ", "RETURN a"), too_deep),
+    ];
+
+    let mut fixture = MeasureFixture::new(5);
+    let formulas: Vec<&str> = cases.iter().map(|(text, _)| text.as_str()).collect();
+    fixture.set_measures(&formulas);
+    fixture.install(&[REGION], &[], ROW_TOTALS);
+    let top = crate::convert::usize_from_u32(fixture.store.pivot_status(fixture.output)[7]);
+    for (column, (text, expected)) in cases.iter().enumerate() {
+        let shown = settled(&fixture.store, fixture.output, top + 2, column + 1);
+        assert_eq!(&shown, expected, "{}", &text[..12]);
+    }
+}
+
+/// Every measure calculates the one before it, each a long sum.
+#[test]
+fn long_measures_that_use_one_another_calculate() {
+    let sum = "+1".repeat(1_000);
+    let mut formulas = vec![format!("=0{sum}")];
+    formulas.extend((0..19).map(|before| format!("=[Measure {before}]{sum}")));
+    let mut fixture = MeasureFixture::new(5);
+    fixture.set_measures(&formulas.iter().map(String::as_str).collect::<Vec<_>>());
+    fixture.install(&[REGION], &[], ROW_TOTALS);
+    let top = crate::convert::usize_from_u32(fixture.store.pivot_status(fixture.output)[7]);
+    assert_eq!(
+        settled(&fixture.store, fixture.output, top + 2, 20),
+        Value::Number(20_000.0)
+    );
+}
+
 /// Measures whose `CALCULATE` filters only remove fields with `ALL`.
 const CALCULATE_MEASURES: [&str; 5] = [
     "=CALCULATE(SUM(orders[qty]), ALL(orders[region]))",

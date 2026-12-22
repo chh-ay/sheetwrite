@@ -22,7 +22,8 @@ use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
 use super::lift::LiftedCall;
-use super::value::{compare_text_case_insensitive, number_from_value};
+use super::value::{case_hash, differ_only_in_case, number_from_value};
+use sheetwrite_base::compare_texts;
 
 mod search;
 
@@ -232,7 +233,7 @@ fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Ordering {
         (Entry::Number(left), Entry::Number(right)) => {
             left.partial_cmp(&right).unwrap_or(Ordering::Equal)
         }
-        (Entry::Text(left), Entry::Text(right)) => compare_text_case_insensitive(left, right),
+        (Entry::Text(left), Entry::Text(right)) => compare_texts(left, right),
         (Entry::Bool(left), Entry::Bool(right)) => left.cmp(&right),
         (Entry::Error(left), Entry::Error(right)) => error_number(left).cmp(&error_number(right)),
         _ => left_entry.rank().cmp(&right_entry.rank()),
@@ -403,6 +404,9 @@ impl LookupStates {
         stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
         for (_, state) in &self.states {
             if let Some(index) = state.search.exact.get() {
+                index.add_memory_stats(stats);
+            }
+            if let Some(index) = state.search.letters.get() {
                 index.add_memory_stats(stats);
             }
         }
