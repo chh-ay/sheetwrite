@@ -60,7 +60,11 @@ page), in Chromium at 320, 390, 768 and 1440, light and dark, and the `states` p
 again in WebKit at 390, for Safari's phone layout, with
 `SWEEP_CHECKS_ONLY=1`, which records the checks without images. Then
 `gate.mjs` fails the job on any finding, failed step or state not reached
-that `known-findings.json` does not list. Run the same on a machine:
+that `known-findings.json` does not list. A page of the `checks` phase that
+gives no result within 60 seconds gets a second try in a new browser page,
+which the job's log and a warning name with the step it was stuck in. A second
+time it is recorded as failed, and the phase goes on with the next page. Run
+the same on a machine:
 
 ```sh
 export SWEEP_CHECKS_ONLY=1
