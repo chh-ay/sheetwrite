@@ -113,7 +113,11 @@ impl Operand {
                     // for the compiler to inline it here.
                     *value = match value {
                         Value::Number(number) if number.is_finite() => op.of_number(*number),
-                        _ => unary(op, value),
+                        Value::Number(_)
+                        | Value::Text(_)
+                        | Value::Bool(_)
+                        | Value::Blank
+                        | Value::Error(_) => unary(op, value),
                     };
                 }
                 Self::Array(matrix)
