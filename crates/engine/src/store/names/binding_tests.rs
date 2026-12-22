@@ -183,7 +183,10 @@ fn a_change_binds_every_name_it_reaches() {
                 }
             }
 
+            // A formula that is new or bound again can need a second
+            // calculation before it spills, so settled values are compared.
             store.recompute_changed();
+            store.recompute_all_sheets();
             let (names, values) = (bound(&store.bindings.names), cells(&store));
             store.bind_all_names();
             let differ = differences(names, bound(&store.bindings.names));
@@ -198,10 +201,29 @@ fn a_change_binds_every_name_it_reaches() {
                 .collect();
             store.rebind_name_users(&every);
             store.recompute_all_sheets();
+            store.recompute_all_sheets();
             let differ = differences(values, cells(&store));
             assert!(differ.is_empty(), "seed {seed}: {steps:#?} {differ:#?}");
         }
     }
+}
+
+#[test]
+fn indirect_follows_a_name_that_comes_changes_and_goes() {
+    let mut store = workbook();
+    let value = |store: &CellStore| shown(store, 0, 21, 1);
+    let missing = value(&store);
+    assert_eq!(missing, "#REF!");
+
+    assert!(store.set_named_range("RATE_2", -1, 1, 0, 0, 0, 0));
+    assert_eq!(value(&store), "5");
+
+    store.set_number(1, 3, 0, 8.0, 0);
+    assert!(store.set_named_range("rate_2", -1, 1, 3, 0, 3, 0));
+    assert_eq!(value(&store), "8");
+
+    store.remove_named_range("Rate_2", -1);
+    assert_eq!(value(&store), missing);
 }
 
 #[test]

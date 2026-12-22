@@ -47,6 +47,20 @@ import type {
 type WriteStep = Extract<Step, { op: "write" }>;
 
 const WORKBOOK_SCOPE = -1;
+
+/** The calls for names that `setNames` replaced after 0.8. */
+interface OneNameStore {
+  setNamedFormula(name: string, scope: number, formula: string): boolean;
+  setNamedRange(
+    name: string,
+    scope: number,
+    sheet: number,
+    top: number,
+    left: number,
+    bottom: number,
+    right: number,
+  ): boolean;
+}
 const REFUSED = "refused";
 const PAGED_CHUNK_ROWS = 8;
 const PREVIEW_FIELDS = 5;
@@ -1012,20 +1026,29 @@ export class CaseDriver {
   }
 
   private send_name({ name, scope, target }: Parameters<Definitions["setName"]>[0]): boolean {
-    if ("formula" in target) {
-      return this.store.setNamedFormula(name, this.scope(scope), target.formula);
-    }
+    if ("formula" in target) return this.set_name(name, scope, target.formula, [-1, 0, 0, 0, 0]);
 
     const { sheet, start, end } = target.range;
-    return this.store.setNamedRange(
-      name,
-      this.scope(scope),
-      this.sheet(sheetIndex(sheet)).handle,
-      start.row,
-      start.col,
-      end.row,
-      end.col,
-    );
+    const { handle } = this.sheet(sheetIndex(sheet));
+    return this.set_name(name, scope, "", [handle, start.row, start.col, end.row, end.col]);
+  }
+
+  /** Engines up to 0.8 set one name per call, a formula or a range. */
+  private set_name(
+    name: string,
+    scope: number | null,
+    formula: string,
+    range: [sheet: number, top: number, left: number, bottom: number, right: number],
+  ): boolean {
+    const place = this.scope(scope);
+    if ("setNames" in this.store) {
+      return this.store.setNames([name, formula], Int32Array.of(place, ...range)).length === 0;
+    }
+
+    const older = this.store as OneNameStore;
+    return formula === ""
+      ? older.setNamedRange(name, place, ...range)
+      : older.setNamedFormula(name, place, formula);
   }
 
   private send_table(id: string): boolean {

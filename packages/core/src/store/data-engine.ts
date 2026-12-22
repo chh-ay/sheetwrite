@@ -84,6 +84,12 @@ import {
   REFERENCE_VALUE_REFUSED,
 } from "../document-protocol.js";
 import {
+  type EngineName,
+  type NameRefusal,
+  nameRefusalText,
+  setEngineNames,
+} from "../engine-names.js";
+import {
   getEngine,
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
@@ -816,16 +822,17 @@ export class StoreDataEngine {
         }
       }
 
-      for (const named_range of workbook.namedRanges ?? []) {
-        if (!this.sync_named_range(named_range)) {
-          throw store_failure(
-            "invalid-snapshot",
-            errorMessage("store-named-range-invalid", `invalid named range: ${named_range.name}`),
-            {
-              name: named_range.name,
-            },
-          );
-        }
+      const named_ranges = workbook.namedRanges ?? [];
+      for (const [index, reason] of this.sync_named_ranges(named_ranges)) {
+        const { name } = named_ranges[index]!;
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage(
+            "store-named-range-invalid",
+            `invalid named range: ${name}, because ${nameRefusalText(reason)}`,
+          ),
+          { name },
+        );
       }
 
       // A new engine holds no relationships, measures or date tables.
@@ -1181,6 +1188,7 @@ export class StoreDataEngine {
     return snapshot ? consumeSourceSnapshot(snapshot) : null;
   }
 
+  /** The engine's scope of a name: -1 for the whole workbook. */
   private named_range_scope(scope: SheetId | undefined): number {
     return scope === undefined ? -1 : this.sheets.handleOf(scope);
   }
@@ -1452,34 +1460,29 @@ export class StoreDataEngine {
     );
   }
 
-  private sync_named_range(named_range: NamedRangeSnapshot): boolean {
-    const scope = this.named_range_scope(named_range.scope);
-    if (named_range.range === undefined) {
-      this.boundary_accounting.record(
-        this.resource_operation ?? "edit",
-        "js-to-wasm",
-        (named_range.name.length + named_range.formula.length) * 2,
-        "scalar",
-      );
-      return this.wasm.setNamedFormula(named_range.name, scope, named_range.formula);
-    }
+  /**
+   * Sets `named_ranges` in the engine, in one call. Returns why it left names
+   * out, by their place in the list.
+   */
+  private sync_named_ranges(named_ranges: readonly NamedRangeSnapshot[]): Map<number, NameRefusal> {
+    let characters = 0;
+    const names = named_ranges.map((named_range): EngineName => {
+      const { name, formula } = named_range;
+      const scope = this.named_range_scope(named_range.scope);
+      characters += name.length + (formula?.length ?? 0);
+      if (named_range.range === undefined) return { name, scope, target: named_range.formula };
 
-    const range = normalizedRange(named_range.range);
+      const { sheet, start, end } = normalizedRange(named_range.range);
+      return { name, scope, target: { sheet: this.sheets.handleOf(sheet), start, end } };
+    });
+
     this.boundary_accounting.record(
       this.resource_operation ?? "edit",
       "js-to-wasm",
-      named_range.name.length * 2,
+      characters * 2,
       "scalar",
     );
-    return this.wasm.setNamedRange(
-      named_range.name,
-      scope,
-      this.sheets.handleOf(range.sheet),
-      range.start.row,
-      range.start.col,
-      range.end.row,
-      range.end.col,
-    );
+    return setEngineNames(this.wasm, names);
   }
 
   /**
@@ -4744,7 +4747,7 @@ export class StoreDataEngine {
             ? { ...patch.namedRange }
             : { ...patch.namedRange, range: normalizedRange(patch.namedRange.range) };
 
-        if (!this.sync_named_range(named_range)) return false;
+        if (this.sync_named_ranges([named_range]).size > 0) return false;
         this.upsert_named_range(named_range);
 
         return true;
@@ -5155,11 +5158,10 @@ export class StoreDataEngine {
     this.refresh_named_formulas();
     if (move.shift) {
       // The engine lets a named range run past the sheet's last row or column.
-      for (const [index, name] of (this.workbook.namedRanges ?? []).entries()) {
-        if (names_before?.[index]?.range && name !== names_before[index]) {
-          this.sync_named_range(name);
-        }
-      }
+      const moved = (this.workbook.namedRanges ?? []).filter(
+        (name, index) => names_before?.[index]?.range && name !== names_before[index],
+      );
+      this.sync_named_ranges(moved);
     }
 
     for (const sheet of new Set([from.sheet, to.sheet])) {
