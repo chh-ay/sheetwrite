@@ -1,0 +1,102 @@
+{
+  "engine": [
+    {
+      "calc": ["eval", "sorting", "store", "tables", "types"],
+      "cell_move": ["calc", "cells", "graph", "permute", "store", "types"],
+      "cells": ["calc", "derived", "graph", "sorting", "transfer", "types"],
+      "data_model": ["eval", "types"],
+      "dax": [
+        "calc",
+        "cells",
+        "data_model",
+        "eval",
+        "families",
+        "formula_slots",
+        "sheet",
+        "store",
+        "tables",
+        "types"
+      ],
+      "derived": ["cells", "types"],
+      "eval": [
+        "calc",
+        "cells",
+        "families",
+        "formula_slots",
+        "graph",
+        "row_visibility",
+        "sheet",
+        "sorting",
+        "spill",
+        "store",
+        "types"
+      ],
+      "families": ["calc", "eval", "store", "types"],
+      "formula_rewrite": ["calc", "cell_move", "store", "types"],
+      "formula_slots": ["calc", "eval", "sheet", "types"],
+      "graph": ["eval", "formula_slots", "sheet", "store", "transfer", "types"],
+      "permute": ["calc", "cells", "formula_rewrite", "graph", "store", "types"],
+      "pivot": ["eval", "sorting", "store", "types"],
+      "query": ["cells", "eval", "families", "formula_slots", "sheet", "sorting", "store", "types"],
+      "row_visibility": ["transfer"],
+      "sheet": [
+        "cells",
+        "formula_slots",
+        "graph",
+        "row_visibility",
+        "spill",
+        "store",
+        "transfer",
+        "types"
+      ],
+      "sorting": ["formula_slots", "types"],
+      "spill": ["calc", "cells", "graph", "transfer", "types"],
+      "store": [
+        "calc",
+        "cell_move",
+        "cells",
+        "data_model",
+        "dax",
+        "eval",
+        "families",
+        "formula_rewrite",
+        "formula_slots",
+        "graph",
+        "pivot",
+        "sheet",
+        "sorting",
+        "spill",
+        "tables",
+        "transfer",
+        "types",
+        "window"
+      ],
+      "tables": ["calc", "store", "types"],
+      "transfer": ["types"],
+      "types": ["calc", "cell_move", "eval", "formula_rewrite", "store"],
+      "window": [
+        "calc",
+        "cells",
+        "eval",
+        "formula_slots",
+        "query",
+        "sheet",
+        "sorting",
+        "store",
+        "types"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "budget": ["column"],
+      "column": ["budget", "mixed", "wire"],
+      "mixed": ["column"],
+      "wire": ["mixed"]
+    },
+    {
+      "column_input": ["transport"],
+      "transport": ["column_input"]
+    }
+  ]
+}

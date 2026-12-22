@@ -23,9 +23,13 @@ use std::rc::Rc;
 // Open branches still use these paths and the old name of `CellError`.
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use sheetwrite_base::cell_kind::is_source_kind;
-pub(crate) use sheetwrite_base::cell_kind::{
-    KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
-};
+pub(crate) use sheetwrite_base::cell_kind::KIND_BOOL;
+pub(crate) use sheetwrite_base::cell_kind::KIND_EMPTY;
+pub(crate) use sheetwrite_base::cell_kind::KIND_ERROR;
+pub(crate) use sheetwrite_base::cell_kind::KIND_FORMULA;
+pub(crate) use sheetwrite_base::cell_kind::KIND_NUMBER;
+pub(crate) use sheetwrite_base::cell_kind::KIND_STRING;
+pub(crate) use sheetwrite_base::cell_kind::LITERAL_KIND_BITS;
 pub(crate) use sheetwrite_base::CellError as FormulaError;
 
 pub(crate) const NO_STRING: u32 = u32::MAX;
