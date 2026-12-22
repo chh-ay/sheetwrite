@@ -172,18 +172,19 @@ impl CellStore {
 
             moved != *ast
         };
-        let mut cells = Vec::new();
-        let live_sheets = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(sheet, _)| self.sheet_alive[sheet]);
-
-        for (sheet, data) in live_sheets {
-            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
+        let cells = SheetHandle::enumerate(self.sheets.iter())
+            .filter(|&(sheet, _)| self.sheet_alive[sheet])
+            .flat_map(|(sheet, data)| {
+                data.formulas
+                    .iter(&self.formula_slots)
+                    .map(move |((row, column), entry)| (sheet, row, column, entry))
+            })
+            .filter(|&(sheet, row, column, entry)| {
                 let formula = entry.ast.as_ref().filter(|_| entry.is_formula());
-                if formula.is_some_and(|ast| !skip(sheet, row, column) && changes(ast, sheet)) {
-                    cells.extend_from_slice(&[sheet.raw(), row, column]);
-                }
-            }
-        }
+                formula.is_some_and(|ast| !skip(sheet, row, column) && changes(ast, sheet))
+            })
+            .flat_map(|(sheet, row, column, _)| [sheet.raw(), row, column])
+            .collect();
 
         let names = self
             .bindings
