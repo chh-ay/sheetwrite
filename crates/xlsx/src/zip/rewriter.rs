@@ -22,8 +22,8 @@ pub(crate) fn rewrite<F: Read + Seek, W: Write>(
     let mut writer = ArchiveWriter::new(output);
 
     for entry in archive.raw_entries()? {
-        let name = entry.name.as_ref().map(|name| name.to_ascii_lowercase());
-        match name.and_then(|name| changes.get(&name)) {
+        let part = entry.name.as_ref();
+        match part.and_then(|name| changes.get(&name.to_ascii_lowercase())) {
             Some(PartChange::Remove) => {}
             Some(PartChange::Replace(bytes)) => {
                 let mut part = writer.start(entry.encoded_name)?;
@@ -33,9 +33,9 @@ pub(crate) fn rewrite<F: Read + Seek, W: Write>(
             None => writer.copy(CopiedEntry {
                 name: entry.name.clone(),
                 record: &entry.record,
+                bytes: archive.file_at(&entry)?,
                 byte_count: entry.bytes.end - entry.bytes.start,
                 header_offset: entry.header_offset - entry.bytes.start,
-                bytes: archive.file_at(&entry)?,
             })?,
         }
     }

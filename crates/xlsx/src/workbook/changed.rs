@@ -40,11 +40,13 @@ impl<F: Read + Seek> WorkbookReader<F> {
         mut move_formula: impl FnMut(&str, CellPos, CellPos) -> String,
         output: W,
     ) -> Result<W> {
-        let mut is_signature = self.package.part_names();
-        if is_signature.any(|name| name.starts_with(SIGNATURE_FOLDER)) {
+        if self
+            .package
+            .part_names()
+            .any(|name| name.starts_with(SIGNATURE_FOLDER))
+        {
             return Err(ChangeFault::Signed.into());
         }
-        drop(is_signature);
 
         let mut parts = FxHashMap::default();
         let mut has_other_formulas = false;

@@ -14,7 +14,7 @@ use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula
 use super::{parse_row, CellTag, FormulaKind, FormulaTag};
 use crate::address::parse_area;
 use crate::convert::usize_from_u64;
-use crate::error::{ChangeFault, Result};
+use crate::error::{ChangeFault, Result, SheetFault};
 use crate::escaped_text::push_cell_text;
 use crate::number::{parse_flag, parse_index};
 use crate::spreadsheet::{check_root, read_text};
@@ -138,6 +138,38 @@ struct TagPlace {
     is_self_closing: bool,
 }
 
+/// An element of a sheet that a change of cells concerns.
+enum SheetChild {
+    /// The used area.
+    Dimension {
+        tag_name: String,
+        area: Option<Area>,
+    },
+    Columns,
+    /// With the namespace prefix of the cells and its colon.
+    Rows {
+        prefix: String,
+    },
+}
+
+struct RowStart {
+    row: std::result::Result<Row, SheetFault>,
+    shape: TagShape,
+    style: Option<u32>,
+}
+
+struct CellStart {
+    at: std::result::Result<CellPos, SheetFault>,
+    shape: TagShape,
+    kept: KeptAttributes,
+}
+
+struct FormulaStart {
+    parsed: std::result::Result<FormulaTag, SheetFault>,
+    shape: TagShape,
+    open_tag: String,
+}
+
 /// A `<c>` up to its end tag.
 struct OldCell {
     at: CellPos,
@@ -183,69 +215,145 @@ impl TagShape {
     }
 }
 
-impl Rewriter<'_, '_> {
-    fn rewrite(&mut self, changed: Option<Area>) -> Result<()> {
-        check_root(&mut self.reader, b"worksheet")?;
+impl SheetChild {
+    /// `None` for an element that a change of cells doesn't concern.
+    fn of(tag: StartTag<'_>) -> Option<Self> {
+        Some(match tag.local_name() {
+            b"dimension" => Self::Dimension {
+                tag_name: text_of(tag.name()),
+                area: tag
+                    .attribute(b"ref")
+                    .and_then(|written| parse_area(written.bytes())),
+            },
+            b"cols" => Self::Columns,
+            b"sheetData" if tag.prefix().is_empty() => Self::Rows {
+                prefix: String::new(),
+            },
+            b"sheetData" => Self::Rows {
+                prefix: format!("{}:", text_of(tag.prefix())),
+            },
+            _ => return None,
+        })
+    }
+}
 
+impl ColumnStyle {
+    fn of(tag: StartTag<'_>) -> Option<Self> {
+        let index = |name: &[u8]| {
+            let written = tag.attribute(name)?;
+            parse_index(written.bytes())
+        };
+
+        Some(Self {
+            columns: index(b"min")?.saturating_sub(1)..index(b"max")?,
+            style: index(b"style")?,
+        })
+    }
+}
+
+impl RowStart {
+    /// `None` for another element.
+    fn of(tag: StartTag<'_>, next_row: u32) -> Option<Self> {
+        (tag.local_name() == b"row").then(|| Self {
+            row: parse_row(tag, next_row),
+            shape: TagShape::of(tag),
+            style: row_style(tag),
+        })
+    }
+}
+
+impl CellStart {
+    /// `None` for another element.
+    fn of(tag: StartTag<'_>, row: Row, next_column: u32) -> Option<Self> {
+        (tag.local_name() == b"c").then(|| Self {
+            at: CellTag::parse(tag, row, next_column).map(|cell| cell.at),
+            shape: TagShape::of(tag),
+            kept: KeptAttributes::default(),
+        })
+    }
+}
+
+impl FormulaStart {
+    /// `None` for another element.
+    fn of(tag: StartTag<'_>, at: CellPos) -> Option<Self> {
+        if tag.local_name() != b"f" {
+            return None;
+        }
+
+        let parsed = FormulaTag::parse(tag, at);
+        let has_area = parsed.as_ref().is_ok_and(|formula| formula.area.is_some());
+        Some(Self {
+            parsed,
+            shape: TagShape::of(tag),
+            open_tag: if has_area {
+                tag_without_area(tag)
+            } else {
+                String::new()
+            },
+        })
+    }
+}
+
+impl Rewriter<'_, '_> {
+    /// What `read` makes of the next element inside the present one, or `None` at its end. Those of
+    /// which it makes nothing are passed over.
+    fn next_child<T>(&mut self, read: impl Fn(StartTag<'_>) -> Option<T>) -> Result<Option<T>> {
         loop {
             match self.reader.next_token()? {
-                Token::Start(tag) => match tag.local_name() {
-                    b"dimension" => {
-                        let used = tag.attribute(b"ref");
-                        let used = used.and_then(|area| parse_area(area.bytes()));
-                        let name = text_of(tag.name());
-                        let shape = TagShape::of(tag);
-                        let place = self.place_of(shape);
-                        self.reader.skip_element()?;
-                        let widened = around(used, changed);
-                        if widened != used {
-                            self.copy_until(place.start);
-                            self.write_dimension(&name, widened);
-                            self.copied_end = self.position();
-                        }
-                    }
-                    b"cols" => self.read_column_styles()?,
-                    b"sheetData" => {
-                        let prefix = text_of(tag.prefix());
-                        let shape = TagShape::of(tag);
-                        if !prefix.is_empty() {
-                            self.prefix = format!("{prefix}:");
-                        }
-
-                        let place = self.place_of(shape);
-                        self.rewrite_rows(place)?;
-                    }
-                    _ => self.reader.skip_element()?,
+                Token::Start(tag) => match read(tag) {
+                    Some(child) => return Ok(Some(child)),
+                    None => self.reader.skip_element()?,
                 },
-                Token::Finish => return Ok(()),
-                Token::End | Token::Text(_) => {}
+                Token::End | Token::Finish => return Ok(None),
+                Token::Text(_) => {}
             }
         }
     }
 
-    fn read_column_styles(&mut self) -> Result<()> {
-        loop {
-            match self.reader.next_token()? {
-                Token::Start(tag) => {
-                    let index = |name: &[u8]| {
-                        let value = tag.attribute(name);
-                        value.and_then(|written| parse_index(written.bytes()))
-                    };
-                    if let (Some(first), Some(last), Some(style)) =
-                        (index(b"min"), index(b"max"), index(b"style"))
-                    {
-                        self.column_styles.push(ColumnStyle {
-                            columns: first.saturating_sub(1)..last,
-                            style,
-                        });
-                    }
+    fn rewrite(&mut self, changed: Option<Area>) -> Result<()> {
+        check_root(&mut self.reader, b"worksheet")?;
 
+        let read = |tag: StartTag<'_>| Some((SheetChild::of(tag)?, TagShape::of(tag)));
+        while let Some((child, shape)) = self.next_child(read)? {
+            let place = self.place_of(shape);
+            match child {
+                SheetChild::Dimension { tag_name, area } => {
                     self.reader.skip_element()?;
+                    self.widen_dimension(&tag_name, place, area, changed);
                 }
-                Token::End | Token::Finish => return Ok(()),
-                Token::Text(_) => {}
+                SheetChild::Columns => self.read_column_styles()?,
+                SheetChild::Rows { prefix } => {
+                    self.prefix = prefix;
+                    self.rewrite_rows(place)?;
+                }
             }
         }
+
+        Ok(())
+    }
+
+    fn widen_dimension(
+        &mut self,
+        tag_name: &str,
+        place: TagPlace,
+        area: Option<Area>,
+        changed: Option<Area>,
+    ) {
+        let widened = around(area, changed);
+        if widened != area {
+            self.copy_until(place.start);
+            self.write_dimension(tag_name, widened);
+            self.copied_end = self.position();
+        }
+    }
+
+    fn read_column_styles(&mut self) -> Result<()> {
+        while let Some(style) = self.next_child(ColumnStyle::of)? {
+            self.column_styles.push(style);
+            self.reader.skip_element()?;
+        }
+
+        Ok(())
     }
 
     fn rewrite_rows(&mut self, sheet_data: TagPlace) -> Result<()> {
@@ -261,38 +369,26 @@ impl Rewriter<'_, '_> {
         }
 
         let mut next_row = 0;
-        loop {
-            match self.reader.next_token()? {
-                Token::Start(tag) if tag.local_name() == b"row" => {
-                    let row = parse_row(tag, next_row);
-                    let shape = TagShape::of(tag);
-                    let style = row_style(tag);
-
-                    let row = row.map_err(|fault| self.reader.locate(fault))?;
-                    next_row = row.index() + 1;
-                    let place = self.place_of(shape);
-                    let has_rows_before = self
-                        .changes
-                        .peek()
-                        .is_some_and(|change| change.at.row < row);
-                    if has_rows_before {
-                        self.copy_until(place.start);
-                        self.write_new_rows(Some(row))?;
-                    }
-                    self.rewrite_row(row, place, style)?;
-                }
-                Token::Start(_) => self.reader.skip_element()?,
-                Token::End | Token::Finish => {
-                    if self.changes.peek().is_some() {
-                        self.copy_until(self.start_of_end_tag());
-                        self.write_new_rows(None)?;
-                    }
-
-                    return Ok(());
-                }
-                Token::Text(_) => {}
+        while let Some(start) = self.next_child(|tag| RowStart::of(tag, next_row))? {
+            let RowStart { row, shape, style } = start;
+            let own_row = row.map_err(|fault| self.reader.locate(fault))?;
+            next_row = own_row.index() + 1;
+            let place = self.place_of(shape);
+            let next_change = self.changes.peek();
+            if next_change.is_some_and(|change| change.at.row < own_row) {
+                self.copy_until(place.start);
+                self.write_new_rows(Some(own_row))?;
             }
+
+            self.rewrite_row(own_row, place, style)?;
         }
+
+        if self.changes.peek().is_some() {
+            self.copy_until(self.start_of_end_tag());
+            self.write_new_rows(None)?;
+        }
+
+        Ok(())
     }
 
     fn rewrite_row(&mut self, row: Row, place: TagPlace, style: Option<u32>) -> Result<()> {
@@ -308,96 +404,81 @@ impl Rewriter<'_, '_> {
         }
 
         let mut next_column = 0;
-        loop {
-            match self.reader.next_token()? {
-                Token::Start(tag) if tag.local_name() == b"c" => {
-                    let cell = CellTag::parse(tag, row, next_column);
-                    let shape = TagShape::of(tag);
-                    let is_changed = cell.as_ref().is_ok_and(|cell| {
-                        let next = self.changes.peek();
-                        next.is_some_and(|change| change.at == cell.at) || !self.emptied.is_empty()
-                    });
-                    let kept = if is_changed {
-                        KeptAttributes::of(tag)
-                    } else {
-                        KeptAttributes::default()
-                    };
-
-                    let at = cell.map_err(|fault| self.reader.locate(fault))?.at;
-                    next_column = at.col.index() + 1;
-                    let start = self.place_of(shape).start;
-                    if self.has_change_in(row, Some(at)) {
-                        self.copy_until(start);
-                        self.write_new_cells(row, Some(at), style)?;
-                    }
-
-                    let formula = self.read_formula(at)?;
-                    self.rewrite_cell(&OldCell {
-                        at,
-                        start,
-                        end: self.position(),
-                        kept,
-                        formula,
-                    })?;
-                }
-                Token::Start(_) => self.reader.skip_element()?,
-                Token::End | Token::Finish => {
-                    if self.has_change_in(row, None) {
-                        self.copy_until(self.start_of_end_tag());
-                        self.write_new_cells(row, None, style)?;
-                    }
-
-                    return Ok(());
-                }
-                Token::Text(_) => {}
+        while let Some(CellStart { at, shape, kept }) = self.next_cell(row, next_column)? {
+            let own_place = at.map_err(|fault| self.reader.locate(fault))?;
+            next_column = own_place.col.index() + 1;
+            let start = self.place_of(shape).start;
+            if self.has_change_in(row, Some(own_place)) {
+                self.copy_until(start);
+                self.write_new_cells(row, Some(own_place), style)?;
             }
+
+            let formula = self.read_formula(own_place)?;
+            self.rewrite_cell(&OldCell {
+                at: own_place,
+                start,
+                end: self.position(),
+                kept,
+                formula,
+            })?;
         }
+
+        if self.has_change_in(row, None) {
+            self.copy_until(self.start_of_end_tag());
+            self.write_new_cells(row, None, style)?;
+        }
+
+        Ok(())
+    }
+
+    fn next_cell(&mut self, row: Row, next_column: u32) -> Result<Option<CellStart>> {
+        let next_change = self.changes.peek().map(|change| change.at);
+        let may_be_emptied = !self.emptied.is_empty();
+        self.next_child(|tag| {
+            let mut start = CellStart::of(tag, row, next_column)?;
+            let at = start.at.as_ref().ok().copied();
+            if may_be_emptied || (at.is_some() && at == next_change) {
+                start.kept = KeptAttributes::of(tag);
+            }
+
+            Some(start)
+        })
     }
 
     /// Reads the rest of a `<c>`.
     fn read_formula(&mut self, at: CellPos) -> Result<Option<OldFormula>> {
         let mut formula = None;
-        loop {
-            match self.reader.next_token()? {
-                Token::Start(tag) if tag.local_name() == b"f" => {
-                    let parsed = FormulaTag::parse(tag, at);
-                    let shape = TagShape::of(tag);
-                    let has_area = parsed.as_ref().is_ok_and(|formula| formula.area.is_some());
-                    let open_tag = if has_area {
-                        tag_without_area(tag)
-                    } else {
-                        String::new()
-                    };
-
-                    let FormulaTag { kind, area } =
-                        parsed.map_err(|fault| self.reader.locate(fault))?;
-                    let start = self.place_of(shape).start;
-                    let mut text = String::new();
-                    read_text(&mut self.reader, &mut text)?;
-                    formula = Some(OldFormula {
-                        place: start..self.position(),
-                        kind,
-                        area,
-                        text,
-                        open_tag,
-                    });
-                }
-                Token::Start(_) => self.reader.skip_element()?,
-                Token::End | Token::Finish => return Ok(formula),
-                Token::Text(_) => {}
-            }
+        while let Some(start) = self.next_child(|tag| FormulaStart::of(tag, at))? {
+            let FormulaStart {
+                parsed,
+                shape,
+                open_tag,
+            } = start;
+            let FormulaTag { kind, area } = parsed.map_err(|fault| self.reader.locate(fault))?;
+            let place_start = self.place_of(shape).start;
+            let mut text = String::new();
+            read_text(&mut self.reader, &mut text)?;
+            formula = Some(OldFormula {
+                place: place_start..self.position(),
+                kind,
+                area,
+                text,
+                open_tag,
+            });
         }
+
+        Ok(formula)
     }
 
     fn rewrite_cell(&mut self, cell: &OldCell) -> Result<()> {
         let change = self.changes.next_if(|change| change.at == cell.at);
         let is_filled = self.filled.contains(cell.at);
-        let Some(change) = change else {
+        let Some(CellChange { content, .. }) = change else {
             self.keep_cell(cell);
             return Ok(());
         };
 
-        match change.content {
+        match *content {
             NewContent::Value(_) | NewContent::Formula { .. } if is_filled => {
                 return Err(self.reader.locate(ChangeFault::InsideArray));
             }
