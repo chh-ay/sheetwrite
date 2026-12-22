@@ -4,6 +4,7 @@ use sheetwrite_document::{
     ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId, Undo,
 };
 
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
 pub(in crate::store) const ROWS: usize = 9;
@@ -340,7 +341,7 @@ fn cells_that_were_not_loaded_are_not_loaded_after_the_undo() {
     assert_eq!(store.get_cell(0, 3, 3).num(), 1.0);
     let redo = take_back(&mut store, &undo);
     assert_eq!(seen(&store), before);
-    assert!(store.paged_dirty_coordinates(0).is_empty());
+    assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
 
     take_back(&mut store, &redo);
     assert_eq!(store.get_cell(0, 4, 3).string().as_deref(), Some("a"));
@@ -357,7 +358,7 @@ fn a_clear_needs_room_only_for_filled_cells() {
         .make_changes(&[Change::ClearCells(area((0, 0), (ROWS - 1, COLUMNS - 1)))])
         .unwrap()
         .undo;
-    assert_eq!(store.paged_dirty_coordinates(0).len(), 4);
+    assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 2);
     take_back(&mut store, &undo);
     assert_eq!(
         store.get_cell(0, 1, 1).string().as_deref(),
@@ -381,10 +382,10 @@ fn a_list_is_saved_as_one() {
         Change::ClearCells(area((0, 0), (0, 1))),
     ];
     let made = store.make_changes(&changes).unwrap();
-    assert_eq!(store.paged_dirty_coordinates(0).len(), 2 * 4);
+    assert_eq!(store.unsaved_cells(SheetHandle::from_raw(0)).len(), 4);
 
     store.acknowledge_revision(made.revision);
-    assert!(store.paged_dirty_coordinates(0).is_empty());
+    assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
 }
 
 fn colour(number: u32) -> CellBlock {
@@ -415,7 +416,7 @@ fn a_cell_that_is_not_loaded_gets_no_colour() {
         let not_loaded = ChangeRefusal::NotLoaded(area((1, 1), (1, 1)));
         assert_eq!(refused, Err(not_loaded));
         assert_eq!(seen(&store), before);
-        assert!(store.paged_dirty_coordinates(0).is_empty());
+        assert!(store.unsaved_cells(SheetHandle::from_raw(0)).is_empty());
 
         load_all(&mut store);
         let undo = store.make_changes(&changes).unwrap().undo;

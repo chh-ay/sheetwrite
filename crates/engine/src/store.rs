@@ -338,11 +338,12 @@ impl CellStore {
         }
     }
 
-    pub fn paged_dirty_coordinates(&self, sheet: u32) -> Vec<f64> {
-        let handle = SheetHandle::from_raw(sheet);
-        self.sheets
-            .get(handle.index())
-            .map_or_else(Vec::new, |data| data.cells.dirty_coordinates())
+    #[cfg(test)]
+    pub(crate) fn unsaved_cells(
+        &self,
+        sheet: SheetHandle,
+    ) -> std::collections::BTreeSet<(u32, u32)> {
+        self.sheets[sheet].cells.unsaved_places().collect()
     }
 
     #[expect(

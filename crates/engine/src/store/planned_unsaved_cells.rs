@@ -1,7 +1,7 @@
 //! Whether the unsaved cells of a transaction fit, before any of them is written.
 //! Sheets with a data source keep a limited number of them.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
 
 use super::CellStore;
@@ -74,7 +74,8 @@ impl CellStore {
     /// sheet.
     #[must_use]
     pub fn planned_room(&self, steps: &[u32], count_max: usize) -> PlannedRoom {
-        let mut sheets: FxHashMap<u32, PlannedSheet> = FxHashMap::default();
+        // A transaction writes to few sheets.
+        let mut sheets: Vec<(u32, PlannedSheet)> = Vec::new();
         let mut rest = steps;
         let mut step = 0;
 
@@ -82,12 +83,18 @@ impl CellStore {
             let Some((sheet, planned)) = read_step(&mut rest) else {
                 return PlannedRoom::Unreadable;
             };
-            if let PlannedStep::NewSheet { size } = planned {
-                sheets.insert(sheet, PlannedSheet::added(size));
-            }
-            let state = sheets
-                .entry(sheet)
-                .or_insert_with(|| self.planned_sheet(SheetHandle::from_raw(sheet)));
+            let known = sheets.iter().position(|(number, _)| *number == sheet);
+            let place = known.unwrap_or_else(|| {
+                let state = match planned {
+                    PlannedStep::NewSheet { size } => PlannedSheet::added(size),
+                    PlannedStep::Cells { .. }
+                    | PlannedStep::Area { .. }
+                    | PlannedStep::Shift(_) => self.planned_sheet(SheetHandle::from_raw(sheet)),
+                };
+                sheets.push((sheet, state));
+                sheets.len() - 1
+            });
+            let (_, state) = &mut sheets[place];
             match state.plan(self, planned, count_max) {
                 PlannedRoom::Fits => step += 1,
                 PlannedRoom::OutsideSheet { .. } => return PlannedRoom::OutsideSheet { step },
@@ -139,8 +146,8 @@ impl PlannedSheet {
                 PlannedRoom::Fits
             }
             PlannedStep::Cells { cells, .. } => {
-                let places = cells.iter().map(|&cell| cell.into());
-                self.write(store, places, count_max)
+                let mut places = cells.iter().map(|&cell| cell.into());
+                self.write(store, &mut places, count_max)
             }
             PlannedStep::Area { first, size } => self.write_area(store, first, size, count_max),
             PlannedStep::Shift(Some(shift)) => self.shift(store, shift),
@@ -172,15 +179,15 @@ impl PlannedSheet {
         }
 
         let rows = first.0..first.0 + size.0;
-        let places = (first.1..first.1 + size.1)
+        let mut places = (first.1..first.1 + size.1)
             .flat_map(|column| rows.clone().map(move |row| (row, column)));
-        self.write(store, places, count_max)
+        self.write(store, &mut places, count_max)
     }
 
     fn write(
         &mut self,
         store: &CellStore,
-        places: impl Iterator<Item = Place>,
+        places: &mut dyn Iterator<Item = Place>,
         count_max: usize,
     ) -> PlannedRoom {
         let held = self.held_by.filter(|_| !self.has_moved);

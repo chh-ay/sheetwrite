@@ -1828,19 +1828,6 @@ impl PagedStorage {
         self.live_slots().map(|slot| self.slot_cell(slot))
     }
 
-    pub(super) fn dirty_coordinates(&self) -> Vec<f64> {
-        let mut keys: Vec<(usize, usize)> = self.unsaved_places().collect();
-        keys.sort_unstable();
-
-        let mut coordinates = Vec::with_capacity(keys.len().saturating_mul(2));
-        for (row, column) in keys {
-            coordinates.push(row as f64);
-            coordinates.push(column as f64);
-        }
-
-        coordinates
-    }
-
     /// Clean page bytes, the quantity the byte budget limits.
     pub(super) fn byte_len(&self) -> usize {
         self.live_records()
@@ -1969,6 +1956,8 @@ impl PagedStorage {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{
         Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedCell, PagedStorage, SourceCell,
         DIRTY_BLOCK_ROWS, NONE,
@@ -2108,7 +2097,7 @@ mod tests {
         storage.acknowledge_revision(2);
         assert_eq!(storage.dirty_cells(), 0);
         assert_eq!(storage.dirty_byte_len(), 0);
-        assert_eq!(storage.dirty_coordinates(), Vec::<f64>::new());
+        assert_eq!(storage.unsaved_places().count(), 0);
     }
 
     #[test]
@@ -2201,7 +2190,7 @@ mod tests {
             source(KIND_NUMBER, 30, 7, Residency::Edited)
         );
         assert_eq!(restored.calculated_at(3, 1), Some((KIND_NUMBER, 40)));
-        assert_eq!(restored.dirty_coordinates(), vec![5.0, 1.0]);
+        assert!(restored.unsaved_places().eq([(5, 1)]));
         assert_eq!(restored.dirty_byte_len(), storage.dirty_byte_len());
 
         restored.acknowledge_revision(9);
@@ -2464,7 +2453,9 @@ mod tests {
                 expected.calculated_at(row, column)
             );
         }
-        assert_eq!(actual.dirty_coordinates(), expected.dirty_coordinates());
+        let [actual_unsaved, expected_unsaved] =
+            [actual, expected].map(|storage| storage.unsaved_places().collect::<BTreeSet<_>>());
+        assert_eq!(actual_unsaved, expected_unsaved);
     }
 
     /// Column writes of 400 random page loads leave the cells, dirty edits and

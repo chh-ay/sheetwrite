@@ -1,5 +1,6 @@
 use sheetwrite_document::Undo;
 
+use crate::sheet_handle::SheetHandle;
 use crate::store::edits::made_changes::tests::{
     index, load_all, seen, store, Random, COLUMNS, ROWS,
 };
@@ -203,7 +204,7 @@ fn random_step(random: &mut Random, stores: &mut [CellStore; 2], by_peer: bool) 
     assert_eq!(after, seen(&stores[1]), "{writes:?}");
     let unsaved = stores
         .each_ref()
-        .map(|store| store.paged_dirty_coordinates(0));
+        .map(|store| store.unsaved_cells(SheetHandle::from_raw(0)));
     assert_eq!(unsaved[0], unsaved[1], "{writes:?}");
 
     let Some(recorded) = taken else {

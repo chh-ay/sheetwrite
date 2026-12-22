@@ -137,7 +137,7 @@ fn the_count_is_that_of_cells_followed_one_by_one() {
         assert_eq!(fits, PlannedRoom::Fits, "round {round}: {steps:?}");
         // One fewer is too few, unless the store had them all before.
         let one_fewer = store.planned_room(&steps, most.saturating_sub(1));
-        let before = store.paged_dirty_coordinates(0).len().div_euclid(2);
+        let before = store.unsaved_cells(SheetHandle::from_raw(0)).len();
         if most > before {
             let too_many = PlannedRoom::TooMany {
                 unsaved_count: most,

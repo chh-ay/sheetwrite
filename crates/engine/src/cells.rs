@@ -927,12 +927,6 @@ impl CellStorage {
             .map(|(row, column)| (u32_from_usize(row), u32_from_usize(column)))
     }
 
-    pub(crate) fn dirty_coordinates(&self) -> Vec<f64> {
-        self.paged
-            .as_ref()
-            .map_or_else(Vec::new, |paged| paged.dirty_coordinates())
-    }
-
     pub(crate) fn mark_range_clean(
         &mut self,
         start_row: usize,

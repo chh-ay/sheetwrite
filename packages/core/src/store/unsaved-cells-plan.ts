@@ -42,18 +42,18 @@ class PlannedSteps {
 
   /** The engine skips all of them unless `last`, the end of their range, is on the sheet. */
   addCells(operation: number, sheet: number, last: CellPlace, cells: readonly CellPlace[]): void {
-    if (![last, ...cells].flat().every(isIndex)) return;
+    if (![last, ...cells].flat().every(is_index)) return;
     this.add(operation, CELLS, sheet, ...last, cells.length);
     for (const [row, column] of cells) this.numbers.push(row, column);
   }
 }
 
-function isIndex(value: number): boolean {
+function is_index(value: number): boolean {
   return integerAt(value) && value <= MAX_INDEX;
 }
 
 /** What an operation writes on one sheet; a sort or a cut writes all its cells again. */
-function writtenAreas(patch: DocumentOp): Range[] {
+function written_areas(patch: DocumentOp): Range[] {
   switch (patch.op) {
     case "setBlock":
     case "setRangeStyle":
@@ -69,19 +69,21 @@ function writtenAreas(patch: DocumentOp): Range[] {
   }
 }
 
-function cellsOfSetRange(patch: Extract<DocumentOp, { op: "setRange" }>): CellPlace[] {
+function cells_of_set_range(patch: Extract<DocumentOp, { op: "setRange" }>): CellPlace[] {
   const { start, end } = normalizedRange(patch.range);
-  const places = patch.cells.map(
-    (cell): CellPlace => [start.row + cell.rowOffset, start.col + cell.colOffset],
-  );
-  const areInside = places.every(
-    ([row, column]) => row >= start.row && row <= end.row && column >= start.col && column <= end.col,
+  const places = patch.cells.map((cell): CellPlace => [
+    start.row + cell.rowOffset,
+    start.col + cell.colOffset,
+  ]);
+  const are_inside = places.every(
+    ([row, column]) =>
+      row >= start.row && row <= end.row && column >= start.col && column <= end.col,
   );
   // The store doesn't apply it otherwise.
-  return areInside ? places : [];
+  return are_inside ? places : [];
 }
 
-function shiftOf(patch: DocumentOp): number[] | null {
+function shift_of(patch: DocumentOp): number[] | null {
   switch (patch.op) {
     case "addRows":
       return [INSERT_LINES, ROWS, patch.at, patch.count];
@@ -100,12 +102,12 @@ function shiftOf(patch: DocumentOp): number[] | null {
   }
 }
 
-function outsideSheet(patches: readonly DocumentOp[], operationIndex: number): MutationIssue {
-  const operation = patches[operationIndex]?.op;
+function outside_sheet(patches: readonly DocumentOp[], operation_index: number): MutationIssue {
+  const operation = patches[operation_index]?.op;
   return {
     kind: "invalid-operation",
     severity: "error",
-    operationIndex,
+    operationIndex: operation_index,
     message: `${operation} exceeds the current sheet bounds`,
   };
 }
@@ -131,17 +133,19 @@ export function unsavedCellsIssue(
   for (const [index, patch] of patches.entries()) {
     if (patch.op === "addSheet") {
       if (applySheetLifecycleOperation(lifecycle, patch)?.ok !== true) continue;
-      const { id, rowCount, columns, cells } = patch.sheet;
+      const { id, columns, cells } = patch.sheet;
+      const row_count = patch.sheet.rowCount;
       const number = FIRST_NEW_SHEET + new_sheet_count;
       new_sheet_count += 1;
       changed_sheets.set(id, number);
-      steps.add(index, NEW_SHEET, number, rowCount, columns.length);
+      steps.add(index, NEW_SHEET, number, row_count, columns.length);
       const places = cells.flatMap((block) =>
-        block.cells.map(
-          (cell): CellPlace => [block.startRow + cell.rowOffset, block.startCol + cell.colOffset],
-        ),
+        block.cells.map((cell): CellPlace => [
+          block.startRow + cell.rowOffset,
+          block.startCol + cell.colOffset,
+        ]),
       );
-      steps.addCells(index, number, [rowCount - 1, columns.length - 1], places);
+      steps.addCells(index, number, [row_count - 1, columns.length - 1], places);
       continue;
     }
     if (patch.op === "removeSheet") {
@@ -153,13 +157,13 @@ export function unsavedCellsIssue(
     // A later `addSheet` can be refused for its name or its place.
     applySheetLifecycleOperation(lifecycle, patch);
 
-    const shift = shiftOf(patch);
+    const shift = shift_of(patch);
     const sheet = patchSheetId(patch);
     if (shift !== null) {
       const number = sheet === null ? null : sheet_number(sheet);
       if (number === null) continue;
       const [kind = 0, ...lines] = shift;
-      if (!lines.every(isIndex)) return outsideSheet(patches, index);
+      if (!lines.every(is_index)) return outside_sheet(patches, index);
       steps.add(index, kind, number, ...lines);
       continue;
     }
@@ -174,11 +178,11 @@ export function unsavedCellsIssue(
       }
 
       const { end } = normalizedRange(patch.range);
-      steps.addCells(index, number, [end.row, end.col], cellsOfSetRange(patch));
+      steps.addCells(index, number, [end.row, end.col], cells_of_set_range(patch));
       continue;
     }
 
-    for (const { sheet: target, start, end } of writtenAreas(patch)) {
+    for (const { sheet: target, start, end } of written_areas(patch)) {
       const number = sheet_number(target);
       const area = [start.row, start.col, end.row - start.row + 1, end.col - start.col + 1];
       if (number === null || !area.every(integerAt)) continue;
@@ -189,7 +193,7 @@ export function unsavedCellsIssue(
 
   const [answer, detail = 0] = wasm.plannedUnsavedCells(Uint32Array.from(steps.numbers), limit);
   if (answer === undefined) return null;
-  if (answer === OUTSIDE_SHEET) return outsideSheet(patches, steps.operations[detail] ?? 0);
+  if (answer === OUTSIDE_SHEET) return outside_sheet(patches, steps.operations[detail] ?? 0);
   if (answer !== TOO_MANY) throw new Error("The engine can't read the planned steps");
   return {
     kind: "resource-limit",

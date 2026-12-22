@@ -3615,8 +3615,7 @@ export class StoreDataEngine {
           if (refused) break;
         }
         const run =
-          patch.op === "set" &&
-          this.sheet_takes(patch)
+          patch.op === "set" && this.sheet_takes(patch)
             ? setRunAt(patches, operation_index, (addr) => this.is_cell_in_bounds(addr))
             : null;
         if (run && run.patches.length > 1) {
