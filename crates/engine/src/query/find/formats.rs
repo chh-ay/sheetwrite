@@ -5,8 +5,7 @@
 //! format and locale, and again when any of them changes.
 
 use super::*;
-use crate::eval::number_locale::{formula_bar_shows, NumberLocales};
-use crate::shown_numbers::{locale_of, LOCALE_FIELDS};
+use crate::eval::number_locale::{formula_bar_shows, locale_of, NumberLocales, LOCALE_FIELDS};
 use std::cell::RefCell;
 
 thread_local! {

@@ -13,6 +13,12 @@ use super::number_format::{cell_number_text, general_in_places, significant};
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
 
+/// Strings per locale in the host's packed table: tag, decimal separator,
+/// group separator, date separator, short date, long time, whether the
+/// formula bar shows a whole date's time (`1`, or empty for not), long date,
+/// then month names, month abbreviations, day names and day abbreviations from Sunday.
+pub(crate) const LOCALE_FIELDS: usize = 8 + 2 * MONTHS + 2 * DAYS;
+
 /// The parts of showing numbers and dates that differ by locale.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NumberLocale {
@@ -35,6 +41,25 @@ pub(crate) struct NumberLocale {
     /// Whether the formula bar shows a whole date with its time, `00:00:00`
     /// (`15.01.2026  00:00:00` in de-DE), where other locales show the date alone.
     pub(crate) whole_date_shows_time: bool,
+}
+
+/// A locale from its packed strings.
+pub(crate) fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
+    const NAMES: usize = 8;
+    let name = |at: usize| row[NAMES + at].clone();
+    NumberLocale {
+        decimal: row[1].clone(),
+        group: row[2].clone(),
+        date_separator: row[3].clone(),
+        short_date: row[4].clone(),
+        long_time: row[5].clone(),
+        long_date: row[7].clone(),
+        month_names: std::array::from_fn(name),
+        month_abbreviations: std::array::from_fn(|month| name(MONTHS + month)),
+        day_names: std::array::from_fn(|day| name(2 * MONTHS + day)),
+        day_abbreviations: std::array::from_fn(|day| name(2 * MONTHS + DAYS + day)),
+        whole_date_shows_time: !row[6].is_empty(),
+    }
 }
 
 /// The locales a `[$-LCID]` tag names, by their Windows locale ID: a date

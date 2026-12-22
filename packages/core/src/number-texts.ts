@@ -118,7 +118,7 @@ export class NumberTextRequest {
 
     const requested = [...this.formats.keys()];
     const locales = requested.map((format) => format.locale);
-    const block = formatter_with(locales).show(
+    const block = formatter_with(locales).showNumbers(
       Float64Array.from(this.numbers),
       Uint32Array.from(this.indices),
       requested.map((format) => format.code),

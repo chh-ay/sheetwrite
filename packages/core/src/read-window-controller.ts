@@ -342,9 +342,10 @@ export class ReadWindowController {
     this.paint_invalidation_epoch += 1;
   }
 
-  /** The columns windows paint in, at the grid's zoom. */
+  /** The columns every window paints in from now on, at the grid's zoom. */
   setColumns(columns: readonly Column[]): void {
     this.columns = columns;
+    this.invalidate();
   }
 
   /** Invalidates logical row/column contents or order and all dependent paint state. */

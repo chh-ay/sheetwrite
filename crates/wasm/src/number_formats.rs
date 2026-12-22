@@ -39,8 +39,9 @@ impl NumberFormatter {
     /// units, then a byte per number with Excel's color number of its format
     /// section, 1 to 56, or 0, then all texts as UTF-8. A text of one `#`
     /// fills its cell.
+    #[wasm_bindgen(js_name = showNumbers)]
     #[must_use]
-    pub fn show(
+    pub fn show_numbers(
         &self,
         numbers: &[f64],
         indices: &[u32],
@@ -53,6 +54,6 @@ impl NumberFormatter {
             .zip(&locales)
             .map(|(code, locale)| NumberFormat { code, locale })
             .collect();
-        self.0.show(numbers, indices, &formats, places)
+        self.0.show_numbers(numbers, indices, &formats, places)
     }
 }

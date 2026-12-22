@@ -2855,7 +2855,6 @@ export class GridImpl implements Grid {
   }
 
   private apply_layout(): void {
-    this.read_windows.invalidate();
     const sheet = this.sheet();
     const columns = sheet.columns.map((column, c) => ({
       ...column,
