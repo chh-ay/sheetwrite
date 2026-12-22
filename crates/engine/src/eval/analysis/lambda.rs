@@ -428,6 +428,15 @@ pub(crate) fn parameter_count(
     definition(expression, names).map(|shared| shared.parameters.len())
 }
 
+/// Whether `ast` calls a LAMBDA it has as an argument, as `MAP` does.
+pub(crate) fn calls_lambda(ast: &Ast) -> bool {
+    if let Ast::UnknownFunc(call) = ast {
+        return call.name == CALL;
+    }
+
+    matches!(ast, Ast::Func(Func::Analysis(id), ..) if NAMES.contains(&super::name(*id)))
+}
+
 /// The cells a parameter use was bound to, when its argument was a
 /// reference; `None` for any other argument or outside a call.
 pub(in crate::eval) fn parameter_reference(
@@ -1305,17 +1314,18 @@ fn by_line(
 }
 
 impl Context<'_, '_> {
-    /// One aggregation's value: an array must hold one cell; a scalar is
-    /// kept, errors included.
-    fn aggregation_value(&mut self, expression: &Ast) -> Result<Value, FormulaError> {
-        if ast_produces_array(expression, self.shapes()) {
-            let matrix = self.matrix(expression)?;
-            if matrix.values.len() != 1 {
-                return Err(CalcReason::NestedArray.error());
-            }
-            Ok(matrix.into_first())
-        } else {
-            Ok(self.scalar(expression))
+    /// One group's value. An array is `#VALUE!` even with one element, except
+    /// the element that INDEX picks.
+    fn aggregation_value(&mut self, expression: &Ast) -> Value {
+        if !ast_produces_array(expression, self.shapes()) {
+            return self.scalar(expression);
+        }
+
+        let is_index = matches!(expression, Ast::Func(Func::Index, ..));
+        match self.matrix(expression) {
+            Ok(matrix) if is_index && matrix.values.len() == 1 => matrix.into_first(),
+            Ok(_) => Value::Error(FormulaError::Value),
+            Err(error) => Value::Error(error),
         }
     }
 }
@@ -1336,7 +1346,7 @@ pub(in crate::eval) fn call_with_slots(
         context.enter_call(&callee, &mut slots)?;
         let value = context.aggregation_value(&callee.definition.body);
         context.leave_call();
-        value
+        Ok(value)
     });
     context.pass.results.call_frame_mut().exit(depth);
     result
@@ -1350,9 +1360,9 @@ pub(in crate::eval) fn evaluate_with_slots(
     mut slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
     context.push_call(NO_CALL, &mut slots);
-    let result = context.aggregation_value(expression);
+    let value = context.aggregation_value(expression);
     context.pass.results.call_frame_mut().pop();
-    result
+    Ok(value)
 }
 
 /// Binds `slots` as the parameters of a call made outside every LAMBDA, for

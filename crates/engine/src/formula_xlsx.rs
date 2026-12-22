@@ -1068,6 +1068,10 @@ mod tests {
             ),
             ("=MAP(A1:A3,ABS)", "=_xlfn.MAP(A1:A3,_xleta.ABS)"),
             (
+                "=GROUPBY(A1:B9,C1:C9,VSTACK(HSTACK(SUM,LAMBDA(x,MAX(x))),{\"a\",\"b\"}))",
+                "=_xlfn.GROUPBY(A1:B9,C1:C9,_xlfn.VSTACK(_xlfn.HSTACK(_xleta.SUM,_xlfn.LAMBDA(_xlpm.x,MAX(_xlpm.x))),{\"a\",\"b\"}))",
+            ),
+            (
                 "=LET(f,SUM,f(A1:A3))",
                 "=_xlfn.LET(_xlpm.f,_xleta.SUM,_xlpm.f(A1:A3))",
             ),

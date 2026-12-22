@@ -676,6 +676,7 @@ pub(crate) const PERCENTILE_EXC_ID: u16 = known_id("PERCENTILE.EXC");
 pub(crate) const QUARTILE_EXC_ID: u16 = known_id("QUARTILE.EXC");
 pub(crate) const REGEXEXTRACT_ID: u16 = known_id("REGEXEXTRACT");
 pub(crate) const REGEXREPLACE_ID: u16 = known_id("REGEXREPLACE");
+pub(crate) const SORTBY_ID: u16 = known_id("SORTBY");
 pub(crate) const REGEXTEST_ID: u16 = known_id("REGEXTEST");
 const MODE_ID: u16 = known_id("MODE");
 const STDEV_ID: u16 = known_id("STDEV");

@@ -386,16 +386,24 @@ impl CellStore {
                 )
             }
             Ast::Func(Func::Sort, arguments, _) => {
-                return Some(
-                    self.eval_sort(arguments, sheet, pass, depth + 1)
-                        .and_then(T::rows),
-                )
+                let Some(lifted) = self.eval_lifted_family(ast, sheet, pass, depth + 1) else {
+                    return Some(
+                        self.eval_sort(arguments, sheet, pass, depth + 1)
+                            .and_then(T::rows),
+                    );
+                };
+
+                lifted
             }
             Ast::Func(Func::Unique, arguments, _) => {
-                return Some(
-                    self.eval_unique(arguments, sheet, pass, depth + 1)
-                        .and_then(T::rows),
-                )
+                let Some(lifted) = self.eval_lifted_family(ast, sheet, pass, depth + 1) else {
+                    return Some(
+                        self.eval_unique(arguments, sheet, pass, depth + 1)
+                            .and_then(T::rows),
+                    );
+                };
+
+                lifted
             }
             Ast::Func(func @ (Func::Take | Func::Drop), arguments, _) => {
                 let Some(lifted) = self.eval_lifted_family(ast, sheet, pass, depth + 1) else {
@@ -565,7 +573,11 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<ValueRows, FormulaError> {
-        if !(2..=3).contains(&arguments.len()) {
+        if !(2..=3).contains(&arguments.len())
+            || arguments[..2]
+                .iter()
+                .any(|argument| matches!(argument, Ast::Missing))
+        {
             return Err(FormulaError::Value);
         }
         let known_include = self.argument_bound(&arguments[1], sheet).known();
@@ -595,11 +607,9 @@ impl CellStore {
             let Some(empty) = optional_ast(arguments, 2) else {
                 return Err(CalcReason::EmptyArray.error());
             };
-            return Ok(ValueRows::matrix(EvalMatrix::new(
-                1,
-                1,
-                vec![self.scalar_array_arg(empty, sheet, pass, depth + 1)],
-            )));
+            return self
+                .eval_array_matrix_arg(empty, sheet, pass, depth + 1)
+                .map(ValueRows::matrix);
         }
         if filter_rows {
             return Ok(array.pick(selected.into_iter()));
@@ -617,7 +627,7 @@ impl CellStore {
         Ok(ValueRows::matrix(EvalMatrix::new(rows, columns, values)))
     }
 
-    fn eval_sort(
+    pub(super) fn eval_sort(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -686,7 +696,7 @@ impl CellStore {
         )))
     }
 
-    fn eval_unique(
+    pub(super) fn eval_unique(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -838,7 +848,7 @@ impl CellStore {
     ) -> Result<ValueRows, FormulaError> {
         let cut = Cut::of(func);
         let EvalAt { sheet, depth } = at;
-        if !(2..=3).contains(&arguments.len()) {
+        if !(2..=3).contains(&arguments.len()) || matches!(arguments[0], Ast::Missing) {
             return Err(FormulaError::Value);
         }
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
@@ -868,6 +878,45 @@ impl CellStore {
         )))
     }
 
+    /// The rows or columns CHOOSEROWS and CHOOSECOLS are asked for, in order. Each
+    /// element of a list chooses one. A list is one row or one column, and only
+    /// numbers count in it: `{"2",1}` is `#VALUE!`, while `"2"` is 2.
+    fn chosen_lines(
+        &self,
+        choices: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Vec<i32>> {
+        let mut lines = Vec::new();
+        lines.try_reserve_exact(choices.len())?;
+
+        for choice in choices {
+            let Some(evaluated) = self.eval_dynamic_array(choice, at.sheet, pass, at.depth + 1)
+            else {
+                let value = self.scalar_array_arg(choice, at.sheet, pass, at.depth + 1);
+                lines.push(chosen_line(&value)?);
+                continue;
+            };
+
+            let list = evaluated?;
+            if list.rows != 1 && list.columns != 1 {
+                return Err(FormulaError::Value);
+            }
+
+            let read_line = if list.values.len() == 1 && self.gives_one_value(choice, at, pass) {
+                chosen_line
+            } else {
+                chosen_line_in_list
+            };
+            lines.try_reserve(list.values.len())?;
+            for value in &list.values {
+                lines.push(read_line(value)?);
+            }
+        }
+
+        Ok(lines)
+    }
+
     #[inline(never)]
     fn eval_choose_axis(
         &self,
@@ -881,42 +930,31 @@ impl CellStore {
         if arguments.len() < 2 {
             return Err(FormulaError::Value);
         }
-        let selector_count = arguments.len() - 1;
-        let index_bytes = selector_count
-            .checked_mul(size_of::<i32>())
-            .ok_or(FormulaError::Num)?;
-        let selector_shape = if rows_axis {
-            (selector_count, 1)
-        } else {
-            (1, selector_count)
-        };
-        EvalMatrix::validate_shape(selector_shape.0, selector_shape.1, 0, index_bytes)?;
-        let mut indices = Vec::new();
-        indices.try_reserve_exact(selector_count)?;
-        for ast in &arguments[1..] {
-            let index = integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
-            if index == 0 {
-                return Err(FormulaError::Value);
-            }
-            indices.push(index);
-        }
-        let output_size = |source: Extent| {
+        let output_size = |source: Extent, chosen: usize| {
             if rows_axis {
-                (selector_count, source.columns)
+                (chosen, source.columns)
             } else {
-                (source.rows, selector_count)
+                (source.rows, chosen)
             }
         };
-        let check_output = |source: Extent| {
-            let (rows, columns) = output_size(source);
-            EvalMatrix::validate_shape(rows, columns, 2, index_bytes)
+        let check_output = |source: Extent, chosen: usize| {
+            let (rows, columns) = output_size(source, chosen);
+            EvalMatrix::validate_shape(rows, columns, 2, chosen * size_of::<i32>())
         };
-        self.check_known_size(&arguments[0], sheet, check_output)?;
+
+        // An error in the array comes before one in the choices.
+        let choices = self.chosen_lines(&arguments[1..], at, pass);
+        if let Ok(lines) = &choices {
+            self.check_known_size(&arguments[0], sheet, |array| {
+                check_output(array, lines.len())
+            })?;
+        }
 
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let mut indices = choices?;
         let dimension = source.extent().items(!rows_axis);
-        let (output_rows, output_cols) = output_size(source.extent());
-        let cells = check_output(source.extent())?;
+        let (output_rows, output_cols) = output_size(source.extent(), indices.len());
+        let cells = check_output(source.extent(), indices.len())?;
         source.validate_copies(2)?;
         for index in &mut indices {
             let normalized = if *index > 0 {
@@ -951,6 +989,23 @@ impl CellStore {
             output_cols,
             values,
         )))
+    }
+}
+
+/// One row or column of CHOOSEROWS or CHOOSECOLS, counted from the end when it
+/// is negative.
+fn chosen_line(value: &Value) -> FormulaResult<i32> {
+    match integer_arg(value)? {
+        0 => Err(FormulaError::Value),
+        line => Ok(line),
+    }
+}
+
+/// An element of a list is not converted to a number.
+fn chosen_line_in_list(value: &Value) -> FormulaResult<i32> {
+    match value {
+        Value::Number(_) | Value::Error(_) => chosen_line(value),
+        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
     }
 }
 

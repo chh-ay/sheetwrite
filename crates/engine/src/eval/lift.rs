@@ -12,6 +12,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
+use super::array::sort_keys::is_descending_order;
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::branches_are_lifted;
 use super::index::index_selects_whole_axis;
@@ -21,6 +22,7 @@ use super::operators::Operand;
 use super::range_view::ValueRows;
 use super::reference::is_runtime_reference;
 use super::shape::SizeBound;
+use super::value::bool_from_value;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
@@ -458,7 +460,16 @@ impl CellStore {
             shared_cells: shared.cells,
             spent: 0,
         };
+        let later_array = later_array_value(func, arguments.len());
+        let mut gave_array = false;
         for (row, column) in positions {
+            if let Some(filler) = later_array.as_ref().filter(|_| gave_array) {
+                values.push(
+                    option_error(func, &operands, row, column).unwrap_or_else(|| filler.clone()),
+                );
+                continue;
+            }
+
             let element = element_args(&shared.arguments, &operands, row, column);
             let value = match &source {
                 Some(listed) => listed
@@ -470,6 +481,17 @@ impl CellStore {
                     || self.eval_index_element(&element, at.deeper(), pass),
                     Value::Error,
                 ),
+                // An element that is an error or blank is a one-cell array, which
+                // the array dispatch would lift again.
+                None if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) => {
+                    let (array, built) = count_cells_built(|| match shared.source_error {
+                        Some(error) => Err(error),
+                        None => self.eval_array_function(func, &element, at, pass),
+                    });
+                    steps.charge(built)?;
+                    gave_array = array.is_ok();
+                    array.map_or_else(Value::Error, |mut given| given.values.swap_remove(0))
+                }
                 None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
             };
             add_text_bytes(&mut bytes, &value)?;
@@ -563,6 +585,16 @@ impl CellStore {
             Func::Take | Func::Drop => {
                 return self
                     .eval_cut(func, element, at.deeper(), pass)
+                    .map(ValueRows::into_matrix)
+            }
+            Func::Sort => {
+                return self
+                    .eval_sort(element, at.sheet, pass, at.depth + 1)
+                    .map(ValueRows::into_matrix)
+            }
+            Func::Unique => {
+                return self
+                    .eval_unique(element, at.sheet, pass, at.depth + 1)
                     .map(ValueRows::into_matrix)
             }
             Func::TrimRange => {
@@ -708,6 +740,44 @@ impl CellStore {
             _ => false,
         }
     }
+}
+
+/// What Excel shows for a list as an option of SORT, SORTBY or UNIQUE, in every
+/// element after the first that gives an array: `UNIQUE({4;6;4},{FALSE;TRUE})` is
+/// 4 and a blank, `SORT({4;6;5},1,1,{FALSE;TRUE})` is `{4;#VALUE!}`, and so is SORTBY
+/// with two keys (verified in Excel 16.0.20625). `None` for every other function,
+/// where each element shows the first value of its own array.
+fn later_array_value(func: Func, argument_count: usize) -> Option<Value> {
+    const ONE_SORT_KEY: usize = 3;
+    let is_sort_by = func == Func::Analysis(super::analysis::SORTBY_ID);
+    if func == Func::Sort || (is_sort_by && argument_count > ONE_SORT_KEY) {
+        return Some(Value::Error(FormulaError::Value));
+    }
+
+    let gives_blank = func == Func::Unique || func == Func::Analysis(super::analysis::SORTBY_ID);
+    gives_blank.then_some(Value::Blank)
+}
+
+/// The error of the first option of SORT, SORTBY or UNIQUE that is not valid for
+/// the element at `row`, `column`.
+fn option_error(
+    func: Func,
+    operands: &[Option<Operand>],
+    row: usize,
+    column: usize,
+) -> Option<Value> {
+    let read_option = if func == Func::Analysis(super::analysis::SORTBY_ID) {
+        is_descending_order
+    } else {
+        bool_from_value
+    };
+
+    operands.iter().flatten().find_map(|lifted| {
+        let option = lifted
+            .at(row, column)
+            .unwrap_or(&Value::Error(FormulaError::Na));
+        read_option(option).err().map(Value::Error)
+    })
 }
 
 /// Whether `func` returns a part of its first argument, which stays a reference

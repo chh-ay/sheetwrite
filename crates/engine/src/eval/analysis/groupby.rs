@@ -1,5 +1,6 @@
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
@@ -7,14 +8,15 @@ use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_
 use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
-use super::lambda::Slot;
-use crate::calc::{lookup_func, Ast, Func};
+use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+pub(super) use functions::named_function;
+use functions::{Calculation, Direction, FunctionList};
 use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL};
 
+mod functions;
 /// This module is not a family, so the function registry does not list it.
 pub(crate) mod grouping;
 
@@ -34,23 +36,6 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
-const AGGREGATORS: &[&str] = &[
-    "ARRAYTOTEXT",
-    "AVERAGE",
-    "CONCAT",
-    "COUNT",
-    "COUNTA",
-    "MAX",
-    "MEDIAN",
-    "MIN",
-    Function::PERCENTOF.name(),
-    "PRODUCT",
-    "STDEV.P",
-    "STDEV.S",
-    "SUM",
-    "VAR.P",
-    "VAR.S",
-];
 /// Source values that one grouping may place in groups, subtotals and totals,
 /// counted once per value column: 64 MiB of 4-byte row numbers. Every
 /// placement is one stored row number and, for `SUM` and `PERCENTOF`, one
@@ -121,35 +106,45 @@ impl Context<'_, '_> {
         Ok(())
     }
 
-    fn sum_rows(
-        &mut self,
-        values: &EvalMatrix,
-        rows: &[usize],
-        column: usize,
-    ) -> Result<Value, FormulaError> {
+    fn sum_rows(&mut self, values: &EvalMatrix, rows: &[usize], column: usize) -> Value {
         let key = SumKey {
             rows_at: rows.as_ptr() as usize,
             rows_len: rows.len(),
             column,
         };
         if let Some(sum) = self.sums.get(&key) {
-            return Ok(sum.clone());
+            return sum.clone();
         }
-        let mut total = 0.0;
-        for &row in rows {
-            match range_number(&values.values[row * values.columns + column]) {
-                Ok(Some(number)) => total += number,
-                Err(error) => {
-                    let result = Value::Error(error);
-                    self.sums.insert(key, result.clone());
-                    return Ok(result);
-                }
-                Ok(None) => {}
-            }
-        }
-        let sum = Value::number(total);
+
+        let sum = rows
+            .iter()
+            .try_fold(0.0, |total, &row| {
+                range_number(&values.values[row * values.columns + column])
+                    .map(|number| total + number.unwrap_or(0.0))
+            })
+            .map_or_else(Value::Error, Value::number);
         self.sums.insert(key, sum.clone());
-        Ok(sum)
+        sum
+    }
+
+    fn calculate(
+        &mut self,
+        calculations: &[Calculation<'_>],
+        values: &EvalMatrix,
+        rows: &[usize],
+        total_rows: &[usize],
+    ) -> Result<Vec<Value>, FormulaError> {
+        calculations
+            .iter()
+            .map(|calculation| {
+                let cell = AggregateCell {
+                    rows,
+                    total_rows,
+                    column: calculation.column,
+                };
+                calculation.aggregator.aggregate(self, values, cell)
+            })
+            .collect()
     }
 
     fn option(
@@ -482,131 +477,6 @@ fn intersections_of(
     intersections
 }
 
-fn fill_value_names(cells: &mut [Value], value_name: &impl Fn(usize) -> Value) {
-    for (column, cell) in cells.iter_mut().enumerate() {
-        *cell = value_name(column);
-    }
-}
-
-struct Aggregator {
-    /// A LAMBDA, or for a built-in function the call of it with its
-    /// arguments as parameters 0 and 1 of the frame (`values`, `total`).
-    function: Ast,
-    arity: usize,
-    label: String,
-}
-
-impl Aggregator {
-    fn resolve(written: &Ast, names: NameScope<'_>) -> Result<Self, FormulaError> {
-        let expression = names.bound_value(written);
-        // A function name such as `SUM` binds as a defined name that nothing
-        // defines.
-        let written_name = if let Ast::Name(name) = expression {
-            Some(name.to_ascii_uppercase())
-        } else if let Ast::DefinedName(id, _) = expression {
-            Some(names.spelling(*id).to_ascii_uppercase())
-        } else {
-            None
-        };
-        if let Some(label) = written_name {
-            if !AGGREGATORS.contains(&label.as_str()) {
-                return Err(FormulaError::Value);
-            }
-            let arity = if label == Function::PERCENTOF.name() {
-                2
-            } else {
-                1
-            };
-            let Some(function) = lookup_func(&label) else {
-                return Err(FormulaError::Value);
-            };
-            let arguments = ["values", "total"][..arity]
-                .iter()
-                .zip(0u16..)
-                .map(|(name, index)| Ast::Parameter {
-                    depth: 0,
-                    index,
-                    name: (*name).into(),
-                })
-                .collect();
-            return Ok(Self {
-                function: Ast::call(function, arguments),
-                arity,
-                label,
-            });
-        }
-        if let Ast::Lambda(_) = expression {
-            let arity = super::lambda::parameter_count(expression, names)?;
-            if !(1..=2).contains(&arity) {
-                return Err(FormulaError::Value);
-            }
-            return Ok(Self {
-                function: expression.clone(),
-                arity,
-                label: "Lambda".into(),
-            });
-        }
-        Err(FormulaError::Value)
-    }
-
-    fn aggregate(
-        &self,
-        context: &mut Context<'_, '_>,
-        values: &EvalMatrix,
-        cell: AggregateCell<'_>,
-    ) -> Result<Value, FormulaError> {
-        let AggregateCell {
-            rows,
-            total_rows,
-            column,
-        } = cell;
-        if self.label == "SUM" {
-            return context.sum_rows(values, rows, column);
-        }
-        if self.label == Function::PERCENTOF.name() {
-            let subset = context.sum_rows(values, rows, column)?;
-            let total = context.sum_rows(values, total_rows, column)?;
-            return Ok(
-                match (number_from_value(&subset), number_from_value(&total)) {
-                    (Err(error), _) | (_, Err(error)) => Value::Error(error),
-                    (_, Ok(0.0)) => Value::Error(FormulaError::DivZero),
-                    (Ok(part), Ok(whole)) => Value::number(part / whole),
-                },
-            );
-        }
-        let source = |indices: &[usize]| {
-            let column_values: std::rc::Rc<[Value]> = if indices.is_empty() {
-                [Value::Blank].into()
-            } else {
-                indices
-                    .iter()
-                    .map(|&row| values.values[row * values.columns + column].clone())
-                    .collect()
-            };
-            Slot::Array {
-                rows: column_values.len(),
-                columns: 1,
-                values: column_values,
-                source: None,
-            }
-        };
-        context.charge(rows.len() + if self.arity == 2 { total_rows.len() } else { 0 })?;
-        let mut slots = vec![source(rows)];
-        if self.arity == 2 {
-            slots.push(source(total_rows));
-        }
-        let call =
-            super::lambda::Context::new(context.store, context.sheet, context.pass, context.depth);
-        if let Ast::Lambda(_) = &self.function {
-            super::lambda::call_with_slots(call, &self.function, slots)
-        } else if let Ast::Func(..) = &self.function {
-            super::lambda::evaluate_with_slots(call, &self.function, slots)
-        } else {
-            Err(FormulaError::Value)
-        }
-    }
-}
-
 pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     function != Function::PERCENTOF
 }
@@ -643,6 +513,49 @@ pub(crate) fn evaluate_ast(
     } else {
         Value::number(subset / total)
     }
+}
+
+/// The rows of the data, `rows`, that `filter_array` keeps. A filter has one value
+/// for each row and can leave out the header row, which starts `rows` at 1. Data
+/// without headers also takes one value for all rows.
+fn included_rows(
+    filter_array: Option<&EvalMatrix>,
+    rows: Range<usize>,
+) -> FormulaResult<Vec<usize>> {
+    let Some(filter) = filter_array else {
+        if rows.is_empty() {
+            return Err(CalcReason::EmptyArray.error());
+        }
+        return Ok(rows.collect());
+    };
+    if let [Value::Error(error)] = filter.values.as_slice() {
+        return Err(*error);
+    }
+    if filter.columns != 1 {
+        return Err(FormulaError::Value);
+    }
+
+    let decisions = if filter.rows == rows.end {
+        &filter.values[rows.start..]
+    } else if filter.rows == rows.len() {
+        filter.values.as_slice()
+    } else if filter.rows == 1 && rows.start == 0 && bool_from_value(&filter.values[0])? {
+        return Ok(rows.collect());
+    } else {
+        return Err(FormulaError::Value);
+    };
+
+    let mut included = Vec::new();
+    for (row, decision) in rows.zip(decisions) {
+        if bool_from_value(decision)? {
+            included.push(row);
+        }
+    }
+    if included.is_empty() {
+        return Err(FormulaError::Value);
+    }
+
+    Ok(included)
 }
 
 /// Refuses a grouping that would place more than [`GROUPING_MAX_PLACEMENTS`]
@@ -733,10 +646,13 @@ pub(crate) fn evaluate_matrix(
     {
         return Err(FormulaError::Value);
     }
-    let aggregator = Aggregator::resolve(
-        &arguments[required - 1],
-        context.store.name_scope(context.sheet),
-    )?;
+    let functions = FunctionList::resolve(&mut context, &arguments[required - 1])?;
+    let calculations = functions.calculations(values.columns)?;
+    // A value column to sort by lies along the direction the functions take.
+    let (sortable_across, sortable_down) = match functions.direction {
+        Direction::Single | Direction::Across => (calculations.len(), 1),
+        Direction::Down => (1, calculations.len()),
+    };
     let headers = context.option(arguments, required, -1)?;
     if !(-1..=3).contains(&headers) {
         return Err(FormulaError::Value);
@@ -747,9 +663,12 @@ pub(crate) fn evaluate_matrix(
             && values.rows > 1
             && matches!(values.values[0], Value::Text(_))
             && matches!(values.values[values.columns], Value::Number(_)));
-    // Excel shows headers only when `field_headers` asks for them
-    // (2 or 3), and totals only the grand total by default, at any depth.
-    let show_headers = headers == 2 || headers == 3;
+    // Without `field_headers`, Excel shows headers only below the names of
+    // several functions side by side, and totals only the grand total, at any
+    // depth.
+    let has_function_columns = functions.direction == Direction::Across && functions.count() > 1;
+    let show_headers =
+        headers == 2 || headers == 3 || (headers == -1 && has_headers && has_function_columns);
     let relationship = if is_pivot {
         0
     } else {
@@ -761,7 +680,7 @@ pub(crate) fn evaluate_matrix(
         arguments,
         required + 2,
         row_fields.columns,
-        values.columns,
+        sortable_across,
     )?;
     let col_total = if is_pivot {
         context.option(arguments, 7, 1)?
@@ -774,7 +693,7 @@ pub(crate) fn evaluate_matrix(
             arguments,
             8,
             col_fields.as_ref().ok_or(FormulaError::Value)?.columns,
-            values.columns,
+            sortable_down,
         )?
     } else {
         Vec::new()
@@ -794,31 +713,12 @@ pub(crate) fn evaluate_matrix(
     let filter = optional_ast(arguments, filter_index)
         .map(|expression| context.matrix(expression))
         .transpose()?;
-    if filter
-        .as_ref()
-        .is_some_and(|matrix| matrix.rows != values.rows || matrix.columns != 1)
-    {
-        return Err(FormulaError::Value);
-    }
-    let mut included = Vec::new();
-    for row in usize::from(has_headers)..values.rows {
-        if filter
-            .as_ref()
-            .map(|matrix| bool_from_value(&matrix.values[row]))
-            .transpose()?
-            .unwrap_or(true)
-        {
-            included.push(row);
-        }
-    }
-    if included.is_empty() {
-        return Err(CalcReason::EmptyArray.error());
-    }
+    let included = included_rows(filter.as_ref(), usize::from(has_headers)..values.rows)?;
     check_placements(
         included.len(),
         row_fields.columns,
         col_fields.as_ref().map(|fields| fields.columns),
-        values.columns,
+        calculations.len(),
     )?;
     let mut rows = Axis::build(&mut context, &row_fields, &included, row_total)?;
     let mut column_axis = if let Some(fields) = &col_fields {
@@ -826,41 +726,31 @@ pub(crate) fn evaluate_matrix(
     } else {
         None
     };
-    // Shown headers take a row of field names; PIVOTBY's also take a row above
-    // its column items for the column field names.
-    let name_row = usize::from(show_headers && column_axis.is_some());
-    let header_rows =
-        usize::from(show_headers) + name_row + column_axis.as_ref().map_or(0, |axis| axis.width);
-    let value_columns = column_axis
+    let layout = Layout::new(
+        functions.direction,
+        calculations.len(),
+        values.columns,
+        show_headers,
+        (rows.width, column_axis.as_ref().map(|axis| axis.width)),
+    );
+    let output_cols = column_axis
         .as_ref()
-        .map_or(Some(values.columns), |axis| {
-            axis.order.len().checked_mul(values.columns)
-        })
+        .map_or(1, |axis| axis.order.len())
+        .checked_mul(layout.columns_per_group)
+        .and_then(|columns| columns.checked_add(layout.label_columns))
         .ok_or(FormulaError::Num)?;
-    let output_cols = rows
-        .width
-        .checked_add(value_columns)
-        .ok_or(FormulaError::Num)?;
-    let output_rows = header_rows
-        .checked_add(rows.order.len())
+    let output_rows = rows
+        .order
+        .len()
+        .checked_mul(layout.rows_per_group)
+        .and_then(|count| count.checked_add(layout.header_rows))
         .ok_or(FormulaError::Num)?;
     let cells = EvalMatrix::validate_shape(output_rows, output_cols, 1, 0)?;
     context.charge(cells)?;
+
     let mut row_aggregates = Vec::with_capacity(rows.groups.len());
     for group in &rows.groups {
-        let mut aggregated = Vec::with_capacity(values.columns);
-        for column in 0..values.columns {
-            aggregated.push(aggregator.aggregate(
-                &mut context,
-                &values,
-                AggregateCell {
-                    rows: &group.rows,
-                    total_rows: &included,
-                    column,
-                },
-            )?);
-        }
-        row_aggregates.push(aggregated);
+        row_aggregates.push(context.calculate(&calculations, &values, &group.rows, &included)?);
     }
     rows.sort(
         &mut context,
@@ -874,19 +764,12 @@ pub(crate) fn evaluate_matrix(
     let intersections = if let Some(columns) = &mut column_axis {
         let mut col_aggregates = Vec::with_capacity(columns.groups.len());
         for group in &columns.groups {
-            let mut aggregated = Vec::with_capacity(values.columns);
-            for column in 0..values.columns {
-                aggregated.push(aggregator.aggregate(
-                    &mut context,
-                    &values,
-                    AggregateCell {
-                        rows: &group.rows,
-                        total_rows: &included,
-                        column,
-                    },
-                )?);
-            }
-            col_aggregates.push(aggregated);
+            col_aggregates.push(context.calculate(
+                &calculations,
+                &values,
+                &group.rows,
+                &included,
+            )?);
         }
         columns.sort(
             &mut context,
@@ -901,15 +784,18 @@ pub(crate) fn evaluate_matrix(
     } else {
         FxHashMap::default()
     };
+
     // Cells no label or value fills (the corner above the row labels, the
     // labels a total row leaves empty, and PIVOTBY's cells without rows) are
     // empty text, as Excel shows them.
     let mut output = vec![Value::text(""); cells];
-    let label_row = header_rows.saturating_sub(1) * output_cols;
-    let value_name = |column: usize| header_name(&values, has_headers, column, "Value");
-    if show_headers {
+    let value_name = |calculation: &Calculation<'_>| {
+        header_name(&values, has_headers, calculation.column, "Value")
+    };
+    if let Some(row) = layout.names_row {
         for column in 0..rows.width {
-            output[label_row + column] = header_name(&row_fields, has_headers, column, "Row Field");
+            output[row * output_cols + column] =
+                header_name(&row_fields, has_headers, column, "Row Field");
         }
         if let Some(fields) = &col_fields {
             let names: Vec<String> = (0..fields.columns)
@@ -918,52 +804,77 @@ pub(crate) fn evaluate_matrix(
                         .map_or_else(|_| String::new(), |text| text.to_string())
                 })
                 .collect();
-            output[rows.width] = Value::text(names.join(", "));
+            output[layout.label_columns] = Value::text(names.join(", "));
         }
     }
-    if let Some(columns) = &column_axis {
-        for (position, &group) in columns.order.iter().enumerate() {
-            let first = rows.width + position * values.columns;
+    let column_groups = column_axis.as_ref().map_or(1, |axis| axis.order.len());
+    for position in 0..column_groups {
+        let first = layout.label_columns + position * layout.columns_per_group;
+        if let Some(columns) = &column_axis {
+            let fields = &columns.groups[columns.order[position]].fields;
             for field in 0..columns.width {
-                let label = axis_label(&columns.groups[group].fields, field, col_total);
-                let row = (name_row + field) * output_cols;
-                output[row + first..row + first + values.columns].fill(label);
-            }
-            if show_headers {
-                let start = label_row + first;
-                fill_value_names(&mut output[start..start + values.columns], &value_name);
+                let row = (layout.column_fields_row + field) * output_cols;
+                output[row + first..row + first + layout.columns_per_group]
+                    .fill(axis_label(fields, field, col_total));
             }
         }
-    } else if show_headers {
-        let start = rows.width;
-        fill_value_names(&mut output[start..start + values.columns], &value_name);
-    } else {
-        // No column axis and no header row: the output starts with the rows.
-    }
-    for (position, &row_group) in rows.order.iter().enumerate() {
-        let offset = (position + header_rows) * output_cols;
-        let group = &rows.groups[row_group];
-        for field in 0..rows.width {
-            output[offset + field] = axis_label(&group.fields, field, row_total);
-        }
-        if column_axis.is_none() {
-            for column in 0..values.columns {
-                output[offset + rows.width + column] = row_aggregates[row_group][column].clone();
-            }
-        }
-    }
-    if let Some(columns) = &column_axis {
-        let cells = rows
-            .order
+        for (column, calculation) in calculations
             .iter()
+            .take(layout.columns_per_group)
             .enumerate()
-            .flat_map(|(position, &row_group)| {
-                let groups = columns.order.iter().enumerate();
-                groups.map(move |(col_position, &col_group)| {
-                    (position, row_group, col_position, col_group)
-                })
-            });
-        for (position, row_group, col_position, col_group) in cells {
+        {
+            if let Some(row) = layout.functions_row {
+                output[row * output_cols + first + column] = calculation.label.clone();
+            }
+            if let Some(row) = layout.names_row.filter(|_| !layout.has_value_names_beside) {
+                output[row * output_cols + first + column] = value_name(calculation);
+            }
+        }
+    }
+
+    for (position, &row_group) in rows.order.iter().enumerate() {
+        let fields = &rows.groups[row_group].fields;
+        for (line, calculation) in calculations.iter().take(layout.rows_per_group).enumerate() {
+            let offset =
+                (layout.header_rows + position * layout.rows_per_group + line) * output_cols;
+            for field in 0..rows.width {
+                output[offset + field] = axis_label(fields, field, row_total);
+            }
+            if functions.direction == Direction::Down {
+                output[offset + rows.width] = calculation.label.clone();
+            }
+            if layout.has_value_names_beside {
+                output[offset + rows.width + 1] = value_name(calculation);
+            }
+        }
+    }
+
+    let mut place = |position: usize, col_position: usize, results: Vec<Value>| {
+        let row = layout.header_rows + position * layout.rows_per_group;
+        let column = layout.label_columns + col_position * layout.columns_per_group;
+        for (index, value) in results.into_iter().enumerate() {
+            let (down, across) = match functions.direction {
+                Direction::Single | Direction::Across => (0, index),
+                Direction::Down => (index, 0),
+            };
+            output[(row + down) * output_cols + column + across] = value;
+        }
+    };
+    let Some(columns) = &column_axis else {
+        for (position, &row_group) in rows.order.iter().enumerate() {
+            place(position, 0, std::mem::take(&mut row_aggregates[row_group]));
+        }
+        return finish(output_rows, output_cols, output);
+    };
+    // Excel leaves the total column empty when one function gives several
+    // columns. Its subtotal columns then hold misplaced values; here they hold
+    // the subtotals.
+    let has_total_column = functions.count() > 1 || layout.columns_per_group == 1;
+    for (position, &row_group) in rows.order.iter().enumerate() {
+        for (col_position, &col_group) in columns.order.iter().enumerate() {
+            if col_group == columns.grand && !has_total_column {
+                continue;
+            }
             // A row and column with no source rows in common show nothing.
             let Some(subset) = intersections.get(&Intersection {
                 row_group,
@@ -997,21 +908,68 @@ pub(crate) fn evaluate_matrix(
             let total_rows = intersections
                 .get(&denominator)
                 .map_or(&[][..], Vec::as_slice);
-            let offset = (position + header_rows) * output_cols;
-            for column in 0..values.columns {
-                let cell = AggregateCell {
-                    rows: subset,
-                    total_rows,
-                    column,
-                };
-                output[offset + rows.width + col_position * values.columns + column] =
-                    aggregator.aggregate(&mut context, &values, cell)?;
-            }
+            let results = context.calculate(&calculations, &values, subset, total_rows)?;
+            place(position, col_position, results);
         }
     }
-    let matrix = EvalMatrix::new(output_rows, output_cols, output);
+
+    finish(output_rows, output_cols, output)
+}
+
+fn finish(rows: usize, columns: usize, output: Vec<Value>) -> Result<EvalMatrix, FormulaError> {
+    let matrix = EvalMatrix::new(rows, columns, output);
     matrix.validate_copies(1)?;
     Ok(matrix)
+}
+
+/// Where the parts of the result go. From the top: the names of the column
+/// fields, the column fields, the functions, and the names of the row fields
+/// and values; from the left: the row fields, the functions, the names of the
+/// values.
+struct Layout {
+    column_fields_row: usize,
+    functions_row: Option<usize>,
+    names_row: Option<usize>,
+    header_rows: usize,
+    label_columns: usize,
+    /// Each row names its value column, so the header row does not.
+    has_value_names_beside: bool,
+    rows_per_group: usize,
+    columns_per_group: usize,
+}
+
+impl Layout {
+    fn new(
+        direction: Direction,
+        calculations: usize,
+        value_columns: usize,
+        show_headers: bool,
+        (row_fields, column_fields): (usize, Option<usize>),
+    ) -> Self {
+        let is_down = direction == Direction::Down;
+        let is_pivot = column_fields.is_some();
+        let has_value_names_beside = is_down && show_headers && value_columns > 1;
+
+        let column_fields_row = usize::from(show_headers && is_pivot);
+        let after_fields = column_fields_row + column_fields.unwrap_or(0);
+        let functions_row = (direction == Direction::Across).then_some(after_fields);
+        let after_functions = after_fields + usize::from(functions_row.is_some());
+        // Without value names to show, the last row of column fields has room
+        // for the names of the row fields.
+        let shares_row = has_value_names_beside && is_pivot;
+        let header_rows = after_functions + usize::from(show_headers && !shares_row);
+
+        Self {
+            column_fields_row,
+            functions_row,
+            names_row: show_headers.then(|| header_rows - 1),
+            header_rows,
+            label_columns: row_fields + usize::from(is_down) + usize::from(has_value_names_beside),
+            has_value_names_beside,
+            rows_per_group: if is_down { calculations } else { 1 },
+            columns_per_group: if is_down { 1 } else { calculations },
+        }
+    }
 }
 
 /// The header of column `column` of `fields`: its first row when the data

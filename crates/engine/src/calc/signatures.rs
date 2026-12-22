@@ -112,6 +112,15 @@ pub(crate) const fn profile_of(name: &str) -> u8 {
     0
 }
 
+pub(crate) fn min_arguments(func: Func) -> usize {
+    usize::from(PROFILES[usize::from(func_profile(func))].min)
+}
+
+/// Whether the first argument of `func` must be a reference.
+pub(crate) fn needs_reference(func: Func) -> bool {
+    PROFILES[usize::from(func_profile(func))].refuses_value(0)
+}
+
 impl Signature {
     fn refuses_value(self, index: usize) -> bool {
         let repeat_from = usize::from(self.repeat_from);

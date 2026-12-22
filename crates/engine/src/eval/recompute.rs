@@ -445,7 +445,9 @@ impl CellStore {
                     Ok(matrix) => {
                         debug_assert!(
                             bound.holds(matrix.rows, matrix.columns),
-                            "a spill has the size its formula tells"
+                            "a spill of {} x {} has the size its formula tells: {bound:?}",
+                            matrix.rows,
+                            matrix.columns
                         );
                         matrix.values.len().saturating_sub(charged)
                     }

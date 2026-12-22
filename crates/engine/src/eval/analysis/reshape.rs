@@ -1,4 +1,4 @@
-use super::super::array::sort_keys::order_by_keys;
+use super::super::array::sort_keys::{is_descending_order, order_by_keys};
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
@@ -9,6 +9,7 @@ use super::super::matrix::{
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::{bool_from_value, number_from_value};
 use super::super::{EvalAt, EvalPass};
+use super::groupby::named_function;
 use crate::calc::{Ast, SheetRef, SheetSpanRef};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -297,8 +298,8 @@ impl Evaluation<'_, '_> {
         )
     }
 
-    /// A computed error is the result; an error in a cell or an array, and the
-    /// `#CALC!` of a LAMBDA, is an element.
+    /// A computed error is the result; an error in a cell or an array is an
+    /// element, and so is a function, a LAMBDA or a name such as `SUM`: `#CALC!`.
     fn source(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
         if is_array_argument(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
             self.store
@@ -307,15 +308,18 @@ impl Evaluation<'_, '_> {
             let value = self
                 .store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-            let is_lambda = matches!(
-                self.store.name_scope(self.sheet).bound_value(ast),
-                Ast::Lambda(_)
-            );
-            if let (Value::Error(error), false) = (&value, is_lambda) {
-                return Err(*error);
+            let Value::Error(error) = value else {
+                return Ok(EvalMatrix::new(1, 1, vec![value]));
+            };
+
+            let names = self.store.name_scope(self.sheet);
+            let bound = names.bound_value(ast);
+            if matches!(bound, Ast::Lambda(_)) || named_function(bound, names).is_some() {
+                let function = Value::Error(CalcReason::Lambda.error());
+                return Ok(EvalMatrix::new(1, 1, vec![function]));
             }
 
-            Ok(EvalMatrix::new(1, 1, vec![value]))
+            Err(error)
         }
     }
 
@@ -323,6 +327,36 @@ impl Evaluation<'_, '_> {
     /// shows as 0 only when it spills into a cell.
     fn pad(&mut self, index: usize) -> Value {
         self.scalar(index).unwrap_or(Value::Error(FormulaError::Na))
+    }
+
+    /// EXPAND's pad value. It refuses an array, even one of one element, but not
+    /// a range of one cell. One left empty after its comma, `EXPAND(A1,2,2,)`,
+    /// fills with blanks.
+    fn expand_pad(&mut self) -> FormulaResult<Value> {
+        const PAD: usize = 3;
+        let Some(argument) = self.args.get(PAD) else {
+            return Ok(Value::Error(FormulaError::Na));
+        };
+        if matches!(argument, Ast::Missing) {
+            return Ok(Value::Blank);
+        }
+
+        let at = EvalAt::new(self.sheet, self.depth + 1);
+        let Some(array) = self
+            .store
+            .eval_dynamic_array(argument, at.sheet, self.pass, at.depth)
+        else {
+            return Ok(self.pad(PAD));
+        };
+        match array {
+            Ok(one)
+                if one.values.len() == 1 && self.store.gives_one_value(argument, at, self.pass) =>
+            {
+                Ok(one.values[0].clone())
+            }
+            Ok(_) => Err(FormulaError::Value),
+            Err(error) => Ok(Value::Error(error)),
+        }
     }
 }
 
@@ -583,17 +617,14 @@ fn sort_by(
         if *agreed_sorts_rows.get_or_insert(key_sorts_rows) != key_sorts_rows {
             return Err(FormulaError::Value);
         }
-        let order = match evaluation.scalar(by_index + 1) {
-            None => 1.0,
-            Some(value) => number_from_value(&value)?.trunc(),
+        let is_descending = match evaluation.scalar(by_index + 1) {
+            None => false,
+            Some(value) => is_descending_order(&value)?,
         };
-        if order != 1.0 && order != -1.0 {
-            return Err(FormulaError::Value);
-        }
         work = work.checked_add(by.values.len()).ok_or(FormulaError::Num)?;
         keys.push(SortKey {
             values: by,
-            is_descending: order == -1.0,
+            is_descending,
         });
     }
     let sorts_rows = agreed_sorts_rows.unwrap_or(true);
@@ -665,14 +696,11 @@ fn wrap(
     Ok(EvalMatrix::new(rows, columns, values.values))
 }
 
-/// EXPAND size: the source size when omitted or blank, `#VALUE!` below it.
+/// EXPAND size: the source size when omitted, `#VALUE!` below it.
 fn expand_size(value: Option<Value>, source: usize) -> Result<usize, FormulaError> {
     let Some(given) = value else {
         return Ok(source);
     };
-    if matches!(given, Value::Blank) {
-        return Ok(source);
-    }
     let requested = number_from_value(&given)?.trunc();
     if requested < source as f64 {
         return Err(FormulaError::Value);
@@ -691,8 +719,8 @@ fn expand(
     let source = &inputs.matrices[0];
     let rows = expand_size(evaluation.scalar(1), source.rows)?;
     let columns = expand_size(evaluation.scalar(2), source.columns)?;
+    let pad = evaluation.expand_pad()?;
     let mut values = inputs.reserve(rows, columns)?;
-    let pad = evaluation.pad(3);
     for row in 0..rows {
         for column in 0..columns {
             values.push(source.get(row, column).unwrap_or(&pad))?;

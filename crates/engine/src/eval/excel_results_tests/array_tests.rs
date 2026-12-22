@@ -71,8 +71,12 @@ fn reshape_functions() {
                 "=ARRAYTOTEXT(EXPAND(A3,3,3,\"-\"),1)",
                 r#"{3,"-","-";"-","-","-";"-","-","-"}"#,
             ),
+            ("=ROWS(HSTACK(SUM,MAX))", "1"),
+            ("=COLUMNS(HSTACK(SUM,MAX))", "2"),
+            ("=ARRAYTOTEXT(HSTACK(SUM,MAX),1)", "{#CALC!,#CALC!}"),
+            ("=ARRAYTOTEXT(HSTACK(NoSuchName,1),1)", "#NAME?"),
             ("=ARRAYTOTEXT(EXPAND(A3:B4,,3),1)", "{3,4,#N/A;5,6,#N/A}"),
-            ("=ARRAYTOTEXT(EXPAND(A3:B4,G3,G3),1)", "{3,4;5,6}"),
+            ("=ARRAYTOTEXT(EXPAND(A3:B4,G3,G3),1)", "#VALUE!"),
             (
                 "=ARRAYTOTEXT(HSTACK(A5:C6,E5:G6),1)",
                 r#"{"A","B","C","AA","BB","CC";"D","E","F","DD","EE","FF"}"#,
@@ -405,4 +409,144 @@ fn group_and_pivot_keys_headers_and_totals_follow_excel() {
     .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
     .collect();
     assert_results_on(data, &cases);
+}
+
+/// `filter_array` can leave out the header row, and data without headers takes
+/// one true value for all rows. A filter that keeps nothing is `#VALUE!`. As Excel
+/// 16.0.20625 returns them.
+#[test]
+fn group_and_pivot_filters_follow_excel() {
+    let data: &[&[&str]] = &[
+        &["Region", "Units", "Product", "", "", "keep"],
+        &["East", "5", "x", "", "1", "1"],
+        &["West", "7", "y", "", "0", "0"],
+        &["East", "9", "x", "", "1", "1"],
+        &["West", "11", "x", "", "1", "1"],
+        &["North", "13", "y", "", "1", "1"],
+    ];
+    let above_five = r#"{"East",9;"North",13;"West",18}"#;
+    let flagged = r#"{"East",14;"North",13;"West",11}"#;
+    let all = r#"{"East",14;"North",13;"West",18}"#;
+    let cases: Vec<(String, &str)> = [
+        ("GROUPBY(A1:A6,B1:B6,SUM,,0,,B2:B6>5)", above_five),
+        ("GROUPBY(A1:A6,B1:B6,SUM,,0,,B1:B6>5)", above_five),
+        ("GROUPBY(A1:A6,B1:B6,SUM,1,0,,E2:E6)", flagged),
+        ("GROUPBY(A1:A6,B1:B6,SUM,1,0,,F1:F6)", flagged),
+        ("GROUPBY(A1:A6,B1:B6,SUM,0,0,,E2:E6)", "#VALUE!"),
+        ("GROUPBY(A1:A6,B1:B6,SUM,2,0,,E2:E6)", "#VALUE!"),
+        ("GROUPBY(A1:A6,B1:B6,SUM,,0,,E2:E5)", "#VALUE!"),
+        ("GROUPBY(A1:A6,B1:B6,SUM,,0,,{1,0,1,1,1})", "#VALUE!"),
+        ("GROUPBY(A1:A6,B1:B6,SUM,,0,,E2:E6>9)", "#VALUE!"),
+        ("GROUPBY(A2:A6,B2:B6,SUM,,0,,B3:B6>5)", "#VALUE!"),
+        (
+            "GROUPBY(A2:A6,B2:B6,SUM,3,0,,B3:B6>5)",
+            r#"{"East",5;"East",9;"North",13;"West",18}"#,
+        ),
+        ("GROUPBY(A2:A6,B2:B6,SUM,0,0,,TRUE)", all),
+        ("GROUPBY(A2:A6,B2:B6,SUM,0,0,,{1})", all),
+        ("GROUPBY(A2:A6,B2:B6,SUM,0,0,,0)", "#VALUE!"),
+        ("GROUPBY(A2:A6,B2:B6,SUM,0,0,,\"a\")", "#VALUE!"),
+        ("GROUPBY(A2:A6,B2:B6,SUM,0,0,,#N/A)", "#N/A"),
+        ("GROUPBY(A1:A6,B1:B6,SUM,3,0,,1)", "#VALUE!"),
+        ("GROUPBY(A1:A6,B1:B6,SUM,3,0,,#N/A)", "#N/A"),
+        (
+            "PIVOTBY(A1:A6,C1:C6,B1:B6,SUM,,0,,0,,B2:B6>5)",
+            r#"{"","x","y";"East",9,"";"North","",13;"West",11,7}"#,
+        ),
+    ]
+    .into_iter()
+    .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
+    .collect();
+    assert_results_on(data, &cases);
+}
+
+/// Lists of functions in GROUPBY and PIVOTBY, as Excel 16.0.20625 returns
+/// them: side by side or below each other, their labels, how they pair with
+/// value columns, which columns a sort can name, and what one function may
+/// return. Each expected text is Excel's result in ARRAYTOTEXT's strict form.
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
+#[test]
+fn group_and_pivot_function_lists_follow_excel() {
+    let data: &[&[&str]] = &[
+        &[
+            "Region", "Kind", "Sales", "Cost", "", "", "", "lab1", "lab2",
+        ],
+        &["East", "B", "10", "1"],
+        &["West", "C", "20", "2"],
+        &["East", "C", "30", "3"],
+        &["North", "B", "40", "4"],
+        &["West", "B", "50", "5"],
+        &["East", "B", "60", "6"],
+    ];
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(16, 64);
+    write_cells(&mut store, sheet, data);
+    for (name, formula) in [
+        ("MyList", "=HSTACK(SUM,MAX)"),
+        ("MySum", "=SUM"),
+        ("MyMax", "=LAMBDA(x,MAX(x))"),
+        ("MyLabels", "=VSTACK(HSTACK(SUM,MAX),$H$1:$I$1)"),
+    ] {
+        assert!(store.set_named_formula(name, -1, formula));
+    }
+    let cases: Vec<(String, &str)> = [
+        ("GROUPBY(A1:A7,C1:C7,HSTACK(SUM,AVERAGE))", r#"{"","SUM","AVERAGE";"Region","Sales","Sales";"East",100,33.3333333333333;"North",40,40;"West",70,35;"Total",210,35}"#),
+        ("GROUPBY(A1:A7,C1:C7,HSTACK(SUM,AVERAGE),2,0)", r#"{"","SUM","AVERAGE";"Row Field 1","Value 1","Value 1";"East",100,33.3333333333333;"North",40,40;"Region",0,#DIV/0!;"West",70,35}"#),
+        ("GROUPBY(A1:A7,C1:D7,HSTACK(SUM,AVERAGE),1,-1)", r#"{"","SUM","AVERAGE";"Total",210,3.5;"East",100,3.33333333333333;"North",40,4;"West",70,3.5}"#),
+        ("PIVOTBY(A1:A7,B1:B7,C1:D7,HSTACK(SUM,AVERAGE))", r#"{"","Kind","","","","","";"","B","B","C","C","Total","Total";"","SUM","AVERAGE","SUM","AVERAGE","SUM","AVERAGE";"Region","Sales","Cost","Sales","Cost","Sales","Cost";"East",70,3.5,30,3,100,3.33333333333333;"North",40,4,"","",40,4;"West",50,5,20,2,70,3.5;"Total",160,4,50,2.5,210,3.5}"#),
+        ("PIVOTBY(A1:A7,B1:B7,C1:C7,HSTACK(SUM,AVERAGE),1,0,,0)", r#"{"","B","B","C","C";"","SUM","AVERAGE","SUM","AVERAGE";"East",70,35,30,30;"North",40,40,"","";"West",50,50,20,20}"#),
+        ("GROUPBY(A2:B7,C2:C7,HSTACK(SUM,AVERAGE),0,2)", r#"{"","","SUM","AVERAGE";"East","B",70,35;"East","C",30,30;"East","",100,33.3333333333333;"North","B",40,40;"North","",40,40;"West","B",50,50;"West","C",20,20;"West","",70,35;"Grand Total","",210,35}"#),
+        ("GROUPBY(A2:B7,C2:C7,VSTACK(SUM,MAX),0,2)", r#"{"East","B","SUM",70;"East","B","MAX",60;"East","C","SUM",30;"East","C","MAX",30;"East","","SUM",100;"East","","MAX",60;"North","B","SUM",40;"North","B","MAX",40;"North","","SUM",40;"North","","MAX",40;"West","B","SUM",50;"West","B","MAX",50;"West","C","SUM",20;"West","C","MAX",20;"West","","SUM",70;"West","","MAX",50;"Grand Total","","SUM",210;"Grand Total","","MAX",60}"#),
+        ("GROUPBY(A1:A7,C1:C7,VSTACK(SUM,MAX),3,0)", r#"{"Region","","Sales";"East","SUM",100;"East","MAX",60;"North","SUM",40;"North","MAX",40;"West","SUM",70;"West","MAX",50}"#),
+        ("GROUPBY(A1:A7,C1:D7,VSTACK(SUM,MAX),3,0)", r#"{"Region","","","";"East","SUM","Sales",100;"East","MAX","Cost",6;"North","SUM","Sales",40;"North","MAX","Cost",4;"West","SUM","Sales",70;"West","MAX","Cost",5}"#),
+        ("PIVOTBY(A1:A7,B1:B7,C1:C7,VSTACK(SUM,MAX),3,1,,0)", r#"{"","","Kind","";"","","B","C";"Region","","Sales","Sales";"East","SUM",70,30;"East","MAX",60,30;"North","SUM",40,"";"North","MAX",40,"";"West","SUM",50,20;"West","MAX",50,20;"Total","SUM",160,50;"Total","MAX",60,30}"#),
+        ("PIVOTBY(A1:A7,B1:B7,C1:D7,VSTACK(SUM,MAX),3,1,,1)", r#"{"","","","Kind","","";"Region","","","B","C","Total";"East","SUM","Sales",70,30,100;"East","MAX","Cost",6,3,6;"North","SUM","Sales",40,"",40;"North","MAX","Cost",4,"",4;"West","SUM","Sales",50,20,70;"West","MAX","Cost",5,2,5;"Total","SUM","Sales",160,50,210;"Total","MAX","Cost",6,3,6}"#),
+        ("GROUPBY(A1:A7,C1:C7,HSTACK(SUM))", r#"{"East",100;"North",40;"West",70;"Total",210}"#),
+        ("GROUPBY(A1:A7,C1:D7,HSTACK(SUM,AVERAGE,COUNT))", "#VALUE!"),
+        ("GROUPBY(A1:A7,C1:C7,VSTACK(HSTACK(SUM,MAX),HSTACK(MIN,COUNT)))", "#VALUE!"),
+        ("GROUPBY(A2:A7,C2:C7,VSTACK(HSTACK(SUM,MAX),H1:I1))", r#"{"","lab1","lab2";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        (r#"GROUPBY(A2:A7,C2:C7,HSTACK(VSTACK(SUM,MAX),{"a";"b"}))"#, r#"{"East","a",100;"East","b",60;"North","a",40;"North","b",40;"West","a",70;"West","b",50;"Total","a",210;"Total","b",60}"#),
+        (r#"GROUPBY(A2:A7,C2:C7,HSTACK(SUM,"x",MAX))"#, r#"{"East","x",100;"North","x",40;"West","x",70;"Total","x",210}"#),
+        (r#"GROUPBY(A2:A7,C2:C7,VSTACK(SUM,"x"))"#, r#"{"","x";"East",100;"North",40;"West",70;"Total",210}"#),
+        (r#"GROUPBY(A2:A7,C2:C7,VSTACK(HSTACK(SUM,MAX),"a"))"#, r#"{"","a",#N/A;"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        (r#"GROUPBY(A2:A7,C2:C7,HSTACK("x",SUM))"#, "#VALUE!"),
+        (r#"GROUPBY(A2:A7,C2:C7,HSTACK(SUM,MAX,"x"))"#, "#VALUE!"),
+        ("GROUPBY(A2:A7,C2:C7,HSTACK(SUM,NOTHING))", "#NAME?"),
+        ("GROUPBY(A2:A7,C2:C7,HSTACK(LAMBDA(x,SUM(x)),LAMBDA(x,MAX(x))))", r#"{"","CUSTOM1","CUSTOM2";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        ("GROUPBY(A2:A7,C2:C7,HSTACK(LAMBDA(x,y,SUM(x)/SUM(y)),SUM))", r#"{"","CUSTOM","SUM";"East",0.476190476190476,100;"North",0.19047619047619,40;"West",0.333333333333333,70;"Total",1,210}"#),
+        ("GROUPBY(A2:A7,C2:C7,HSTACK(LAMBDA(x,TAKE(x,1)),SUM))", r#"{"","CUSTOM","SUM";"East",#VALUE!,100;"North",#VALUE!,40;"West",#VALUE!,70;"Total",#VALUE!,210}"#),
+        ("GROUPBY(A2:A7,C2:C7,HSTACK(LAMBDA(x,y,z,1),SUM))", "#VALUE!"),
+        ("GROUPBY(A2:A7,C2:C7,LAMBDA(x,INDEX(x,1,1)))", r#"{"East",10;"North",40;"West",20;"Total",10}"#),
+        ("GROUPBY(A2:A7,C2:C7,LAMBDA(x,FILTER(x,x=40)))", r#"{"East",#CALC!;"North",#VALUE!;"West",#CALC!;"Total",#VALUE!}"#),
+        ("GROUPBY(A2:A7,C2:C7,MODE.SNGL)", r#"{"East",#N/A;"North",#N/A;"West",#N/A;"Total",#N/A}"#),
+        ("GROUPBY(A2:A7,C2:C7,POWER)", r#"{"East",#VALUE!;"North",#VALUE!;"West",#VALUE!;"Total",#VALUE!}"#),
+        ("GROUPBY(A2:A7,C2:C7,N)", r#"{"East",#VALUE!;"North",#VALUE!;"West",#VALUE!;"Total",#VALUE!}"#),
+        ("GROUPBY(A2:A7,C2:C7,TEXTJOIN)", "#VALUE!"),
+        ("GROUPBY(A2:A7,C2:C7,CHOOSE(2,SUM,MAX))", r#"{"East",60;"North",40;"West",50;"Total",60}"#),
+        ("GROUPBY(A2:A7,C2:C7,SORT(HSTACK(SUM,MAX),,,TRUE))", r#"{"","MAX","SUM";"East",60,100;"North",40,40;"West",50,70;"Total",60,210}"#),
+        ("GROUPBY(A2:A7,C2:C7,MAP({1,2},LAMBDA(i,CHOOSE(i,SUM,MAX))))", r#"{"","SUM","MAX";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        ("GROUPBY(A2:A7,C2:C7,LAMBDA(f,HSTACK(f,MAX))(SUM))", r#"{"","SUM","MAX";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        ("LET(f,HSTACK(SUM,MAX),GROUPBY(A2:A7,C2:C7,f))", r#"{"","SUM","MAX";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        ("LAMBDA(k,GROUPBY(A2:A7,C2:C7,HSTACK(LAMBDA(x,SUM(x)*k),SUM)))(3)", r#"{"","CUSTOM","SUM";"East",300,100;"North",120,40;"West",210,70;"Total",630,210}"#),
+        ("GROUPBY(A2:A7,C2:C7,HSTACK(SUM,AVERAGE),0,1,-3)", r#"{"","SUM","AVERAGE";"North",40,40;"West",70,35;"East",100,33.3333333333333;"Total",210,35}"#),
+        ("GROUPBY(A2:A7,C2:C7,VSTACK(SUM,AVERAGE),0,1,-3)", "#VALUE!"),
+        ("PIVOTBY(A2:A7,B2:B7,C2:C7,HSTACK(SUM,AVERAGE),0,1,,1,3)", "#VALUE!"),
+        ("PIVOTBY(A2:A7,B2:B7,C2:C7,VSTACK(SUM,AVERAGE),0,1,,1,3)", r#"{"","","C","B","Total";"East","SUM",30,70,100;"East","AVERAGE",30,35,33.3333333333333;"North","SUM","",40,40;"North","AVERAGE","",40,40;"West","SUM",20,50,70;"West","AVERAGE",20,50,35;"Total","SUM",50,160,210;"Total","AVERAGE",25,40,35}"#),
+        ("PIVOTBY(A2:A7,B2:B7,C2:D7,SUM)", r#"{"","B","B","C","C","Total","Total";"East",70,7,30,3,"","";"North",40,4,"","","","";"West",50,5,20,2,"","";"Total",160,16,50,5,"",""}"#),
+        ("PIVOTBY(A2:A7,B2:B7,C2:C7,HSTACK(PERCENTOF,SUM),0,1,,1,,,1)", r#"{"","B","B","C","C","Total","Total";"","PERCENTOF","SUM","PERCENTOF","SUM","PERCENTOF","SUM";"East",0.7,70,0.3,30,1,100;"North",1,40,"","",1,40;"West",0.714285714285714,50,0.285714285714286,20,1,70;"Total",0.761904761904762,160,0.238095238095238,50,1,210}"#),
+        ("GROUPBY(A2:A7,C2:C7,MyList)", r#"{"","SUM","MAX";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        ("GROUPBY(A2:A7,C2:C7,HSTACK(MySum,MyMax))", r#"{"","SUM","CUSTOM";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+        ("GROUPBY(A2:A7,C2:C7,MyLabels)", r#"{"","lab1","lab2";"East",100,60;"North",40,40;"West",70,50;"Total",210,60}"#),
+    ]
+    .into_iter()
+    .map(|(call, expected)| {
+        let formula = if expected.starts_with('{') {
+            format!("=ARRAYTOTEXT({call},1)")
+        } else {
+            format!("={call}")
+        };
+        (formula, expected)
+    })
+    .collect();
+    assert_formulas(&mut store, sheet, 12, &cases);
 }

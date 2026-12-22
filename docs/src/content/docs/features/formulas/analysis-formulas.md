@@ -152,8 +152,43 @@ the function gives each group's share, and a `LAMBDA` can be the function:
 | `=GROUPBY(A1:A12, E1:E12, PERCENTOF, 0, 0)` | East 0.2106, North 0.4198, South 0.3696 |
 | `=GROUPBY(B1:B12, C1:C12, LAMBDA(units, MAX(units)), 0, 0)` | Chair 10, Desk 5, Lamp 15 |
 
-A vector of functions, such as `HSTACK(SUM, AVERAGE)`, returns `#VALUE!`. Use
-one function per `GROUPBY`.
+Any function that works on a list of values can be the function, such as
+`MEDIAN`, `MODE.SNGL` or `ROWS`. A function that needs two arguments, or a
+`LAMBDA` with two parameters, also gets the values the share is taken of.
+
+### Several functions
+
+`HSTACK` puts functions side by side, with their names in a row above. `VSTACK`
+puts them below each other, with their names in a column:
+
+```formula partial="formula examples" title="Sum and average by region"
+=GROUPBY(A1:A12, E1:E12, HSTACK(SUM, AVERAGE))
+```
+
+- **Labels:** a second row, or for `VSTACK` a second column, replaces the names:
+  `VSTACK(HSTACK(SUM, MAX), {"Total", "Largest"})`. A `LAMBDA` without a label
+  shows as `CUSTOM`, several as `CUSTOM1`, `CUSTOM2`.
+- **Several value columns:** the first function reads the first column, the
+  second function the second, and so on. Other counts are `#VALUE!`.
+- **Headers:** with functions side by side, the source's field headers show
+  without `field_headers`.
+- **Sorting:** a sort order can name each of the function columns side by side,
+  and only the first function below each other. In `PIVOTBY`, sorting the
+  columns works the other way round.
+
+The list can be the result of any formula, for example
+`CHOOSE({1,2}, SUM, MAX)`, a defined name or a `LET` name.
+
+Three things differ from Excel:
+
+- A function name cannot be passed to a `LAMBDA`:
+  `=LAMBDA(f, GROUPBY(A1:A12, E1:E12, f))(SUM)` is `#NAME?`.
+- With one labelled function below each other and several value columns, as in
+  `HSTACK(SUM, "Total")`, Excel puts values beside the wrong groups. Here each
+  row holds its own group's value.
+- The column subtotals of `PIVOTBY` with one function and several value columns
+  hold misplaced values in Excel. Here they hold the subtotals. The total column
+  stays empty, as in Excel.
 
 ## Your own functions: LAMBDA, MAP, REDUCE, SCAN, BYROW
 

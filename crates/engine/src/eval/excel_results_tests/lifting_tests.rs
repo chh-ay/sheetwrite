@@ -510,6 +510,124 @@ fn a_list_of_counts_or_positions_runs_the_call_for_each_element() {
     assert_results_on(data, &cases);
 }
 
+/// Every element of a list chooses a row or column, in order. The list is one
+/// row or column of numbers; an error in it is the result. Verified in Excel
+/// 16.0.20625.
+#[test]
+fn chooserows_and_choosecols_take_every_element_of_a_list() {
+    let data: &[&[&str]] = &[
+        &["4", "7", "p", "1"],
+        &["6", "9", "q", "2"],
+        &["4", "11", "r"],
+        &["8", "13", "s"],
+    ];
+    let cases: Vec<(String, &str)> = [
+        ("CHOOSEROWS(A1:B4,{1;3})", "{4,7;4,11}"),
+        ("CHOOSEROWS(A1:B4,{1,3})", "{4,7;4,11}"),
+        ("CHOOSEROWS(A1:B4,{1,3},{2;4})", "{4,7;4,11;6,9;8,13}"),
+        ("CHOOSEROWS(A1:B4,{1;2},3)", "{4,7;6,9;4,11}"),
+        ("CHOOSEROWS(A1:B4,D1:D2)", "{4,7;6,9}"),
+        ("CHOOSEROWS(A1:B4,{-1,-2})", "{8,13;4,11}"),
+        ("CHOOSEROWS(A1:B4,{1.9,3})", "{4,7;4,11}"),
+        (
+            "CHOOSEROWS(A1:B4,SEQUENCE(ROWS(A1:B4),,4,-1))",
+            "{8,13;4,11;6,9;4,7}",
+        ),
+        ("CHOOSEROWS(A1:B4,IF({1;1},{1;2}),3)", "{4,7;6,9;4,11}"),
+        ("CHOOSEROWS(A1:B4,\"2\")", "{6,9}"),
+        ("CHOOSEROWS(A1:B4,OFFSET(D2,0,0))", "{6,9}"),
+        ("CHOOSEROWS(A1:B4,D2:D3)", "#VALUE!"),
+        ("CHOOSEROWS(A1:B4,{#N/A,0})", "#N/A"),
+        ("LET(k,{2;1},CHOOSEROWS(A1:B4,k))", "{6,9;4,7}"),
+        ("CHOOSECOLS(5,{1,1,1})", "{5,5,5}"),
+        ("CHOOSEROWS(A1:B4,{\"2\",1})", "#VALUE!"),
+        ("CHOOSEROWS(A1:B4,{TRUE},3)", "#VALUE!"),
+        ("CHOOSEROWS(A1:B4,{1,0})", "#VALUE!"),
+        ("CHOOSEROWS(A1:B4,{1,9})", "#VALUE!"),
+        ("CHOOSEROWS(A1:B4,{1,3;2,4})", "#VALUE!"),
+        ("CHOOSEROWS(A1:B4,{1,#N/A})", "#N/A"),
+        ("CHOOSEROWS(#N/A,1,#DIV/0!)", "#N/A"),
+        ("CHOOSEROWS(#DIV/0!,\"abc\",3)", "#DIV/0!"),
+        ("CHOOSECOLS(A1:C2,{3,1})", "{\"p\",4;\"q\",6}"),
+        ("CHOOSECOLS(A1:C2,{3;1},2)", "{\"p\",4,7;\"q\",6,9}"),
+        ("CHOOSECOLS(A1:B2,1,{2;1})", "{4,7,4;6,9,6}"),
+        ("CHOOSECOLS(A1:B2,{1;#N/A},2)", "#N/A"),
+    ]
+    .into_iter()
+    .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
+    .collect();
+    assert_results_on(data, &cases);
+}
+
+/// SORT, SORTBY and UNIQUE run only for the first element of an option that is
+/// a list, EXPAND refuses a list as its pad value, and FILTER returns all of one.
+/// Verified in Excel 16.0.20625.
+#[test]
+fn a_list_as_an_option_or_fill_value_of_an_array_function() {
+    let data: &[&[&str]] = &[&["4", "7"], &["6", "9"], &["4", "11"]];
+    let cases: Vec<(String, &str)> = [
+        ("SORT({4;6;5},1,1,{FALSE;TRUE})", "{4;#VALUE!}"),
+        ("SORT({4;6;5},1,-1,{FALSE;TRUE})", "{6;#VALUE!}"),
+        ("SORT(A1:B3,1,1,{TRUE,FALSE})", "{4,#VALUE!}"),
+        ("SORT(A1:B3,1,1,{FALSE;#N/A})", "{4;#N/A}"),
+        ("SORT(A1:B3,1,1,{1})", "{4}"),
+        ("SORT(A1:A3,1,1,{\"a\";FALSE})", "{#VALUE!;4}"),
+        ("SORT(A1:A3,{1;2},1,{FALSE;TRUE})", "{#VALUE!;4}"),
+        ("UNIQUE(A1:A3,{FALSE;\"a\"})", "{4;#VALUE!}"),
+        ("UNIQUE(A1:A3,{FALSE;TRUE},{FALSE;#N/A})", "{4;#N/A}"),
+        ("SORTBY(A1:A3,B1:B3,{1,-1;1,1})", "{4,;,}"),
+        ("SORTBY(A1:A3,B1:B3,{1;5})", "{4;#VALUE!}"),
+        ("SORTBY(A1:A3,B1:B3,1,A1:A3,{1;-1})", "{4;#VALUE!}"),
+        ("FILTER(A1:B3,A1:A3>99,B1:B2)", "{7;9}"),
+        ("EXPAND({1,2},2,2,A1:A1)", "{1,2;4,4}"),
+        ("UNIQUE({4;6;4},{FALSE;TRUE})", "{4;}"),
+        ("UNIQUE({4;6;4},FALSE,{FALSE;TRUE})", "{4;}"),
+        ("UNIQUE(A1:A3,{TRUE},FALSE)", "{4}"),
+        ("SORTBY({4;6;8},{1;2;3},{-1;1})", "{8;}"),
+        ("SORTBY(A1:A3,B1:B3,{1;#N/A})", "{4;#N/A}"),
+        ("FILTER(A1:B3,A1:A3>99,{\"x\",\"y\"})", "{\"x\",\"y\"}"),
+        ("FILTER(A1:B3,A1:A3>5,{\"x\",\"y\"})", "{6,9}"),
+        ("EXPAND({1,2},2,2,{\"x\",\"y\"})", "#VALUE!"),
+        ("EXPAND({1,2},2,2,{1})", "#VALUE!"),
+        ("EXPAND({1,2},2,2,TAKE(A1:A2,1))", "{1,2;4,4}"),
+        (
+            "EXPAND({1,2},2,2,FILTER(A1:A2,{FALSE;FALSE}))",
+            "{1,2;#CALC!,#CALC!}",
+        ),
+        ("SORTBY(A1:A3,B1:B3,{5;-1})", "{#VALUE!;4}"),
+        ("EXPAND({1,2},2,2,A1:A2)", "#VALUE!"),
+        ("EXPAND({1,2},2,2,A1)", "{1,2;4,4}"),
+        ("SEQUENCE(2,{1;#N/A},5,1)", "{5;#N/A}"),
+        ("SEQUENCE(2,1,5,{1;#N/A})", "{5;#N/A}"),
+        ("FILTER(A1:A3,,\"none\")", "#VALUE!"),
+        ("FILTER(,A1)", "#VALUE!"),
+        ("TAKE(,2,1)", "#VALUE!"),
+        ("DROP(,1,1)", "#VALUE!"),
+    ]
+    .into_iter()
+    .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
+    .collect();
+    assert_results_on(data, &cases);
+}
+
+/// The size known before the calculation counts the elements of a list, not
+/// the arguments; debug builds compare it with every spill.
+#[test]
+fn a_list_chooses_a_row_or_column_with_each_element() {
+    assert_spills(&[
+        ("=CHOOSEROWS(Data!A1:A2,{2;1;2})", 1, &["2", "1", "2"]),
+        ("=CHOOSEROWS({1;2},1,{2,1})", 1, &["1", "2", "1"]),
+        ("=FILTER({1;2},{0;0},{7,8,9})", 3, &["7", "8", "9"]),
+        ("=SORT({2;1},1,1,{FALSE;TRUE})", 1, &["1", "#VALUE!"]),
+        ("=UNIQUE({4;6;4},{FALSE;TRUE})", 1, &["4", "0"]),
+        (
+            "=CHOOSECOLS({1,2;3,4},{2,1},2)",
+            3,
+            &["2", "1", "2", "4", "3", "4"],
+        ),
+    ]);
+}
+
 /// The source is calculated once and each element reads one value of it: with a
 /// copy or a scan for each element, these would read 400 million values each.
 /// 40,000 positions would also pass the step limit of a lifted call if each

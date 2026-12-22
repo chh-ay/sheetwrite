@@ -225,8 +225,13 @@ impl CellStore {
         match func {
             Func::AnchorArray => self.size_bound(&self.spill_reference(arguments, sheet), sheet),
             Func::Sort => self.argument_bound(source, sheet),
-            Func::Filter | Func::Unique | Func::TrimRange => {
-                self.argument_bound(source, sheet).or_smaller()
+            Func::Unique | Func::TrimRange => self.argument_bound(source, sheet).or_smaller(),
+            Func::Filter => {
+                let kept = self.argument_bound(source, sheet).or_smaller();
+                match optional_ast(arguments, 2) {
+                    Some(if_empty) => kept.covering(self.argument_bound(if_empty, sheet)),
+                    None => kept,
+                }
             }
             Func::Index => self.size_bound(source, sheet).or_smaller(),
             Func::FormulaText | Func::IsFormula => self.size_bound(first_area(source), sheet),
@@ -235,12 +240,9 @@ impl CellStore {
                 .and_then(|extent| SizeBound::exactly(extent.columns, extent.rows)),
             Func::Take => self.cut_bound(Cut::Take, arguments, sheet),
             Func::Drop => self.cut_bound(Cut::Drop, arguments, sheet),
-            Func::ChooseRows => self
-                .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::exactly(arguments.len() - 1, extent.columns)),
-            Func::ChooseCols => self
-                .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::exactly(extent.rows, arguments.len() - 1)),
+            Func::ChooseRows | Func::ChooseCols => {
+                self.chosen_bound(func, source, &arguments[1..], sheet)
+            }
             Func::Sequence => sequence_bound(arguments),
             Func::Let => expand_let_ast(arguments).map_or(SizeBound::UNKNOWN, |expanded| {
                 self.argument_bound(&expanded.ast, sheet)
@@ -251,6 +253,33 @@ impl CellStore {
             Func::Analysis(id) => crate::eval::analysis::size_bound(self, id, arguments, sheet),
             _ => SizeBound::UNKNOWN,
         }
+    }
+
+    /// A list chooses a row or column with each of its elements.
+    fn chosen_bound(
+        &self,
+        func: Func,
+        source: &Ast,
+        choices: &[Ast],
+        sheet: SheetHandle,
+    ) -> SizeBound {
+        let chosen: Option<usize> = choices
+            .iter()
+            .map(|choice| self.argument_bound(choice, sheet).known())
+            .map(|extent| extent.map(Extent::cells))
+            .sum();
+        let Some(count) = chosen else {
+            return SizeBound::UNKNOWN;
+        };
+
+        self.argument_bound(source, sheet)
+            .and_then(|Extent { rows, columns }| {
+                if func == Func::ChooseRows {
+                    SizeBound::exactly(count, columns)
+                } else {
+                    SizeBound::exactly(rows, count)
+                }
+            })
     }
 
     fn cut_bound(&self, cut: Cut, arguments: &[Ast], sheet: SheetHandle) -> SizeBound {

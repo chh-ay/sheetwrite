@@ -115,7 +115,7 @@ The functions in the engine's [families](/docs/start/engine-families/) apply the
 - `TRANSPOSE(array)` swaps rows and columns.
 - `SEQUENCE(rows, [columns], [start], [step])` requires positive integer dimensions and defaults to one column, start `1`, step `1`; values fill row-major.
 - `TAKE`/`DROP(array, rows, [columns])` use positive counts from the start and negative counts from the end. A result without rows or columns is `#CALC!`; counts beyond an axis clamp to that axis.
-- `CHOOSECOLS`/`CHOOSEROWS(array, index1, …)` use 1-based positive indices and end-relative negative indices. Repeated indices repeat output axes; zero/out-of-range indices return `#VALUE!`.
+- `CHOOSECOLS`/`CHOOSEROWS(array, index1, …)` use 1-based positive indices and end-relative negative indices. An index can be a list or a range of one row or column, such as `CHOOSEROWS(A1:B4, {1;3})`; each element chooses a row or column. Repeated indices repeat output axes; zero/out-of-range indices, and text or logical values in a list, return `#VALUE!`.
 
 Errors inside a returned array stay at their corresponding spill children; a mixed result such
 as `{1;#N/A;2}` does not collapse to an anchor-only error.

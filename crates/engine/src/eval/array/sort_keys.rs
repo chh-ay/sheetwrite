@@ -4,12 +4,12 @@ use crate::calc::Ast;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sorting::{positions_by_number, sort_indices_by};
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::super::lookup::{integer_arg, option_code};
 use super::super::matrix::optional_ast;
 use super::super::operators::Operand;
-use super::super::value::compare_sorted;
+use super::super::value::{compare_sorted, number_from_value};
 use super::super::{EvalAt, EvalPass};
 
 /// `line` is a column when rows are sorted, a row when columns are.
@@ -54,6 +54,16 @@ pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> 
         Ordering::Equal
     });
     order
+}
+
+/// Whether a SORTBY order, 1 or -1 without its fraction, is the descending one.
+pub(in crate::eval) fn is_descending_order(order: &Value) -> FormulaResult<bool> {
+    let code = number_from_value(order)?.trunc();
+    if code == 1.0 || code == -1.0 {
+        Ok(code < 0.0)
+    } else {
+        Err(FormulaError::Value)
+    }
 }
 
 fn numbers_only(values: &[&Value]) -> Option<Vec<f64>> {

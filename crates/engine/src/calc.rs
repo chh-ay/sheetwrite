@@ -101,6 +101,8 @@ pub(crate) use parser::*;
 pub(crate) use refs::*;
 pub(crate) use relative::*;
 pub(crate) use rename::*;
+pub(crate) use signatures::min_arguments;
+pub(crate) use signatures::needs_reference;
 pub(crate) use signatures::profile_of;
 pub(crate) use structural::*;
 pub(crate) use table_reference::*;

@@ -494,7 +494,7 @@ define_function_registry! {
         Sech => "SECH", ValueArgs::ALL;
         Sign => "SIGN", ValueArgs::ALL;
         Sinh => "SINH", ValueArgs::ALL;
-        Sort => "SORT", ValueArgs::NONE;
+        Sort => "SORT", ValueArgs::at(&[3]);
         Sqrt => "SQRT", ValueArgs::ALL;
         Take => "TAKE", ValueArgs::at(&[1, 2]);
         Tanh => "TANH", ValueArgs::ALL;
@@ -563,7 +563,7 @@ define_function_registry! {
         StdevA => "STDEVA", ValueArgs::NONE;
         SumIfs => "SUMIFS", ValueArgs::every_second_from(2);
         Switch => "SWITCH", ValueArgs::NONE;
-        Unique => "UNIQUE", ValueArgs::NONE;
+        Unique => "UNIQUE", ValueArgs::at(&[1, 2]);
         XMatch => "XMATCH", ValueArgs::at(&[0, 2, 3]);
         Address => "ADDRESS", ValueArgs::ALL;
         Average => "AVERAGE", ValueArgs::NONE;
