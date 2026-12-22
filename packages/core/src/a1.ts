@@ -92,22 +92,38 @@ export type FormulaAxisEdit =
   | { readonly kind: "move"; readonly from: number; readonly count: number; readonly to: number };
 
 /**
- * Rewrite the unqualified references of a formula on the edited sheet through
- * one structural row or column edit. The engine applies the rules it uses for
- * its own formulas: absolute parts move too, a range loses its deleted rows or
- * columns, and only a reference with none left becomes `#REF!`.
+ * `source` after an insert, delete or move of rows or columns on the sheet named
+ * `edited_sheet`: every reference to that sheet follows, as in a cell's formula.
  */
+export function formulaAfterLines(
+  source: string,
+  edited_sheet: string,
+  on_edited_sheet: boolean,
+  axis: "row" | "column",
+  edit: FormulaAxisEdit,
+): string {
+  const kinds =
+    axis === "row" ? { insert: 0, remove: 1, move: 2 } : { insert: 3, remove: 4, move: 5 };
+  const numbers =
+    edit.kind === "move"
+      ? [kinds.move, edit.from, edit.count, edit.to]
+      : [edit.delta > 0 ? kinds.insert : kinds.remove, edit.at, Math.abs(edit.delta)];
+
+  return getEngine().formulaAfterEdit(
+    source,
+    edited_sheet,
+    on_edited_sheet,
+    Uint32Array.from(numbers),
+  );
+}
+
+/** {@link formulaAfterLines} for a formula on the edited sheet: only references without a sheet name follow. */
 export function remapFormulaA1Refs(
   source: string,
   axis: "row" | "column",
   edit: FormulaAxisEdit,
 ): string {
-  const engine = getEngine();
-  const columns = axis === "column";
-
-  return edit.kind === "shift"
-    ? engine.shiftFormulaAxis(source, columns, edit.at, edit.delta)
-    : engine.moveFormulaAxis(source, columns, edit.from, edit.count, edit.to);
+  return formulaAfterLines(source, "", true, axis, edit);
 }
 
 /**
@@ -149,14 +165,7 @@ export function moveFormulaCellRefs(
   to: CellRef,
   shift = false,
 ): string {
-  return getEngine().moveFormulaCells(
-    source,
-    from.row,
-    from.col,
-    from.rows,
-    from.cols,
-    to.row,
-    to.col,
-    shift,
-  );
+  const edit = [shift ? 7 : 6, from.row, from.col, from.rows, from.cols, to.row, to.col];
+
+  return getEngine().formulaAfterEdit(source, "", true, Uint32Array.from(edit));
 }

@@ -1,5 +1,6 @@
 // Formulas saved in an undo step, changed as the sheet's own are by someone else's row or column edit.
 
+import { formulaAfterLines } from "./a1.js";
 import type { AxisResize } from "./axis-resize.js";
 import { getEngine } from "./engine.js";
 import type { CellValue } from "./types/cell.js";
@@ -9,13 +10,15 @@ import type { DocumentOp } from "./types/document.js";
 /** The formula `source` of a cell on `sheet`, after one edit. */
 export type FormulaFollower = (source: string, sheet: SheetId | undefined) => string;
 
-export function formulaFollower(edit: AxisResize, sheet_name: string): FormulaFollower {
-  const kind = (edit.axis === "row" ? 0 : 3) + (edit.delta < 0 ? 1 : 0);
-  const change = new Uint32Array([kind, edit.at, Math.abs(edit.delta)]);
-  const engine = getEngine();
+export function formulaFollower(
+  { sheet: edited_sheet, axis, at, delta }: AxisResize,
+  sheet_name: string,
+): FormulaFollower {
+  const lines = axis === "row" ? "row" : "column";
+  const change = { kind: "shift", at, delta } as const;
 
   return (source, sheet) =>
-    engine.formulaAfterEdit(source, sheet_name, sheet === edit.sheet, change);
+    formulaAfterLines(source, sheet_name, sheet === edited_sheet, lines, change);
 }
 
 export function renamedSheetFollower(from: string, to: string): FormulaFollower {
