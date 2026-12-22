@@ -538,7 +538,9 @@ interface InitOutput
     readonly csvimport_finish: (a: number) => [number,
       number,
       number];
-    readonly csvimport_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => number;
+    readonly csvimport_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => [number,
+      number,
+      number];
     readonly csvimport_push: (a: number, b: number, c: number) => [number,
       number];
     readonly csvimport_rowsRead: (a: number) => number;
