@@ -4961,6 +4961,7 @@ export class GridImpl implements Grid {
       return;
     }
     assertRibbonConfig(config?.ribbon);
+    const keeps_toolbar = shallow_equal_config(config, this.config, NOT_IN_TOOLBAR);
     const focus = this.selection.focusCell;
     const keymap = new Keymap(config, {
       cell: focus ? { sheet: this.active_sheet, ...focus } : null,
@@ -4975,8 +4976,10 @@ export class GridImpl implements Grid {
       typeof keyboard === "function" ? (event: KeyboardEvent) => keyboard(event, this) : keyboard;
 
     // `create_toolbar` closes the previous build, which destroys its toolbar or ribbon.
-    this.toolbar_height = 0;
-    this.create_toolbar(config);
+    if (!keeps_toolbar) {
+      this.toolbar_height = 0;
+      this.create_toolbar(config);
+    }
 
     this.interactions.configureMenu(config);
 
@@ -7234,20 +7237,34 @@ function pad_target(
   return Math.max(min_columns ?? 0, fill_cols);
 }
 
+/** Settings no chrome shows: typing, pointing, pasting, fills and Sort read them when they run. */
+const READ_WHEN_USED: readonly (keyof GridConfig)[] = [
+  "customLists",
+  "autoComplete",
+  "generateGetPivotData",
+  "paste",
+];
+
+/** Settings the toolbar and the ribbon do not show, so a change of them keeps the one built. */
+const NOT_IN_TOOLBAR: readonly (keyof GridConfig)[] = [...READ_WHEN_USED, "contextMenu", "tabs"];
+
 /**
  * Same configuration by shallow own-property comparison. Fresh-but-identical
  * flag objects from declarative hosts compare equal. Ribbon settings compare
  * by field so a re-render does not reset the user's layout choice. Arrays,
  * functions, and other nested objects recreated inline compare different
- * (conservatively rebuilding). `customLists` is left out: no chrome shows
- * it, and the fills and the Sort dialog read it when they run.
+ * (conservatively rebuilding). The settings in `ignored` may differ.
  */
-function shallow_equal_config(a: GridConfig | undefined, b: GridConfig | undefined): boolean {
+function shallow_equal_config(
+  a: GridConfig | undefined,
+  b: GridConfig | undefined,
+  ignored: readonly (keyof GridConfig)[] = READ_WHEN_USED,
+): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
 
   const chrome_keys = (config: GridConfig) =>
-    (Object.keys(config) as Array<keyof GridConfig>).filter((key) => key !== "customLists");
+    (Object.keys(config) as Array<keyof GridConfig>).filter((key) => !ignored.includes(key));
   const a_keys = chrome_keys(a);
   const b_keys = chrome_keys(b);
   if (a_keys.length !== b_keys.length) return false;
