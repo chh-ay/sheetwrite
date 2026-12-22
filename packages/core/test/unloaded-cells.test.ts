@@ -75,10 +75,13 @@ function partly_loaded_grid(mode: "paged" | "dense") {
   Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 900 } });
   document.body.appendChild(host);
   const rows = server_rows();
+  const requested: number[] = [];
   const datasource: DataSource = {
     capabilities: { columns: "windowed" },
-    // The test delivers the pages itself, so that it decides which are here.
-    getRows: () => Promise.withResolvers<DataSourcePage>().promise,
+    getRows: (request) => {
+      requested.push(request.start);
+      return Promise.withResolvers<DataSourcePage>().promise;
+    },
   };
   const grid = createGrid(host, {
     workbook: workbook(),
@@ -96,7 +99,7 @@ function partly_loaded_grid(mode: "paged" | "dense") {
   const issues: MutationIssue[] = [];
   grid.on("mutation-rejected", (event) => issues.push(...event.issues));
   cleanups.push(() => grid.destroy());
-  return { grid, store, host, sent, issues, load_rest: () => load(LOADED_ROWS, ROWS) };
+  return { grid, store, host, sent, issues, requested, load_rest: () => load(LOADED_ROWS, ROWS) };
 }
 
 function server_after(sent: readonly DocumentOp[]): unknown[][] {
@@ -264,6 +267,41 @@ describe.each(["paged", "dense"] as const)(
       flush_frames();
       expect(card()).toBeNull();
       expect(grid.store.getCell({ sheet: "s", row: 20, col: 0 }).resolved).toBe(7);
+    });
+
+    it.each<DocumentOp>([
+      {
+        op: "permuteRows",
+        range: range(0, 0, ROWS - 1, 1),
+        encoding: ROW_ORDER_ENCODING,
+        order: encodeRowOrder(Uint32Array.from({ length: ROWS }, (_, row) => ROWS - 1 - row)),
+      },
+      { op: "moveRows", sheet: "s", from: 2, count: 3, to: 20 },
+      { op: "moveColumns", sheet: "s", from: 0, count: 1, to: 1 },
+      { op: "moveCells", range: range(14, 0, 17, 0), to: { sheet: "s", row: 4, col: 1 } },
+    ])("shows no blank for an unread cell that another client moved: $op", (patch) => {
+      const { grid, store, requested } = partly_loaded_grid(mode);
+      flush_frames();
+      requested.length = 0;
+      expect(grid.applyRemoteOperations([patch]).status).toBe("applied");
+      flush_frames();
+
+      const shown = SERVER_CELLS.map((cells, row) =>
+        cells.map((_cell, col) => {
+          const addr = { sheet: "s", row, col };
+          return store.getCellLoadState(addr) === "unloaded"
+            ? "unread"
+            : store.getCell(addr).resolved;
+        }),
+      );
+      const unread = shown.flat().filter((cell) => cell === "unread");
+      expect(unread.length).toBeGreaterThanOrEqual(ROWS * KEYS.length - LOADED_ROWS * 2 - 4);
+      expect(shown).toEqual(
+        server_after([patch]).map((cells, row) =>
+          cells.map((cell, col) => (shown[row]?.[col] === "unread" ? "unread" : cell)),
+        ),
+      );
+      expect(requested).not.toEqual([]);
     });
 
     it("copies nothing from cells still loading and says so", async () => {

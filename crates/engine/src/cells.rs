@@ -732,9 +732,13 @@ impl CellStorage {
     }
 
     pub(crate) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, columns: usize) -> bool {
+        DirtyRect::of_block(r0, c0, rows, columns).is_none_or(|rect| self.can_dirty_rects(&[rect]))
+    }
+
+    pub(crate) fn can_dirty_rects(&self, overlapping: &[DirtyRect]) -> bool {
         self.paged
             .as_ref()
-            .is_none_or(|paged| paged.can_dirty_rect(r0, c0, rows, columns))
+            .is_none_or(|paged| paged.can_dirty_rects(overlapping))
     }
 
     /// Reserves the dirty overlay for every cell of `rect` under `revision`.
