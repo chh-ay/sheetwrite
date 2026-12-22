@@ -599,7 +599,7 @@ impl CellStore {
         match data.cells.calculated_cell_at(i) {
             Some((kind, payload)) => {
                 if kind == KIND_ERROR {
-                    not_loaded::read_error(FormulaError::of_payload(payload));
+                    not_loaded::read_error(FormulaError::from_calculated_or_value_error(payload));
                 }
 
                 literal_cell_value(&self.strings, kind, payload)
