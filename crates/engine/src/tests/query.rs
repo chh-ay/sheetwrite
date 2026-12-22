@@ -313,9 +313,7 @@ fn multi_filter_kinds_match_resolved_cell_values() {
 /// A COUNTIF criterion and the rows a custom filter with it keeps.
 type CriterionCase = (&'static str, &'static [u32]);
 
-/// Excel's custom `AutoFilter` matches as COUNTIF criteria do, except that `=`
-/// compares the text a cell shows: each row of the table is a condition, as the
-/// filter dialog writes it, and the rows it keeps (Excel 16.0).
+/// Unlike in COUNTIF, `=` compares the text a cell shows.
 #[test]
 fn custom_filters_match_as_countif_criteria() {
     let mut store = CellStore::new();
@@ -351,7 +349,6 @@ fn custom_filters_match_as_countif_criteria() {
     };
 
     let table: &[CriterionCase] = &[
-        // An order compares numbers only; `=` also keeps text shown alike.
         ("=5", &[0, 10]),
         (">5", &[1]),
         (">=5", &[0, 1]),
@@ -370,8 +367,6 @@ fn custom_filters_match_as_countif_criteria() {
         ("=?pple", &[2]),
         // `~` escapes a wildcard.
         ("=a~*b", &[7]),
-        // Equals nothing keeps blanks and empty text; does not equal nothing
-        // keeps the rest.
         ("=", &[5, 13]),
         ("<>", &[0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12]),
         ("=TRUE", &[6, 12]),

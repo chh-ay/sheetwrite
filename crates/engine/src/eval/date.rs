@@ -276,8 +276,6 @@ fn meridiem_len(rest: &[u8]) -> usize {
     }
 }
 
-/// Whether the text inside a bracket is an elapsed-time code: `h`, `m` or
-/// `s`, once or repeated.
 pub(super) fn is_elapsed_unit(inside: &str) -> bool {
     elapsed_unit(inside.to_ascii_lowercase().as_bytes()) != 0
 }
@@ -450,20 +448,13 @@ pub(super) fn format_date_serial(
     }
 }
 
-/// Whether the decimal point at `at` starts a fraction of seconds, as in
-/// `s.0` and `[ss].00`.
 fn follows_seconds(code: &[u8], at: usize) -> bool {
     let before = &code[..at];
     code.get(at + 1) == Some(&b'0') && before.strip_suffix(b"]").unwrap_or(before).ends_with(b"s")
 }
 
-/// The text of `serial` with a date or time section, and whether Excel can
-/// show it; `None` when the section has no date or time code. An unshowable
-/// serial is written as serial 0 or the last date, only to find the codes.
-///
-/// A section whose only code is elapsed time (`[h]`) counts from zero, not
-/// from a date: it shows a negative serial with its sign, and has no last
-/// day.
+/// `None` when the section has no date or time code; the flag is whether Excel can
+/// show the serial. `[h]` alone counts from zero, so it has a sign and no last day.
 fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, bool)> {
     let written_serial = serial.abs();
     let mut short = [0u8; SHORT_CODE_LEN];

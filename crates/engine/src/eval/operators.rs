@@ -115,7 +115,6 @@ impl Operand {
         }
     }
 
-    /// The values in row-major order.
     pub(super) fn values(&self) -> &[Value] {
         match self {
             Self::Scalar(value) => std::slice::from_ref(value),

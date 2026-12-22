@@ -12,6 +12,9 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
+mod accepted;
+pub(super) use accepted::is_malformed;
+
 /// Significant decimal digits that Excel keeps for a number.
 const SIGNIFICANT_DIGITS: u32 = 15;
 /// General writes a number in plain decimal form when its decimal exponent is
@@ -217,23 +220,21 @@ pub(crate) fn significant(number: f64) -> f64 {
     )
 }
 
-/// The smallest and the largest double that have the 15 significant digits of
-/// `magnitude` (finite, not negative).
+/// The range of doubles with the 15 significant digits of `magnitude`.
 pub(super) fn significant_bounds(magnitude: f64) -> (f64, f64) {
     if magnitude == 0.0 {
         return (0.0, 0.0);
     }
     let rounded = rounded_digits(magnitude, SIGNIFICANT_DIGITS);
     let center = significant(magnitude);
-    // Half a unit of the last digit lies on each side. Just below a power of
-    // ten the last digit is worth a tenth.
+    // Just below a power of ten the last digit is worth a tenth.
     let half_above = 0.5 * 10.0f64.powi(rounded.exponent - 14);
     let half_below = if rounded.digits == 1 {
         half_above * 0.1
     } else {
         half_above
     };
-    // The nearest double to a bound may lie one step past it.
+    // A bound's nearest double may lie one step past it.
     let low = center - half_below;
     let high = center + half_above;
     (
@@ -636,140 +637,7 @@ fn format_number_shown(
     render(&section, value, shown).map(Some)
 }
 
-/// The colors a section can name; `Color1` to `Color56` are the others.
-const COLORS: [&str; 8] = [
-    "black", "blue", "cyan", "green", "magenta", "red", "white", "yellow",
-];
-const COLOR_COUNT: u8 = 56;
-
-/// Whether a section can have `[inside]`: a color, a condition, a currency or
-/// locale tag, a digit shape or an elapsed time.
-fn is_known_bracket(inside: &str) -> bool {
-    let lower = inside.to_ascii_lowercase();
-    inside.starts_with(['$', '<', '>', '=', '~'])
-        || lower.starts_with("dbnum")
-        || lower.starts_with("natnum")
-        || COLORS.contains(&lower.as_str())
-        || lower.strip_prefix("color").is_some_and(|index| {
-            index
-                .trim()
-                .parse()
-                .is_ok_and(|color: u8| (1..=COLOR_COUNT).contains(&color))
-        })
-        || super::date::is_elapsed_unit(inside)
-}
-
-/// What a section of a code has, as far as it decides whether TEXT takes it.
-#[derive(Default)]
-struct SectionParts {
-    digits: bool,
-    general: bool,
-    text: bool,
-    /// A date or time code, or a letter Excel reserves for one.
-    date: bool,
-    elapsed: bool,
-    meridiem: bool,
-    colon: bool,
-}
-
-impl SectionParts {
-    /// Whether the parts cannot stand in one section, the `number`th from 1.
-    const fn conflict(&self, number: usize) -> bool {
-        (self.digits && (self.text || self.date || self.colon || number == MAX_SECTIONS))
-            || (self.general && self.text)
-            || (self.elapsed && self.meridiem)
-    }
-}
-
-/// Whether TEXT refuses `code` with `#VALUE!`, as Excel 16.0 does: letters
-/// beside digits that need quotes (`0 kg`), a fifth section, a section after
-/// the text section, digits in the text section, `_` or `*` without its
-/// character, an exponent without digits, or an unknown bracket.
-pub(super) fn is_malformed(code: &str) -> bool {
-    let mut number = 1;
-    let mut parts = SectionParts::default();
-    let mut rest = code;
-    let mut previous = None;
-    while let Some(ch) = rest.chars().next() {
-        let at = rest;
-        rest = &rest[ch.len_utf8()..];
-        let mut skip_char = || match rest.chars().next() {
-            Some(skipped) => {
-                rest = &rest[skipped.len_utf8()..];
-                true
-            }
-            None => false,
-        };
-        let starts_with = |word: &str| {
-            at.get(..word.len())
-                .is_some_and(|start| start.eq_ignore_ascii_case(word))
-        };
-        match ch {
-            '"' => rest = rest.split_once('"').map_or("", |(_, after)| after),
-            '\\' => {
-                skip_char();
-            }
-            '_' | '*' => {
-                if !skip_char() {
-                    return true;
-                }
-            }
-            '[' => {
-                let Some((inside, after)) = rest.split_once(']') else {
-                    return true;
-                };
-                let elapsed = super::date::is_elapsed_unit(inside);
-                if !is_known_bracket(inside) || (elapsed && parts.elapsed) {
-                    return true;
-                }
-                parts.elapsed |= elapsed;
-                parts.date |= elapsed;
-                rest = after;
-                previous = Some(']');
-                continue;
-            }
-            ';' => {
-                number += 1;
-                if parts.conflict(number - 1) || parts.text || number > MAX_SECTIONS {
-                    return true;
-                }
-                parts = SectionParts::default();
-            }
-            '@' => parts.text = true,
-            // The fraction of a second is part of its code: `ss.00`.
-            '.' if matches!(previous, Some('s' | 'S' | ']')) && parts.date => {
-                rest = rest.trim_start_matches('0');
-            }
-            '0' | '#' | '?' => parts.digits = true,
-            ':' => parts.colon = true,
-            '/' if matches!(previous, None | Some(';')) && rest.starts_with('0') => return true,
-            _ if starts_with("general") => {
-                parts.general = true;
-                rest = &at["general".len()..];
-            }
-            _ if starts_with("am/pm") || starts_with("a/p") => {
-                parts.meridiem = true;
-                parts.date = true;
-                rest = &at[if starts_with("a/p") { 3 } else { 5 }..];
-            }
-            'E' | 'e' if rest.starts_with(['+', '-']) => {
-                if !rest[1..].starts_with(['0', '#', '?']) {
-                    return true;
-                }
-            }
-            'N' | 'n' | 'E' | 'B' => return true,
-            'b' | 'e' => parts.date = true,
-            _ if is_date_letter(ch) || matches!(ch, 'g' | 'G') => parts.date = true,
-            _ if !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()) => parts.date = true,
-            _ => {}
-        }
-        previous = Some(ch);
-    }
-    parts.conflict(number)
-}
-
-/// `text` as the text section of `code` shows it: the fourth section, or the
-/// last one when it holds `@`. A code without one shows the text unchanged.
+/// The text section is the fourth, or the last one when it holds `@`.
 pub(super) fn format_text(text: &str, code: &str) -> String {
     let (parts, count) = sections(code);
     let section = parts[count - 1];
@@ -823,8 +691,7 @@ pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> Str
     render(&section, value, shown).unwrap_or_default()
 }
 
-/// `number` as General shows it in a standard-width cell, which is also what
-/// TEXT gives: `TEXT(1/3,"General")` is 0.333333333.
+/// TEXT, too, shows General as a standard-width cell does.
 fn shown_general(number: f64, shown: Shown<'_>) -> String {
     let text = cell_general_text(number, GENERAL_WIDTH).unwrap_or_default();
     text.replacen('.', shown.decimal(), 1)

@@ -707,7 +707,6 @@ fn number_value(values: &FuncAccumulator) -> Value {
     let Some(Separators { decimal, group }) = number_separators(&decimal_text, &group_text) else {
         return Value::Error(FormulaError::Value);
     };
-    // The NUMBERVALUE page: empty text is 0, and spaces are ignored.
     if text.trim().is_empty() {
         return Value::number(0.0);
     }
@@ -718,8 +717,6 @@ fn number_value(values: &FuncAccumulator) -> Value {
     .map_or_else(Value::Error, Value::number)
 }
 
-/// The number that `text` is without its spaces when it is no plain number: a
-/// date, a time or an amount, as `VALUE` reads it.
 fn typed_number(text: &str, decimal: char, group: Option<char>) -> Result<f64, FormulaError> {
     let (whole, fraction) = text.split_once(decimal).unwrap_or((text, ""));
     if group.is_some_and(|separator| fraction.contains(separator)) {

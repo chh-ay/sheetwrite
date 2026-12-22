@@ -17,6 +17,7 @@ use super::number_format::{
 pub(super) use text_value::read_date_time;
 pub(super) use text_value::read_number;
 
+mod errors;
 mod text_value;
 
 /// The calculated-slot encoding of a result value; text joins the pool.
@@ -87,10 +88,8 @@ pub(crate) const fn boolean_text(value: bool) -> &'static str {
     }
 }
 
-/// The numbers that are equal to one number: Excel's comparison operators
-/// and criteria compare 15 significant digits, so `0.1+0.2` is equal to 0.3
-/// (Excel 16.0). Two bounds found once let a scan compare each cell without
-/// rounding it.
+/// The numbers equal to one number at the 15 digits that operators and
+/// criteria compare. Bounds let a scan compare without rounding each cell.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct NumberBand {
     pub(super) low: f64,
@@ -98,7 +97,6 @@ pub(super) struct NumberBand {
 }
 
 impl NumberBand {
-    /// The finite `number` and every double with its 15 significant digits.
     pub(super) fn around(number: f64) -> Self {
         let (near, far) = significant_bounds(number.abs());
         if number < 0.0 {
@@ -221,10 +219,7 @@ pub(super) fn compare_values(
     }
 }
 
-/// The order SORT, SORTBY and the groupings give two values: numbers, text,
-/// logical values, then errors by their Excel number. An empty cell is last
-/// whichever way the values are sorted, so `is_descending` turns only the
-/// rest around (Excel 16.0).
+/// Errors follow the other values; an empty cell is last in both directions.
 pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -> Ordering {
     let ascending = match (left, right) {
         (Value::Blank, Value::Blank) => return Ordering::Equal,
@@ -244,9 +239,7 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
     }
 }
 
-/// The order the comparison operators and SWITCH give two values: the order
-/// of [`compare_values`], with numbers compared at 15 significant digits.
-/// Lookups, sorts and UNIQUE compare every bit (Excel 16.0).
+/// Compares numbers at 15 digits; lookups, sorts and UNIQUE compare every bit.
 #[inline]
 pub(super) fn compare_operands(
     left_value: &Value,
@@ -256,8 +249,7 @@ pub(super) fn compare_operands(
         return compare_values(left_value, right_value);
     };
     let distance = (left - right).abs();
-    // Numbers further apart than one unit of the 15th digit, which is at most
-    // 1E-14 of the number, never share their digits.
+    // One unit of the 15th digit is at most 1E-14 of the number.
     let ordering = if distance == 0.0 || distance > right.abs() * 1.1e-14 {
         left.partial_cmp(right)
     } else {
@@ -308,9 +300,7 @@ pub(super) fn aggregate_number(
     }
 }
 
-/// The number GCD, LCM and MULTINOMIAL read in `value`, typed or in a cell:
-/// text counts when it reads as a number, a logical value is `#VALUE!`, and an
-/// empty cell or argument is skipped (Excel 16.0).
+/// Text in a cell counts when it reads as a number, unlike in SUM.
 pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, FormulaError> {
     match value {
         Value::Bool(_) => Err(FormulaError::Value),
@@ -318,11 +308,6 @@ pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, Formula
     }
 }
 
-/// TEXT: a date or time format, or an Excel number format code. Text that
-/// reads as a number is formatted as that number, as in Excel; any other text
-/// and a logical value take the code's text section. An empty cell is the
-/// number 0. A code this formatter cannot read gives the General text of the
-/// number.
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
     if is_malformed(format) {
         return match value {

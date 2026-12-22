@@ -18,12 +18,11 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::calc_reason::CalcReason;
 use super::index::index_selects_whole_axis;
-use super::lookup::{integer_arg, option_code};
+use super::lookup::integer_arg;
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
     UNKNOWN_SIZE_PRECHARGE,
 };
-use super::operators::Operand;
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::{ArrayShape, Extent};
@@ -32,6 +31,7 @@ use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
 
 mod items;
 mod produces;
+mod sort_keys;
 mod spill_reference;
 
 use items::{item_hash, items_equal};
@@ -193,13 +193,6 @@ fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
     } else {
         Err(error)
     }
-}
-
-/// One key of SORT: the column its rows are sorted by, or the row its columns
-/// are sorted by.
-struct SortKey {
-    line: usize,
-    is_descending: bool,
 }
 
 impl CellStore {
@@ -1110,18 +1103,14 @@ impl CellStore {
 
         let item_count = if by_col { array_cols } else { array_rows };
         let mut indices: Vec<usize> = (0..item_count).collect();
-        // Each item's key values, looked up once instead of twice per
-        // comparison.
+        // One lookup per item instead of two per comparison.
         let reader = array.reader();
         let mut key_values = Vec::with_capacity(item_count * sort_keys.len());
+        let position = |item: usize, line: usize| if by_col { (line, item) } else { (item, line) };
         for item in 0..item_count {
             key_values.extend(sort_keys.iter().map(|key| {
-                let value = if by_col {
-                    reader.value(key.line, item)
-                } else {
-                    reader.value(item, key.line)
-                };
-                value.unwrap_or(&Value::Blank)
+                let (row, column) = position(item, key.line);
+                reader.value(row, column).unwrap_or(&Value::Blank)
             }));
         }
         let item_keys = |item: usize| &key_values[item * sort_keys.len()..];
@@ -1152,60 +1141,6 @@ impl CellStore {
             matrix.columns,
             values,
         )))
-    }
-
-    /// SORT's keys: a row or column number for each value of `sort_index`,
-    /// each with its own `sort_order` or all with one. `lines` counts the
-    /// rows or columns to choose from.
-    fn sort_keys(
-        &self,
-        arguments: &[Ast],
-        lines: usize,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<Vec<SortKey>, FormulaError> {
-        let mut operand = |index: usize| match optional_ast(arguments, index) {
-            Some(ast) => self.operator_operand(ast, at.sheet, pass, at.depth),
-            None => Ok(Operand::Scalar(Value::Number(1.0))),
-        };
-        // A single error is the answer, while one inside an array of keys is
-        // a wrong key: `SORT(A1:B4,#N/A)` is `#N/A`, with `{1,#N/A}` `#VALUE!`.
-        let mut keys = |index: usize| match operand(index)? {
-            Operand::Scalar(Value::Error(error)) => Err(error),
-            keys => Ok(keys),
-        };
-        let sort_index = keys(1)?;
-        let sort_order = keys(2)?;
-        let (index_rows, index_columns) = sort_index.shape();
-        let positions = sort_index.values();
-        let orders = sort_order.values();
-        if index_rows.min(index_columns) != 1
-            || (orders.len() != 1 && orders.len() != positions.len())
-        {
-            return Err(FormulaError::Value);
-        }
-        positions
-            .iter()
-            .enumerate()
-            .map(|(index, position)| {
-                let line = integer_arg(position)
-                    .ok()
-                    .and_then(|number| usize::try_from(number).ok())
-                    .and_then(|number| number.checked_sub(1))
-                    .filter(|&line| line < lines)
-                    .ok_or(FormulaError::Value)?;
-                let order = orders.get(index).or_else(|| orders.first());
-                let is_descending = match order.map_or(Ok(1), option_code) {
-                    Ok(1) => false,
-                    Ok(-1) => true,
-                    _ => return Err(FormulaError::Value),
-                };
-                Ok(SortKey {
-                    line,
-                    is_descending,
-                })
-            })
-            .collect()
     }
 
     fn eval_unique(

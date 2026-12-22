@@ -1,0 +1,127 @@
+//! Which number format codes TEXT takes.
+
+use super::super::date::is_elapsed_unit;
+use super::{is_date_letter, MAX_SECTIONS};
+
+const COLORS: [&str; 8] = [
+    "black", "blue", "cyan", "green", "magenta", "red", "white", "yellow",
+];
+const COLOR_COUNT: u8 = 56;
+
+fn is_known_bracket(inside: &str) -> bool {
+    let lower = inside.to_ascii_lowercase();
+    inside.starts_with(['$', '<', '>', '=', '~'])
+        || lower.starts_with("dbnum")
+        || lower.starts_with("natnum")
+        || COLORS.contains(&lower.as_str())
+        || lower.strip_prefix("color").is_some_and(|index| {
+            index
+                .trim()
+                .parse()
+                .is_ok_and(|color: u8| (1..=COLOR_COUNT).contains(&color))
+        })
+        || is_elapsed_unit(inside)
+}
+
+#[derive(Default)]
+struct SectionParts {
+    digits: bool,
+    general: bool,
+    text: bool,
+    date: bool,
+    elapsed: bool,
+    meridiem: bool,
+    colon: bool,
+}
+
+impl SectionParts {
+    const fn conflict(&self, number: usize) -> bool {
+        (self.digits && (self.text || self.date || self.colon || number == MAX_SECTIONS))
+            || (self.general && self.text)
+            || (self.elapsed && self.meridiem)
+    }
+}
+
+/// True of codes TEXT refuses, such as `0 kg` without quotes.
+pub(in crate::eval) fn is_malformed(code: &str) -> bool {
+    let mut number = 1;
+    let mut parts = SectionParts::default();
+    let mut rest = code;
+    let mut previous = None;
+    while let Some(ch) = rest.chars().next() {
+        let at = rest;
+        rest = &rest[ch.len_utf8()..];
+        let mut skip_char = || match rest.chars().next() {
+            Some(skipped) => {
+                rest = &rest[skipped.len_utf8()..];
+                true
+            }
+            None => false,
+        };
+        let starts_with = |word: &str| {
+            at.get(..word.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(word))
+        };
+        match ch {
+            '"' => rest = rest.split_once('"').map_or("", |(_, after)| after),
+            '\\' => {
+                skip_char();
+            }
+            '_' | '*' => {
+                if !skip_char() {
+                    return true;
+                }
+            }
+            '[' => {
+                let Some((inside, after)) = rest.split_once(']') else {
+                    return true;
+                };
+                let elapsed = is_elapsed_unit(inside);
+                if !is_known_bracket(inside) || (elapsed && parts.elapsed) {
+                    return true;
+                }
+                parts.elapsed |= elapsed;
+                parts.date |= elapsed;
+                rest = after;
+                previous = Some(']');
+                continue;
+            }
+            ';' => {
+                number += 1;
+                if parts.conflict(number - 1) || parts.text || number > MAX_SECTIONS {
+                    return true;
+                }
+                parts = SectionParts::default();
+            }
+            '@' => parts.text = true,
+            // The fraction of `ss.00` belongs to the seconds.
+            '.' if matches!(previous, Some('s' | 'S' | ']')) && parts.date => {
+                rest = rest.trim_start_matches('0');
+            }
+            '0' | '#' | '?' => parts.digits = true,
+            ':' => parts.colon = true,
+            '/' if matches!(previous, None | Some(';')) && rest.starts_with('0') => return true,
+            _ if starts_with("general") => {
+                parts.general = true;
+                rest = &at["general".len()..];
+            }
+            _ if starts_with("am/pm") || starts_with("a/p") => {
+                parts.meridiem = true;
+                parts.date = true;
+                rest = &at[if starts_with("a/p") { 3 } else { 5 }..];
+            }
+            'E' | 'e' if rest.starts_with(['+', '-']) => {
+                if !rest[1..].starts_with(['0', '#', '?']) {
+                    return true;
+                }
+            }
+            'N' | 'n' | 'E' | 'B' => return true,
+            'b' | 'e' => parts.date = true,
+            _ if is_date_letter(ch) || matches!(ch, 'g' | 'G') => parts.date = true,
+            _ if !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()) => parts.date = true,
+            _ => {}
+        }
+        previous = Some(ch);
+    }
+    parts.conflict(number)
+}

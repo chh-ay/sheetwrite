@@ -23,8 +23,7 @@ pub(crate) enum KeyPart {
     Error(FormulaError),
 }
 
-/// The bucket of one key value of a pivot table, which takes no error value
-/// as a key; GROUPBY and PIVOTBY group errors as [`KeyPart::Error`].
+/// A pivot table has no error keys; GROUPBY uses [`KeyPart::Error`].
 pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
     Ok(match value {
         Value::Blank => KeyPart::Blank,
@@ -38,8 +37,6 @@ pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
     })
 }
 
-/// Orders two key values as SORT does: numbers, then text without case, then
-/// booleans, then errors, and a blank last.
 pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
     compare_sorted(left, right, false)
 }

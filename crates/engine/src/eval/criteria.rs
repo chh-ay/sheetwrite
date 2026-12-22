@@ -19,19 +19,17 @@ use super::value::{compare_text_case_insensitive, read_number, NumberBand};
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
 
-/// What a criterion compares a cell with.
 #[derive(Debug)]
 pub(super) enum Operand {
     Number(NumberBand),
-    /// Text without wildcards; empty text also matches an empty cell.
+    /// Empty text also matches an empty cell.
     Text(Rc<str>),
     Pattern(Wildcard),
     Bool(bool),
     Error(FormulaError),
-    /// `"="` and `"<>"` alone: only a cell without content is equal to it.
     Nothing,
-    /// The text of a custom filter's `=` condition, which a cell equals by the
-    /// text it shows, and the value it names, for cells that are no text.
+    /// A custom filter compares the text a cell shows; `typed` is for cells that
+    /// are no text.
     Shown {
         written: Rc<str>,
         typed: Option<Box<Operand>>,
@@ -54,16 +52,12 @@ impl Criterion {
         Self::parse(value)
     }
 
-    /// Parses a criterion, or fails with `#NUM!` when its wildcard pattern
-    /// cannot be allocated. An error is a criterion that counts the cells
-    /// with that error, except one that only says that the value is not
-    /// known yet.
+    /// Fails for an error that only says that the value is not known yet.
     pub(crate) fn parse(value: Value) -> Result<Self, FormulaError> {
         let operand = match value {
             Value::Text(text) => return Self::parse_text(&text),
             Value::Number(number) => Operand::Number(NumberBand::around(number)),
             Value::Bool(flag) => Operand::Bool(flag),
-            // An empty criterion cell is the number 0.
             Value::Blank => Operand::Number(NumberBand::around(0.0)),
             Value::Error(
                 error @ (FormulaError::Loading | FormulaError::Busy | FormulaError::Circular),
@@ -76,12 +70,10 @@ impl Criterion {
         })
     }
 
-    /// Parses a condition of a custom filter. It is a COUNTIF criterion,
-    /// except that `=` compares the text a cell shows: `=10` keeps the text
-    /// "10" but not "10.0", `=TRUE` the text "TRUE" too, and `=` alone empty
-    /// text as well as empty cells, which `<>` alone hides (Excel 16.0).
+    /// A COUNTIF criterion, except that `=` compares the text a cell shows: `=10`
+    /// keeps the text "10" but not "10.0".
     pub(crate) fn parse_filter(text: &str) -> Result<Self, FormulaError> {
-        // Filter conditions ignore the spaces around the operand.
+        // Unlike COUNTIF, a filter ignores spaces around the operand.
         let (op_text, operand) = split_operator(text.trim());
         let written = operand.trim();
         let criterion = Self::of_operand(op_text, written)?;
@@ -94,7 +86,7 @@ impl Criterion {
             return Ok(criterion);
         }
         let typed = match criterion.operand {
-            // A date, a percentage or a currency amount is only its text here.
+            // A date or a percentage is only its text here.
             Operand::Number(_) if excel_decimal(written).is_none() => None,
             typed @ (Operand::Number(_) | Operand::Bool(_) | Operand::Error(_)) => {
                 Some(Box::new(typed))
@@ -160,7 +152,6 @@ impl Criterion {
         }
     }
 
-    /// The operand for a cell that is no text.
     fn typed_operand(&self) -> &Operand {
         match &self.operand {
             Operand::Shown {
@@ -170,15 +161,11 @@ impl Criterion {
         }
     }
 
-    /// Values of different types are never equal, so `<>` matches them and
-    /// every other operator rejects them.
     fn matches_other_type(&self) -> bool {
         self.op == CmpOp::Ne
     }
 
-    /// The operator and the numbers a finite number cell is compared with, or
-    /// `None` when the criterion is no number: then every finite number gets
-    /// the same answer, [`Self::matches_number`]'s.
+    /// `None` when every finite number gets the same answer.
     pub(super) const fn number_comparison(&self) -> Option<(CmpOp, NumberBand)> {
         match self.operand {
             Operand::Number(band) => Some((self.op, band)),
@@ -191,7 +178,6 @@ impl Criterion {
         }
     }
 
-    /// [`Self::matches`] for a finite number cell, without building a `Value`.
     pub(crate) fn matches_number(&self, number: f64) -> bool {
         match self.typed_operand() {
             Operand::Number(band) => ordering_matches(band.compare(number), self.op),
@@ -199,11 +185,9 @@ impl Criterion {
         }
     }
 
-    /// [`Self::matches`] for a text cell, read in place from the string pool.
     pub(crate) fn matches_text(&self, text: &str) -> bool {
         match &self.operand {
-            // Only `=` reads a text cell as a number: `<>10` keeps the text
-            // "10", and `>9` skips it.
+            // `<>10` keeps the text "10", and `>9` skips it.
             Operand::Number(band) if self.op == CmpOp::Eq => {
                 criteria_number(text).is_some_and(|number| band.compare(number).is_eq())
             }
@@ -245,8 +229,7 @@ impl Criterion {
     }
 }
 
-/// The operator that criterion text starts with, and the rest. Spaces count:
-/// `" abc"` is not equal to "abc" (Excel 16.0).
+/// Spaces count: `" abc"` is not equal to "abc".
 fn split_operator(raw: &str) -> (Option<CmpOp>, &str) {
     if let Some(rest) = raw.strip_prefix("<>") {
         (Some(CmpOp::Ne), rest)
@@ -265,8 +248,6 @@ fn split_operator(raw: &str) -> (Option<CmpOp>, &str) {
     }
 }
 
-/// The logical value, number or error that criterion text names, or `None`
-/// when it stays text.
 pub(super) fn typed_operand(written: &str) -> Option<Operand> {
     if written.eq_ignore_ascii_case("TRUE") {
         return Some(Operand::Bool(true));
@@ -280,8 +261,7 @@ pub(super) fn typed_operand(written: &str) -> Option<Operand> {
     FormulaError::from_sentinel(written).map(Operand::Error)
 }
 
-/// The number a criterion or a text cell reads as. Every form of a number
-/// has a digit, which most text cells don't, so those skip the reader.
+/// Every form of a number has a digit, so most text skips the reader.
 fn criteria_number(text: &str) -> Option<f64> {
     text.bytes()
         .any(|byte| byte.is_ascii_digit() || !byte.is_ascii())

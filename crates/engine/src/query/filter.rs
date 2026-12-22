@@ -242,8 +242,6 @@ pub(super) enum FilterRule<'a> {
     },
     Empty,
     NonEmpty,
-    /// Conditions of a custom filter; with `any` a row meets one of them,
-    /// else all.
     Custom {
         any: bool,
         criteria: Vec<Criterion>,

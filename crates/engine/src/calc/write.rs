@@ -9,10 +9,8 @@ pub(crate) fn serialize(ast: &Ast) -> String {
     out
 }
 
-/// Whether a formula is written with the sheet `name` quoted, as in
-/// `'Q1 Sales'!A1`: a name with other characters than ASCII letters, digits
-/// and `_`, which the parser reads only in quotes, and every name that Excel
-/// quotes.
+/// The parser reads other characters than ASCII letters, digits and `_` only
+/// in quotes, so more names need them here than in Excel.
 pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
     !name
         .bytes()
@@ -21,10 +19,7 @@ pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
         || excel_quotes_sheet_name(name)
 }
 
-/// Whether ADDRESS quotes the sheet `name`. Excel does when the name could be
-/// read as something else: it starts with a digit, has a character that no
-/// name can have, or is or starts like a cell address or a logical value
-/// (Excel 16.0). `[Book1]Sheet1` needs no quotes.
+/// Excel quotes a name that could be read as something else, such as a cell.
 pub(crate) fn excel_quotes_sheet_name(name: &str) -> bool {
     let (book, sheet) = name
         .strip_prefix('[')
@@ -40,11 +35,8 @@ pub(crate) fn excel_quotes_sheet_name(name: &str) -> bool {
         || starts_like_r1c1(sheet)
 }
 
-/// Whether `name` is `R`, `C` or `RC`, or starts with a row or a column in
-/// R1C1 notation, as `R2D2` and `RC1a` do.
 fn starts_like_r1c1(name: &str) -> bool {
-    /// `Some` with whether the number that `text` starts with is a whole one
-    /// from 1 to `most`; `None` without a number.
+    /// `None` without a number.
     fn index(text: &str, most: u32) -> Option<bool> {
         let digits = text.bytes().take_while(u8::is_ascii_digit).count();
         if digits == 0 {

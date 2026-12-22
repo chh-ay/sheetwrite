@@ -697,11 +697,7 @@ impl<'a, 'p> Context<'a, 'p> {
             .eval_matrix_arg(expression, self.sheet, self.pass, self.depth + 1)
     }
 
-    /// The array a helper walks: a single value is a 1×1 array, as Excel
-    /// reads `MAP(3,LAMBDA(a,a+1))`. [`source_shape`] sizes it the same way.
-    /// A computed error ends the helper, while a cell with an error is an
-    /// element like any other: with an error in A1, `MAP(A1,LAMBDA(x,1))` is
-    /// 1 and `MAP(1/0,LAMBDA(x,1))` is `#DIV/0!`.
+    /// A computed error ends the helper; an error in a cell is an element.
     fn source(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
         if ast_produces_array(expression, self.shapes()) {
             return self.matrix(expression);
@@ -862,10 +858,7 @@ impl<'a, 'p> Context<'a, 'p> {
         value
     }
 
-    /// The one value of a body for one element of a helper's result. An error
-    /// is that element's value, as in Excel: `MAP({1,0,2},LAMBDA(x,1/x))` is
-    /// `{1,#DIV/0!,0.5}`. `Err` ends the whole helper: only an array of more
-    /// than one cell does.
+    /// An error is the element's value; `Err` ends the whole helper.
     fn single_value(&mut self, body: &Ast) -> Result<Value, FormulaError> {
         if !ast_produces_array(body, self.shapes()) {
             return Ok(self.body_scalar(body));
@@ -1095,11 +1088,8 @@ fn make_array(
     Ok(EvalMatrix::new(rows, columns, values))
 }
 
-/// MAP(array, ..., lambda): the lambda over the elements at each position.
-/// The result covers every array, and a position that one of them lacks is
-/// `#N/A` without a call. A single value after the first source is `#VALUE!`,
-/// while a cell, a one-cell array or a value as the first source is an array
-/// (Excel 16.0).
+/// A position that one array lacks is `#N/A`. After the first source, a lone
+/// value is `#VALUE!`, but a cell or a one-cell array is an array.
 fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
     if arguments.len() < 2 {
         return Err(FormulaError::Value);

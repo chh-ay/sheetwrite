@@ -223,9 +223,6 @@ fn text_functions() {
             ("=RIGHT(REPT(\"a\",32767)&\"b\")", "a"),
             ("=LEN(CONCATENATE(REPT(\"a\",32767),\"b\"))", "32767"),
             ("=COUNTIF(A1:A2,REPT(\"a\",256))", "#VALUE!"),
-            // Excel 16.0: text that reads as a number takes the number's
-            // sections, elapsed time counts past its unit, General is as
-            // wide as a cell, and a malformed code is an error.
             ("=TEXT(\"7\",\"00\")", "07"),
             ("=TEXT(\"abc\",\"0;-0;0;\"\"<\"\"@\"\">\"\"\")", "<abc>"),
             ("=TEXT(\"50%\",\"0.00\")", "0.50"),

@@ -103,7 +103,6 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=COUNTIF(1,\">0\")", "#VALUE!"),
             // A value where a reference must be, which Excel refuses at entry.
             ("=COUNTBLANK(0)", "#VALUE!"),
-            // An error is a criterion like any other value (Excel 16.0).
             ("=COUNTIF(D1:D4,1/0)", "1"),
             ("=COUNTIFS()", "#VALUE!"),
             ("=COUNTIFS(A1:A2,\">0\",B1:B3,\">0\")", "#VALUE!"),

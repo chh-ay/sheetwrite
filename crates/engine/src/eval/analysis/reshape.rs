@@ -429,9 +429,7 @@ impl Evaluation<'_, '_> {
         )
     }
 
-    /// A source array. An argument left empty is no array, and a computed
-    /// error is the result; an error in a cell or an array is an element
-    /// (`VSTACK(0,1/0)` is `#DIV/0!`).
+    /// A computed error is the result; an error in a cell or an array is an element.
     fn source(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
         if matches!(ast, Ast::Missing) {
             return Err(FormulaError::Value);

@@ -243,9 +243,6 @@ fn usdollar_passes_an_error_cell_on() {
     assert_results_with(&[("A1", "=1/0")], &[], &[("=USDOLLAR(A1)", "#DIV/0!")]);
 }
 
-/// Criteria read text cells that look like numbers, dates, percentages and
-/// amounts as Excel 16.0 does: `=` counts them, `<>` and the orders keep to
-/// the cell's own type.
 #[test]
 fn criteria_compare_text_that_reads_as_a_number() {
     assert_results_with(
@@ -345,8 +342,6 @@ fn criteria_keep_spaces_and_order_errors() {
     );
 }
 
-/// The comparison operators and criteria compare 15 significant digits;
-/// lookups and UNIQUE compare every bit.
 #[test]
 fn nearly_equal_numbers_compare_equal() {
     assert_results_with(
