@@ -133,7 +133,9 @@ it returns an error, usually `#NUM!`, and never a partial result:
   and, as in Excel, have no range limit;
 - one spill can hold at most 1,048,576 cells, one full column, and 64 MiB;
 - one dynamic-array calculation can do at most 2,000,000 cell operations;
-- dependencies and nested expressions can be at most 256 levels deep.
+- nested expressions can be at most 256 levels deep, and so can defined names
+  that use one another. A chain of formulas, such as a running balance, can be
+  as long as the sheet.
 
 The [compatibility limits](/docs/reference/compatibility-limits/#formula-evaluation)
 list every limit, its unit, and its behavior.
