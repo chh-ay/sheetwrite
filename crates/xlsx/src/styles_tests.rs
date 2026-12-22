@@ -210,6 +210,7 @@ fn a_file_can_redefine_a_built_in_number_format() {
 #[test]
 fn a_change_reads_its_fill_differently_from_a_cell() {
     let red_on_blue = "<fgColor rgb=\"FFFF0000\"/><bgColor rgb=\"FF0000FF\"/>";
+    let only_red = "<fgColor rgb=\"FFFF0000\"/>";
     let only_blue = "<bgColor rgb=\"FF0000FF\"/>";
 
     for (pattern, colors, in_cell, in_change) in [
@@ -218,6 +219,12 @@ fn a_change_reads_its_fill_differently_from_a_cell() {
             red_on_blue,
             Some(Fill::Solid(plain(RED))),
             Some(Fill::Solid(plain(BLUE))),
+        ),
+        (
+            " patternType=\"solid\"",
+            only_red,
+            Some(Fill::Solid(plain(RED))),
+            Some(Fill::Solid(Color::Automatic)),
         ),
         (
             "",
@@ -272,6 +279,22 @@ fn a_change_can_turn_things_off() {
         ..Style::default()
     };
     assert_eq!(workbook.format_changes(), [change, Style::default()]);
+}
+
+/// `Border::None` would take the cell's own line away.
+#[test]
+fn a_line_of_an_unknown_style_changes_nothing() {
+    let workbook = open(
+        "<dxfs><dxf><border><left style=\"wavy\"/><right style=\"none\"/></border></dxf></dxfs>",
+    )
+    .unwrap();
+
+    let borders = Borders {
+        right: Some(Border::None),
+        ..Borders::default()
+    };
+    assert_eq!(workbook.format_changes()[0].borders, borders);
+    assert_eq!(problems(&workbook), [ProblemKind::UnknownFormat]);
 }
 
 #[test]

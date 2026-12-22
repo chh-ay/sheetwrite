@@ -71,8 +71,10 @@ impl CellStore {
         }
 
         if let Ast::Func(Func::Let, arguments, _) = ast {
-            let expanded = expand_let_ast(arguments).ok()?;
-            return self.spill_bound(&expanded.ast, sheet);
+            // A LET that is too long to write out can still give an array.
+            if let Ok(expanded) = expand_let_ast(arguments) {
+                return self.spill_bound(&expanded.ast, sheet);
+            }
         }
 
         if let Ast::DefinedName(id, _) = ast {

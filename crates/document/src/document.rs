@@ -309,7 +309,7 @@ impl Document {
             match object.without_missing_sheets(&self.tabs) {
                 WithoutMissingSheets::Same => {}
                 WithoutMissingSheets::Changed(changed) => *change = Some(changed.into()),
-                WithoutMissingSheets::OnMissingSheet(sheet_id) => {
+                WithoutMissingSheets::OnMissingSheet { sheet_id, .. } => {
                     return Err(DocumentRefusal::NoSuchSheet(sheet_id));
                 }
             }
@@ -338,7 +338,9 @@ impl Document {
                 match object.without_missing_sheets(&self.tabs) {
                     WithoutMissingSheets::Same => continue,
                     WithoutMissingSheets::Changed(changed) => Some(changed.into()),
-                    WithoutMissingSheets::OnMissingSheet(_) => None,
+                    WithoutMissingSheets::OnMissingSheet { left, .. } => {
+                        left.map(SharedObject::from)
+                    }
                 }
             };
 
