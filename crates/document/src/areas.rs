@@ -2,8 +2,8 @@ use sheetwrite_base::{Area, Axis};
 
 use crate::record::{write_list, Input, Record};
 
-/// The cells of a link or of a protected range: 1 to 1,024 areas, none of them
-/// overlapping.
+/// The cells of a link, a protected range or the like: 1 to 1,024 areas, none of
+/// them overlapping.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Areas(Vec<Area>);
 

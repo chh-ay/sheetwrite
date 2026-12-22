@@ -50,8 +50,9 @@ impl ObjectChanges {
     /// As many cells as a column has: no set of changes needs more.
     pub const COUNT_MAX: usize = 1_048_576;
 
-    /// `None` when the list changes one object twice, or one that its type
-    /// can't have there, such as a note without a sheet.
+    /// `None` when the list changes one object twice, one that its type can't
+    /// have there, such as a note without a sheet, or ignores the warnings of an
+    /// unknown rule.
     #[must_use]
     pub fn new(list: Vec<ObjectChange>) -> Option<Self> {
         let mut changes = Self::default();
@@ -63,7 +64,11 @@ impl ObjectChanges {
                 ObjectChange::Remove(key) => (key, None),
             };
 
-            let is_possible = key.object_type.can_be_on(&key.scope);
+            let has_unknown_rule = matches!(
+                &object,
+                Some(DocumentObject::IgnoredWarnings(ignored)) if ignored.rule().is_none()
+            );
+            let is_possible = key.object_type.can_be_on(&key.scope) && !has_unknown_rule;
             let is_second = changes.0.insert(key, object).is_some();
             if !is_possible || is_second {
                 return None;

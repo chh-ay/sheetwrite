@@ -1,9 +1,11 @@
+use sheetwrite_base::Area;
+
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
 use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::DocumentObject;
+use crate::object::{DocumentObject, ObjectType};
 use crate::objects::Objects;
 use crate::rules;
 
@@ -81,6 +83,38 @@ impl Document {
             previous,
             not_restored_by_moving_back,
         })
+    }
+
+    /// Tells the objects that cells got new content, also when it is the same as
+    /// before. Returns the changes that undo it. A sheet without such objects
+    /// costs one lookup.
+    pub fn cells_written(&mut self, sheet_id: &SheetId, written: &[Area]) -> ObjectChanges {
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        let changed = self
+            .objects
+            .iter(&scope, ObjectType::IgnoredWarnings)
+            .filter_map(|object| {
+                let DocumentObject::IgnoredWarnings(ignored) = object else {
+                    return None;
+                };
+
+                let after = ignored.after_writing(written)?;
+                let key = ObjectKey::of(object, &scope);
+                Some((key, after.map(DocumentObject::IgnoredWarnings)))
+            });
+
+        let changes = ObjectChanges(changed.collect());
+        self.objects.apply(changes)
+    }
+
+    /// Whether [`Self::cells_written`] has anything to change on the sheet.
+    #[must_use]
+    pub fn ignores_warnings(&self, sheet_id: &SheetId) -> bool {
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        self.objects
+            .iter(&scope, ObjectType::IgnoredWarnings)
+            .next()
+            .is_some()
     }
 
     /// Removes the objects of a sheet that goes, and breaks what points to it.

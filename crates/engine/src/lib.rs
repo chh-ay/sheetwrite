@@ -67,6 +67,7 @@ mod store;
 mod tables;
 mod transfer;
 mod types;
+mod warnings;
 mod window;
 
 #[cfg(test)]

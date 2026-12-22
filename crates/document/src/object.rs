@@ -5,6 +5,7 @@ use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
 use crate::ids::{ObjectId, ObjectScope};
+use crate::ignored_warnings::IgnoredWarnings;
 use crate::link::Link;
 use crate::merge::Merge;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
@@ -114,6 +115,7 @@ document_objects! {
     Link = "link" on Sheet,
     Merge = "merge" on Sheet,
     ProtectedRange = "protectedRange" on Sheet,
+    IgnoredWarnings = "ignoredWarnings" on Sheet,
     Relationship = "relationship" on Workbook,
     Measure = "measure" on Workbook,
     CalculatedColumn = "calculatedColumn" on Workbook,

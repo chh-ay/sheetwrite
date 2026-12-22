@@ -41,6 +41,28 @@ pub(in crate::eval) fn read_date_time(text: &str) -> Option<f64> {
     date_and_time(&folded_digits(text.trim_matches(' ')))
 }
 
+/// Whether `text` reads as a number that isn't a date or a time.
+pub(crate) fn is_number_text(text: &str) -> bool {
+    let trimmed = text.trim_matches(' ');
+
+    decimal(trimmed)
+        .or_else(|| dressed_number(&folded_digits(trimmed)))
+        .is_some()
+}
+
+/// Whether `text` is a date with a day and a year of one or two digits. Excel
+/// is stricter here than when it reads a date: no space may follow it or stand
+/// beside a `/` or `-`.
+pub(crate) fn has_short_year(text: &str) -> bool {
+    let folded = folded_digits(text.trim_start_matches(' '));
+    let mut list = [NO_TOKEN; TOKEN_LIMIT];
+    let Some(placed) = tokens(&folded, &mut list).and_then(|count| list.get(..count)) else {
+        return false;
+    };
+
+    !folded.ends_with(' ') && short_year_date(placed).is_some()
+}
+
 /// Every form but a plain decimal number. Kept out of line: arithmetic
 /// reads numbers and plain decimals far more often than these.
 #[cold]
@@ -600,6 +622,59 @@ fn month_day_or_year(month: i64, number: Digits) -> Option<f64> {
 
 fn this_year() -> Option<i64> {
     excel_date_parts(host_clock_serial()).map(|parts| parts.year)
+}
+
+const SHORT_YEAR_DIGITS_MAX: u8 = 2;
+
+fn short_year_date(placed: &[Placed]) -> Option<f64> {
+    let mut parts = [NO_TOKEN; 4];
+    let mut count = 0;
+    let mut separator_count = 0;
+    let mut follows_separator = true;
+
+    for item in placed {
+        let is_separator = item.separates();
+        if item.spaced && (is_separator || (follows_separator && count > 0))
+            || is_separator && follows_separator
+        {
+            return None;
+        }
+
+        follows_separator = is_separator;
+        if is_separator {
+            separator_count += 1;
+        } else {
+            *parts.get_mut(count)? = *item;
+            count += 1;
+        }
+    }
+
+    let (month, day, year_item) = match parts.get(..count)? {
+        [Placed {
+            token: Token::Month(month),
+            ..
+        }, day, year_item]
+        | [Placed {
+            token: Token::Month(month),
+            ..
+        }, day, Placed {
+            token: Token::Comma,
+            ..
+        }, year_item]
+        | [day, Placed {
+            token: Token::Month(month),
+            ..
+        }, year_item] => (i64::from(*month), day, year_item),
+        [month, day, year_item] if separator_count == 2 => {
+            (month_number(month.number()?)?, day, year_item)
+        }
+        _ => return None,
+    };
+
+    let year_digits = year_item
+        .number()
+        .filter(|digits| digits.count <= SHORT_YEAR_DIGITS_MAX)?;
+    exact_date(year(year_digits)?, month, day_number(day.number()?)?)
 }
 
 /// The words and numbers of a date with a month name, without the `/` and

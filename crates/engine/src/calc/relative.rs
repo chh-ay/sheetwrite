@@ -24,6 +24,180 @@ pub(crate) fn translate_relative_refs(ast: &mut Ast, row_delta: i64, col_delta: 
     }
 }
 
+/// Whether a copy of `source`, moved by `shift` rows and columns, is `copy`.
+/// Both are formulas of the sheet `own_sheet`.
+pub(crate) fn is_moved_copy(
+    source: &Ast,
+    copy: &Ast,
+    shift: (i64, i64),
+    own_sheet: SheetHandle,
+) -> bool {
+    let compared = MovedCopy { shift, own_sheet };
+    compared.holds(source, copy, 0)
+}
+
+#[derive(Clone, Copy)]
+struct MovedCopy {
+    shift: (i64, i64),
+    own_sheet: SheetHandle,
+}
+
+/// The sheet and the two ends of a reference; one cell is both ends.
+type PlacedReference = (SheetHandle, [(u32, u32); 2], RangeFlags);
+
+impl MovedCopy {
+    fn holds(self, source: &Ast, copy: &Ast, depth: usize) -> bool {
+        if depth > FORMULA_RECURSION_LIMIT {
+            return false;
+        }
+
+        let is_same = |one: &Ast, other: &Ast| self.holds(one, other, depth + 1);
+        let are_same = |ones: &[Ast], others: &[Ast]| {
+            ones.len() == others.len()
+                && ones
+                    .iter()
+                    .zip(others)
+                    .all(|(one, other)| is_same(one, other))
+        };
+
+        match (source, copy) {
+            (Ast::Cell(..) | Ast::AbsCell(..), Ast::Cell(..) | Ast::AbsCell(..))
+            | (Ast::Range(..) | Ast::AbsRange(..), Ast::Range(..) | Ast::AbsRange(..)) => {
+                self.placed(source).zip(self.placed(copy)).is_some_and(
+                    |((sheet, ends, flags), (copy_sheet, copy_ends, copy_flags))| {
+                        sheet == copy_sheet && self.moves(ends, flags, copy_ends, copy_flags)
+                    },
+                )
+            }
+            (Ast::SheetCell(_), Ast::SheetCell(_))
+            | (Ast::SheetRange(_), Ast::SheetRange(_))
+            | (Ast::SheetSpan(_), Ast::SheetSpan(_)) => self.holds_elsewhere(source, copy),
+            // `[@Amount]` holds the row of its formula.
+            (Ast::Structured(one), Ast::Structured(other)) => {
+                (one.table, one.section, one.column) == (other.table, other.section, other.column)
+            }
+            (Ast::Func(func, arguments, _), Ast::Func(copy_func, copy_arguments, _)) => {
+                func == copy_func && are_same(arguments, copy_arguments)
+            }
+            (Ast::UnknownFunc(call), Ast::UnknownFunc(copy_call)) => {
+                call.name.eq_ignore_ascii_case(&copy_call.name)
+                    && are_same(&call.args, &copy_call.args)
+            }
+            (Ast::Bin(op, left, right, _), Ast::Bin(copy_op, copy_left, copy_right, _)) => {
+                op == copy_op && is_same(left, copy_left) && is_same(right, copy_right)
+            }
+            (Ast::Cmp(op, left, right, _), Ast::Cmp(copy_op, copy_left, copy_right, _)) => {
+                op == copy_op && is_same(left, copy_left) && is_same(right, copy_right)
+            }
+            (Ast::Neg(one, _), Ast::Neg(other, _))
+            | (Ast::Pos(one, _), Ast::Pos(other, _))
+            | (Ast::Percent(one, _), Ast::Percent(other, _)) => is_same(one, other),
+            (Ast::Lambda(one), Ast::Lambda(other)) => {
+                one.parameters == other.parameters && is_same(&one.body, &other.body)
+            }
+            // The other kinds hold no reference, so equal means the same.
+            (one, other) => one == other,
+        }
+    }
+
+    /// For a reference to another workbook, to a missing sheet or to several.
+    fn holds_elsewhere(self, source: &Ast, copy: &Ast) -> bool {
+        let one_cell = |cell: &DetachedCellRef| {
+            let flags = RangeFlags {
+                start: cell.flags,
+                end: cell.flags,
+            };
+            ([(cell.row, cell.column); 2], flags)
+        };
+
+        let ((ends, flags), (copy_ends, copy_flags), is_same_place) = match (source, copy) {
+            (Ast::SheetCell(one), Ast::SheetCell(other)) => (
+                one_cell(one),
+                one_cell(other),
+                one.sheet.name == other.sheet.name,
+            ),
+            (Ast::SheetRange(one), Ast::SheetRange(other)) => {
+                let range = |range: &DetachedRangeRef| {
+                    let ends = [
+                        (range.row_start, range.col_start),
+                        (range.row_end, range.col_end),
+                    ];
+                    (ends, range.flags)
+                };
+                (range(one), range(other), one.sheet.name == other.sheet.name)
+            }
+            (Ast::SheetSpan(one), Ast::SheetSpan(other)) => {
+                let range = |span: &SheetSpanRef| {
+                    let ends = [
+                        (span.row_start, span.col_start),
+                        (span.row_end, span.col_end),
+                    ];
+                    (ends, span.flags)
+                };
+                let is_same_span =
+                    (&one.first, &one.last, one.cell) == (&other.first, &other.last, other.cell);
+                (range(one), range(other), is_same_span)
+            }
+            _ => return false,
+        };
+
+        is_same_place && self.moves(ends, flags, copy_ends, copy_flags)
+    }
+
+    /// `A1` and `Sheet1!A1` are the same reference on `Sheet1`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "picks the four references with a sheet of this workbook"
+    )]
+    fn placed(self, reference: &Ast) -> Option<PlacedReference> {
+        let cell = |sheet, at, flags| {
+            (
+                sheet,
+                [at; 2],
+                RangeFlags {
+                    start: flags,
+                    end: flags,
+                },
+            )
+        };
+
+        match *reference {
+            Ast::Cell(row, column, flags) => Some(cell(self.own_sheet, (row, column), flags)),
+            Ast::AbsCell(sheet, row, column, flags) => {
+                Some(cell(sheet.handle, (row, column), flags))
+            }
+            Ast::Range(top, left, bottom, right, flags) => {
+                Some((self.own_sheet, [(top, left), (bottom, right)], flags))
+            }
+            Ast::AbsRange(sheet, top, left, bottom, right, flags) => {
+                Some((sheet.handle, [(top, left), (bottom, right)], flags))
+            }
+            _ => None,
+        }
+    }
+
+    fn moves(
+        self,
+        ends: [(u32, u32); 2],
+        flags: RangeFlags,
+        copy_ends: [(u32, u32); 2],
+        copy_flags: RangeFlags,
+    ) -> bool {
+        let is_moved = |from: u32, to: u32, by: i64, is_fixed: bool| {
+            i64::from(to) - i64::from(from) == if is_fixed { 0 } else { by }
+        };
+        let end_moves = |end: usize, marks: RefFlags, copy_marks: RefFlags| {
+            let ((row, column), (copy_row, copy_column)) = (ends[end], copy_ends[end]);
+
+            marks.with_quoted(false) == copy_marks.with_quoted(false)
+                && is_moved(row, copy_row, self.shift.0, marks.row_abs())
+                && is_moved(column, copy_column, self.shift.1, marks.col_abs())
+        };
+
+        end_moves(0, flags.start, copy_flags.start) && end_moves(1, flags.end, copy_flags.end)
+    }
+}
+
 /// One past the largest row and column that a relative axis of a reference
 /// in `ast` names, or 0 for an axis no reference leaves relative. Moving the
 /// references by a shift keeps them in the sheet, exactly as
