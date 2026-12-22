@@ -78,6 +78,7 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
             | Function::QUARTILE_EXC
             | Function::PERCENTRANK_EXC
             | Function::PERCENTRANK_INC
+            | Function::RANK_AVG
     )
 }
 

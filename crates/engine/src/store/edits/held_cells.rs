@@ -123,7 +123,7 @@ impl CellStore {
     }
 
     pub(super) fn sheet_data(&self, area: &SheetArea) -> Option<&SheetData> {
-        self.sheets.get(self.sheet_with_id(&area.sheet_id)?.index())
+        self.sheets.get(self.tabs.with_id(&area.sheet_id)?.index())
     }
 
     /// The cells with content of their own. A clear changes no others.

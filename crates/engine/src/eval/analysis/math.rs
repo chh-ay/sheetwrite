@@ -40,17 +40,16 @@ family_functions! {
 }
 
 /// The arguments of `function` that take one value: every argument, except
-/// the number lists and the coefficients of SERIESSUM. FACTDOUBLE, SERIESSUM
-/// and SQRTPI came from the Analysis ToolPak, so a range there is refused.
+/// the number lists and the coefficients of SERIESSUM. FACTDOUBLE,
+/// MULTINOMIAL, SERIESSUM and SQRTPI came from the Analysis ToolPak.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]).refusing_ranges(),
-        Function::MULTINOMIAL
-        | Function::SUMSQ
-        | Function::SUMX2MY2
-        | Function::SUMX2PY2
-        | Function::SUMXMY2 => ValueArgs::NONE,
-        Function::FACTDOUBLE | Function::SQRTPI => ValueArgs::ALL.refusing_ranges(),
+        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]).of_tool_pak(),
+        Function::MULTINOMIAL => ValueArgs::NONE.of_tool_pak(),
+        Function::SUMSQ | Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => {
+            ValueArgs::NONE
+        }
+        Function::FACTDOUBLE | Function::SQRTPI => ValueArgs::ALL.of_tool_pak(),
         Function::CEILING_MATH
         | Function::COMBIN
         | Function::COMBINA

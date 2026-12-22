@@ -1,20 +1,12 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use crate::calc::{is_external_sheet, NamedRangeRef};
+use crate::calc::NamedRangeRef;
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult, TransferSource};
 use crate::types::{CellRange, ReadSet};
 
 const STORE_TAG: u32 = 0x3352_4d53;
-
-fn write_names(out: &mut Writer, names: &FxHashMap<String, SheetHandle>) {
-    out.usize(names.len());
-    for (name, &handle) in names {
-        out.text(name);
-        out.usize(handle.index());
-    }
-}
 
 /// Read a sheet handle and check that it names one of the `sheets`
 /// transferred sheets, so a malformed transfer fails while it is read
@@ -28,15 +20,6 @@ pub(super) fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferRes
     }
 
     Ok(handle)
-}
-
-fn read_names(
-    input: &mut Reader<'_>,
-    sheets: usize,
-) -> TransferResult<FxHashMap<String, SheetHandle>> {
-    (0..input.count()?)
-        .map(|_| Ok((input.text()?, sheet_handle(input, sheets)?)))
-        .collect()
 }
 
 pub(super) fn write_formula(out: &mut Writer, entry: &FormulaEntry, names: &WrittenNames<'_>) {
@@ -74,7 +57,7 @@ impl CellStore {
         column: u32,
     ) -> TransferResult<FormulaEntry> {
         let source = input.text()?;
-        let sheets = self.sheet_names.len();
+        let sheets = self.tabs.names().len();
 
         let (ast, features) = if input.bool()? {
             #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
@@ -129,39 +112,9 @@ impl CellStore {
         Ok(entry)
     }
 
-    /// Reads the tab order, which lists each live sheet once; sheets of
-    /// linked workbooks hold values but are not tabs. 3-D reference spans
-    /// resolve in this order, while sheet handles stay independent of it.
-    fn read_tab_order(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
-        let sheets = self.sheet_names.len();
-        let mut placed = vec![false; sheets];
-        let order = (0..input.count()?)
-            .map(|_| {
-                let handle = sheet_handle(input, sheets)?;
-                if !self.sheet_alive[handle] || std::mem::replace(&mut placed[handle], true) {
-                    return Err("invalid transferred tab order".to_owned());
-                }
-                Ok(handle)
-            })
-            .collect::<TransferResult<Vec<_>>>()?;
-        let tabs = self
-            .sheet_alive
-            .iter()
-            .zip(&self.sheet_names)
-            .filter(|&(&alive, name)| alive && !is_external_sheet(name))
-            .count();
-        if order.len() != tabs {
-            return Err("invalid transferred tab order".into());
-        }
-        if order != self.tab_order().as_ref() {
-            self.sheet_order = Some(Box::new(order));
-        }
-        Ok(())
-    }
-
     /// Reads the defined names: the named ranges, then the named formulas.
     fn read_defined_names(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
-        let sheets = self.sheet_names.len();
+        let sheets = self.tabs.names().len();
         for _ in 0..input.count()? {
             let scope = if input.bool()? {
                 Some(sheet_handle(input, sheets)?)
@@ -201,7 +154,7 @@ impl CellStore {
 
     /// Reads the tables with their columns.
     fn read_tables(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
-        let sheets = self.sheet_names.len();
+        let sheets = self.tabs.names().len();
         for _ in 0..input.count()? {
             let mut table = Table {
                 id: input.text()?,
@@ -230,12 +183,12 @@ impl CellStore {
     }
 
     fn read_objects(&mut self, objects: &str) -> Result<(), String> {
-        let mut sheets: Vec<_> = self.sheet_ids.iter().collect();
-        sheets.sort_unstable_by_key(|(_, sheet)| sheet.raw());
-
-        let all_named = sheets
-            .into_iter()
-            .all(|(id, &sheet)| self.objects.name_sheet(sheet, id, &self.sheet_names[sheet]));
+        let tabs = &self.tabs;
+        let mut sheets = SheetHandle::enumerate(tabs.names().iter());
+        let all_named = sheets.all(|(sheet, name)| {
+            tabs.id(sheet)
+                .is_none_or(|sheet_id| self.objects.name_sheet(sheet_id, None, name))
+        });
         if all_named && self.objects.read_transfer(objects) {
             Ok(())
         } else {
@@ -254,15 +207,7 @@ impl CellStore {
         store.strings = input.strings()?;
         store.strings.epoch = store.strings.epoch.wrapping_add(1);
 
-        for _ in 0..input.count()? {
-            store.sheet_names.push(input.text()?);
-            store.sheet_alive.push(input.bool()?);
-        }
-
-        let sheets = store.sheet_names.len();
-        store.read_tab_order(&mut input)?;
-        store.sheet_lookup = read_names(&mut input, sheets)?;
-        store.sheet_ids = read_names(&mut input, sheets)?;
+        store.tabs = Tabs::read_transfer(&mut input)?;
         store.read_objects(&input.text()?)?;
         store.read_defined_names(&mut input)?;
         store.read_tables(&mut input)?;
@@ -278,7 +223,7 @@ impl CellStore {
 
         let sheets = input.count()?;
 
-        if sheets != store.sheet_names.len() {
+        if sheets != store.tabs.names().len() {
             return Err("invalid transferred sheet handles".into());
         }
 
@@ -382,11 +327,7 @@ impl CellStore {
         // Every field is named, so a new one is written here or left out on purpose.
         let Self {
             sheets: _, // `write_sheets` below
-            sheet_names,
-            sheet_alive,
-            sheet_order: _, // `tab_order` below
-            sheet_lookup,
-            sheet_ids,
+            tabs,
             objects,
             strings,
             formula_slots: _, // as `sheets`
@@ -413,21 +354,7 @@ impl CellStore {
 
         let mut out = Writer::new(STORE_TAG);
         out.strings(strings);
-        out.usize(sheet_names.len());
-
-        for (name, &alive) in sheet_names.iter().zip(sheet_alive) {
-            out.text(name);
-            out.bool(alive);
-        }
-
-        let order = self.tab_order();
-        out.usize(order.len());
-        for &handle in order.iter() {
-            out.u32(handle.raw());
-        }
-
-        write_names(&mut out, sheet_lookup);
-        write_names(&mut out, sheet_ids);
+        tabs.write_transfer(&mut out);
         out.text(&objects.as_transfer());
         self.write_defined_names(&mut out);
         self.write_tables(&mut out);
@@ -461,6 +388,7 @@ impl CellStore {
 mod tests {
     use super::*;
     use crate::tests::support::test_clock;
+    use sheetwrite_document::SheetId;
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {
@@ -729,10 +657,11 @@ mod tests {
         // The tab order follows the strings and the sheet names.
         let mut prefix = Writer::new(STORE_TAG);
         prefix.strings(&original.strings);
-        prefix.usize(original.sheet_names.len());
-        for (name, &alive) in original.sheet_names.iter().zip(&original.sheet_alive) {
+        prefix.usize(original.tabs.names().len());
+        for (sheet, name) in SheetHandle::enumerate(original.tabs.names().iter()) {
             prefix.text(name);
-            prefix.bool(alive);
+            prefix.text(original.tabs.id(sheet).map_or("", SheetId::as_str));
+            prefix.bool(original.is_live(sheet));
         }
         prefix.usize(original.tab_order().len());
         let first_handle = prefix.0.len();

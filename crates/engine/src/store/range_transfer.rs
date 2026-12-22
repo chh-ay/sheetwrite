@@ -257,17 +257,9 @@ impl CellStore {
         }
 
         let mut formulas = Vec::new();
-        for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
-            let sheet_row = row as usize;
-            let sheet_col = column as usize;
-            if sheet_row < r0
-                || sheet_row >= r0 + rows
-                || sheet_col < c0
-                || sheet_col >= c0 + columns
-            {
-                continue;
-            }
-            let offset = ((sheet_row - r0) * columns + sheet_col - c0) as u32;
+        let captured = DirtyRect::of_block(r0, c0, rows, columns)?;
+        for ((row, column), entry) in data.formulas.iter_in(captured, &self.formula_slots) {
+            let offset = ((row as usize - r0) * columns + column as usize - c0) as u32;
             formulas.push((offset, entry.source(&self.written_names()).into_owned()));
         }
         sort_by_key96(&mut formulas, |(offset, _)| u128::from(*offset));
@@ -416,21 +408,14 @@ impl CellStore {
                 style.push(data.cells.style_at(index));
             }
         }
+        let captured = DirtyRect::of_block(r0, c0, rows, columns)?;
         let formulas = data
             .formulas
-            .iter(&self.formula_slots)
-            .filter_map(|((row, column), entry)| {
-                let sheet_row = row as usize;
-                let sheet_col = column as usize;
-                (sheet_row >= r0
-                    && sheet_row < r0 + rows
-                    && sheet_col >= c0
-                    && sheet_col < c0 + columns)
-                    .then(|| SnapshotFormula {
-                        row: (sheet_row - r0) as u32,
-                        column: (sheet_col - c0) as u32,
-                        entry: entry.captured(&self.written_names()),
-                    })
+            .iter_in(captured, &self.formula_slots)
+            .map(|((row, column), entry)| SnapshotFormula {
+                row: row - captured.row_start,
+                column: column - captured.col_start,
+                entry: entry.captured(&self.written_names()),
             })
             .collect();
         Some(RangeSnapshot {
