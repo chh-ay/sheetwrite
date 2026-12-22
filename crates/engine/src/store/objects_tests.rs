@@ -142,7 +142,7 @@ fn cells_and_objects_move_together_or_not_at_all() {
     // Row 7 is the second row of the merge.
     let refused = [
         store.move_rows(raw, 6, 1, 10, MadeBy::ThisPerson),
-        store.permute_rows(raw, 5, 0, 1, &[1, 0]),
+        store.permute_rows(raw, 5, 0, 1, &[1, 0], MadeBy::ThisPerson),
         store.move_cells(raw, 6, 0, 1, 1, raw, 10, 0, false),
     ];
     assert_eq!(refused, [REFUSED_BY_OBJECT; 3]);

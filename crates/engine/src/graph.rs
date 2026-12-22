@@ -1147,7 +1147,7 @@ mod tests {
         assert_slots_indexed(&store, "column move");
 
         let order: Vec<u32> = (0..8).rev().collect();
-        store.permute_rows(data, 0, 0, 5, &order);
+        store.permute_rows(data, 0, 0, 5, &order, MadeBy::ThisPerson);
         assert_slots_indexed(&store, "sort");
 
         assert!(store.set_named_range("Values", -1, data, 0, 0, 5, 0));

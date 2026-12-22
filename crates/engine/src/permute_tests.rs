@@ -39,7 +39,10 @@ fn values_and_styles_move_with_their_row_and_other_columns_stay() {
     store.set_string(sheet, 0, 2, "first", 0);
     store.set_string(sheet, 1, 2, "second", 0);
 
-    assert_eq!(store.permute_rows(sheet, 0, 0, 2, &[1, 2, 0]), BLOCK_OK);
+    assert_eq!(
+        store.permute_rows(sheet, 0, 0, 2, &[1, 2, 0], MadeBy::ThisPerson),
+        BLOCK_OK
+    );
     store.recompute(sheet);
 
     assert_eq!(column(&store, sheet, 0, 3), ["10", "20", "30"]);
@@ -54,14 +57,20 @@ fn an_order_that_is_not_a_permutation_changes_nothing() {
     store.set_number(sheet, 0, 0, 2.0, 0);
     store.set_number(sheet, 1, 0, 1.0, 0);
 
-    assert_eq!(store.permute_rows(sheet, 0, 0, 1, &[1, 1]), BLOCK_INVALID);
-    assert_eq!(store.permute_rows(sheet, 0, 0, 1, &[0, 2]), BLOCK_INVALID);
     assert_eq!(
-        store.permute_rows(sheet, ROWS - 1, 0, 1, &[1, 0]),
+        store.permute_rows(sheet, 0, 0, 1, &[1, 1], MadeBy::ThisPerson),
         BLOCK_INVALID
     );
     assert_eq!(
-        store.permute_rows(sheet, 0, COLS, 1, &[1, 0]),
+        store.permute_rows(sheet, 0, 0, 1, &[0, 2], MadeBy::ThisPerson),
+        BLOCK_INVALID
+    );
+    assert_eq!(
+        store.permute_rows(sheet, ROWS - 1, 0, 1, &[1, 0], MadeBy::ThisPerson),
+        BLOCK_INVALID
+    );
+    assert_eq!(
+        store.permute_rows(sheet, 0, COLS, 1, &[1, 0], MadeBy::ThisPerson),
         BLOCK_INVALID
     );
 
@@ -82,14 +91,41 @@ fn a_spill_over_several_rows_rejects_the_sort() {
     store.recompute(sheet);
 
     assert_eq!(
-        store.permute_rows(sheet, 0, 0, 2, &[1, 2, 0]),
+        store.permute_rows(sheet, 0, 0, 2, &[1, 2, 0], MadeBy::ThisPerson),
         PERMUTE_PARTIAL_SPILL
     );
     assert_eq!(column(&store, sheet, 1, 3), ["3", "1", "2"]);
     assert_eq!(
-        store.permute_rows(sheet, 4, 3, 1, &[1, 0]),
+        store.permute_rows(sheet, 4, 3, 1, &[1, 0], MadeBy::ThisPerson),
         PERMUTE_PARTIAL_SPILL
     );
+}
+
+#[test]
+fn sorting_back_takes_apart_a_spill_that_the_sort_let_through() {
+    let (mut store, sheet) = sheet();
+    store.set_formula(sheet, 1, 0, "=SEQUENCE(3)", 0);
+    store.set_number(sheet, 2, 0, 9.0, 0);
+    store.set_formula(sheet, 0, 3, "=SUM(A2:A5)", 0);
+    store.recompute(sheet);
+    let blocked = column(&store, sheet, 0, 5);
+    let total = store.formatted_text(sheet, 0, 3);
+
+    // The value in the way goes below the array, which fills its range then.
+    let sorted = store.permute_rows(sheet, 2, 0, 1, &[1, 2, 0], MadeBy::ThisPerson);
+    assert_eq!(sorted, BLOCK_OK);
+    store.recompute(sheet);
+    assert_eq!(column(&store, sheet, 0, 5), ["", "1", "2", "3", "9"]);
+
+    assert_eq!(
+        store.permute_rows(sheet, 2, 0, 1, &[2, 0, 1], MadeBy::ThisPerson),
+        PERMUTE_PARTIAL_SPILL
+    );
+    let undone = store.permute_rows(sheet, 2, 0, 1, &[2, 0, 1], MadeBy::Peer);
+    assert_eq!(undone, BLOCK_OK);
+    store.recompute(sheet);
+    assert_eq!(column(&store, sheet, 0, 5), blocked);
+    assert_eq!(store.formatted_text(sheet, 0, 3), total);
 }
 
 #[test]
@@ -99,7 +135,10 @@ fn a_spill_inside_one_row_moves_with_its_anchor() {
     store.set_number(sheet, 1, 0, 1.0, 0);
     store.recompute(sheet);
 
-    assert_eq!(store.permute_rows(sheet, 0, 0, 2, &[1, 0]), BLOCK_OK);
+    assert_eq!(
+        store.permute_rows(sheet, 0, 0, 2, &[1, 0], MadeBy::ThisPerson),
+        BLOCK_OK
+    );
     store.recompute(sheet);
 
     assert_eq!(column(&store, sheet, 0, 2), ["1", "5"]);
@@ -173,7 +212,14 @@ fn half_read(edit: impl FnOnce(&mut CellStore, u32) -> u32) -> Vec<String> {
 #[test]
 fn a_cell_no_page_brought_stays_unread_when_another_client_moves_it() {
     assert_eq!(
-        half_read(|store, sheet| store.permute_rows(sheet, 0, 0, 2, &[5, 2, 4, 0, 3, 1])),
+        half_read(|store, sheet| store.permute_rows(
+            sheet,
+            0,
+            0,
+            2,
+            &[5, 2, 4, 0, 3, 1],
+            MadeBy::ThisPerson
+        )),
         ["? ?", "3 30", "? ?", "1 10", "? ?", "2 20"]
     );
     assert_eq!(

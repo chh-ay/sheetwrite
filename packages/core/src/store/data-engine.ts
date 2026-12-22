@@ -5059,6 +5059,7 @@ export class StoreDataEngine {
       bounds.start.col,
       cols,
       order,
+      !this.own_edit,
     );
     if (status !== 0) return this.refuse_move(status);
 

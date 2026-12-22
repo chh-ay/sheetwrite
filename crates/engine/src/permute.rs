@@ -20,6 +20,7 @@ use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
+use crate::spill::SpillRange;
 use crate::store::lost_formulas::MoveLosses;
 use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
@@ -86,6 +87,7 @@ impl CellStore {
         start_col: usize,
         columns: usize,
         order: &[u32],
+        made_by: MadeBy,
     ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
@@ -99,7 +101,8 @@ impl CellStore {
             return BLOCK_INVALID;
         }
 
-        if !self.spills_move_whole(block) {
+        let cut = self.spills_cut_by(block);
+        if !cut.is_empty() && made_by == MadeBy::ThisPerson {
             return PERMUTE_PARTIAL_SPILL;
         }
 
@@ -121,6 +124,18 @@ impl CellStore {
         let (sheets, cells) = ([handle; 2], ObjectMove::Sort(area, order));
         if !self.objects_follow(sheets, cells) {
             return REFUSED_BY_OBJECT;
+        }
+
+        // Their formulas fill new ranges after the move.
+        let data = &mut self.sheets[handle];
+        for spill in cut {
+            data.spill.clear(spill.anchor, &mut data.cells);
+            data.formulas.mark_dirty_rect(DirtyRect {
+                row_start: spill.anchor.0,
+                col_start: spill.anchor.1,
+                row_end: spill.row_end,
+                col_end: spill.col_end,
+            });
         }
 
         if self.permute_block_rows(block, order, revision, true) {
@@ -309,32 +324,29 @@ impl CellStore {
         fits && order_targets(order).is_some()
     }
 
-    /// Excel moves a spill range only with its anchor, and only when it stays inside one row.
-    fn spills_move_whole(&self, block: PermutedBlock) -> bool {
+    /// The spills that the sort would take apart: a spill moves only with its
+    /// anchor, and only when it stays inside one row.
+    fn spills_cut_by(&self, block: PermutedBlock) -> Vec<SpillRange> {
+        let mut cut = Vec::new();
         let Some(rect) = DirtyRect::new(
             block.start_row,
             block.start_col,
             block.start_row + block.rows - 1,
             block.start_col + block.columns - 1,
         ) else {
-            return false;
+            return cut;
         };
 
         let spill = &self.sheets[block.sheet].spill;
-        let mut whole = true;
         spill.for_each_anchor_intersecting(&[rect], |anchor| {
             let Some(range) = spill.installed(anchor) else {
                 return;
             };
-            let anchor_inside = anchor.0 >= rect.row_start
-                && anchor.0 <= rect.row_end
-                && anchor.1 >= rect.col_start
-                && anchor.1 <= rect.col_end;
-            if !anchor_inside || range.row_end != anchor.0 {
-                whole = false;
+            if !rect.contains(anchor) || range.row_end != anchor.0 {
+                cut.push(range);
             }
         });
-        whole
+        cut
     }
 
     fn permute_block_rows(
