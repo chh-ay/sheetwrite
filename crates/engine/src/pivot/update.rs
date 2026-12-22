@@ -4,7 +4,7 @@
 //! groups with the values it had and enters again with the ones it has now.
 
 use super::*;
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::u32_from_usize;
 
 /// The cache is gone; only a build from the source brings the pivot back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
