@@ -1,3 +1,13 @@
+import {
+  type AxisResize,
+  crossResize,
+  indexAfterResize,
+  isResizeOperation,
+  movedOperations,
+  movedReverse,
+  type ResizeCrossing,
+  type ResizeOperation,
+} from "./axis-resize.js";
 import { pivotAxisPlan, rebasePivot } from "./pivot.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
@@ -90,14 +100,28 @@ export function historyStepName(reason: CommitReason, operations: readonly Docum
   return adds_columns ? "Insert Columns" : "Change";
 }
 
-/** A row or column insert (`delta > 0`) or delete (`delta < 0`) at `at`, in data space. */
-export interface AxisResize {
-  readonly sheet: SheetId;
-  readonly axis: "row" | "col";
-  readonly at: number;
-  readonly delta: number;
+/** A peer's edits, in the coordinates of one point in the user's history. */
+interface CarriedEdits {
+  readonly edits: readonly AxisResize[];
+  /** The row or column count after them. */
+  readonly extent: number;
 }
 
+/** Operations moved past a peer's edits, and those edits as they apply after the operations. */
+interface Rebased<Step> {
+  readonly moved: Step[];
+  readonly change: CarriedEdits;
+}
+
+/** How a row or column operation of a step moves past the peer's edits. */
+type ResizeStep = (operation: ResizeOperation, change: CarriedEdits) => Rebased<DocumentOp>;
+
+interface PassedResize {
+  readonly crossing: ResizeCrossing;
+  readonly before: CarriedEdits;
+}
+
+type AddressMapper = (addr: CellAddress) => CellAddress | null;
 type PivotMapper = (pivot: PivotDefinition, owner: SheetId) => PivotDefinition;
 
 /** A recorded pivot whose anchor `deletion` moved to the fallback. */
@@ -143,7 +167,7 @@ export class UndoManager {
   private undo_snapshot_bytes = 0;
   /**
    * Recorded pivots whose deleted anchor fell back, keyed by the rebased
-   * definition. Undoing the delete inserts the same span, which would push the
+   * definition. When the peer undoes the delete, it inserts the same span, which would push the
    * fallback anchor `count` cells past its old place. Any later rewrite replaces
    * the key, so a record only applies while nothing else moved the pivot.
    */
@@ -226,18 +250,116 @@ export class UndoManager {
   }
 
   /**
-   * Rebase stored addresses after a row or column insert or delete in data
-   * space. `extent` is the sheet's row or column count right after the edit.
+   * Move every step past a row or column edit that a peer made. A step's undo
+   * applies to the sheet right after the step and its redo to the sheet right
+   * before it, so the edit is carried back from step to step. The user's own
+   * edits, undo and redo move nothing: when their turn comes, the sheet is
+   * again as each step left it. `extent` is the sheet's row or column count
+   * right after the edit.
    */
   rebaseAxis(edit: AxisResize, extent: number): void {
-    const { sheet, axis, at, delta } = edit;
     this.joinable = null;
-    const remap = shift_index(at, delta);
+    const change: CarriedEdits = { edits: [edit], extent };
+
+    this.rebase_entries(this.undo_stack, change, (entry, after) => {
+      const crossings: PassedResize[] = [];
+      const undo = this.rebase_action(entry.undo, after, crossing_step(crossings));
+      const redo = this.rebase_operations(entry.redo, undo.change, returning_step(crossings));
+      entry.undo = undo.moved;
+      entry.redo = redo.moved;
+      return undo.change;
+    });
+    this.rebase_entries(this.redo_stack, change, (entry, before) => {
+      const crossings: PassedResize[] = [];
+      const redo = this.rebase_operations(entry.redo, before, crossing_step(crossings));
+      const undo = this.rebase_action(entry.undo, redo.change, returning_step(crossings));
+      entry.redo = redo.moved;
+      entry.undo = undo.moved;
+      return redo.change;
+    });
+    // Rebasing can drop snapshots that left the sheet and entries left empty,
+    // so the bytes are counted again.
+    this.undo_snapshot_bytes = 0;
+    for (const entry of this.undo_stack) this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
+  }
+
+  private rebase_entries(
+    entries: UndoEntry[],
+    newest: CarriedEdits,
+    rebase: (entry: UndoEntry, change: CarriedEdits) => CarriedEdits,
+  ): void {
+    let change = newest;
+    for (let index = entries.length - 1; index >= 0 && change.edits.length > 0; index--) {
+      const entry = entries[index];
+      if (!entry) continue;
+      change = rebase(entry, change);
+      if (entry.undo.length === 0 || entry.redo.length === 0) {
+        dispose_entry(entry);
+        entries.splice(index, 1);
+      }
+    }
+  }
+
+  private rebase_action(
+    action: HistoryAction,
+    before: CarriedEdits,
+    pass_resize: ResizeStep,
+  ): Rebased<HistoryPart> {
+    const moved: HistoryAction = [];
+    let change = before;
+    for (const part of action) {
+      if (part.kind === "patches") {
+        const operations = this.rebase_operations(part.patches, change, pass_resize);
+        change = operations.change;
+        if (operations.moved.length > 0) moved.push({ kind: "patches", patches: operations.moved });
+        continue;
+      }
+
+      let range: Range | null = part.range;
+      for (const edit of change.edits) range = range && rebase_range(range, address_mapper(edit));
+      if (range) {
+        part.range = range;
+        moved.push(part);
+      } else {
+        part.dispose();
+      }
+    }
+    return { moved, change };
+  }
+
+  private rebase_operations(
+    operations: readonly DocumentOp[],
+    before: CarriedEdits,
+    pass_resize: ResizeStep,
+  ): Rebased<DocumentOp> {
+    const moved: DocumentOp[] = [];
+    let change = before;
+    for (const operation of operations) {
+      if (isResizeOperation(operation)) {
+        const resized = pass_resize(operation, change);
+        moved.push(...resized.moved);
+        change = resized.change;
+        continue;
+      }
+
+      let rebased: DocumentOp[] = [operation];
+      for (const edit of change.edits) {
+        const map_pivot = this.pivot_mapper(edit, change.extent);
+        rebased = rebase_patches(rebased, address_mapper(edit), map_pivot);
+      }
+      moved.push(...rebased);
+    }
+    return { moved, change };
+  }
+
+  private pivot_mapper(edit: AxisResize, extent: number): PivotMapper {
+    const { sheet, axis, at, delta } = edit;
+    const remap = indexAfterResize(at, delta);
     // As in the store, a deleted anchor stays inside the sheet, so the entry still applies.
     const anchor_fallback = Math.max(0, Math.min(at, extent - 1));
     const plan = pivotAxisPlan({ sheet, axis, remap, anchorFallback: anchor_fallback });
 
-    const map_pivot: PivotMapper = (pivot, owner) => {
+    return (pivot, owner) => {
       const recorded = this.fallback_anchors.get(pivot);
       if (
         recorded &&
@@ -256,15 +378,6 @@ export class UndoManager {
       }
       return after;
     };
-
-    const map_addr = (addr: CellAddress): CellAddress | null =>
-      rebase_addr(addr, sheet, axis, remap);
-    rebase_entries(this.undo_stack, map_addr, map_pivot);
-    rebase_entries(this.redo_stack, map_addr, map_pivot);
-    // Rebasing can drop snapshots that left the sheet and entries left empty,
-    // so the bytes are counted again.
-    this.undo_snapshot_bytes = 0;
-    for (const entry of this.undo_stack) this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
   }
 
   undo(): HistoryStep | null {
@@ -375,173 +488,117 @@ function dispose_entry(entry: UndoEntry): void {
   }
 }
 
-function rebase_entries(
-  entries: UndoEntry[],
-  map_addr: (addr: CellAddress) => CellAddress | null,
-  map_pivot: PivotMapper,
-): void {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i];
-    if (!entry) continue;
-    const undo: HistoryAction = [];
-    for (const part of entry.undo) {
-      if (part.kind === "patches") {
-        const patches = rebase_patches(part.patches, map_addr, map_pivot);
-        if (patches.length > 0) undo.push({ kind: "patches", patches });
-        continue;
-      }
+/** For the half of a step that applies to the sheet as it is now. */
+function crossing_step(crossings: PassedResize[]): ResizeStep {
+  return (operation, change) => {
+    const crossing = crossResize(operation, change.edits);
+    crossings.push({ crossing, before: change });
+    const { own, ours_after, theirs_after } = crossing;
+    const is_along = change.edits.some(
+      (edit) => edit.sheet === own.sheet && edit.axis === own.axis,
+    );
+    const added = is_along ? ours_after.reduce((sum, { delta }) => sum + delta, 0) : 0;
+    return {
+      moved: movedOperations(operation, crossing),
+      change: { edits: theirs_after, extent: change.extent + added },
+    };
+  };
+}
 
-      const start = map_addr({ sheet: part.range.sheet, ...part.range.start });
-      const end = map_addr({ sheet: part.range.sheet, ...part.range.end });
-      if (start && end && start.sheet === end.sheet) {
-        part.range = {
-          sheet: start.sheet,
-          start: { row: start.row, col: start.col },
-          end: { row: end.row, col: end.col },
-        };
+/** For the other half, which takes the same operations back, last one first. */
+function returning_step(crossings: PassedResize[]): ResizeStep {
+  return (operation) => {
+    const passed = crossings.pop();
+    if (!passed) throw new Error("An undo step and its redo change different rows or columns");
+    return { moved: movedReverse(operation, passed.crossing), change: passed.before };
+  };
+}
 
-        undo.push(part);
-      } else {
-        part.dispose();
-      }
-    }
+function address_mapper({ sheet, axis, at, delta }: AxisResize): AddressMapper {
+  const remap = indexAfterResize(at, delta);
+  return (addr) => rebase_addr(addr, sheet, axis, remap);
+}
 
-    entry.undo = undo;
-    entry.redo = rebase_patches(entry.redo, map_addr, map_pivot);
-    if (entry.undo.length === 0 || entry.redo.length === 0) {
-      dispose_entry(entry);
-      entries.splice(i, 1);
-    }
-  }
+/** Null when the edit deleted a corner of the range. */
+function rebase_range(range: Range, map_addr: AddressMapper): Range | null {
+  const start = map_addr({ sheet: range.sheet, ...range.start });
+  const end = map_addr({ sheet: range.sheet, ...range.end });
+  if (!start || !end) return null;
+  return {
+    sheet: start.sheet,
+    start: { row: start.row, col: start.col },
+    end: { row: end.row, col: end.col },
+  };
 }
 
 function rebase_patches(
-  patches: DocumentOp[],
-  map_addr: (addr: CellAddress) => CellAddress | null,
+  patches: readonly DocumentOp[],
+  map_addr: AddressMapper,
   map_pivot: PivotMapper,
 ): DocumentOp[] {
   const out: DocumentOp[] = [];
   for (const patch of patches) {
-    if (patch.op === "set") {
-      const addr = map_addr(patch.addr);
-      if (addr) out.push({ ...patch, addr });
-      continue;
-    }
-
-    if (
-      patch.op === "setRange" ||
-      patch.op === "setBlock" ||
-      patch.op === "restoreBlock" ||
-      patch.op === "setRangeStyle" ||
-      patch.op === "clearRange"
-    ) {
-      const start = map_addr({ sheet: patch.range.sheet, ...patch.range.start });
-      const end = map_addr({ sheet: patch.range.sheet, ...patch.range.end });
-      if (start && end && start.sheet === end.sheet) {
-        out.push({
-          ...patch,
-          range: {
-            sheet: start.sheet,
-            start: { row: start.row, col: start.col },
-            end: { row: end.row, col: end.col },
-          },
-        });
+    switch (patch.op) {
+      case "set": {
+        const addr = map_addr(patch.addr);
+        if (addr) out.push({ ...patch, addr });
+        break;
       }
 
-      continue;
-    }
-
-    if (patch.op === "permuteRows") {
-      const start = map_addr({ sheet: patch.range.sheet, ...patch.range.start });
-      const end = map_addr({ sheet: patch.range.sheet, ...patch.range.end });
-      // The order names each row of the range, so it fits only a range that
-      // kept its row count.
-      if (
-        start &&
-        end &&
-        start.sheet === end.sheet &&
-        end.row - start.row === patch.range.end.row - patch.range.start.row
-      ) {
-        out.push({
-          ...patch,
-          range: {
-            sheet: start.sheet,
-            start: { row: start.row, col: start.col },
-            end: { row: end.row, col: end.col },
-          },
-        });
+      case "setRange":
+      case "setBlock":
+      case "restoreBlock":
+      case "setRangeStyle":
+      case "clearRange": {
+        const range = rebase_range(patch.range, map_addr);
+        if (range) out.push({ ...patch, range });
+        break;
       }
 
-      continue;
-    }
-
-    if (patch.op === "addTable") {
-      const start = map_addr({ sheet: patch.table.range.sheet, ...patch.table.range.start });
-      const end = map_addr({ sheet: patch.table.range.sheet, ...patch.table.range.end });
-      if (
-        start &&
-        end &&
-        start.sheet === end.sheet &&
-        end.col - start.col + 1 === patch.table.columns.length
-      ) {
-        out.push({
-          ...patch,
-          table: {
-            ...patch.table,
-            range: {
-              sheet: start.sheet,
-              start: { row: start.row, col: start.col },
-              end: { row: end.row, col: end.col },
-            },
-          },
-        });
+      case "permuteRows": {
+        const range = rebase_range(patch.range, map_addr);
+        // The order names each row of the range, so it fits only a range that
+        // kept its row count.
+        const row_span = patch.range.end.row - patch.range.start.row;
+        if (range && range.end.row - range.start.row === row_span) out.push({ ...patch, range });
+        break;
       }
 
-      continue;
-    }
-
-    if (patch.op === "updateTable" && patch.patch.range) {
-      const start = map_addr({ sheet: patch.patch.range.sheet, ...patch.patch.range.start });
-      const end = map_addr({ sheet: patch.patch.range.sheet, ...patch.patch.range.end });
-      if (
-        start &&
-        end &&
-        start.sheet === end.sheet &&
-        (patch.patch.columns === undefined ||
-          end.col - start.col + 1 === patch.patch.columns.length)
-      ) {
-        out.push({
-          ...patch,
-          patch: {
-            ...patch.patch,
-            range: {
-              sheet: start.sheet,
-              start: { row: start.row, col: start.col },
-              end: { row: end.row, col: end.col },
-            },
-          },
-        });
+      case "addTable": {
+        const range = rebase_range(patch.table.range, map_addr);
+        if (range && column_count(range) === patch.table.columns.length) {
+          out.push({ ...patch, table: { ...patch.table, range } });
+        }
+        break;
       }
 
-      continue;
-    }
+      case "updateTable": {
+        if (!patch.patch.range) {
+          out.push(patch);
+          break;
+        }
+        const range = rebase_range(patch.patch.range, map_addr);
+        const { columns } = patch.patch;
+        if (range && (columns === undefined || column_count(range) === columns.length)) {
+          out.push({ ...patch, patch: { ...patch.patch, range } });
+        }
+        break;
+      }
 
-    if (patch.op === "setPivot") {
-      out.push({ ...patch, pivot: map_pivot(patch.pivot, patch.sheet) });
-      continue;
-    }
+      case "setPivot":
+        out.push({ ...patch, pivot: map_pivot(patch.pivot, patch.sheet) });
+        break;
 
-    out.push(patch);
+      default:
+        out.push(patch);
+    }
   }
 
   return out;
 }
 
-/** Index remap for an insert (`delta > 0`) or delete (`delta < 0`) at `at`. */
-function shift_index(at: number, delta: number): (index: number) => number | null {
-  if (delta >= 0) return (index) => (index >= at ? index + delta : index);
-  const count = -delta;
-  return (index) => (index < at ? index : index < at + count ? null : index - count);
+function column_count(range: Range): number {
+  return range.end.col - range.start.col + 1;
 }
 
 function rebase_addr(
