@@ -11,7 +11,8 @@ use crate::types::{
 };
 
 use super::number_format::{
-    coerced_text, format_number, format_text, general_text, significant, significant_bounds,
+    coerced_text, format_number, format_text, general_text, is_malformed, significant,
+    significant_bounds,
 };
 pub(super) use text_value::read_date_time;
 pub(super) use text_value::read_number;

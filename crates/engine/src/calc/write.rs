@@ -14,12 +14,49 @@ pub(crate) fn serialize(ast: &Ast) -> String {
 /// and `_`, which the parser reads only in quotes, and every name that Excel
 /// quotes.
 pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return true;
-    };
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return true;
+    !name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        || name.is_empty()
+        || excel_quotes_sheet_name(name)
+}
+
+/// Whether ADDRESS quotes the sheet `name`. Excel does when the name could be
+/// read as something else: it starts with a digit, has a character that no
+/// name can have, or is or starts like a cell address or a logical value
+/// (Excel 16.0). `[Book1]Sheet1` needs no quotes.
+pub(crate) fn excel_quotes_sheet_name(name: &str) -> bool {
+    let (book, sheet) = name
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .unwrap_or(("", name));
+    let is_plain = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '\\' | '.' | '?');
+    !book.chars().all(is_plain)
+        || !sheet.chars().all(is_plain)
+        || sheet.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '.' | '?'))
+        || sheet.eq_ignore_ascii_case("TRUE")
+        || sheet.eq_ignore_ascii_case("FALSE")
+        || parse_a1(sheet).is_some()
+        || starts_like_r1c1(sheet)
+}
+
+/// Whether `name` is `R`, `C` or `RC`, or starts with a row or a column in
+/// R1C1 notation, as `R2D2` and `RC1a` do.
+fn starts_like_r1c1(name: &str) -> bool {
+    /// `Some` with whether the number that `text` starts with is a whole one
+    /// from 1 to `most`; `None` without a number.
+    fn index(text: &str, most: u32) -> Option<bool> {
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        let has_fraction = text[digits..]
+            .strip_prefix('.')
+            .is_some_and(|rest| rest.starts_with(|next: char| next.is_ascii_digit()));
+        let is_index = text[..digits]
+            .parse()
+            .is_ok_and(|number| (1..=most).contains(&number));
+        Some(is_index && !has_fraction)
     }
     if ["R", "C", "RC"]
         .iter()

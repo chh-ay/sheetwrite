@@ -338,14 +338,8 @@ fn address_text(
     }
     let mut output = String::new();
     if let Some(sheet_name) = sheet {
-        output.push('\'');
-        for (index, part) in sheet_name.split('\'').enumerate() {
-            if index > 0 {
-                output.push_str("''");
-            }
-            output.push_str(part);
-        }
-        output.push_str("'!");
+        write_sheet_name(sheet_name, excel_quotes_sheet_name(sheet_name), &mut output);
+        output.push('!');
     }
     let row_absolute = matches!(abs, 1 | 2);
     let col_absolute = matches!(abs, 1 | 3);
