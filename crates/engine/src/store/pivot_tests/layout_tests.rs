@@ -241,6 +241,114 @@ fn pivot_values_on_rows_list_each_value_under_its_item() {
     );
 }
 
+/// Regions of two cities, each city with one sale of kind B and one of C.
+const CITY_SALES: [(&str, &str, f64, f64); 6] = [
+    ("East", "Aa", 10.0, 20.0),
+    ("East", "Bb", 30.0, 40.0),
+    ("North", "Cc", 50.0, 60.0),
+    ("North", "Dd", 70.0, 80.0),
+    ("West", "Ee", 90.0, 100.0),
+    ("West", "Ff", 110.0, 120.0),
+];
+
+/// The output of a pivot of Sum and Count of Sales over [`CITY_SALES`], by
+/// region, city and Σ Values on the rows, with `collapsed` regions.
+fn city_grid(collapsed: &[&str], overrides: PivotPayload<'_>) -> Vec<Vec<String>> {
+    let mut store = CellStore::new();
+    let source = store.add_sheet(4, 2 * CITY_SALES.len() + 1);
+    let output = store.add_sheet(16, 50);
+    for (column, header) in ["Region", "City", "Kind", "Sales"].into_iter().enumerate() {
+        store.set_string(source, 0, column, header, 0);
+    }
+    for (city, (region, name, sales_b, sales_c)) in CITY_SALES.into_iter().enumerate() {
+        for (offset, (kind, sales)) in [("B", sales_b), ("C", sales_c)].into_iter().enumerate() {
+            let row = 2 * city + offset + 1;
+            store.set_string(source, row, 0, region, 0);
+            store.set_string(source, row, 1, name, 0);
+            store.set_string(source, row, 2, kind, 0);
+            store.set_number(source, row, 3, sales, 0);
+        }
+    }
+
+    let mut wire = vec![1.0, 0.0, 0.0, collapsed.len() as f64];
+    for (index, _) in collapsed.iter().enumerate() {
+        wire.extend([ITEM_TEXT, (index + 1) as f64]);
+    }
+    let payload = PivotPayload {
+        source,
+        last_row: 2 * CITY_SALES.len(),
+        last_col: 3,
+        value_field: 3,
+        aggregations: &[SUM, COUNT],
+        collapsed: &wire,
+        ..overrides
+    };
+    let mut texts = vec!["pivot"];
+    texts.extend(collapsed);
+
+    installed_grid(&mut store, output, &payload, &texts)
+}
+
+/// A collapsed item keeps one line per value field below it, as Excel
+/// 16.0.20625 shows it.
+#[test]
+fn pivot_collapsed_items_keep_their_values_on_rows() {
+    let by_region_and_city = || PivotPayload {
+        rows: &[0, 1],
+        columns: &[2],
+        row_levels: &[COMPACT_TOP; 2],
+        values_on_rows: Some(2),
+        ..PivotPayload::default()
+    };
+
+    assert_eq!(
+        city_grid(&["North"], by_region_and_city())[1..],
+        grid(&[
+            &["Row Labels", "B", "C", "Grand Total"],
+            &["East", "", "", ""],
+            &["Aa", "", "", ""],
+            &["Sum of Sales", "10", "20", "30"],
+            &["Count of Sales", "1", "1", "2"],
+            &["Bb", "", "", ""],
+            &["Sum of Sales", "30", "40", "70"],
+            &["Count of Sales", "1", "1", "2"],
+            &["East Sum of Sales", "40", "60", "100"],
+            &["East Count of Sales", "2", "2", "4"],
+            &["North", "", "", ""],
+            &["Sum of Sales", "120", "140", "260"],
+            &["Count of Sales", "2", "2", "4"],
+            &["West", "", "", ""],
+            &["Ee", "", "", ""],
+            &["Sum of Sales", "90", "100", "190"],
+            &["Count of Sales", "1", "1", "2"],
+            &["Ff", "", "", ""],
+            &["Sum of Sales", "110", "120", "230"],
+            &["Count of Sales", "1", "1", "2"],
+            &["West Sum of Sales", "200", "220", "420"],
+            &["West Count of Sales", "2", "2", "4"],
+            &["Total Sum of Sales", "360", "420", "780"],
+            &["Total Count of Sales", "6", "6", "12"],
+        ])
+    );
+    assert_eq!(
+        city_grid(&["East", "North", "West"], by_region_and_city())[1..],
+        grid(&[
+            &["Row Labels", "B", "C", "Grand Total"],
+            &["East", "", "", ""],
+            &["Sum of Sales", "40", "60", "100"],
+            &["Count of Sales", "2", "2", "4"],
+            &["North", "", "", ""],
+            &["Sum of Sales", "120", "140", "260"],
+            &["Count of Sales", "2", "2", "4"],
+            &["West", "", "", ""],
+            &["Sum of Sales", "200", "220", "420"],
+            &["Count of Sales", "2", "2", "4"],
+            &["Total Sum of Sales", "360", "420", "780"],
+            &["Total Count of Sales", "6", "6", "12"],
+        ])
+    );
+}
+
 /// A report filter's kept years, its caption, the grand total, and what
 /// GETPIVOTDATA returns for the year 2024.
 type PageCase = (&'static [f64], &'static str, &'static str, &'static str);
