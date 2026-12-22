@@ -14,7 +14,7 @@ use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
-use crate::store::{CellSourceWrite, CellStore, RangeWriteAt};
+use crate::store::{CellSourceWrite, CellStore, RangeWriteAt, WriteMode};
 use crate::types::{
     FormulaEntry, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
@@ -277,7 +277,7 @@ impl CellStore {
             written.push(cell);
         }
 
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.cell_revision();
         let row_count = usize_from_u32(size.rows.get());
         let is_written = self.replace_range_sources(
             RangeWriteAt {
@@ -322,7 +322,7 @@ impl CellStore {
         cell: StyledCell,
         source: Option<FormulaEntry>,
     ) {
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.cell_revision();
         let is_written = self.replace_cell_source(CellSourceWrite {
             sheet,
             row: usize_from_u32(at.0),
@@ -331,8 +331,7 @@ impl CellStore {
             payload: cell.payload,
             style: cell.style,
             source,
-            revision,
-            hydrating: false,
+            mode: WriteMode::Edit { revision },
         });
         debug_assert!(is_written, "room for the cell is reserved");
     }
