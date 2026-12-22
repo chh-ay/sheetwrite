@@ -37,12 +37,14 @@ pub(crate) enum Module {
     Dax = 13,
     /// `FORECAST.ETS` and its interval, seasonality and statistics.
     Forecast = 14,
+    /// Background error checking: the green triangles.
+    Warnings = 15,
 }
 
 impl Module {
     #[expect(
         clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 14"
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 15"
     )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32

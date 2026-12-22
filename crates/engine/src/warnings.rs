@@ -13,6 +13,7 @@ use crate::calc::{is_moved_copy, Ast, Func, NodeTest};
 use crate::cells::payload_str_id;
 use crate::convert::usize_from_u32;
 use crate::eval::{has_short_year, is_number_text};
+use crate::families::{is_resident, Module};
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
@@ -76,12 +77,33 @@ const FORMULA_WARNINGS: [Warning; 5] = [
 #[wasm_bindgen]
 impl CellStore {
     /// The warning of each cell, row by row, as a number of `Warning` or 0.
-    /// `rules` has bit `1 << number` for each rule that is on.
+    /// `rules` has bit `1 << number` for each rule that is on. `undefined`
+    /// until the warnings family has loaded; the call asks for it.
     #[wasm_bindgen(js_name = getWarnings)]
     #[must_use]
-    pub fn get_warnings(&self, sheet: u32, rows: &[u32], columns: &[u32], rules: u32) -> Vec<u8> {
+    pub fn get_warnings(
+        &self,
+        sheet: u32,
+        rows: &[u32],
+        columns: &[u32],
+        rules: u32,
+    ) -> Option<Vec<u8>> {
+        is_resident(Module::Warnings)
+            .then(|| self.warnings_family(SheetHandle::from_raw(sheet), rows, columns, rules))
+    }
+}
+
+impl CellStore {
+    /// The warnings family's body of [`Self::get_warnings`].
+    #[inline(never)]
+    fn warnings_family(
+        &self,
+        handle: SheetHandle,
+        rows: &[u32],
+        columns: &[u32],
+        rules: u32,
+    ) -> Vec<u8> {
         let cells = CheckedCells::new(self);
-        let handle = SheetHandle::from_raw(sheet);
         let ignored = self.objects.ignored_warnings(handle);
 
         rows.iter()

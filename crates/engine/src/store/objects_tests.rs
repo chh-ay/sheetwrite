@@ -185,7 +185,9 @@ fn store_with_ignored_warnings() -> CellStore {
 
 /// The warnings of `A1:A6`, a dot for none.
 fn marks(store: &CellStore) -> String {
-    let warnings = store.get_warnings(0, &[0, 1, 2, 3, 4, 5], &[0], u32::MAX);
+    let warnings = store
+        .get_warnings(0, &[0, 1, 2, 3, 4, 5], &[0], u32::MAX)
+        .unwrap();
     let mark = |number: u8| {
         if number == 0 {
             ".".to_owned()

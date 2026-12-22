@@ -61,7 +61,7 @@ fn marked(description: &str, warning: Warning) -> Vec<&str> {
             let (row, column) = cell_at(cell);
             let line = |index: usize| [u32::try_from(index).unwrap()];
             store.get_warnings(sheet, &line(row), &line(column), warning.bit())
-                == [warning.number()]
+                == Some(vec![warning.number()])
         })
         .collect()
 }

@@ -256,6 +256,7 @@ const ENGINE_FAMILY_CONTENTS: Readonly<Record<string, string>> = {
   pivot: "Pivot tables, `GETPIVOTDATA` and the data model",
   dax: "The data model's DAX measures and calculated columns",
   forecast: "Exponential smoothing: `FORECAST.ETS` and its related functions",
+  warnings: "Background error checking: the green triangles in cells",
   xlsx: "Formula conversion for XLSX import and export",
   memory: "Engine memory statistics, and memory export and import",
   functions: "Host functions that an application registers",

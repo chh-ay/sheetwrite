@@ -1,12 +1,13 @@
-use sheetwrite_base::Axis;
+use sheetwrite_base::{Area, Axis};
 
 use super::references::{written_references, Reference};
-use super::{any_node, holds, CheckedCells, Content, Place};
+use super::{any_node, CheckedCells, Content, Place};
 use crate::calc::{Ast, Func};
+use crate::types::CellKey;
 
 /// How far the numbers beside a range are followed to another reference of the
 /// formula.
-const NUMBERS_FOLLOWED_MAX: u32 = 1_000;
+const NUMBERS_FOLLOWED_MAX: i32 = 1_000;
 
 /// The numbers that go on after one end of a range.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,39 +62,55 @@ impl CheckedCells<'_> {
         } else {
             reference.area.last()
         };
-        let mut place = Place {
+        let place = Place {
             sheet: reference.sheet,
             key: (end.row.index(), end.col.index()),
         };
+        let is_number_at = |steps: i32| {
+            let next = place.moved(axis, by * steps);
+            next.is_some_and(|cell| matches!(self.content(cell), Content::Number))
+        };
 
-        if !matches!(self.content(place), Content::Number | Content::Blank) {
+        if !matches!(self.content(place), Content::Number | Content::Blank) || !is_number_at(1) {
             return Beside::Nothing;
         }
 
-        let mut beside = Beside::Nothing;
-        for _ in 0..NUMBERS_FOLLOWED_MAX {
-            let Some(next) = place.moved(axis, by) else {
-                break;
-            };
+        // Excel compares the places alone, even on another sheet.
+        let nearest = references
+            .iter()
+            .filter_map(|other| steps_to(other.area, place.key, axis, by))
+            .min();
 
-            if !matches!(self.content(next), Content::Number) {
-                break;
+        match nearest {
+            Some(steps) if steps <= NUMBERS_FOLLOWED_MAX && (2..=steps).all(is_number_at) => {
+                Beside::Known
             }
-
-            // Excel compares the places alone, even on another sheet.
-            if references
-                .iter()
-                .any(|other| holds(other.area, next.key.0, next.key.1))
-            {
-                return Beside::Known;
-            }
-
-            beside = Beside::Omitted;
-            place = next;
+            _ => Beside::Omitted,
         }
-
-        beside
     }
+}
+
+/// How many cells on from `key` the area begins, if it lies that way.
+fn steps_to(area: Area, (row, column): CellKey, axis: Axis, by: i32) -> Option<i32> {
+    let (first, last) = (area.first(), area.last());
+    let rows = (first.row.index(), last.row.index());
+    let columns = (first.col.index(), last.col.index());
+    let (along, across, at, line) = match axis {
+        Axis::Row => (rows, columns, row, column),
+        Axis::Column => (columns, rows, column, row),
+    };
+
+    if !(across.0..=across.1).contains(&line) {
+        return None;
+    }
+
+    let steps = if by < 0 {
+        (along.0 < at).then(|| at - along.1.min(at - 1))
+    } else {
+        (along.1 > at).then(|| along.0.max(at + 1) - at)
+    };
+
+    steps.and_then(|count| i32::try_from(count).ok())
 }
 
 /// Excel marks no formula that calls one of these, although it marks `SUMIFS`,

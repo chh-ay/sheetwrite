@@ -105,6 +105,17 @@
     "requires": ["stats"],
     "bit": 14
   },
+  "warnings": {
+    "paths": [
+      "warnings::",
+      "calc::relative::MovedCopy",
+      "calc::relative::is_moved_copy",
+      "eval::value::text_value::is_number_text",
+      "eval::value::text_value::has_short_year"
+    ],
+    "entries": ["CellStore>::warnings_family$"],
+    "bit": 15
+  },
   "xlsx": {
     "paths": ["formula_xlsx::"],
     "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],

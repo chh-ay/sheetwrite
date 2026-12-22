@@ -109,7 +109,8 @@ export type EngineFamily =
   | "memory"
   | "functions"
   | "dax"
-  | "forecast";
+  | "forecast"
+  | "warnings";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];
