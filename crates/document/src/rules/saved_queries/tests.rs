@@ -1,4 +1,4 @@
-use crate::document::{Document, DocumentChanges};
+use crate::document::{Document, DocumentChanges, DocumentRefusal};
 use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::change::{ObjectChange, ObjectChanges};
@@ -127,6 +127,19 @@ fn a_name_and_an_output_table_belong_to_one_query() {
 
     let same_table = document.refusal_of(vec![query_into("e", "t1")]);
     assert_eq!(same_table, Some(ObjectRefusal::OutputTableTaken(key("b"))));
+}
+
+#[test]
+fn a_query_does_not_load_to_a_missing_sheet() {
+    let mut document = Document::with_sheets(&["s2"]);
+    let to_missing_sheet = ObjectChanges::new(vec![query_into("a", "t1")]).unwrap();
+
+    let refusal = DocumentRefusal::NoSuchSheet(SheetId::new("s1").unwrap());
+    let before = document.clone();
+    assert_eq!(document.change(to_missing_sheet.into()), Err(refusal));
+    assert_eq!(document, before);
+
+    assert_eq!(document.refusal_of(vec![query("a", &[])]), None);
 }
 
 /// The rules look at the workbook only.
