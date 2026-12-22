@@ -1,0 +1,1003 @@
+import { installExternalLinks } from "../../packages/core/src/external-link.js";
+import { encodePivotPayload } from "../../packages/core/src/pivot.js";
+import { modelRecords } from "../../packages/core/src/store/model-records.js";
+import {
+  KIND_BOOL,
+  KIND_EMPTY,
+  KIND_ERROR,
+  KIND_NUMBER,
+  KIND_STRING,
+} from "../../packages/core/src/store/wire-tags.js";
+import type * as Engine from "../../packages/wasm/loader.js";
+import type { CellStore, EngineInstance } from "../../packages/wasm/loader.js";
+import { Definitions, rangeOf, sheetId, sheetIndex } from "./definitions.js";
+import { formulaTextFacts } from "./formula-text.js";
+import {
+  ChangeReport,
+  cellName,
+  inputFact,
+  readRanges,
+  readSaved,
+  readValues,
+  textFact,
+  type ReadableSheet,
+  type SavedCell,
+} from "./observe.js";
+import type { CellInput, Facts, Observation, Query, Rect, Step, Storage } from "./types.js";
+
+type WriteStep = Extract<Step, { op: "write" }>;
+
+const WORKBOOK_SCOPE = -1;
+const PAGED_CHUNK_ROWS = 8;
+const PREVIEW_FIELDS = 5;
+const QUERY_LIMIT = 1_000;
+const FILTER_CUSTOM = 5;
+/** The handle of a sheet that a rebuilt workbook leaves out; the engine gives out none so high. */
+const NO_HANDLE = 0xffff_ffff;
+
+interface SheetState extends ReadableSheet {
+  name: string;
+  storage: Storage;
+  live: boolean;
+  /** The sheet as it was removed, for `restoreSheet`. */
+  removed?: Image;
+}
+
+/** What a workbook holds that an edit can lose: the saved cells and definitions. */
+interface Image {
+  cells: Map<number, SavedCell[]>;
+  sizes: Map<number, [rows: number, cols: number]>;
+  order: number[];
+  names: string[];
+  definitions: Definitions;
+}
+
+interface HistoryEntry {
+  undo: () => void;
+  /** Applies the edit again and gives its new undo. */
+  redo: () => (() => void) | undefined;
+}
+
+/** A sheet's cells to write: null clears, and `style` 0 is the default style. */
+interface PlacedCell {
+  row: number;
+  col: number;
+  input: CellInput;
+  style: number;
+}
+
+function same_input(left: SavedCell | undefined, right: SavedCell): boolean {
+  return (
+    left !== undefined &&
+    left.style === right.style &&
+    JSON.stringify(left.input) === JSON.stringify(right.input)
+  );
+}
+
+function position(cell: { row: number; col: number }): string {
+  return `${cell.row},${cell.col}`;
+}
+
+/**
+ * Applies a case's steps to one store through the exported API, in the order
+ * and with the batching a host uses: one mutation for each step, and undo by
+ * the inverse edit plus the cells that the engine says it cannot restore.
+ */
+export class CaseDriver {
+  readonly sheets: SheetState[] = [];
+  store: CellStore;
+  definitions = new Definitions();
+  report: ChangeReport;
+  private order: number[] = [];
+  private undo_stack: HistoryEntry[] = [];
+  private redo_stack: HistoryEntry[] = [];
+  private returns: string[] = [];
+  /** Whether the saved cells and definitions say everything about the workbook. */
+  rebuildable = true;
+  /** The revision of the last edit, which `acknowledge` reports as stored. */
+  private revision = 0n;
+
+  constructor(
+    private readonly module: typeof Engine,
+    readonly engine: EngineInstance,
+    private readonly window: boolean,
+  ) {
+    this.store = new engine.CellStore();
+    this.store.setRecalculationTracking(true);
+    this.report = new ChangeReport(false, new Uint32Array(), this.index_of);
+  }
+
+  private index_of = (handle: number): number =>
+    this.sheets.find((sheet) => sheet.handle === handle)?.index ?? -1;
+
+  private sheet(index: number): SheetState {
+    const sheet = this.sheets[index];
+    if (!sheet) throw new Error(`the case has no sheet ${index}`);
+    return sheet;
+  }
+
+  private note(value: unknown): void {
+    this.returns.push(typeof value === "string" ? value : JSON.stringify(value) ?? "undefined");
+  }
+
+  get undoDepth(): number {
+    return this.undo_stack.length;
+  }
+
+  liveSheets(): SheetState[] {
+    return this.sheets.filter(({ live }) => live);
+  }
+
+  apply(step: Step): void {
+    this.returns = [];
+    if (step.op === "transfer") {
+      this.transfer();
+      return;
+    }
+
+    if (step.op === "write" && step.how === "page") this.store.beginPageLoad();
+    else if (step.op === "acknowledge") this.store.acknowledgeRevision(this.revision);
+    else this.revision = this.store.beginMutation();
+    if (step.op === "undo") this.undo();
+    else if (step.op === "redo") this.redo();
+    else {
+      const undo = this.edit(step);
+      if (undo) {
+        this.undo_stack.push({ undo, redo: this.redo_of(step) });
+        this.redo_stack = [];
+      }
+    }
+    this.commit();
+  }
+
+  private commit(): void {
+    const count = this.store.commitSources();
+    const packed = count > 0 ? this.store.recalculatedRects() : new Uint32Array();
+    this.report = new ChangeReport(count < 0, packed, this.index_of);
+  }
+
+  private undo(): void {
+    const entry = this.undo_stack.pop();
+    if (!entry) return;
+    entry.undo();
+    this.redo_stack.push(entry);
+  }
+
+  /** How `step` is applied again; a sheet it added comes back as the same sheet. */
+  private redo_of(step: Step): HistoryEntry["redo"] {
+    if (step.op !== "sheet") return () => this.edit(step);
+    const index = this.sheets.length - 1;
+    return () => this.restore_removed(index);
+  }
+
+  private redo(): void {
+    const entry = this.redo_stack.pop();
+    const undo = entry?.redo();
+    if (entry && undo) this.undo_stack.push({ ...entry, undo });
+  }
+
+  /** Applies one edit and gives its undo, or nothing for a step that history does not hold. */
+  private edit(step: Step): (() => void) | undefined {
+    const { store } = this;
+    switch (step.op) {
+      case "limits":
+        store.setStorageLimits(step.dense, step.local);
+        return undefined;
+      case "sheet":
+        return this.add_sheet(step);
+      case "write":
+        return this.write(step);
+      case "clear":
+        return this.clear(step);
+      case "insert":
+      case "delete":
+        return this.resize(step);
+      case "moveAxis":
+        return this.move_axis(step);
+      case "moveCells":
+        return this.move_cells(step);
+      case "sort":
+        return this.sort(step);
+      case "removeSheet":
+        return this.remove_sheet(step.sheet);
+      case "restoreSheet":
+        return this.restore_removed(step.sheet);
+      case "renameSheet":
+        return this.rename_sheet(step);
+      case "orderSheets":
+        return this.order_sheets(step.order);
+      case "name":
+      case "removeName":
+      case "table":
+      case "removeTable":
+      case "pivots":
+      case "model":
+        return this.define(step);
+      case "links":
+        this.rebuildable = false;
+        this.note(installExternalLinks(store, step.links));
+        return undefined;
+      case "hide":
+        this.rebuildable = false;
+        this.note(
+          store.setRowVisibility(
+            this.sheet(step.sheet).handle,
+            Uint32Array.from(step.manual),
+            step.kept && Uint32Array.from(step.kept),
+          ),
+        );
+        return undefined;
+      case "blockers":
+        this.rebuildable = false;
+        this.note(
+          store.setSpillBlockers(this.sheet(step.sheet).handle, Uint32Array.from(step.bounds)),
+        );
+        return undefined;
+      case "iterate":
+        this.rebuildable = false;
+        this.note(store.setIterativeCalculation(step.enabled, step.iterations, step.change));
+        return undefined;
+      case "tick":
+        this.note(store.recomputeVolatile(step.serial));
+        return undefined;
+      case "query":
+        this.note(this.query(step.query));
+        return undefined;
+      case "preview":
+        this.note(this.preview(step.sheet, step.row, step.col, step.formula));
+        return undefined;
+      case "text":
+        for (const fact of formulaTextFacts(this.module, this.engine, step.formulas)) this.note(fact);
+        return undefined;
+      case "acknowledge":
+      case "undo":
+      case "redo":
+      case "transfer":
+        return undefined;
+    }
+  }
+
+  private allocate(name: string, rows: number, cols: number, storage: Storage): number {
+    if (storage === "dense") return this.store.addSheet(cols, rows);
+    const handle = this.store.addPagedSheet(cols, rows, PAGED_CHUNK_ROWS, 0, 0);
+    this.note(`paged ${name}`);
+    return handle;
+  }
+
+  private add_sheet(step: Extract<Step, { op: "sheet" }>): () => void {
+    const index = this.sheets.length;
+    const handle = this.allocate(step.name, step.rows, step.cols, step.storage);
+    this.sheets.push({ index, handle, name: step.name, storage: step.storage, live: true });
+    this.note(this.store.setSheetName(handle, sheetId(index), step.name));
+    this.order.push(index);
+    this.note(this.store.setSheetOrder(this.handles(this.order)));
+    return () => {
+      this.remove_sheet(index);
+    };
+  }
+
+  private handles(order: readonly number[]): Uint32Array {
+    return Uint32Array.from(order, (index) => this.sheet(index).handle);
+  }
+
+  private write(step: WriteStep): (() => void) | undefined {
+    const { handle } = this.sheet(step.sheet);
+    const rows = step.cells.length;
+    const cols = step.cells[0]?.length ?? 0;
+    const admitted = this.store.admitSourceRange(
+      handle,
+      step.row,
+      step.col,
+      step.row + rows - 1,
+      step.col + cols - 1,
+    );
+    this.note(admitted);
+    if (!admitted) return undefined;
+    const before = this.store.captureRange(handle, step.row, step.col, rows, cols);
+    const style = step.style ?? 0;
+    const cells = step.cells.flatMap((inputs, row) =>
+      inputs.map((input, col) => ({ row: step.row + row, col: step.col + col, input, style })),
+    );
+    if (step.how === "cells") for (const cell of cells) this.note(this.write_cell(handle, cell));
+    else {
+      const how = step.how === "page" ? "sparse" : step.how;
+      this.note(this.write_block(how, handle, { row: step.row, col: step.col, rows, cols }, cells));
+    }
+    if (step.how === "page" || before === undefined) return undefined;
+    return () => this.note(this.store.restoreRange(handle, step.row, step.col, before));
+  }
+
+  private write_cell(handle: number, { row, col, input, style }: PlacedCell): unknown {
+    const { store } = this;
+    if (input === null) return store.clearCell(handle, row, col, style);
+    if (typeof input === "number") return store.setNumber(handle, row, col, input, style);
+    if (typeof input === "string") return store.setString(handle, row, col, input, style);
+    if (typeof input === "boolean") return store.setBool(handle, row, col, input, style);
+    if ("n" in input) return store.setNumber(handle, row, col, -0, style);
+    if ("e" in input) return store.setError(handle, row, col, input.e, style);
+    if ("f" in input) {
+      // The result is the cached value before the write, or NaN for a refused one.
+      return Number.isNaN(store.setFormula(handle, row, col, input.f, style)) ? "refused" : "set";
+    }
+    return this.write_block("sparse", handle, { row, col, rows: 1, cols: 1 }, [
+      { row, col, input, style },
+    ]);
+  }
+
+  /** One block call for `cells`, which all lie in `rect`. */
+  private write_block(
+    how: "block" | "columns" | "sparse",
+    handle: number,
+    rect: Rect,
+    cells: readonly PlacedCell[],
+  ): number {
+    const kinds = new Uint8Array(cells.length);
+    const numbers = new Float64Array(cells.length);
+    const texts: (string | undefined)[] = Array.from({ length: cells.length });
+    const styles = new Uint32Array(cells.length);
+    const offsets = new Uint32Array(cells.length);
+    const formulas: [offset: number, source: string][] = [];
+    const references: [offset: number, target: [number, number, number]][] = [];
+    for (const [order, cell] of cells.entries()) {
+      const row = cell.row - rect.row;
+      const col = cell.col - rect.col;
+      const offset = how === "columns" ? col * rect.rows + row : row * rect.cols + col;
+      const at = how === "sparse" ? order : offset;
+      const { input } = cell;
+      offsets[at] = offset;
+      styles[at] = cell.style;
+      if (input === null) kinds[at] = KIND_EMPTY;
+      else if (typeof input === "number") {
+        kinds[at] = KIND_NUMBER;
+        numbers[at] = input;
+      } else if (typeof input === "string") {
+        kinds[at] = KIND_STRING;
+        texts[at] = input;
+      } else if (typeof input === "boolean") {
+        kinds[at] = KIND_BOOL;
+        numbers[at] = input ? 1 : 0;
+      } else if ("n" in input) {
+        kinds[at] = KIND_NUMBER;
+        numbers[at] = -0;
+      } else if ("e" in input) {
+        kinds[at] = KIND_ERROR;
+        numbers[at] = input.e;
+      } else if ("f" in input) formulas.push([offset, input.f]);
+      else {
+        const [sheet, target_row, target_col] = input.r;
+        references.push([offset, [this.sheet(sheet).handle, target_row, target_col]]);
+      }
+    }
+
+    formulas.sort((a, b) => a[0] - b[0]);
+    references.sort((a, b) => a[0] - b[0]);
+    const block = {
+      ...rect,
+      kinds,
+      numbers,
+      texts,
+      styles,
+      formulaOffsets: Uint32Array.from(formulas, ([offset]) => offset),
+      formulaSources: formulas.map(([, source]) => source),
+      referenceOffsets: Uint32Array.from(references, ([offset]) => offset),
+      referenceTargets: Uint32Array.from(references.flatMap(([, target]) => target)),
+    };
+    if (how === "sparse") return this.module.setSparseCells(this.store, handle, { ...block, offsets });
+    if (how === "block") return this.module.setBlockCells(this.store, handle, block);
+    return this.module.setColumnBlockCells(this.store, handle, block);
+  }
+
+  private clear(step: Extract<Step, { op: "clear" }>): (() => void) | undefined {
+    const { handle } = this.sheet(step.sheet);
+    const { row, col, rows, cols } = step.rect;
+    const admitted = this.store.admitSourceRange(handle, row, col, row + rows - 1, col + cols - 1);
+    this.note(admitted);
+    if (!admitted) return undefined;
+    const before = this.store.captureRange(handle, row, col, rows, cols);
+    const cleared = this.store.clearRange(
+      handle,
+      row,
+      col,
+      row + rows - 1,
+      col + cols - 1,
+      step.contents,
+      step.style,
+    );
+    this.note(cleared);
+    if (!cleared || before === undefined) return undefined;
+    return () => this.note(this.store.restoreRange(handle, row, col, before));
+  }
+
+  private change_axis(
+    sheet: SheetState,
+    axis: "rows" | "cols",
+    at: number,
+    delta: number,
+  ): boolean {
+    const { store } = this;
+    const count = Math.abs(delta);
+    if (axis === "rows") {
+      return delta > 0
+        ? store.addRows(sheet.handle, at, count)
+        : store.removeRows(sheet.handle, at, count);
+    }
+    return delta > 0
+      ? store.insertCols(sheet.handle, at, count)
+      : store.removeCols(sheet.handle, at, count);
+  }
+
+  private resize(step: Extract<Step, { op: "insert" | "delete" }>): (() => void) | undefined {
+    const sheet = this.sheet(step.sheet);
+    const delta = step.op === "insert" ? step.count : -step.count;
+    const before = this.image();
+    const changed = this.change_axis(sheet, step.axis, step.at, delta);
+    this.note(changed);
+    if (!changed) return undefined;
+    const { sent, gone } = this.definitions.shift(step.axis, step.sheet, step.at, delta);
+    for (const id of gone) this.note(this.store.removeTable(id));
+    for (const id of sent) this.send_table(id);
+    return () => {
+      this.note(this.change_axis(sheet, step.axis, step.at, -delta));
+      this.restore(before);
+    };
+  }
+
+  private move_axis(step: Extract<Step, { op: "moveAxis" }>): (() => void) | undefined {
+    const { handle } = this.sheet(step.sheet);
+    const next = this.definitions.move(step.axis, step.sheet, step.from, step.count, step.to);
+    if (!next) {
+      this.note("refused: the move cuts a table");
+      return undefined;
+    }
+    const move = (from: number, to: number): number =>
+      step.axis === "rows"
+        ? this.store.moveRows(handle, from, step.count, to)
+        : this.store.moveCols(handle, from, step.count, to);
+    const losses = this.store.moveLosses(
+      handle,
+      step.axis === "cols",
+      step.from,
+      step.count,
+      step.to,
+    );
+    const lost = this.capture_triples(losses);
+    const before = this.definitions;
+    const status = move(step.from, step.to);
+    this.note(status);
+    if (status !== 0) return undefined;
+    this.definitions = next;
+    this.send_ranges();
+    return () => {
+      this.note(move(step.to, step.from));
+      this.write_captured(lost);
+      this.definitions = before;
+      this.send_ranges();
+    };
+  }
+
+  private move_cells(step: Extract<Step, { op: "moveCells" }>): (() => void) | undefined {
+    const from = rangeOf(step.sheet, step.rect);
+    const to = rangeOf(step.toSheet, { ...step.rect, row: step.toRow, col: step.toCol });
+    const next = this.definitions.moveBlock(from, to);
+    if (!next) {
+      this.note("refused: the block meets a table or cuts a name");
+      return undefined;
+    }
+    const { row, col, rows, cols } = step.rect;
+    const before = this.image();
+    const status = this.store.moveCells(
+      this.sheet(step.sheet).handle,
+      row,
+      col,
+      rows,
+      cols,
+      this.sheet(step.toSheet).handle,
+      step.toRow,
+      step.toCol,
+      step.shift,
+    );
+    this.note(status);
+    if (status !== 0) return undefined;
+    this.definitions = next;
+    this.send_ranges();
+    return () => this.restore(before);
+  }
+
+  private sort(step: Extract<Step, { op: "sort" }>): (() => void) | undefined {
+    const { handle } = this.sheet(step.sheet);
+    const { row, col, rows, cols } = step.rect;
+    if (this.definitions.refusesSort(step.rect)) {
+      this.note("refused: the sort cuts a table");
+      return undefined;
+    }
+    const sorted = this.store.sortRowsMulti(
+      handle,
+      Uint32Array.from(step.keys, (key) => key.col),
+      Uint8Array.from(step.keys, (key) => (key.ascending ? 1 : 0)),
+      Uint32Array.from({ length: rows }, (_, offset) => row + offset),
+      new Uint32Array(step.keys.length),
+      [],
+    );
+    const order = sorted.map((source) => source - row);
+    this.note([...order]);
+    const losses = this.store.permuteRowsLosses(handle, row, col, cols, order);
+    const lost = this.capture_triples(
+      Uint32Array.from(
+        [...losses].flatMap((offset) => [
+          handle,
+          row + Math.floor(offset / cols),
+          col + (offset % cols),
+        ]),
+      ),
+    );
+    const status = this.store.permuteRows(handle, row, col, cols, order);
+    this.note(status);
+    if (status !== 0) return undefined;
+    const back = this.store.rowOrderTargets(order);
+    return () => {
+      this.note(this.store.permuteRows(handle, row, col, cols, back));
+      this.write_captured(lost);
+    };
+  }
+
+  /** The saved cells at `[handle, row, column]` triples, for an undo to write back. */
+  private capture_triples(triples: Uint32Array): Map<number, SavedCell[]> {
+    const wanted = new Map<number, Set<string>>();
+    for (let at = 0; at < triples.length; at += 3) {
+      const handle = triples[at] ?? 0;
+      const cells = wanted.get(handle) ?? new Set();
+      cells.add(`${triples[at + 1]},${triples[at + 2]}`);
+      wanted.set(handle, cells);
+    }
+    return new Map(
+      [...wanted].map(([handle, cells]) => [
+        handle,
+        this.saved(handle).filter((cell) => cells.has(position(cell))),
+      ]),
+    );
+  }
+
+  private write_captured(captured: Map<number, SavedCell[]>): void {
+    for (const [handle, cells] of captured) this.write_saved(handle, cells);
+  }
+
+  private write_saved(handle: number, cells: readonly SavedCell[]): void {
+    if (cells.length === 0) return;
+    const rect = { row: 0, col: 0, rows: 0, cols: 0 };
+    for (const { row, col } of cells) {
+      rect.rows = Math.max(rect.rows, row + 1);
+      rect.cols = Math.max(rect.cols, col + 1);
+    }
+    this.note(this.write_block("sparse", handle, rect, cells));
+  }
+
+  private saved(handle: number): SavedCell[] {
+    return readSaved(this.store, handle, this.index_of);
+  }
+
+  image(): Image {
+    const live = this.liveSheets();
+    return {
+      cells: new Map(live.map(({ index, handle }) => [index, this.saved(handle)])),
+      sizes: new Map(
+        live.map(({ index, handle }) => [
+          index,
+          [this.store.rowCount(handle), this.store.colCount(handle)],
+        ]),
+      ),
+      order: [...this.order],
+      names: this.sheets.map(({ name }) => name),
+      definitions: this.definitions.clone(),
+    };
+  }
+
+  /** Writes back each cell that no longer reads as it did in `image`, then the definitions. */
+  private restore(image: Image): void {
+    this.definitions = image.definitions.clone();
+    this.send_definitions();
+    for (const [index, cells] of image.cells) {
+      const { handle, live } = this.sheet(index);
+      if (!live) continue;
+      const current = new Map(
+        this.saved(handle).map((cell) => [position(cell), cell] as const),
+      );
+      const changed = cells.filter((cell) => !same_input(current.get(position(cell)), cell));
+      for (const cell of cells) current.delete(position(cell));
+      for (const { row, col } of current.values()) this.store.clearCell(handle, row, col, 0);
+      this.write_saved(handle, changed);
+    }
+  }
+
+  private remove_sheet(index: number): (() => void) | undefined {
+    const sheet = this.sheet(index);
+    if (!sheet.live) return undefined;
+    const before = this.image();
+    const removed = this.store.removeSheet(sheet.handle);
+    this.note(removed);
+    if (!removed) return undefined;
+    sheet.live = false;
+    sheet.removed = before;
+    this.order = this.order.filter((other) => other !== index);
+    this.definitions.dropSheet(index);
+    return () => this.revive(sheet, before);
+  }
+
+  private restore_removed(index: number): (() => void) | undefined {
+    const sheet = this.sheet(index);
+    const { removed } = sheet;
+    if (sheet.live || !removed) return undefined;
+    const definitions = this.definitions.clone();
+    for (const [key, entry] of removed.definitions.names) {
+      if (!definitions.names.has(key)) definitions.names.set(key, entry);
+    }
+    for (const [id, table] of removed.definitions.tables) {
+      if (sheetIndex(table.range.sheet) === index) definitions.tables.set(id, table);
+    }
+    const pivots = removed.definitions.pivots.get(index);
+    if (pivots) definitions.pivots.set(index, pivots);
+    const cells = removed.cells.get(index) ?? [];
+    this.revive(sheet, {
+      ...removed,
+      cells: new Map([[index, cells]]),
+      order: [...this.order, index],
+      definitions,
+    });
+    return () => {
+      this.remove_sheet(index);
+    };
+  }
+
+  /** Adds a removed sheet back under its handle, with its cells and definitions. */
+  private revive(sheet: SheetState, image: Image): void {
+    const [rows, cols] = image.sizes.get(sheet.index) ?? [1, 1];
+    this.allocate(sheet.name, rows, cols, sheet.storage);
+    this.store.reviveSheet(sheet.handle);
+    this.note(this.store.setSheetName(sheet.handle, sheetId(sheet.index), sheet.name));
+    sheet.live = true;
+    this.order = [...image.order];
+    this.note(this.store.setSheetOrder(this.handles(this.order)));
+    this.restore(image);
+  }
+
+  private rename_sheet(step: Extract<Step, { op: "renameSheet" }>): (() => void) | undefined {
+    const sheet = this.sheet(step.sheet);
+    const previous = sheet.name;
+    const before = this.image();
+    const rename = (name: string): boolean => {
+      const renamed = this.store.renameSheet(sheet.handle, sheetId(sheet.index), name);
+      if (renamed) sheet.name = name;
+      this.note(renamed);
+      return renamed;
+    };
+    if (!rename(step.name)) return undefined;
+    return () => {
+      rename(previous);
+      this.restore(before);
+    };
+  }
+
+  private order_sheets(order: readonly number[]): (() => void) | undefined {
+    const live = order.filter((index) => this.sheets[index]?.live);
+    const previous = this.order;
+    const before = this.image();
+    const ordered = this.store.setSheetOrder(this.handles(live));
+    this.note(ordered);
+    if (!ordered) return undefined;
+    this.order = live;
+    return () => {
+      this.order = previous;
+      this.note(this.store.setSheetOrder(this.handles(previous)));
+      this.restore(before);
+    };
+  }
+
+  private define(
+    step: Extract<Step, { op: "name" | "removeName" | "table" | "removeTable" | "pivots" | "model" }>,
+  ): (() => void) | undefined {
+    const before = this.image();
+    const { definitions } = this;
+    let accepted: boolean;
+    if (step.op === "name") {
+      const target =
+        "formula" in step.target
+          ? step.target
+          : { range: rangeOf(step.target.sheet, step.target.rect) };
+      const entry = { name: step.name, scope: step.scope, target };
+      accepted = this.send_name(entry);
+      if (accepted) definitions.setName(entry);
+    } else if (step.op === "removeName") {
+      accepted = this.store.removeNamedRange(step.name, this.scope(step.scope));
+      if (accepted) definitions.removeName(step.name, step.scope);
+    } else if (step.op === "table") {
+      const { op: _op, sheet, rect, ...table } = step;
+      const previous = definitions.tables.get(step.id);
+      definitions.tables.set(step.id, { ...table, range: rangeOf(sheet, rect) });
+      accepted = this.send_table(step.id);
+      if (!accepted && previous) definitions.tables.set(step.id, previous);
+      else if (!accepted) definitions.tables.delete(step.id);
+    } else if (step.op === "removeTable") {
+      accepted = this.store.removeTable(step.id);
+      definitions.tables.delete(step.id);
+    } else if (step.op === "pivots") {
+      definitions.pivots.set(step.sheet, step.pivots);
+      accepted = this.send_pivots(step.sheet);
+    } else {
+      definitions.model = step.model;
+      accepted = this.send_model();
+    }
+    this.note(accepted);
+    if (!accepted) return undefined;
+    return () => {
+      this.remove_added(before.definitions);
+      this.restore(before);
+    };
+  }
+
+  /** Removes the definitions that `kept` does not have, before `restore` sends the rest. */
+  private remove_added(kept: Definitions): void {
+    for (const [key, { name, scope }] of this.definitions.names) {
+      if (!kept.names.has(key)) this.note(this.store.removeNamedRange(name, this.scope(scope)));
+    }
+    for (const id of this.definitions.tables.keys()) {
+      if (!kept.tables.has(id)) this.note(this.store.removeTable(id));
+    }
+    for (const sheet of this.definitions.pivots.keys()) {
+      if (!kept.pivots.has(sheet)) kept.pivots.set(sheet, []);
+    }
+    if (this.definitions.model && !kept.model) kept.model = { relationships: [] };
+  }
+
+  private scope(scope: number | null): number {
+    return scope === null ? WORKBOOK_SCOPE : this.sheet(scope).handle;
+  }
+
+  private send_name({ name, scope, target }: Parameters<Definitions["setName"]>[0]): boolean {
+    if ("formula" in target) {
+      return this.store.setNamedFormula(name, this.scope(scope), target.formula);
+    }
+    const { sheet, start, end } = target.range;
+    return this.store.setNamedRange(
+      name,
+      this.scope(scope),
+      this.sheet(sheetIndex(sheet)).handle,
+      start.row,
+      start.col,
+      end.row,
+      end.col,
+    );
+  }
+
+  private send_table(id: string): boolean {
+    const table = this.definitions.tables.get(id);
+    if (!table) return false;
+    const { start, end, sheet } = table.range;
+    return this.store.setTable(
+      id,
+      table.name,
+      this.sheet(sheetIndex(sheet)).handle,
+      start.row,
+      start.col,
+      end.row,
+      end.col,
+      table.header,
+      table.totals,
+      table.columns.map((column) => `${id}.${column}`),
+      table.columns,
+    );
+  }
+
+  private send_pivots(sheet: number): boolean {
+    const { handle } = this.sheet(sheet);
+    const payload = encodePivotPayload(
+      this.definitions.pivots.get(sheet) ?? [],
+      (id) => {
+        const source = this.sheets[sheetIndex(id)];
+        return source?.live ? source.handle : undefined;
+      },
+      true,
+    );
+    return this.store.setPivots(handle, payload.numbers, payload.strings);
+  }
+
+  private send_model(): boolean {
+    const model = this.definitions.model;
+    const records = modelRecords(model, []);
+    return this.store.setRelationships(records.strings, records.inactive);
+  }
+
+  /** The definitions a host sends again after a move: its ranges, which the engine does not move. */
+  private send_ranges(): void {
+    for (const entry of this.definitions.names.values()) {
+      if ("range" in entry.target) this.note(this.send_name(entry));
+    }
+    for (const id of this.definitions.tables.keys()) this.note(this.send_table(id));
+  }
+
+  private send_definitions(): void {
+    for (const entry of this.definitions.names.values()) this.note(this.send_name(entry));
+    for (const id of this.definitions.tables.keys()) this.note(this.send_table(id));
+    if (this.definitions.model) this.note(this.send_model());
+    for (const sheet of this.definitions.pivots.keys()) {
+      if (this.sheet(sheet).live) this.note(this.send_pivots(sheet));
+    }
+  }
+
+  /** Moves the workbook into a new store by its memory state, as a memory release does. */
+  private transfer(): void {
+    const next = this.engine.CellStore.importMemoryState(this.store.exportMemoryState());
+    this.store.free();
+    this.store = next;
+    this.store.setRecalculationTracking(true);
+    this.report = new ChangeReport(false, new Uint32Array(), this.index_of);
+    // A range snapshot belongs to the store that made it.
+    this.undo_stack = [];
+    this.redo_stack = [];
+  }
+
+  preview(sheet: number, row: number, col: number, formula: string): string {
+    const fields = new Float64Array(PREVIEW_FIELDS);
+    const text = this.store.previewFormula(
+      Uint32Array.of(this.sheet(sheet).handle, row, col),
+      formula,
+      fields,
+    );
+    return `${[...fields].join(" ")} ${text === undefined ? "" : textFact(text)}`;
+  }
+
+  private query(query: Query): string {
+    const { store } = this;
+    const { handle } = this.sheet(query.sheet);
+    const every_col = Uint32Array.from({ length: store.colCount(handle) }, (_, col) => col);
+    switch (query.kind) {
+      case "search":
+        return store
+          .search(handle, every_col, query.text, true, query.whole, query.formulas)
+          .join(" ");
+      case "filter":
+        return store
+          .filterRowsMulti(
+            handle,
+            Uint32Array.of(query.col),
+            Uint8Array.of(FILTER_CUSTOM),
+            Uint8Array.of(0),
+            Float64Array.of(0),
+            Uint32Array.of(0),
+            Uint32Array.of(1),
+            new Float64Array(),
+            [query.criterion],
+          )
+          .join(" ");
+      case "order":
+        return store
+          .sortRowsMulti(
+            handle,
+            Uint32Array.from(query.cols),
+            Uint8Array.from(query.ascending),
+            new Uint32Array(),
+            new Uint32Array(query.cols.length),
+            [],
+          )
+          .join(" ");
+      case "distinct": {
+        const column = store.distinctValues(handle, query.col, QUERY_LIMIT);
+        const result = [column.takeKinds(), column.takeNumbers()].map((part) => part.join(" "));
+        const texts = column.takeTexts();
+        column.free();
+        return [...result, JSON.stringify(texts)].join("; ");
+      }
+      case "aggregate":
+        return String(store.aggregate(handle, query.col, query.operation));
+      case "region":
+        return store.currentRegion(handle, query.row, query.col).join(" ");
+      case "edge":
+        return String(store.dataEdge(handle, query.row, query.col, query.down, query.right));
+    }
+  }
+
+  observe(): Observation {
+    const observation: Observation = {
+      values: {},
+      spills: {},
+      blocked: {},
+      saved: {},
+      names: {},
+      pivots: {},
+      circular: {},
+      changed: this.report.facts(),
+      returns: {},
+    };
+    for (const [index, value] of this.returns.entries()) observation.returns[index] = value;
+    for (const sheet of this.liveSheets()) this.observe_sheet(sheet, observation);
+    for (const [key, { name, scope }] of this.definitions.names) {
+      const source = this.store.namedFormulaSource(name, this.scope(scope));
+      if (source !== undefined) observation.names[key] = source;
+    }
+    const loops = this.store.circularReferences();
+    for (let at = 0; at < loops.length;) {
+      const count = loops[at] ?? 0;
+      const cells = Array.from({ length: count }, (_, offset) => {
+        const [handle = 0, row = 0, col = 0] = loops.subarray(at + 1 + offset * 3);
+        return `${this.index_of(handle)}!${cellName(row, col)}`;
+      });
+      observation.circular[cells[0] ?? ""] = cells.join(" ");
+      at += 1 + count * 3;
+    }
+    return observation;
+  }
+
+  private observe_sheet(sheet: SheetState, observation: Observation): void {
+    const { store } = this;
+    const { index, handle } = sheet;
+    const saved = this.saved(handle);
+    for (const cell of saved) {
+      const style = cell.style === 0 ? "" : ` (style ${cell.style})`;
+      observation.saved[`${index}!${cellName(cell.row, cell.col)}`] =
+        inputFact(cell.input) + style;
+    }
+    observation.saved[`${index}`] = `${store.rowCount(handle)} rows, ${store.colCount(handle)} columns`;
+    const filled = readRanges(store.spillRanges(handle), sheet, observation.spills);
+    readRanges(store.blockedSpillRanges(handle), sheet, observation.blocked);
+    if (this.definitions.pivots.has(index)) {
+      filled.push(...this.observe_pivots(sheet, observation.pivots));
+    }
+    readValues(store, sheet, saved, filled, this.window, observation.values);
+  }
+
+  private observe_pivots(sheet: SheetState, facts: Facts): Rect[] {
+    const status = this.store.pivotStatus(sheet.handle);
+    const extents = this.store.pivotExtents(sheet.handle);
+    const outputs: Rect[] = [];
+    for (let at = 0, pivot = 0; at < status.length; at += 8, pivot++) {
+      const [error, row = 0, col = 0, rows = 0, cols = 0, ...layout] = status.subarray(at, at + 8);
+      facts[`${sheet.index} pivot ${pivot}`] =
+        `error ${error}, ${rows}x${cols} at ${cellName(row, col)}, layout ${layout.join(" ")}, end ${extents.subarray(pivot * 2, pivot * 2 + 2).join(" ")}`;
+      if (rows > 0 && cols > 0) outputs.push({ row, col, rows, cols });
+    }
+    return outputs;
+  }
+
+  /**
+   * The same workbook in a new store: its saved cells and definitions, in
+   * `storage` or as each sheet is kept now. Loads the cells as a file's.
+   */
+  rebuilt(storage?: Storage): CaseDriver {
+    const next = new CaseDriver(this.module, this.engine, this.window);
+    const image = this.image();
+    next.store.beginPageLoad();
+    for (const sheet of this.sheets) {
+      const { index, name } = sheet;
+      const size = image.sizes.get(index);
+      const kept = storage ?? sheet.storage;
+      // A sheet that is not live keeps its place in the list, and nothing in the store.
+      const handle = size ? next.allocate(name, size[0], size[1], kept) : NO_HANDLE;
+      next.sheets.push({ index, handle, name, storage: kept, live: size !== undefined });
+      if (size) next.store.setSheetName(handle, sheetId(index), name);
+    }
+    next.order = [...this.order];
+    next.store.setSheetOrder(next.handles(next.order));
+    next.definitions = image.definitions;
+    next.send_definitions();
+    for (const { index, handle, live, storage: kept } of next.sheets) {
+      if (!live) continue;
+      if (kept === "paged") next.load_blanks(handle, image.sizes.get(index) ?? [0, 0]);
+      next.write_saved(handle, image.cells.get(index) ?? []);
+    }
+    next.commit();
+    return next;
+  }
+
+  /** Loads every cell of a paged sheet as empty, so no formula waits for a page. */
+  private load_blanks(handle: number, [rows, cols]: [number, number]): void {
+    const cells = Array.from({ length: rows * cols }, (_, offset) => ({
+      row: Math.floor(offset / cols),
+      col: offset % cols,
+      input: null,
+      style: 0,
+    }));
+    this.write_block("sparse", handle, { row: 0, col: 0, rows, cols }, cells);
+  }
+
+  free(): void {
+    this.store.free();
+  }
+}
