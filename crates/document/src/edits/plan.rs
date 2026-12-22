@@ -9,11 +9,12 @@ use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellS
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
+use crate::edits::closed_cells::{closed_cells, closed_ranges};
 use crate::edits::edit::Edit;
 use crate::edits::open_cells::open_cells;
-use crate::edits::problems::{fixed_problem, no_room_problem, protected_problems};
+use crate::edits::problems::{closed_problems, fixed_problem, no_room_problem};
 use crate::edits::result::EditStatus;
-use crate::edits::target::Target;
+use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::workbook::{area_of_block, CellStep, EditedSheet, EditedWorkbook, NoRoom};
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
@@ -21,10 +22,8 @@ use crate::sheet_area::SheetArea;
 /// As many as the largest sheet that the engine holds in memory.
 const CELLS_MAX: u64 = 20_000_000;
 
-const FORMULA_BYTES_MAX: usize = 256 * 1024 * 1024;
-
-/// Why the whole list is refused.
-type Refusal = Box<Problem>;
+/// The tests reach a small limit without filling memory.
+const FORMULA_BYTES_MAX: usize = if cfg!(test) { 1024 } else { 256 * 1024 * 1024 };
 
 pub(super) struct EditPlan {
     pub(super) status: EditStatus,
@@ -45,6 +44,7 @@ pub(super) fn plan_edits(
         edit_index: 0,
         written_cell_count: 0,
         formula_byte_count: 0,
+        changed: Vec::new(),
         is_refused: false,
         plan: EditPlan {
             status: EditStatus::Unchanged,
@@ -71,6 +71,8 @@ struct Planner<'w> {
     edit_index: u32,
     written_cell_count: u64,
     formula_byte_count: usize,
+    /// The targets of the edits so far that change something.
+    changed: Vec<SheetArea>,
     is_refused: bool,
     plan: EditPlan,
 }
@@ -91,23 +93,11 @@ impl Planner<'_> {
         }
     }
 
-    fn sheet_of(&self, target: &A1Reference) -> Result<EditedSheet, Refusal> {
-        let name = target.sheet_name().ok_or_else(|| {
-            Problem::new(ProblemCode::InvalidAddress, "The address names no sheet.")
-                .with_hint("Write the sheet's name before the cells, as in Data!A1.")
-                .at(target.clone())
-        })?;
-
-        self.workbook.sheet(name).ok_or_else(|| {
-            let message = format!("There is no sheet called {name}.");
-            Box::new(Problem::new(ProblemCode::SheetNotFound, message).at(target.clone()))
-        })
-    }
-
     fn add_write(&mut self, address: &A1Reference, values: CellInputs) -> Result<(), Refusal> {
-        let sheet = self.sheet_of(address)?;
+        let sheet = sheet_of(self.workbook, address)?;
         let step_count = self.plan.steps.len();
         let mut is_all_there = true;
+        let mut areas = Vec::new();
 
         match values {
             CellInputs::Nothing => {
@@ -122,6 +112,7 @@ impl Planner<'_> {
                         area: without_unused_lines(area, sheet.size),
                     };
                     is_all_there &= self.write_one(&target, &value)?;
+                    areas.push(target.sheet_area(target.area));
                 }
             }
             CellInputs::Block(block) => {
@@ -130,17 +121,25 @@ impl Planner<'_> {
                     area: area_for_block(address, block.size())?,
                 };
                 is_all_there = self.write_block(&target, block)?;
+                areas.push(target.sheet_area(target.area));
             }
         }
 
-        self.report_no_change(address, step_count, is_all_there);
+        if self.plan.steps.len() > step_count {
+            self.changed.extend(areas);
+        }
+        if is_all_there {
+            let message = format!("{address} already holds this.");
+            self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
+        }
         Ok(())
     }
 
     fn add_clear(&mut self, address: &A1Reference) -> Result<(), Refusal> {
-        let sheet = self.sheet_of(address)?;
+        let sheet = sheet_of(self.workbook, address)?;
         let step_count = self.plan.steps.len();
         let mut is_all_there = true;
+        let mut areas = Vec::new();
         let mut pieces = Vec::new();
 
         // Past the end of the sheet there is nothing to clear.
@@ -150,6 +149,10 @@ impl Planner<'_> {
                 let open = self.open_cells(&sheet, inside);
                 is_all_there &= open == [inside];
                 pieces.extend(open);
+                areas.push(SheetArea {
+                    sheet_id: sheet.sheet_id.clone(),
+                    area: inside,
+                });
             }
         }
 
@@ -162,7 +165,13 @@ impl Planner<'_> {
             is_all_there &= self.clear(&target)?;
         }
 
-        self.report_no_change(address, step_count, is_all_there);
+        if self.plan.steps.len() > step_count {
+            self.changed.extend(areas);
+        }
+        if is_all_there {
+            let message = format!("{address} already holds this.");
+            self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
+        }
         Ok(())
     }
 
@@ -344,15 +353,15 @@ impl Planner<'_> {
         let mut closed = Vec::new();
         let mut problems = Vec::new();
 
-        for range in self.workbook.protected_ranges(&sheet.sheet_id) {
-            if self.options.allows(range) {
-                continue;
-            }
-
-            let own = range.areas.as_slice().iter();
-            let places: Vec<Area> = own.filter_map(|cells| cells.intersection(area)).collect();
-            problems.extend(protected_problems(range, &target, &places, is_skipping));
-            closed.extend(places);
+        for range in closed_ranges(self.workbook, self.options, &sheet.sheet_id) {
+            let places = closed_cells(self.workbook, &sheet.sheet_id, range, area);
+            let formulas = self.workbook.formula_references();
+            problems.extend(closed_problems(range, &target, &places, formulas));
+            closed.extend(places.iter().map(|place| place.area));
+        }
+        if is_skipping {
+            // What is left out doesn't stop the rest.
+            problems = problems.into_iter().map(Problem::as_warning).collect();
         }
 
         self.is_refused |= !closed.is_empty() && !is_skipping;
@@ -373,12 +382,12 @@ impl Planner<'_> {
         fixed.map_or(Ok(()), |cells| Err(Box::new(fixed_problem(cells, sheet))))
     }
 
-    /// Slow after many steps, so it is asked last.
+    /// Whether no earlier edit of the list changes something in its cells there.
     fn is_untouched(&self, area: &SheetArea) -> bool {
-        !self.plan.steps.iter().any(|step| {
-            let earlier = step.area();
-            earlier.area.intersects(area.area) && earlier.sheet_id == area.sheet_id
-        })
+        !self
+            .changed
+            .iter()
+            .any(|earlier| earlier.area.intersects(area.area) && earlier.sheet_id == area.sheet_id)
     }
 
     /// Leaves out a write that would change nothing, and returns whether it did.
@@ -402,13 +411,6 @@ impl Planner<'_> {
     fn keep(&mut self, step: CellStep, reference: A1Reference) {
         self.plan.steps.push(step);
         self.plan.written_cells.push(reference);
-    }
-
-    fn report_no_change(&mut self, address: &A1Reference, step_count: usize, is_all_there: bool) {
-        if is_all_there && self.plan.steps.len() == step_count {
-            let message = format!("{address} already holds this.");
-            self.report(Problem::new(ProblemCode::NoChange, message).at(address.clone()));
-        }
     }
 
     fn finish(mut self) -> EditPlan {
@@ -506,17 +508,6 @@ fn area_of_sheet(size: BlockSize) -> Option<Area> {
     area_of_block(first, size)
 }
 
-fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
-    let columns = area.first().col.index()..=area.last().col.index();
-    let rows = area.first().row.index()..=area.last().row.index();
-
-    columns.filter_map(Col::new).flat_map(move |column| {
-        rows.clone()
-            .filter_map(Row::new)
-            .map(move |row| CellPos { row, col: column })
-    })
-}
-
 const fn offset_in(area: Area, at: CellPos) -> CellOffset {
     CellOffset {
         row: at.row.index() - area.first().row.index(),
@@ -571,4 +562,4 @@ fn too_much(message: String, target: &Target<'_>) -> Refusal {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

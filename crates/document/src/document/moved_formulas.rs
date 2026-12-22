@@ -3,10 +3,11 @@
 use sheetwrite_base::CellPos;
 
 use crate::areas::Areas;
-use crate::formula::{Formula, FormulaReferences};
-use crate::ids::ObjectScope;
+use crate::formula::{Formula, FormulaReferences, ReferenceFromCell};
+use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, SameFormulas};
 use crate::object::DocumentObject;
+use crate::protected_range::ProtectedRange;
 
 /// The new text of a formula.
 type FormulaText<'c> = dyn FnMut(&Formula) -> String + 'c;
@@ -25,6 +26,12 @@ pub(super) fn pieces_after_move(
     moved: &MovedCells<'_>,
     formulas: &dyn FormulaReferences,
 ) -> Result<Option<Pieces>, MoveRefusal> {
+    if let (DocumentObject::ProtectedRange(range), ObjectScope::Sheet(sheet_id)) = (object, scope) {
+        if let Some(lock) = &range.locked_when {
+            return locked_range_after_move(range, lock, sheet_id, moved, formulas);
+        }
+    }
+
     let first_cell = first_cell_of(object.rule_areas());
     let mut references = Vec::new();
     let with_formulas = object.with_formulas(None, &mut |formula| {
@@ -54,6 +61,53 @@ pub(super) fn pieces_after_move(
     let is_same = pieces.on_target_sheet.is_empty()
         && matches!(pieces.on_own_sheet.as_slice(), [only] if only == object);
     Ok((!is_same).then_some(pieces))
+}
+
+/// The areas follow as those of a range without a lock, and the lock is written
+/// again for the cell that is the first one then.
+fn locked_range_after_move(
+    range: &ProtectedRange,
+    lock: &Formula,
+    sheet_id: &SheetId,
+    moved: &MovedCells<'_>,
+    formulas: &dyn FormulaReferences,
+) -> Result<Option<Pieces>, MoveRefusal> {
+    let scope = ObjectScope::Sheet(sheet_id.clone());
+    let references = formulas.references_from(lock, range.areas.first_cell());
+    let read = moved.read_by_lock_after_edit(sheet_id, &range.areas, references)?;
+    let (own_areas, target_areas) = match moved.follow_areas(&scope, &range.areas) {
+        AfterMove::Same => (Some(range.areas.clone()), None),
+        AfterMove::Changed {
+            on_own_sheet,
+            on_target_sheet,
+        } => (on_own_sheet, on_target_sheet),
+        AfterMove::Refused(refusal) => return Err(refusal),
+    };
+
+    let piece = |areas: Option<Areas>, references: Vec<ReferenceFromCell>| {
+        areas
+            .map(|cells| {
+                let first_cell = cells.first_cell();
+                let mut next = references.into_iter();
+                let text = formulas.with_references(lock.as_str(), &mut |_| {
+                    next.next().map(|reference| reference.seen_from(first_cell))
+                });
+                let written = Formula::new(&text).ok_or(MoveRefusal::FormulaTooLong)?;
+                Ok(DocumentObject::ProtectedRange(
+                    range.with_lock(cells, written),
+                ))
+            })
+            .transpose()
+    };
+    let on_own_sheet = piece(own_areas, read.on_own_sheet)?;
+    let on_target_sheet = piece(target_areas, read.on_target_sheet)?;
+
+    let is_same = on_target_sheet.is_none()
+        && matches!(&on_own_sheet, Some(DocumentObject::ProtectedRange(after)) if after == range);
+    Ok((!is_same).then(|| Pieces {
+        on_own_sheet: on_own_sheet.into_iter().collect(),
+        on_target_sheet: on_target_sheet.into_iter().collect(),
+    }))
 }
 
 fn without_formulas(after: AfterMove<DocumentObject>) -> Result<Option<Pieces>, MoveRefusal> {
@@ -128,3 +182,6 @@ pub(super) fn with_new_formulas(
 fn first_cell_of(areas: Option<&Areas>) -> CellPos {
     areas.map_or(CellPos::A1, Areas::first_cell)
 }
+
+#[cfg(test)]
+mod tests;

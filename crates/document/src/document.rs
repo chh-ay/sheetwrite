@@ -545,6 +545,7 @@ const fn refusal_of(refusal: MoveRefusal, key: ObjectKey) -> ObjectRefusal {
         MoveRefusal::RemovesTableRows => ObjectRefusal::RemovesTableRows(key),
         MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
         MoveRefusal::FormulaTooLong => ObjectRefusal::FormulaTooLong(key),
+        MoveRefusal::PartsCellsFromLock => ObjectRefusal::PartsCellsFromLock(key),
     }
 }
 

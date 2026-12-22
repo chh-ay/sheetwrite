@@ -119,6 +119,8 @@ pub enum MoveRefusal {
     RemovesTableRows,
     TooManyAreas,
     FormulaTooLong,
+    /// Cells would part from the ones that say whether they are locked.
+    PartsCellsFromLock,
 }
 
 /// What becomes of an object, or of its cells, when cells move.

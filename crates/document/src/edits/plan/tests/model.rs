@@ -3,41 +3,50 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
 use super::super::{cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
-use crate::edits::apply::{apply_edits, EditOptions, OnRefusedCell};
+use crate::edits::apply::{apply_edits, EditOptions, OnRefusedCell, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
-    CalculatedCells, CellStep, EditableWorkbook, EditedSheet, EditedWorkbook, NoRoom,
+    CalculatedCells, CellStep, EditableWorkbook, EditedSheet, EditedWorkbook, LockState, NoRoom,
+    UndoList,
 };
+use crate::formula::a1_text::A1Text;
+use crate::formula::{EndFromCell, Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
 
-pub(super) const ROW_COUNT: u32 = 8;
-pub(super) const COLUMN_COUNT: u32 = 6;
+/// A lock for ranges that start in the first row.
+pub(in crate::edits) const READS_THE_NEXT_ROW: &str = "=$A2=1";
+
+pub(in crate::edits) const ROW_COUNT: u32 = 8;
+pub(in crate::edits) const COLUMN_COUNT: u32 = 6;
 
 /// Sheet, row and column.
-pub(super) type Place = (String, u32, u32);
+pub(in crate::edits) type Place = (String, u32, u32);
 
 /// What a cell holds, as text. A blank cell isn't in the list.
-pub(super) type Cells = BTreeMap<Place, String>;
+pub(in crate::edits) type Cells = BTreeMap<Place, String>;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Model {
-    pub(super) cells: Cells,
-    pub(super) not_loaded: BTreeSet<Place>,
-    pub(super) undo: Vec<Cells>,
-    pub(super) revision: u32,
-    pub(super) protected: Vec<ProtectedRange>,
-    pub(super) pivot: Option<Area>,
-    pub(super) spill: Option<Area>,
-    pub(super) unsaved_cells_max: usize,
-    pub(super) has_memory: bool,
+pub(in crate::edits) struct Model {
+    pub(in crate::edits) cells: Cells,
+    pub(in crate::edits) not_loaded: BTreeSet<Place>,
+    pub(in crate::edits) undo: Vec<Cells>,
+    pub(in crate::edits) revision: u32,
+    pub(in crate::edits) protected: Vec<ProtectedRange>,
+    pub(in crate::edits) pivot: Option<Area>,
+    pub(in crate::edits) spill: Option<Area>,
+    pub(in crate::edits) unsaved_cells_max: usize,
+    pub(in crate::edits) has_memory: bool,
+    pub(in crate::edits) permissions: Permissions,
+    /// Whether locks are asked once for each row.
+    pub(in crate::edits) knows_same_rows: bool,
 }
 
 impl Default for Model {
@@ -52,22 +61,24 @@ impl Default for Model {
             spill: None,
             unsaved_cells_max: 1_000,
             has_memory: true,
+            permissions: Permissions::new(Vec::new()).unwrap(),
+            knows_same_rows: true,
         }
     }
 }
 
-pub(super) fn position(row: u32, column: u32) -> CellPos {
+pub(in crate::edits) fn position(row: u32, column: u32) -> CellPos {
     CellPos {
         row: Row::new(row).unwrap(),
         col: Col::new(column).unwrap(),
     }
 }
 
-pub(super) fn place(sheet_id: &SheetId, at: CellPos) -> Place {
+pub(in crate::edits) fn place(sheet_id: &SheetId, at: CellPos) -> Place {
     (sheet_id.as_str().to_owned(), at.row.index(), at.col.index())
 }
 
-pub(super) fn text_of(cell: BlockCell<'_>) -> Option<String> {
+pub(in crate::edits) fn text_of(cell: BlockCell<'_>) -> Option<String> {
     match cell {
         BlockCell::Blank => None,
         BlockCell::Formula(formula) => Some(formula.text().to_owned()),
@@ -80,9 +91,9 @@ pub(super) fn text_of(cell: BlockCell<'_>) -> Option<String> {
 }
 
 /// `None` for a blank cell.
-pub(super) type Content = (Place, Option<String>);
+pub(in crate::edits) type Content = (Place, Option<String>);
 
-pub(super) fn block_cells(area: &SheetArea, block: &CellBlock) -> Vec<Content> {
+pub(in crate::edits) fn block_cells(area: &SheetArea, block: &CellBlock) -> Vec<Content> {
     let content = block.content().unwrap();
 
     Model::places(area)
@@ -94,22 +105,48 @@ pub(super) fn block_cells(area: &SheetArea, block: &CellBlock) -> Vec<Content> {
 }
 
 impl Model {
-    pub(super) fn places(area: &SheetArea) -> impl Iterator<Item = (Place, CellPos)> + '_ {
+    /// Understands one comparison with what a cell holds, such as `=$F2=1`.
+    pub(in crate::edits) fn lock_state(
+        &self,
+        sheet_id: &SheetId,
+        lock: &Formula,
+        written_at: CellPos,
+        at: CellPos,
+    ) -> LockState {
+        let references = self.formula_references().references_from(lock, written_at);
+        let read = references[0].seen_from(at).area().unwrap().first();
+        let read_place = place(sheet_id, read);
+        if self.not_loaded.contains(&read_place) {
+            return LockState::NotLoaded;
+        }
+
+        let wanted = lock.as_str().rsplit('=').next().unwrap();
+        let held = self.cells.get(&read_place).map(String::as_str);
+        match held {
+            Some("Error(Na)") => LockState::Error(CellError::Na),
+            Some(number) if number == format!("Number({wanted}.0)") => LockState::Locked,
+            _ => LockState::Open,
+        }
+    }
+
+    pub(in crate::edits) fn places(
+        area: &SheetArea,
+    ) -> impl Iterator<Item = (Place, CellPos)> + '_ {
         cells_of(area.area).map(|at| (place(&area.sheet_id, at), at))
     }
 
-    pub(super) fn with(mut self, sheet: &str, at: (u32, u32), content: &str) -> Self {
+    pub(in crate::edits) fn with(mut self, sheet: &str, at: (u32, u32), content: &str) -> Self {
         let held = (sheet.to_owned(), at.0, at.1);
         self.cells.insert(held, content.to_owned());
         self
     }
 
-    pub(super) fn protect(mut self, json: &str) -> Self {
+    pub(in crate::edits) fn protect(mut self, json: &str) -> Self {
         self.protected.push(from_json(json).unwrap());
         self
     }
 
-    pub(super) fn make(&mut self, step: CellStep) {
+    pub(in crate::edits) fn make(&mut self, step: CellStep) {
         let contents = match step {
             CellStep::Write { area, block } => block_cells(&area, &block),
             CellStep::Clear(area) => Self::places(&area)
@@ -126,15 +163,35 @@ impl Model {
         }
     }
 
-    pub(super) fn is_closed(&self, at: CellPos) -> bool {
-        let areas = self
-            .protected
-            .iter()
-            .flat_map(|range| range.areas.as_slice());
-        areas.copied().any(|area| area.contains(at))
+    /// Whether a protected range closes the cell of the sheet `s1`, with the cells
+    /// as they are.
+    pub(in crate::edits) fn is_closed(&self, at: CellPos) -> bool {
+        let sheet_id = SheetId::new("s1").unwrap();
+        let mut own = self.protected.iter().filter(|range| {
+            let areas = range.areas.as_slice().iter();
+            areas.copied().any(|area| area.contains(at))
+        });
+
+        own.any(|range| match &range.locked_when {
+            None => true,
+            Some(lock)
+                if lock.as_str() == READS_THE_NEXT_ROW
+                    && range.areas.first_cell().row.index() == 0 =>
+            {
+                true
+            }
+            Some(lock) => {
+                let written_at = range.areas.first_cell();
+                self.lock_state(&sheet_id, lock, written_at, at) != LockState::Open
+            }
+        })
     }
 
-    pub(super) fn apply_json(&mut self, edits: &str, options: &EditOptions) -> EditResult {
+    pub(in crate::edits) fn apply_json(
+        &mut self,
+        edits: &str,
+        options: &EditOptions,
+    ) -> EditResult {
         apply_edits(edits_from_json(edits).unwrap(), self, options)
     }
 }
@@ -161,6 +218,38 @@ impl EditedWorkbook for Model {
     fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
         let is_here = sheet_id.as_str() == "s1";
         self.protected.iter().filter(|_| is_here).collect()
+    }
+
+    fn permissions(&self) -> &Permissions {
+        &self.permissions
+    }
+
+    fn formula_references(&self) -> &dyn FormulaReferences {
+        &A1Text
+    }
+
+    fn is_same_across_row(&self, formula: &Formula) -> bool {
+        let references = self
+            .formula_references()
+            .references_from(formula, CellPos::A1);
+        let is_fixed = |end: EndFromCell| end.distance().is_none();
+
+        self.knows_same_rows
+            && references
+                .iter()
+                .all(|one| one.columns.into_iter().all(is_fixed))
+    }
+
+    fn lock_states(
+        &self,
+        sheet_id: &SheetId,
+        lock: &Formula,
+        written_at: CellPos,
+        area: Area,
+    ) -> Vec<LockState> {
+        cells_of(area)
+            .map(|at| self.lock_state(sheet_id, lock, written_at, at))
+            .collect()
     }
 
     fn fixed_cells(
@@ -241,12 +330,14 @@ impl EditedWorkbook for Model {
 }
 
 impl EditableWorkbook for Model {
-    fn apply(&mut self, steps: Vec<CellStep>) -> Result<(), NoRoom> {
+    fn apply(&mut self, steps: Vec<CellStep>, undo_list: UndoList) -> Result<(), NoRoom> {
         if !self.has_memory {
             return Err(NoRoom::Memory);
         }
 
-        self.undo.push(self.cells.clone());
+        if undo_list == UndoList::Added {
+            self.undo.push(self.cells.clone());
+        }
         self.revision += 1;
         for step in steps {
             self.make(step);
@@ -256,24 +347,24 @@ impl EditableWorkbook for Model {
     }
 }
 
-pub(super) fn skipping() -> EditOptions {
+pub(in crate::edits) fn skipping() -> EditOptions {
     EditOptions {
         on_refused_cell: OnRefusedCell::Skip,
         ..EditOptions::default()
     }
 }
 
-pub(super) const TOTALS: &str =
+pub(in crate::edits) const TOTALS: &str =
     r#"{"id":"r1","areas":["B2:C2","B4"],"label":"Totals","permission":"finance"}"#;
 
-pub(super) fn area(first: (u32, u32), last: (u32, u32)) -> Area {
+pub(in crate::edits) fn area(first: (u32, u32), last: (u32, u32)) -> Area {
     Area::new(position(first.0, first.1), position(last.0, last.1))
 }
 
-pub(super) fn write(target: &str, values: &str) -> String {
+pub(in crate::edits) fn write(target: &str, values: &str) -> String {
     format!(r#"{{"action":"writeCells","target":"{target}","values":{values}}}"#)
 }
 
-pub(super) fn clear(target: &str) -> String {
+pub(in crate::edits) fn clear(target: &str) -> String {
     format!(r#"{{"action":"clearCells","target":"{target}"}}"#)
 }

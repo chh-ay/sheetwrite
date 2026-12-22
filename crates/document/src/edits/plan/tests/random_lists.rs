@@ -7,7 +7,8 @@ use sheetwrite_base::{Area, CellPos};
 
 use super::super::cells_of;
 use super::model::{
-    area, clear, place, skipping, write, Cells, Model, Place, COLUMN_COUNT, ROW_COUNT, TOTALS,
+    area, clear, place, skipping, write, Cells, Model, Place, COLUMN_COUNT, READS_THE_NEXT_ROW,
+    ROW_COUNT, TOTALS,
 };
 use crate::address::A1Reference;
 use crate::document::tests::Random;
@@ -198,8 +199,15 @@ fn random_model(random: &mut Random) -> Model {
     }
 
     if random.below(3) > 0 {
-        let other = r#"{"id":"r2","areas":["C1:C3","E5:F8"]}"#;
-        model = model.protect(TOTALS).protect(other);
+        // Locks by row, by column, and one that can't be trusted.
+        let locks = ["", "=$A1=1", "=C$1=1", READS_THE_NEXT_ROW];
+        let lock = match locks[usize_from_u32(random.below(4))] {
+            "" => String::new(),
+            formula => format!(r#","lockedWhen":"{formula}""#),
+        };
+        let other = format!(r#"{{"id":"r2","areas":["C1:C3","E5:F8"]{lock}}}"#);
+        model = model.protect(TOTALS).protect(&other);
+        model.knows_same_rows = random.below(2) == 0;
     }
     // One inside a protected range, and one partly outside.
     model.pivot = match random.below(8) {

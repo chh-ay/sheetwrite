@@ -3,10 +3,12 @@
 
 pub(crate) mod apply;
 pub(crate) mod cell_input;
+mod closed_cells;
 pub(crate) mod edit;
 mod open_cells;
 mod plan;
 mod problems;
 pub(crate) mod result;
 mod target;
+pub(crate) mod whole_rows;
 pub(crate) mod workbook;

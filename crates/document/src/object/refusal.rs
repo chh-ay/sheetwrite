@@ -25,6 +25,9 @@ pub enum ObjectRefusal {
     /// With the references after the edit, a formula would be longer than Excel's
     /// longest.
     FormulaTooLong(ObjectKey),
+    /// Cells of the protected range would part from the ones that say whether they
+    /// are locked. Whole rows can move.
+    PartsCellsFromLock(ObjectKey),
     /// The edit would leave the object in more pieces than it can have.
     TooManyAreas(ObjectKey),
     /// The workbook can't hold one more of this type.

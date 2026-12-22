@@ -31,7 +31,53 @@ pub(crate) struct SameFormulas {
     pub(crate) areas: Vec<Area>,
 }
 
+/// What the lock of a protected range reads after an edit, as seen from each of
+/// its cells.
+pub(crate) struct ReadByLock {
+    pub(crate) on_own_sheet: Vec<ReferenceFromCell>,
+    pub(crate) on_target_sheet: Vec<ReferenceFromCell>,
+}
+
 impl MovedCells<'_> {
+    /// A lock reads the row or the column of each cell. The edit is refused if a
+    /// cell would then read another one, because that could open it. An undo isn't
+    /// refused: it puts back the range as it was afterwards.
+    pub(crate) fn read_by_lock_after_edit(
+        &self,
+        sheet_id: &SheetId,
+        areas: &Areas,
+        references: Vec<ReferenceFromCell>,
+    ) -> Result<ReadByLock, MoveRefusal> {
+        let follower = Follower {
+            moved: self,
+            own_sheet_id: Some(sheet_id),
+            // Unlike a rule, a range loses the cells that something is pasted on.
+            effect_on_cells: self
+                .effect_on(sheet_id)
+                .filter(|effect| !matches!(effect, EffectOnSheet::Sorted(_))),
+            references: vec![references],
+        };
+
+        let followed = if follower.is_touched() {
+            follower.read_by_lock(areas)?
+        } else {
+            None
+        };
+        match followed {
+            Some(read) => Ok(read),
+            None if follower.is_touched() && !self.brings_back => {
+                Err(MoveRefusal::PartsCellsFromLock)
+            }
+            None => {
+                let unchanged: Vec<_> = follower.references.into_iter().flatten().collect();
+                Ok(ReadByLock {
+                    on_own_sheet: unchanged.clone(),
+                    on_target_sheet: unchanged,
+                })
+            }
+        }
+    }
+
     /// The cells of a rule, by what their formulas say after the edit. A name has
     /// no areas, and its formula is as A1 sees it. `None` when the edit touches
     /// neither the cells nor what they read.
@@ -245,6 +291,85 @@ impl Follower<'_> {
             sheet_id: named.filter(|_| !is_on_new_sheet).cloned(),
             ..reference.clone()
         }
+    }
+
+    /// `None` when no one formula reads the right cells for all cells.
+    fn read_by_lock(&self, areas: &Areas) -> Result<Option<ReadByLock>, MoveRefusal> {
+        let mut own: Option<Vec<ReferenceFromCell>> = None;
+        let mut target: Option<Vec<ReferenceFromCell>> = None;
+
+        for piece in self.pieces_moved_alike(areas)? {
+            let is_replaced = matches!(
+                &self.effect_on_cells,
+                Some(EffectOnSheet::PastedOver(cut)) if cut.target().intersects(piece)
+            );
+            let place = self.place_after(piece).filter(|_| !is_replaced);
+            let Some((is_on_target_sheet, after)) = place else {
+                continue;
+            };
+
+            let (from, to) = (piece.first(), after.first());
+            let references = self.references.iter().flatten();
+            let read: Option<Vec<_>> = references
+                .map(|reference| self.read_after(reference, from, to, is_on_target_sheet))
+                .collect();
+            let Some(seen) = read else {
+                return Ok(None);
+            };
+
+            let known = if is_on_target_sheet {
+                &mut target
+            } else {
+                &mut own
+            };
+            if *known.get_or_insert_with(|| seen.clone()) != seen {
+                return Ok(None);
+            }
+        }
+
+        Ok(Some(ReadByLock {
+            on_own_sheet: own.unwrap_or_default(),
+            on_target_sheet: target.unwrap_or_default(),
+        }))
+    }
+
+    /// What a lock in `from`, which is `to` after the edit, reads then. `None` when
+    /// that is gone, or is another row, column or sheet than its own.
+    fn read_after(
+        &self,
+        reference: &ReferenceFromCell,
+        from: CellPos,
+        to: CellPos,
+        is_on_target_sheet: bool,
+    ) -> Option<ReferenceFromCell> {
+        let after = self.reference_after(reference, from, to)?;
+        let distances = |ends: [EndFromCell; 2]| ends.map(EndFromCell::distance);
+        if distances(after.rows) != distances(reference.rows)
+            || distances(after.columns) != distances(reference.columns)
+        {
+            return None;
+        }
+
+        let own_sheet_id = if is_on_target_sheet {
+            self.moved.target_sheet_id()
+        } else {
+            self.own_sheet_id
+        };
+        let read_sheet_id = after.sheet_id.as_ref().or(self.own_sheet_id);
+        let is_on_own_sheet = read_sheet_id == own_sheet_id;
+        let is_fixed = [after.rows, after.columns]
+            .into_iter()
+            .flatten()
+            .all(|end| end.distance().is_none());
+        if !is_on_own_sheet && !is_fixed {
+            return None;
+        }
+
+        let named = reference.sheet_id.is_some() || !is_on_own_sheet;
+        Some(ReferenceFromCell {
+            sheet_id: read_sheet_id.filter(|_| named).cloned(),
+            ..after
+        })
     }
 
     /// `None` when the cells it names are gone.

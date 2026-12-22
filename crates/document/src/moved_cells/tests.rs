@@ -91,6 +91,7 @@ fn range(at: &str) -> ProtectedRange {
         areas: Areas::new(areas(at)).unwrap(),
         label: ShortText::new("Totals"),
         permission: None,
+        locked_when: None,
     }
 }
 

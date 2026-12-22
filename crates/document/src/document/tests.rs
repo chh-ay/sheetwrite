@@ -77,6 +77,7 @@ fn range(name: &str, label: &str, areas: Vec<Area>) -> DocumentObject {
         areas: Areas::new(areas).unwrap(),
         label: ShortText::new(label),
         permission: None,
+        locked_when: None,
     })
 }
 
