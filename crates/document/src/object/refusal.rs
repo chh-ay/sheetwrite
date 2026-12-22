@@ -1,6 +1,6 @@
 use crate::ids::ObjectId;
 use crate::object::change::ObjectKey;
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::pivot::PivotProblem;
 
 /// Why a change isn't made. A key names the object that is in the way.

@@ -41,6 +41,9 @@ pub enum RecordError {
         count_max: usize,
     },
     UnknownField(String),
+    /// The code for an object isn't there yet. The same text can be read
+    /// once it is.
+    NotLoaded,
 }
 
 impl RecordError {
@@ -53,6 +56,7 @@ impl RecordError {
             Self::InvalidField(_) => "invalid-field",
             Self::TooManyEntries { .. } => "too-many-entries",
             Self::UnknownField(_) => "unknown-field",
+            Self::NotLoaded => "not-loaded",
         }
     }
 
@@ -60,7 +64,7 @@ impl RecordError {
     #[must_use]
     pub fn field(&self) -> Option<&str> {
         match self {
-            Self::NotJson => None,
+            Self::NotJson | Self::NotLoaded => None,
             Self::MissingField(field)
             | Self::InvalidField(field)
             | Self::TooManyEntries { field, .. }
@@ -82,13 +86,28 @@ pub trait Record: Sized {
     }
 }
 
+/// Whether the code of `on_demand_object.rs` is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnDemandCode {
+    Loaded,
+    NotLoaded,
+}
+
 pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
+    from_json_with(text, OnDemandCode::Loaded)
+}
+
+/// [`from_json`] in a browser, where the code for some objects can be missing.
+pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, RecordError> {
     let mut whole = JsonReader::new(text.as_bytes());
     if whole.skip().and_then(|()| whole.end()).is_err() {
         return Err(RecordError::NotJson);
     }
 
-    let fault = Cell::new(None);
+    let fault = Fault {
+        first: Cell::new(None),
+        code,
+    };
     let value = T::read(&mut Input {
         json: JsonReader::new(text.as_bytes()),
         path: Path {
@@ -98,7 +117,13 @@ pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
         fault: &fault,
     });
 
-    fault.into_inner().map_or(Ok(value), Err)
+    fault.first.into_inner().map_or(Ok(value), Err)
+}
+
+/// What all parts of a text share while it is read.
+struct Fault {
+    first: Cell<Option<RecordError>>,
+    code: OnDemandCode,
 }
 
 #[must_use]
@@ -149,7 +174,7 @@ impl Path<'_> {
 pub struct Input<'a, 'f> {
     json: JsonReader<'a>,
     path: Path<'f>,
-    fault: &'f Cell<Option<RecordError>>,
+    fault: &'f Fault,
 }
 
 impl fmt::Debug for Input<'_, '_> {
@@ -269,16 +294,16 @@ pub(crate) fn write_list<'r, T: Record + 'r>(
     out.push(']');
 }
 
-fn keep_first(fault: &Cell<Option<RecordError>>, error: impl FnOnce() -> RecordError) {
-    let first = fault.take().unwrap_or_else(error);
-    fault.set(Some(first));
+fn keep_first(fault: &Fault, error: impl FnOnce() -> RecordError) {
+    let first = fault.first.take().unwrap_or_else(error);
+    fault.first.set(Some(first));
 }
 
 /// The members of one object, by the names its record knows.
 pub(crate) struct Fields<'a, 'f> {
     values: Vec<(&'static str, JsonReader<'a>)>,
     path: Path<'f>,
-    fault: &'f Cell<Option<RecordError>>,
+    fault: &'f Fault,
 }
 
 impl<'a, 'f> Fields<'a, 'f> {
@@ -342,6 +367,16 @@ impl<'a, 'f> Fields<'a, 'f> {
         keep_first(self.fault, || {
             RecordError::InvalidField(self.path_of(name).to_string())
         });
+    }
+
+    /// Refuses the text when the code isn't there.
+    pub(crate) fn has_on_demand_code(&self) -> bool {
+        let is_loaded = self.fault.code == OnDemandCode::Loaded;
+        if !is_loaded {
+            keep_first(self.fault, || RecordError::NotLoaded);
+        }
+
+        is_loaded
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {

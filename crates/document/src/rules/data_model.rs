@@ -7,8 +7,9 @@ use crate::data_model::Relationship;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 use crate::repeats::first_repeat;
 use crate::sorted_positions::sorted_positions;
 
@@ -65,15 +66,15 @@ fn check_model_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), 
             object,
         };
 
-        if let DocumentObject::Measure(measure) = object {
+        if let Some(OnDemandObject::Measure(measure)) = object.on_demand() {
             measures.push(named(None, measure.name.as_str()));
-        } else if let DocumentObject::CalculatedColumn(column) = object {
+        } else if let Some(OnDemandObject::CalculatedColumn(column)) = object.on_demand() {
             let name = column.name.as_str();
             columns.push(named(None, name));
             in_tables.push(named(Some(&column.table_id), name));
-        } else if let DocumentObject::Hierarchy(hierarchy) = object {
+        } else if let Some(OnDemandObject::Hierarchy(hierarchy)) = object.on_demand() {
             in_tables.push(named(Some(&hierarchy.table_id), hierarchy.name.as_str()));
-        } else if let DocumentObject::StoredTable(table) = object {
+        } else if let Some(OnDemandObject::StoredTable(table)) = object.on_demand() {
             stored_tables.push(named(None, table.name.as_str()));
         } else {
             // Relationships and date tables have no name.
@@ -110,7 +111,7 @@ fn check_relationships(objects: &Objects, previous: &ObjectChanges) -> Result<()
     let mut old = Vec::new();
     let mut new = Vec::new();
     for object in objects.iter(&ObjectScope::Workbook, ObjectType::Relationship) {
-        let DocumentObject::Relationship(relationship) = object else {
+        let Some(OnDemandObject::Relationship(relationship)) = object.on_demand() else {
             continue;
         };
 

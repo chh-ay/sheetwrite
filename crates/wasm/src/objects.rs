@@ -8,7 +8,8 @@ use crate::cell_store::CellStore;
 impl CellStore {
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
-    /// `crates/document/src/json_answers.rs`.
+    /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
+    /// again when the family `objects` is there.
     #[wasm_bindgen(js_name = changeObjects)]
     pub fn change_objects(&mut self, changes: &str) -> String {
         self.0.change_objects(changes)
@@ -38,8 +39,8 @@ impl CellStore {
 }
 
 /// Changes that an undo step holds, after a later edit of one sheet; `undefined`
-/// when one of them can't be read or the edit can't exist. `edit` is what
-/// `formulaAfterEdit` takes.
+/// when one of them can't be read, for want of the family `objects` for example,
+/// or the edit can't exist. `edit` is what `formulaAfterEdit` takes.
 #[wasm_bindgen(js_name = objectChangesAfterEdit)]
 #[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {

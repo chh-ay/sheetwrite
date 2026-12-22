@@ -2,7 +2,8 @@ use sheetwrite_base::Area;
 
 use super::other_than_changed;
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::{exclusive_area, Objects};
 use crate::sorted_positions::sorted_positions;
 

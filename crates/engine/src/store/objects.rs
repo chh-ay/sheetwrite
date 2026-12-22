@@ -2,14 +2,15 @@
 //! holds them; the engine tells it when cells move, before it moves them.
 
 use super::*;
+use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::shift_from;
 use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
-    change_answer, document_as_changes, from_json, move_answer, objects_answer, refusal_answer,
-    to_json, ChangeError, Document, DocumentChanges, DocumentObject, DocumentRefusal,
-    FrozenColumnCount, FrozenPanes, FrozenRowCount, MovedCells, MovedDocument, ObjectChanges,
-    ObjectKey, ObjectRefusal, RowOrder, SettingsChange, SheetId, SheetName, SheetVisibility,
-    SortedRows, Tab, TabChange,
+    change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
+    refusal_answer, to_json, ChangeError, Document, DocumentChanges, DocumentObject,
+    DocumentRefusal, FrozenColumnCount, FrozenPanes, FrozenRowCount, MovedCells, MovedDocument,
+    ObjectChanges, ObjectKey, ObjectRefusal, OnDemandCode, RecordError, RowOrder, SettingsChange,
+    SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -20,6 +21,21 @@ pub(crate) struct WorkbookObjects {
     /// By sheet handle; `None` for a sheet that has no name yet or is gone.
     sheet_ids: Vec<Option<SheetId>>,
     last_move: LastMove,
+}
+
+fn on_demand_code() -> OnDemandCode {
+    if is_loaded(Module::Objects) {
+        OnDemandCode::Loaded
+    } else {
+        OnDemandCode::NotLoaded
+    }
+}
+
+/// Has the loader fetch the code that a refused text needs.
+fn request_missing_code(error: &RecordError) {
+    if *error == RecordError::NotLoaded {
+        request(Module::Objects);
+    }
 }
 
 /// What the last edit that moved cells did to the objects.
@@ -47,11 +63,23 @@ pub(crate) enum ObjectMove<'a> {
 impl CellStore {
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
-    /// `crates/document/src/json_answers.rs`.
+    /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
+    /// again when the family `objects` is there.
     pub fn change_objects(&mut self, changes: &str) -> String {
-        match self.objects.document.change_from_json(changes) {
+        let changed = self
+            .objects
+            .document
+            .change_from_json_with(changes, on_demand_code());
+
+        match changed {
             Ok(undo) => change_answer(&undo),
-            Err(error) => refusal_answer(&error),
+            Err(error) => {
+                if let ChangeError::Unreadable(unreadable) = &error {
+                    request_missing_code(unreadable);
+                }
+
+                refusal_answer(&error)
+            }
         }
     }
 
@@ -115,11 +143,14 @@ impl CellStore {
 }
 
 /// Changes that an undo step holds, after a later edit of one sheet; `None` when
-/// one of them can't be read or the edit can't exist. `edit` is what
+/// one of them can't be read, for want of the family `objects` for example, or
+/// the edit can't exist. `edit` is what
 /// [`crate::formula_after_edit`] takes.
 #[must_use]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
-    let saved: ObjectChanges = from_json(changes).ok()?;
+    let saved: ObjectChanges = from_json_with(changes, on_demand_code())
+        .inspect_err(request_missing_code)
+        .ok()?;
     let edited_sheet = SheetId::new(sheet_id)?;
 
     Some(to_json(
@@ -193,7 +224,9 @@ impl WorkbookObjects {
     /// Reads what [`Self::as_transfer`] wrote, once all sheets have their names.
     /// Returns `false` for another text.
     pub(crate) fn read_transfer(&mut self, objects: &str) -> bool {
-        self.document.change_from_json(objects).is_ok()
+        self.document
+            .change_from_json_with(objects, on_demand_code())
+            .is_ok()
     }
 
     /// Removes the sheet with its objects. [`CellStore::take_moved_objects`]

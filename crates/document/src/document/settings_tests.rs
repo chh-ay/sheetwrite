@@ -16,6 +16,7 @@ use crate::object::change::ObjectChange;
 use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::page_setup::{PageBreaks, PageSetup, TitleColumns, TitleRows};
 use crate::pivot::PivotSource;
 use crate::sheet_cell::SheetCell;
@@ -243,8 +244,8 @@ fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
         .all()
         .map(|(_, object)| {
             let is_broken = matches!(
-                &**object,
-                DocumentObject::Pivot(pivot) if matches!(pivot.source, PivotSource::Broken(_))
+                object.on_demand(),
+                Some(OnDemandObject::Pivot(pivot)) if matches!(pivot.source, PivotSource::Broken(_))
             );
             (object.id().as_str(), is_broken)
         })
@@ -258,12 +259,13 @@ fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
 #[test]
 fn views_of_a_sheet_have_different_names() {
     let view = |view_id: &str, name: &str| {
-        DocumentObject::NamedView(NamedView {
+        OnDemandObject::NamedView(NamedView {
             id: id(view_id),
             name: ShortText::new(name).unwrap(),
             filters: ViewFilters::new(Vec::new()).unwrap(),
             hidden_rows: LineRuns::default(),
         })
+        .into()
     };
 
     let mut document = two_sheets();
@@ -323,12 +325,13 @@ impl Random {
     fn view(&mut self) -> DocumentObject {
         let row = HiddenRow { is_hidden: true };
         let hidden_rows = LineRuns::new([(self.lines(Axis::Row), row)]).unwrap();
-        DocumentObject::NamedView(NamedView {
+        OnDemandObject::NamedView(NamedView {
             id: id("v1"),
             name: ShortText::new("Mine").unwrap(),
             filters: ViewFilters::new(vec![self.filter()]).unwrap(),
             hidden_rows,
         })
+        .into()
     }
 
     fn page_setup(&mut self) -> PageSetup {

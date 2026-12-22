@@ -1,8 +1,9 @@
 use crate::ids::ObjectScope;
 use crate::object::change::ObjectChanges;
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 
 use super::workbook_key;
 
@@ -21,7 +22,7 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     }
 
     for object in changed.filter_map(|key| objects.object(key)) {
-        let DocumentObject::Pivot(pivot) = object else {
+        let Some(OnDemandObject::Pivot(pivot)) = object.on_demand() else {
             continue;
         };
 

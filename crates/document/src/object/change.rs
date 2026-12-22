@@ -6,7 +6,8 @@ use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, MovedCells};
 use crate::object::shared::SharedObject;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::record::{Fields, Input, ObjectWriter, Record};
 use crate::sorted_positions::sorted_positions;
 

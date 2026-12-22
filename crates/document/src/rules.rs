@@ -16,7 +16,8 @@ use crate::ids::ObjectScope;
 use crate::images::Images;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use overlap::object_in_the_way;
 
@@ -34,6 +35,23 @@ pub(crate) fn check(
         return Err(ObjectRefusal::OverlapsMerge(merge));
     }
 
+    // An object of these types was read, so their code is there.
+    if previous
+        .iter()
+        .any(|(key, _)| key.object_type.is_on_demand())
+    {
+        check_on_demand_family(objects, images, previous)?;
+    }
+
+    Ok(())
+}
+
+#[inline(never)]
+fn check_on_demand_family(
+    objects: &Objects,
+    images: &Images,
+    previous: &ObjectChanges,
+) -> Result<(), ObjectRefusal> {
     pictures::check(objects, images, previous)?;
     named_views::check(objects, previous)?;
     sparklines::check(objects, previous)?;

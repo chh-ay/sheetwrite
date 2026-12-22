@@ -13,8 +13,10 @@ use crate::moved_cells::MovedCells;
 use crate::note::{Note, NoteText};
 use crate::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::exclusive_area;
+use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::record::{from_json, to_json};
 use crate::rules;
@@ -97,7 +99,7 @@ fn query(name: &str, sheet_id: SheetId, start: CellPos) -> DocumentObject {
         })
     );
 
-    DocumentObject::SavedQuery(from_json(&json).unwrap())
+    OnDemandObject::SavedQuery(from_json(&json).unwrap()).into()
 }
 
 pub(super) fn pivot(name: &str, cells: &SheetArea, start: &SheetCell) -> DocumentObject {
@@ -112,7 +114,7 @@ pub(super) fn pivot(name: &str, cells: &SheetArea, start: &SheetCell) -> Documen
         fields.join(",")
     );
 
-    DocumentObject::Pivot(from_json(&json).unwrap())
+    OnDemandObject::Pivot(from_json(&json).unwrap()).into()
 }
 
 pub(super) fn put_on(scope: &ObjectScope, object: DocumentObject) -> ObjectChange {

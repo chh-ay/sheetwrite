@@ -295,10 +295,7 @@ impl Document {
         let mut existing = changes;
         for (key, change) in existing.as_mut_slice() {
             let Some(object) = change else {
-                if self.objects.shared(key).is_none() {
-                    return Err(ObjectRefusal::NotFound(key.clone()).into());
-                }
-
+                self.check_exists(key)?;
                 continue;
             };
 
@@ -313,6 +310,14 @@ impl Document {
         }
 
         Ok(existing)
+    }
+
+    fn check_exists(&self, key: &ObjectKey) -> Result<(), ObjectRefusal> {
+        if self.objects.shared(key).is_none() {
+            return Err(ObjectRefusal::NotFound(key.clone()));
+        }
+
+        Ok(())
     }
 
     fn check_sheet(&self, scope: &ObjectScope) -> Result<(), DocumentRefusal> {

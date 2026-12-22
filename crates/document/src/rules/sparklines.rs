@@ -3,8 +3,10 @@ use sheetwrite_base::CellPos;
 use super::other_than_changed;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 use crate::sorted_positions::sorted_positions;
 
 struct Placed<'a> {
@@ -17,7 +19,7 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     for scope in previous.scopes(ObjectType::SparklineGroup) {
         let mut placed = Vec::new();
         for object in objects.iter(scope, ObjectType::SparklineGroup) {
-            if let DocumentObject::SparklineGroup(group) = object {
+            if let Some(OnDemandObject::SparklineGroup(group)) = object.on_demand() {
                 let cells = group.sparklines.as_slice().iter().map(|one| one.cell);
                 placed.extend(cells.map(|cell| Placed { cell, object }));
             }

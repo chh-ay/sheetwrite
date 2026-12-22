@@ -105,6 +105,15 @@
     "requires": ["stats"],
     "bit": 14
   },
+  "objects": {
+    "paths": [],
+    "entries": [
+      "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
+      "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
+      "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand)_family$"
+    ],
+    "bit": 15
+  },
   "xlsx": {
     "paths": ["formula_xlsx::"],
     "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],

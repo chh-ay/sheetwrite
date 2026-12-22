@@ -1,8 +1,11 @@
 use crate::document::{Document, DocumentRefusal, MovedDocument};
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::ObjectType;
-use crate::record::{from_json, to_json, write_string, Choice, ObjectWriter, Record, RecordError};
+use crate::object_type::ObjectType;
+use crate::record::OnDemandCode;
+use crate::record::{
+    from_json_with, to_json, write_string, Choice, ObjectWriter, Record, RecordError,
+};
 use crate::tabs::TabRefusal;
 
 /// Why nothing was changed.
@@ -27,7 +30,16 @@ impl From<DocumentRefusal> for ChangeError {
 impl Document {
     /// [`Self::change`] with changes of objects as JSON.
     pub fn change_from_json(&mut self, changes: &str) -> Result<ObjectChanges, ChangeError> {
-        let objects: ObjectChanges = from_json(changes)?;
+        self.change_from_json_with(changes, OnDemandCode::Loaded)
+    }
+
+    /// [`Self::change_from_json`] in a browser, see [`from_json_with`].
+    pub fn change_from_json_with(
+        &mut self,
+        changes: &str,
+        code: OnDemandCode,
+    ) -> Result<ObjectChanges, ChangeError> {
+        let objects: ObjectChanges = from_json_with(changes, code)?;
         Ok(self.change(objects.into())?.objects)
     }
 }

@@ -3,7 +3,8 @@ mod by_row;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ChangedObject, ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use by_row::ObjectsByRow;
 
 pub(crate) use by_row::exclusive_area;

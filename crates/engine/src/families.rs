@@ -36,12 +36,15 @@ pub(crate) enum Module {
     Dax = 13,
     /// `FORECAST.ETS` and its interval, seasonality and statistics.
     Forecast = 14,
+    /// The objects a sheet can be shown without, in
+    /// `crates/document/src/on_demand_object.rs`.
+    Objects = 15,
 }
 
 impl Module {
     #[expect(
         clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 14"
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 15"
     )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
@@ -59,16 +62,24 @@ thread_local! {
 /// pending, so the loader fetches it, and the formula that asked waits for it.
 #[inline]
 pub(crate) fn is_resident(module: Module) -> bool {
-    if RESIDENT.with(Cell::get) & module.bit() != 0 {
-        return true;
+    let is_loaded = is_loaded(module);
+    if !is_loaded {
+        request(module);
     }
-    note_pending(module);
-    false
+
+    is_loaded
 }
 
+/// [`is_resident`] without asking for the module.
+#[inline]
+pub(crate) fn is_loaded(module: Module) -> bool {
+    RESIDENT.with(Cell::get) & module.bit() != 0
+}
+
+/// Has the loader fetch the module after this engine call.
 #[cold]
 #[inline(never)]
-fn note_pending(module: Module) {
+pub(crate) fn request(module: Module) {
     PENDING.with(|pending| pending.set(pending.get() | module.bit()));
     not_loaded::wait();
 }
