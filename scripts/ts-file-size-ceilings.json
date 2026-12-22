@@ -18,5 +18,11 @@
     "packages/core/src/types/grid.ts": 2320,
     "packages/xlsx/src/pivot.ts": 2986
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/document-protocol.ts",
+      "lines": 4192,
+      "reason": "The check that a saved link or protected range has a list of 1 to 1,024 ranges"
+    }
+  ]
 }
