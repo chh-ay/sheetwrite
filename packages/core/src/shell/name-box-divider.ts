@@ -1,6 +1,7 @@
 // Excel's three dots between the name box and the formula bar, which change
 // the name box's width.
 
+import type { Scope } from "../scope.js";
 import { type SplitterWidth, splitter } from "../splitter.js";
 
 /** Room for a reference such as AA1000 beside the arrow, in CSS pixels. */
@@ -39,8 +40,8 @@ class NameBoxWidth implements SplitterWidth {
   }
 }
 
-/** The divider for `box`, which takes the width the user chose before. */
-export function nameBoxDivider(box: HTMLElement): HTMLElement {
+/** The divider for `box`, which takes the width the user chose before. `lifetime` is the box's. */
+export function nameBoxDivider(box: HTMLElement, lifetime: Scope): HTMLElement {
   box.id = `sheetwrite-name-box-${++divider_serial}`;
   const width = new NameBoxWidth(box);
   if (chosen_width !== null) width.show(chosen_width);
@@ -52,7 +53,16 @@ export function nameBoxDivider(box: HTMLElement): HTMLElement {
     width,
     direction: () => (getComputedStyle(box).direction === "rtl" ? -1 : 1),
   });
-  // The row can have changed since, and before it is in the page it has no width.
+
+  // A screen reader can reach the divider without the focus, and before the
+  // box is in the page it has no width to tell.
+  if (typeof ResizeObserver === "function") {
+    const resized = new ResizeObserver(update);
+    resized.observe(box);
+    lifetime.add(() => resized.disconnect());
+  }
+
+  // The row can have changed since, which moves the widest width.
   handle.addEventListener("focus", update);
   return handle;
 }

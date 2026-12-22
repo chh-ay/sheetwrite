@@ -314,9 +314,10 @@ test("Insert Function pressed again keeps what the panel wrote, and Cancel takes
   await insert.click();
   await first.fill("99");
   const opened = await first.getAttribute("id");
+
   await insert.click();
-  // The panel is a new one, so a press on Cancel does not meet the change.
-  await expect(first).not.toHaveAttribute("id", opened ?? "");
+  // The panel is the same one, which knows what it wrote itself.
+  await expect(first).toHaveAttribute("id", opened ?? "");
   await expect(first).toHaveValue("99");
   await expect(field).toHaveValue("=SUM(99,2)");
 
@@ -585,6 +586,10 @@ test("the dots after the name box change its width by dragging and by keys @fixt
   await open_at_a1(page);
   const width = async () => (await page.locator(".sheetwrite-name-box").boundingBox())?.width;
   const divider = page.getByRole("separator", { name: "Resize Name Box" });
+  // Before the first focus too: a screen reader can read it on its way.
+  await expect(divider).toHaveAttribute("aria-valuenow", String(NAME_BOX_WIDTH_PX));
+  await expect(divider).toHaveAttribute("aria-valuemax", "300");
+
   const box = await divider.boundingBox();
   if (box === null) throw new Error("the divider is not shown");
 
