@@ -278,7 +278,10 @@ test("Insert Function pressed again keeps what the panel wrote, and Cancel takes
   await page.keyboard.press("ArrowLeft");
   await insert.click();
   await first.fill("99");
+  const opened = await first.getAttribute("id");
   await insert.click();
+  // The panel is a new one, so a press on Cancel does not meet the change.
+  await expect(first).not.toHaveAttribute("id", opened ?? "");
   await expect(first).toHaveValue("99");
   await expect(field).toHaveValue("=SUM(99,2)");
 
