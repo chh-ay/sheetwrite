@@ -115,34 +115,6 @@ pub(crate) fn shifted_cells(source: Area, to: CellPos) -> Option<Shift> {
 }
 
 impl CellMove {
-    /// A move of the block at `row`, `column` to `to_row`, `to_col` on the sheet
-    /// that a formula's unqualified references name; `shift` as in
-    /// [`CellMove::shift`].
-    pub(crate) const fn on_own_sheet(
-        (row, column): (u32, u32),
-        (rows, columns): (u32, u32),
-        (to_row, to_col): (u32, u32),
-        shift: bool,
-    ) -> Self {
-        Self {
-            from: BlockAt {
-                sheet: SheetHandle::from_raw(0),
-                row,
-                column,
-            },
-            to: BlockAt {
-                sheet: SheetHandle::from_raw(0),
-                row: to_row,
-                column: to_col,
-            },
-            rows,
-            columns,
-            from_quoted: false,
-            to_quoted: false,
-            shift,
-        }
-    }
-
     /// The move that puts the block back.
     pub(crate) const fn reversed(&self) -> Self {
         Self {

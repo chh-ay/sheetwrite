@@ -10,12 +10,11 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, parse_a1, rewrite_own_sheet_axis, sheet_name_key, sheet_name_needs_quotes,
-    translate_relative_refs, write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, Axis,
-    AxisChange, CellRef, Func, NodeVisit, Tok, WrittenNames,
+    area, lex_token, parse_a1, sheet_name_key, sheet_name_needs_quotes, translate_relative_refs,
+    write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
+    NodeVisit, Tok, WrittenNames,
 };
-use crate::cell_move::{area_at, area_between, move_cell_refs, shifted_cells, CellMove};
-use crate::sheet_handle::SheetHandle;
+use crate::cell_move::{area_at, area_between, shifted_cells};
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
 use sheetwrite_base::{Carried, Cut, LineMove, LineShift, Lines, Shift};
@@ -42,7 +41,7 @@ pub fn translate_formula(
     )]
     col_delta: i32,
 ) -> String {
-    rewrite_references(source, |reference, _| {
+    rewrite_references(source, &mut |reference, _| {
         translate_relative_refs(reference, i64::from(row_delta), i64::from(col_delta));
     })
 }
@@ -52,109 +51,9 @@ pub fn translate_formula(
 /// so a reference to the same row stays on that row. Absolute parts, columns
 /// and references with a sheet name, also of the formula's own sheet, stay.
 pub(crate) fn sort_formula(source: &str, row_delta: i32) -> String {
-    rewrite_references(source, |reference, on_sheet| {
+    rewrite_references(source, &mut |reference, on_sheet| {
         if on_sheet == OnSheet::OfFormula {
             translate_relative_refs(reference, i64::from(row_delta), 0);
-        }
-    })
-}
-
-/// Follow `delta` rows or columns inserted (positive) or deleted (negative)
-/// at `at` on the formula's own sheet. A range loses its deleted rows or
-/// columns and becomes `#REF!` only when none are left.
-#[wasm_bindgen(
-    js_name = shiftFormulaAxis,
-    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-pub fn shift_formula_axis(
-    #[wasm_bindgen(param_description = "Formula text on the edited sheet.")] source: &str,
-    #[wasm_bindgen(param_description = "`true` when columns change, `false` for rows.")]
-    columns: bool,
-    #[wasm_bindgen(
-        param_description = "Zero-based index where the rows or columns are inserted or deleted."
-    )]
-    at: u32,
-    #[wasm_bindgen(
-        param_description = "Rows or columns inserted (positive) or deleted (negative)."
-    )]
-    delta: i32,
-) -> String {
-    let change = AxisChange::Shift {
-        at,
-        delta: i64::from(delta),
-    };
-    rewrite_own_sheet(source, columns, change)
-}
-
-/// Follow `count` rows or columns moved from `from` to `to` on the formula's
-/// own sheet; `to` is the first index of the moved block after the move.
-#[wasm_bindgen(
-    js_name = moveFormulaAxis,
-    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-pub fn move_formula_axis(
-    #[wasm_bindgen(param_description = "Formula text on the edited sheet.")] source: &str,
-    #[wasm_bindgen(param_description = "`true` when columns move, `false` for rows.")]
-    columns: bool,
-    #[wasm_bindgen(
-        param_description = "Zero-based index of the first moved row or column before the move."
-    )]
-    from: u32,
-    #[wasm_bindgen(param_description = "Number of rows or columns moved.")] count: u32,
-    #[wasm_bindgen(
-        param_description = "Zero-based index of the first moved row or column after the move."
-    )]
-    to: u32,
-) -> String {
-    rewrite_own_sheet(source, columns, AxisChange::Move { from, count, to })
-}
-
-/// Follow a block of cells cut and pasted on the formula's own sheet, as
-/// Excel's Cut and Paste moves the references of a formula: a reference to a
-/// moved cell follows it, one to a cell the block lands on becomes `#REF!`.
-/// A conditional-format rule that moves with the block uses it.
-#[wasm_bindgen(
-    js_name = moveFormulaCells,
-    return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
-)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
-)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
-)]
-pub fn move_formula_cells(
-    #[wasm_bindgen(param_description = "Formula text on the sheet of the moved block.")]
-    source: &str,
-    #[wasm_bindgen(param_description = "Zero-based first row of the block before the move.")]
-    row: u32,
-    #[wasm_bindgen(param_description = "Zero-based first column of the block before the move.")]
-    column: u32,
-    #[wasm_bindgen(param_description = "Rows in the block.")] rows: u32,
-    #[wasm_bindgen(param_description = "Columns in the block.")] columns: u32,
-    #[wasm_bindgen(param_description = "Zero-based first row of the block after the move.")]
-    to_row: u32,
-    #[wasm_bindgen(param_description = "Zero-based first column of the block after the move.")]
-    to_col: u32,
-    #[wasm_bindgen(
-        param_description = "`true` for Excel's Insert or Delete with Shift cells: references follow the rule of inserted and deleted cells."
-    )]
-    shift: bool,
-) -> String {
-    let edit = CellMove::on_own_sheet((row, column), (rows, columns), (to_row, to_col), shift);
-    rewrite_references(source, |reference, on_sheet| {
-        if on_sheet == OnSheet::OfFormula {
-            move_cell_refs(reference, SheetHandle::from_raw(0), &edit);
         }
     })
 }
@@ -186,7 +85,7 @@ pub fn formula_after_edit(
 
     let edited_key = sheet_name_key(edited_sheet);
 
-    rewrite_references(source, |reference, on_sheet| {
+    rewrite_references(source, &mut |reference, on_sheet| {
         let follows = match on_sheet {
             OnSheet::OfFormula => on_edited_sheet,
             OnSheet::Named(name) => sheet_name_key(name) == edited_key,
@@ -267,17 +166,6 @@ fn follow_shift(node: &mut Ast, shift: Shift) -> bool {
     }
 
     true
-}
-
-/// A structural edit moves cells, so absolute and relative parts both follow
-/// it. A reference qualified by a sheet name is left to that sheet's edit.
-fn rewrite_own_sheet(source: &str, columns: bool, change: AxisChange) -> String {
-    let axis = if columns { Axis::Col } else { Axis::Row };
-    rewrite_references(source, |reference, on_sheet| {
-        if on_sheet == OnSheet::OfFormula {
-            rewrite_own_sheet_axis(reference, axis, change);
-        }
-    })
 }
 
 /// Rename a table or a table column in the structured references of a
@@ -402,13 +290,7 @@ pub fn rename_formula_sheet(
         let quoted = names.iter().any(|name| sheet_name_needs_quotes(name));
 
         out.push_str(&source[copied..reference.start]);
-        if quoted {
-            out.push('\'');
-            out.push_str(&names.join(":").replace('\'', "''"));
-            out.push('\'');
-        } else {
-            out.push_str(&names.join(":"));
-        }
+        write_sheet_name(&names.join(":"), quoted, &mut out);
         copied = bang.start;
     }
 
@@ -555,10 +437,14 @@ fn sheet_of<'a>(reference: &Reference, lexemes: &'a [Lexeme<'_>]) -> OnSheet<'a>
     }
 }
 
+/// What a caller of [`rewrite_references`] does to one reference. `dyn`, so one
+/// copy of the function serves every caller.
+type ReferenceRewrite<'a> = dyn FnMut(&mut Ast, OnSheet<'_>) + 'a;
+
 /// Rewrite each reference through `rewrite` and replace the text of the
 /// ones that change. A source that does not lex is not a formula the engine
 /// accepts, so it is returned unchanged.
-fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, OnSheet<'_>)) -> String {
+fn rewrite_references(source: &str, rewrite: &mut ReferenceRewrite<'_>) -> String {
     let Some(lexemes) = lex(source) else {
         return source.to_owned();
     };
