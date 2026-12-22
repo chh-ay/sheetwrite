@@ -4,7 +4,6 @@ use super::*;
 
 /// The examples of the security and depreciation functions (dates are
 /// serials) and the remarks.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn security_functions() {
@@ -161,7 +160,6 @@ fn security_functions() {
 /// The examples of the annuity, depreciation and cash-flow functions,
 /// dates and references read as numbers, and the domain and convergence
 /// errors of the remarks.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn finance_functions() {

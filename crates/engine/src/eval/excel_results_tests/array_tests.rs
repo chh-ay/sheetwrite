@@ -4,7 +4,6 @@ use super::*;
 
 /// The TOCOL, TOROW, WRAPROWS, WRAPCOLS, EXPAND, HSTACK, VSTACK and SORTBY
 /// examples, their documented errors, and results read by other functions.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn reshape_functions() {
@@ -154,7 +153,6 @@ fn reshape_functions() {
 /// The LINEST, LOGEST, TREND, GROWTH, FREQUENCY, PROB, MODE.MULT examples,
 /// collinear and horizontal inputs, domains and the size limits, and the
 /// legacy names that read like their successors.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn regression_functions() {
@@ -307,7 +305,6 @@ fn regression_functions() {
 
 /// The MDETERM, MINVERSE, MMULT and MUNIT examples, singular and
 /// non-square matrices, text and blank cells, and the size limit.
-#[cfg(feature = "analysis")]
 #[test]
 fn matrix_functions() {
     assert_results_on(

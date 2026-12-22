@@ -242,7 +242,6 @@ pub(crate) enum Func {
     /// `_xlfn._TRO_TRAILING`, `_xlfn._TRO_LEADING` or `_xlfn._TRO_ALL`, and
     /// the name is not in the function table.
     TrimRef(TrimEdges),
-    #[cfg(feature = "analysis")]
     Analysis(u16),
 }
 
@@ -291,7 +290,6 @@ impl Func {
     /// Whether a call draws from the store's random generator: each call
     /// gives a new value, so it is volatile and never previewed.
     pub(crate) const fn draws_random(self) -> bool {
-        #[cfg(feature = "analysis")]
         if matches!(self, Self::Analysis(crate::eval::analysis::RANDARRAY_ID)) {
             return true;
         }
@@ -345,7 +343,6 @@ macro_rules! define_function_registry {
                 return Some(FUNCTION_NAMES[index].1);
             }
 
-            #[cfg(feature = "analysis")]
             if let Some(id) = crate::eval::analysis::lookup(name) {
                 // A parse is the first place a family is known to be needed,
                 // so its module starts loading before the first evaluation.
@@ -356,13 +353,6 @@ macro_rules! define_function_registry {
             None
         }
 
-        #[cfg_attr(
-            not(feature = "analysis"),
-            expect(
-                clippy::missing_const_for_fn,
-                reason = "with the analysis feature it reads the family table, which a const fn cannot"
-            )
-        )]
         pub(super) fn func_name(func: Func) -> &'static str {
             match func {
                 $(Func::$variant => $canonical,)+
@@ -372,20 +362,12 @@ macro_rules! define_function_registry {
                 Func::Single => "SINGLE",
                 Func::RangeOp => "RANGE",
                 Func::TrimRef(edges) => edges.excel_name(),
-                #[cfg(feature = "analysis")]
                 Func::Analysis(id) => crate::eval::analysis::name(id),
             }
         }
 
         /// The index of `func`'s argument shape in `signatures::PROFILES`,
         /// found from its name at compile time; 0 checks nothing.
-        #[cfg_attr(
-            not(feature = "analysis"),
-            expect(
-                clippy::missing_const_for_fn,
-                reason = "with the analysis feature it reads the family table, which a const fn cannot"
-            )
-        )]
         pub(super) fn func_profile(func: Func) -> u8 {
             match func {
                 $(Func::$variant => const { super::signatures::profile_of($canonical) },)+
@@ -395,14 +377,12 @@ macro_rules! define_function_registry {
                 | Func::Single
                 | Func::RangeOp
                 | Func::TrimRef(_) => 0,
-                #[cfg(feature = "analysis")]
                 Func::Analysis(id) => crate::eval::analysis::profile(id),
             }
         }
     };
 }
 
-#[cfg(feature = "analysis")]
 pub(crate) fn function_names() -> Vec<String> {
     use crate::convert::{u32_from_usize, usize_from_u32};
 

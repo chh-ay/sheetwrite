@@ -337,7 +337,6 @@ struct ReferenceUsers {
     missing_sheets: FxHashMap<FormulaId, Vec<String>>,
     tables: TableUsers,
     /// The formulas that call GETPIVOTDATA.
-    #[cfg(feature = "analysis")]
     pivot_readers: FormulaBits,
 }
 
@@ -355,12 +354,10 @@ impl ReferenceUsers {
             }
         }
         self.tables.add_memory_stats(formulas);
-        #[cfg(feature = "analysis")]
         self.pivot_readers.add_memory_stats(formulas);
     }
 
     fn is_empty(&self) -> bool {
-        #[cfg(feature = "analysis")]
         if !self.pivot_readers.is_empty() {
             return false;
         }
@@ -465,10 +462,7 @@ impl FormulaStore {
         let table_tree = stored
             .filter(|entry| entry.uses_tables())
             .and_then(|entry| entry.ast.as_ref());
-        #[cfg(feature = "analysis")]
         let pivot_reader = stored.is_some_and(FormulaEntry::calls_pivot_data);
-        #[cfg(not(feature = "analysis"))]
-        let pivot_reader = false;
         if !missing && table_tree.is_none() && !pivot_reader && self.references.is_none() {
             return;
         }
@@ -487,7 +481,6 @@ impl FormulaStore {
         if let Some(ast) = table_tree {
             index.tables.record(id, ast);
         }
-        #[cfg(feature = "analysis")]
         // A workbook without GETPIVOTDATA readers keeps an empty set, so
         // `remove` stops at its bounds check and nothing is released.
         if pivot_reader {
@@ -717,7 +710,6 @@ impl FormulaStore {
     }
 
     /// The formulas that call GETPIVOTDATA, with their cells.
-    #[cfg(feature = "analysis")]
     pub(crate) fn pivot_readers(&self) -> impl Iterator<Item = (AbsCellKey, &FormulaEntry)> + '_ {
         self.references
             .iter()
@@ -899,10 +891,8 @@ pub(crate) struct FormulaResults {
 struct PassScratch {
     /// LET slot values and resolved bindings.
     let_frame: crate::eval::LetFrame,
-    #[cfg(feature = "analysis")]
     regexes: PassRegexes,
     /// LAMBDA parameter values of the calls in progress.
-    #[cfg(feature = "analysis")]
     call_frame: crate::eval::analysis::lambda::CallFrame,
     /// Sorted numbers of the literal ranges LARGE, SMALL and RANK.EQ share.
     ordered_ranges: crate::eval::OrderedRanges,
@@ -911,13 +901,11 @@ struct PassScratch {
 /// Compiled regex programs one pass keeps at once. Formulas that alternate
 /// between a few patterns still share their programs, while a pass holds at
 /// most this many of them.
-#[cfg(feature = "analysis")]
 const PASS_REGEX_CAPACITY: usize = 4;
 
 /// The regex patterns this pass compiled, with their case modes. A new
 /// pattern replaces the oldest entry; the whole table is dropped when the
 /// pass ends.
-#[cfg(feature = "analysis")]
 #[derive(Default)]
 struct PassRegexes {
     entries: [Option<PassRegex>; PASS_REGEX_CAPACITY],
@@ -925,7 +913,6 @@ struct PassRegexes {
     next: usize,
 }
 
-#[cfg(feature = "analysis")]
 struct PassRegex {
     pattern: String,
     insensitive: bool,
@@ -1145,7 +1132,6 @@ impl FormulaResults {
     }
 
     /// The program this pass compiled for exactly `pattern` in this case mode.
-    #[cfg(feature = "analysis")]
     pub(crate) fn pass_regex(
         &self,
         pattern: &str,
@@ -1163,7 +1149,6 @@ impl FormulaResults {
 
     /// Keeps `regex` for later formulas of this pass that use the same
     /// pattern, in place of the oldest program when the table is full.
-    #[cfg(feature = "analysis")]
     pub(crate) fn share_regex(
         &mut self,
         pattern: &str,
@@ -1184,7 +1169,6 @@ impl FormulaResults {
     /// LET frame this way and gives them back when it ends. Its LETs use slots
     /// above those in use and drop them before it returns, so the frame comes
     /// back as it was lent.
-    #[cfg(feature = "analysis")]
     pub(crate) const fn swap_scratch(&mut self, other: &mut Self) {
         std::mem::swap(&mut self.scratch, &mut other.scratch);
     }
@@ -1207,13 +1191,11 @@ impl FormulaResults {
     }
 
     /// The LAMBDA call frame of this pass, once a call has created it.
-    #[cfg(feature = "analysis")]
     pub(crate) fn call_frame(&self) -> Option<&crate::eval::analysis::lambda::CallFrame> {
         self.scratch.as_deref().map(|scratch| &scratch.call_frame)
     }
 
     /// The LAMBDA call frame of this pass, created on first use.
-    #[cfg(feature = "analysis")]
     pub(crate) fn call_frame_mut(&mut self) -> &mut crate::eval::analysis::lambda::CallFrame {
         &mut self.scratch.get_or_insert_with(Box::default).call_frame
     }
@@ -1298,7 +1280,6 @@ impl FormulaResults {
         if let Some(frame) = self.let_frame() {
             frame.add_memory_stats(formulas);
         }
-        #[cfg(feature = "analysis")]
         if let Some(frame) = self.call_frame() {
             frame.add_memory_stats(formulas);
         }
