@@ -1,4 +1,7 @@
+use crate::number_conversion::usize_from_u32;
 use crate::{Area, Axis, CellPos, Col, Row};
+
+const LETTERS: &[u8; 26] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /// The letters of Excel's last column, `XFD`.
 const COLUMN_LETTERS_MAX: usize = 3;
@@ -128,7 +131,7 @@ pub fn write_column_letters(mut column: u32, out: &mut String) {
     let mut index = letters.len();
     loop {
         index -= 1;
-        letters[index] = b'A' + (column % 26) as u8;
+        letters[index] = LETTERS[usize_from_u32(column % 26)];
         if column < 26 {
             break;
         }
