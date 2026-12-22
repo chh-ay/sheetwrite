@@ -31,6 +31,12 @@ import {
   type SyncConnectionState,
 } from "./sync-connection.js";
 import {
+  cloneMutationRecord,
+  clonePendingCommit,
+  cloneVersionedOperation,
+  immutableOperations,
+} from "./sync-copies.js";
+import {
   assertAuthorId,
   assertCommitOperations,
   assertConflictRecovery,
@@ -68,7 +74,6 @@ import type {
   SyncMutationRecord,
   VersionedOperation,
 } from "./types/transaction.js";
-import { utf8ByteLength } from "./utf8.js";
 
 /** Mandatory bounds for one durable pending-commit restore. */
 export interface PendingCommitLoadOptions {
@@ -446,7 +451,7 @@ export class SyncCoordinator {
 
   /** Copies of the unacknowledged local changes, oldest first, with their status. */
   pendingCommits(): readonly SyncMutationRecord[] {
-    return this.queue.toArray().map(clone_record);
+    return this.queue.toArray().map(cloneMutationRecord);
   }
 
   /** Calls `listener` for every sync event; returns a function that removes it. */
@@ -746,7 +751,7 @@ export class SyncCoordinator {
       this.version = Math.max(this.version, response.currentVersion);
       this.drop_stale_batch_assembly();
       this.emit_state();
-      this.emit({ type: "conflict", mutation: clone_record(record), response });
+      this.emit({ type: "conflict", mutation: cloneMutationRecord(record), response });
       return;
     }
 
@@ -1053,7 +1058,7 @@ export class SyncCoordinator {
       );
       if (outcome.status !== "applied") return reload("rejected");
       for (const entry of group) {
-        this.emit({ type: "remote-applied", operation: clone_versioned_operation(entry) });
+        this.emit({ type: "remote-applied", operation: cloneVersionedOperation(entry) });
       }
     }
 
@@ -1272,7 +1277,7 @@ export class SyncCoordinator {
           } else {
             reservation.status = "applied";
             reservation.storageRevision = transactionStorageRevision(outcome.transaction);
-            const applied = immutable_operations(outcome.transaction.patches);
+            const applied = immutableOperations(outcome.transaction.patches);
             reservation.appliedOperations = applied.operations;
             const applied_sizes = applied.sizes;
             reservation.appliedEncodedBytes = operationArrayBytes(applied_sizes);
@@ -1531,7 +1536,7 @@ export class SyncCoordinator {
 
     const prepared = loaded.map((pending, index) => ({
       record: {
-        ...clone_pending_commit(pending),
+        ...clonePendingCommit(pending),
         status: "pending" as const,
       },
       bytes: restored_bytes_by_index[index]!,
@@ -1668,7 +1673,7 @@ export class SyncCoordinator {
       storage.replace(
         this.options.documentId,
         expected_client_mutation_ids,
-        commits.map(clone_pending_commit),
+        commits.map(clonePendingCommit),
         this.abort_controller.signal,
       ),
     );
@@ -1683,7 +1688,7 @@ export class SyncCoordinator {
     const entry = this.pending.get(record.clientMutationId);
     if (entry) this.set_storage_error(entry, undefined);
     try {
-      await storage.put(clone_pending_commit(record), this.abort_controller.signal);
+      await storage.put(clonePendingCommit(record), this.abort_controller.signal);
       if (this.destroyed || !this.queue.has(record.clientMutationId)) return;
       this.queue.setStatus(record, "pending");
       this.emit_state();
@@ -1828,7 +1833,7 @@ export class SyncCoordinator {
     }
 
     this.accept_remote_version(operation.version);
-    this.emit({ type: "remote-applied", operation: clone_versioned_operation(operation) });
+    this.emit({ type: "remote-applied", operation: cloneVersionedOperation(operation) });
     return true;
   }
 
@@ -1947,7 +1952,7 @@ export class SyncCoordinator {
 
     this.accept_remote_version(last.version);
     for (const member of assembly.members) {
-      this.emit({ type: "remote-applied", operation: clone_versioned_operation(member) });
+      this.emit({ type: "remote-applied", operation: cloneVersionedOperation(member) });
     }
     return true;
   }
@@ -2191,7 +2196,7 @@ export class SyncCoordinator {
     record: SyncMutationRecord,
   ): void {
     if (this.listeners.size === 0) return;
-    this.emit({ type, mutation: clone_record(record) });
+    this.emit({ type, mutation: cloneMutationRecord(record) });
   }
 
   private emit(event: SyncCoordinatorEvent): void {
@@ -2269,70 +2274,8 @@ interface BufferedVersionedOperation {
   retained?: boolean;
 }
 
-function clone_pending_commit(commit: PendingCommit): PendingCommit {
-  return {
-    documentId: commit.documentId,
-    baseVersion: commit.baseVersion,
-    clientMutationId: commit.clientMutationId,
-    operations: cloneJsonValue(commit.operations),
-    ...(commit.versionOperationCounts
-      ? { versionOperationCounts: [...commit.versionOperationCounts] }
-      : {}),
-    ...(commit.authorId !== undefined ? { authorId: commit.authorId } : {}),
-    ...(commit.restore !== undefined ? { restore: { ...commit.restore } } : {}),
-  };
-}
-
 function is_async_iterable(
   source: RemoteOperationSource | AsyncIterable<VersionedOperation>,
 ): source is AsyncIterable<VersionedOperation> {
   return Symbol.asyncIterator in source;
-}
-
-/**
- * Deep-frozen JSON copy of applied operations with the exact JSON bytes of
- * each one, taken from the copy's own encoding instead of a second walk.
- */
-function immutable_operations(operations: readonly DocumentOp[]): {
-  operations: readonly DocumentOp[];
-  sizes: number[];
-} {
-  const copies: DocumentOp[] = new Array(operations.length);
-  const sizes: number[] = new Array(operations.length);
-  for (let index = 0; index < operations.length; index++) {
-    const json = JSON.stringify(operations[index]);
-    sizes[index] = utf8ByteLength(json, Number.POSITIVE_INFINITY);
-    copies[index] = JSON.parse(json) as DocumentOp;
-  }
-  return { operations: deep_freeze(copies), sizes };
-}
-
-function clone_record(record: SyncMutationRecord): SyncMutationRecord {
-  return {
-    ...clone_pending_commit(record),
-    status: record.status,
-  };
-}
-
-function clone_versioned_operation(operation: VersionedOperation): VersionedOperation {
-  return {
-    version: operation.version,
-    operations: cloneJsonValue(operation.operations),
-    ...(operation.clientMutationId ? { clientMutationId: operation.clientMutationId } : {}),
-    ...(operation.batch ? { batch: { ...operation.batch } } : {}),
-    ...(operation.authorId !== undefined ? { authorId: operation.authorId } : {}),
-    ...(operation.committedAt !== undefined ? { committedAt: operation.committedAt } : {}),
-  };
-}
-
-function deep_freeze<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    // Iterate arrays in place: `Object.values` copies a million-cell block.
-    const children = Array.isArray(value) ? value : Object.values(value);
-    for (const child of children) {
-      if (child && typeof child === "object") deep_freeze(child);
-    }
-    Object.freeze(value);
-  }
-  return value;
 }
