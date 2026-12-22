@@ -20,8 +20,7 @@ family_functions! {
     EUROCONVERT,
 }
 
-/// No argument takes one value for the engine to lift: the add-in reads each
-/// one itself.
+/// The add-in reads each argument itself.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::EUROCONVERT => ValueArgs::NONE,

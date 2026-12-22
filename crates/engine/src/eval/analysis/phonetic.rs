@@ -15,7 +15,6 @@ family_functions! {
     PHONETIC,
 }
 
-/// The argument is a reference.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::PHONETIC => ValueArgs::NONE,

@@ -635,7 +635,6 @@ pub(crate) fn profile(id: u16) -> u8 {
         .unwrap_or(0)
 }
 
-/// The arguments of analysis function `id` that take one value.
 pub(crate) fn value_args(id: u16) -> ValueArgs {
     (family(id).value_args)(id)
 }

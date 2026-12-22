@@ -37,9 +37,6 @@ family_functions! {
     TREND,
 }
 
-/// The arguments of `function` that take one value: `k` of PERCENTILE, `quart` of
-/// QUARTILE, `x` and the significance of PERCENTRANK, the number and order of RANK, and
-/// the limits of PROB. The other functions return arrays of their own or read whole ranges.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::PERCENTILE | Function::QUARTILE => ValueArgs::at(&[1]),

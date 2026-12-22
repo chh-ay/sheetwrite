@@ -27,9 +27,7 @@ family_functions! {
     PIVOTBY,
 }
 
-/// The arguments of `function` that take one value: whether there are
-/// headers, how deep the totals go and how the fields relate. The sort order
-/// can list several fields, and the filter is an array.
+/// The sort order can list several fields, so it isn't one value.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::GROUPBY => ValueArgs::at(&[3, 4, 7]),

@@ -37,11 +37,7 @@ family_functions! {
     WRAPROWS,
 }
 
-/// The arguments of `function` that take one value: a size, a mode, the
-/// padding of WRAPROWS and WRAPCOLS, and each sort order of SORTBY. An array
-/// there runs the call once for each element, which keeps the top-left value
-/// of its own result (verified in Excel 16.0.20625). EXPAND's padding is not
-/// one of them.
+/// EXPAND's padding is not lifted.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::EXPAND

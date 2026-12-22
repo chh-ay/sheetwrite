@@ -36,13 +36,7 @@ family_functions! {
     VALUETOTEXT,
 }
 
-/// The arguments of `function` that take one value. The delimiter of
-/// TEXTBEFORE and TEXTAFTER is not lifted: Excel reads an array there as a
-/// list of delimiters to match any of, as in TEXTSPLIT
-/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array and a format.
-/// REGEXEXTRACT and TEXTSPLIT return arrays of their own, and an array of
-/// texts or modes lifts them: each element keeps the top-left value of its
-/// own result (verified in Excel 16.0.20625).
+/// An array of delimiters is a list to match any of, so it isn't lifted.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::DOLLAR

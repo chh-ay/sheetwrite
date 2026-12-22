@@ -1,24 +1,7 @@
-//! Functions that take one value, called with an array or a range.
-//!
-//! Excel runs such a function once for each element and returns an array of
-//! the same shape. The function registry (`calc/functions.rs`) and each
-//! analysis family declare, for each function, the arguments that take one
-//! value ([`value_args`]); a call is lifted when one of them is an array. The
-//! lifted arguments broadcast as the operators and the branch functions do: a
-//! single row repeats down, a single column across, a 1×1 array is one value,
-//! and an element outside a smaller argument is #N/A. Each element runs the
-//! function's own scalar path, with that element's values in place of the
-//! lifted arguments, so every family keeps its coercion and error rules. An
-//! argument that takes a range (SUM's, COUNTIF's range, a lookup table) is
-//! never lifted and reaches each element's call as written.
-//!
-//! The functions that came from the Analysis ToolPak (EDATE, MROUND, the
-//! engineering, complex-number and security functions) lift an array but
-//! refuse a reference to more than one cell: `EDATE(C1:C2,1)` is one
-//! `#VALUE!`, inside SUM too, while `EDATE(+C1:C2,1)` and `EDATE({1;2},1)` run
-//! once for each element and `EDATE(C1,1)` reads the cell (verified in Excel
-//! 16.0.20625). Their [`ValueArgs`] say so with
-//! [`ValueArgs::refusing_ranges`].
+//! Functions that take one value, called with an array or a range: Excel runs
+//! them once for each element. An argument that takes a range is never lifted.
+//! Analysis ToolPak functions lift an array but refuse a range:
+//! `EDATE(C1:C2,1)` is one `#VALUE!`, `EDATE(+C1:C2,1)` runs twice.
 
 use std::rc::Rc;
 
@@ -34,17 +17,12 @@ use super::operators::Operand;
 use super::shape::ArrayShape;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
-/// The first of the two bits of [`ValueArgs`] that later arguments repeat; it
-/// is even, so an even argument repeats it and an odd one the bit after it.
-/// Every function whose arguments have places of their own has fewer of them.
+/// The first of the two bits that stand for every later argument, one for the
+/// even places and one for the odd ones.
 const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 
-/// The arguments of a function that take one value: bit `i` of `positions`
-/// for argument `i`. The last two bits also stand for every later argument an
-/// even number of places further on, so the criteria of SUMIFS and COUNTIFS,
-/// every second argument of up to 255, keep their places.
-/// `refuses_ranges` marks an Analysis ToolPak function, whose value arguments
-/// refuse a reference to more than one cell.
+/// Bit `i` of `positions` is argument `i`; the last two bits repeat, for the up
+/// to 255 arguments of SUMIFS. `refuses_ranges`: a range there is `#VALUE!`.
 #[derive(Clone, Copy)]
 pub(crate) struct ValueArgs {
     positions: u16,
@@ -64,7 +42,7 @@ impl ValueArgs {
         }
     }
 
-    /// The arguments at `positions`, each below [`FIRST_REPEATED`].
+    /// Each position is below [`FIRST_REPEATED`].
     pub(crate) const fn at(positions: &[usize]) -> Self {
         let mut bits = 0;
         let mut next = 0;
@@ -75,8 +53,6 @@ impl ValueArgs {
         Self::of(bits)
     }
 
-    /// The argument at `first` and every second one after it, however many
-    /// the call has: the criteria of SUMIFS.
     pub(crate) const fn every_second_from(first: usize) -> Self {
         const EVEN_ARGUMENTS: u16 = 0x5555;
         Self::of(EVEN_ARGUMENTS << first)

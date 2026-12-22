@@ -401,8 +401,6 @@ macro_rules! define_function_registry {
             }
         }
 
-        /// The arguments of `func` that take one value, as the registry
-        /// declares them; each analysis family declares its own functions.
         #[cfg_attr(
             not(feature = "analysis"),
             expect(
@@ -449,12 +447,8 @@ pub(crate) fn function_names() -> Vec<String> {
     sorted
 }
 
-// Each built-in function: its variant, its name in formulas, and the arguments
-// that take one value, where an array or a range runs the function once for
-// each element (`eval/lift.rs`). `ValueArgs::NONE` says that every argument
-// takes a range, an array or a reference as a whole, or that the function
-// reads arrays by a rule of its own (IF, CHOOSE, LET, CHOOSEROWS). The names
-// are sorted as `registered_name_cmp` orders them.
+// `ValueArgs::NONE` also stands for functions with an array rule of their own
+// (IF, CHOOSE, LET, CHOOSEROWS). Sorted by `registered_name_cmp`.
 define_function_registry! {
     canonical {
         ToNumber => "N", ValueArgs::NONE;

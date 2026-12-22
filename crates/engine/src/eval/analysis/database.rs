@@ -31,8 +31,6 @@ family_functions! {
     DVARP,
 }
 
-/// The field, a name or a number, is one value; a range there is `#VALUE!`
-/// (verified in Excel 16.0.20625). The database and the criteria are ranges.
 pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::at(&[1]).refusing_ranges();
 
 const ARGUMENT_COUNT: usize = 3;

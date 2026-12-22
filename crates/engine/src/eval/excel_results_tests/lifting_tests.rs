@@ -188,7 +188,6 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
         &["10", "20"],
     ),
     ("=RANK.EQ(Data!B1:B2,Data!B1:B3)", 1, &["3", "2"]),
-    // Each criterion of the functions that take several is one value.
     ("=SUM(SUMIFS(Data!B1:B3,Data!A1:A3,{1,3}))", 1, &["40"]),
     (
         "=SUMIFS(Data!B1:B3,Data!A1:A3,Data!A2:A3)",
@@ -215,7 +214,6 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
         2,
         &["20", "10"],
     ),
-    // The criterion that is an array is the call's 21st argument.
     (LATE_CRITERION, 2, &["10", "30"]),
     ("=CONCATENATE({\"a\",\"b\"},\"c\")", 2, &["ac", "bc"]),
     ("=XLOOKUP(3,{3,1,3},{7,8,9},,0,{1,-1})", 2, &["7", "9"]),
