@@ -112,6 +112,7 @@ import {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validWorkbookTable,
   validWorkbookTableXmlElement,
+  tableWithItsRows,
 } from "./workbook-table.js";
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
@@ -3536,29 +3537,6 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
   return false;
 }
 
-/**
- * Sheetwrite 0.8.1 and earlier kept a deleted header or totals row in the
- * table's settings. With one row left, a table can't have both; the row is the
- * header when it holds the names of the columns.
- */
-function table_with_its_rows(table: WorkbookTable, sheet: SheetSnapshot): WorkbookTable {
-  const { start, end } = table.range;
-  if (!table.headerRow || !table.totalsRow || start.row !== end.row) return table;
-
-  const texts = new Map<number, string>();
-  for (const block of sheet.cells) {
-    for (const { rowOffset: row_offset, colOffset: col_offset, value } of block.cells) {
-      if (block.startRow + row_offset !== start.row || value.kind !== "literal") continue;
-      texts.set(block.startCol + col_offset, String(value.value));
-    }
-  }
-  const is_header = table.columns.every(
-    ({ name }, offset) => texts.get(start.col + offset) === name,
-  );
-
-  return is_header ? { ...table, totalsRow: false } : { ...table, headerRow: false };
-}
-
 function validate_json_safe_snapshot(
   input: unknown,
   built_by_caller: boolean,
@@ -3832,7 +3810,7 @@ function validate_json_safe_snapshot(
       );
     }
 
-    const tables = sheet.tables?.map((table) => table_with_its_rows(table, sheet));
+    const tables = sheet.tables?.map((table) => tableWithItsRows(table, sheet));
     for (const [index, table] of (tables ?? []).entries()) {
       if (table !== sheet.tables![index]) {
         invalid(
