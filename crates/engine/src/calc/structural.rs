@@ -299,17 +299,18 @@ fn carried_table_ref(shift: LineShift, mut reference: StructuredRef) -> Option<S
             reference.rows = RowSpan::through(rows.first(), rows.last());
         }
         Axis::Column => {
-            let (first, last) = (u32::from(reference.col_start), u32::from(reference.col_end));
+            let start = u32::from(reference.col_start);
+            let end = u32::from(reference.col_end);
 
             let (first, last) = match reference.columns() {
                 TableColumns::Whole => {
-                    let columns = shift.carry(Lines::between(Axis::Column, first, last)?)?;
+                    let columns = shift.carry(Lines::between(Axis::Column, start, end)?)?;
                     (columns.first(), columns.last())
                 }
                 // The reference names its end columns, so unlike a range it
                 // is lost with either of them.
                 TableColumns::One(_) | TableColumns::Span(..) => {
-                    (shift.carry_line(first)?, shift.carry_line(last)?)
+                    (shift.carry_line(start)?, shift.carry_line(end)?)
                 }
             };
 

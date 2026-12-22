@@ -929,6 +929,10 @@ pub fn xlsx_array_formulas(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'sta
     array_formula_batch(joined, ends)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "takes its JavaScript export's flat arguments"
+)]
 pub fn export_xlsx_formulas(
     joined: &str,
     ends: &[u32],

@@ -215,7 +215,9 @@ pub fn check_formula_syntax(
 )]
 #[expect(
     clippy::fn_params_excessive_bools,
-    reason = "wasm-bindgen export: the host passes `exporting` and `legacy` as JavaScript booleans"
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    reason = "wasm-bindgen export: the host passes flat values and lists, and wasm-bindgen gives a list of strings as a `Vec`"
 )]
 pub fn convert_xlsx_formulas(
     #[wasm_bindgen(
@@ -286,6 +288,11 @@ pub fn xlsx_array_formulas(
 #[wasm_bindgen(
     js_name = exportXlsxFormulas,
     return_description = "The XLSX spelling of each changed formula, in input order; throws when an end splits a surrogate pair or falls outside `joined`."
+)]
+#[expect(
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    reason = "wasm-bindgen export: the host passes flat values and lists, and wasm-bindgen gives a list of strings as a `Vec`"
 )]
 pub fn export_xlsx_formulas(
     #[wasm_bindgen(
