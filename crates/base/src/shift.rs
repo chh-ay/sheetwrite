@@ -39,7 +39,8 @@ pub enum Shift {
     Cut(Cut),
 }
 
-/// Where an area is after an edit.
+/// Where a reference points after an edit, as Excel changes formulas, names,
+/// print areas and the ranges of rules.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use]
 pub enum Carried {
@@ -47,9 +48,16 @@ pub enum Carried {
     At(Area),
     /// All its cells were removed, pasted over or pushed off the sheet.
     Gone,
-    /// Only some of its cells moved or were pasted over, so no single area
-    /// holds what is left. What that means depends on what the area is for.
-    Split,
+}
+
+/// Where a reference to the source sheet points after a cut to another sheet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
+pub enum CutAway {
+    /// All its cells were cut, so it points to the target sheet now.
+    Taken(Area),
+    /// It still points to the source sheet, without an end that was cut off.
+    Left(Area),
 }
 
 impl LineMove {
@@ -79,6 +87,9 @@ impl LineMove {
 
     const fn carry(self, lines: Lines) -> Option<Lines> {
         let Self { from, landing } = self;
+        if from.first == landing.first {
+            return Some(lines);
+        }
         if from.covers(lines) {
             return Some(Lines {
                 first: lines.first - from.first + landing.first,
@@ -272,14 +283,31 @@ impl PartShift {
 
     fn carry(self, area: Area) -> Carried {
         let beside = area.lines(self.across.axis);
-        if !self.across.meets(beside) {
+        if self.across.covers(beside) {
+            self.shift.carry_area(area)
+        } else if self.across.meets(beside) {
+            self.carry_partly(area)
+        } else {
+            Carried::Same
+        }
+    }
+
+    /// A reference that only some of the shifted lines cross keeps its place.
+    /// Excel makes one exception: when an insert would push its last cells off
+    /// the sheet, its start moves on without them.
+    const fn carry_partly(self, area: Area) -> Carried {
+        let LineShift::Insert(inserted) = self.shift else {
+            return Carried::Same;
+        };
+        let lines = area.lines(inserted.axis);
+        let first = lines.first + inserted.count();
+        let last_pushed_off = lines.last + inserted.count() >= lines.axis.length();
+        if lines.is_whole_sheet() || lines.first < inserted.first || !last_pushed_off {
             return Carried::Same;
         }
-        let carried = self.shift.carry_area(area);
-        if carried == Carried::Same || self.across.covers(beside) {
-            carried
-        } else {
-            Carried::Split
+        match Lines::between(lines.axis, first, lines.last) {
+            Some(after) => Carried::At(area.with_lines(after)),
+            None => Carried::Same,
         }
     }
 
@@ -328,27 +356,35 @@ impl Cut {
         self.target
     }
 
-    /// Where an area of the source sheet is; [`Carried::At`] is on the target
+    /// Where a reference to the source sheet points when the cells go to another
     /// sheet.
-    pub const fn carry_from_source(self, area: Area) -> Carried {
+    pub fn cut_away(self, area: Area) -> CutAway {
         if self.source.covers(area) {
-            Carried::At(self.moved(area))
-        } else if self.source.intersects(area) {
-            Carried::Split
-        } else {
-            Carried::Same
+            return CutAway::Taken(self.moved(area));
         }
+        let left = self.end_held(area).map(|axis| {
+            let lines = area.lines(axis);
+            area.with_lines(lines.without_end(self.source.lines(axis)))
+        });
+        CutAway::Left(left.unwrap_or(area))
     }
 
-    /// What is left of an area of the target sheet that no cut cell came from.
-    pub const fn cover(self, area: Area) -> Carried {
+    /// Where a reference to the target sheet points when none of its cells were
+    /// cut; `None` when all of them were pasted over. A paste over one end
+    /// shortens the reference only if it reaches past that end.
+    #[must_use]
+    pub fn paste_over(self, area: Area) -> Option<Area> {
         if self.target.covers(area) {
-            Carried::Gone
-        } else if self.target.intersects(area) {
-            Carried::Split
-        } else {
-            Carried::Same
+            return None;
         }
+        let past_an_end = one_end_in(self.target, area).filter(|&axis| {
+            let (pasted, lines) = (self.target.lines(axis), area.lines(axis));
+            pasted.first < lines.first || lines.last < pasted.last
+        });
+        Some(past_an_end.map_or(area, |axis| {
+            let lines = area.lines(axis);
+            area.with_lines(lines.without_end(self.target.lines(axis)))
+        }))
     }
 
     /// The cut cells of `area`, where they are pasted.
@@ -374,15 +410,69 @@ impl Cut {
         }
     }
 
+    /// The axis along which the cut holds one end of `area`, and not all of it.
+    fn end_held(self, area: Area) -> Option<Axis> {
+        one_end_in(self.source, area).filter(|&axis| !area.lines(axis).is_whole_sheet())
+    }
+
     fn carry(self, area: Area) -> Carried {
         if self.source == self.target {
             return Carried::Same;
         }
-        let carried = self.carry_from_source(area);
-        if carried == Carried::Same {
-            self.cover(area)
+        if self.source.covers(area) {
+            return Carried::At(self.moved(area));
+        }
+        let along = self
+            .end_held(area)
+            .filter(|axis| self.source.lines(axis.other()) == self.target.lines(axis.other()));
+        let after = if let Some(axis) = along {
+            Some(area.with_lines(self.follow_end(area.lines(axis))))
+        } else if self.target.covers(area) {
+            self.moved_part(area)
+        } else if self.source.holds_a_corner_of(area) {
+            Some(area)
         } else {
-            carried
+            self.paste_over(area)
+        };
+        match after {
+            None => Carried::Gone,
+            Some(place) if place == area => Carried::Same,
+            Some(place) => Carried::At(place),
+        }
+    }
+
+    /// Where `lines` are when one end of them moves along their axis: around
+    /// the cells that stay and the ones that moved. An end that jumps past the
+    /// other one is not followed.
+    fn follow_end(self, lines: Lines) -> Lines {
+        let (cut, pasted) = (self.source.lines(lines.axis), self.target.lines(lines.axis));
+        let end_at = |line: u32| line - cut.first + pasted.first;
+        let (first, last) = if cut.first <= lines.first {
+            if pasted.first > lines.last {
+                return lines;
+            }
+            let moved = end_at(lines.first);
+            // A cut from outside that lands inside takes the end to its cell.
+            if cut.first < lines.first && pasted.last < lines.last {
+                (moved, lines.last)
+            } else {
+                (moved.min(cut.last + 1), lines.last.max(pasted.last))
+            }
+        } else {
+            if pasted.last < lines.first {
+                return lines;
+            }
+            let moved = end_at(lines.last);
+            if lines.last < cut.last && lines.first < pasted.first {
+                (lines.first, moved)
+            } else {
+                (lines.first.min(pasted.first), moved.max(cut.first - 1))
+            }
+        };
+        Lines {
+            first,
+            last,
+            ..lines
         }
     }
 
@@ -398,6 +488,16 @@ impl Cut {
         pieces.extend(self.moved_part(area));
         pieces
     }
+}
+
+/// The axis along which `block` holds one end of `area`, across its whole
+/// width, and not the other end.
+fn one_end_in(block: Area, area: Area) -> Option<Axis> {
+    [Axis::Row, Axis::Column].into_iter().find(|axis| {
+        let (held, lines) = (block.lines(*axis), area.lines(*axis));
+        let one_end = held.contains(lines.first) != held.contains(lines.last);
+        one_end && block.lines(axis.other()).covers(area.lines(axis.other()))
+    })
 }
 
 impl Shift {
@@ -418,6 +518,7 @@ impl Shift {
         }
     }
 
+    /// Where a reference to `area` points after the edit.
     pub fn carry(self, area: Area) -> Carried {
         match self {
             Self::Lines(shift) => shift.carry_area(area),
@@ -427,8 +528,8 @@ impl Shift {
     }
 
     /// The areas that the cells of `area` cover after the edit, without
-    /// overlap. More than one means that the edit tore them apart, which
-    /// [`Self::carry`] doesn't show for lines that move out of an area.
+    /// overlap. More than one means that the edit tore them apart, which a
+    /// reference, and so [`Self::carry`], doesn't show.
     #[must_use]
     pub fn pieces(self, area: Area) -> Vec<Area> {
         match self {

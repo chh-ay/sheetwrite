@@ -30,6 +30,7 @@ pub use lines::Axis;
 pub use lines::Lines;
 pub use shift::Carried;
 pub use shift::Cut;
+pub use shift::CutAway;
 pub use shift::LineMove;
 pub use shift::LineShift;
 pub use shift::PartShift;
