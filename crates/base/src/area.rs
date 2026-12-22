@@ -113,6 +113,12 @@ impl Area {
             && self.lines(Axis::Column).covers(other.lines(Axis::Column))
     }
 
+    pub(crate) const fn holds_a_corner_of(self, other: Self) -> bool {
+        let (rows, columns) = (self.lines(Axis::Row), self.lines(Axis::Column));
+        (rows.contains(other.first.row.0) || rows.contains(other.last.row.0))
+            && (columns.contains(other.first.col.0) || columns.contains(other.last.col.0))
+    }
+
     /// The rows or the columns of the area.
     #[inline]
     #[must_use]
