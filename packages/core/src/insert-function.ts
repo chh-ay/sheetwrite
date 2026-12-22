@@ -9,9 +9,12 @@ import { storeFunctions } from "./functions/function-list.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { loadDialogHost } from "./grid-dialogs.js";
 import { insertFunctionDialog } from "./insert-function-dialog.js";
-import { functionArgumentsPanel } from "./panels/function-arguments-panel.js";
+import { loadPanels } from "./panels/panel-loader.js";
+import { isAbortError } from "./scope.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type { Grid } from "./types/grid.js";
+
+type Panels = Awaited<ReturnType<typeof loadPanels>>;
 
 /** The formula the command works on. */
 interface Draft {
@@ -40,6 +43,7 @@ function begin(channel: EditDraftChannel, stored: string): Draft | null {
 }
 
 function open_arguments(
+  panels: Panels,
   grid: Grid,
   channel: EditDraftChannel,
   cell: CellAddress,
@@ -59,9 +63,7 @@ function open_arguments(
     });
   };
 
-  grid.openPanel(
-    functionArgumentsPanel(grid, { draft: channel, cell, fn, ...formula, onCancel: cancel }),
-  );
+  panels.openFunctionArguments(grid, { draft: channel, cell, fn, ...formula, onCancel: cancel });
 }
 
 /** Run Insert Function on `grid`'s active cell or its open edit. */
@@ -71,7 +73,17 @@ export async function insertFunction(grid: Grid): Promise<void> {
   const host = await loadDialogHost(grid);
   if (channel === undefined || active === null || host === undefined) return;
 
-  const functions = await storeFunctions(grid.store);
+  // Both before the edit begins, so nothing waits between the two steps.
+  const [functions, panels] = await Promise.all([
+    storeFunctions(grid.store),
+    loadPanels(grid).catch((error: unknown) => {
+      if (isAbortError(error)) return null;
+      throw error;
+    }),
+  ]);
+  // The grid was destroyed while they loaded.
+  if (panels === null) return;
+
   const draft = begin(channel, active.text);
   if (draft === null) return;
 
@@ -79,7 +91,7 @@ export async function insertFunction(grid: Grid): Promise<void> {
   const analysis = analyzeFormula(text, caret, functions);
   if (analysis.call?.function !== undefined) {
     const { from, function: fn } = analysis.call;
-    open_arguments(grid, channel, active.address, fn, { text, from }, draft);
+    open_arguments(panels, grid, channel, active.address, fn, { text, from }, draft);
     return;
   }
 
@@ -94,5 +106,5 @@ export async function insertFunction(grid: Grid): Promise<void> {
   const from = analysis.completion?.from ?? caret;
   const to = analysis.completion?.to ?? caret;
   const next = `${text.slice(0, from)}${fn.name}()${text.slice(to)}`;
-  open_arguments(grid, channel, active.address, fn, { text: next, from }, draft);
+  open_arguments(panels, grid, channel, active.address, fn, { text: next, from }, draft);
 }

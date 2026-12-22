@@ -16,18 +16,7 @@ const ALL = "all";
 const CUSTOM = "custom";
 
 /** What Excel lists as most recently used before any function was used. */
-const FIRST_RECENT = [
-  "SUM",
-  "AVERAGE",
-  "IF",
-  "HYPERLINK",
-  "COUNT",
-  "MAX",
-  "SIN",
-  "SUMIF",
-  "PMT",
-  "STDEV",
-];
+const FIRST_RECENT = "SUM AVERAGE IF HYPERLINK COUNT MAX SIN SUMIF PMT STDEV".split(" ");
 
 /** The functions chosen on this page, latest first, then Excel's first ten. */
 let recent = FIRST_RECENT;
