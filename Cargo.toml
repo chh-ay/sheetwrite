@@ -1,9 +1,11 @@
-# One Cargo workspace for the three Rust crates: the engine (crates/engine), the
-# version-history kernel (crates/history) and the query steps (crates/queries).
+# One Cargo workspace for the Rust crates: the engine (crates/engine), the
+# version-history kernel (crates/history), the query steps (crates/queries) and
+# the CSV and TSV reader and writer that the engine and the queries share
+# (crates/delimited).
 # They share this file's release profile and lint set, one Cargo.lock and one
 # target directory.
 [workspace]
-members = ["crates/engine", "crates/history", "crates/queries"]
+members = ["crates/delimited", "crates/engine", "crates/history", "crates/queries"]
 resolver = "2"
 
 # Optimize for speed, not size. In interleaved captures at v0.4.0, `"s"`

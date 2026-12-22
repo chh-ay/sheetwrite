@@ -1,0 +1,11 @@
+[package]
+name = "sheetwrite-delimited"
+version = "0.8.1"
+edition = "2021"
+license = "MIT"
+description = "Reads and writes CSV, TSV and other delimited text as a stream."
+repository = "https://github.com/chh-ay/sheetwrite"
+publish = false
+
+[lints]
+workspace = true
