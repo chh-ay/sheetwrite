@@ -111,7 +111,7 @@ impl CellStore {
         let matrix = match indexed {
             IndexArea::Range(range) => ArrayView::Range(RangeView::new(self, range, depth + 1)?),
             IndexArea::Expression(area) => ArrayView::Rows(ValueRows::matrix(
-                self.eval_matrix_arg(area, sheet, pass, depth + 1)?,
+                self.eval_array_matrix_arg(area, sheet, pass, depth + 1)?,
             )),
         };
         let (rows, columns) = matrix.shape();
@@ -120,7 +120,7 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
-            None => return Err(FormulaError::Value),
+            None => return Err(FormulaError::Ref),
             Some(column) => (
                 first,
                 position(&self.eval_ast(column, sheet, pass, depth + 1))?,
@@ -177,7 +177,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let area_index = match optional_ast(arguments, AREA_ARG) {
+        let area_index = match arguments.get(AREA_ARG) {
             None => 0,
             Some(area_arg) => {
                 positive_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?
@@ -202,7 +202,7 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
-            None => return Err(FormulaError::Value),
+            None => return Err(FormulaError::Ref),
             Some(column) => (first, position_of(column)?),
         };
         let axis = |position: usize, start: u32, count: u32| match u32::try_from(position) {

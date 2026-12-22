@@ -46,7 +46,7 @@ family_functions! {
 /// came from the Analysis ToolPak, so a range there is refused.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::IMPRODUCT | Function::IMSUM => ValueArgs::NONE,
+        Function::IMPRODUCT | Function::IMSUM => ValueArgs::NONE.of_tool_pak(),
         Function::COMPLEX
         | Function::IMABS
         | Function::IMAGINARY
@@ -70,7 +70,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::IMSINH
         | Function::IMSQRT
         | Function::IMSUB
-        | Function::IMTAN => ValueArgs::ALL.refusing_ranges(),
+        | Function::IMTAN => ValueArgs::ALL.of_tool_pak(),
     }
 }
 
@@ -324,14 +324,14 @@ fn complex(values: &FuncAccumulator) -> Result<Value, FormulaError> {
 }
 
 /// `IMSUM` and `IMPRODUCT`: every argument, including cells of ranges.
-/// Blank cells in a range are skipped.
+/// Empty cells and empty arguments are skipped.
 fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
     require_arity(values, 1, MAX_FUNCTION_ARGS)?;
     let mut suffix = Suffix(None);
     let mut result = if is_sum { Complex::ZERO } else { Complex::ONE };
 
     for entry in values.entries() {
-        if entry.from_range && entry.value == Value::Blank {
+        if entry.value == Value::Blank {
             continue;
         }
 

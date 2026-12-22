@@ -94,7 +94,9 @@ pub(crate) use parser::*;
 pub(crate) use refs::*;
 pub(crate) use relative::*;
 pub(crate) use rename::*;
-pub(crate) use signatures::profile_of;
+pub(crate) use signatures::{
+    is_left_out_when_empty, is_required_argument, needs_list_values, profile_of,
+};
 pub(crate) use structural::*;
 pub(crate) use template::*;
 pub(crate) use write::*;

@@ -304,16 +304,24 @@ fn z_test(values: &FuncAccumulator) -> FormulaResult<f64> {
         return Err(FormulaError::Na);
     }
 
-    let deviation = if values.arg_count() < 3 || values.arg_missing(2) {
-        sample.require_spread()?;
-        sample.variance.sqrt()
+    let given = if values.arg_count() < 3 {
+        None
     } else {
-        number_arg(values, 2, None)?
+        Some(number_arg(values, 2, None)?)
     };
 
-    if deviation == 0.0 {
+    // One number is too few even when the deviation is given.
+    if sample.count < 2.0 {
         return Err(FormulaError::DivZero);
     }
+
+    let deviation = if let Some(deviation) = given {
+        ensure(deviation > 0.0)?;
+        deviation
+    } else {
+        sample.require_spread()?;
+        sample.variance.sqrt()
+    };
 
     normal_cdf(-(sample.mean - hypothesized_mean) / (deviation / sample.count.sqrt()))
 }

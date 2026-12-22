@@ -128,7 +128,7 @@ fn formula_edge_rules_give_the_excel_result() {
         ("=MAXIFS(CHOOSE(1,B1:B3),CHOOSE(1,A1:A3),\">1\")", "30"),
         ("=MAXIFS(CHOOSE(1,B1:B3),CHOOSE(1,A1:B2),\">1\")", "#VALUE!"),
         ("=SUMPRODUCT(A1:B1,A1:A2)", "#VALUE!"),
-        ("=LOG(100,)", "2"),
+        ("=LOG(100,)", "#NUM!"),
         ("=XMATCH(2.5,A1:A3,-1)", "2"),
         ("=XMATCH(\"a~*\",C1:C3,2)", "2"),
         ("=XMATCH(\">*\",C1:C3,2)", "3"),

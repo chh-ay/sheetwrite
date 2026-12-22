@@ -858,12 +858,12 @@ fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
         year: start_year,
         month: start_month,
         day: mut start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
+    } = excel_date_parts(start as f64).ok_or(FormulaError::Num)?;
     let YearMonthDay {
         year: end_year,
         month: end_month,
         day: mut end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
+    } = excel_date_parts(end as f64).ok_or(FormulaError::Num)?;
     if european {
         start_day = start_day.min(30);
         end_day = end_day.min(30);

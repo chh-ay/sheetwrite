@@ -402,6 +402,9 @@ fn frequency(
     let [data_ast, bins_ast] = arguments else {
         return Err(FormulaError::Value);
     };
+    if matches!((data_ast, bins_ast), (Ast::Missing, _) | (_, Ast::Missing)) {
+        return Err(FormulaError::Value);
+    }
 
     if let (Some(data), Some(bins)) = (
         evaluation.known_size(data_ast),

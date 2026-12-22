@@ -497,13 +497,18 @@ impl CellStore {
 
     /// An array function's source as one matrix; one value is a 1 × 1
     /// array, as in [`Self::eval_rows_arg`].
-    fn eval_array_matrix_arg(
+    pub(super) fn eval_array_matrix_arg(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
+        // An empty argument is no array: `=XLOOKUP(4,,B1:B6)` is `#VALUE!`.
+        if matches!(ast, Ast::Missing) {
+            return Err(FormulaError::Value);
+        }
+
         match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
             Some(result) => result,
             None => self.eval_one_value(ast, sheet, pass, depth),
@@ -815,6 +820,10 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+        if matches!(arguments[0], Ast::Missing) {
+            return Err(FormulaError::Value);
+        }
+
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let row_count = self.cut_count(optional_ast(arguments, 1), at, pass)?;
         let column_count = self.cut_count(optional_ast(arguments, 2), at, pass)?;

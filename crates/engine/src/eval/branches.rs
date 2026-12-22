@@ -323,8 +323,8 @@ impl CellStore {
         self.broadcast_bound(returned, sheet).or_smaller()
     }
 
-    /// One argument of a branching call: an empty argument is 0, as in
-    /// Excel, and any other is its array or its value. An array that fails
+    /// One argument of a branching call: an empty argument stays empty, and
+    /// any other is its array or its value. An array that fails
     /// is that error as a value, which IFERROR and IFNA test and the other
     /// functions return where they take it.
     fn branch_operand(
@@ -335,7 +335,7 @@ impl CellStore {
         depth: usize,
     ) -> Operand {
         if matches!(argument, Ast::Missing) {
-            return Operand::Scalar(Value::Number(0.0));
+            return Operand::Scalar(Value::Blank);
         }
         match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
             Some(Ok(matrix)) => Operand::Array(matrix),

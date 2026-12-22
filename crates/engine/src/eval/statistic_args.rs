@@ -79,7 +79,6 @@ struct Arg {
     cells: usize,
     first: Value,
     deferred: Option<FormulaError>,
-    missing: bool,
 }
 
 /// The numbers of one literal-only range in [`f64::total_cmp`] order, and
@@ -174,7 +173,6 @@ impl StatisticArgs {
                 entries
                     .first()
                     .map_or(Value::Blank, |entry| entry.value.clone()),
-                values.arg_missing(index),
             );
         }
         arguments
@@ -186,7 +184,6 @@ impl StatisticArgs {
             cells: 0,
             first: Value::Blank,
             deferred: None,
-            missing: false,
         });
     }
 
@@ -229,7 +226,7 @@ impl StatisticArgs {
         }
     }
 
-    fn finish_arg(&mut self, first: Value, missing: bool) {
+    fn finish_arg(&mut self, first: Value) {
         let Some(mut argument) = self.current.take() else {
             return;
         };
@@ -238,7 +235,6 @@ impl StatisticArgs {
             Cells::Paired(cells) => cells.len(),
         };
         argument.first = first;
-        argument.missing = missing;
         self.args.push(argument);
     }
 
@@ -246,23 +242,16 @@ impl StatisticArgs {
         self.args.len()
     }
 
-    /// Whether argument `index` was left empty, as in `RANK.EQ(1,A1:A3,)`.
-    pub(super) fn arg_missing(&self, index: usize) -> bool {
-        self.args
-            .get(index)
-            .is_some_and(|argument| argument.missing)
-    }
-
     pub(super) fn arg_value(&self, index: usize) -> Option<&Value> {
         self.args.get(index).map(|argument| &argument.first)
     }
 
-    /// Whether an argument is one empty cell, given alone rather than inside
-    /// a larger range.
-    pub(super) fn has_lone_empty_cell(&self) -> bool {
-        self.args.iter().any(|argument| {
-            argument.cells == 1 && !argument.missing && matches!(argument.first, Value::Blank)
-        })
+    /// Whether an argument is empty, or one empty cell given alone rather than
+    /// inside a larger range.
+    pub(super) fn has_lone_empty_value(&self) -> bool {
+        self.args
+            .iter()
+            .any(|argument| argument.cells == 1 && matches!(argument.first, Value::Blank))
     }
 
     fn start(&self, index: usize) -> usize {
@@ -534,8 +523,7 @@ impl Reader<'_> {
             if self.values.args.len() >= MAX_FUNCTION_ARGS {
                 return Err(FormulaError::Value);
             }
-            self.values
-                .finish_arg(first, matches!(argument, Ast::Missing));
+            self.values.finish_arg(first);
         }
         Ok(self.values)
     }

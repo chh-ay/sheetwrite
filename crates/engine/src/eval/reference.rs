@@ -548,8 +548,9 @@ impl CellStore {
             return Err(error);
         }
         let text = text_from_value(&value)?;
+        // Left empty, it is FALSE: `=INDIRECT("A1",)` reads R1C1 text.
         let a1 = match arguments.get(1) {
-            None | Some(Ast::Missing) => true,
+            None => true,
             Some(expression) => {
                 bool_from_value(&self.eval_ast(expression, sheet, pass, depth + 1))?
             }

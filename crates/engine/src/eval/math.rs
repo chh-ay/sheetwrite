@@ -295,6 +295,11 @@ fn product(values: &FuncAccumulator) -> Value {
     let mut product = 1.0;
     let mut count = 0usize;
     for entry in values.entries() {
+        // Unlike the other lists, Excel skips an empty argument here.
+        if entry.is_empty_argument() {
+            continue;
+        }
+
         match aggregate_number(&entry.value, entry.from_range) {
             Ok(Some(number)) => {
                 product *= number;

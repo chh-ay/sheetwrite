@@ -102,7 +102,9 @@ use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
 };
-use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
+use functions::{
+    apply_func_inline, empty_is_left_out, treats_cell_as_reference, FuncAccumulator, ReductionFold,
+};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_expansion::expand_let_reachable_ast;
@@ -1084,9 +1086,8 @@ impl CellStore {
                 arguments.get(2)
             };
             // As in Excel: an omitted `value_if_false` gives FALSE, and an
-            // empty branch (`IF(TRUE,)`, `IF(FALSE,1,)`) gives 0.
+            // empty branch (`IF(TRUE,)`, `IF(FALSE,1,)`) an empty value.
             return match chosen {
-                Some(Ast::Missing) => Value::Number(0.0),
                 Some(branch) => self.eval_ast(branch, sheet, pass, depth + 1),
                 None => Value::Bool(false),
             };
@@ -1337,11 +1338,17 @@ impl CellStore {
                     }
                     Extent::CELL
                 };
-                if let Err(error) = values.finish_arg_with_missing(
-                    shape.rows,
-                    shape.columns,
-                    matches!(argument, Ast::Missing),
-                ) {
+                let left_out = if matches!(argument, Ast::Missing) {
+                    match empty_is_left_out(func, values.arg_count()) {
+                        Ok(left_out) => left_out,
+                        Err(error) => break 'collect Err(error),
+                    }
+                } else {
+                    false
+                };
+                if let Err(error) =
+                    values.finish_arg_with_missing(shape.rows, shape.columns, left_out)
+                {
                     break 'collect Err(error);
                 }
             }

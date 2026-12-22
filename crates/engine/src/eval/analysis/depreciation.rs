@@ -21,7 +21,7 @@ family_functions! {
 /// is refused; VDB runs once for each cell of one.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::AMORDEGRC | Function::AMORLINC => ValueArgs::ALL.refusing_ranges(),
+        Function::AMORDEGRC | Function::AMORLINC => ValueArgs::ALL.of_tool_pak(),
         Function::VDB => ValueArgs::ALL,
     }
 }
@@ -75,7 +75,7 @@ fn variable_declining_balance(values: &FuncAccumulator) -> FormulaResult<f64> {
     let no_switch = bool_arg(values, 6, Some(false))?;
 
     ensure(asset.cost >= 0.0 && asset.salvage >= 0.0)?;
-    ensure(asset.life > 0.0 && asset.factor > 0.0)?;
+    ensure(asset.life > 0.0 && asset.factor >= 0.0)?;
     ensure(start >= 0.0 && start <= end && end <= asset.life)?;
 
     if asset.salvage > asset.cost {

@@ -199,7 +199,7 @@ impl CellStore {
     ) -> Result<Value, FormulaError> {
         let (link_ast, friendly) = match arguments {
             [link] => (link, None),
-            [link, friendly] => (link, optional_ast(arguments, 1).map(|_| friendly)),
+            [link, friendly] => (link, Some(friendly)),
             _ => return Err(FormulaError::Value),
         };
 

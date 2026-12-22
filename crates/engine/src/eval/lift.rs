@@ -30,6 +30,7 @@ const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 pub(crate) struct ValueArgs {
     positions: u16,
     refused_ranges: u16,
+    from_tool_pak: bool,
 }
 
 impl ValueArgs {
@@ -42,6 +43,7 @@ impl ValueArgs {
         Self {
             positions,
             refused_ranges: 0,
+            from_tool_pak: false,
         }
     }
 
@@ -67,15 +69,26 @@ impl ValueArgs {
         Self {
             positions: self.positions & !(1 << index),
             refused_ranges: self.refused_ranges & !(1 << index),
+            ..self
         }
     }
 
-    /// The same arguments for an Analysis ToolPak function: a reference to
-    /// more than one cell in one of them makes the call `#VALUE!`.
+    /// The same arguments, where a reference to more than one cell in one of
+    /// them makes the call `#VALUE!`.
     pub(crate) const fn refusing_ranges(self) -> Self {
         Self {
-            positions: self.positions,
             refused_ranges: self.positions,
+            ..self
+        }
+    }
+
+    /// The same arguments for a function that came from the Analysis ToolPak:
+    /// it refuses ranges, and reads an empty argument in its own way, see
+    /// [`super::functions::empty_is_left_out`].
+    pub(crate) const fn of_tool_pak(self) -> Self {
+        Self {
+            from_tool_pak: true,
+            ..self.refusing_ranges()
         }
     }
 
@@ -83,13 +96,18 @@ impl ValueArgs {
     /// [`FIRST_REPEATED`], gives one result for each cell.
     pub(super) const fn lifting_ranges_at(self, index: usize) -> Self {
         Self {
-            positions: self.positions,
             refused_ranges: self.refused_ranges & !(1 << index),
+            ..self
         }
     }
 
     pub(super) const fn is_none(self) -> bool {
         self.positions == 0
+    }
+
+    /// Whether the function came from the Analysis ToolPak.
+    pub(super) const fn is_from_tool_pak(self) -> bool {
+        self.from_tool_pak
     }
 
     /// Whether the argument at `index` takes one value.

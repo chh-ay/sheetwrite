@@ -402,15 +402,16 @@ fn before_after(
 }
 
 /// TEXTBEFORE and TEXTAFTER of empty text: only an empty delimiter matches,
-/// giving empty text, and the end of the text never counts as one. A
-/// negative instance is #VALUE! (verified in Excel 16.0.20625).
+/// giving empty text, and the end of the text never counts as one. An
+/// instance that is given is #VALUE!: empty text has no place for it
+/// (verified in Excel 16.0.20625).
 fn empty_text_before_after(
     context: &mut Context<'_, '_>,
     arguments: &[Ast],
     delimiters: &[String],
     instance: i64,
 ) -> Result<Value, FormulaError> {
-    if instance <= 0 {
+    if instance <= 0 || optional_ast(arguments, 2).is_some() {
         return Err(FormulaError::Value);
     }
     if delimiters.iter().any(String::is_empty) {

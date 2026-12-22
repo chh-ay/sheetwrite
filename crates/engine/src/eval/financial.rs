@@ -286,6 +286,10 @@ fn pmt_value(loan: Loan) -> Result<f64, FormulaError> {
         future_value,
         timing,
     } = loan;
+    if periods == 0.0 {
+        return Err(FormulaError::Num);
+    }
+
     let PeriodicTerms { growth, annuity } = periodic_terms(rate, periods)?;
     let timing_factor = if timing { 1.0 + rate } else { 1.0 };
     let denominator = timing_factor * annuity;

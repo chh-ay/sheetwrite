@@ -4,7 +4,9 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
-use crate::calc::Func;
+use crate::calc::{
+    is_left_out_when_empty, is_required_argument, needs_list_values, value_args, Func,
+};
 use crate::cells::payload_num;
 use crate::convert::excel_integer;
 use crate::types::{
@@ -23,6 +25,13 @@ const _: () = assert!(
 pub(super) struct FuncValue {
     pub(super) value: Value,
     pub(super) from_range: bool,
+}
+
+impl FuncValue {
+    /// An empty argument, not an empty cell: Excel counts it in a list.
+    pub(super) fn is_empty_argument(&self) -> bool {
+        !self.from_range && self.value == Value::Blank
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -242,6 +251,35 @@ impl FuncAccumulator {
     }
 }
 
+/// Whether the argument at `index`, written empty as in `=ROUND(2.5,)`, counts
+/// as left out. It does in a few functions (`is_left_out_when_empty`) and in
+/// those from the Analysis ToolPak, where a required one is `#N/A`. In every
+/// other function it is an empty value, which reads as 0, "" or FALSE; the
+/// list of a statistic such as SLOPE can't be empty and is `#VALUE!`.
+#[cold]
+#[inline(never)]
+pub(super) fn empty_is_left_out(func: Func, index: usize) -> Result<bool, FormulaError> {
+    if is_left_out_when_empty(func, index) {
+        return Ok(true);
+    }
+
+    let arguments = value_args(func);
+    if !arguments.is_from_tool_pak() {
+        let is_list = !arguments.takes(index);
+        return if is_list && needs_list_values(func) {
+            Err(FormulaError::Value)
+        } else {
+            Ok(false)
+        };
+    }
+
+    if is_required_argument(func, index) {
+        Err(FormulaError::Na)
+    } else {
+        Ok(true)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct NumericAggregate {
     count: u64,
@@ -270,7 +308,7 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
             values
                 .entries()
                 .iter()
-                .filter(|entry| !matches!(entry.value, Value::Blank))
+                .filter(|entry| entry.value != Value::Blank || entry.is_empty_argument())
                 .count() as f64,
         ),
         Func::Sum => aggregate_numbers(values)
@@ -747,7 +785,11 @@ fn count_numeric(values: &FuncAccumulator) -> u64 {
     values
         .entries()
         .iter()
-        .filter(|entry| matches!(entry.value, Value::Number(value) if value.is_finite()))
+        .filter(|entry| match entry.value {
+            Value::Number(value) => value.is_finite(),
+            Value::Blank => entry.is_empty_argument(),
+            Value::Text(_) | Value::Bool(_) | Value::Error(_) => false,
+        })
         .count() as u64
 }
 

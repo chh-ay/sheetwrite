@@ -472,7 +472,7 @@ impl CellStore {
                     return Err(FormulaError::Value);
                 }
                 let key = classic_key(scalar(&arguments[0], pass))?;
-                let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+                let lookup = self.classic_table(&arguments[1], at, ListPart::Whole, pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Na);
@@ -527,7 +527,7 @@ impl CellStore {
                 } else {
                     ListPart::FirstRow
                 };
-                let table = self.lookup_arg(&arguments[1], at.deeper(), part, pass)?;
+                let table = self.classic_table(&arguments[1], at, part, pass)?;
                 let result_index = positive_index(&scalar(&arguments[2], pass))?;
                 let sorted = match arguments.get(3) {
                     Some(argument) => bool_from_value(&scalar(argument, pass))?,
@@ -552,11 +552,13 @@ impl CellStore {
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
                 let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
+                // Without a match, only the side beside the lookup array counts.
                 // A list of one cell fits a return range of one row or one column.
                 let (rows, columns) = result.shape();
+                let is_beside = found.len == if found.down { rows } else { columns };
                 let fits_one_cell = found.len == 1 && (rows == 1 || columns == 1);
-                let is_missed_in_one_cell = fits_one_cell && found.position.is_none();
-                if result.len() != found.len && !is_missed_in_one_cell {
+                let is_missed = found.position.is_none() && (is_beside || fits_one_cell);
+                if result.len() != found.len && !is_missed {
                     return Err(FormulaError::Value);
                 }
 
@@ -693,6 +695,28 @@ impl CellStore {
         }
     }
 
+    /// The table of MATCH, VLOOKUP or HLOOKUP. Unlike XMATCH, they never look
+    /// into one value given instead of a table: `=MATCH(4,4,0)` is `#N/A`, and
+    /// text that is no number is `#VALUE!` (verified in Excel 16.0.20625).
+    fn classic_table(
+        &self,
+        ast: &Ast,
+        at: EvalAt,
+        part: ListPart,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<LookupArg, FormulaError> {
+        let names = self.name_scope(at.sheet);
+        let is_table = range_from_ast(ast, names).is_some()
+            || super::ast_produces_array(ast, pass.shapes(names));
+        if is_table {
+            return self.lookup_arg(ast, at.deeper(), part, pass);
+        }
+
+        let value = self.eval_ast(ast, at.sheet, pass, at.depth + 1);
+        number_from_value(&value)?;
+        Err(FormulaError::Na)
+    }
+
     /// Reads a lookup argument. A range of literal sources is kept in place,
     /// after the checks `eval_range_matrix` makes; anything else is evaluated
     /// into values for this lookup.
@@ -729,7 +753,11 @@ impl CellStore {
             }
         }
 
-        let mut matrix: EvalMatrix = self.eval_matrix_arg(ast, sheet, pass, depth)?;
+        let mut matrix: EvalMatrix = if reference.is_some() {
+            self.eval_matrix_arg(ast, sheet, pass, depth)?
+        } else {
+            self.eval_array_matrix_arg(ast, sheet, pass, depth)?
+        };
         let rows = matrix.rows;
         let columns = matrix.columns;
         let values = std::mem::take(&mut matrix.values);

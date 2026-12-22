@@ -306,8 +306,7 @@ impl CellStore {
                 Err(error) => Argument::error(error),
             },
             branching => match self.returned_argument(branching, arguments, at, pass) {
-                // As in Excel, an empty branch gives 0.
-                Some(Ok(Ast::Missing)) => Argument::Value(Value::Number(0.0)),
+                Some(Ok(Ast::Missing)) => Argument::Value(Value::Blank),
                 Some(Ok(returned)) => self.eval_argument(returned, at.deeper(), pass),
                 Some(Err(value)) => Argument::Value(value),
                 None => self.eval_computed(node, at, pass),

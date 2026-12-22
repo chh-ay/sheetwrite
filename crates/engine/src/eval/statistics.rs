@@ -192,9 +192,6 @@ fn number_at(
     index: usize,
     default: Option<f64>,
 ) -> Result<f64, FormulaError> {
-    if values.arg_missing(index) {
-        return default.ok_or(FormulaError::Value);
-    }
     match values.arg_value(index) {
         Some(value) => number_from_value(value),
         None => default.ok_or(FormulaError::Value),
@@ -232,10 +229,10 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
 
 fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
-    // An empty cell given alone is #VALUE!, while empty cells inside a range
-    // are skipped: `MODE.SNGL(A1,2,2)` of an empty A1 is #VALUE! (verified in
-    // Excel 16.0.20625).
-    if values.has_lone_empty_cell() {
+    // An empty argument or an empty cell given alone is #VALUE!, while empty
+    // cells inside a range are skipped: `MODE.SNGL(,2,2)`, and
+    // `MODE.SNGL(A1,2,2)` of an empty A1 (verified in Excel 16.0.20625).
+    if values.has_lone_empty_value() {
         return Err(FormulaError::Value);
     }
     let numbers = values.all_numbers(MAX_SELECTION_VALUES)?;
@@ -548,6 +545,10 @@ impl PairedMoments {
 
 fn paired_result(values: &StatisticArgs, kind: PairedKind) -> Result<f64, FormulaError> {
     require_args(values, 2, 2)?;
+    if values.has_lone_empty_value() {
+        return Err(FormulaError::Value);
+    }
+
     let left = values.paired(0);
     let right = values.paired(1);
     if left.len() != right.len() {

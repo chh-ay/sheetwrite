@@ -706,6 +706,10 @@ impl<'a, 'p> Context<'a, 'p> {
     /// reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends the helper; an error
     /// in a cell is an element.
     fn source(&mut self, expression: &Ast) -> Result<HelperSource, FormulaError> {
+        if matches!(expression, Ast::Missing) {
+            return Err(FormulaError::Value);
+        }
+
         let at = EvalAt::new(self.sheet, self.depth + 1);
         let evaluated = self.store.eval_argument(expression, at, self.pass);
         let one_value = |value| HelperSource {
@@ -735,7 +739,11 @@ impl<'a, 'p> Context<'a, 'p> {
         }
     }
 
+    /// Rows or columns of MAKEARRAY: 1 when left empty.
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {
+        if matches!(expression, Ast::Missing) {
+            return Ok(1);
+        }
         let number = number_from_value(&self.scalar(expression))?;
         if !number.is_finite() || number < 1.0 || number.fract() != 0.0 {
             return Err(FormulaError::Value);

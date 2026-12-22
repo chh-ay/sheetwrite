@@ -261,7 +261,7 @@ const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
 const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
 /// A family of Analysis ToolPak functions that take one value in every
 /// argument and refuse a range there (`eval/lift.rs`).
-const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
+const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.of_tool_pak();
 
 /// The arguments of a LAMBDA-family function that take one value:
 /// MAKEARRAY's row and column counts and REDUCE's initial value. A range

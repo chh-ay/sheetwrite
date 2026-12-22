@@ -26,9 +26,9 @@ family_functions! {
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::DATEDIF | Function::ISOWEEKNUM => ValueArgs::ALL,
-        Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => ValueArgs::at(&[0, 1, 2])
-            .refusing_ranges()
-            .lifting_ranges_at(2),
+        Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => {
+            ValueArgs::at(&[0, 1, 2]).of_tool_pak().lifting_ranges_at(2)
+        }
     }
 }
 

@@ -207,7 +207,7 @@ fn finance_functions() {
         ("=EFFECT(0,4)", "#NUM!"),
         ("=NOMINAL(0.1,0.9)", "#NUM!"),
         ("=RRI(0,100,110)", "#NUM!"),
-        ("=RRI(2,0,100)", "#DIV/0!"),
+        ("=RRI(2,0,100)", "#NUM!"),
         ("=RRI(2,100,-110)", "#NUM!"),
         ("=PDURATION(0,100,110)", "#NUM!"),
         ("=PDURATION(0.1,100,0)", "#NUM!"),
