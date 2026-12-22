@@ -100,7 +100,7 @@ class CellStore
     openNotes: (sheet: number, start: number, cells: Uint32Array | number[], texts: string, shown: Uint32Array | number[]) => boolean;
     pagedDirtyCoordinates: (sheet: number) => Float64Array;
     pagedStats: (sheet: number) => Float64Array;
-    permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => number;
+    permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
     permuteRowsLosses: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => Uint32Array;
     persistedCellData: (sheet: number) => Float64Array;
     pinReadWindow: (sheet: number, start_row: number, end_row: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => void;
@@ -438,7 +438,7 @@ interface InitOutput
       number];
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
-    readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_permuteRowsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number];
     readonly cellstore_persistedCellData: (a: number, b: number) => [number,
