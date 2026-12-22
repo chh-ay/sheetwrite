@@ -32,15 +32,12 @@ pub(crate) struct ParseFeatures {
     pub(crate) detached_sheets: bool,
     /// A LAMBDA, whose parameter uses are numbered before the formula is
     /// stored.
-    #[cfg(feature = "analysis")]
     pub(crate) lambdas: bool,
     /// A GETPIVOTDATA call, whose formula pivot updates recalculate. Without
     /// one, and without names, no walk of the tree looks for it.
-    #[cfg(feature = "analysis")]
     pub(crate) pivot_data: bool,
     /// A REGEX function call, whose literal pattern the store's formulas
     /// share. Without one, no walk of the tree looks for patterns.
-    #[cfg(feature = "analysis")]
     pub(crate) regex: bool,
 }
 
@@ -212,7 +209,6 @@ impl<'a> Parser<'a, '_> {
         let value = self.unary_at(depth)?;
         match self.peek() {
             Some(Tok::Op('%')) => Ok(self.percent_suffix(value)),
-            #[cfg(feature = "analysis")]
             Some(Tok::LParen) => self.called_value_family(value, depth),
             _ => Ok(value),
         }
@@ -232,7 +228,6 @@ impl<'a> Parser<'a, '_> {
     /// almost no formula calls a value, and every operand of every formula
     /// passes `postfix_at`. The suffix keeps wasm-opt from inlining it back
     /// (`--no-inline=*_family` in Cargo.toml).
-    #[cfg(feature = "analysis")]
     #[cold]
     #[inline(never)]
     fn called_value_family(&mut self, value: Ast, depth: usize) -> Result<Ast, String> {
@@ -243,7 +238,6 @@ impl<'a> Parser<'a, '_> {
     /// `value` called with the argument lists after it. A call binds tighter
     /// than the reference operators, as Excel reads `A1:LAMBDA(r,r)(A3)`;
     /// out of line for the reason [`Self::called_value_family`] is.
-    #[cfg(feature = "analysis")]
     #[cold]
     #[inline(never)]
     fn call_suffix_family(&mut self, mut value: Ast, depth: usize) -> Result<Ast, String> {
@@ -269,7 +263,6 @@ impl<'a> Parser<'a, '_> {
     /// the reference operators take as one operand.
     fn called_primary_at(&mut self, depth: usize) -> Result<Ast, String> {
         let value = self.primary_at(depth)?;
-        #[cfg(feature = "analysis")]
         if matches!(self.peek(), Some(Tok::LParen)) {
             return self.call_suffix_family(value, depth);
         }
@@ -680,7 +673,6 @@ impl<'a> Parser<'a, '_> {
     /// The arguments of a call to `name` after its `(`.
     fn call_at(&mut self, name: Cow<'a, str>, depth: usize) -> Result<Ast, String> {
         let func = lookup_func(name.as_ref());
-        #[cfg(feature = "analysis")]
         if let Some(Func::Analysis(id)) = func {
             self.note_analysis_call(id);
         }
@@ -723,7 +715,6 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    #[cfg(feature = "analysis")]
     const fn note_analysis_call(&mut self, id: u16) {
         use crate::eval::analysis::{GETPIVOTDATA_ID, LAMBDA_ID};
 

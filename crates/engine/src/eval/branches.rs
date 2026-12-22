@@ -215,7 +215,6 @@ impl CellStore {
             return None;
         }
         // The array path is part of the array family; see `families.json`.
-        #[cfg(feature = "analysis")]
         if !crate::families::is_resident(crate::families::Module::Array) {
             return Some(Err(FormulaError::Loading));
         }
@@ -435,13 +434,6 @@ impl CellStore {
 /// `#NUM!` when a LAMBDA call is in progress with too little stack left to
 /// go deeper. Inlined, so a family's code asks about its own stack.
 #[inline(always)]
-#[cfg_attr(
-    not(feature = "analysis"),
-    expect(
-        clippy::missing_const_for_fn,
-        reason = "with LAMBDA, the check reads the stack, which a const fn cannot"
-    )
-)]
 pub(super) fn check_stack(pass: &EvalPass<'_>) -> Result<(), FormulaError> {
     if stack_low(pass) {
         Err(FormulaError::Num)
@@ -457,13 +449,6 @@ const STACK_CHECK_MASK: usize = 0b11;
 
 /// [`stack_low`] for the evaluator at level `depth`, which asks only at
 /// every fourth level.
-#[cfg_attr(
-    not(feature = "analysis"),
-    expect(
-        clippy::missing_const_for_fn,
-        reason = "with LAMBDA, the check reads the stack, which a const fn cannot"
-    )
-)]
 #[inline(always)]
 pub(super) fn stack_low_at(pass: &EvalPass<'_>, depth: usize) -> bool {
     depth & STACK_CHECK_MASK == 0 && stack_low(pass)
@@ -471,14 +456,7 @@ pub(super) fn stack_low_at(pass: &EvalPass<'_>, depth: usize) -> bool {
 
 /// Whether a LAMBDA call is in progress with too little stack left to go
 /// deeper.
-#[cfg(feature = "analysis")]
 #[inline(always)]
 pub(super) fn stack_low(pass: &EvalPass<'_>) -> bool {
     super::analysis::stack_low(pass)
-}
-
-/// Never: an engine without LAMBDA has no deep recursion.
-#[cfg(not(feature = "analysis"))]
-pub(super) const fn stack_low(_: &EvalPass<'_>) -> bool {
-    false
 }

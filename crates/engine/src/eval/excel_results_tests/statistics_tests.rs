@@ -4,7 +4,6 @@ use super::*;
 
 /// The legacy statistics names: their examples, closed forms worked by
 /// hand, their remarks, and references read like their successors.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn legacy_statistics_names() {
@@ -110,7 +109,6 @@ fn legacy_statistics_names() {
 
 /// The CHISQ.TEST, F.TEST, T.TEST and Z.TEST pages publish the same examples
 /// as the Excel 2007 names, so each example checks both names.
-#[cfg(feature = "analysis")]
 #[test]
 fn hypothesis_tests() {
     // A1:B3 observed and C1:D3 expected counts (CHITEST), E and F the FTEST
@@ -161,7 +159,6 @@ fn hypothesis_tests() {
 
 /// The example of each distribution function's Microsoft Support page.
 /// `distributions.rs` checks that every function in the family has one.
-#[cfg(feature = "analysis")]
 pub(in crate::eval) const DISTRIBUTION_EXAMPLES: &[(&str, &str)] = &[
     ("=BETA.DIST(2,8,10,1,1,3)", "~0.6854706"),
     ("=BETA.DIST(2,8,10,0,1,3)", "~1.4837646"),
@@ -217,7 +214,6 @@ pub(in crate::eval) const DISTRIBUTION_EXAMPLES: &[(&str, &str)] = &[
 
 /// Closed forms in the far tails and at inverse endpoints of the
 /// distribution functions, and the domain rules of the remarks.
-#[cfg(feature = "analysis")]
 #[test]
 fn distribution_functions() {
     assert_results(DISTRIBUTION_EXAMPLES);
@@ -285,7 +281,6 @@ fn distribution_functions() {
 /// 0.925, near 0.5, and the usual confidence levels. In the central region
 /// Excel uses its own method; AS 241 agrees there on 20% of 4,687 measured
 /// probabilities and is otherwise within 28 units in the last place.
-#[cfg(feature = "analysis")]
 #[test]
 fn normal_quantile_matches_excel() {
     assert_results(&[
@@ -308,7 +303,6 @@ fn normal_quantile_matches_excel() {
 /// The BINOM.DIST.RANGE, BINOM.INV, HYPGEOM.DIST and NEGBINOM.DIST
 /// examples, sums worked by hand (a fair coin tossed 4 times gives 1, 4, 6,
 /// 4, 1 sixteenths for 0 to 4 heads) and the remarks.
-#[cfg(feature = "analysis")]
 #[test]
 fn discrete_distribution_functions() {
     assert_results(&[
@@ -343,7 +337,6 @@ fn discrete_distribution_functions() {
 
 /// The examples of SKEW to RANK.AVG, their domain and shape errors, and
 /// SLOPE and INTERCEPT skipping pairs that hold a non-number.
-#[cfg(feature = "analysis")]
 #[test]
 fn descriptive_statistics() {
     assert_results_on(

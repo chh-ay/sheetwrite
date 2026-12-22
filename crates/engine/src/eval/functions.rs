@@ -251,20 +251,20 @@ struct NumericAggregate {
     max: f64,
 }
 
-/// The analysis families' call of [`apply_func_inline`]. Out of line, so the evaluator's call,
-/// the only one in the default engine, stays inlined in the full engine too: a second caller
-/// stops the compiler from inlining 24 KB, and every built-in call of every formula then paid
-/// for the call.
-#[cfg(feature = "analysis")]
+/// Out of line: a second direct caller stops the compiler from inlining the
+/// 24 KB of [`apply_func_inline`] into the evaluator.
 #[inline(never)]
 pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
     apply_func_inline(func, values)
 }
 
 #[inline(always)]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the evaluator handles every other function before this call; listing them all would only repeat the registry"
+)]
 pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalResult {
     match func {
-        #[cfg(feature = "analysis")]
         Func::Analysis(id) => super::analysis::evaluate_scalar(id, values),
         Func::Count => Value::number(count_numeric(values) as f64),
         Func::CountA => Value::number(
@@ -454,21 +454,11 @@ fn math_family(func: Func, values: &FuncAccumulator) -> EvalResult {
     math::apply(func, values).unwrap_or(Value::Error(FormulaError::Value))
 }
 
-/// Whether the math family is resident. Trigonometry and numeral conversion
-/// run there: no measured workload or first-load profile calls them, so
-/// `wasm-split` moves them out of the primary module. An engine built
-/// without families has them in place.
-#[cfg(feature = "analysis")]
+/// Trigonometry and numeral conversion: no measured workload or first load
+/// calls them, so `wasm-split` moves them out of the primary module.
 #[inline]
 fn math_family_resident() -> bool {
     crate::families::is_resident(crate::families::Module::Math)
-}
-
-/// An engine built without families has every built-in in place.
-#[cfg(not(feature = "analysis"))]
-#[inline]
-const fn math_family_resident() -> bool {
-    true
 }
 
 #[inline(never)]
@@ -878,7 +868,6 @@ pub(super) fn text_arg<'a>(
     }
 }
 
-#[cfg(feature = "analysis")]
 pub(super) fn numeric_entries<'a>(
     entries: impl IntoIterator<Item = &'a FuncValue>,
 ) -> Result<Vec<f64>, FormulaError> {
@@ -899,12 +888,9 @@ pub(super) fn numeric_entries<'a>(
 /// Whether `func` reads a one-cell argument as a reference, as Excel does
 /// for a function whose argument takes a range: text and logical values in
 /// the cell follow the function's rule for ranges, not for typed values.
-#[cfg_attr(
-    not(feature = "analysis"),
-    expect(
-        clippy::missing_const_for_fn,
-        reason = "with the analysis feature it reads the family table, which a const fn cannot"
-    )
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other function reads the cell's value; listing them all would only repeat the registry"
 )]
 pub(super) fn treats_cell_as_reference(func: Func) -> bool {
     match func {
@@ -940,7 +926,6 @@ pub(super) fn treats_cell_as_reference(func: Func) -> bool {
         | Func::StdevPA
         | Func::VarA
         | Func::VarPA => true,
-        #[cfg(feature = "analysis")]
         Func::Analysis(id) => super::analysis::treats_cell_as_reference(id),
         _ => false,
     }
