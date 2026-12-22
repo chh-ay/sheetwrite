@@ -332,6 +332,9 @@ enum Position {
     /// The formula's result, an operator's operand or an argument that takes
     /// one value: a range or an array here is intersected.
     Value,
+    /// The same inside an argument that takes a range, as in
+    /// `SUM(COUNTIF(A1:A9,{4,6}))`: a range is intersected, an array is not.
+    InnerValue,
     /// An argument that takes a range as it is, such as SUM's.
     Reference,
     /// An argument that Excel evaluates as an array, such as SUMPRODUCT's:
@@ -344,7 +347,8 @@ impl Position {
     const fn of_operand(self) -> Self {
         match self {
             Self::Array => Self::Array,
-            Self::Value | Self::Reference => Self::Value,
+            Self::Value => Self::Value,
+            Self::InnerValue | Self::Reference => Self::InnerValue,
         }
     }
 }
@@ -355,6 +359,46 @@ impl Position {
 /// arrays](https://support.microsoft.com/en-us/office/excel-functions-that-return-ranges-or-arrays-7d1970e2-cbaa-4279-b59c-b9dd3900fc69)).
 const REFERENCE_FUNCTIONS: [&str; 3] = ["INDEX", "INDIRECT", "OFFSET"];
 
+/// Functions that Excel reduces to one value even where a range is taken.
+const ONE_VALUE_FUNCTIONS: [&str; 5] = ["COLUMN", "FILTERXML", "IFERROR", "IFNA", "ROW"];
+
+const CHOICE_FUNCTIONS: [&str; 4] = ["CHOOSE", "IF", "IFS", "SWITCH"];
+
+/// Excel's functions that can return a range or an array: they never run once
+/// for each element of an array constant.
+const RANGE_OR_ARRAY_RESULTS: [&str; 30] = [
+    "CELL",
+    "DROP",
+    "EXPAND",
+    "FILTERXML",
+    "GROWTH",
+    "HLOOKUP",
+    "HYPERLINK",
+    "INDEX",
+    "INDIRECT",
+    "LINEST",
+    "LOGEST",
+    "MAKEARRAY",
+    "MUNIT",
+    "OFFSET",
+    "RANDARRAY",
+    "REGEXEXTRACT",
+    "SEQUENCE",
+    "SORT",
+    "SORTBY",
+    "TAKE",
+    "TEXTSPLIT",
+    "TOCOL",
+    "TOROW",
+    "TREND",
+    "TRIMRANGE",
+    "UNIQUE",
+    "VLOOKUP",
+    "WRAPCOLS",
+    "WRAPROWS",
+    "XLOOKUP",
+];
+
 /// A function's name, then the first and last index of its arguments that
 /// Excel evaluates as arrays.
 type ArrayArguments = (&'static str, u8, u8);
@@ -363,7 +407,7 @@ type ArrayArguments = (&'static str, u8, u8);
 /// nothing inside them is intersected: SUMPRODUCT's, the matrix and paired
 /// statistics functions', LOOKUP's vectors and INDEX's array (the
 /// array-class parameters of Excel's function table).
-const ARRAY_ARGUMENTS: [ArrayArguments; 38] = [
+const ARRAY_ARGUMENTS: [ArrayArguments; 39] = [
     ("AGGREGATE", 2, u8::MAX),
     ("CHISQ.TEST", 0, u8::MAX),
     ("CHITEST", 0, u8::MAX),
@@ -372,6 +416,7 @@ const ARRAY_ARGUMENTS: [ArrayArguments; 38] = [
     ("COVARIANCE.P", 0, u8::MAX),
     ("COVARIANCE.S", 0, u8::MAX),
     ("F.TEST", 0, u8::MAX),
+    ("FILTER", 0, 1),
     ("FORECAST", 1, u8::MAX),
     ("FORECAST.LINEAR", 1, u8::MAX),
     ("FREQUENCY", 0, u8::MAX),
@@ -412,33 +457,32 @@ fn array_argument(name: &str, index: usize) -> bool {
     })
 }
 
-/// Where the argument at `index` of a call of `name` stands when the call
-/// stands at `call`. A branch of IF, CHOOSE, IFS, SWITCH, IFERROR or IFNA is
-/// what the call returns, so it stands where the call does.
 fn argument_position(name: &str, func: Option<Func>, index: usize, call: Position) -> Position {
     if call == Position::Array || array_argument(name, index) {
         return Position::Array;
     }
-    let branch = match name {
+    let chosen = match name {
         "IF" | "CHOOSE" | "SWITCH" => index > 0,
         "IFS" => index % 2 == 1,
-        "IFERROR" | "IFNA" => true,
         _ => false,
     };
-    if branch {
-        return call;
+    if chosen && call == Position::Reference {
+        return Position::Reference;
+    }
+    if CHOICE_FUNCTIONS.contains(&name) || matches!(name, "IFERROR" | "IFNA") {
+        return Position::InnerValue;
     }
     let takes_value = match name {
-        // A legacy TRANSPOSE intersects its argument: Excel shows
-        // `=SUM(TRANSPOSE(@A1:B2))` and computes #VALUE!.
-        "IF" | "CHOOSE" | "SWITCH" | "IFS" | "INDIRECT" | "TRANSPOSE" => true,
+        "INDIRECT" | "TRANSPOSE" => true,
         "INDEX" | "OFFSET" => index > 0,
         _ => func.is_some_and(|known| value_args(known).takes(index)),
     };
-    if takes_value {
+    if !takes_value {
+        Position::Reference
+    } else if RANGE_OR_ARRAY_RESULTS.contains(&name) {
         Position::Value
     } else {
-        Position::Reference
+        call.of_operand()
     }
 }
 
@@ -615,7 +659,7 @@ impl LegacyWalk<'_, '_> {
             return self.primary(first, last, inner);
         }
         // An intersection such as `A1:C3 B2:D4`, of references only.
-        if inner == Position::Value && self.reads_many(first, last) {
+        if matches!(inner, Position::Value | Position::InnerValue) && self.reads_many(first, last) {
             self.record(first, last, true);
         }
         Some(())
@@ -628,7 +672,7 @@ impl LegacyWalk<'_, '_> {
         if self.view.intersection_end(at + 1)? != end {
             return None;
         }
-        let restored = position == Position::Value && self.intersects(at + 1, end);
+        let restored = self.is_intersected(at + 1, end, position);
         self.reading.explicit.push(ExplicitIntersection {
             at: self.view.tokens.get(at)?.start,
             restored,
@@ -641,7 +685,12 @@ impl LegacyWalk<'_, '_> {
         } else {
             Position::Reference
         };
-        self.primary(at + 1, end, operand)
+        match self.view.called_name(at + 1) {
+            Some(name) if self.view.close(at + 2) == Some(end - 1) => {
+                self.arguments(&name, at + 1, end, operand)
+            }
+            _ => self.primary(at + 1, end, operand),
+        }
     }
 
     fn primary(&mut self, start: usize, end: usize, position: Position) -> Option<()> {
@@ -659,28 +708,55 @@ impl LegacyWalk<'_, '_> {
         if let Some(name) = self.view.called_name(start).filter(|_| whole(start + 1)) {
             return self.call(&name, start, end, position);
         }
-        if position == Position::Value && self.intersects(start, end) {
+        if self.is_intersected(start, end, position) {
             self.record(start, end, false);
         }
         Some(())
     }
 
-    /// The call of `name` from `start` to `end`.
     fn call(&mut self, name: &str, start: usize, end: usize, position: Position) -> Option<()> {
+        self.arguments(name, start, end, position)?;
+        if self.is_intersected(start, end, position) {
+            self.record(start, end, false);
+        }
+        Some(())
+    }
+
+    fn arguments(
+        &mut self,
+        name: &str,
+        start: usize,
+        end: usize,
+        position: Position,
+    ) -> Option<()> {
         let func = lookup_func(name);
         let arguments = self.view.arguments(start + 2, end - 1)?;
         for (index, &(first, last)) in arguments.iter().enumerate() {
             self.expression(first, last, argument_position(name, func, index, position))?;
         }
-
-        // Legacy evaluation keeps only the first node of FILTERXML, even
-        // where arrays are taken: TYPE(FILTERXML(x,"//a")) of two nodes
-        // reads back as 1, though dynamic-array Excel computes 64.
-        let first_node = name == "FILTERXML" && position == Position::Reference;
-        if (position == Position::Value || first_node) && self.intersects(start, end) {
-            self.record(start, end, false);
-        }
         Some(())
+    }
+
+    fn is_intersected(&self, start: usize, end: usize, position: Position) -> bool {
+        let called = self
+            .view
+            .called_name(start)
+            .filter(|_| self.view.close(start + 1) == Some(end - 1));
+        let is_reduced = |name: &str| ONE_VALUE_FUNCTIONS.contains(&name);
+        let applies = match position {
+            Position::Array => false,
+            Position::Value => true,
+            Position::InnerValue => match called.as_deref() {
+                Some(name) => {
+                    is_reduced(name)
+                        || CHOICE_FUNCTIONS.contains(&name)
+                        || REFERENCE_FUNCTIONS.contains(&name)
+                }
+                None => !matches!(self.view.tok(start), Some(Tok::LBrace)),
+            },
+            Position::Reference => called.as_deref().is_some_and(is_reduced),
+        };
+        applies && self.intersects(start, end)
     }
 
     /// Whether legacy evaluation intersects the operand from `start` to
@@ -1802,6 +1878,53 @@ mod tests {
                 "=SUM(TRANSPOSE(A1:B2))",
             ] {
                 assert!(is_dynamic_array(formula, shapes), "{formula}");
+            }
+        });
+    }
+
+    #[test]
+    fn an_array_constant_stays_whole_inside_an_argument_that_takes_a_range() {
+        let cases = [
+            ("=SUM(COUNTIF(A1:A4,{4,6}))", "=SUM(COUNTIF(A1:A4,{4,6}))"),
+            ("=COUNTIF(A1:A4,{4,6})", "=COUNTIF(A1:A4,@{4,6})"),
+            ("=SUM(ABS({-1,-2}))", "=SUM(ABS({-1,-2}))"),
+            ("=SUM(-{1,2})", "=SUM(-{1,2})"),
+            ("={1,2,3}+1", "=@{1,2,3}+1"),
+            ("=SUM({1,2,3}*{1;2})", "=SUM({1,2,3}*{1;2})"),
+            ("=SUM({1,2,3}*A1:A3)", "=SUM({1,2,3}*@A1:A3)"),
+            (
+                "=SUM(LEN({\"a\",\"bc\"})*A1:A2)",
+                "=SUM(LEN({\"a\",\"bc\"})*@A1:A2)",
+            ),
+            ("=SUM(IF(A1:A3>4,{1;2;3}))", "=SUM(IF(@A1:A3>4,{1;2;3}))"),
+            (
+                "=SUM(LARGE(B1:B4,ROW(A1:A2)))",
+                "=SUM(LARGE(B1:B4,@ROW(A1:A2)))",
+            ),
+            (
+                "=VLOOKUP(6,CHOOSE({1,2},A1:A4,B1:B4),2,FALSE)",
+                "=VLOOKUP(6,CHOOSE({1,2},A1:A4,B1:B4),2,FALSE)",
+            ),
+            ("=INDEX(A1:B4,{1,2},1)", "=@INDEX(A1:B4,@{1,2},1)"),
+            (
+                "=SUM(VLOOKUP(6,A1:B4,{1,2},FALSE))",
+                "=SUM(VLOOKUP(6,A1:B4,@{1,2},FALSE))",
+            ),
+            (
+                "=SUM(IFERROR(ABS({1,2}),0))",
+                "=SUM(@IFERROR(ABS({1,2}),0))",
+            ),
+            ("=IF({TRUE,FALSE},1,2)", "=@IF({TRUE,FALSE},1,2)"),
+            ("=SUM(IF({1,0},A1:A4,B1:B4))", "=SUM(IF({1,0},A1:A4,B1:B4))"),
+        ];
+        without_workbook(|shapes| {
+            for (xlsx, shown) in cases {
+                let read =
+                    changed_formula_from_legacy_xlsx(xlsx, &FormulaTables::default(), shapes)
+                        .unwrap_or_else(|| xlsx.to_owned());
+                assert_eq!(read, shown, "{xlsx}");
+                assert!(!is_dynamic_array(shown, shapes), "{shown}");
+                assert_eq!(formula_to_xlsx(shown), xlsx, "{shown}");
             }
         });
     }
