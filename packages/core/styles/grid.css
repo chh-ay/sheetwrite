@@ -1561,6 +1561,11 @@
   scroll-snap-align: start;
 }
 
+/* Firefox has no such button, and the browser's own colour is hard to see in a dark theme. */
+.sheetwrite-dialog-section .sheetwrite-input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
 .sheetwrite-insert-function-syntax,
 .sheetwrite-insert-function-description {
   min-height: 1lh;

@@ -227,6 +227,20 @@
   white-space: nowrap;
 }
 
+.sheetwrite-arguments-value[data-tone="danger"] {
+  color: var(--sheetwrite-color-text-danger);
+}
+
+.sheetwrite-arguments-live {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .sheetwrite-arguments-line {
   display: flex;
   gap: var(--sheetwrite-gap);
@@ -239,6 +253,21 @@
 
 .sheetwrite-arguments-about {
   min-height: 2lh;
+}
+
+.sheetwrite-arguments-foot {
+  display: grid;
+  gap: var(--sheetwrite-space-sm);
+}
+
+/* The line stays when there is no result, so the foot keeps its height. */
+.sheetwrite-arguments-result {
+  min-height: 1lh;
+}
+
+/* A field scrolled into view stops above the pinned foot. */
+.sheetwrite-arguments-fields .sheetwrite-input {
+  scroll-margin-block-end: calc(2 * var(--sheetwrite-size-control) + var(--sheetwrite-space-inset));
 }
 
 /* Only a panel that covers the cells needs a way to reach them, and only for
@@ -296,7 +325,8 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
    long form scrolls under it, as a task pane's does: a band across the
    panel, over a divider, on the panel's surface, covering the body's padding
    as it sticks. When nothing scrolls it sits right under the form, where it
-   is in the flow. */
+   is in the flow. Function Arguments keeps the formula's result there, too. */
+.sheetwrite-panel-body > .sheetwrite-arguments-foot,
 .sheetwrite-panel-body > .sheetwrite-panel-form > .sheetwrite-panel-actions:last-child {
   position: sticky;
   bottom: calc(-1 * var(--sheetwrite-space-inset));
@@ -307,6 +337,11 @@ button.sheetwrite-panel-control:not(.sheetwrite-select) {
     var(--sheetwrite-space-inset);
   border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background-color: var(--sheetwrite-color-surface);
+}
+
+/* Pinned in a low panel, the foot would cover the fields. */
+.sheetwrite-panel-body[data-low] > .sheetwrite-arguments-foot {
+  position: static;
 }
 
 /* Version history's Changes heading and Compare field stay at the top of the

@@ -123,6 +123,7 @@ interface FormulaFunctionMetadata
   export interface FormulaFunctionMetadata {
     readonly name: string;
     readonly description: string;
+    readonly category?: string;
     readonly arguments: readonly FormulaArgumentMetadata[];
     readonly returnKind: string;
     readonly examples?: readonly string[];

@@ -157,7 +157,11 @@ test("Insert Function finds a function by what it does, and dragged cells fill i
   await page.locator(".sheetwrite-shell-namebox").fill("A4");
   await page.locator(".sheetwrite-shell-namebox").press("Enter");
   await page.getByRole("button", { name: "Insert Function" }).click();
-  await page.getByRole("searchbox", { name: "Search for a function" }).fill("adds");
+  const search = page.getByRole("searchbox", { name: "Search for a function" });
+  await search.fill("zebra crossing");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "OK" })).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await search.fill("adds");
   await expect(page.getByRole("option").first()).toHaveText("SUM");
   await page.keyboard.press("Enter");
 
@@ -176,6 +180,27 @@ test("Insert Function finds a function by what it does, and dragged cells fill i
   await page.keyboard.press("Enter");
   await expect(panel).toBeHidden();
   await expect_ready(page, "A4", "=SUM(A1:A2,5)");
+});
+
+test("Function Arguments shows and says each argument's result, also a wrong one @fixture", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  await page.locator(".sheetwrite-shell-formula").fill("=ROUND(");
+  await page.keyboard.press("Shift+F3");
+  const panel = page.getByRole("complementary", { name: "Function Arguments" });
+  const number = panel.getByRole("textbox", { name: "number" });
+  const spoken = panel.getByRole("status");
+
+  await number.fill("2.345");
+  await panel.getByRole("textbox", { name: "num_digits" }).fill("1");
+  await expect(spoken).toHaveText("num_digits = 1. Formula result = 2.3");
+  await expect(number).toHaveAccessibleDescription(/= 2\.345$/);
+
+  await number.fill("1/0");
+  await expect(spoken).toHaveText("number = #DIV/0!. Formula result = #DIV/0!");
+  await number.fill("2+*");
+  await expect(spoken).toHaveText("number Invalid");
 });
 
 test("leaving either step of Insert Function takes back only what it wrote @fixture", async ({

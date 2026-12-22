@@ -59,7 +59,7 @@ function match_rank(fn: FormulaFunctionMetadata, words: readonly string[]): numb
  * first among those that answer it equally well, so ROUND comes before
  * CEILING.PRECISE for "rounds a number".
  */
-export function listedFunctions(
+function listed_functions(
   functions: readonly FormulaFunctionMetadata[],
   search: string,
   category: string,
@@ -118,12 +118,12 @@ export async function insertFunctionDialog(
   let chosen: FormulaFunctionMetadata | null = null;
   const choose = (name: string): void => {
     chosen = shown.find((fn) => fn.name === name) ?? null;
-    syntax.textContent = chosen === null ? "" : signature(chosen);
-    description.textContent = chosen === null ? "No function matches." : chosen.description;
+    syntax.textContent = chosen === null ? "No function matches." : signature(chosen);
+    description.textContent = chosen?.description ?? "";
   };
 
   const refresh = (): void => {
-    shown = listedFunctions(functions, search.value, category.value);
+    shown = listed_functions(functions, search.value, category.value);
     const first = shown[0]?.name ?? "";
     const rows = shown.map((fn) => [fn.name, fn.name] as const);
     const list = host.code.dialogListbox(id, "Select a function", rows, first, choose);
@@ -140,16 +140,6 @@ export async function insertFunctionDialog(
     about,
   );
   refresh();
-
-  search.addEventListener("input", () => {
-    // A search looks through every category, and the field says so.
-    category.value = ALL;
-    refresh();
-  });
-  category.addEventListener("change", () => {
-    search.value = "";
-    refresh();
-  });
 
   // Down goes on to the list, whose own keys take over.
   search.addEventListener("keydown", (event) => {
@@ -169,7 +159,21 @@ export async function insertFunctionDialog(
     cancel: "cancel",
     initialFocus: search,
     keepsEdit: true,
-    accept: () => chosen !== null,
+  });
+
+  const ok = dialog.element.querySelector<HTMLButtonElement>(".sheetwrite-dialog-default");
+  const update = (): void => {
+    refresh();
+    if (ok !== null) ok.disabled = chosen === null;
+  };
+  search.addEventListener("input", () => {
+    // A search looks through every category, and the field says so.
+    category.value = ALL;
+    update();
+  });
+  category.addEventListener("change", () => {
+    search.value = "";
+    update();
   });
   list_slot.addEventListener("dblclick", (event) => {
     const is_row = event.target instanceof Element && event.target.closest("[role=option]");

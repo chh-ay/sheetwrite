@@ -22,12 +22,16 @@ import {
 } from "../function-arguments.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { storeEngine } from "../store/engine-registry.js";
+import type { FormulaPreview } from "../store/formula-preview-result.js";
 import type { CellAddress } from "../types/coordinates.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import { panelActions, panelButton, panelControl, panelNote, panelTextInput } from "./panel-dom.js";
 
 /** The pause after a change before the results are calculated, as formula help's. */
 const PREVIEW_DELAY_MS = 120;
+
+/** The most of the panel's height the pinned foot may take; in a lower panel it scrolls along. */
+const FOOT_SHARE = 1 / 4;
 
 export interface FunctionArgumentsOptions {
   readonly draft: EditDraftChannel;
@@ -58,6 +62,23 @@ function kind_words(types: readonly string[]): string {
   }
   if (takes_cells) return "a range of cells";
   return types.join(" or ");
+}
+
+/** The line beside an argument, and whether it says that something is wrong. */
+interface ArgumentResult {
+  readonly text: string;
+  readonly tone?: "danger";
+}
+
+function argument_result(preview: FormulaPreview): ArgumentResult {
+  if (preview.status === "unavailable") {
+    // For any other reason the formula's own line says why.
+    return preview.reason === "syntax" ? { text: "Invalid", tone: "danger" } : { text: "" };
+  }
+
+  const value = preview.status === "value" ? preview.value : preview.first;
+  const is_error = typeof value === "object" && value !== null;
+  return { text: previewLine(preview), ...(is_error ? { tone: "danger" as const } : {}) };
 }
 
 /** What the focused argument is: its kind, whether the call needs it, and the values it takes. */
@@ -98,6 +119,8 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     const about = h("div", { class: "sheetwrite-arguments-about", id: `${id}-about` });
     const result = panelNote();
     result.classList.add("sheetwrite-arguments-result");
+    // Says the results after each change; the fields only link to theirs.
+    const live = h("p", { class: "sheetwrite-arguments-live", role: "status" });
 
     const close = (): void => grid.openPanel(null);
 
@@ -107,13 +130,20 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
 
       for (const [index, row] of rows.entries()) {
         const value = call.args[index]?.trim() ?? "";
-        const preview = value === "" ? null : engine.previewFormula(cell, `=${value}`);
-        const is_shown = preview !== null && preview.status !== "unavailable";
-        row.result.textContent = is_shown ? previewLine(preview) : "";
+        const { text: shown, tone }: ArgumentResult =
+          value === "" ? { text: "" } : argument_result(engine.previewFormula(cell, `=${value}`));
+        row.result.textContent = shown;
+        if (tone === undefined) delete row.result.dataset.tone;
+        else row.result.dataset.tone = tone;
       }
 
       const line = previewLine(engine.previewFormula(cell, callText(withoutEmptyEnd(call))));
       result.textContent = line === "" ? "" : `Formula result ${line}`;
+
+      const current = rows[active];
+      const argument = current?.result.textContent ?? "";
+      const spoken = argument === "" ? [] : [`${current?.field.name} ${argument}`];
+      live.textContent = [...spoken, result.textContent].filter(Boolean).join(". ");
     };
 
     const schedule_results = (): void => {
@@ -225,13 +255,14 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       });
     }
     const cancel = panelButton("Cancel", close);
+    const foot = h("div", "sheetwrite-arguments-foot", result, panelActions(ok, cancel));
     const is_without = fn.arguments.length === 0;
     body.append(
       h("p", "sheetwrite-arguments-function", h("strong", null, fn.name), `: ${fn.description}`),
       fields,
       ...(is_without ? [panelNote("This function takes no arguments.")] : [about]),
-      result,
-      panelActions(ok, cancel),
+      live,
+      foot,
     );
     body.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.target instanceof HTMLButtonElement) return;
@@ -263,6 +294,7 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
       covers = new ResizeObserver(() => {
         const grid_width = panel.closest<HTMLElement>(".sheetwrite")?.clientWidth ?? 0;
         body.toggleAttribute("data-covers", panel.offsetWidth >= grid_width);
+        body.toggleAttribute("data-low", foot.offsetHeight > FOOT_SHARE * panel.offsetHeight);
       });
       covers.observe(panel);
     }

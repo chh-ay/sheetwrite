@@ -154,7 +154,7 @@ During an edit the cell editor and the formula bar ([`createFormulaBar`](/docs/a
 The buttons before the text are Excel's:
 
 - **Cancel** drops the edit, as Escape does. **Enter** stores it and keeps the cell selected; when several cells are selected, the next one becomes the active cell. Both follow an edit in the cell or in the bar, and are grey while nothing is edited. On a phone, which has no Escape key, they take the name box's place during an edit.
-- **Insert Function** (_fx_), or **Shift+F3**, asks for a function and then for its arguments, in the two steps below. On a cell with a formula, or with the caret in a call, it goes straight to that call's arguments.
+- **Insert Function** (_fx_), or **Shift+F3**, asks for a function and then for its arguments, in the two steps below. On a cell with a formula, or with the caret in a call, it goes straight to that call's arguments. It is grey while you type text that is not a formula.
 
 The arrow after the text, or **Ctrl+Shift+U** in the grid or the bar, expands the bar to several lines, so a long formula wraps and shows whole; the same again makes it one line. On a phone the arrow shows only while the text does not fit.
 
@@ -162,7 +162,7 @@ The arrow after the text, or **Ctrl+Shift+U** in the grid or the bar, expands th
 
 The first step finds the function. Type a name, or words for what it should do, such as `rounds a number`; or pick a category. The dialog shows the call and one sentence about the function. [Custom functions](/docs/features/formulas/custom-functions/) are listed too, under **Custom** unless their metadata names a `category`.
 
-The second step, **Function Arguments**, is a side panel, so the sheet stays usable. Each argument has a field, with its value beside its name; a required one is in bold. Click or drag over cells to write their reference into the field you are in. The cell and the formula bar show the formula as it grows, and the panel shows its result. **OK** or Enter stores the formula. **Cancel** or Escape takes the panel's changes back.
+The second step, **Function Arguments**, is a side panel, so the sheet stays usable. Each argument has a field, with its value beside its name; a required one is in bold. An error value shows in red, and so does **Invalid** beside text that is no value or formula. Screen readers announce each result. Click or drag over cells to write their reference into the field you are in. The cell and the formula bar show the formula as it grows, and the panel shows its result. **OK** or Enter stores the formula. **Cancel** or Escape takes the panel's changes back.
 
 On a grid narrower than 600 px, such as a phone's, the panel covers the cells. **Select cells** beside the field shrinks it to that one field until **Done**.
 
