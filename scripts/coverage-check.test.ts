@@ -6,6 +6,7 @@ import {
   type CoveragePolicy,
   type CoverageRecord,
   evaluateCoveragePolicy,
+  expectedRustPaths,
   mergeLcovRecords,
   normalizeRustCoverage,
   parseCoveragePolicy,
@@ -123,6 +124,21 @@ describe("coverage floors", () => {
       "rust regions coverage 79.00% (79/100) is below the 80% floor",
     );
   });
+});
+
+it("lets the report leave out only Rust files without a function", () => {
+  const sources: Record<string, string> = {
+    "lib.rs":
+      "//! fn in a comment\nmod area;\npub use area::Area;\npub type Read = fn(u32) -> u32;",
+    "reported.rs": "pub static TABLE: [u8; 1] = [0];",
+    "never_compiled.rs": "pub fn forgotten() {}",
+  };
+  const expected = expectedRustPaths(
+    new Set(Object.keys(sources)),
+    new Set(["reported.rs"]),
+    (path) => sources[path] ?? "",
+  );
+  expect([...expected]).toEqual(["reported.rs", "never_compiled.rs"]);
 });
 
 describe("policy schema", () => {
