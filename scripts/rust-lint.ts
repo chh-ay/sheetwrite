@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
+import { countJavaScriptThrows } from "./rust-modules.js";
 import { runInherited } from "./script-io.js";
 
 /**
@@ -26,9 +27,10 @@ const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json"
 const CRATES = {
   base: "crates/base",
   document: "crates/document",
-  wasm: "crates/engine",
+  engine: "crates/engine",
   history: "crates/history",
   queries: "crates/queries",
+  wasm: "crates/wasm",
   xlsx: "crates/xlsx",
 } as const;
 type CrateName = keyof typeof CRATES;
@@ -41,12 +43,13 @@ const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "base", args: WASM_TARGET },
   { crate: "document", args: ["--all-targets"] },
   { crate: "document", args: WASM_TARGET },
-  { crate: "wasm", args: ["--all-targets"] },
-  { crate: "wasm", args: WASM_TARGET },
+  { crate: "engine", args: ["--all-targets"] },
+  { crate: "engine", args: WASM_TARGET },
   { crate: "history", args: ["--all-targets"] },
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },
   { crate: "queries", args: WASM_TARGET },
+  { crate: "wasm", args: WASM_TARGET },
   { crate: "xlsx", args: ["--all-targets"] },
   { crate: "xlsx", args: WASM_TARGET },
 ];
@@ -167,7 +170,7 @@ async function collect_findings(): Promise<Finding[]> {
 }
 
 function count_findings(findings: readonly Finding[]): Counts {
-  const counts: Counts = { base: {}, document: {}, wasm: {}, history: {}, queries: {}, xlsx: {} };
+  const counts = Object.fromEntries(Object.keys(CRATES).map((crate) => [crate, {}])) as Counts;
   for (const { crate, lint } of findings) counts[crate][lint] = (counts[crate][lint] ?? 0) + 1;
   for (const crate of Object.keys(counts) as CrateName[]) {
     counts[crate] = Object.fromEntries(
@@ -271,6 +274,11 @@ interface ShapeExceptions {
   flat_modules: Record<string, number>;
   /** Files with `pub use` lists: the statements that name more than one item. */
   grouped_reexports: Record<string, number>;
+  /**
+   * Files that throw to JavaScript from inside Rust. Clippy can't forbid it: the code that
+   * `#[wasm_bindgen]` generates calls the same functions.
+   */
+  javascript_throws: Record<string, number>;
 }
 
 type ShapeRule = keyof ShapeExceptions;
@@ -281,6 +289,8 @@ const SHAPE_FIXES: Record<ShapeRule, string> = {
   inline_tests: "tests belong in a sibling tests.rs or <module>_tests.rs",
   flat_modules: "move x.rs and its x_*.rs files into x/",
   grouped_reexports: "give each re-exported item its own `pub use` line",
+  javascript_throws:
+    "return `Result<_, JsError>` from the export; a throw inside Rust leaves its store borrowed, and every later call on it fails",
 };
 
 const GROUPED_REEXPORT = /^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/gm;
@@ -352,6 +362,7 @@ function measure_shape(files: readonly ShapeFile[]): {
     inline_tests: {},
     flat_modules: {},
     grouped_reexports: {},
+    javascript_throws: {},
   };
   const over_target: string[] = [];
   const paths = files.map(({ path }) => path);
@@ -365,6 +376,8 @@ function measure_shape(files: readonly ShapeFile[]): {
     if (!test_file && inline_test_modules > 0) needed.inline_tests[path] = inline_test_modules;
     const grouped = text.match(GROUPED_REEXPORT)?.length ?? 0;
     if (grouped > 0) needed.grouped_reexports[path] = grouped;
+    const throws = countJavaScriptThrows(text);
+    if (throws > 0) needed.javascript_throws[path] = throws;
     const stem = path.replace(/\.rs$/, "");
     const siblings = paths.filter(
       (other) =>

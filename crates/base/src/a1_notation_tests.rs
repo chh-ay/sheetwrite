@@ -59,7 +59,9 @@ fn text_that_names_no_cells_of_a_sheet_is_refused() {
 
 #[test]
 fn a_sheet_name_that_reads_as_something_else_needs_quotes() {
-    for name in ["", "Q1 Sales", "2024", "It's", "B2", "xfd1", "Größe", "a.b"] {
+    for name in [
+        "", "Q1 Sales", "2024", "It's", "B2", "xfd1", "Größe", "a.b", "R1C1", "rc", "TRUE",
+    ] {
         assert!(sheet_name_needs_quotes(name), "{name}");
     }
     for name in ["Data", "_x1", "Sheet1", "ABCD1"] {

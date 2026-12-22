@@ -20,14 +20,14 @@ pub(crate) struct WrittenTableRef<'a> {
     pub(crate) section: TableSection,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TableColumn {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) column: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Table {
     pub(crate) id: String,
     pub(crate) name: String,
@@ -161,15 +161,6 @@ impl TableSlots {
             .iter()
             .enumerate()
             .filter_map(|(slot, table)| Some((u16_from_usize(slot), table.as_ref()?)))
-    }
-
-    /// Live tables in slot order, to move with a row or column edit. The
-    /// names stay as they are.
-    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (u16, &mut Table)> {
-        self.slots
-            .iter_mut()
-            .enumerate()
-            .filter_map(|(slot, table)| Some((u16_from_usize(slot), table.as_mut()?)))
     }
 
     /// Bind the table reference `written`, for a formula in the cell `at`.

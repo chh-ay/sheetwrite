@@ -1,13 +1,22 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import type { EngineInstance } from "@sheetwrite/wasm";
+
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   validateWorkbookSnapshot,
 } from "../src/document-protocol.js";
+import { getEngine } from "../src/engine.js";
 import { createGrid, initSheetwrite } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { ApplyTransactionResult, Column, MutationIssue, Workbook } from "../src/types.js";
+import type {
+  ApplyTransactionResult,
+  Column,
+  Grid,
+  MutationIssue,
+  Workbook,
+} from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
 const SHEET = "s";
@@ -152,6 +161,112 @@ describe("a sheet is never larger than Excel's", () => {
       ok: false,
       errors: [{ path: `options.resourceLimits.${resource}`, code: "invalid-value" }],
     });
+  });
+});
+
+describe("a refused operation leaves the workbook usable", () => {
+  const TOO_MANY_ROWS = 1_048_577;
+  const TOO_MANY_COLUMNS = 16_385;
+  const A1 = { sheet: SHEET, row: 0, col: 0 };
+
+  let restore_stubs: () => void;
+  beforeEach(() => {
+    restore_stubs = installCanvasTestStubs();
+  });
+  afterEach(() => restore_stubs());
+
+  function set_a1(grid: Grid, value: number): void {
+    const result = grid.applyTransaction({
+      patches: [{ op: "set", addr: A1, value: { kind: "literal", value } }],
+    });
+    expect(result.status).toBe("applied");
+  }
+
+  /** Whether the grid took the operation; it may refuse with a result or an error. */
+  function applied(operation: () => ApplyTransactionResult): boolean {
+    try {
+      return operation().status === "applied";
+    } catch {
+      return false;
+    }
+  }
+
+  const operations: [string, (grid: Grid) => ApplyTransactionResult][] = [
+    ["a sheet with too many rows", (grid) => grid.addSheet({ name: "X", rowCount: TOO_MANY_ROWS })],
+    [
+      "a sheet with too many columns",
+      (grid) => grid.addSheet({ name: "X", columns: columns(TOO_MANY_COLUMNS) }),
+    ],
+    [
+      "too many rows in a sheet",
+      (grid) =>
+        grid.applyTransaction({
+          patches: [{ op: "addRows", sheet: SHEET, at: 0, count: TOO_MANY_ROWS }],
+        }),
+    ],
+    [
+      "too many columns in a sheet",
+      (grid) =>
+        grid.applyTransaction({
+          patches: [
+            { op: "addColumns", sheet: SHEET, at: 1, columns: columns(TOO_MANY_COLUMNS).slice(1) },
+          ],
+        }),
+    ],
+  ];
+
+  // A paged sheet holds only the pages in use, so its cells have no limit.
+  const dense_only: typeof operations = [
+    [
+      "a sheet with too many cells",
+      (grid) => grid.addSheet({ name: "X", rowCount: 1_048_576, columns: columns(100) }),
+    ],
+  ];
+
+  it.each([
+    ...[...operations, ...dense_only].map(([name, run]) => [name, "dense", run] as const),
+    ...operations.map(([name, run]) => [name, "paged", run] as const),
+  ])("%s, with %s sheets", (_, mode, operation) => {
+    const host = mountHost();
+    const grid = createGrid(host, { workbook: workbook(1, 1), datasourceStorage: { mode } });
+    try {
+      if (!(grid.store instanceof SheetwriteStore)) throw new Error("the grid made another store");
+      grid.store.loadPage(SHEET, 0, [{ start: 0, end: 1, keys: ["c0"] }], [{ c0: 7 }]);
+      expect(applied(() => operation(grid))).toBe(false);
+
+      expect(grid.store.getCell(A1).resolved).toBe(7);
+      set_a1(grid, 8);
+      expect(grid.store.getCell(A1).resolved).toBe(8);
+      grid.actions.undo();
+      expect(grid.store.getCell(A1).resolved).toBe(7);
+      expect(grid.store.getWorkbook().sheets).toHaveLength(1);
+    } finally {
+      grid.destroy();
+      host.remove();
+    }
+  });
+
+  // Core checks these before the engine does, or never asks for them.
+  type EngineStore = InstanceType<EngineInstance["CellStore"]>;
+  it.each<[string, (store: EngineStore) => unknown]>([
+    ["a linked sheet that is too large", (store) => store.addExternalSheet("B", "S", 1, 1_048_577)],
+    ["a page that is too large", (store) => store.addPagedSheet(1, 10, 2 ** 30, 1024, 100)],
+    [
+      "damaged bytes of a range",
+      (store) => store.importRangeMemoryState(new Uint8Array(7), 0, 0, 0),
+    ],
+  ])("%s, in the engine", (_, operation) => {
+    const store = new (getEngine().CellStore)();
+    try {
+      const sheet = store.addSheet(1, 5);
+      store.setNumber(sheet, 0, 0, 7, 0);
+
+      expect(() => operation(store)).toThrow(Error);
+      expect(() => store.setNumber(sheet, 0, 0, 8, 0)).not.toThrow();
+      expect(store.addSheet(1, 5)).toBe(sheet + 1);
+    } finally {
+      store.free();
+    }
   });
 });
 
