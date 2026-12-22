@@ -151,7 +151,9 @@ macro_rules! array_hooks {
 /// family's hook asks about the family's own stack.
 #[inline(always)]
 pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
-    call_stack_low(pass) || crate::stack::family_low()
+    let family_low = crate::stack::family_low();
+    let calls = pass.results.call_frame();
+    calls.is_some_and(|frame| frame.stack_low(family_low)) || family_low
 }
 
 /// [`stack_low`] while a LAMBDA call is in progress, else `false`.
@@ -159,7 +161,7 @@ pub(in crate::eval) fn stack_low(pass: &EvalPass<'_>) -> bool {
 pub(in crate::eval) fn call_stack_low(pass: &EvalPass<'_>) -> bool {
     pass.results
         .call_frame()
-        .is_some_and(lambda::CallFrame::stack_low)
+        .is_some_and(|frame| frame.stack_low(false))
 }
 
 mod aggregate;

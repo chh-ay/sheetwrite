@@ -16,6 +16,7 @@
 
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use super::super::argument::{Argument, Reference};
@@ -158,8 +159,11 @@ pub(crate) struct CallFrame {
     last_id: CallId,
     /// Helper and call evaluations in progress.
     nesting: usize,
-    /// Calls made since the outermost of them began.
-    work: usize,
+    /// Calls made since the outermost of them began, and what
+    /// [`Self::charge_too_deep`] adds.
+    work: Cell<usize>,
+    /// `work` when an evaluation was too deep last.
+    work_at_too_deep: Cell<usize>,
     /// The evaluation levels the helper and call evaluations in progress
     /// were reached at, summed: a call's body starts again at
     /// [`BODY_DEPTH`], so this is how deep the evaluation is.
@@ -238,15 +242,15 @@ impl CallFrame {
     /// `depth`; the outermost one starts a new work budget. [`Self::exit`]
     /// takes the same `depth`.
     fn enter(&mut self, depth: usize) -> Result<(), FormulaError> {
-        let levels = self.levels + depth + ENTRY_LEVELS;
-        if levels > LAMBDA_LEVEL_LIMIT || self.work >= CALL_WORK_LIMIT {
+        if self.work.get() >= CALL_WORK_LIMIT {
             return Err(FormulaError::Num);
         }
         if self.nesting == 0 {
-            self.work = 0;
             self.stack_base = crate::stack::address();
         }
-        if crate::stack::low(self.stack_base) {
+        let levels = self.levels + depth + ENTRY_LEVELS;
+        if levels > LAMBDA_LEVEL_LIMIT || crate::stack::low(self.stack_base) {
+            self.charge_too_deep();
             return Err(FormulaError::Num);
         }
         self.nesting += 1;
@@ -255,23 +259,49 @@ impl CallFrame {
     }
 
     /// Whether a helper or call evaluation is in progress with too little
-    /// stack left to go deeper.
+    /// stack left to go deeper, on the primary module's stack or, where
+    /// `family_low` says so, on a family's. Such an evaluation is charged as
+    /// [`Self::charge_too_deep`] says.
     #[inline(always)]
-    pub(in crate::eval) fn stack_low(&self) -> bool {
-        self.nesting > 0 && crate::stack::low(self.stack_base)
+    pub(in crate::eval) fn stack_low(&self, family_low: bool) -> bool {
+        let low = self.nesting > 0 && (family_low || crate::stack::low(self.stack_base));
+        if low {
+            self.charge_too_deep();
+        }
+        low
     }
 
-    const fn exit(&mut self, depth: usize) {
+    /// Charges an evaluation that can't go deeper for every level it is down,
+    /// when only a few new calls led there from the last one that couldn't. A
+    /// recursion that never ends and calls itself twice does that again and
+    /// again; this ends it after some thousand calls, not after all that
+    /// [`CALL_WORK_LIMIT`] allows. A helper whose elements each go too deep
+    /// makes all the calls down for each, and pays only for those.
+    #[cold]
+    fn charge_too_deep(&self) {
+        let work = self.work.get();
+        let new_calls = work - self.work_at_too_deep.get();
+        let charge = if new_calls > 0 && new_calls * 2 < self.nesting {
+            self.levels
+        } else {
+            0
+        };
+        self.work.set(work + charge);
+        self.work_at_too_deep.set(work + charge);
+    }
+
+    fn exit(&mut self, depth: usize) {
         self.levels -= depth + ENTRY_LEVELS;
         self.nesting -= 1;
         if self.nesting == 0 {
-            self.work = 0;
+            self.work.set(0);
+            self.work_at_too_deep.set(0);
         }
     }
 
-    const fn charge(&mut self) -> Result<(), FormulaError> {
-        self.work += 1;
-        if self.work > CALL_WORK_LIMIT {
+    fn charge(&self) -> Result<(), FormulaError> {
+        self.work.set(self.work.get() + 1);
+        if self.work.get() > CALL_WORK_LIMIT {
             Err(FormulaError::Num)
         } else {
             Ok(())
@@ -1632,6 +1662,56 @@ mod tests {
                 calls.get()
             );
         }
+    }
+
+    /// A recursion that calls itself twice and never ends reaches the depth
+    /// limit again and again, which must not take all the calls a formula has.
+    #[test]
+    fn a_branching_recursion_without_end_stops_soon() {
+        use crate::eval::custom::CustomFunction;
+        use crate::tests::support::shown;
+        use crate::types::Value;
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let calls = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&calls);
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(4, 8);
+        assert!(store.install_custom_function(
+            "TICK",
+            CustomFunction {
+                implementation: Rc::new(move |_, _| {
+                    counter.set(counter.get() + 1);
+                    Value::number(0.0)
+                }),
+                volatile: false,
+            }
+        ));
+        for (name, source) in [
+            ("Twice", "=LAMBDA(n,TICK()+Twice(n+1)+Twice(n+2))"),
+            ("Folded", "=LAMBDA(n,TICK()+SUM(MAP({1,2},Folded)))"),
+            ("Down", "=LAMBDA(n,IF(n=0,0,1+Down(n-1)))"),
+        ] {
+            assert!(store.set_named_formula(name, -1, source));
+        }
+
+        for formula in ["=Twice(1)", "=Folded(1)"] {
+            calls.set(0);
+            store.set_formula(sheet, 0, 0, formula, 0);
+            store.recompute(sheet);
+            assert_eq!(shown(&store, sheet, 0, 0), "#NUM!", "{formula}");
+            assert!(calls.get() < 100_000, "{formula}: {} calls", calls.get());
+        }
+
+        // Elements that go too deep leave the others their results.
+        store.set_formula(sheet, 1, 0, "=MAP({3,9999,100},Down)", 0);
+        let many = "=INDEX(MAP(VSTACK(SEQUENCE(3000,1,9999,0),5),Down),3001)";
+        store.set_formula(sheet, 2, 0, many, 0);
+        store.recompute(sheet);
+        let results = [0, 1, 2].map(|column| shown(&store, sheet, 1, column));
+        assert_eq!(results, ["3", "#NUM!", "100"]);
+        assert_eq!(shown(&store, sheet, 2, 0), "5");
     }
 
     /// A shared LAMBDA definition follows value changes, written in a cell or

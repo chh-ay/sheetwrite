@@ -39,8 +39,10 @@ fn names_that_use_one_another_are_written_out_once() {
     store.set_formula(sheet, 0, 2, "=One", 0);
     store.set_formula(sheet, 1, 2, "=IFERROR(One,7)", 0);
     store.set_formula(sheet, 2, 2, "=SUM(Alone)", 0);
+    store.set_formula(sheet, 3, 2, "=Bound", 0);
     for (name, source) in [
         ("Alone", "=IFERROR(Alone,1)+OFFSET(Data!$A$1,1,0)"),
+        ("Bound", "=LET(v,OFFSET(Data!$A$1,Bound,0),v+Bound)"),
         ("Two", "=One+OFFSET(Data!$A$1,0,0)"),
         ("One", "=Two+1"),
     ] {
@@ -53,6 +55,7 @@ fn names_that_use_one_another_are_written_out_once() {
     assert_eq!(shown_text(&store, sheet, 0, 2), "#NAME?");
     assert_eq!(shown_text(&store, sheet, 1, 2), "7");
     assert_eq!(shown_text(&store, sheet, 2, 2), "3");
+    assert_eq!(shown_text(&store, sheet, 3, 2), "#NAME?");
 
     // Each name twice in the other, and one of them called.
     assert!(store.set_named_formula("Two", -1, "=IF(One>1,One,4)+OFFSET(Data!$A$1,0,0)"));
