@@ -64,8 +64,15 @@ function take_removed(
   removed: RemovedRows[],
   { at, count }: { readonly at: number; readonly count: number },
 ): RemovedRows | undefined {
-  const index = removed.findLastIndex((rows) => rows.at === at && rows.count === count);
-  return index < 0 ? undefined : removed.splice(index)[0];
+  for (let index = removed.length - 1; index >= 0; index--) {
+    const rows = removed[index]!;
+    if (rows.at === at && rows.count === count) {
+      removed.length = index;
+      return rows;
+    }
+  }
+
+  return undefined;
 }
 
 function filters_of(scopes: readonly FilterScope[]): AppliedView["filters"] {
