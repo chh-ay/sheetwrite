@@ -14,16 +14,18 @@ fn read(bytes: &[u8], options: CsvOptions) -> Result<String, String> {
     });
     let batch = parse(bytes, &columns, options, &Limits::default()).map_err(|error| error.code)?;
 
-    let cell = |row, column| match batch.value(column, row).unwrap() {
-        Value::Text(text) => text.to_owned(),
-        value => {
-            assert_eq!(
-                value,
-                Value::Null,
-                "a text column holds only texts and nulls"
-            );
-            "null".to_owned()
+    let cell = |row, column| {
+        let value = batch.value(column, row).unwrap();
+        if let Value::Text(text) = value {
+            return text.to_owned();
         }
+
+        assert_eq!(
+            value,
+            Value::Null,
+            "a text column holds only texts and nulls"
+        );
+        "null".to_owned()
     };
     let row = |row| [0, 1, 2].map(|column| cell(row, column)).join("|");
     Ok((0..batch.rows).map(row).collect::<Vec<_>>().join("/"))
