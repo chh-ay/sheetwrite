@@ -8,7 +8,7 @@ use std::rc::Rc;
 use super::lexer::Operator;
 use super::model::{ColumnId, Model, TableIndex};
 use super::parser::{parse, BinaryOperator, Node, NodeId, Syntax, UnaryOperator};
-use super::DaxError;
+use super::{too_deep, DaxError};
 use crate::calc::{lookup_func, Ast, Func};
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 
@@ -373,6 +373,8 @@ pub(crate) struct Program {
     measures: Vec<MeasureState>,
     /// The measures being bound now, each inside the one before it.
     nesting: u32,
+    /// The expressions being bound now, each inside the one before it.
+    depth: u32,
 }
 
 /// Measures nested deeper than this, each referring to the next, are an
@@ -393,6 +395,7 @@ impl Program {
             sources,
             measures,
             nesting: 0,
+            depth: 0,
         }
     }
 
@@ -492,11 +495,15 @@ impl Program {
     /// Whether `id` gives a table rather than a scalar, as far as binding
     /// knows; a variable's kind shows only when it is evaluated.
     pub(crate) fn is_table(&self, id: ExprId) -> bool {
-        match self.expression(id) {
+        let mut result = id;
+        while let Expr::Let { body, .. } = self.expression(result) {
+            result = body;
+        }
+        match self.expression(result) {
             Expr::Table(_) | Expr::Constructor { .. } => true,
             Expr::Call(function, _) => matches!(function, Function::Table(_)),
-            Expr::Let { body, .. } => self.is_table(body),
-            Expr::Number(_)
+            Expr::Let { .. }
+            | Expr::Number(_)
             | Expr::Worksheet { .. }
             | Expr::Text(_)
             | Expr::Bool(_)
@@ -526,6 +533,17 @@ struct Binder<'b, 'm> {
 
 impl Binder<'_, '_> {
     fn bind(&mut self, id: NodeId) -> Result<ExprId, DaxError> {
+        self.program.depth += 1;
+        let bound = if too_deep(self.program.depth) {
+            Err(DaxError::Nesting)
+        } else {
+            self.bind_node(id)
+        };
+        self.program.depth -= 1;
+        bound
+    }
+
+    fn bind_node(&mut self, id: NodeId) -> Result<ExprId, DaxError> {
         let expression = match self.syntax.node(id) {
             Node::Number(number) => Expr::Number(*number),
             Node::Text(text) => {
@@ -539,16 +557,36 @@ impl Binder<'_, '_> {
             Node::Column { table, column } => self.column(table, column)?,
             Node::Bracketed(name) => self.bracketed(name)?,
             Node::Unary { operator, operand } => Expr::Unary(*operator, self.bind(*operand)?),
-            Node::Binary {
-                operator,
-                left,
-                right,
-            } => Expr::Binary(*operator, self.bind(*left)?, self.bind(*right)?),
+            Node::Binary { .. } => return self.operators(id),
             Node::Call { name, arguments } => self.call(name, arguments)?,
             Node::Variables { definitions, body } => return self.variables(definitions, *body),
             Node::Constructor { rows } => self.constructor(rows)?,
         };
         Ok(self.program.push(expression))
+    }
+
+    /// A chain of binary operators, bound in a loop: each operator nests all
+    /// that is to its left.
+    fn operators(&mut self, id: NodeId) -> Result<ExprId, DaxError> {
+        let syntax = self.syntax;
+        let mut chain = Vec::new();
+        let mut first = id;
+        while let Node::Binary {
+            operator,
+            left,
+            right,
+        } = syntax.node(first)
+        {
+            chain.push((*operator, *right));
+            first = *left;
+        }
+
+        let mut bound = self.bind(first)?;
+        for (operator, right) in chain.into_iter().rev() {
+            let operand = self.bind(right)?;
+            bound = self.program.push(Expr::Binary(operator, bound, operand));
+        }
+        Ok(bound)
     }
 
     /// A table constructor: its values row-major.

@@ -275,26 +275,27 @@ impl<'a> Parser<'a, '_> {
     /// out of line for the reason [`Self::called_value_family`] is.
     ///
     /// Every other loop of the parser adds to one flat node. Here each call
-    /// goes around the tree so far, so its height is limited, not only the
-    /// parser's own depth: everything that walks the tree calls itself once
-    /// per level.
+    /// goes around the tree so far, and everything that walks the tree calls
+    /// itself once per level, so the calls have a limit of their own. What
+    /// nests between them is limited by the parser's depth.
     #[cold]
     #[inline(never)]
     fn call_suffix_family(&mut self, mut value: Ast, depth: usize) -> Result<Ast, String> {
-        let mut levels = value.levels();
+        let mut calls = value.nested_calls();
+
         while matches!(self.peek(), Some(Tok::LParen)) {
             let _ = self.next();
             let mut arguments = vec![value];
             let mut more = !matches!(self.peek(), Some(Tok::RParen));
             while more {
                 let argument = self.argument_at(depth)?;
-                levels = levels.max(argument.levels());
+                calls = calls.max(argument.nested_calls());
                 arguments.push(argument);
                 more = self.comma_follows();
             }
             self.close_paren()?;
-            levels += 1;
-            if levels > CALLED_VALUE_LEVEL_LIMIT {
+            calls += 1;
+            if calls > NESTED_CALL_LIMIT {
                 return Err(TOO_MANY_LEVELS.into());
             }
             self.features.names = true;
@@ -1035,8 +1036,9 @@ const NOT_EXPECTED: &str = "This is not expected here.";
 const MISSING_CLOSE_PAREN: &str = "Add ) to close the (.";
 const TOO_MANY_ARGUMENTS: &str = "A function takes at most 255 arguments.";
 const TOO_MANY_LEVELS: &str = "The formula has too many nested levels.";
-/// How high the tree of a called value may get, as in `LAMBDA(x,x)(1)(2)`.
-const CALLED_VALUE_LEVEL_LIMIT: usize = PARSE_RECURSION_LIMIT;
+/// The most calls of a value that may follow one another, as in
+/// `LAMBDA(x,x)(1)(2)`, also in an argument or a callee.
+const NESTED_CALL_LIMIT: usize = PARSE_RECURSION_LIMIT;
 
 /// Whether `name` is the function an XLSX file stores a trim reference as
 /// (`_xlfn._TRO_ALL`, or without its prefix), which Excel refuses typed: a

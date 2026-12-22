@@ -65,6 +65,19 @@ fn a_long_chain_of_calls_does_not_parse() {
         ),
         // Side by side, chains don't add up.
         (format!("=LAMBDA(x,x){0}+LAMBDA(x,x){0}", calls(40)), true),
+        // Only calls count, not what nests inside them.
+        (
+            format!(
+                "=LAMBDA(x,{}x{})(1)",
+                "IF(x>9,1,1+".repeat(60),
+                ")".repeat(60)
+            ),
+            true,
+        ),
+        (
+            format!("=LAMBDA(x,x)({}1{})", "ABS(1+2*".repeat(60), ")".repeat(60)),
+            true,
+        ),
     ] {
         assert_eq!(parse(&source).is_ok(), parses, "{}", &source[..20]);
     }

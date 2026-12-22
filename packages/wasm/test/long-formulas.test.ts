@@ -37,3 +37,14 @@ describe.each([
     if (place === "cell") expect(shown).toBe(expected);
   });
 });
+
+/** `open` 60 times, `middle`, then the brackets closed: Excel allows 64 nested functions. */
+const nested = (open: string, middle: string) => open.repeat(60) + middle + ")".repeat(60);
+
+it.each([
+  ["body", `=LAMBDA(x,${nested("IF(x>9,1,1+", "x")})(1)`, "61"],
+  ["argument", `=LAMBDA(x,x)(${nested("ABS(1+2*", "1")})`, String(2 ** 61)],
+])("calculates one call of a LAMBDA with a deeply nested %s", (_, formula, expected) => {
+  const run = Bun.spawnSync(["node", "--stack-size=984", PROBE, "cell", formula]);
+  expect(run.stdout.toString().trim().split("\n")).toEqual([expected, "A1 7"]);
+});

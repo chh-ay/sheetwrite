@@ -13,7 +13,8 @@ use super::fold::{fold_read_rows, fold_rows, Fold, FoldKind};
 use super::lexer::Operator;
 use super::model::{Activation, ColumnId, ColumnRead, Model, TableIndex};
 use super::parser::{BinaryOperator, UnaryOperator};
-use super::scalar::{arithmetic, compare, concatenate, extreme_pair, same_key, truth};
+use super::scalar::{arithmetic, compare, concatenate, extreme_pair, logic, same_key, truth};
+use super::too_deep;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Slot};
 use crate::eval::ConditionalPlace;
@@ -58,9 +59,6 @@ pub(crate) enum RowFrame {
 }
 
 assert_size!(RowFrame, wasm32: 12, native: 16);
-
-/// Nesting deeper than this is `#VALUE!`, so evaluation stays within the stack.
-const MAX_DEPTH: u32 = 512;
 
 /// Values shared between the cells of one update before the cache starts
 /// over. A pivot shows at most a few thousand cells; each entry holds one
@@ -121,6 +119,9 @@ pub(crate) struct Evaluator<'e, 'm, C: CellFilter> {
     pub(crate) cell: &'e C,
     pub(crate) frames: Vec<RowFrame>,
     pub(crate) variables: Vec<Option<Item>>,
+    /// The operators that wait for their left operand, each with its right
+    /// one; kept, so an expression evaluated in each row allocates once.
+    waiting: Vec<(BinaryOperator, ExprId)>,
     depth: u32,
     shared: FxHashMap<SharedKey, Value>,
     visible: FxHashMap<VisibleKey, RowSet>,
@@ -136,6 +137,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             cell,
             frames: Vec::new(),
             variables: vec![None; usize_from_u32(program.variables)],
+            waiting: Vec::new(),
             depth: 0,
             shared: FxHashMap::default(),
             visible: FxHashMap::default(),
@@ -184,14 +186,24 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
     }
 
     pub(crate) fn scalar(&mut self, id: ExprId, context: &Context) -> Value {
+        self.deeper(|evaluator| Ok(evaluator.scalar_inner(id, context)))
+            .unwrap_or_else(Value::Error)
+    }
+
+    /// Runs `evaluate` one level deeper, `#VALUE!` when that is too deep.
+    #[inline(always)]
+    pub(crate) fn deeper<T>(
+        &mut self,
+        evaluate: impl FnOnce(&mut Self) -> Result<T, FormulaError>,
+    ) -> Result<T, FormulaError> {
         self.depth += 1;
-        let value = if self.depth > MAX_DEPTH {
-            Value::Error(FormulaError::Value)
+        let result = if too_deep(self.depth) {
+            Err(FormulaError::Value)
         } else {
-            self.scalar_inner(id, context)
+            evaluate(self)
         };
         self.depth -= 1;
-        value
+        result
     }
 
     fn scalar_inner(&mut self, id: ExprId, context: &Context) -> Value {
@@ -216,7 +228,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 let value = self.scalar(operand, context);
                 unary(operator, &value)
             }
-            Expr::Binary(operator, left, right) => self.binary(operator, left, right, context),
+            Expr::Binary(..) => self.operators(id, context),
             Expr::Call(function, arguments) => self.call(function, arguments, context),
             Expr::Worksheet { call, arguments } => {
                 let program = self.program;
@@ -307,57 +319,52 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         }
     }
 
+    /// A chain of binary operators, evaluated in a loop: each operator nests
+    /// all that is to its left, and a long sum must not fill the stack.
+    fn operators(&mut self, id: ExprId, context: &Context) -> Value {
+        let outer = self.waiting.len();
+        let mut first = id;
+        while let Expr::Binary(operator, left, right) = self.program.expression(first) {
+            self.waiting.push((operator, right));
+            first = left;
+        }
+
+        let mut value = self.scalar(first, context);
+        while self.waiting.len() > outer {
+            let Some((operator, right)) = self.waiting.pop() else {
+                break;
+            };
+            value = self.binary(operator, &value, right, context);
+        }
+        value
+    }
+
     fn binary(
         &mut self,
         operator: BinaryOperator,
-        left: ExprId,
+        first: &Value,
         right: ExprId,
         context: &Context,
     ) -> Value {
-        match operator {
-            BinaryOperator::In => return self.contains(left, right, context),
-            BinaryOperator::Operator(Operator::And | Operator::Or) => {
-                return self.logic(operator, left, right, context);
-            }
-            BinaryOperator::Operator(_) => {}
+        if operator == BinaryOperator::In {
+            return self.contains(first, right, context);
         }
-        let first = self.scalar(left, context);
         let second = self.scalar(right, context);
         match (operator, comparison(operator)) {
-            (_, Some(found)) => compare(found, &first, &second),
-            (BinaryOperator::Operator(Operator::Concatenate), None) => concatenate(&first, &second),
-            (BinaryOperator::Operator(found), None) => arithmetic(found, &first, &second),
+            (_, Some(found)) => compare(found, first, &second),
+            (BinaryOperator::Operator(found @ (Operator::And | Operator::Or)), None) => {
+                logic(found, first, &second)
+            }
+            (BinaryOperator::Operator(Operator::Concatenate), None) => concatenate(first, &second),
+            (BinaryOperator::Operator(found), None) => arithmetic(found, first, &second),
             (BinaryOperator::In, None) => Value::Error(FormulaError::Value),
         }
     }
 
-    /// `&&` and `||`, which evaluate both sides, as DAX does.
-    fn logic(
-        &mut self,
-        operator: BinaryOperator,
-        left: ExprId,
-        right: ExprId,
-        context: &Context,
-    ) -> Value {
-        let first = truth(&self.scalar(left, context));
-        let second = truth(&self.scalar(right, context));
-        match (first, second) {
-            (Ok(left_holds), Ok(right_holds)) => {
-                Value::Bool(if operator == BinaryOperator::Operator(Operator::And) {
-                    left_holds && right_holds
-                } else {
-                    left_holds || right_holds
-                })
-            }
-            (Err(error), _) | (_, Err(error)) => Value::Error(error),
-        }
-    }
-
     /// `value IN table`: whether a row of a one-column table equals `value`.
-    fn contains(&mut self, left: ExprId, right: ExprId, context: &Context) -> Value {
-        let wanted = self.scalar(left, context);
+    fn contains(&mut self, wanted: &Value, right: ExprId, context: &Context) -> Value {
         if let Value::Error(error) = wanted {
-            return Value::Error(error);
+            return Value::Error(*error);
         }
         let table = match self.table(right, context) {
             Ok(table) => table,
@@ -365,7 +372,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         };
         let found = match &*table {
             TableValue::Tuples { columns, values } if columns.len() == 1 => {
-                values.iter().any(|value| same_key(&wanted, value))
+                values.iter().any(|value| same_key(wanted, value))
             }
             TableValue::Tuples { .. } | TableValue::Rows { .. } => {
                 return Value::Error(FormulaError::Value)
@@ -421,18 +428,16 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             Function::Blank => Value::Blank,
             Function::True => Value::Bool(true),
             Function::False => Value::Bool(false),
-            Function::And => self.logic(
-                BinaryOperator::Operator(Operator::And),
-                ids[0],
-                ids[1],
-                context,
-            ),
-            Function::Or => self.logic(
-                BinaryOperator::Operator(Operator::Or),
-                ids[0],
-                ids[1],
-                context,
-            ),
+            Function::And | Function::Or => {
+                let first = self.scalar(ids[0], context);
+                let second = self.scalar(ids[1], context);
+                let operator = if function == Function::And {
+                    Operator::And
+                } else {
+                    Operator::Or
+                };
+                logic(operator, &first, &second)
+            }
             Function::Not => unary(UnaryOperator::Not, &self.scalar(ids[0], context)),
         }
     }

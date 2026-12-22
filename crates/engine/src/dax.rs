@@ -49,8 +49,19 @@ pub(crate) enum DaxError {
     Kind,
     /// Measures that refer to each other in a cycle.
     Cycle,
-    /// Measures nested deeper than the binder's limit.
+    /// Expressions or measures nested too deep.
     Nesting,
+}
+
+/// Expressions nested deeper than this are an error, also across the
+/// measures they name, so binding and evaluation stay within the stack.
+const MAX_DEPTH: u32 = 512;
+
+/// Whether an expression at level `depth` is too deep to go on. Inlined, so
+/// the DAX module asks about its own stack.
+#[inline(always)]
+fn too_deep(depth: u32) -> bool {
+    depth > MAX_DEPTH || crate::stack::family_low()
 }
 
 impl DaxError {

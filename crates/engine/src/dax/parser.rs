@@ -8,6 +8,7 @@
 use super::lexer::{tokens, Operator, Token};
 use super::DaxError;
 use crate::convert::u32_from_usize;
+use crate::stack::family_low;
 
 /// Index of a node in [`Syntax::nodes`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,8 +89,13 @@ impl Syntax {
     }
 }
 
-/// Nesting deeper than this is refused, so parsing stays within the stack.
+/// Nesting deeper than this is refused, so parsing stays within the stack. A
+/// chain of binary operators other than `^` doesn't nest: the parser reads it
+/// in a loop, and so must everything that walks its left operands.
 const MAX_DEPTH: usize = 256;
+
+/// One step of the parser, run one level deeper by [`Parser::deeper`].
+type ParseStep = fn(&mut Parser) -> Result<NodeId, DaxError>;
 
 /// Parses a DAX formula, with or without its leading `=`.
 pub(crate) fn parse(text: &str) -> Result<Syntax, DaxError> {
@@ -153,14 +159,18 @@ impl Parser {
         }
     }
 
-    fn expression(&mut self) -> Result<NodeId, DaxError> {
+    fn deeper(&mut self, parse: ParseStep) -> Result<NodeId, DaxError> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
-            return Err(DaxError::Syntax);
+        if self.depth > MAX_DEPTH || family_low() {
+            return Err(DaxError::Nesting);
         }
-        let parsed = self.binary_level(0);
+        let parsed = parse(self);
         self.depth -= 1;
         parsed
+    }
+
+    fn expression(&mut self) -> Result<NodeId, DaxError> {
+        self.deeper(|parser| parser.binary_level(0))
     }
 
     /// The operators of each binary precedence level, loosest first; `NOT`
@@ -218,7 +228,7 @@ impl Parser {
             return self.binary_level(Self::COMPARISON_LEVEL + 1);
         }
         self.position += 1;
-        let operand = self.binary_level(Self::COMPARISON_LEVEL)?;
+        let operand = self.deeper(|parser| parser.binary_level(Self::COMPARISON_LEVEL))?;
         Ok(self.push(Node::Unary {
             operator: UnaryOperator::Not,
             operand,
@@ -235,22 +245,23 @@ impl Parser {
             return self.power();
         };
         self.position += 1;
-        let operand = self.signed()?;
+        let operand = self.deeper(Self::signed)?;
         Ok(self.push(Node::Unary { operator, operand }))
     }
 
+    /// `base ^ exponent`; the exponent holds every `^` after it.
     fn power(&mut self) -> Result<NodeId, DaxError> {
-        let mut left = self.primary()?;
-        while self.at_operator(&[Operator::Power]).is_some() {
-            self.position += 1;
-            let right = self.signed()?;
-            left = self.push(Node::Binary {
-                operator: BinaryOperator::Operator(Operator::Power),
-                left,
-                right,
-            });
+        let left = self.primary()?;
+        if self.at_operator(&[Operator::Power]).is_none() {
+            return Ok(left);
         }
-        Ok(left)
+        self.position += 1;
+        let right = self.deeper(Self::signed)?;
+        Ok(self.push(Node::Binary {
+            operator: BinaryOperator::Operator(Operator::Power),
+            left,
+            right,
+        }))
     }
 
     fn primary(&mut self) -> Result<NodeId, DaxError> {

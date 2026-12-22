@@ -41,3 +41,13 @@ fn name_size(table: &NameTable, id: NameId, scope: Option<SheetHandle>) -> usize
     }
     NameTable::definition_for(entry, sheet).map_or(1, size_of)
 }
+
+/// How deep the nodes of `ast` nest, without the names in it.
+pub(super) fn levels(ast: &Ast) -> usize {
+    let mut deepest = 0;
+    ast.any_child(&mut |child| {
+        deepest = deepest.max(levels(child));
+        false
+    });
+    deepest + 1
+}

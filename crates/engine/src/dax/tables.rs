@@ -21,6 +21,14 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         id: ExprId,
         context: &Context,
     ) -> Result<Rc<TableValue>, FormulaError> {
+        self.deeper(|evaluator| evaluator.table_inner(id, context))
+    }
+
+    fn table_inner(
+        &mut self,
+        id: ExprId,
+        context: &Context,
+    ) -> Result<Rc<TableValue>, FormulaError> {
         match self.program.expression(id) {
             Expr::Table(table) => Ok(Rc::new(TableValue::Rows {
                 table,
@@ -479,39 +487,46 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
 
     /// The distinct columns `id` reads in its own row context.
     fn collect_columns(&self, id: ExprId, columns: &mut Vec<ColumnId>) {
-        match self.program.expression(id) {
-            Expr::Column(column) => {
-                if !columns.contains(&column) {
+        // Follows a chain of operators or variables in a loop: only the
+        // binder's limit bounds the rest.
+        let mut next = id;
+        loop {
+            let arguments = match self.program.expression(next) {
+                Expr::Unary(_, operand) => {
+                    next = operand;
+                    continue;
+                }
+                Expr::Binary(_, left, right) => {
+                    self.collect_columns(right, columns);
+                    next = left;
+                    continue;
+                }
+                Expr::Let { value, body, .. } => {
+                    self.collect_columns(value, columns);
+                    next = body;
+                    continue;
+                }
+                Expr::Column(column) if !columns.contains(&column) => {
                     columns.push(column);
+                    return;
                 }
+                Expr::Call(function, arguments) if !is_iterating(function) => arguments,
+                Expr::Worksheet { arguments, .. } => arguments,
+                Expr::Column(_)
+                | Expr::Call(..)
+                | Expr::Number(_)
+                | Expr::Text(_)
+                | Expr::Bool(_)
+                | Expr::Table(_)
+                | Expr::Measure(_)
+                | Expr::Variable(_)
+                | Expr::Constructor { .. } => return,
+            };
+
+            for argument in self.program.arguments(arguments) {
+                self.collect_columns(*argument, columns);
             }
-            Expr::Unary(_, operand) => self.collect_columns(operand, columns),
-            Expr::Binary(_, left, right) => {
-                self.collect_columns(left, columns);
-                self.collect_columns(right, columns);
-            }
-            Expr::Call(function, arguments) if !is_iterating(function) => {
-                for argument in self.program.arguments(arguments) {
-                    self.collect_columns(*argument, columns);
-                }
-            }
-            Expr::Worksheet { arguments, .. } => {
-                for argument in self.program.arguments(arguments) {
-                    self.collect_columns(*argument, columns);
-                }
-            }
-            Expr::Let { value, body, .. } => {
-                self.collect_columns(value, columns);
-                self.collect_columns(body, columns);
-            }
-            Expr::Call(..)
-            | Expr::Number(_)
-            | Expr::Text(_)
-            | Expr::Bool(_)
-            | Expr::Table(_)
-            | Expr::Measure(_)
-            | Expr::Variable(_)
-            | Expr::Constructor { .. } => {}
+            return;
         }
     }
 

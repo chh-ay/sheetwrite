@@ -13,6 +13,11 @@ fn brackets(text: &str) -> usize {
 /// Formulas as long as Excel allows, each with one opening text repeated and
 /// every bracket closed, or with one call after another.
 fn deepest_formulas() -> Vec<String> {
+    let calls = ["()", "(A1)"].map(|call| {
+        let count = (FORMULA_UNITS - 12).div_euclid(call.len());
+        format!("=LAMBDA(x,x){}", call.repeat(count))
+    });
+
     [
         "(",
         "1+(",
@@ -31,10 +36,7 @@ fn deepest_formulas() -> Vec<String> {
         let levels = (FORMULA_UNITS - 3).div_euclid(opening.len() + 1);
         format!("={}A1{}", opening.repeat(levels), ")".repeat(levels))
     })
-    .chain(["()", "(A1)"].map(|call| {
-        let calls = (FORMULA_UNITS - 12).div_euclid(call.len());
-        format!("=LAMBDA(x,x){}", call.repeat(calls))
-    }))
+    .chain(calls)
     .collect()
 }
 
