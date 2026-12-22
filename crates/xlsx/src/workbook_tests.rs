@@ -83,7 +83,7 @@ pub(crate) fn write_styled_workbook(
 pub(crate) const ONE_SHEET: &str =
     "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
 
-type ReadCells = (Vec<String>, Vec<ProblemKind>);
+pub(crate) type ReadCells = (Vec<String>, Vec<ProblemKind>);
 
 fn read_cells(file: &[u8]) -> Result<ReadCells> {
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
@@ -142,7 +142,7 @@ fn spell(cell: BlockCell<'_>) -> String {
     }
 }
 
-fn read_sheet(rows: &str) -> Result<ReadCells> {
+pub(crate) fn read_sheet(rows: &str) -> Result<ReadCells> {
     let strings = "<si><t>zero</t></si><si><r><t>on</t></r><r><t xml:space=\"preserve\">e </t></r>\
                    <rPh><t>no</t></rPh></si>";
     let sheet = format!("<dimension ref=\"A1\"/><sheetData>{rows}</sheetData><pageMargins/>");
