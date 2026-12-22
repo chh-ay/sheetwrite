@@ -173,7 +173,7 @@ struct Step {
 
 fn begin(store: &mut CellStore, by_peer: bool) {
     if by_peer {
-        store.begin_remote_load();
+        store.begin_peer_edit();
     } else {
         store.begin_mutation();
     }
