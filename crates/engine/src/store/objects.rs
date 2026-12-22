@@ -4,12 +4,13 @@
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::shift_from;
-use sheetwrite_base::{Area, Cut, LineShift, Shift};
+use sheetwrite_base::{Area, CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentObject, DocumentRefusal,
-    MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, OnDemandCode, RecordError,
-    RowOrder, SheetId, SheetName, SheetVisibility, SortedRows, Tab, TabChange,
+    MadeBy, MovedCells, MovedObjects, ObjectChange, ObjectChanges, ObjectKey, ObjectRefusal,
+    OnDemandCode, RecordError, RowOrder, SheetId, SheetName, SheetVisibility, SortedRows, Tab,
+    TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -55,7 +56,11 @@ pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
 /// How cells move, without the ids of the sheets.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ObjectMove<'a> {
+    /// Inserted or removed lines, which move the edge of the frozen ones along.
     Shift(Shift),
+    MoveLines(LineMove, MadeBy),
+    /// Excel's Insert and Delete of cells, with the last cell of the sheet.
+    ShiftPart(PartShift, CellPos),
     Cut(Cut),
     /// The rows of the area in a new order.
     Sort(Area, &'a [u32]),
@@ -278,12 +283,12 @@ impl WorkbookObjects {
         };
     }
 
-    fn merge_across_frozen_lines(
+    fn merges_across_frozen_lines(
         &self,
         moved: &MovedObjects,
         sheets: [SheetHandle; 2],
-    ) -> Option<ObjectKey> {
-        let crosses = |key: &&ObjectKey| {
+    ) -> Vec<ObjectKey> {
+        let crosses = |key: &ObjectKey| {
             let Some(DocumentObject::Merge(merge)) = self.document.objects().object(key) else {
                 return false;
             };
@@ -295,33 +300,36 @@ impl WorkbookObjects {
             })
         };
 
-        moved
-            .previous
-            .iter()
-            .map(|(key, _)| key)
-            .find(crosses)
-            .cloned()
+        let changed = moved.previous.iter().map(|(key, _)| key);
+        changed.filter(|key| crosses(key)).cloned().collect()
     }
 
     fn follow(&mut self, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) -> bool {
         self.last_move = LastMove::Untouched;
 
-        // Inserted and removed lines move the edge along.
-        let moves_edge = matches!(
-            cells,
-            ObjectMove::Shift(Shift::Lines(LineShift::Insert(_) | LineShift::Remove(_)))
-        );
         let followed = self.with_moved_cells(sheets, cells, |objects, moved| {
             let outcome = objects
                 .document
                 .move_objects(moved, ObjectChanges::default())?;
-            let across = objects.merge_across_frozen_lines(&outcome, sheets);
-            if let Some(merge) = across.filter(|_| !moves_edge) {
-                objects.document.take_back_objects(outcome);
+            if matches!(cells, ObjectMove::Shift(_)) {
+                return Ok(outcome);
+            }
+
+            let mut across = objects.merges_across_frozen_lines(&outcome, sheets);
+            let Some(merge) = across.pop() else {
+                return Ok(outcome);
+            };
+
+            objects.document.take_back_objects(outcome);
+            if !matches!(cells, ObjectMove::MoveLines(_, MadeBy::Peer)) {
                 return Err(DocumentRefusal::Object(ObjectRefusal::TearsMerge(merge)));
             }
 
-            Ok(outcome)
+            across.push(merge);
+            let removed = across.into_iter().map(ObjectChange::Remove).collect();
+            objects
+                .document
+                .move_objects(moved, ObjectChanges::new(removed).unwrap_or_default())
         });
 
         match followed {
@@ -350,6 +358,14 @@ impl WorkbookObjects {
 
         Some(match cells {
             ObjectMove::Shift(shift) => act(self, &MovedCells::on_sheet(&source, shift)),
+            ObjectMove::MoveLines(moved, made_by) => {
+                let shift = Shift::Lines(LineShift::Move(moved));
+                act(self, &MovedCells::on_sheet(&source, shift).made_by(made_by))
+            }
+            ObjectMove::ShiftPart(part, last_cell) => {
+                let moved = MovedCells::on_sheet(&source, Shift::Part(part));
+                act(self, &moved.ending_at(last_cell))
+            }
             ObjectMove::Cut(cut) => act(self, &MovedCells::cut(&source, &target, cut)),
             ObjectMove::Sort(area, order) => {
                 let rows = SortedRows::new(area, &RowOrder::from_permutation(order.to_vec())?)?;

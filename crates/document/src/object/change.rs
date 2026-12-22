@@ -4,7 +4,7 @@ use sheetwrite_base::Shift;
 
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, MovedCells};
+use crate::moved_cells::{AfterMove, MadeBy, MovedCells};
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
@@ -188,7 +188,7 @@ impl ObjectChanges {
     /// A change whose cells are gone goes, and so does one that the edit refuses.
     #[must_use]
     pub fn after_shift(self, sheet_id: &SheetId, shift: Shift) -> Self {
-        let moved = MovedCells::on_sheet(sheet_id, shift);
+        let moved = MovedCells::on_sheet(sheet_id, shift).made_by(MadeBy::Peer);
         let mut after = Self::default();
 
         for (key, change) in self.0 {

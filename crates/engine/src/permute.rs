@@ -24,7 +24,8 @@ use crate::store::lost_formulas::MoveLosses;
 use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-use sheetwrite_base::{LineMove, LineShift, Shift};
+use sheetwrite_base::{LineMove, LineShift};
+use sheetwrite_document::MadeBy;
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formulas keyed by target cell.
@@ -130,14 +131,28 @@ impl CellStore {
         }
     }
 
-    pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+    pub fn move_rows(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by: MadeBy,
+    ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, false, (from, count, to))
+        self.move_block(handle, false, (from, count, to), made_by)
     }
 
-    pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+    pub fn move_cols(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by: MadeBy,
+    ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, true, (from, count, to))
+        self.move_block(handle, true, (from, count, to), made_by)
     }
 
     #[expect(
@@ -492,6 +507,7 @@ impl CellStore {
         sheet: SheetHandle,
         columns: bool,
         (from, count, to): (usize, usize, usize),
+        made_by: MadeBy,
     ) -> u32 {
         let Some(data) = self
             .sheets
@@ -536,7 +552,7 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        let cells = ObjectMove::Shift(Shift::Lines(LineShift::Move(moved)));
+        let cells = ObjectMove::MoveLines(moved, made_by);
         if !self.objects_follow([sheet; 2], cells) {
             return REFUSED_BY_OBJECT;
         }

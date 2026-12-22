@@ -21,6 +21,7 @@ import {
   type ValidationReads,
 } from "../validation-rule.js";
 import { ListDrafts } from "./list-drafts.js";
+import { protectedRangesAfterMove } from "./object-changes.js";
 import { ProtectionIndex } from "./protection-index.js";
 import {
   cellRange,
@@ -148,6 +149,16 @@ export class StoreMutationPolicy {
       // and copied without spreading them into arguments, which overflows the stack.
       let patch_issues: MutationIssue[] = [];
       const sheet_id = patchSheetId(patch);
+      const follow_move = () => {
+        if (!sheet_id || patch.op !== "moveCells") return;
+        protections_by_sheet.set(
+          sheet_id,
+          protectedRangesAfterMove(protections_for(sheet_id), patch),
+        );
+      };
+      // Undo returns to where the protected cells were, so they move back before the check.
+      if (commit_reason === "undo") follow_move();
+
       if (sheet_id) {
         patch_issues = patch_issues.concat(
           this.protection_issues(
@@ -205,6 +216,7 @@ export class StoreMutationPolicy {
       if (rejected) continue;
 
       allowed.push(patch);
+      if (commit_reason === "redo") follow_move();
 
       if (patch.op === "setValidationRule") {
         rules_by_sheet.set(patch.sheet, drafts.upsert(rules_for(patch.sheet), patch.rule));

@@ -1,5 +1,6 @@
 //! Inserting, deleting, moving and reordering rows, columns and cells.
 
+use sheetwrite_engine::MadeBy;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -15,6 +16,14 @@ pub struct LostFormulas(pub(crate) sheetwrite_engine::LostFormulas);
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct MoveLosses(pub(crate) sheetwrite_engine::MoveLosses);
+
+const fn edit_made_by(peer: bool) -> MadeBy {
+    if peer {
+        MadeBy::Peer
+    } else {
+        MadeBy::ThisPerson
+    }
+}
 
 #[wasm_bindgen]
 impl CellStore {
@@ -106,16 +115,33 @@ impl CellStore {
     /// rows. Each cell keeps its value, style and formula, and every
     /// reference in the workbook follows the cells it names. Status: `0`
     /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
-    /// cell write that failed), `5` an object that refuses the move.
+    /// cell write that failed), `5` an object that refuses the move. A peer's move takes a
+    /// merge apart where the person's own is refused.
     #[wasm_bindgen(js_name = moveRows)]
-    pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        self.0.move_rows(sheet, from, count, to)
+    pub fn move_rows(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by_peer: bool,
+    ) -> u32 {
+        self.0
+            .move_rows(sheet, from, count, to, edit_made_by(made_by_peer))
     }
 
     /// Column counterpart of [`CellStore::move_rows`].
     #[wasm_bindgen(js_name = moveCols)]
-    pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
-        self.0.move_cols(sheet, from, count, to)
+    pub fn move_cols(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by_peer: bool,
+    ) -> u32 {
+        self.0
+            .move_cols(sheet, from, count, to, edit_made_by(made_by_peer))
     }
 
     /// The formulas, at their cells before the move, and the names that a move

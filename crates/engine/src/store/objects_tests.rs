@@ -4,6 +4,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::CellStore;
 use crate::tests::support::test_clock;
+use sheetwrite_document::MadeBy;
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {
@@ -140,14 +141,14 @@ fn cells_and_objects_move_together_or_not_at_all() {
 
     // Row 7 is the second row of the merge.
     let refused = [
-        store.move_rows(raw, 6, 1, 10),
+        store.move_rows(raw, 6, 1, 10, MadeBy::ThisPerson),
         store.permute_rows(raw, 5, 0, 1, &[1, 0]),
         store.move_cells(raw, 6, 0, 1, 1, raw, 10, 0, false),
     ];
     assert_eq!(refused, [REFUSED_BY_OBJECT; 3]);
     assert_eq!(store.get_cell(raw, 6, 0).num(), 8.0);
 
-    assert_eq!(store.move_rows(raw, 3, 1, 0), 0);
+    assert_eq!(store.move_rows(raw, 3, 1, 0, MadeBy::ThisPerson), 0);
     assert_eq!(notes(&store, sheet), format!("[{}]", note(0)));
     assert_eq!(store.get_cell(raw, 0, 0).num(), 7.0);
 }
@@ -159,8 +160,11 @@ fn a_merge_never_moves_across_the_frozen_rows() {
     store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#);
     store.set_frozen_lines(raw, 2, 0);
 
-    assert_eq!(store.move_rows(raw, 4, 2, 1), REFUSED_BY_OBJECT);
-    assert_eq!(store.move_rows(raw, 4, 2, 0), 0);
+    assert_eq!(
+        store.move_rows(raw, 4, 2, 1, MadeBy::ThisPerson),
+        REFUSED_BY_OBJECT
+    );
+    assert_eq!(store.move_rows(raw, 4, 2, 0, MadeBy::ThisPerson), 0);
 
     // The merge comes to rest at the old edge, but the edge moves up as well.
     store.set_frozen_lines(raw, 1, 0);

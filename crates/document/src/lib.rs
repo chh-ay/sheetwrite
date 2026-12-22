@@ -235,6 +235,7 @@ pub use link::WebAddress;
 pub use merge::Merge;
 pub use merge::MergeArea;
 pub use moved_cells::AfterMove;
+pub use moved_cells::MadeBy;
 pub use moved_cells::MoveRefusal;
 pub use moved_cells::MovedCells;
 pub use named_view::HiddenRow;

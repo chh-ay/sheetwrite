@@ -1902,7 +1902,8 @@ type DocumentValidationResult
   export type DocumentValidationResult =
     | {
     ok: true;
-    value: WorkbookSnapshot
+    value: WorkbookSnapshot;
+    repairs?: DocumentValidationError[];
   }
     | {
     ok: false;

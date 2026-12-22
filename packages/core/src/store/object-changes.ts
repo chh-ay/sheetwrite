@@ -212,6 +212,36 @@ export function removeOperation(change: ObjectChange): DocumentOp[] {
   }
 }
 
+/** The protected ranges of a sheet after `move`, a move of cells on that sheet. */
+export function protectedRangesAfterMove(
+  ranges: readonly ProtectedRange[],
+  move: Extract<DocumentOp, { op: "moveCells" }>,
+): readonly ProtectedRange[] {
+  const { sheet, start, end } = normalizedRange(move.range);
+  if (ranges.length === 0 || move.to.sheet !== sheet) return ranges;
+
+  const changes = ranges.map((range) => ({
+    type: "protectedRange",
+    sheetId: sheet,
+    put: protectedRangeObject(range),
+  }));
+  const size = [end.row - start.row + 1, end.col - start.col + 1];
+  const kind = move.shift === true ? 7 : 6;
+  const edit = [kind, start.row, start.col, ...size, move.to.row, move.to.col];
+  const after = getEngine().objectChangesAfterEdit(
+    JSON.stringify(changes),
+    sheet,
+    Uint32Array.from(edit),
+  );
+  if (after === undefined) return ranges;
+
+  return (JSON.parse(after) as ObjectChange[])
+    .flatMap(putOperation)
+    .flatMap((operation) =>
+      operation.op === "setProtectedRange" ? [operation.protectedRange] : [],
+    );
+}
+
 /** Stands for the id and text that an operation on a note or merge leaves out. */
 const UNNAMED = "0";
 

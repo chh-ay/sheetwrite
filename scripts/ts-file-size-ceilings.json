@@ -33,6 +33,16 @@
       "file": "packages/core/src/pivot.ts",
       "lines": 1790,
       "reason": "The undo history uses the pivot's own rule for moved lines."
+    },
+    {
+      "file": "packages/core/src/document-protocol.ts",
+      "lines": 4187,
+      "reason": "Validation repairs a table that 0.8.1 saved wrongly, and says so in its result."
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1577,
+      "reason": "The store tells the engine layer whether an edit is the person's own."
     }
   ]
 }

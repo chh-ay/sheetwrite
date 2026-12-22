@@ -4,6 +4,7 @@ use sheetwrite_base::{
     Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, PartShift, Row, Shift,
 };
 
+use super::MadeBy;
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
 use crate::change::{RowOrder, SheetArea};
@@ -254,9 +255,9 @@ fn a_link_follows_its_cells() {
     }
 }
 
-/// Recorded in Excel: both removals, the whole cut to another sheet, and the
-/// row that moves out of a merge, which Excel refuses too. Where a row moves in
-/// or a paste or a shift hits a part, Excel drops the merge.
+/// Recorded in Excel: both removals, the whole cut to another sheet, the row
+/// that moves out of a merge, which Excel refuses too, and the row that moves in,
+/// which drops the merge. Where a paste or a shift hits a part, Excel drops it too.
 #[test]
 fn a_merge_stays_whole_or_the_edit_is_refused() {
     let cases = [
@@ -268,7 +269,7 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
         ("C3:D6", Here(move_rows(2, 7, 12)), "C7:D10"),
         ("C3:D6", Here(move_rows(4, 4, 10)), "refused"),
         ("C3:D6", Here(move_rows(3, 3, 5)), "refused"),
-        ("C3:D6", Here(move_rows(10, 10, 5)), "refused"),
+        ("C3:D6", Here(move_rows(10, 10, 5)), ""),
         ("C3:D4", Here(Shift::Cut(cut("F3", "D4"))), "refused"),
         ("C3:D4", Here(Shift::Cut(cut("F3:G3", "C3"))), "refused"),
         ("C3:D4", Here(delete_and_shift_up("C1")), "refused"),
@@ -288,6 +289,57 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
         let left = after(&DocumentObject::Merge(merge(at)), edit);
         assert_eq!(left, covered(expected), "{at}: {edit:?}");
     }
+}
+
+/// The peer's document has the move already, so only a merge can give way.
+#[test]
+fn a_peers_row_move_takes_a_merge_apart_and_never_refuses() {
+    let sheet = SheetId::new("s1").unwrap();
+    let cases = [
+        (move_rows(4, 4, 10), ""),
+        (move_rows(3, 3, 5), ""),
+        (move_rows(10, 10, 5), ""),
+        (move_rows(2, 7, 12), "C7:D10"),
+    ];
+
+    for (edit, expected) in cases {
+        let moved = MovedCells::on_sheet(&sheet, edit).made_by(MadeBy::Peer);
+        let left = after_edit(&DocumentObject::Merge(merge("C3:D6")), &moved);
+        assert_eq!(left, covered(expected), "{edit:?}");
+    }
+}
+
+/// `D10` is the last cell of the sheet, and a cell is inserted at `C5`.
+#[test]
+fn what_a_shift_pushes_past_the_sheets_end_goes() {
+    let sheet = SheetId::new("s1").unwrap();
+    let pushed = area("C5");
+    let shift = LineShift::Insert(pushed.lines(Axis::Row));
+    let part = PartShift::new(shift, pushed.lines(Axis::Column)).unwrap();
+    let moved = MovedCells::on_sheet(&sheet, Shift::Part(part)).ending_at(area("D10").first());
+
+    let target = SheetArea {
+        sheet_id: sheet.clone(),
+        area: area("C10"),
+    };
+    let cases = [
+        (DocumentObject::Note(note("C10")), ""),
+        (DocumentObject::Note(note("C9")), "C10"),
+        (DocumentObject::Merge(merge("C8:C9")), "C9:C10"),
+        (DocumentObject::Merge(merge("C9:C10")), "refused"),
+        (DocumentObject::ProtectedRange(range("C8:C10")), "C9:C10"),
+        (
+            DocumentObject::Link(link("C10,A1", LinkTarget::Broken)),
+            "A1",
+        ),
+    ];
+
+    for (object, expected) in cases {
+        let left = after_edit(&object, &moved);
+        assert_eq!(left, covered(expected), "{object:?}");
+    }
+
+    assert_eq!(moved.follow_reference(&target), None);
 }
 
 /// Recorded in Excel, but for the removed and the moved row.

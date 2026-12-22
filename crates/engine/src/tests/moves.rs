@@ -11,6 +11,7 @@
 use crate::convert::f64_from_usize;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{formula_text as text, number};
+use sheetwrite_document::MadeBy;
 
 const ROWS: usize = 10;
 const COLS: usize = 4;
@@ -34,7 +35,7 @@ fn after_row_move(formula: &str, from: usize, count: usize, to: usize) -> String
     let (mut store, data, summary) = store();
     store.set_formula(summary, 0, 0, formula, 0);
     assert_eq!(
-        store.move_rows(data, from, count, to),
+        store.move_rows(data, from, count, to, MadeBy::ThisPerson),
         BLOCK_OK,
         "the row move succeeds"
     );
@@ -53,10 +54,10 @@ fn a_range_follows_excel_rules_for_a_moved_block() {
         after_row_move("=SUM(Data!A2:A3)", 1, 2, 6),
         "=SUM(Data!A7:A8)"
     );
-    // The last row of the range moves out: the range loses it.
+    // The last row of the range moves down out of it: the range follows it.
     assert_eq!(
         after_row_move("=SUM(Data!A1:A4)", 3, 1, 5),
-        "=SUM(Data!A1:A3)"
+        "=SUM(Data!A1:A6)"
     );
     // The first row of the range moves out: the range loses it.
     assert_eq!(
@@ -89,7 +90,7 @@ fn moved_columns_follow_the_same_rules() {
     store.set_formula(data, 1, 3, "=A1", 0);
 
     // Column A lands after column C.
-    assert_eq!(store.move_cols(data, 0, 1, 2), BLOCK_OK);
+    assert_eq!(store.move_cols(data, 0, 1, 2, MadeBy::ThisPerson), BLOCK_OK);
     assert_eq!(text(&store, summary, 0, 0), "=Data!A1+SUM(Data!A1:B1)");
     assert_eq!(text(&store, data, 1, 3), "=C1");
 }
@@ -103,7 +104,7 @@ fn defined_names_and_shifted_rows_follow_a_move() {
     // Row 3 shifts up while row 2 moves below row 4.
     store.set_formula(data, 2, 1, "=A3 + A2", 0);
 
-    assert_eq!(store.move_rows(data, 1, 1, 3), BLOCK_OK);
+    assert_eq!(store.move_rows(data, 1, 1, 3, MadeBy::ThisPerson), BLOCK_OK);
     store.recompute(summary);
     store.recompute(data);
 
@@ -139,7 +140,10 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
 fn a_move_that_does_not_fit_changes_nothing() {
     let (mut store, data, _) = store();
     for (from, count, to) in [(9, 2, 0), (0, 1, 10), (0, 0, 1)] {
-        assert_eq!(store.move_rows(data, from, count, to), BLOCK_INVALID);
+        assert_eq!(
+            store.move_rows(data, from, count, to, MadeBy::ThisPerson),
+            BLOCK_INVALID
+        );
     }
     assert_eq!(number(&store, data, 0, 0), 1.0);
 }

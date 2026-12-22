@@ -354,7 +354,11 @@ impl CellStore {
         let sheets = [edit.from.sheet, edit.to.sheet];
         let cells = match edit.follows {
             Shift::Cut(cut) => ObjectMove::Cut(cut),
-            shift @ (Shift::Lines(_) | Shift::Part(_)) => ObjectMove::Shift(shift),
+            Shift::Part(part) => match self.last_cell(sheet) {
+                Some(last_cell) => ObjectMove::ShiftPart(part, last_cell),
+                None => return BLOCK_INVALID,
+            },
+            shift @ Shift::Lines(_) => ObjectMove::Shift(shift),
         };
         if !self.objects_follow(sheets, cells) {
             return REFUSED_BY_OBJECT;
